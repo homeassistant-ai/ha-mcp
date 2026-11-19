@@ -360,8 +360,9 @@ def _do_exposure(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     result (``homeassistant/expose_entity/list``): only ``should_expose``-true
     assistants appear, and an entity with none is omitted from the map — so the
     server's existing exposure shaping consumes it unchanged. ``entity_info`` is
-    the additive half: each relevant id enriched through :func:`_registry_enrichment`
-    (friendly_name/domain/area/floor/labels), closing the "one call gives a bare
+    the additive half: each relevant id enriched by :func:`_exposure_enrichment`
+    (area/floor/labels from :func:`_registry_enrichment`, plus full_name, domain
+    and the live friendly_name/state), closing the "one call gives a bare
     ``{id: {assistant: bool}}`` map with no names/areas" gap.
 
     Modes:
@@ -440,11 +441,13 @@ def _entity_exposed_to(hass: HomeAssistant, entity_id: str) -> dict[str, bool]:
 def _exposure_enrichment(
     hass: HomeAssistant, view: _RegistryView, entity_id: str
 ) -> dict[str, Any]:
-    """area/floor/labels + domain for an id, plus live-state fields when present.
+    """area/floor/labels/full_name + domain for an id, plus live-state fields.
 
     Runs the id through :func:`_registry_enrichment` for area/floor/labels
-    (device-inherited names). ``domain`` comes from the id itself (no state
-    needed). ``friendly_name`` and ``state`` are LIVE-STATE fields: included only
+    (device-inherited names). ``full_name`` is the name Home Assistant shows,
+    composed by Core (:func:`_composed_entity_name`; ``None`` without a registry
+    entry or a name). ``domain`` comes from the id itself (no state needed).
+    ``friendly_name`` and ``state`` are LIVE-STATE fields: included only
     when ``hass.states.get(id)`` exists, omitted otherwise (guardrail 3 — a
     disabled / legacy-only entity has no state, so those keys are simply absent
     rather than crashing the join).
@@ -456,6 +459,7 @@ def _exposure_enrichment(
         "area": join["area"],
         "floor": join["floor"],
         "labels": join["labels"],
+        "full_name": _composed_entity_name(view, _reg_entity(view, entity_id)),
     }
     state = _state_get(hass, entity_id)
     if state is not None:

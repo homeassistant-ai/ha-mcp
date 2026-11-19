@@ -85,13 +85,14 @@ the info handshake carries no capability entry:
   List mode mirrors core's ``ws_list_exposed_entities`` (``{exposed_entities:
   {id: {assistant: True}}}`` — the same entries as ``homeassistant/expose_entity/
   list``); single-entity mode reads core's module-level
-  ``async_get_entity_settings``. Both add a sibling ``entity_info`` map enriching
-  each id through the same registry join (friendly_name/domain/area/floor/labels),
-  so the server no longer needs a second search + manual correlation to name an
-  exposed entity. Three parity guardrails hold: only ``should_expose``-true
-  assistants are reported (the raw helper is not pre-filtered like the legacy
-  shape); core's ``HomeAssistantError("Unknown entity")`` on a junk id degrades to
-  the not-exposed default (the legacy path never raises on junk); and a missing
+  ``async_get_entity_settings``. Both add a sibling ``entity_info`` map naming
+  each id: area/floor/labels from the same registry join, the composed
+  ``full_name``, ``domain``, and the live friendly_name/state, so the server no
+  longer needs a second search + manual correlation to name an exposed entity.
+  Three parity guardrails hold: only ``should_expose``-true assistants are
+  reported (the raw helper is not pre-filtered like the legacy shape);
+  core's ``HomeAssistantError("Unknown entity")`` on a junk id degrades to the
+  not-exposed default (the legacy path never raises on junk); and a missing
   ``hass.states.get(id)`` omits the live-state fields (friendly_name/state) rather
   than crashing.
 * ``ha_mcp_tools/dashboards`` — Lovelace dashboards read in-process, four modes.
