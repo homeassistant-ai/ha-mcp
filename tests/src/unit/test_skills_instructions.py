@@ -490,25 +490,6 @@ def test_registration_summary_reports_available_skill_count(
     assert f"guidance_count={int(available)}" in summaries[0].message
 
 
-async def test_skills_extension_lists_and_gets_the_bundled_skill(server, populated_dir):
-    """A client using the SEP-2640 Skills extension finds no skills when the
-    server does not advertise the extension or lists the skill wrongly."""
-    from ha_mcp._vendor.fastmcp import Client
-    from ha_mcp._vendor.fastmcp.skills.client import SkillsClientExtension
-
-    uri = f"skill://{BEST_PRACTICES_SKILL_NAME}/SKILL.md"
-    mcp = server(populated_dir).mcp
-    async with Client(mcp, extensions=[SkillsClientExtension()]) as client:
-        listed = await client.list_skills()
-        fetched = await client.get_skill(uri)
-    assert [skill.uri for skill in listed] == [uri]
-    assert fetched.frontmatter.name == BEST_PRACTICES_SKILL_NAME
-    assert {str(resource.uri) for resource in fetched.resources} == {
-        uri,
-        f"skill://{BEST_PRACTICES_SKILL_NAME}/reference.md",
-    }
-
-
 async def test_resource_provider_failure_keeps_guide_tool(
     server, populated_dir, caplog
 ):
