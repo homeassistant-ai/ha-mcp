@@ -180,6 +180,14 @@ lacks the check. One exception keeps a broken configuration repairable: while
 the configuration does not load, a whole-file `ha_write_file`, a confirmed
 `ha_delete_file` and a backup `restore` still run, so the backup such a write,
 delete or restore takes is not checked and can hold a hidden definition.
+An agent can cause that state itself, with a YAML error in an included file it
+may write. Such a backup is taken even of a file the file tools may read but
+not change, and it turns readable once the configuration loads again and the
+file no longer defines the item. A hidden definition in a file these calls can
+replace (by default one under `www/`, `themes/`, `custom_templates/` or
+`dashboards/`, plus any folder added in the File & YAML Tools permissions, or
+one a backup `restore` puts back) is therefore not concealed from an agent set
+on reading it, and one in any other file once that file no longer defines it.
 
 One shape-bounded exception preserves an allowed entity's state: JSON
 `ha_get_state` results omit fields, mapping keys, list items, or related records
