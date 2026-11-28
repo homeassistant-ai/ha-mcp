@@ -60,23 +60,22 @@ async def _load(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     ]
     if not paths:
         return {"result": {domain: [] for domain in _DOMAINS}}
+    items = await hass.async_add_executor_job(_items_in, hass.config.config_dir, paths)
+    return {"result": items}
+
+
+def _items_in(config_dir: str, paths: list[str]) -> dict[str, Any]:
+    """Per domain, the items whose definition reads any of ``paths``."""
     try:
-        items = await hass.async_add_executor_job(
-            _items_in, hass.config.config_dir, paths
+        conf = load_yaml_config_file(
+            os.path.join(config_dir, YAML_CONFIG_FILE), Secrets(Path(config_dir))
         )
     except Exception as err:  # noqa: BLE001
         # A YAML error, a missing include or an include loop alike leave the
         # files unchecked; the caller refuses the call unless it can repair
         # the configuration (a whole-file write, confirmed delete or restore).
-        return {"result": {"error": str(err) or type(err).__name__}}
-    return {"result": items}
-
-
-def _items_in(config_dir: str, paths: list[str]) -> dict[str, list[str]]:
-    """Per domain, the items whose definition reads any of ``paths``."""
-    conf = load_yaml_config_file(
-        os.path.join(config_dir, YAML_CONFIG_FILE), Secrets(Path(config_dir))
-    )
+        # Only the load answers so: a walk that fails raises, and is refused.
+        return {"error": str(err) or type(err).__name__}
     real = functools.cache(os.path.realpath)
     wanted = {real(os.path.join(config_dir, path)) for path in paths}
     found: dict[str, set[str]] = {domain: set() for domain in _DOMAINS}

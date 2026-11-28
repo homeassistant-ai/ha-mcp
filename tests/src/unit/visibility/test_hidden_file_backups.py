@@ -15,7 +15,7 @@ backup manager.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -25,6 +25,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools import config_file_items
 from custom_components.ha_mcp_tools.config_file_items import WS_CONFIG_FILE_ITEMS
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -500,23 +501,30 @@ async def test_a_delete_or_restore_runs_while_the_configuration_does_not_load(
         assert await _read(hass, BROKEN) == "[]\n"
 
 
+@pytest.mark.parametrize("failure", ["command", "walk"])
 async def test_a_repair_is_refused_when_the_check_fails(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     manager: bm.BackupManager,
     set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
 ) -> None:
-    """Only a load error lets a repair through, not a check that fails."""
+    """Only a load error lets a repair through, not a check that fails: Core
+    answering the command with an error, or the walk of a configuration that
+    did load raising."""
 
-    def fail(msg: dict[str, Any]) -> None:
+    def fail(*_args: Any) -> None:
         raise HomeAssistantError("check failed")
 
     enforce_hiding(set_config, HIDDEN)
     tools = FilesystemTools(component_core_client)
-    with (
-        pytest.raises(ToolError) as excinfo,
-        before_handling(hass, WS_CONFIG_FILE_ITEMS, fail),
-    ):
+    if failure == "walk":
+        monkeypatch.setattr(config_file_items, "extract_domain_configs", fail)
+        failing: AbstractContextManager[Any] = nullcontext()
+    else:
+        failing = before_handling(hass, WS_CONFIG_FILE_ITEMS, fail)
+    with pytest.raises(ToolError) as excinfo, failing:
         await tools.ha_write_file(path=DEFINING, content="[]\n", overwrite=True)
 
     assert error_code(excinfo) == "SERVICE_CALL_FAILED"
