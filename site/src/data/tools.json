@@ -2490,12 +2490,13 @@
   {
     "name": "ha_get_history",
     "title": "Get Entity History or Statistics",
-    "description": "Get historical data from Home Assistant's recorder.\n\nWHEN NOT TO USE:\nFor current values, use ha_get_state. To inspect Energy Dashboard\npreferences and configured statistics, use\nha_manage_energy_prefs(mode=\"get\", include_statistics=True). To list or\nsearch the recorder's statistics (a meter's statistic ID by name or\nalias), see Core's issues with them, or change recorded data, use\nha_manage_logs.\n\nWHEN TO USE:\nUse source=\"history\" (default) to troubleshoot why a value changed, check\nevent sequences, or analyze recent patterns. Use summary=True when the\nquestion needs a count or a duration (\"was it ever unavailable?\") rather\nthan the rows. Use source=\"statistics\" for long-term trends and period\naverages.\n\nCAVEATS:\nWhen the recorder holds less than the requested window, the rows it has\ncome back with the reason in warnings.\nHistory rows rename Core's compact keys once: s -> state, a -> attributes,\nlu -> last_updated, lc -> last_changed. History event times are ISO strings\nin HA's timezone (UTC if unavailable). When Core omits lc, last_changed\nfalls back to last_updated; this may not be the actual state-change time\nwith significant_changes_only (default) or a window-start snapshot.\nAttributes and unknown fields pass through unchanged.\nStatistics timestamps use Unix milliseconds. Minimal history may omit attributes.\nNo duplicate compact aliases are added. include_schema=True\nretains core_contract even when fields selects other data keys.\n\nOutput units come from\nCore recorder metadata and reflect its display-unit conversion; unresolved\nunits include a reason. statistics_metadata preserves Core's native fields.\n\nAll data is fetched from HA before slicing; limit/offset are client-side.\nWith multiple entity_ids, offset must be 0 — use a single entity_id for\noffset > 0. Use has_more and next_offset from the response to paginate.\nsummary=True does not combine with offset > 0.\nAdministrators can optionally enable recorder workload guardrails in\nAdvanced settings. When enabled, oversized entity/time workloads are\nrejected before the recorder query is issued; narrow the time range or\nentity list to stay within the budget. Calendar statistics may first\nread HA's configured timezone so the estimate follows local calendar\nboundaries.\n\nEXAMPLES:\n- ha_get_history(entity_ids=\"sensor.bedroom_temperature\", start_time=\"24h\")\n- Paginate oldest-first: ha_get_history(entity_ids=\"sensor.temperature\", start_time=\"7d\", limit=100, offset=100, order=\"asc\")\n- Time per state: ha_get_history(entity_ids=\"binary_sensor.door\", start_time=\"7d\", summary=True)\n- ha_get_history(source=\"statistics\", entity_ids=\"sensor.living_room_temperature\", start_time=\"6m\", period=\"month\", statistic_types=[\"mean\", \"min\", \"max\"])",
+    "description": "Get historical data from Home Assistant's recorder.\n\nWHEN NOT TO USE:\nFor current values, use ha_get_state. To inspect Energy Dashboard\npreferences and configured statistics, use\nha_manage_energy_prefs(mode=\"get\", include_statistics=True). To list or\nsearch the recorder's statistics (a meter's statistic ID by name or\nalias), see Core's issues with them, or change recorded data, use\nha_manage_logs.\n\nWHEN TO USE:\nUse source=\"history\" (default) to troubleshoot why a value changed, check\nevent sequences, or analyze recent patterns. Use summary=True when the\nquestion needs a count or a duration (\"was it ever unavailable?\") rather\nthan the rows. Use source=\"statistics\" for long-term trends and period\naverages.\n\nCAVEATS:\nWhen the recorder holds less than the requested window, the rows it has\ncome back with the reason in warnings.\nHistory rows rename Core's compact keys once: s -> state, a -> attributes,\nlu -> last_updated, lc -> last_changed. History event times are ISO strings\nin HA's timezone (UTC if unavailable). When Core omits lc, last_changed\nfalls back to last_updated; this may not be the actual state-change time\nwith significant_changes_only (default) or a window-start snapshot.\nAttributes and unknown fields pass through unchanged.\nStatistics timestamps use Unix milliseconds. Minimal history may omit attributes.\nNo duplicate compact aliases are added. include_schema=True\nretains core_contract even when fields selects other data keys.\n\nOutput units come from\nCore recorder metadata and reflect its display-unit conversion; unresolved\nunits include a reason. statistics_metadata preserves Core's native fields.\n\nThe component pages and summarizes history inside the recorder executor; without it\nthe whole window is downloaded and a warning says so.\nWith multiple entity_ids, offset must be 0 — use a single entity_id for\noffset > 0. Use has_more and next_offset from the response to paginate.\nsummary=True does not combine with offset > 0.\nAdministrators can optionally enable recorder workload guardrails in\nAdvanced settings. When enabled, oversized entity/time workloads are\nrejected before the recorder query is issued; narrow the time range or\nentity list to stay within the budget. Calendar statistics may first\nread HA's configured timezone so the estimate follows local calendar\nboundaries.\n\nEXAMPLES:\n- ha_get_history(entity_ids=\"sensor.bedroom_temperature\", start_time=\"24h\")\n- Paginate oldest-first: ha_get_history(entity_ids=\"sensor.temperature\", start_time=\"7d\", limit=100, offset=100, order=\"asc\")\n- Time per state: ha_get_history(entity_ids=\"binary_sensor.door\", start_time=\"7d\", summary=True)\n- ha_get_history(source=\"statistics\", entity_ids=\"sensor.living_room_temperature\", start_time=\"6m\", period=\"month\", statistic_types=[\"mean\", \"min\", \"max\"])",
     "inputSchema": {
       "properties": {
         "entity_ids": {
-          "type": "str | list[str]",
-          "description": "Entity ID(s) to query. Can be a single ID, comma-separated string, or JSON array."
+          "type": "str | list[str] | None",
+          "description": "Entity ID(s) to query: a single ID, comma-separated string, or JSON array. Required unless target is given.",
+          "default": null
         },
         "source": {
           "type": "Literal['history', 'statistics']",
@@ -2514,8 +2515,13 @@
         },
         "minimal_response": {
           "type": "bool",
-          "description": "Return only states/timestamps without attributes. Ignored when source=\"statistics\"",
+          "description": "Core's compact rows: after an entity's first row, rows carry only the state and its time, and attribute-only updates are dropped. Rows of the domains in need_attribute_domains (see include_schema=True) keep attributes. Ignored when source=\"statistics\"",
           "default": true
+        },
+        "no_attributes": {
+          "type": "bool",
+          "description": "Read no state attributes at all, the first row and the need_attribute_domains rows included. Less recorder work.",
+          "default": false
         },
         "significant_changes_only": {
           "type": "bool",
@@ -2541,7 +2547,7 @@
         },
         "period": {
           "type": "str",
-          "description": "Aggregation period: \"5minute\", \"hour\", \"day\", \"week\", \"month\", \"year\". Ignored when source=\"history\"",
+          "description": "Aggregation period. See include_schema=True for the periods Core accepts. Ignored when source=\"history\"",
           "default": "day"
         },
         "statistic_types": {
@@ -2566,18 +2572,20 @@
         },
         "include_schema": {
           "type": "bool",
-          "description": "Include the running Core's native request schema when the component supports discovery.",
+          "description": "Include the running Core's native request schema when the component supports discovery; a history read also gets Core's need_attribute_domains.",
           "default": false
         },
         "core_options": {
           "type": "dict[str, Any] | None",
-          "description": "Additional native Core request fields, e.g. {'units': {'energy': 'MWh'}} for statistics. Core validates them. Cannot override fields controlled by the tool's parameters or query limits.",
+          "description": "Additional native Core request fields, e.g. {'units': {'energy': 'MWh'}} for statistics; a statistics summary also takes Core's {'calendar': {'period': 'month'}} or 'rolling_window' in place of the window. Core validates them. Cannot override fields controlled by the tool's parameters or query limits.",
+          "default": null
+        },
+        "target": {
+          "type": "dict[str, Any] | None",
+          "description": "Home Assistant target, combined with entity_ids: any of area_id, device_id, floor_id, label_id, entity_id, each an ID or a list. Core resolves it; IDs it cannot find come back in warnings.",
           "default": null
         }
-      },
-      "required": [
-        "entity_ids"
-      ]
+      }
     },
     "annotations": {
       "readOnlyHint": true,
@@ -2693,12 +2701,12 @@
   {
     "name": "ha_manage_logs",
     "title": "Manage Recorder, Statistics and Logs",
-    "description": "Manage Home Assistant's recorder, its long-term statistics and its logs.\n\nWHEN NOT TO USE:\nFor reading recorded states or statistics values use ha_get_history,\nfor reading log entries ha_get_logs, and for one integration's debug\nlogging ha_set_integration with log_level.\n\nWHEN TO USE:\nTo purge or pause the recorder, to list the recorder's statistics and\nCore's issues with them, to fix a statistic (clear it, adjust a sum,\nchange its unit, import rows), and to write to or clear the system\nlog, set log levels or add a logbook entry.\n\nCAVEATS:\nEach call runs one Core operation; Core validates its fields and its\nrefusal comes back with its own error code. Call with describe=True\nfirst when the fields are not known. With the HA-MCP component a\nrecorder write returns once the recorder has finished it, and a\nrecorder service returns the recorder's purge settings and oldest\nstate as `recorder`; without it the tool watches the recorder's queue\nand says what that cannot show. A statistics command that names\nstatistics (Core's `statistic_id` / `statistic_ids` fields) also\nreturns Core's metadata for them as `statistics_metadata`, read\nafter the write. Core also lists a statistic a sensor still\nprovides, so after a clear read its statistics to see the rows went.\nPurges and statistics clears cannot be undone.\n\nEXAMPLES:\n- ha_manage_logs(action=\"recorder/adjust_sum_statistics\", describe=True)\n- ha_manage_logs(action=\"recorder/clear_statistics\", data={\"statistic_ids\": [\"sensor.old_meter\"]})\n- ha_manage_logs(action=\"recorder/list_statistic_ids\", query=\"gas meter\")\n- ha_manage_logs(action=\"system_log.write\", data={\"message\": \"checkpoint\"})",
+    "description": "Manage Home Assistant's recorder, its long-term statistics and its logs.\n\nWHEN NOT TO USE:\nFor reading recorded states or statistics values use ha_get_history,\nfor reading log entries ha_get_logs, and for one integration's debug\nlogging ha_set_integration with log_level.\n\nWHEN TO USE:\nTo purge or pause the recorder, to list the recorder's statistics and\nCore's issues with them, to fix a statistic (clear it, adjust a sum,\nchange its unit, import rows), and to write to or clear the system\nlog, set log levels or add a logbook entry.\n\nCAVEATS:\nEach call runs one Core operation; Core validates its fields and its\nrefusal comes back with its own error code. Call with describe=True\nfirst when the fields are not known. With the HA-MCP component a\nrecorder write returns once the recorder has finished it, and a\nrecorder action returns `recorder`: Core's recorder/info fields plus\n`enabled` (what recorder.disable turns off; `recording` does not\nchange), the purge settings and the oldest state. Without the\ncomponent it holds recorder/info only. A statistics command that names\nstatistics (Core's `statistic_id` / `statistic_ids` fields) also\nreturns Core's metadata for them as `statistics_metadata`, read\nafter the write. Core also lists a statistic a sensor still\nprovides, so after a clear read its statistics to see the rows went.\nPurges and statistics clears cannot be undone.\n\nEXAMPLES:\n- ha_manage_logs(action=\"recorder/adjust_sum_statistics\", describe=True)\n- ha_manage_logs(action=\"recorder/clear_statistics\", data={\"statistic_ids\": [\"sensor.old_meter\"]})\n- ha_manage_logs(action=\"recorder/list_statistic_ids\", query=\"gas meter\")\n- ha_manage_logs(action=\"system_log.write\", data={\"message\": \"checkpoint\"})",
     "inputSchema": {
       "properties": {
         "action": {
           "type": "LogsAction",
-          "description": "The Home Assistant operation, named as Core names it: a dot is a service, a slash a WebSocket command (Developer Tools > Statistics)."
+          "description": "Core's recorder and log write operations, plus statistic listings and validation. A dot names a service and a slash names a WebSocket command."
         },
         "data": {
           "type": "dict[str, Any] | None",
