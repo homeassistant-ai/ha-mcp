@@ -33,7 +33,7 @@ from ha_mcp._vendor.fastmcp import _compat
 
 _compat.install()
 
-__version__ = "4.2.3"
+__version__ = "4.2.4"
 
 if settings.deprecation_warnings:
     warnings.simplefilter("default", FastMCPDeprecationWarning)
