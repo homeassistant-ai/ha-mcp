@@ -43,7 +43,10 @@ from ._embedded_server_core import (
 from ._embedded_server_core import embedded_server_env as embedded_server_env
 from ._embedded_server_core import import_hook as import_hook
 
-pytestmark = pytest.mark.usefixtures("embedded_server_env", "socket_enabled")
+pytestmark = [
+    pytest.mark.usefixtures("embedded_server_env", "socket_enabled"),
+    pytest.mark.loop_debug,
+]
 
 # An entry with an override always purges, so the hooked imports are cold.
 COLD = {OPT_PIP_SPEC: "ha-mcp==99.0.0"}

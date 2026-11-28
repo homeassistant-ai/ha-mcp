@@ -43,7 +43,7 @@ from ._server_entry import add_server_entry
 
 # These tests run their own listener on the loopback interface; Core's test
 # plugin blocks sockets unless a test asks for them, as its own HTTP clients do.
-pytestmark = pytest.mark.usefixtures("socket_enabled")
+pytestmark = [pytest.mark.usefixtures("socket_enabled"), pytest.mark.loop_debug]
 
 _SRC = Path(__file__).parents[3] / "src" / "ha_mcp"
 

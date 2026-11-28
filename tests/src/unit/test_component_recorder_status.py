@@ -24,6 +24,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from ._command_faults import arrival, before_handling
 from ._component_core import ws_result
 
+pytestmark = pytest.mark.loop_debug
+
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
 

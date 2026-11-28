@@ -341,6 +341,7 @@ markers = [
 
     # Test types
     "unit: unit tests (isolated, fast)",
+    "loop_debug: unit tests whose code crosses threads keep asyncio debug mode on, which Core's test plugin turns on for every test (tests/src/unit/conftest.py)",
     "e2e: end-to-end tests with full system",
     "performance: performance and load tests",
 

@@ -21,7 +21,11 @@ from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 import custom_components.ha_mcp_tools.embedded_worker_teardown as wt
+
+pytestmark = pytest.mark.loop_debug
 
 
 def _park_reader_and_watcher(

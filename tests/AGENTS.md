@@ -377,6 +377,13 @@ The plugin enforces, for every test:
 - no thread, task or timer left behind (`_no_threads_left_by_the_test` in
   `src/unit/conftest.py` stops the per-process ones).
 
+It also turns on asyncio debug mode for every test. `src/unit/conftest.py`
+replaces that fixture: debug mode costs a stat of each frame's source file for
+every scheduled callback, so it stays off unless a module is marked
+`loop_debug`. Mark a module whose code runs a second event loop or calls into
+one from another thread; debug mode then raises on a loop call made from the
+wrong thread.
+
 ## Test Design Rules
 
 Every test under `tests/` follows these. Reviewers check new and changed
