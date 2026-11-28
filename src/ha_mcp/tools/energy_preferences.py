@@ -1,12 +1,12 @@
 """Read native Energy preferences, hash saved state and enrich statistic references."""
 
-import json
 import logging
 from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..utils.config_hash import compute_config_hash
+from .component_api import component_unusable_warning, get_component_caps
 from .core_contract import core_contract, energy_suggestions
 from .helpers import (
     exception_to_structured_error,
@@ -65,12 +65,14 @@ async def include_energy_suggestions(
     """Attach the meters Settings > Energy suggests; a failed read keeps the result."""
     try:
         suggestions = dict(await energy_suggestions(client))
-    except ToolError as err:
+    except ToolError:
         logger.warning("Energy meter suggestions failed", exc_info=True)
         suggestions = {
             "status": "unavailable",
-            "reason": f"{json.loads(str(err))['error']['message']}. If this "
-            "persists, update the HA-MCP component.",
+            "reason": component_unusable_warning(
+                await get_component_caps(client),
+                "the energy meter suggestions of Settings > Energy is unavailable",
+            ),
         }
     if suggestions["status"] == "unavailable":
         result.setdefault("warnings", []).append(suggestions["reason"])

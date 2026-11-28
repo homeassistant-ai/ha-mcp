@@ -42,6 +42,10 @@ async def test_energy_prefs_get_returns_expected_shape(mcp_client):
     # Native defaults are available through the component; without it an
     # unconfigured Core returns no prefs and the tool reports an empty config.
     if config:
+        # Core may add lists; the ones every supported Core has must stay.
+        assert {"energy_sources", "device_consumption", "device_consumption_water"} <= (
+            config.keys()
+        )
         assert all(isinstance(value, list) for value in config.values())
     else:
         assert "unavailable" in data["note"]

@@ -422,6 +422,7 @@ async def test_save_without_a_hash_is_refused_and_saves_nothing(
     ],
     ids=["meter_twice", "power_twice", "already_saved_twice", "distinct"],
 )
+@pytest.mark.parametrize("dry_run", [False, True], ids=["save", "preview"])
 async def test_a_device_list_cannot_gain_a_meter_used_twice(
     recorder_mock: Recorder,
     hass: HomeAssistant,
@@ -430,21 +431,29 @@ async def test_a_device_list_cannot_gain_a_meter_used_twice(
     saved: list[dict[str, Any]],
     submitted: list[dict[str, Any]],
     refused: bool,
+    dry_run: bool,
 ) -> None:
     """Core saves a device list that uses one meter or power sensor twice;
     Settings > Energy never builds one, so the tool refuses a new repeat and
-    leaves an existing one alone."""
+    leaves an existing one alone, in a preview as in a save."""
     await _set_up_energy(hass, hass_storage, {**_PREFS, "device_consumption": saved})
     tool = EnergyTools(core_client)
+
+    async def submit() -> Any:
+        if dry_run:
+            return await tool.ha_manage_energy_prefs(
+                mode="set", dry_run=True, config={"device_consumption": submitted}
+            )
+        return await _save_key(tool, "device_consumption", submitted)
 
     with sent_messages(core_client) as spy:
         if refused:
             with pytest.raises(ToolError, match="VALIDATION_INVALID_PARAMETER"):
-                await _save_key(tool, "device_consumption", submitted)
+                await submit()
         else:
-            await _save_key(tool, "device_consumption", submitted)
+            await submit()
 
-    assert bool(_sent(spy, "energy/save_prefs")) is not refused
+    assert bool(_sent(spy, "energy/save_prefs")) is (not refused and not dry_run)
 
 
 @pytest.mark.usefixtures("energy")

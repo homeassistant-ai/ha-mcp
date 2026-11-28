@@ -65,6 +65,23 @@ def _new_device_repeats(config: dict[str, Any], current: dict[str, Any]) -> list
     ]
 
 
+def _refuse_new_repeats(
+    config: dict[str, Any], current: dict[str, Any], *, dry_run: bool
+) -> None:
+    if repeats := _new_device_repeats(config, current):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "A device list would use the same meter or power sensor "
+                f"twice: {', '.join(repeats)}",
+                context={"mode": "set", "dry_run": dry_run, "repeats": repeats},
+                suggestions=[
+                    "Each device of a list has its own meter and power sensor, as in Settings > Energy",
+                ],
+            )
+        )
+
+
 def _flatten_validation_errors(raw: Any) -> list[dict[str, Any]]:
     """Add paths for readability while preserving native issue objects as details."""
 
@@ -186,9 +203,10 @@ class EnergyTools:
             ),
         ] = False,
     ) -> dict[str, Any]:
-        """Manage the Home Assistant Energy dashboard preferences: its energy
-        sources (grid, solar, battery, gas, water, home) and its device
-        consumption lists.
+        """Manage the Home Assistant Energy dashboard preferences.
+
+        The preferences are the dashboard's energy sources (grid, solar,
+        battery, gas, water, home) and its device consumption lists.
 
         WHEN NOT TO USE:
         - To create the statistics themselves: integrations and sensors
@@ -269,6 +287,11 @@ class EnergyTools:
 
     async def _dry_run(self, config: dict[str, Any]) -> dict[str, Any]:
         """Preview the actual native schema and label persisted-state checks separately."""
+        try:
+            current_prefs = (await get_energy_prefs(self._client))["config"]
+        except ToolError:
+            current_prefs = {}  # nothing Core can read back is saved to repeat
+        _refuse_new_repeats(config, current_prefs, dry_run=True)
         validation = await validate_energy_proposal(self._client, config)
         current_errors, failure, native_validation = await self._post_save_validate()
         result: dict[str, Any] = {
@@ -307,18 +330,7 @@ class EnergyTools:
                 "config"
             ]
             self._check_config_hash(config, config_hash, current_prefs)
-            if repeats := _new_device_repeats(config, current_prefs):
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        "A device list would use the same meter or power sensor "
-                        f"twice: {', '.join(repeats)}",
-                        context={"mode": "set", "repeats": repeats},
-                        suggestions=[
-                            "Each device of a list has its own meter and power sensor, as in Settings > Energy",
-                        ],
-                    )
-                )
+            _refuse_new_repeats(config, current_prefs, dry_run=False)
 
             save_result = await self._client.send_websocket_message(save_payload)
             if not save_result.get("success"):

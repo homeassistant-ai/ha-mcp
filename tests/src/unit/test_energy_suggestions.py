@@ -233,12 +233,15 @@ async def test_a_timed_out_read_leaves_the_users_frontend_data_loading(
     monkeypatch.setattr(cd, "CARD_WORK_SECONDS", 0.5)
     browser = hass.async_create_task(async_user_store(hass, hass_admin_user.id))
 
-    result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
-        mode="get", include_suggestions=True
-    )
-    release.set()
+    try:
+        result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
+            mode="get", include_suggestions=True
+        )
+    finally:
+        release.set()
+        loaded = await browser
 
     assert result["energy_suggestions"]["status"] == "unavailable"
-    assert "Timeout" in result["energy_suggestions"]["reason"]
-    assert (await browser).data == {}
+    assert COMPONENT_VIA_MARKETPLACE in result["energy_suggestions"]["reason"]
+    assert loaded.data == {}
     assert (await async_user_store(hass, hass_admin_user.id)).data == {}
