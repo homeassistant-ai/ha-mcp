@@ -1497,7 +1497,7 @@
   {
     "name": "ha_manage_energy_prefs",
     "title": "Manage Energy Dashboard Preferences",
-    "description": "Manage the Home Assistant Energy dashboard preferences: its energy\nsources (grid, solar, battery, gas, water, home) and its device\nconsumption lists.\n\nWHEN NOT TO USE:\n- To create the statistics themselves: integrations and sensors\n  provide them, and they must exist before they are referenced here.\n\nWHEN TO USE:\n- To add, change or remove one source or device: read its list with\n  mode='get', edit it, and send that key back with its\n  config_hash_per_key entry, as Settings > Energy does. A key with no\n  entry there (nothing saved yet) is sent with the full config_hash.\n- To add a meter that is not in the dashboard yet: mode='get' with\n  include_suggestions=True names the slots each suggested meter fills.\n\nRELATED TOOLS: Use ha_get_history(source=\"statistics\") with the returned\nstatistic IDs for consumption, totals, and trends. Metadata comes directly\nfrom the running Core, including stored and display units.\n\nCAVEATS:\n- Core replaces each submitted key whole: a list sent with one entry\n  removes every other entry of that key.\n- A config_hash that no longer matches is refused with RESOURCE_LOCKED\n  (the offending keys in mismatched_keys) and nothing is saved.\n- Writes need an administrator token; Home Assistant rejects the save\n  otherwise.\n- After a save, the tool calls ``energy/validate`` and returns its\n  issues (missing statistics, unit mismatches) as\n  ``post_save_validation_errors``; the save stands regardless.\n\nEXAMPLES:\n- ha_manage_energy_prefs(mode=\"get\", include_schema=True)\n- Add a gas device after a get: ha_manage_energy_prefs(mode=\"set\", config={\"device_consumption_gas\": [<existing entries>, {\"stat_consumption\": \"sensor.boiler_gas\"}]}, config_hash={\"device_consumption_gas\": \"<its config_hash_per_key value>\"})",
+    "description": "Manage the Home Assistant Energy dashboard preferences.\n\nThe preferences are the dashboard's energy sources (grid, solar,\nbattery, gas, water, home) and its device consumption lists.\n\nWHEN NOT TO USE:\n- To create the statistics themselves: integrations and sensors\n  provide them, and they must exist before they are referenced here.\n\nWHEN TO USE:\n- To add, change or remove one source or device: read its list with\n  mode='get', edit it, and send that key back with its\n  config_hash_per_key entry, as Settings > Energy does. A key with no\n  entry there (nothing saved yet) is sent with the full config_hash.\n- To add a meter that is not in the dashboard yet: mode='get' with\n  include_suggestions=True names the slots each suggested meter fills.\n\nRELATED TOOLS: Use ha_get_history(source=\"statistics\") with the returned\nstatistic IDs for consumption, totals, and trends. Metadata comes directly\nfrom the running Core, including stored and display units.\n\nCAVEATS:\n- Core replaces each submitted key whole: a list sent with one entry\n  removes every other entry of that key.\n- A config_hash that no longer matches is refused with RESOURCE_LOCKED\n  (the offending keys in mismatched_keys) and nothing is saved.\n- Writes need an administrator token; Home Assistant rejects the save\n  otherwise.\n- After a save, the tool calls ``energy/validate`` and returns its\n  issues (missing statistics, unit mismatches) as\n  ``post_save_validation_errors``; the save stands regardless.\n\nEXAMPLES:\n- ha_manage_energy_prefs(mode=\"get\", include_schema=True)\n- Add a gas device after a get: ha_manage_energy_prefs(mode=\"set\", config={\"device_consumption_gas\": [<existing entries>, {\"stat_consumption\": \"sensor.boiler_gas\"}]}, config_hash={\"device_consumption_gas\": \"<its config_hash_per_key value>\"})",
     "inputSchema": {
       "properties": {
         "mode": {
@@ -2414,7 +2414,7 @@
   {
     "name": "ha_get_automation_traces",
     "title": "Get Automation Traces",
-    "description": "Get execution traces for automations and scripts to debug issues.\n\nTraces show what triggered a run, which conditions passed or failed,\nwhich actions executed, any errors, and variable values during\nexecution. Home Assistant keeps only the most recent runs of each\nautomation or script (its stored_traces setting), so older runs are\nnot available.\n\nDo not use this tool for general log history or recorder statistics;\nuse `ha_get_logs` for logs and `ha_get_history` for history/statistics.\n\nUSAGE MODES:\n1. List recent traces (omit run_id and context_id).\n   ha_get_automation_traces(\"automation.motion_light\")\n   ha_get_automation_traces(domain=\"automation\")\n2. Get a detailed trace (provide run_id): returns Core's extended trace\n   dict unchanged, including config, raw step trace, context, errors\n   and variables. Pass `sections` to keep only named top-level keys\n   (plus 'logbook' for the run's logbook); a requested name the run\n   lacks is reported in `warnings` and the run's own keys are listed.\n   An empty `sections` string means omitted.\n   ha_get_automation_traces(\"automation.motion_light\", run_id=\"1705312800.123456\")\n   ha_get_automation_traces(domain=\"automation\", item_id=\"uid\", run_id=\"...\")\n3. Resolve a trace by context (provide context_id): the response\n   selects Core's run for that context and reports `context_match` as\n   `trace` or `parent`. With the ha_mcp_tools component,\n   `context_other_matches` lists the other runs that matched the\n   context id (own or triggering parent); Core's own `trace/contexts`\n   keeps one run per context id. A context Core does not hold is\n   reported as not found with a hint that the component resolves\n   triggering (parent) contexts.\n   ha_get_automation_traces(context_id=\"01J...\")\n\nRESPONSE FIELDS:\n- A detail response is Core's extended `trace/get` dict: `config`,\n  `trace`, `context`, `timestamp`, `state`, `error`,\n  `script_execution`, `blueprint_inputs` and any run-specific fields.\n- `success`, `run_id`, `domain` and `item_id` identify the run.\n  `entity_id` is present when the caller supplied it; a context-only\n  lookup returns Core's `domain`/`item_id` instead of inventing one.\n- `context_match` is `trace` or `parent`; `context_scanned` reports\n  how many stored runs the ha_mcp_tools component inspected while\n  resolving the context id, and is 0 when Core's own-context map\n  answered.\n- `logbook_entries`, `logbook_transport`, `logbook_total` and\n  `logbook_truncated` describe the run's logbook rows.",
+    "description": "Get execution traces for automations and scripts to debug issues.\n\nTraces show what triggered a run, which conditions passed or failed,\nwhich actions executed, any errors, and variable values during\nexecution. Home Assistant keeps only the most recent runs of each\nautomation or script (its stored_traces setting), so older runs are\nnot available.\n\nDo not use this tool for general log history or recorder statistics;\nuse `ha_get_logs` for logs and `ha_get_history` for history/statistics.\n\nUSAGE MODES:\n1. List recent traces (omit run_id and context_id).\n   ha_get_automation_traces(\"automation.motion_light\")\n   ha_get_automation_traces(domain=\"automation\")\n2. Get a detailed trace (provide run_id): returns Core's extended trace\n   dict unchanged, including config, raw step trace, context, errors\n   and variables. Pass `sections` to keep only named top-level keys\n   (plus 'logbook' for the run's logbook); a requested name the run\n   lacks is reported in `warnings` and the run's own keys are listed.\n   An empty `sections` string means omitted.\n   ha_get_automation_traces(\"automation.motion_light\", run_id=\"1705312800.123456\")\n   ha_get_automation_traces(domain=\"automation\", item_id=\"uid\", run_id=\"...\")\n3. Resolve a trace by context (provide context_id): the response\n   selects Core's run for that context and reports `context_match` as\n   `trace` or `parent`. With the ha_mcp_tools component,\n   `context_other_matches` lists the other runs that matched the\n   context id (own or triggering parent); Core's own `trace/contexts`\n   keeps one run per context id. A context Core does not hold is\n   reported as not found with a hint that the component resolves\n   triggering (parent) contexts.\n   ha_get_automation_traces(context_id=\"01J...\")\n\nRESPONSE FIELDS:\n- A detail response is Core's extended `trace/get` dict: `config`,\n  `trace`, `context`, `timestamp`, `state`, `error`,\n  `script_execution`, `blueprint_inputs` and any run-specific fields.\n- `success`, `run_id`, `domain` and `item_id` identify the run.\n  `entity_id` is present when the caller supplied it; a context-only\n  lookup returns Core's `domain`/`item_id` instead of inventing one.\n- `context_match` is `trace` or `parent`; `context_scanned` reports\n  how many stored runs the ha_mcp_tools component inspected while\n  resolving the context id, and is 0 when Core's own-context map\n  answered.\n- `logbook_entries`, `logbook_transport`, `logbook_total` and\n  `logbook_truncated` describe the run's logbook rows. `logbook_total`\n  is null only when the read stopped before counting them all; then\n  `logbook_total_lower_bound` says how many were seen. Read the rest\n  of a truncated run with ha_get_logs(source='logbook', context_id=...).",
     "inputSchema": {
       "properties": {
         "entity_id": {
@@ -2601,27 +2601,27 @@
   {
     "name": "ha_get_logs",
     "title": "Get Logs",
-    "description": "Get Home Assistant logs from various sources.\n\nPrefer source='system' for triage: it returns HA's own deduplicated\nsystem_log entries with counts, first_occurred and the full exception\ntraceback, and its counts run since each error first occurred. error_log with\nstructured=True counts only what is inside the fetched window (reported\nas window_start/window_end; every install reads a capped window) and\ndrops tracebacks; structured=False returns the raw records instead, so\nit covers what falls outside system_log's WARNING+ in-memory buffer. Use\nstructured=True for the per-component rollup; in structured mode\nlimit/order do not apply: issues are ranked by count, then severity,\nthen recency, over a fixed deep window.\n\nRaw-text sources (error_log, supervisor, system_service) read a bounded\nwindow per call, so level/search filter and limit slice within that\nwindow only; window_lines reports the size requested. With hours_back,\nsupervisor and system_service read the journal's own time window\ninstead. Logbook and hours_back responses carry has_more plus a\npagination_hint; error_log, fault_log and supervisor/system_service\npage reads carry has_more with a next_offset to pass back while it\nstays true.",
+    "description": "Get Home Assistant logs from various sources.\n\nPrefer source='system' for triage: it returns HA's own deduplicated\nsystem_log entries with counts, first_occurred and the full exception\ntraceback, and its counts run since each error first occurred. error_log with\nstructured=True counts only what is inside the fetched window (reported\nas window_start/window_end; every install reads a capped window) and\ndrops tracebacks; structured=False returns the raw records instead, so\nit covers what falls outside system_log's WARNING+ in-memory buffer. Use\nstructured=True for the per-integration rollup; in structured mode\nlimit/order do not apply: issues are ranked by count, then severity,\nthen recency, over a fixed deep window.\n\nRaw-text sources (error_log, supervisor, system_service) read a bounded\nwindow per call, so level/search filter and limit slice within that\nwindow only; window_lines reports the size requested. With hours_back,\nsupervisor and system_service read the journal's own time window\ninstead. Logbook and hours_back responses carry has_more plus a\npagination_hint; error_log, fault_log and supervisor/system_service\npage reads carry has_more with a next_offset to pass back while it\nstays true.\n\nExact windows: start_time and end_time with a source return that\nsource's lines in the window. With sources they return one merged\ntimeline of records instead; pass next_start_time back as start_time\nto continue. boot, latest, identifier and listing take only limit,\nsearch and order.\n\nEXAMPLES:\n- Timeline: ha_get_logs(sources=[\"core\", \"supervisor\"],\n  start_time=\"2026-01-05T10:00:00+00:00\", end_time=\"2026-01-05T10:05:00+00:00\")\n- Core log of the previous boot: ha_get_logs(source=\"error_log\", boot=-1)",
     "inputSchema": {
       "properties": {
         "source": {
           "type": "Literal['logbook', 'system', 'error_log', 'supervisor', 'system_service', 'logger', 'fault_log']",
-          "description": "'logbook': entity state-change history. 'system': HA's structured system_log entries (errors, warnings) with full exception tracebacks; search also matches those exceptions. 'error_log': raw log text (home-assistant.log on container/pip installs; HA Core's journald stream on Supervisor-backed installs), grouped into records: a header line starts one and every following line that is not itself a header joins it — traceback frames, the blank lines around chained exceptions, and non-HA banners such as s6-overlay restart lines. 'supervisor': app (add-on) container logs (needs slug). 'system_service': Supervisor-managed system service logs (needs slug). 'logger': effective log level per integration (confirms ha_set_integration(log_level=...) changes took effect). 'fault_log': HA Core's faulthandler crash dump (home-assistant.log.fault), written only when HA dies from a native fatal signal, which never reaches journald or error_log; empty on a healthy install (crash_recorded=False); whole crash blocks are ordered with each block's lines kept in place; reads through the 'HA-MCP File & YAML Tools' entry.",
+          "description": "'logbook': entity state-change history, or the actions called with action_calls. 'system': HA's structured system_log entries (errors, warnings) with full exception tracebacks; search also matches those exceptions. 'error_log': raw log text (home-assistant.log on container/pip installs; HA Core's journald stream on Supervisor-backed installs), grouped into records: a header line starts one and every following line that is not itself a header joins it — traceback frames, the blank lines around chained exceptions, and non-HA banners such as s6-overlay restart lines. 'supervisor': app (add-on) container logs (needs slug). 'system_service': Supervisor-managed system service logs (needs slug). 'logger': effective log level per integration (confirms ha_set_integration(log_level=...) changes took effect). 'fault_log': HA Core's faulthandler crash dump (home-assistant.log.fault), written only when HA dies from a native fatal signal, which never reaches journald or error_log; empty on a healthy install (crash_recorded=False); whole crash blocks are ordered with each block's lines kept in place; reads through either HA-MCP component entry.",
           "default": "logbook"
         },
         "limit": {
           "type": "int | None",
-          "description": "Max entries/lines to return. For source='error_log' with structured=False it bounds returned lines: whole records are selected within it, and a record longer than it is cut (header and last lines kept) with a warning naming how many lines were cut. Does not apply to source='error_log' with structured=True. On a supervisor/system_service page read (see offset) it counts journal entries, and an entry can print several lines.",
+          "description": "Max entries/lines to return. For source='error_log' with structured=False it bounds returned lines: whole records are selected within it, and a record longer than it is cut (header and last lines kept) with a warning naming how many lines were cut. Does not apply to source='error_log' with structured=True. On a supervisor/system_service page read (see offset) it counts journal entries, and an entry can print several lines. A timeline (sources) counts records and keeps the records of one instant together, so it can return a few more.",
           "default": null
         },
         "search": {
           "type": "str | None",
-          "description": "Keyword filter on entries/lines. Logbook searches the displayed name and message together (e.g. 'Home Assistant started'), and the entity ID. For source='system' it matches message, name and exception text; for the raw error_log path it matches any line of a record, so a traceback frame brings back its header and siblings. Structured error_log mode matches message and logger name only; source='logger' matches the integration domain.",
+          "description": "Keyword filter on entries/lines. Logbook searches the displayed name and message together (e.g. 'Home Assistant started'), and the entity ID; an action call matches on domain.service. For source='system' it matches message, name and exception text; for the raw error_log path it matches any line of a record, so a traceback frame brings back its header and siblings. Structured error_log mode matches message and logger name only; source='logger' matches the integration domain.",
           "default": null
         },
         "order": {
           "type": "Literal['newest', 'oldest'] | None",
-          "description": "Sort order for time-ordered sources (logbook, system, error_log, supervisor, system_service, fault_log): 'newest' returns most-recent first; 'oldest' returns chronological-first. For error_log, supervisor and system_service it sets the read direction of the newest lines read. A supervisor/system_service page read (hours_back, no search) is always oldest-first, so this may be omitted there; 'newest' is answered oldest-first with a warning. Default 'newest'. fault_log orders whole crash blocks; error_log orders whole records and keeps each record's lines in place. Ignored for source='logger', and for source='error_log' with structured=True.",
+          "description": "Sort order for time-ordered sources (logbook, system, error_log, supervisor, system_service, fault_log): 'newest' returns most-recent first; 'oldest' returns chronological-first. For error_log, supervisor and system_service it sets the read direction of the newest lines read. A supervisor/system_service page read (hours_back, no search) is always oldest-first, so this may be omitted there; 'newest' is answered oldest-first with a warning, as is an exact window or timeline (start_time). Default 'newest'. fault_log orders whole crash blocks; error_log orders whole records and keeps each record's lines in place. Ignored for source='logger', and for source='error_log' with structured=True.",
           "default": null
         },
         "hours_back": {
@@ -2629,7 +2629,7 @@
           "constraints": {
             "ge": 1
           },
-          "description": "How many hours back to read. Logbook (default 1), supervisor and system_service. For Logbook continuation see offset. For the journal sources, only when given: the journal serves that window, from its start to the journal's end, one page at a time, oldest-first (see offset); has_more says more of it remains. With search the whole window is read at once, up to 10,000 entries: window_complete says whether every entry of the window was searched, and when false only the newest were.",
+          "description": "How many hours back to read. Logbook (default 1), supervisor and system_service. Without a current component, HA-MCP caps Logbook reads at 24 hours. For the journal sources, only when given: the journal serves that window, from its start to the journal's end, one page at a time, oldest-first (see offset); has_more says more of it remains. With search the whole window is read at once, up to 10,000 entries: window_complete says whether every entry of the window was searched, and when false only the newest were.",
           "default": null
         },
         "entity_id": {
@@ -2649,18 +2649,28 @@
         },
         "end_time": {
           "type": "str | None",
-          "description": "Logbook only: end of the window (ISO datetime).",
+          "description": "End of the window, ISO 8601. Logbook: defaults to now, and a time without an offset is Home Assistant's local time. The other sources need it with start_time, both with a UTC offset.",
           "default": null
         },
         "offset": {
           "type": "int | str",
-          "description": "For a whole-instance Logbook cursor, pass next_offset as offset with the same search and order. The cursor pins the window and its first-page match count. For an integer next_offset, reuse the original hours_back and returned end_time. Scoped Logbook reads provide pagination_hint with those arguments. Page deeper into source='logbook', 'error_log', 'fault_log', and supervisor/system_service on a page read: hours_back and no search (ignored otherwise). There it is the opaque token a previous page returned in 'next_offset', which continues from an exact journal entry in the same window; pass it with the same slug (hours_back may be omitted). An integer skips that many entries from the window's first. A page's total_lines is its line count. On error_log it counts raw log lines back from the newest entry, or is the opaque token a previous page returned in 'next_offset' on Supervisor/journald installs, which keeps paging exact while new log lines arrive (`structured=True` accepts and returns that token too); on fault_log it counts lines from the start of the assembled crash text. Pass the response's 'next_offset' to continue while 'has_more' is true.",
+          "description": "For a Logbook cursor, pass next_offset as offset with the same filters, search and order. HA-MCP caps recorder pages per call. When total_entries is null, total_entries_lower_bound counts verified matches, and a page can come back short or empty with has_more true: keep following next_offset. For integer offsets reuse hours_back and end_time. Page deeper into source='logbook', 'error_log', 'fault_log', and supervisor/system_service on a page read: hours_back and no search (ignored otherwise). There it is the opaque token a previous page returned in 'next_offset', which continues from an exact journal entry in the same window; pass it with the same slug (hours_back may be omitted). An integer skips that many entries from the window's first. A page's total_lines is its line count. On error_log it counts raw log lines back from the newest entry, or is the opaque token a previous page returned in 'next_offset', which keeps paging exact while new log lines arrive (`structured=True` accepts and returns that token too); with integration, and in an exact raw window (start_time), it is an integer; on fault_log it counts lines from the start of the assembled crash text. Pass the response's 'next_offset' to continue while 'has_more' is true.",
           "default": 0
         },
         "compact": {
           "type": "bool",
-          "description": "logbook / system only: save context. Logbook strips attribute dicts; system keeps the start and end of each message string within 2000 characters (counted in 'truncated_messages'). search still matches the full message; text inside the cut is not shown. To read one message whole, pass False with a narrow search and limit=1.",
+          "description": "Logbook returns every native field in either mode. For system logs, compact mode keeps the start and end of each message string within 2000 characters (counted in 'truncated_messages'). search still matches the full message; text inside the cut is not shown. To read one message whole, pass False with a narrow search and limit=1.",
           "default": true
+        },
+        "action_calls": {
+          "type": "bool",
+          "description": "Logbook only. Read admin-only action calls and their service data for the time window. Omit entity, device and context filters.",
+          "default": false
+        },
+        "integration": {
+          "type": "str | None",
+          "description": "Filter system entries or the raw Core log by integration domain, including its library loggers.",
+          "default": null
         },
         "level": {
           "type": "str | None",
@@ -2669,7 +2679,7 @@
         },
         "structured": {
           "type": "bool",
-          "description": "source='error_log' only. When True, return a deduplicated, component-grouped summary of the log (counted issues sorted by frequency) instead of raw text. Ignored for other sources.",
+          "description": "source='error_log' only. When True, return a deduplicated summary of the log grouped by integration (counted issues sorted by frequency) instead of raw text. Ignored for other sources.",
           "default": false
         },
         "top_n": {
@@ -2680,9 +2690,39 @@
           "description": "Max distinct issues to return when structured=True (default 20, capped at 500).",
           "default": null
         },
+        "start_time": {
+          "type": "str | None",
+          "description": "Start of an exact window, ISO 8601 with offset, for error_log, supervisor, system_service or sources. Logbook: the window's start, in place of hours_back.",
+          "default": null
+        },
+        "sources": {
+          "type": "list[str] | None",
+          "description": "Up to twelve timeline sources: core, supervisor, host, a plugin name or app:<slug>. The journal ones need a Supervisor install. A source that cannot be read is named in 'errors' and the others are returned.",
+          "default": null
+        },
+        "boot": {
+          "type": "int | str | None",
+          "description": "Journal boot for error_log, supervisor or system_service: an offset (0 current, -1 previous) or a boot ID from listing='boots'.",
+          "default": null
+        },
+        "identifier": {
+          "type": "str | None",
+          "description": "Syslog identifier in the host journal (source='system_service', slug='host'), from listing='identifiers'.",
+          "default": null
+        },
+        "latest": {
+          "type": "bool",
+          "description": "Read since the app or service container last started (error_log, supervisor, system_service; not the host).",
+          "default": false
+        },
+        "listing": {
+          "type": "Literal['boots', 'identifiers'] | None",
+          "description": "List the host journal's boots or syslog identifiers instead of reading lines (Supervisor installs).",
+          "default": null
+        },
         "slug": {
           "type": "str | None",
-          "description": "source='supervisor': app slug, e.g. 'core_mosquitto' (use ha_get_app() to list installed slugs). source='system_service': service name, one of supervisor, host, core, dns, audio, multicast — here 'supervisor' is the Supervisor service's own logs, not an app with that name.",
+          "description": "source='supervisor': app slug, e.g. 'core_mosquitto' (use ha_get_app() to list installed slugs). source='system_service': a Supervisor service name, e.g. host or core. Here 'supervisor' is the Supervisor service's own logs, not an app with that name.",
           "default": null
         }
       }
