@@ -211,6 +211,21 @@ async def test_ignore_of_a_flow_core_does_not_list_for_the_domain_ignores_nothin
     assert hass.config_entries.async_entries(STEPS, include_ignore=True) == []
 
 
+async def test_ignore_with_an_empty_title_is_refused_not_answered(
+    hass: HomeAssistant, flow_tools: IntegrationTools
+) -> None:
+    """An empty ignore must not fall through to continuing the flow."""
+    flow_id = await start_discovery(hass)
+
+    body = await rejected_call_body(
+        flow_tools.ha_set_integration(domain=STEPS, flow_id=flow_id, ignore="")
+    )
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert config_flow_ids(hass) == [flow_id]
+    assert hass.config_entries.async_entries(STEPS, include_ignore=True) == []
+
+
 async def test_ignore_refuses_a_reauth_flow_and_keeps_the_entry(
     hass: HomeAssistant, flow_tools: IntegrationTools, hub: MockConfigEntry
 ) -> None:

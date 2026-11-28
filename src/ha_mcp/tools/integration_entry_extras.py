@@ -13,8 +13,6 @@ import asyncio
 import logging
 from typing import Any
 
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
-
 from .config_entry_flow_errors import FlowRef
 from .config_flows_in_progress import flows_of_entry, read_flows_in_progress
 from .config_helpers.describe import describe_step
@@ -55,8 +53,6 @@ async def _reconfigure_schema(
             menu_note="Pick one with ha_set_integration(entry_id=..., "
             "reconfigure=True, menu_choice=...).",
         )
-    except ToolError:
-        raise
     except Exception as exc:
         logger.warning("reconfigure schema of %s failed", entry_id, exc_info=True)
         warnings.append(

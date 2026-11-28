@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import refuse_component_entry
 from .config_flows_in_progress import ignore_flow, reject_ignore_conflicts
@@ -45,9 +46,15 @@ async def set_entry_settings_or_ignore(
         flow_id,
         {**others, "entry_id": entry_id, "subentry_id": subentry_id},
     )
-    return await ignore_flow(
-        client, str(domain).strip().lower(), str(flow_id), str(ignore)
+    title = validate_identifier_not_empty(
+        ignore,
+        "ignore",
+        suggestions=[
+            "Pass the title the ignored entry keeps, e.g. the discovery's "
+            "context.title_placeholders name."
+        ],
     )
+    return await ignore_flow(client, str(domain).strip().lower(), str(flow_id), title)
 
 
 def _reject_conflicts(entry_id: str | None, others: dict[str, Any]) -> None:
@@ -151,7 +158,10 @@ async def update_subentry(
         raise_core_refusal(
             "Home Assistant refused the subentry settings", result, context
         )
-    listed = await client.list_config_subentries(entry_id)
+    try:
+        listed = await client.list_config_subentries(entry_id)
+    except HomeAssistantConnectionError as exc:
+        listed = {"success": False, "error": str(exc)}
     rows = listed.get("result") if listed.get("success") else None
     subentry = next(
         (row for row in rows or [] if row.get("subentry_id") == subentry_id), None

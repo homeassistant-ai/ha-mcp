@@ -1537,7 +1537,7 @@ class IntegrationTools:
                 "menu_choice": menu_choice,
                 "abort": abort or None,
             }
-            if entry_settings is not None or ignore:
+            if entry_settings is not None or ignore is not None:
                 return await set_entry_settings_or_ignore(
                     self._client,
                     entry_id=entry_id,
