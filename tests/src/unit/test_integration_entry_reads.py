@@ -11,6 +11,7 @@ frontend has none.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -116,6 +117,27 @@ async def test_include_health_is_the_frontends_rating(
     assert [f["flow_id"] for f in health["flows"]["flows"]] == [flow_id]
     assert health["logs"]["errors"] == 1
     assert health["status"] == "error"
+
+
+@pytest.mark.skipif(not _RATES_HEALTH, reason="the health dialog arrives with 2026.12")
+@pytest.mark.usefixtures("fresh_card_state")
+async def test_concurrent_health_reads_all_get_rated(
+    component_core_client: HomeAssistantClient,
+    flow_tools: IntegrationTools,
+    hub: MockConfigEntry,
+) -> None:
+    """Reads at the same time share the frontend engine; none of them may
+    lock it for the others."""
+    tools = IntegrationTools(component_core_client)
+
+    reads = await asyncio.gather(
+        *(
+            tools.ha_get_integration(entry_id=hub.entry_id, include_health=True)
+            for _ in range(4)
+        )
+    )
+
+    assert all("health" in read for read in reads)
 
 
 @pytest.mark.parametrize("flow_client", ["without_component"], indirect=True)

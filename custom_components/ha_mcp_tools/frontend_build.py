@@ -463,13 +463,25 @@ class FrontendBuild:
         if key not in self._expressions:
             self._evaluate("export", self._module_body(module_id), expr, key)
             self._expressions.add(key)
-        out = self._js("apply_async", {"key": key, "reply": reply})
-        if "error" not in out:
-            # QuickJS runs on the thread it was created on.
-            pool = self._engine._threadpool
-            while pool.submit(self._engine.execute_pending_job).result():
+        engine = self._engine
+
+        def settle() -> Any:
+            # On the engine's own thread: start the helper, run its promise
+            # jobs and read the result as one step, so no other call lands in
+            # between.
+            started = engine._call(
+                "apply_async", {"key": key, "reply": reply}, run_gc=False
+            )
+            if "error" in started:
+                return started
+            while engine._context.execute_pending_job():
                 pass
-            out = self._js("settled", {})
+            return engine._call("settled", {}, run_gc=False)
+
+        # Held the way Function.__call__ holds it: the caller takes the lock,
+        # the engine's thread does the work.
+        with engine._lock:
+            out = engine._threadpool.submit(settle).result()
         if "error" in out:
             raise ValueError(out["error"])
         return out["value"]
