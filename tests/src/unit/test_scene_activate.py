@@ -19,8 +19,9 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from homeassistant import config as conf_util
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -524,19 +525,37 @@ async def test_a_scene_created_again_under_a_disabled_ones_id_is_named_disabled(
 async def _write_losing_the_state(
     hass: HomeAssistant, core_client: HomeAssistantClient, also: Callable[[], object]
 ) -> dict[str, Any]:
-    """Write the enabled ``movie_night`` while its state is gone when the wait
-    starts; ``also`` runs at that moment too."""
+    """Write the enabled ``movie_night`` while its state is gone from the
+    moment the wait starts; ``also`` runs at that moment too.
+
+    Core answers the write before its ``scene.reload`` has run, so the reload
+    may still add the state back during the wait: each state it writes is
+    removed again before anything else reads it.
+    """
+    unsubscribe: list[Callable[[], None]] = []
+
+    @callback
+    def keep_it_gone(event: Event[EventStateChangedData]) -> None:
+        if event.data["new_state"] is not None:
+            hass.states.async_remove("scene.film_night")
 
     def lose_the_state() -> None:
         hass.states.async_remove("scene.film_night")
+        unsubscribe.append(
+            async_track_state_change_event(hass, "scene.film_night", keep_it_gone)
+        )
         also()
 
-    with at_entity_wait(hass, lose_the_state):
-        return await ConfigSceneTools(core_client).ha_config_set_scene(
-            scene_id="movie_night",
-            config={"name": "Film Night", "entities": {"input_boolean.tv": "on"}},
-            MandatoryBPS=False,
-        )
+    try:
+        with at_entity_wait(hass, lose_the_state):
+            return await ConfigSceneTools(core_client).ha_config_set_scene(
+                scene_id="movie_night",
+                config={"name": "Film Night", "entities": {"input_boolean.tv": "on"}},
+                MandatoryBPS=False,
+            )
+    finally:
+        for stop in unsubscribe:
+            stop()
 
 
 async def test_an_enabled_scene_late_to_get_a_state_is_not_named_disabled(
