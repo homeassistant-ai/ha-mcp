@@ -213,7 +213,7 @@ def _window_sources(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     "A timed raw read takes source error_log, supervisor or "
-                    "system_service. A Logbook window takes hours_back with end_time.",
+                    "system_service. A Logbook window takes start_time or hours_back.",
                 )
             )
         _validate_log_slug(source, slug)

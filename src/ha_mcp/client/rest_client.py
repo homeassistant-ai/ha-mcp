@@ -49,7 +49,6 @@ from .exceptions import (
     HomeAssistantError as HomeAssistantError,
 )
 from .exceptions import SceneIdNotAnEntityError, websocket_close_error_type
-from .file_log_backlog import backlog_page
 from .models import ErrorLogPage
 from .service_identifiers import service_rest_path
 from .supervisor_client import make_supervisor_httpx_client
@@ -850,8 +849,7 @@ class HomeAssistantClient:
           ``APIErrorLog`` view (``api/__init__.py:89-90``) never registers.
           The hassio proxy reaches the same underlying log stream.
         - **External client → Container/pip HA** (neither of the above):
-          Core's ``system_log/subscribe_raw`` backlog when it covers the
-          window, else the whole-file ``/api/error_log``.
+          the whole-file ``/api/error_log``.
 
         The two Supervisor-backed branches express the window as a journald
         ``Range`` header, either anchored on the newest entry (integer
@@ -895,9 +893,11 @@ class HomeAssistantClient:
                     )
                     return await journald_page(window, offset, self._proxied_core_logs)
 
-                if page := await backlog_page(self, window, offset):
-                    return page
-                assert isinstance(offset, int)
+                if isinstance(offset, str):
+                    raise HomeAssistantAPIError(
+                        "A cursor token cannot be continued without the HA-MCP "
+                        "component on this install; start a new read without the token"
+                    )
                 response = await self._raw_request(
                     "GET", "/error_log", headers={"Accept": "text/plain"}
                 )
