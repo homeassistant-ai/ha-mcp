@@ -9,11 +9,17 @@ flow.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NoReturn
 
-from ..client.rest_client import HomeAssistantConnectionError
+from ..client.rest_client import (
+    _NO_ANSWER_ERRORS,
+    HomeAssistantCommandNotSent,
+    HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
+)
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import refuse_component_entry
+from .config_entry_flow_errors import ReconfigureStatus
 from .config_flows_in_progress import ignore_flow, reject_ignore_conflicts
 from .core_contract import command_payload
 from .helpers import raise_core_refusal, raise_tool_error, validate_identifier_not_empty
@@ -59,7 +65,13 @@ async def set_entry_settings_or_ignore(
 
 def _reject_conflicts(entry_id: str | None, others: dict[str, Any]) -> None:
     """entry_settings takes entry_id (and subentry_id for a subentry) only."""
-    given = sorted(name for name, value in others.items() if value)
+    # An empty selector of another mode is still that mode asked for.
+    selectors = ("domain", "flow_id", "ignore")
+    given = sorted(
+        name
+        for name, value in others.items()
+        if (value is not None if name in selectors else value)
+    )
     if entry_id is None or given:
         raise_tool_error(
             create_error_response(
@@ -85,7 +97,7 @@ async def update_entry_settings(
     }
     entry = await client.get_config_entry(entry_id)
     refuse_component_entry(entry.get("domain"), action="change", entry_id=entry_id)
-    result = await client.send_websocket_message(message)
+    result = await send_settings_write(client, message, {"entry_id": entry_id})
     if not result.get("success"):
         raise_core_refusal(
             "Home Assistant refused the entry settings", result, {"entry_id": entry_id}
@@ -153,7 +165,7 @@ async def update_subentry(
     }
     entry = await client.get_config_entry(entry_id)
     refuse_component_entry(entry.get("domain"), action="change", entry_id=entry_id)
-    result = await client.send_websocket_message(message)
+    result = await send_settings_write(client, message, context)
     if not result.get("success"):
         raise_core_refusal(
             "Home Assistant refused the subentry settings", result, context
@@ -173,3 +185,35 @@ async def update_subentry(
             f"{listed.get('error')}"
         ]
     return response
+
+
+async def send_settings_write(
+    client: Any, message: dict[str, Any], context: dict[str, Any]
+) -> dict[str, Any]:
+    """Send a settings write; a lost answer is reported as possibly applied."""
+    try:
+        result: dict[str, Any] = await client.send_websocket_message(message)
+    except HomeAssistantCommandNotSent:
+        raise
+    except (TimeoutError, *_NO_ANSWER_ERRORS) as exc:
+        _raise_no_answer(exc, message["type"], context)
+    return result
+
+
+def _raise_no_answer(
+    cause: BaseException, command: str, context: dict[str, Any]
+) -> NoReturn:
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.TIMEOUT_OPERATION
+            if isinstance(cause, TimeoutError | HomeAssistantCommandTimeout)
+            else ErrorCode.SERVICE_CALL_FAILED,
+            f"Home Assistant did not answer {command} ({type(cause).__name__}); "
+            "the change may have been applied",
+            suggestions=[
+                "Read the entry back with ha_get_integration(entry_id=...) "
+                "before retrying."
+            ],
+            context={**context, "status": ReconfigureStatus.APPLIED_BUT_UNVERIFIED},
+        )
+    )

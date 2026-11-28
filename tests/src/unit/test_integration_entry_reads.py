@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigSubentryDataWithId
@@ -23,8 +24,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandNotSent,
+    HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.integration_entry_health import NEEDS_COMPONENT
+from ha_mcp.tools.integration_entry_settings import send_settings_write
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_integrations import IntegrationTools
 from ha_mcp.tools.tools_system import SystemTools
@@ -275,6 +282,75 @@ async def test_entry_settings_rename_the_entry_and_set_its_system_options(
 
     assert (hub.title, hub.pref_disable_polling) == ("Garage", True)
     assert result["entry"]["title"] == "Garage"
+
+
+async def test_entry_settings_with_an_empty_ignore_is_refused(
+    flow_tools: IntegrationTools, hub: MockConfigEntry
+) -> None:
+    body = await rejected_call_body(
+        flow_tools.ha_set_integration(
+            entry_id=hub.entry_id, entry_settings={"title": "Garage"}, ignore=""
+        )
+    )
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert hub.title == "Hub"
+
+
+async def test_a_settings_write_whose_answer_is_lost_may_have_applied(
+    flow_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        flow_client,
+        "send_websocket_message",
+        AsyncMock(side_effect=HomeAssistantCommandTimeout("no answer")),
+    )
+
+    body = await rejected_call_body(
+        send_settings_write(
+            flow_client, {"type": "config_entries/update"}, {"entry_id": "e"}
+        )
+    )
+
+    assert body["status"] == "applied_but_unverified"
+
+
+async def test_a_settings_write_that_never_left_is_not_reported_as_applied(
+    flow_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a command that never left can be retried as it is."""
+    monkeypatch.setattr(
+        flow_client,
+        "send_websocket_message",
+        AsyncMock(side_effect=HomeAssistantCommandNotSent("no socket")),
+    )
+
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await send_settings_write(
+            flow_client, {"type": "config_entries/update"}, {"entry_id": "e"}
+        )
+
+
+async def test_a_subentry_rename_whose_read_back_fails_still_reports_the_rename(
+    hass: HomeAssistant,
+    flow_tools: IntegrationTools,
+    flow_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = _winged_entry(hass)
+    monkeypatch.setattr(
+        flow_client,
+        "list_config_subentries",
+        AsyncMock(side_effect=HomeAssistantConnectionError("closed")),
+    )
+
+    result = await flow_tools.ha_set_integration(
+        entry_id=entry.entry_id, subentry_id="wing", entry_settings={"title": "East"}
+    )
+
+    assert entry.subentries["wing"].title == "East"
+    assert result["success"] is True
+    assert "reading it back failed" in result["warnings"][0]
 
 
 async def test_an_entry_setting_core_does_not_take_reaches_core_and_is_refused(

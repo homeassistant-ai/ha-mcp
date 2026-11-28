@@ -11,10 +11,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..client.rest_client import (
-    HomeAssistantCommandTimeout,
-    HomeAssistantConnectionError,
-)
 from .component_api import ask_component, component_serves
 
 # The dialog's inputs that only Core's WebSocket API serves, by argument name.
@@ -49,11 +45,7 @@ async def read_entry_health(client: Any, entry_id: str | None = None) -> dict[st
         inputs[name] = reply.get("result")
     if entry_id is not None:
         inputs["entry_id"] = entry_id
-    try:
-        rated = await ask_component(client, "config_entry_health", **inputs)
-    except HomeAssistantCommandTimeout, HomeAssistantConnectionError:
-        # A failed component read counts as no component (custom-component.md).
-        rated = None
+    rated = await ask_component(client, "config_entry_health", **inputs)
     if rated is None or rated.get("status") not in ("available", "unavailable"):
         return {"status": "unavailable", "reason": NEEDS_COMPONENT}
     return rated
