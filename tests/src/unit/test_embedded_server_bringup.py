@@ -49,7 +49,10 @@ from ._embedded_server_core import embedded_server_env as embedded_server_env
 from ._embedded_server_core import import_hook as import_hook
 from ._embedded_server_core import package_index as package_index
 
-pytestmark = pytest.mark.usefixtures("embedded_server_env", "socket_enabled")
+pytestmark = [
+    pytest.mark.usefixtures("embedded_server_env", "socket_enabled"),
+    pytest.mark.loop_debug,
+]
 
 PIN = f"{STABLE}=={INDEX_VERSION}"
 OVERRIDE = {OPT_PIP_SPEC: "ha-mcp==99.0.0"}

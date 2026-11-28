@@ -17,6 +17,8 @@ from ha_mcp.client.websocket_client import (
     websocket_manager,
 )
 
+pytestmark = pytest.mark.loop_debug
+
 CROSS_LOOP_MESSAGE = "Future attached to a different loop"
 
 
