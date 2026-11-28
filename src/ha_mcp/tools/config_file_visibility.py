@@ -95,7 +95,15 @@ async def refuse_reading_hidden_definitions(
         )
     items = await ask_component(client, _CAPABILITY, paths=paths)
     if items is None:
-        _refuse_unchecked(tool_name, ErrorCode.SERVICE_CALL_FAILED, None)
+        _refuse_unchecked(
+            tool_name,
+            ErrorCode.SERVICE_CALL_FAILED,
+            None,
+            suggestions=[
+                'Look for the error in ha_get_logs(source="system")',
+                _LOAD_ERROR_SUGGESTIONS[1],
+            ],
+        )
     if "error" in items:
         if repairs:
             return

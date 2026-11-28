@@ -65,7 +65,8 @@ async def _load(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _items_in(config_dir: str, paths: list[str]) -> dict[str, Any]:
-    """Per domain, the items whose definition reads any of ``paths``."""
+    """Per domain, the items whose definition reads any of ``paths``, or
+    ``{"error": ...}`` when the configuration does not load."""
     try:
         conf = load_yaml_config_file(
             os.path.join(config_dir, YAML_CONFIG_FILE), Secrets(Path(config_dir))

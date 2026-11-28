@@ -15,7 +15,7 @@ backup manager.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -26,7 +26,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools import config_file_items
-from custom_components.ha_mcp_tools.config_file_items import WS_CONFIG_FILE_ITEMS
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
@@ -37,7 +36,6 @@ from ha_mcp.visibility.model import VisibilityConfig
 
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
-from .._command_faults import before_handling
 from .._config_dir_yaml import write_config_files
 from .._core_setup import set_up_tools_entry
 from .._tool_errors import error_body
@@ -501,33 +499,31 @@ async def test_a_delete_or_restore_runs_while_the_configuration_does_not_load(
         assert await _read(hass, BROKEN) == "[]\n"
 
 
-@pytest.mark.parametrize("failure", ["command", "walk"])
 async def test_a_repair_is_refused_when_the_check_fails(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     manager: bm.BackupManager,
     set_config: Callable[..., VisibilityConfig],
     monkeypatch: pytest.MonkeyPatch,
-    failure: str,
 ) -> None:
-    """Only a load error lets a repair through, not a check that fails: Core
-    answering the command with an error, or the walk of a configuration that
-    did load raising."""
+    """Only a load error lets a repair through: when the walk of a configuration
+    that did load fails, Core answers the command with an error, and the write
+    is refused with the way out of enforce mode."""
 
     def fail(*_args: Any) -> None:
         raise HomeAssistantError("check failed")
 
+    monkeypatch.setattr(config_file_items, "extract_domain_configs", fail)
     enforce_hiding(set_config, HIDDEN)
-    tools = FilesystemTools(component_core_client)
-    if failure == "walk":
-        monkeypatch.setattr(config_file_items, "extract_domain_configs", fail)
-        failing: AbstractContextManager[Any] = nullcontext()
-    else:
-        failing = before_handling(hass, WS_CONFIG_FILE_ITEMS, fail)
-    with pytest.raises(ToolError) as excinfo, failing:
-        await tools.ha_write_file(path=DEFINING, content="[]\n", overwrite=True)
+    with pytest.raises(ToolError) as excinfo:
+        await FilesystemTools(component_core_client).ha_write_file(
+            path=DEFINING, content="[]\n", overwrite=True
+        )
 
     assert error_code(excinfo) == "SERVICE_CALL_FAILED"
+    assert "turn off enforce mode" in " ".join(
+        error_body(excinfo)["error"]["suggestions"]
+    )
     assert await _read(hass, DEFINING) == SCRIPTS
     assert _file_snapshots(manager) == []
 
