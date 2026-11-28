@@ -217,6 +217,38 @@ class TestIntegrationManagement:
                 description="updated option is readable back",
             )
             assert verify_data["entry"]["options"]["hide_members"] is True
+            # The entry read carries the manifest and its flows; related on request.
+            assert verify_data["manifest"]["domain"] == "group"
+            assert verify_data["flows_in_progress"] == []
+            related = assert_mcp_success(
+                await mcp_client.call_tool(
+                    "ha_get_integration",
+                    {"entry_id": entry_id, "include_related": True},
+                ),
+                "Read the entry's related items",
+            )["related"]
+            assert len(related["entity"]) == 1
+
+            # ENTRY SETTINGS: rename and system options go to Core directly.
+            renamed = await mcp_client.call_tool(
+                "ha_set_integration",
+                {
+                    "entry_id": entry_id,
+                    "entry_settings": {
+                        "title": "Renamed e2e group",
+                        "pref_disable_new_entities": True,
+                    },
+                },
+            )
+            assert_mcp_success(renamed, "Rename the entry via entry_settings")
+            reread = assert_mcp_success(
+                await mcp_client.call_tool(
+                    "ha_get_integration", {"entry_id": entry_id}
+                ),
+                "Read the renamed entry",
+            )
+            assert reread["entry"]["title"] == "Renamed e2e group"
+            assert reread["entry"]["pref_disable_new_entities"] is True
         finally:
             await safe_call_tool(
                 mcp_client,

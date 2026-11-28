@@ -435,6 +435,8 @@ def warn_unknown_includes(result: dict[str, Any], includes: set[str]) -> None:
         "supervisor",
         "config_check",
         "dead_entities",
+        "config_flows",
+        "config_entry_health",
     }
     unknown = includes - VALID_INCLUDES
     if unknown:
