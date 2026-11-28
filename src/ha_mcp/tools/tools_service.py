@@ -1169,8 +1169,8 @@ class ServiceTools(EventCallMixin):
                 create_validation_error(
                     f"ws_command '{command_type}' is a streaming or two-phase "
                     "command; ha_call_service only sends one-shot "
-                    "request/response commands. For template rendering use "
-                    "ha_eval_template.",
+                    "request/response commands. For template rendering or "
+                    "waiting for a trigger (subscribe_trigger) use ha_eval_template.",
                     parameter="ws_command",
                 )
             )

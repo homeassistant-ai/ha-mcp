@@ -1,18 +1,22 @@
-"""``ha_eval_template``'s template and condition paths (#2522).
+"""``ha_eval_template``'s template, condition and trigger paths (#2522, #2632).
 
 How the tool turns Core's ``render_template`` answer into a response or a
 ``ToolError``, how the component's ``template_diagnose`` adds the failing
-line, and the ``test_condition`` route. The server's client is connected to
-the real ``hass``: Core renders every template and checks every condition, and
-``component_core_client`` adds the component's own commands.
+line, the ``test_condition`` route and the ``subscribe_trigger`` wait. The
+server's client is connected to the real ``hass``: Core renders every template
+and checks every condition, and ``component_core_client`` adds the component's
+own commands.
 """
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import anyio
 import pytest
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
@@ -37,6 +41,7 @@ from ._gateway import Gateway
 from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
 from ._tool_errors import error_body
+from ._ws_transport import abort_transport, until
 
 DIAGNOSE = "ha_mcp_tools/template_diagnose"
 # Runs far past any timeout; Core's sandbox caps a single range, so two nest.
@@ -49,6 +54,7 @@ async def _eval(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
     args: dict[str, Any] = {
         "template": None,
         "condition": None,
+        "trigger": None,
         "variables": None,
         "strict": False,
         "timeout": 3,
@@ -112,9 +118,14 @@ async def component_socket(
 class TestArguments:
     @pytest.mark.parametrize(
         "kwargs",
-        [{}, {"template": "{{ 1 }}", "condition": {"condition": "state"}}],
+        [
+            {},
+            {"template": "{{ 1 }}", "condition": {"condition": "state"}},
+            {"template": "{{ 1 }}", "trigger": {"trigger": "event"}},
+            {"condition": {"condition": "state"}, "trigger": {"trigger": "event"}},
+        ],
     )
-    async def test_exactly_one_of_template_or_condition(
+    async def test_exactly_one_of_template_condition_or_trigger(
         self, core_client: HomeAssistantClient, kwargs: dict[str, Any]
     ) -> None:
         error = await _eval_error(core_client, **kwargs)
@@ -360,6 +371,114 @@ class TestCondition:
 
         assert error["condition"] == condition
         assert "template" not in error
+
+
+_DOORBELL = {"trigger": "event", "event_type": "{{ kind }}"}
+# The templated event_type shows that ``variables`` reach the trigger's templates.
+_DOORBELL_WAIT: dict[str, Any] = {
+    "trigger": _DOORBELL,
+    "variables": {"kind": "door_bell"},
+}
+
+
+def _listening(hass: HomeAssistant) -> bool:
+    """Whether a trigger is attached to the ``door_bell`` event."""
+    return "door_bell" in hass.bus.async_listeners()
+
+
+class TestTrigger:
+    async def test_firing_returns_the_trigger_variables_and_stops_listening(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """The trigger's own templates see ``variables``; the first firing's
+        ``trigger`` variables come back and the subscription is released."""
+        wait = asyncio.create_task(_eval(core_client, **_DOORBELL_WAIT))
+        await until(lambda: _listening(hass))
+        hass.bus.async_fire("door_bell", {"button": "front"})
+        data = await wait
+        await hass.async_block_till_done()
+
+        assert data["success"] is True
+        assert data["trigger"] == _DOORBELL
+        assert data["triggered"] is True
+        assert data["variables"]["trigger"]["event"]["data"] == {"button": "front"}
+        assert not _listening(hass)
+
+    async def test_no_firing_within_the_timeout_is_not_an_error(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """The wait lasts the given timeout; a trigger without variables is
+        sent without them, which Core's schema requires."""
+        started = time.monotonic()
+        data = await _eval(
+            core_client,
+            trigger={"trigger": "event", "event_type": "door_bell"},
+            timeout=1,
+        )
+        elapsed = time.monotonic() - started
+        await hass.async_block_till_done()
+
+        assert 1 <= elapsed < 2.5
+        assert data["triggered"] is False
+        assert data["variables"] is None
+        assert not _listening(hass)
+
+    async def test_a_cancelled_wait_stops_listening(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A request cancelled mid-wait, as MCP cancels one, still releases
+        Core's subscription."""
+        scope = anyio.CancelScope()
+
+        async def wait() -> None:
+            with scope:
+                await _eval(core_client, **_DOORBELL_WAIT, timeout=30)
+
+        socket = await _socket(core_client)
+        task = asyncio.create_task(wait())
+        await until(lambda: _listening(hass))
+        # Once this answer is read, so is the subscription's result (see the
+        # dropped-connection test), so the cancel lands in the wait and not in
+        # the subscribe phase, whose cancellation the client handles itself.
+        await socket.send_command("get_config")
+        scope.cancel()
+        await asyncio.wait_for(task, timeout=5)
+
+        await until(lambda: not _listening(hass))
+
+    async def test_rejected_trigger_keeps_home_assistant_message(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        error = await _eval_error(core_client, trigger={"trigger": "nope"})
+
+        assert error["error"]["code"] == "VALIDATION_FAILED"
+        assert "nope" in error["error"]["message"]
+        assert "failed:" not in error["error"]["message"]
+        assert error["ha_error_code"]
+        assert error["trigger"] == {"trigger": "nope"}
+        assert "trigger schema" in " ".join(error["error"]["suggestions"])
+
+    async def test_dropped_connection_is_an_error_not_a_trigger_that_did_not_fire(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """The socket drops after Core accepted the subscription: the wait ends
+        in an error, not in triggered=false."""
+        socket = await _socket(core_client)
+        wait = asyncio.create_task(_eval(core_client, **_DOORBELL_WAIT))
+        await until(lambda: _listening(hass))
+        # The listener is attached, so Core has only the subscription's result
+        # left to send, and sends it before it reads this later command. Once
+        # this answer is read, so is that result.
+        await socket.send_command("get_config")
+        abort_transport(socket)
+
+        with pytest.raises(ToolError) as exc:
+            await asyncio.wait_for(wait, timeout=5)
+
+        error = error_body(exc)
+        assert error["error"]["code"].startswith("CONNECTION")
+        assert "waiting for the trigger" in error["error"]["message"]
+        assert error["trigger"] == _DOORBELL
 
 
 async def test_a_403_on_the_socket_gets_the_reverse_proxy_advice(

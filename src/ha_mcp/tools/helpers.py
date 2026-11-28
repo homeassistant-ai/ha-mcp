@@ -644,11 +644,16 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
     return ErrorCode.SERVICE_CALL_FAILED
 
 
+_CLIENT_REFUSAL_PREFIX = re.compile(
+    r"^(?:Command failed|subscribe_events failed|subscribe_command\('[^']*'\) failed): "
+)
+
+
 def core_error_message(error: object) -> str:
-    """Core's error text without the ``Command failed:`` prefix the WebSocket
-    client puts on a refused command (a result's ``error`` or the raised
+    """Core's error text without the prefix the WebSocket client puts on a
+    refused command or subscription (a result's ``error`` or the raised
     ``HomeAssistantCommandError``)."""
-    return str(error).removeprefix("Command failed: ")
+    return _CLIENT_REFUSAL_PREFIX.sub("", str(error), count=1)
 
 
 def raise_core_refusal(

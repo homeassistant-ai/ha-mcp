@@ -1,4 +1,5 @@
-"""Runtime control through ha_config_set_automation(enabled=..., run_actions=...)."""
+"""Runtime control through ha_config_set_automation(enabled=..., run_actions=...,
+run_sequence=...)."""
 
 from uuid import uuid4
 
@@ -166,3 +167,25 @@ async def test_run_actions_standalone_and_after_write(mcp_client, cleanup_tracke
     assert updated["actions_triggered"] is True
     assert not any("automation reload" in w for w in updated.get("warnings", []))
     await _last_triggered_after(mcp_client, entity_id, first)
+
+
+@pytest.mark.automation
+async def test_run_sequence_runs_actions_with_variables(mcp_client):
+    """Actions run as the editor runs one: variables reach them and the run's
+    response comes back."""
+    mcp = MCPAssertions(mcp_client)
+
+    result = await mcp.call_tool_success(
+        "ha_config_set_automation",
+        {
+            "run_sequence": [
+                {"variables": {"out": {"state": "{{ trigger.to_state.state }}"}}},
+                {"stop": "done", "response_variable": "out"},
+            ],
+            "variables": {"trigger": {"to_state": {"state": "on"}}},
+            "MandatoryBPS": False,
+        },
+    )
+
+    assert result["action"] == "run_sequence"
+    assert result["response"] == {"state": "on"}
