@@ -538,12 +538,12 @@ _BOOT_JS = f"""
 const SESSION_URL = {_SESSION_URL!r};
 const APP_BASE_URL = {_APP_PREFIX!r} + "settings";
 // Deep-link parameters the panel URL may carry into the embedded settings app.
-// The settings page already understands both (activateTabFromQuery): the tab to
-// open, and the pending approval card to scroll to. Anything else in the panel
-// query is dropped -- it is untrusted input and the app has no contract for it.
-// The tab is checked by shape, not against a hand-kept list of ids: the app
-// ignores one it does not know, and a list here would silently drop a tab added
-// later.
+// The settings page already understands them (activateTabFromQuery): the tab to
+// open, the pending approval card to scroll to, and the pending list itself for
+// a shortcut that has no token. Anything else in the panel query is dropped --
+// it is untrusted input and the app has no contract for it. The tab is checked
+// by shape, not against a hand-kept list of ids: the app ignores one it does not
+// know, and a list here would silently drop a tab added later.
 const PANEL_TAB_PATTERN = /^[a-z][a-z-]{{0,40}}$/;
 // Approval tokens are secrets.token_urlsafe(24): 32 URL-safe characters. The
 // length cap and the charset check keep a crafted link from carrying anything
@@ -608,6 +608,9 @@ function forwardedQuery(source) {{
   if (token && token.length <= APPROVAL_TOKEN_MAX_LENGTH && APPROVAL_TOKEN_PATTERN.test(token)) {{
     params.set("token", token);
   }}
+  // A dashboard shortcut has no token to point at, so it may ask for the
+  // pending list itself.
+  if (from.get("focus") === "pending") params.set("focus", "pending");
   return params;
 }}
 
