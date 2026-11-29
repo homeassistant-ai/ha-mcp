@@ -499,7 +499,9 @@ async def test_enrich_inherits_area_and_labels_from_the_device(
         "area": "Garage",
         "floor": "Downstairs",
         "labels": ["Auto"],
-        "aliases": [],
+        "aliases": er.async_get_entity_aliases(
+            hass, er.async_get(hass).entities["switch.plug"]
+        ),
         "full_name": _full_name(hass, "switch.plug"),
     }
 

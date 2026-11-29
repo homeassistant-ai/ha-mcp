@@ -8,7 +8,7 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantAPIError
-from ...storage_helper_types import SIMPLE_HELPER_TYPES
+from ...storage_helper_types import HELPER_PANEL_COLLECTIONS
 from ..component_api import component_supports, get_component_caps
 from ..dashboard_read_errors import no_stored_config
 from ..helpers import exception_to_structured_error, safe_progress
@@ -889,11 +889,8 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         direct ``deep_search`` path yields an empty map and
         storage-name-only matching.
         """
-        # Zones, people and tags have their own pages in Home Assistant.
-        helper_types = SIMPLE_HELPER_TYPES.difference({"zone", "person", "tag"})
-
         registry_by_uid = self._build_helper_registry_map(
-            prefetched_registry, helper_types
+            prefetched_registry, HELPER_PANEL_COLLECTIONS
         )
 
         results: list[dict[str, Any]] = []
@@ -907,7 +904,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     semaphore,
                     registry_by_uid=registry_by_uid,
                 )
-                for ht in sorted(helper_types)
+                for ht in sorted(HELPER_PANEL_COLLECTIONS)
             ],
             return_exceptions=True,
         )

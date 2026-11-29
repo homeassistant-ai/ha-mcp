@@ -139,6 +139,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "scenes",
                 "helpers",
                 "dashboards",
+                "config_entries",
                 "entity_total_matches",
                 "config_total_matches",
                 "count",

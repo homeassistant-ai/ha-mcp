@@ -144,6 +144,7 @@ CAPABILITIES: list[str] = [
     "search_editor_bodies",
     "search_entry_references",
     "search_disabled_entities",
+    "registry_name_search",
     # A flag on search: gates its additive result_fields request and generic
     # is_group/member_entity_ids response fields.
     "search_entity_membership",

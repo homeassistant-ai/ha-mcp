@@ -48,6 +48,7 @@ from .search.overview import (
     OverviewMixin,
     _OverviewInputs,
 )
+from .search.registry_names import search_registry_names
 from .search.response import (
     _compute_eligibility,
     _merge_partial_reason,
@@ -58,6 +59,16 @@ from .search.response import (
 from .search.state import StateMixin
 from .smart_search.graph import is_entity_id_shaped
 from .tool_hints import read_only_hints
+
+
+def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | None:
+    """Parse a search selector and attach validation errors to its parameter."""
+    try:
+        return parse_string_list_param(
+            value, parameter, allow_csv=parameter != "search_types"
+        )
+    except ValueError as exc:
+        raise_tool_error(create_validation_error(str(exc), parameter=parameter))
 
 
 def _check_editor_body_support(
@@ -231,6 +242,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description="Include disabled entity registry entries, even when they have no state. Requires the component."
             ),
         ] = False,
+        registry_type: Annotated[
+            Literal["device", "area", "floor", "label"] | None,
+            Field(
+                description="Search one registry by name using Home Assistant's native ranking and page size. Use with query, offset and optionally include_disabled for devices. Follow the returned next_offset."
+            ),
+        ] = None,
         include_config: Annotated[
             bool,
             Field(
@@ -401,29 +418,45 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             - Which automations use an entity: ha_search("light.bed_light")
             - All unavailable entities: ha_search(state_filter="unavailable")
         """
-        try:
-            parsed_search_types = parse_string_list_param(search_types, "search_types")
-        except ValueError as exc:
-            raise_tool_error(
-                create_validation_error(str(exc), parameter="search_types")
+        if registry_type is not None:
+            if not query or not query.strip():
+                raise_tool_error(
+                    create_validation_error(
+                        "Registry name search requires a query.", parameter="query"
+                    )
+                )
+            if (
+                domain_filter
+                or area_filter
+                or state_filter
+                or search_types is not None
+                or fields is not None
+                or result_fields is not None
+                or include_config
+                or group_by_domain
+                or per_domain_limit is not None
+                or not exact_match
+                or not include_hidden
+                or config_time_budget is not None
+                or limit != 10
+            ):
+                raise_tool_error(
+                    create_validation_error(
+                        "Registry name search accepts query, offset and include_disabled.",
+                        parameter="registry_type",
+                    )
+                )
+            return await search_registry_names(
+                self._client, query.strip(), registry_type, offset, include_disabled
             )
+        parsed_search_types = _search_list(search_types, "search_types")
         _validate_search_types(parsed_search_types)
-        try:
-            parsed_fields = parse_string_list_param(fields, "fields", allow_csv=True)
-        except ValueError as exc:
-            raise_tool_error(create_validation_error(str(exc), parameter="fields"))
+        parsed_fields = _search_list(fields, "fields")
 
         # Validate result_fields once up front so BOTH serving paths reject an
         # unknown enrichment key identically (the sub-paths re-parse the same raw
         # value for their own projection).
-        try:
-            parsed_result_fields = parse_string_list_param(
-                result_fields, "result_fields", allow_csv=True
-            )
-        except ValueError as exc:
-            raise_tool_error(
-                create_validation_error(str(exc), parameter="result_fields")
-            )
+        parsed_result_fields = _search_list(result_fields, "result_fields")
         _validate_result_field_names(parsed_result_fields)
 
         # Normalise the caller-input strings once; the eligibility helper

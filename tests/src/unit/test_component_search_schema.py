@@ -15,6 +15,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import llm
+from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools import websocket_api
 from custom_components.ha_mcp_tools.websocket_api import system
@@ -43,6 +46,7 @@ _RETAINED = {
     "exact_match",
     "include_hidden",
     "include_disabled",
+    "registry_type",
     "limit",
     "offset",
     "result_fields",
@@ -105,6 +109,29 @@ async def _assert_original_catalog(client: HomeAssistantClient, tool: Tool) -> N
     transform = ComponentSearchSchemaTransform(client)
     assert (await transform.list_tools([tool]))[0] is tool
     assert await transform.get_tool("ha_search", AsyncMock(return_value=tool)) is tool
+
+
+async def test_registry_name_search_uses_cores_aliases_and_pagination(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    assert await async_setup_component(hass, "llm", {})
+    assert await async_setup_component(hass, "search", {})
+    areas = ar.async_get(hass)
+    for index in range(6):
+        areas.async_create(f"Bedroom {index}", aliases={"Sleeping room"})
+    search = SearchTools(
+        component_core_client, SmartSearchTools(client=component_core_client)
+    )
+    first = await search.ha_search(query="Sleeping room", registry_type="area")
+    if not hasattr(llm, "rank_name_match"):
+        assert first["partial"]
+        return
+    assert first["area"]["total"] == 6
+    assert len(first["area"]["results"]) == 5
+    last = await search.ha_search(
+        query="Sleeping room", registry_type="area", offset=first["area"]["next_offset"]
+    )
+    assert list(last["area"]["results"].values()) == ["Bedroom 5"]
 
 
 async def test_install_without_the_component_keeps_original_catalog(
