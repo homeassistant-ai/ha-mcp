@@ -153,11 +153,11 @@ configuration:
     description: 此处列出的工具会被锁定为固定——它们显示在“工具”选项卡顶部，且在取消此选项之前无法从网页设置界面取消固定。与工具搜索搭配使用时很有用。以逗号分隔的工具名称。
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to this app's port behind a Cloudflare Access
-      application, such as one with Managed OAuth. Once both fields are set, a request
-      that comes through Cloudflare needs a valid Access token for that application,
-      or it gets 403. Clients on your local network and Home Assistant ingress do
-      not need one. Requires restart.
+    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
+      Cloudflare Access application, such as one with Managed OAuth. Once both fields
+      are set, a request that comes through Cloudflare needs a valid Access token
+      for that application, or it gets 403. Clients on your local network and Home
+      Assistant ingress do not need one. Requires restart.
     fields:
       team_domain:
         name: Team domain

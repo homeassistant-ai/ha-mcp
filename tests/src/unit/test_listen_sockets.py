@@ -168,12 +168,7 @@ async def _spoofed_ingress_status(middleware: list[Any]) -> int:
 
 
 @pytest.mark.usefixtures("ipv6_loopback")
-@pytest.mark.parametrize("access", [False, True], ids=["access off", "access on"])
-async def test_app_hands_dual_stack_sockets_to_the_server(
-    access: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    if access:
-        _configure_cloudflare_access(monkeypatch)
+def test_app_hands_dual_stack_sockets_to_the_server() -> None:
     seen: dict[str, Any] = {}
 
     class _Mcp:
@@ -184,15 +179,33 @@ async def test_app_hands_dual_stack_sockets_to_the_server(
 
     assert _START["run_mcp_server"](_Mcp(), "0.0.0.0", free_port(), "/p", {}) == 0
     assert seen["host"] == "0.0.0.0"
-    # IPv6 is only ever bound behind the local-network guard (#2915), and the
-    # Cloudflare Access guard reads the peer before any proxy header (#3256).
-    names = [m.cls.__name__ for m in seen["middleware"]]
-    assert names == ["CloudflareAccessGuard", "IPv6LanGuard"][0 if access else 1 :]
+    # IPv6 is only ever bound behind the local-network guard (#2915).
+    assert [m.cls.__name__ for m in seen["middleware"]] == ["IPv6LanGuard"]
     assert seen["uvicorn_config"]["proxy_headers"] is False
     families = {sock.family for sock in seen["sockets"]}
     assert families == {socket.AF_INET, socket.AF_INET6}
-    if access:
-        assert await _spoofed_ingress_status(seen["middleware"]) == 403
+
+
+@pytest.mark.usefixtures("ipv6_loopback")
+async def test_forged_ingress_address_cannot_skip_the_cloudflare_access_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Cloudflare Access guard reads the peer before the IPv6 guard applies
+    the proxy headers, so X-Forwarded-For cannot claim to be ingress (#3256)."""
+    _configure_cloudflare_access(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    class _Mcp:
+        def run(self, **kwargs: Any) -> None:
+            seen.update(kwargs)
+            for sock in kwargs["sockets"] or []:
+                sock.close()
+
+    assert _START["run_mcp_server"](_Mcp(), "0.0.0.0", free_port(), "/p", {}) == 0
+    names = [m.cls.__name__ for m in seen["middleware"]]
+    assert names == ["CloudflareAccessGuard", "IPv6LanGuard"]
+    assert seen["uvicorn_config"]["proxy_headers"] is False
+    assert await _spoofed_ingress_status(seen["middleware"]) == 403
 
 
 def test_app_with_a_specific_host_keeps_uvicorns_own_bind() -> None:
@@ -210,7 +223,7 @@ def test_app_with_a_specific_host_keeps_uvicorns_own_bind() -> None:
     assert "proxy_headers" not in seen["uvicorn_config"]
 
 
-async def test_app_with_a_specific_host_checks_cloudflare_access_first(
+async def test_forged_ingress_address_cannot_skip_the_check_behind_mcp_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With an MCP_HOST override, the proxy headers are applied after the

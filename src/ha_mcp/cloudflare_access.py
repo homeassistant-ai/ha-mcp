@@ -120,8 +120,8 @@ class CloudflareAccessGuard:
         response = JSONResponse(
             {
                 "error": "A valid Cloudflare Access token is required. If you "
-                "signed in through Access, check the MCP app's Cloudflare Access "
-                "settings and its log."
+                "signed in through Access, check the Cloudflare Access settings "
+                "of the MCP server app (add-on) and its log."
             },
             status_code=403,
         )

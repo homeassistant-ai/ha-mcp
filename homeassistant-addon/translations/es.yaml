@@ -222,11 +222,11 @@ configuration:
       por comas.'
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to this app's port behind a Cloudflare Access
-      application, such as one with Managed OAuth. Once both fields are set, a request
-      that comes through Cloudflare needs a valid Access token for that application,
-      or it gets 403. Clients on your local network and Home Assistant ingress do
-      not need one. Requires restart.
+    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
+      Cloudflare Access application, such as one with Managed OAuth. Once both fields
+      are set, a request that comes through Cloudflare needs a valid Access token
+      for that application, or it gets 403. Clients on your local network and Home
+      Assistant ingress do not need one. Requires restart.
     fields:
       team_domain:
         name: Team domain
