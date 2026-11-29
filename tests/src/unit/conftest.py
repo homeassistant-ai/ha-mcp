@@ -34,6 +34,7 @@ from pytest_homeassistant.typing import WebSocketGenerator
 pytest_plugins = [
     "pytest_homeassistant.plugins",
     "tests.core_stand_in_guard",
+    "tests.release_finished_core",
     "tests.src.unit._core_client",
     "tests.src.unit._settings_script",
 ]
