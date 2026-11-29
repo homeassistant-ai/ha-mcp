@@ -16,6 +16,7 @@
         "lovelace",
         "network",
         "recorder",
+        "search",
         "system_log",
         "trace"
     ],
