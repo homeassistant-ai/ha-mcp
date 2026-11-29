@@ -35,6 +35,7 @@ from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
+    ws_failure_code,
 )
 from .tool_hints import read_only_hints
 
@@ -59,6 +60,31 @@ TRIGGER_ERROR_SUGGESTIONS = [
     "Check the trigger against the Home Assistant trigger schema",
     "Verify entity_ids exist using ha_get_state() or ha_search()",
 ]
+
+# What Core's test_condition and subscribe_trigger send for a condition or
+# trigger they cannot use: a schema refusal, or a HomeAssistantError such as an
+# unknown device or, for a condition, a state it cannot evaluate.
+_CONFIG_REFUSALS = frozenset({"invalid_format", "home_assistant_error"})
+
+
+def _raise_refusal(
+    exc: HomeAssistantCommandError,
+    context: dict[str, Any],
+    config_suggestions: list[str],
+) -> NoReturn:
+    """A refused condition or trigger gets the schema advice; any other refusal,
+    such as ``unauthorized`` from these admin-only commands, its own code."""
+    is_config = exc.code in _CONFIG_REFUSALS
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_FAILED
+            if is_config
+            else ws_failure_code({"error_code": exc.code}),
+            core_error_message(exc),
+            context={**context, "ha_error_code": exc.code},
+            suggestions=config_suggestions if is_config else None,
+        )
+    )
 
 
 def _render_outcome(
@@ -123,13 +149,16 @@ class UtilityTools:
             suggestions = ["Check Home Assistant WebSocket connection"]
 
             if http_failure_status(e) == 403:
+                template_hints = [
+                    "  • Complex template triggering security filters",
+                    "Try simplifying the template (remove newlines, reduce complexity)",
+                    "Break complex templates into multiple simpler calls",
+                ]
                 suggestions = [
                     "The request was blocked (403 Forbidden) - this may be caused by:",
                     "  • Reverse proxy security rules (Apache, Nginx, Traefik)",
                     "  • Rate limiting from multiple simultaneous requests",
-                    "  • Complex template triggering security filters",
-                    "Try simplifying the template (remove newlines, reduce complexity)",
-                    "Break complex templates into multiple simpler calls",
+                    *(template_hints if template is not None else []),
                     "Use ha_report_issue to check Home Assistant logs for details",
                 ] + suggestions
 
@@ -309,15 +338,7 @@ class UtilityTools:
         try:
             response = await ws.send_command("test_condition", **params)
         except HomeAssistantCommandError as exc:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_FAILED,
-                    core_error_message(exc),
-                    context={"condition": condition, "ha_error_code": exc.code},
-                    suggestions=CONDITION_ERROR_SUGGESTIONS,
-                )
-            )
-            raise AssertionError("unreachable: raise_tool_error always raises") from exc
+            _raise_refusal(exc, {"condition": condition}, CONDITION_ERROR_SUGGESTIONS)
         result = response.get("result") or {}
         data: dict[str, Any] = {
             "success": True,
@@ -351,15 +372,7 @@ class UtilityTools:
                 "subscribe_trigger", **params
             )
         except HomeAssistantCommandError as exc:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_FAILED,
-                    core_error_message(exc),
-                    context={"trigger": trigger, "ha_error_code": exc.code},
-                    suggestions=TRIGGER_ERROR_SUGGESTIONS,
-                )
-            )
-            raise AssertionError("unreachable: raise_tool_error always raises") from exc
+            _raise_refusal(exc, {"trigger": trigger}, TRIGGER_ERROR_SUGGESTIONS)
         try:
             message = await asyncio.wait_for(queue.get(), timeout=timeout)
         except TimeoutError:
@@ -376,6 +389,7 @@ class UtilityTools:
             "success": True,
             "trigger": trigger,
             "triggered": message is not None,
+            "timeout": timeout,
             "variables": (message or {}).get("event", {}).get("variables"),
         }
 
@@ -455,8 +469,8 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 le=60,
                 description=(
                     "Template: maximum render time in seconds. Trigger: how long "
-                    "to wait for it to fire; the default is short for a wait on "
-                    "a person."
+                    "to wait for it to fire, echoed in the reply; the 3 s default "
+                    "is too short for a wait on a person, e.g. pass 60."
                 ),
             ),
         ] = 3,
@@ -478,19 +492,20 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         an automation would and returns true/false, or listens for a trigger
         definition to fire without storing it.
 
+        When NOT to use: a plain single-entity value is ha_get_state /
+        ha_search. Templates in automation `condition:` / `trigger:` positions
+        or templated action names: prefer native constructs, which are validated
+        at config load, where a template only errors at runtime and a non-truthy
+        render is silently false — see ha_get_skill_guide for the anti-pattern
+        list. Test the native condition here with `condition`, the native
+        trigger with `trigger`.
+
         When to use: any one-shot answer DERIVED from current HA state (an
         average across sensors, a count of entities matching a condition, a
         rendered message with live values), and testing a template or condition
         before embedding it in an automation. One render beats fetching N states
         and doing the math yourself. A trigger wait shows whether a trigger
         fires, e.g. while the user presses the button.
-
-        When NOT to use: a plain single-entity value is ha_get_state /
-        ha_search. Templates in automation `condition:` / `trigger:` positions
-        or templated action names: prefer native constructs, which are validated
-        at config load, where a template only errors at runtime and a non-truthy
-        render is silently false — see ha_get_skill_guide for the anti-pattern
-        list. Test the native condition here with `condition`.
 
         Results: a render that works but hits something suspect (an undefined
         variable, a missing attribute) still returns its result with the

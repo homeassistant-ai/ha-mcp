@@ -274,6 +274,26 @@ async def test_run_sequence_reports_cores_refusal_and_what_ran(
 
 
 @pytest.mark.unit
+async def test_run_sequence_on_a_non_admin_token_is_a_permission_error(
+    hass: HomeAssistant, tools: ConfigScriptTools, read_only_client: HomeAssistantClient
+) -> None:
+    """Core's execute_script is admin-only and refuses before any step runs, so
+    the reply neither blames the actions nor says steps may have run."""
+    ran = async_capture_events(hass, "step_ran")
+
+    with pytest.raises(ToolError) as exc_info:
+        await ConfigScriptTools(read_only_client).ha_config_set_script(
+            script_id="morning", run_sequence=[{"event": "step_ran"}]
+        )
+
+    body = json.loads(str(exc_info.value))
+    assert body["error"]["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
+    assert body["ha_error_code"] == "unauthorized"
+    assert "may already have run" not in json.dumps(body)
+    assert ran == []
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("timed_out", "says"),
     [(True, "did not answer"), (False, "connection dropped")],

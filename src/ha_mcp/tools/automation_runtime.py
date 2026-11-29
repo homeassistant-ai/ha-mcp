@@ -3,7 +3,9 @@
 ``ha_config_set_automation`` turns an automation on or off and runs its
 actions (``automation.trigger``) here, alone or after a config write, and runs
 actions it does not store, as the automation editor's Run on one action does
-(Core's ``execute_script``).
+(Core's ``execute_script``). The config-write path also calls
+``resolve_post_write_entity`` here after every write, for the entity its reply,
+wait, category and runtime changes use.
 """
 
 import logging
@@ -26,12 +28,14 @@ async def run_automation_sequence(
     client: Any,
     run_sequence: list[dict[str, Any]] | None,
     variables: dict[str, Any] | None,
+    ignored: dict[str, bool],
     **other_arguments: Any,
 ) -> dict[str, Any]:
     """Run actions without storing them.
 
     Refuses variables without run_sequence, and any other write or runtime
-    argument (``other_arguments``, None when not given).
+    argument (``other_arguments``, None when not given). The run does not use
+    the ``ignored`` arguments; each one given is named in a warning.
     """
     given = [name for name, value in other_arguments.items() if value is not None]
     if run_sequence is None or given:
@@ -51,7 +55,13 @@ async def run_automation_sequence(
                 context={"action": "run_sequence"},
             )
         )
-    return await run_script_sequence(client, run_sequence, variables)
+    ran = await run_script_sequence(client, run_sequence, variables)
+    if names := [name for name, passed in ignored.items() if passed]:
+        ran.setdefault("warnings", []).append(
+            f"run_sequence ignored {', '.join(names)}: the actions ran on their "
+            "own, outside the stored automation."
+        )
+    return ran
 
 
 async def resolve_post_write_entity(

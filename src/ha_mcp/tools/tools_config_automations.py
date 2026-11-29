@@ -512,7 +512,8 @@ class AutomationConfigTools:
                 description=(
                     "Run these actions now without storing them, as the "
                     "automation editor's Run on a single action does (Core's "
-                    "execute_script). Waits up to 30 s for the run to end; "
+                    "execute_script, admin token only). Waits up to 30 s for the "
+                    "run to end; "
                     "`response` is what a `stop` step with `response_variable` "
                     "returned. A failed condition, or a `stop` with `error: "
                     "true`, ends the run early with the same success reply."
@@ -568,9 +569,10 @@ class AutomationConfigTools:
           carries its own error text.
         - take_control_of_blueprint: convert a blueprint-backed automation into a
           standalone one. Takes no config of its own.
-        - run_sequence (no other mode, enabled, run_actions or category; an
-          entity_id is ignored): e.g. one step of the automation. The
-          automation's trigger and variables do not apply.
+        - run_sequence (no other mode, enabled, run_actions or category;
+          entity_id, config_hash and wait=False are ignored, with a warning): e.g.
+          one step of the automation. The automation's trigger and variables
+          do not apply.
 
         IDENTITY: omit entity_id and config['id'] to create with a generated ID.
         Reusing an entity_id targets the same automation even if the alias
@@ -598,14 +600,16 @@ class AutomationConfigTools:
         """
         bp_warnings: BestPracticeCheckResult = BestPracticeCheckResult()
         try:
-            # Reject an empty/whitespace entity_id up-front: the lookup would
-            # otherwise answer with a misleading RESOURCE_NOT_FOUND.
-            _validate_automation_entity_id(entity_id)
             if run_sequence is not None or variables is not None:
                 ran = await run_automation_sequence(
                     self._client,
                     run_sequence,
                     variables,
+                    {
+                        "entity_id": entity_id is not None,
+                        "config_hash": config_hash is not None,
+                        "wait=False": not wait,
+                    },
                     config=config,
                     python_transform=python_transform,
                     take_control_of_blueprint=take_control_of_blueprint or None,
@@ -620,6 +624,9 @@ class AutomationConfigTools:
                     referenced_files=None,
                 )
                 return ran
+            # Reject an empty/whitespace entity_id up-front: the lookup would
+            # otherwise answer with a misleading RESOURCE_NOT_FOUND.
+            _validate_automation_entity_id(entity_id)
             validate_write_modes(
                 "automation",
                 "entity_id",

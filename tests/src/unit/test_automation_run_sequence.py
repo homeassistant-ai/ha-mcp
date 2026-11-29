@@ -10,13 +10,16 @@ variables without a run, or a run mixed with a write or a runtime change.
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import async_capture_events
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.exceptions import HomeAssistantCommandTimeout
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
 from ._automation_enabled_core import (
     CONFIG_ID,
@@ -137,3 +140,78 @@ async def test_run_sequence_refuses_variables_alone_or_another_mode(
         "id": CONFIG_ID,
         **morning(),
     }
+
+
+@pytest.mark.parametrize(
+    ("call", "named"),
+    [
+        pytest.param({"entity_id": ENTITY_ID}, ["entity_id"], id="entity_id"),
+        pytest.param({"entity_id": ""}, ["entity_id"], id="blank-entity_id"),
+        pytest.param({"config_hash": "abc"}, ["config_hash"], id="config_hash"),
+        pytest.param({"wait": False}, ["wait=False"], id="wait"),
+        pytest.param(
+            {"entity_id": ENTITY_ID, "config_hash": "abc", "wait": False},
+            ["entity_id", "config_hash", "wait=False"],
+            id="all",
+        ),
+    ],
+)
+async def test_run_sequence_runs_and_names_the_arguments_it_ignores(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    call: dict[str, Any],
+    named: list[str],
+) -> None:
+    """An automation's entity_id, config_hash or wait does not change the run:
+    it runs, and the reply says what was ignored, so an agent that expected the
+    automation's variables learns that they did not apply."""
+    tools = await morning_tools(hass, core_client, monkeypatch)
+    steps = async_capture_events(hass, "step_ran")
+
+    result = await set_automation(
+        tools,
+        run_sequence=_STEP,
+        variables={"trigger": {"to_state": {"state": "on"}}},
+        **call,
+    )
+    await hass.async_block_till_done()
+
+    assert result["action"] == "run_sequence"
+    assert [event.data for event in steps] == [{"level": "on"}]
+    (warning,) = result["warnings"]
+    assert warning.startswith(f"run_sequence ignored {', '.join(named)}:")
+
+
+async def test_run_sequence_without_an_answer_keeps_both_warnings(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run Core did not answer keeps its may-still-run warning next to the
+    one naming the ignored argument."""
+    tools = await morning_tools(hass, core_client, monkeypatch)
+
+    with patch.object(
+        HomeAssistantWebSocketClient,
+        "send_command",
+        AsyncMock(side_effect=HomeAssistantCommandTimeout("Command timeout")),
+    ):
+        result = await set_automation(tools, run_sequence=_STEP, config_hash="abc")
+
+    assert result["partial"] is True
+    may_still_run, ignored = result["warnings"]
+    assert "before sending them again" in may_still_run
+    assert ignored.startswith("run_sequence ignored config_hash:")
+
+
+async def test_run_sequence_without_ignored_arguments_has_no_warning(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = await morning_tools(hass, core_client, monkeypatch)
+
+    result = await set_automation(tools, run_sequence=_STEP)
+
+    assert "warnings" not in result

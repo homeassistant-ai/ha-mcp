@@ -11,7 +11,8 @@ own commands.
 from __future__ import annotations
 
 import asyncio
-import time
+import inspect
+import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -324,6 +325,18 @@ class TestTemplateResults:
         assert _diagnose_calls(component_socket) == []
 
 
+_UNKNOWN_DEVICE = {"device_id": "no_such_device", "domain": "light"}
+
+
+def _assert_admin_refusal(error: dict[str, Any]) -> None:
+    """Core's ``unauthorized``, coded as a permission error without the schema
+    advice or the client's prefix."""
+    assert error["error"]["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
+    assert error["ha_error_code"] == "unauthorized"
+    assert "failed:" not in error["error"]["message"]
+    assert "schema" not in json.dumps(error)
+
+
 class TestCondition:
     async def test_condition_result_and_template_errors(
         self, core_client: HomeAssistantClient
@@ -357,6 +370,28 @@ class TestCondition:
         assert not error["error"]["message"].startswith("Command failed")
         assert error["ha_error_code"]
 
+    async def test_unknown_device_gets_the_condition_advice(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        """Core sends a config it cannot use as ``home_assistant_error`` too."""
+        condition = {"condition": "device", **_UNKNOWN_DEVICE, "type": "is_on"}
+        error = await _eval_error(core_client, condition=condition)
+
+        assert error["error"]["code"] == "VALIDATION_FAILED"
+        assert error["ha_error_code"] == "home_assistant_error"
+        assert "condition schema" in " ".join(error["error"]["suggestions"])
+
+    async def test_non_admin_token_is_a_permission_error(
+        self, read_only_client: HomeAssistantClient
+    ) -> None:
+        """test_condition is admin-only: a valid condition is not blamed."""
+        condition = {"condition": "state", "entity_id": "sun.sun", "state": "x"}
+
+        error = await _eval_error(read_only_client, condition=condition)
+
+        _assert_admin_refusal(error)
+        assert error["condition"] == condition
+
     async def test_transport_failure_names_the_condition(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
@@ -387,39 +422,58 @@ def _listening(hass: HomeAssistant) -> bool:
 
 
 class TestTrigger:
+    @pytest.mark.parametrize("trigger", [_DOORBELL, [_DOORBELL]], ids=["dict", "list"])
     async def test_firing_returns_the_trigger_variables_and_stops_listening(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        trigger: dict[str, Any] | list[dict[str, Any]],
     ) -> None:
         """The trigger's own templates see ``variables``; the first firing's
         ``trigger`` variables come back and the subscription is released."""
-        wait = asyncio.create_task(_eval(core_client, **_DOORBELL_WAIT))
+        wait = asyncio.create_task(
+            _eval(core_client, **{**_DOORBELL_WAIT, "trigger": trigger})
+        )
         await until(lambda: _listening(hass))
         hass.bus.async_fire("door_bell", {"button": "front"})
         data = await wait
         await hass.async_block_till_done()
 
         assert data["success"] is True
-        assert data["trigger"] == _DOORBELL
+        assert data["trigger"] == trigger
         assert data["triggered"] is True
+        assert data["timeout"] == 3
         assert data["variables"]["trigger"]["event"]["data"] == {"button": "front"}
         assert not _listening(hass)
 
     async def test_no_firing_within_the_timeout_is_not_an_error(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The wait lasts the given timeout; a trigger without variables is
-        sent without them, which Core's schema requires."""
-        started = time.monotonic()
+        """The wait lasts the given timeout and the reply echoes it; a trigger
+        without variables is sent without them, which Core's schema requires."""
+        waits: list[float] = []
+        wait_for = asyncio.wait_for
+
+        def spy(awaitable: Any, timeout: float) -> Any:
+            caller = inspect.currentframe().f_back  # type: ignore[union-attr]
+            if caller and caller.f_code.co_name == "_wait_for_trigger":
+                waits.append(timeout)
+            return wait_for(awaitable, timeout)
+
+        monkeypatch.setattr(asyncio, "wait_for", spy)
         data = await _eval(
             core_client,
             trigger={"trigger": "event", "event_type": "door_bell"},
             timeout=1,
         )
-        elapsed = time.monotonic() - started
         await hass.async_block_till_done()
 
-        assert 1 <= elapsed < 2.5
         assert data["triggered"] is False
+        assert waits == [1]
+        assert data["timeout"] == 1
         assert data["variables"] is None
         assert not _listening(hass)
 
@@ -458,6 +512,27 @@ class TestTrigger:
         assert error["trigger"] == {"trigger": "nope"}
         assert "trigger schema" in " ".join(error["error"]["suggestions"])
 
+    async def test_unknown_device_gets_the_trigger_advice(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        """Core sends a config it cannot use as ``home_assistant_error`` too."""
+        trigger = {"trigger": "device", **_UNKNOWN_DEVICE, "type": "turned_on"}
+
+        error = await _eval_error(core_client, trigger=trigger)
+
+        assert error["error"]["code"] == "VALIDATION_FAILED"
+        assert error["ha_error_code"] == "home_assistant_error"
+        assert "trigger schema" in " ".join(error["error"]["suggestions"])
+
+    async def test_non_admin_token_is_a_permission_error(
+        self, read_only_client: HomeAssistantClient
+    ) -> None:
+        """subscribe_trigger is admin-only: a valid trigger is not blamed."""
+        error = await _eval_error(read_only_client, **_DOORBELL_WAIT)
+
+        _assert_admin_refusal(error)
+        assert error["trigger"] == _DOORBELL
+
     async def test_dropped_connection_is_an_error_not_a_trigger_that_did_not_fire(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
@@ -481,12 +556,30 @@ class TestTrigger:
         assert error["trigger"] == _DOORBELL
 
 
+@pytest.mark.parametrize(
+    ("mode", "template_advice"),
+    [
+        ({"template": "{{ 1 }}"}, True),
+        (
+            {"condition": {"condition": "state", "entity_id": "sun.sun", "state": "x"}},
+            False,
+        ),
+        ({"trigger": {"trigger": "event", "event_type": "door_bell"}}, False),
+    ],
+    ids=["template", "condition", "trigger"],
+)
 async def test_a_403_on_the_socket_gets_the_reverse_proxy_advice(
-    gateway: Gateway, gateway_client: HomeAssistantClient
+    gateway: Gateway,
+    gateway_client: HomeAssistantClient,
+    mode: dict[str, Any],
+    template_advice: bool,
 ) -> None:
-    """A proxy that refuses the WebSocket answers the upgrade with 403."""
+    """A proxy that refuses the WebSocket answers the upgrade with 403; the
+    template hints come only with a template."""
     gateway.upgrade_status = 403
 
-    body = await _eval_error(gateway_client, template="{{ 1 }}")
+    body = await _eval_error(gateway_client, **mode)
 
-    assert "403 Forbidden" in " ".join(body["error"]["suggestions"])
+    suggestions = " ".join(body["error"]["suggestions"])
+    assert "403 Forbidden" in suggestions
+    assert ("template" in suggestions.lower()) is template_advice

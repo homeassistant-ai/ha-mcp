@@ -547,11 +547,11 @@ class ConfigScriptTools:
             Field(
                 description=(
                     "Run these actions now without storing them, as the script "
-                    "editor's Run on a single action does (Core's execute_script). "
-                    "Waits up to 30 s for the run to end; `response` is what a "
-                    "`stop` step with `response_variable` returned. A failed "
-                    "condition, or a `stop` with `error: true`, ends the run "
-                    "early with the same success reply."
+                    "editor's Run on a single action does (Core's execute_script, "
+                    "admin token only). Waits up to 30 s for the run to end; "
+                    "`response` is what a `stop` step with `response_variable` "
+                    "returned. A failed condition, or a `stop` with `error: "
+                    "true`, ends the run early with the same success reply."
                 ),
                 default=None,
             ),
