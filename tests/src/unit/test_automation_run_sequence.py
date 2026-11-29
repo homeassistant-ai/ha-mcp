@@ -34,6 +34,7 @@ from ._tool_errors import error_of
 from ._tools_config_automations_core import require_vendored_skills
 
 _STEP = [{"event": "step_ran", "event_data": {"level": "{{ trigger.to_state.state }}"}}]
+_TRIGGER = {"trigger": {"to_state": {"state": "on"}}}
 
 
 async def test_run_sequence_runs_the_actions_without_touching_the_automation(
@@ -51,7 +52,7 @@ async def test_run_sequence_runs_the_actions_without_touching_the_automation(
     result = await set_automation(
         tools,
         run_sequence=_STEP,
-        variables={"trigger": {"to_state": {"state": "on"}}},
+        variables=_TRIGGER,
     )
     await hass.async_block_till_done()
 
@@ -73,7 +74,9 @@ async def test_run_sequence_carries_the_skill_content_like_every_other_call(
     require_vendored_skills()
     tools = await morning_tools(hass, core_client, monkeypatch)
 
-    result = await tools.ha_config_set_automation(run_sequence=_STEP)
+    result = await tools.ha_config_set_automation(
+        run_sequence=_STEP, variables=_TRIGGER
+    )
 
     assert result["action"] == "run_sequence"
     assert result["skill_content"]
@@ -172,7 +175,7 @@ async def test_run_sequence_runs_and_names_the_arguments_it_ignores(
     result = await set_automation(
         tools,
         run_sequence=_STEP,
-        variables={"trigger": {"to_state": {"state": "on"}}},
+        variables=_TRIGGER,
         **call,
     )
     await hass.async_block_till_done()
@@ -212,6 +215,11 @@ async def test_run_sequence_without_ignored_arguments_has_no_warning(
 ) -> None:
     tools = await morning_tools(hass, core_client, monkeypatch)
 
-    result = await set_automation(tools, run_sequence=_STEP)
+    result = await set_automation(
+        tools,
+        run_sequence=_STEP,
+        variables=_TRIGGER,
+    )
 
+    assert result["action"] == "run_sequence"
     assert "warnings" not in result
