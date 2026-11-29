@@ -52,6 +52,40 @@ def _kind(result: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     return [hit for hit in result["helpers"] if hit["kind"] == kind]
 
 
+async def test_dependency_search_identifies_entries_without_returning_their_settings(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    entity_id = "input_number.surcharge"
+    hass.states.async_set(entity_id, "0.5")
+    template_entry = MockConfigEntry(
+        domain="test",
+        data={"template": "{{ states('input_number.surcharge') }}", "token": _SECRET},
+    )
+    options_entry = MockConfigEntry(domain="other", options={"sources": [entity_id]})
+    for entry in (template_entry, options_entry):
+        entry.add_to_hass(hass)
+
+    result = await _search(component_ws, query=entity_id, include_config=True)
+
+    assert {row["entry_id"] for row in result["config_entries"]} == {
+        template_entry.entry_id,
+        options_entry.entry_id,
+    }
+    assert _SECRET not in json.dumps(result)
+    assert all("data" not in row and "options" not in row for row in result["config_entries"])
+
+
+async def test_component_reports_the_reference_core_found_in_a_script_target(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    await _set_up(hass, "script", {"kitchen": {"sequence": [
+        {"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}
+    ]}})
+    result = await _search(component_ws, query="light.kitchen", search_types=["script"])
+    (script,) = result["scripts"]
+    assert script["match_in_references"]
+
+
 @pytest.fixture
 async def yaml_and_storage_automations(hass: HomeAssistant) -> None:
     """Both automations have IDs. Only the editor owns UI Auto."""
