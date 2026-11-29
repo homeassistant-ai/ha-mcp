@@ -518,23 +518,19 @@ class TestDeleteAutomation:
 
 
 class TestAutomationReplacementGuard:
-    """A config write over a stored automation needs its hash or force_replace (#2407)."""
+    """A config write over a stored automation needs its hash or force_replace (#3251)."""
 
     @pytest.mark.parametrize("entity_id", [CONFIG_ID, ENTITY_ID])
-    @pytest.mark.parametrize(
-        "alias", ["Morning Routine", "Bathroom lights"], ids=["same-alias", "new-alias"]
-    )
     async def test_replace_without_hash_does_not_write(
         self,
         tools: AutomationConfigTools,
         core_client: HomeAssistantClient,
         entity_id: str,
-        alias: str,
     ) -> None:
         """A stale copy resent with the same alias used to overwrite what
         another client changed since it read the automation."""
         with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
-            await _set(tools, entity_id=entity_id, config=_config(alias=alias))
+            await _set(tools, entity_id=entity_id, config=_config())
 
         error = error_body(exc)
         assert error["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
@@ -562,16 +558,6 @@ class TestAutomationReplacementGuard:
             )
 
         assert "conflict" in error_body(exc)["error"]["message"]
-        upsert.assert_not_awaited()
-
-    async def test_dropping_the_alias_without_hash_does_not_write(
-        self, tools: AutomationConfigTools, core_client: HomeAssistantClient
-    ) -> None:
-        config = _config()
-        del config["alias"]
-
-        with upserts(core_client) as upsert, pytest.raises(ToolError):
-            await _set(tools, entity_id=CONFIG_ID, config=config)
         upsert.assert_not_awaited()
 
     async def test_replace_with_fresh_hash_succeeds(
@@ -630,7 +616,7 @@ class TestAutomationReplacementGuard:
                 entity_id=CONFIG_ID, force_replace=True, wait=False, **kwargs
             )
 
-        assert error_body(exc)["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+        assert error_body(exc)["parameter"] == "force_replace"
 
     async def test_a_failed_lookup_does_not_allow_an_overwrite(
         self,

@@ -254,9 +254,9 @@ for its item is reported with what Core does offer (`offered`). The server
 keeps no copy of these rules: when the component is absent or outdated, the
 check fails, or Core refuses the config, `validation.references_unchecked`
 says why nothing was checked. The tools' own checks are HA-MCP
-policies, not Core rules: the `config_hash` optimistic lock, the
-alias-replacement guard, the guard against a config `id` passed without an
-entity_id, the config-`id` mismatch guard, write-mode exclusivity, keeping
+policies, not Core rules: the `config_hash` optimistic lock (required to
+replace an existing item, with `force_replace` to opt out), the guard
+against a config `id` passed without an entity_id, the config-`id` mismatch guard, write-mode exclusivity, keeping
 the `enabled` and `category` parameters out of the stored config, blueprint
 empty-list stripping, the best-practice checker and the reference
 validator.

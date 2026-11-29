@@ -7,7 +7,7 @@ import logging
 import time
 from typing import Any
 
-from ...utilities.wait_helpers import _POLLING_TRANSIENT_ERRORS
+from ...utilities.wait_helpers import _POLLING_TRANSIENT_ERRORS, wait_for_tool_result
 
 logger = logging.getLogger(__name__)
 
@@ -61,11 +61,10 @@ def extract_script_config(get_data: dict[str, Any]) -> dict[str, Any]:
 
 def wait_for_script_registration(script_count: int = 1) -> int:
     """Calculate appropriate wait time for script registration."""
-    # In Docker test environment, scripts may need more time to register
-    # Increased base wait time and cap to handle Docker environment delays
+    # Scripts in the Docker test environment can take seconds to register.
     base_wait = 3
     scaled_wait = base_wait + (script_count * 0.8)
-    return min(int(scaled_wait), 12)  # Increased cap from 5s to 12s
+    return min(int(scaled_wait), 12)
 
 
 def validate_script_sequence(
@@ -164,39 +163,21 @@ async def verify_script_exists_and_registered(
 async def verify_script_execution_state(
     mcp_client,
     script_entity: str,
-    timeout: int = 15,  # Increased from 10s to 15s
+    timeout: int = 15,
 ) -> dict[str, Any]:
-    """Verify script execution by checking state changes with retry logic."""
-    start_time = time.monotonic()
-    consecutive_failures = 0
-    max_consecutive_failures = 3
-
-    while time.monotonic() - start_time < timeout:
-        try:
-            state_result = await mcp_client.call_tool(
-                "ha_get_state", {"entity_id": script_entity}
-            )
-
-            state_data = enhanced_parse_mcp_result(state_result)
-            if state_data.get("success"):
-                return state_data
-
-            consecutive_failures = 0  # Reset on successful API call
-        except _POLLING_TRANSIENT_ERRORS as e:
-            consecutive_failures += 1
-            logger.debug(
-                f"State check failed ({consecutive_failures}/{max_consecutive_failures}): {e}"
-            )
-
-            # If too many consecutive failures, increase wait time
-            if consecutive_failures >= max_consecutive_failures:
-                logger.debug(
-                    f"Multiple consecutive failures for {script_entity}, extending wait time"
-                )
-                consecutive_failures = 0
-
-    logger.warning(f"Could not verify state for {script_entity} within {timeout}s")
-    return {"success": False, "timeout": True}
+    """The script's state once it can be read, or a timeout result."""
+    try:
+        return await wait_for_tool_result(
+            mcp_client,
+            "ha_get_state",
+            {"entity_id": script_entity},
+            lambda data: bool(data.get("success")),
+            timeout=timeout,
+            description=f"{script_entity} state",
+        )
+    except TimeoutError:
+        logger.warning(f"Could not verify state for {script_entity} within {timeout}s")
+        return {"success": False, "timeout": True}
 
 
 def create_test_script_config(

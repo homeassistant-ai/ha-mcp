@@ -37,7 +37,7 @@ from .component_api import COMPONENT_INSTALL_HINT
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
-    require_replace_hash,
+    replace_hash_problem,
 )
 from .config_write_helpers import (
     apply_entity_category,
@@ -571,8 +571,6 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
           (add/remove/update a single entity entry).
         - ``config``: creating a new scene, or wholesale replacement; with
           ``capture_entities`` or ``capture_devices``, from current states.
-          Replacing an existing scene needs its config_hash, or
-          ``force_replace=True`` to overwrite it.
         - ``activate`` (with scene_id, no config): activate any scene,
           e.g. ha_config_set_scene(scene_id="scene.movie_night", activate=True).
 
@@ -630,7 +628,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                     )
                 )
 
-            reject_force_without_config(force_replace, config is not None)
+            reject_force_without_config(
+                force_replace=force_replace, has_config=config is not None
+            )
             if (capture_entities, capture_devices) != (None, None) and config is None:
                 raise_tool_error(
                     create_error_response(
@@ -960,12 +960,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         )
         problems: list[dict[str, Any]] = []
         id_unchecked = False
-        # Issue #1168 R3 blocker 7: when caller passes ``config_hash``,
-        # honor the optimistic-locking semantics promised by the field
-        # description. ``_fetch_and_verify_hash`` raises ToolError on
-        # mismatch. We capture ``resolved_id`` from the verified fetch
-        # so subsequent upsert/response builders use the storage key
-        # consistently (issue #1168 R3 blocker 6).
+        # A supplied ``config_hash`` is verified; ``_fetch_and_verify_hash``
+        # raises ToolError on a mismatch, and its verified read supplies
+        # ``resolved_id``, so the upsert and response use the storage key.
         #
         # Path branching: the hash arm's inner fetch reads the config
         # first, so a non-storage scene (Hue/vendor, raw-YAML) surfaces
@@ -982,8 +979,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         else:
             resolution = await self._client._resolve_scene(scene_id)
             resolved_id = resolution.storage_key
-            # If the scene already exists this is an EDIT, and without a hash
-            # there is no prior read: a POST to ``config/scene/config/<key>``
+            # If the scene already exists this is an EDIT, forced or refused
+            # for its missing hash, and there is no prior read: a POST to ``config/scene/config/<key>``
             # for a Hue/vendor or YAML scene would CREATE a duplicate managed
             # ``scenes.yaml`` entry instead of erroring. Pre-check the config
             # API first – its 404 raises SceneStorageConfigNotFoundError, which
@@ -1006,22 +1003,23 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 problems += entity_form_create_problems(scene_id, resolved_id)
                 # Without the component, a key whose entity is not scene.<key>
                 # gets here too: its stored config makes it an edit, which
-                # needs no warning but does need a hash.
+                # needs no warning but does need a hash or force_replace.
                 stored = resolution.id_unchecked and (
                     await self._client._config_exists("scene", resolved_id)
                 )
                 id_unchecked = resolution.id_unchecked and not stored
-            if stored:
-                require_replace_hash(
-                    "scene",
-                    scene_id,
-                    "ha_config_get_scene",
-                    "python_transform",
-                    config_hash=None,
-                    force_replace=force_replace,
+            if stored and not force_replace:
+                problems.append(
+                    replace_hash_problem(
+                        "scene",
+                        "scene_id",
+                        scene_id,
+                        read="ha_config_get_scene",
+                        edit_modes="python_transform",
+                    )
                 )
-        # These input refusals (entity-form create, body, category, captures)
-        # come in one response.
+        # These input refusals (entity-form create, missing hash, body,
+        # category, captures) come in one response.
         problems += scene_body_problems(config_dict, resolved_id, "set")
         problems += await category_problems(self._client, effective_category)
         captured = await read_captures(

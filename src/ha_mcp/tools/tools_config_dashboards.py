@@ -65,7 +65,7 @@ from .component_dashboard_edit import edit_dashboard_via_component
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
-    require_replace_hash,
+    replace_hash_problem,
 )
 from .config_write_helpers import (
     attach_skill_content,
@@ -76,6 +76,7 @@ from .dashboard_card_describe import describe_card_response
 from .dashboard_edit_errors import (
     raise_dashboard_edit_error,
     raise_dashboard_edit_fetch_error,
+    raise_unverified_replacement,
 )
 from .dashboard_legacy_save import save_dashboard_config
 from .dashboard_list_checks import (
@@ -170,7 +171,10 @@ async def _attach_dashboard_skill(
 
 
 async def _get_dashboard_config_internal(
-    client: Any, url_path: str | None
+    client: Any,
+    url_path: str | None,
+    *,
+    expected_error_codes: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any], str]:
     """Fetch dashboard config from HA and compute its hash.
 
@@ -195,7 +199,9 @@ async def _get_dashboard_config_internal(
     if url_path and url_path != "lovelace":
         get_data["url_path"] = url_path
 
-    response = await client.send_websocket_message(get_data)
+    response = await client.send_websocket_message(
+        get_data, expected_error_codes=expected_error_codes
+    )
 
     if isinstance(response, dict) and not response.get("success", True):
         error_msg = get_error_message(response)
@@ -866,6 +872,8 @@ WS_DASHBOARDS = "ha_mcp_tools/dashboards"
 # reading a body it can't prove is storage. ``list`` still surfaces YAML rows,
 # since listing metadata is safe.
 _DASHBOARD_STORAGE_MODE = "storage"
+# A dashboard with no saved config: an answer a replacement pre-read expects.
+_NO_CONFIG_CODES = frozenset({"config_not_found"})
 
 # Card search match cap, so one response stays bounded.
 _SEARCH_MATCH_CAP = 200
@@ -2467,9 +2475,9 @@ class DashboardConfigTools:
             str | None,
             Field(
                 description="Config hash from ha_config_get_dashboard for optimistic locking. "
-                "REQUIRED for python_transform, patch, and config replacing an "
-                "existing dashboard that has a saved config, unless force_replace "
-                "(validates dashboard unchanged)."
+                "REQUIRED for python_transform and patch, and for config "
+                "replacing an existing dashboard's saved config unless "
+                "force_replace (validates dashboard unchanged)."
             ),
         ] = None,
         force_replace: ForceReplaceParam = False,
@@ -2552,9 +2560,7 @@ class DashboardConfigTools:
           expression where possible; a later call needs a fresh config_hash from
           ha_config_get_dashboard().
         - config: new dashboards only, or a full restructure. Replaces everything.
-          Omit it to create a dashboard without initial config. Replacing an
-          existing dashboard needs its config_hash, or force_replace=true to
-          overwrite deliberately.
+          Omit it to create a dashboard without initial config.
 
         Use ha_config_get_dashboard(entity_id=...) to get the path of any card,
         and ha_search / ha_get_overview to find entity IDs — never guess them.
@@ -2621,7 +2627,9 @@ class DashboardConfigTools:
                     )
                 )
 
-            reject_force_without_config(force_replace, config is not None)
+            reject_force_without_config(
+                force_replace=force_replace, has_config=config is not None
+            )
 
             if patch is not None and any(
                 value is not None
@@ -3221,25 +3229,34 @@ class DashboardConfigTools:
         exists, dashboards = await self._lookup_existing_dashboards(
             url_path, pre_fetched_dashboards
         )
-        if not exists:
+        # A YAML dashboard is refused by the write itself; a hash would not help.
+        yaml_mode = any(
+            d.get("url_path") == url_path and d.get("mode") != _DASHBOARD_STORAGE_MODE
+            for d in dashboards
+        )
+        if not exists or yaml_mode:
             return dashboards
         try:
-            await _get_dashboard_config_internal(self._client, url_path)
+            await _get_dashboard_config_internal(
+                self._client, url_path, expected_error_codes=_NO_CONFIG_CODES
+            )
         except ToolError as exc:
             # No saved config needs no hash. Any other read failure stops the
             # write: an unverified dashboard is not overwritten.
             if is_no_stored_config_error(exc):
                 return dashboards
-            self._raise_unverified_replacement(url_path, exc)
-        require_replace_hash(
-            "dashboard",
-            url_path,
-            "ha_config_get_dashboard",
-            "patch or python_transform",
-            config_hash=None,
-            force_replace=False,
+            raise_unverified_replacement(url_path, exc)
+        raise_tool_error(
+            replace_hash_problem(
+                "dashboard",
+                "url_path",
+                url_path,
+                read="ha_config_get_dashboard without view_path",
+                edit_modes="patch or python_transform",
+            )
         )
-        return dashboards
+        # CodeQL does not infer the shared helper's NoReturn contract.
+        raise AssertionError("unreachable: raise_tool_error always raises")
 
     async def _ensure_dashboard_exists(
         self,
@@ -3289,8 +3306,8 @@ class DashboardConfigTools:
     ) -> str | None:
         """Validate replacement safety/hash and warn on large full-config replacement.
 
-        A replacement without ``config_hash`` (``force_replace``) still needs
-        the current config to be readable so strategy-dashboard protection can
+        A replacement without ``config_hash`` (forced, or the first config of a
+        dashboard with none saved) still needs the current config to be readable so strategy-dashboard protection can
         be evaluated before any replacement write. The one exception is an
         existing storage dashboard with no config yet and no supplied
         ``config_hash``: there is no strategy state to protect, so its first
@@ -3299,7 +3316,7 @@ class DashboardConfigTools:
         """
         try:
             existing_config, existing_hash = await _get_dashboard_config_internal(
-                self._client, url_path
+                self._client, url_path, expected_error_codes=_NO_CONFIG_CODES
             )
         except ToolError as exc:
             if is_no_stored_config_error(exc):
@@ -3308,7 +3325,7 @@ class DashboardConfigTools:
                 self._raise_dashboard_hash_conflict(
                     url_path, message="Dashboard has no saved config"
                 )
-            self._raise_unverified_replacement(url_path, exc)
+            raise_unverified_replacement(url_path, exc)
 
         existing_config_size = len(json.dumps(existing_config))
         if config_hash is not None and existing_hash != config_hash:
@@ -3322,28 +3339,6 @@ class DashboardConfigTools:
         )
 
         return _large_dashboard_replacement_warning(existing_config_size)
-
-    @staticmethod
-    def _raise_unverified_replacement(url_path: str, exc: ToolError) -> NoReturn:
-        """Refuse a replacement whose current config cannot be read."""
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                "Cannot verify the current dashboard config before full replacement",
-                details=extract_tool_error_message(exc),
-                suggestions=[
-                    "Retry the operation",
-                    "Read the dashboard with ha_config_get_dashboard first",
-                ],
-                context={
-                    "action": "set",
-                    "url_path": url_path,
-                    "reason": "load_failed",
-                    "write_committed": False,
-                    "post_write_verified": False,
-                },
-            )
-        )
 
     @staticmethod
     def _raise_dashboard_hash_conflict(

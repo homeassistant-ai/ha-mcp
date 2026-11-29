@@ -121,7 +121,7 @@ class TestScriptOrchestration:
 
             state_data = await verify_script_execution_state(
                 mcp_client, script_entity, timeout=10
-            )  # Increased from 5s to 10s
+            )
             if state_data.get("success"):  # Check if state is accessible
                 script_state = state_data.get("data", {}).get("state", "N/A")
                 logger.info(f"✅ Script state accessible: {script_state}")
@@ -387,7 +387,7 @@ class TestScriptOrchestration:
             # Optional: Check if script is still running in queued mode
             state_data = await verify_script_execution_state(
                 mcp_client, script_entity, timeout=8
-            )  # Increased from 3s to 8s
+            )
             if state_data.get("success"):
                 script_state = state_data.get("data", {}).get("state", "off")
                 logger.info(f"🔄 Script execution state: {script_state}")

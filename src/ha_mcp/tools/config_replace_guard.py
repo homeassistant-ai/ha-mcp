@@ -1,12 +1,12 @@
 """Require a prior read before a full config replaces an existing item.
 
-A ``config`` write to a dashboard, automation, script or scene that already
-exists must carry the ``config_hash`` from the caller's read, or set
-``force_replace=True`` to overwrite deliberately. Without either, a client
-replaying a stale copy would silently undo changes made since it read.
+A ``config`` write over a dashboard's saved config, or over an existing
+automation, script or scene, must carry the ``config_hash`` from the caller's
+read, or set ``force_replace=True`` to overwrite deliberately. Without either,
+a client replaying a stale copy would silently undo changes made since it read.
 """
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 
@@ -20,13 +20,13 @@ ForceReplaceParam = Annotated[
         description=(
             "Replace an existing item with config without config_hash. "
             "Changes made since your last read are lost; use only for a "
-            "deliberate overwrite."
+            "deliberate overwrite. A config_hash passed with it is still checked."
         ),
     ),
 ]
 
 
-def reject_force_without_config(force_replace: bool, has_config: bool) -> None:
+def reject_force_without_config(*, force_replace: bool, has_config: bool) -> None:
     """Refuse force_replace outside a full config replacement."""
     if force_replace and not has_config:
         raise_tool_error(
@@ -39,32 +39,50 @@ def reject_force_without_config(force_replace: bool, has_config: bool) -> None:
         )
 
 
+def replace_hash_problem(
+    kind: str, id_key: str, identifier: str, *, read: str, edit_modes: str
+) -> dict[str, Any]:
+    """The error for a hashless replacement of an existing item.
+
+    ``read`` names the call that returns the full config with its hash, and
+    ``id_key`` the tool's own identifier parameter.
+    """
+    return create_error_response(
+        ErrorCode.VALIDATION_INVALID_PARAMETER,
+        f"{kind.capitalize()} {identifier!r} already exists. "
+        "Replacing it with config requires its current config_hash. "
+        "Nothing was written.",
+        suggestions=[
+            f"Read the full config with {read}, apply your change to that "
+            "config, and submit it with its config_hash",
+            f"For a targeted edit, use {edit_modes} instead of resending the whole config",
+            "Set force_replace=true only to overwrite it deliberately",
+        ],
+        context={
+            id_key: identifier,
+            "action": "set",
+            "parameter": "config_hash",
+            "write_committed": False,
+        },
+    )
+
+
 def require_replace_hash(
     kind: str,
+    id_key: str,
     identifier: str,
-    get_tool: str,
-    edit_modes: str,
     *,
-    config_hash: str | None,
+    read: str,
+    edit_modes: str,
     force_replace: bool,
 ) -> None:
-    """Refuse a hashless full replacement of an existing item unless forced."""
-    if config_hash is not None or force_replace:
-        return
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_INVALID_PARAMETER,
-            f"{kind.capitalize()} {identifier!r} already exists. Replacing it "
-            "with config requires its current config_hash. Nothing was written.",
-            suggestions=[
-                f"Call {get_tool}, then resubmit with its config_hash",
-                f"For a targeted edit, use {edit_modes} instead of resending the whole config",
-                "Set force_replace=true only to overwrite it deliberately",
-            ],
-            context={
-                "identifier": identifier,
-                "parameter": "config_hash",
-                "write_committed": False,
-            },
+    """Refuse a hashless replacement of an existing item unless forced.
+
+    Callers run it only when no ``config_hash`` was supplied.
+    """
+    if not force_replace:
+        raise_tool_error(
+            replace_hash_problem(
+                kind, id_key, identifier, read=read, edit_modes=edit_modes
+            )
         )
-    )

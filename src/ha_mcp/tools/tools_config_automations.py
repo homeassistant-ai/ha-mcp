@@ -454,8 +454,8 @@ class AutomationConfigTools:
             Field(
                 description="Config hash from ha_config_get_automation for optimistic locking. "
                 "Required for python_transform and for replacing an existing "
-                "automation with config, unless force_replace; optional when "
-                "creating (validated before the write if provided).",
+                "automation with config (unless force_replace). Omit it when "
+                "creating: a hash for an unused id is refused as not found.",
             ),
         ] = None,
         force_replace: ForceReplaceParam = False,
@@ -582,10 +582,7 @@ class AutomationConfigTools:
 
         IDENTITY: omit entity_id and config['id'] to create with a generated ID.
         Reusing an entity_id targets the same automation even if the alias
-        changes. Replacing an existing automation with config requires its
-        config_hash (read it first), or force_replace; without either the call
-        is rejected before writing. `operation` says whether the write created
-        or updated it.
+        changes. `operation` says whether the write created or updated it.
 
         EXAMPLES:
         - Create: ha_config_set_automation(config={"alias": "Morning Lights", "triggers": [{"trigger": "time", "at": "07:00:00"}], "actions": [{"action": "light.turn_on", "target": {"area_id": "bedroom"}}]})
@@ -634,7 +631,9 @@ class AutomationConfigTools:
             # Reject an empty/whitespace entity_id up-front: the lookup would
             # otherwise answer with a misleading RESOURCE_NOT_FOUND.
             _validate_automation_entity_id(entity_id)
-            reject_force_without_config(force_replace, config is not None)
+            reject_force_without_config(
+                force_replace=force_replace, has_config=config is not None
+            )
             validate_write_modes(
                 "automation",
                 "entity_id",
@@ -654,7 +653,7 @@ class AutomationConfigTools:
                 # without this, an edit landing between that read and this
                 # write is silently overwritten. An explicit caller hash still
                 # wins, so it can still lock against a config it read itself.
-                config_hash = config_hash or taken.config_hash
+                config_hash = taken.config_hash if config_hash is None else config_hash
 
             runtime_only_response = await self._maybe_set_runtime_only(
                 entity_id,
@@ -1226,10 +1225,10 @@ class AutomationConfigTools:
         else:
             require_replace_hash(
                 "automation",
+                "entity_id",
                 entity_id,
-                "ha_config_get_automation",
-                "python_transform",
-                config_hash=config_hash,
+                read="ha_config_get_automation(hash_only=False)",
+                edit_modes="python_transform",
                 force_replace=force_replace,
             )
         return target, stored

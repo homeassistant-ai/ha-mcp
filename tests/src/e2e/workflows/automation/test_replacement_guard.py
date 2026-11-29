@@ -1,4 +1,4 @@
-"""Prevent accidental replacement while preserving intentional edits (#2407)."""
+"""A full replacement of an existing automation needs its hash (#3251)."""
 
 from uuid import uuid4
 

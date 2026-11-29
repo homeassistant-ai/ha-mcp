@@ -598,8 +598,7 @@ class ConfigScriptTools:
           config_hash from ha_config_get_script(), e.g.
           python_transform="config['sequence'].append({'delay': {'seconds': 5}})"
         - config: new scripts or full restructures. Needs 'sequence' (regular) or
-          'use_blueprint' {path, input} (blueprint-based). Replacing an existing
-          script needs its config_hash, or force_replace=true to overwrite it.
+          'use_blueprint' {path, input} (blueprint-based).
         - take_control_of_blueprint: convert a blueprint-backed script into a
           standalone one. Takes no config of its own.
         - run (alone with script_id): 'start' runs the script (optional
@@ -636,7 +635,9 @@ class ConfigScriptTools:
                 ],
                 context={"action": "set"},
             )
-            reject_force_without_config(force_replace, config is not None)
+            reject_force_without_config(
+                force_replace=force_replace, has_config=config is not None
+            )
             if run is not None or run_sequence is not None or variables is not None:
                 return await self._run_script_control(
                     script_id,
@@ -667,7 +668,7 @@ class ConfigScriptTools:
                 # owns the consistency guarantee the caller could not supply:
                 # without this, an edit landing between that read and this
                 # write is silently overwritten. An explicit caller hash wins.
-                config_hash = config_hash or taken.config_hash
+                config_hash = taken.config_hash if config_hash is None else config_hash
 
             # Handle python_transform mode
             if python_transform is not None:
@@ -785,8 +786,8 @@ class ConfigScriptTools:
     ) -> tuple[str, bool]:
         """``(storage_key, stored)`` for a config write with no config_hash.
 
-        A stored script is refused unless a hash or ``force_replace`` covers
-        it; a YAML-defined one keeps its own error first.
+        A stored script is refused unless ``force_replace`` is set; a
+        YAML-defined one keeps its own error first.
         """
         resolved_key = await self._client._resolve_script_id(script_id)
         refuse_write_by_bare_id_of_another_key("script", script_id, resolved_key)
@@ -797,10 +798,10 @@ class ConfigScriptTools:
         if stored:
             require_replace_hash(
                 "script",
+                "script_id",
                 script_id,
-                "ha_config_get_script",
-                "python_transform",
-                config_hash=None,
+                read="ha_config_get_script",
+                edit_modes="python_transform",
                 force_replace=force_replace,
             )
         return resolved_key, stored

@@ -744,6 +744,35 @@ class TestSetDashboardRequiresHashToReplace:
         stored = await _stored(core_client, "my-dashboard")
         assert stored["result"] == _SAVED
 
+    async def test_a_yaml_dashboard_gets_its_own_refusal_not_a_hash_demand(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A hash would not make a YAML dashboard writable here, so asking for
+        one only costs the caller a round trip before the real refusal."""
+        await write_config_files(hass, {"yamldash.yaml": "views:\n  - title: Y\n"})
+        assert await async_setup_component(
+            hass,
+            "lovelace",
+            {
+                "lovelace": {
+                    "dashboards": {
+                        "yaml-dash": {
+                            "mode": "yaml",
+                            "filename": "yamldash.yaml",
+                            "title": "Y",
+                        }
+                    }
+                }
+            },
+        )
+
+        body = await rejected_call_body(
+            _set_tool(core_client)(url_path="yaml-dash", config=_REPLACEMENT)
+        )
+
+        assert body.get("parameter") != "config_hash"
+        assert "config_hash" not in body["error"]["message"]
+
     @pytest.mark.usefixtures("lovelace")
     async def test_new_dashboard_is_created_with_config_and_no_hash(
         self, core_client: HomeAssistantClient

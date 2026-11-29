@@ -136,11 +136,9 @@ class SceneEntityResolutionMixin:
                 # back to the naive entity_id.
                 await asyncio.sleep(self.RESOLVE_RETRY_DELAY)
                 retried = True
-        # Issue #1168 R5 blocker 13 (refined per R6 blocker 19): only log on
-        # the genuine exhausted-retry exit (both list calls succeeded, neither
-        # matched). The first-pass-success path also falls through here on the
-        # legitimate "registry caught up before retry" case, but that path
-        # never sets ``retried``; gating on it stops the phantom-noise.
+        # Log only when the retry was spent: both list calls succeeded and
+        # neither matched. A first pass that found the entry also falls
+        # through here but never sets ``retried``, so it logs nothing.
         if retried:
             logger.debug(
                 f"_resolve_scene_entity_id: registry retry exhausted for "

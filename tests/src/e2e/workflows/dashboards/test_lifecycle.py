@@ -123,7 +123,7 @@ class TestDashboardLifecycle:
         assert "views" in get_data["config"]
 
         # 4. Replacing a saved config needs its hash: refused without one,
-        # and nothing (metadata included) is written
+        # leaving the config unchanged
         logger.info("Updating dashboard config...")
         replacement = {
             "views": [

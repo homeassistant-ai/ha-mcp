@@ -165,8 +165,8 @@ class TestSceneLifecycle:
             {"scene_id": scene_id, "config": replacement},
             expected_error="config_hash",
         )
-        update_data = await safe_call_tool(
-            mcp_client,
+        mcp = MCPAssertions(mcp_client)
+        await mcp.call_tool_success(
             "ha_config_set_scene",
             {
                 "scene_id": scene_id,
@@ -175,17 +175,13 @@ class TestSceneLifecycle:
                 "wait": True,
             },
         )
-        assert update_data.get("success") is True
-
-        get_data_3 = await safe_call_tool(
-            mcp_client, "ha_config_get_scene", {"scene_id": scene_id}
+        get_data_3 = await mcp.call_tool_success(
+            "ha_config_get_scene", {"scene_id": scene_id}
         )
-        body_3 = get_data_3["config"]
-        assert "light.kitchen_lights" in body_3.get("entities", {})
+        assert "light.kitchen_lights" in get_data_3["config"].get("entities", {})
 
         # force_replace overwrites without a hash
-        forced_data = await safe_call_tool(
-            mcp_client,
+        await mcp.call_tool_success(
             "ha_config_set_scene",
             {
                 "scene_id": scene_id,
@@ -194,11 +190,8 @@ class TestSceneLifecycle:
                 "wait": True,
             },
         )
-        assert forced_data.get("success") is True, (
-            f"force_replace failed: {forced_data}"
-        )
-        get_data_4 = await safe_call_tool(
-            mcp_client, "ha_config_get_scene", {"scene_id": scene_id}
+        get_data_4 = await mcp.call_tool_success(
+            "ha_config_get_scene", {"scene_id": scene_id}
         )
         assert "light.kitchen_lights" not in get_data_4["config"].get("entities", {})
 

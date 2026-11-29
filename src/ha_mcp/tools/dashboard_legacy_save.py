@@ -27,7 +27,8 @@ async def save_dashboard_config(
         "type": "lovelace/config/save",
         "config": config_dict,
     }
-    if url_path and url_path != "lovelace":  # as _get_dashboard_config_internal
+    # Core's default dashboard is addressed without a url_path.
+    if url_path and url_path != "lovelace":
         config_save_data["url_path"] = url_path
     try:
         save_result = await client.send_websocket_message(config_save_data)
