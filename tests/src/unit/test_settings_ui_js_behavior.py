@@ -463,11 +463,6 @@ class TestTranslationHtmlSanitization:
         assert "<em onmouseover" not in result.dom
 
 
-# ---------------------------------------------------------------------------
-# restartAddon() flow
-# ---------------------------------------------------------------------------
-
-
 class TestVersionFooter:
     """The footer at the bottom of the settings page reads from
     /api/settings/info on init and renders the running version and installation
