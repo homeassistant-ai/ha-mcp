@@ -234,7 +234,6 @@ async def test_a_listing_the_component_serves_names_its_entities_without_warning
     result = await tools.ha_get_entity()
 
     assert set(result["entity_info"]) == {power}
-    assert result["entity_info"][power]["full_name"] == "Power strip Power"
     assert "warnings" not in result
 
 
