@@ -17,7 +17,7 @@ from ha_mcp.settings_ui import build_settings_handlers
 
 from ._real_server import build_server
 
-_ROUTES = {
+POLICY_ROUTES = {
     "policy_get_pending": ("GET", None),
     "policy_post_approve": ("POST", {"token": "nope"}),
     "policy_post_deny": ("POST", {"token": "nope"}),

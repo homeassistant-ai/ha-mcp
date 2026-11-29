@@ -117,7 +117,7 @@ const withBase = (path: string) => {
           <h2 class="text-xl font-semibold text-white">Connect Your Home Assistant</h2>
         </div>
         <div class="step-content">
-          <p class="text-slate-300">Stop the demo HA-MCP process or container. Repeat the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> instructions with your own Home Assistant URL and a long-lived access token from your Home Assistant profile. Reconnect your client to the running server.</p>
+          <p class="text-slate-300">For uvx, stop the demo process. For <code>docker run</code>, run <code>docker stop ha-mcp</code> and <code>docker rm ha-mcp</code> to free the container name. Keep the settings volume. For Compose, update the credentials and run <code>docker compose up -d</code>. Follow the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> instructions with your own Home Assistant URL and a long-lived access token from your Home Assistant profile. Reconnect your client to the running server.</p>
         </div>
       </section>
 

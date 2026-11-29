@@ -211,7 +211,7 @@ YAML_DIALECTS = {
 }
 
 
-_CAPTURE = """
+CAPTURE_WIZARD_OUTPUT = """
 document.body.dataset.configCode = (
   document.querySelector('#config-output code').textContent || ''
 );

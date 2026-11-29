@@ -9,7 +9,7 @@ from starlette.routing import Route
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.settings_ui import build_settings_handlers
-from tests.src.unit._settings_handler_cases import _ROUTES, _server
+from tests.src.unit._settings_handler_cases import POLICY_ROUTES, _server
 from tests.src.unit._settings_handler_cases import (
     _own_data_dir as _own_data_dir,
 )
@@ -20,7 +20,7 @@ async def _answer(
     route_name: str,
 ) -> httpx.Response:
     handlers = build_settings_handlers(server, is_sidecar=True)
-    method, body = _ROUTES[route_name]
+    method, body = POLICY_ROUTES[route_name]
     app = Starlette(routes=[Route("/r", handlers[route_name], methods=[method])])
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://s") as client:

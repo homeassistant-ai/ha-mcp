@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tests.src.unit._astro_setup_wizard import (
-    _CAPTURE,
+    CAPTURE_WIZARD_OUTPUT,
     _build_wizard_dom,
     _click,
 )
@@ -30,7 +30,7 @@ def _stdio_output(
             _click("server-method", "stdio-local")
             + _click("client", client_id)
             + _click("platform", platform)
-            + _CAPTURE
+            + CAPTURE_WIZARD_OUTPUT
         ),
     )
     _assert_clean_init(result)

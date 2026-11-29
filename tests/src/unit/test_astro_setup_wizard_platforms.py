@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from ._astro_setup_wizard import (
-    _CAPTURE,
+    CAPTURE_WIZARD_OUTPUT,
     _build_wizard_dom,
     _click,
 )
@@ -28,7 +28,7 @@ def test_continue_http_config_is_a_standalone_block(
             _click("server-method", "ha-addon")
             + _click("client", "continue")
             + _click("scope", "local")
-            + _CAPTURE
+            + CAPTURE_WIZARD_OUTPUT
         ),
     )
     _assert_clean_init(result)

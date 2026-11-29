@@ -43,7 +43,7 @@ Try asking Claude:
 
 ## Step 6: Connect Your Home Assistant
 
-Stop the demo HA-MCP process or container and repeat the Setup Wizard instructions with your own Home Assistant URL and a long-lived access token from your Home Assistant profile.
+For uvx, stop the demo process. For `docker run`, run `docker stop ha-mcp` and `docker rm ha-mcp` to free the container name. Keep the settings volume. For Compose, update the credentials and run `docker compose up -d`. Follow the Setup Wizard instructions with your own Home Assistant URL and a long-lived access token from your Home Assistant profile.
 
 ## Step 7: Share Your Feedback
 

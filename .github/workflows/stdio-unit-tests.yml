@@ -32,4 +32,5 @@ jobs:
           if docker pull "$mirror"; then
             echo "PYTHON_BASE=$mirror" >> "$GITHUB_ENV"
           fi
+      - run: uv run --no-sync mypy tests/src/manual_stdio/
       - run: uv run --no-sync pytest tests/src/manual_stdio/
