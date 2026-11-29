@@ -587,21 +587,32 @@ def timers(hass: HomeAssistant) -> set[asyncio.TimerHandle]:
     return set(get_scheduled_timer_handles(hass.loop))
 
 
+# A wait that fails only when the code under test never gets there; a slow run
+# waits longer instead of failing.
+_WAIT_SECONDS = 10
+
+
 async def armed(
     hass: HomeAssistant, low: float, high: float, besides: set[asyncio.TimerHandle]
 ) -> None:
     """Return once a timer outside ``besides`` is due in ``low``-``high`` s."""
     loop = hass.loop
-    for _ in range(10_000):
-        due = [
-            handle.when() - loop.time()
-            for handle in timers(hass) - besides
-            if not handle.cancelled()
-        ]
-        if any(low < seconds <= high for seconds in due):
-            return
-        await asyncio.sleep(0)
-    raise AssertionError(f"no timer due in ({low}, {high}] seconds: {sorted(due)}")
+    due: list[float] = []
+    try:
+        async with asyncio.timeout(_WAIT_SECONDS):
+            while True:
+                due = [
+                    handle.when() - loop.time()
+                    for handle in timers(hass) - besides
+                    if not handle.cancelled()
+                ]
+                if any(low < seconds <= high for seconds in due):
+                    return
+                await asyncio.sleep(0)
+    except TimeoutError:
+        raise AssertionError(
+            f"no timer due in ({low}, {high}] seconds: {sorted(due)}"
+        ) from None
 
 
 async def outwait(

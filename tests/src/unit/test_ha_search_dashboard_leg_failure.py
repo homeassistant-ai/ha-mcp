@@ -109,14 +109,22 @@ def _dashboard_leg_pending() -> bool:
     return bool(_dashboard_legs())
 
 
+# A wait that fails only when the code under test never gets there; a slow run
+# waits longer instead of failing.
+_WAIT_SECONDS = 10
+
+
 async def _until_the_leg_is_being_cancelled() -> None:
     """Yield until the call has cancelled its dashboards leg, which then needs
     several loop steps to unwind its side-by-side dashboard reads."""
-    for _ in range(1000):
-        if any(task.cancelling() for task in _dashboard_legs()):
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("the dashboards leg was never cancelled")
+    try:
+        async with asyncio.timeout(_WAIT_SECONDS):
+            while True:
+                if any(task.cancelling() for task in _dashboard_legs()):
+                    return
+                await asyncio.sleep(0)
+    except TimeoutError:
+        raise AssertionError("the dashboards leg was never cancelled") from None
 
 
 class TestDashboardSplitComponentLegFailure:

@@ -381,17 +381,25 @@ async def test_get_names_an_update_entity_core_does_not_have(
     assert error["message"] == "Update entity not found: update.missing"
 
 
+# A wait that fails only when the code under test never gets there; a slow run
+# waits longer instead of failing.
+_WAIT_SECONDS = 10
+
+
 async def answered(
     hass: HomeAssistant, call: asyncio.Task[Any], besides: set[asyncio.TimerHandle]
 ) -> None:
     """Return once Core has answered the refresh's call: the tool is done, or
     it waits on a timer due in about 15 seconds."""
-    for _ in range(10_000):
-        due = [h.when() - hass.loop.time() for h in timers(hass) - besides]
-        if call.done() or any(14 < seconds <= 15 for seconds in due):
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("the refresh neither finished nor waited")
+    try:
+        async with asyncio.timeout(_WAIT_SECONDS):
+            while True:
+                due = [h.when() - hass.loop.time() for h in timers(hass) - besides]
+                if call.done() or any(14 < seconds <= 15 for seconds in due):
+                    return
+                await asyncio.sleep(0)
+    except TimeoutError:
+        raise AssertionError("the refresh neither finished nor waited") from None
 
 
 class TestRefresh:

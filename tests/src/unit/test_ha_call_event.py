@@ -52,13 +52,21 @@ def _listen(hass: HomeAssistant, event_type: str, times: int) -> None:
         hass.bus.async_listen(event_type, callback(lambda event: None))
 
 
+# A wait that fails only when the code under test never gets there; a slow run
+# waits longer instead of failing.
+_WAIT_SECONDS = 10
+
+
 async def _closed(socket: HomeAssistantWebSocketClient) -> None:
     """Return once the client has seen Core close ``socket``."""
-    for _ in range(10_000):
-        if not socket.is_connected:
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("the socket is still open")
+    try:
+        async with asyncio.timeout(_WAIT_SECONDS):
+            while True:
+                if not socket.is_connected:
+                    return
+                await asyncio.sleep(0)
+    except TimeoutError:
+        raise AssertionError("the socket is still open") from None
 
 
 @pytest.fixture
