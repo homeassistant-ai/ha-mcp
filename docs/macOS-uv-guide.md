@@ -68,7 +68,7 @@ If the demo server works but your local HA (`192.168.x.x`) doesn't:
 
 3. **http:// vs https://** — HA in container mode (Docker, K3s) uses HTTP by default. Use `http://` unless you configured SSL/TLS.
 
-4. **Python 3.14 required** — ha-mcp requires Python 3.14+. Older versions get outdated ha-mcp with known bugs. Run `brew install python@3.14` then `uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web`. Use this command when restarting the standalone server.
+4. **Python 3.14 required** — ha-mcp requires Python 3.14+. Older versions get outdated ha-mcp with known bugs. Install Python with `brew install python@3.14`. To restart the server, repeat the complete uvx startup steps from the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) with your existing Home Assistant credentials and any custom host, port and secret path. In a new terminal, set those environment variables again before starting the server.
 
 See the [FAQ](FAQ.md) for full details.
 

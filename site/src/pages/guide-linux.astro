@@ -241,9 +241,8 @@ const demoUrl = 'https://ha-mcp-demo-server.qc-h.net';
             <div>
               <p class="text-white font-medium mb-2">4. Python 3.14 required</p>
               <p class="text-slate-300 mb-2">ha-mcp requires Python 3.14 (specifically 3.14.x). Older Python can't install the current ha-mcp.</p>
-              <pre class="code-block"><code>uv python install 3.14
-uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web</code></pre>
-              <p class="text-slate-400 text-sm mt-2">Use this command when restarting the standalone server.</p>
+              <pre class="code-block"><code>uv python install 3.14</code></pre>
+              <p class="text-slate-400 text-sm mt-2">To restart the server, repeat the complete uvx startup steps from the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> with your existing Home Assistant credentials and any custom host, port and secret path. In a new terminal, set those environment variables again before starting the server.</p>
             </div>
           </div>
 
