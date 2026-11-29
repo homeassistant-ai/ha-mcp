@@ -11,6 +11,10 @@ Thank you for your interest in contributing!
 5. **Make changes** and commit
 6. **Open Pull Request**
 
+## Local stdio support
+
+Local stdio (the client-launched server with a separate settings UI) is deprecated and unsupported. Maintainers may decline changes specific to this mode. A Local stdio regression alone does not block a release. Docker, the PyPI packages and standalone Python HTTP server, the embedded integration, the Home Assistant app (add-on), and client connections through `mcp-remote` remain supported.
+
 ## 🧪 Testing
 
 See **[tests/README.md](tests/README.md)**. To try a branch against a live, throwaway Home Assistant (Docker or HAOS) from your fork, see **[docs/dev-ha-env.md](docs/dev-ha-env.md)**.

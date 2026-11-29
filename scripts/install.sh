@@ -8,6 +8,8 @@
 #   curl -LsSf https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/scripts/install.sh | sh -s -- --claude-code
 set -e
 
+printf '%s\n' 'Local stdio is deprecated and unsupported. Migrate to Docker or uvx (Python): https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio' >&2
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'

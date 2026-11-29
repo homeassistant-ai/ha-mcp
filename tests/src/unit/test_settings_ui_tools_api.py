@@ -101,42 +101,6 @@ class TestToolRows:
 
         assert rows["ha_write_file"]["disabled_by_beta"] is True
 
-    async def test_a_cached_row_without_the_beta_label_is_classified_by_its_flag(
-        self,
-    ) -> None:
-        """The sidecar serves rows an older build cached without the label: a
-        missing label must not expose a beta tool to conversation agents."""
-        dump_tool_metadata_cache(
-            [
-                {
-                    "name": "ha_beta_stub",
-                    "tags": [],
-                    "disabled_by": "enable_filesystem_tools",
-                },
-                {
-                    "name": "ha_safety_stub",
-                    "tags": [],
-                    "disabled_by": "enable_security_policy_tool",
-                },
-                {
-                    "name": "ha_stamped_stub",
-                    "tags": [],
-                    "disabled_by": "enable_filesystem_tools",
-                    "disabled_by_beta": False,
-                },
-                {"name": "ha_plain_tool", "tags": []},
-            ]
-        )
-
-        exposed = (await _tools())["llm_api"]
-
-        assert exposed == {
-            "ha_beta_stub": False,
-            "ha_safety_stub": True,
-            "ha_stamped_stub": True,
-            "ha_plain_tool": True,
-        }
-
 
 class TestSaveValidation:
     @pytest.mark.parametrize("body", [[1, 2, 3], None], ids=["array", "null"])

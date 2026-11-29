@@ -265,7 +265,7 @@ async def test_an_oversized_upload_is_refused_while_it_is_read(
     assert sent <= 6 * len(chunk)
 
 
-async def test_the_sidecar_moves_settings_without_a_live_server(
+async def test_standalone_server_imports_settings_exported_from_local_stdio(
     settings_world: Path,
     monkeypatch: pytest.MonkeyPatch,
     core_client: HomeAssistantClient,
@@ -278,12 +278,13 @@ async def test_the_sidecar_moves_settings_without_a_live_server(
     _write(settings_world, "feature_flags.json", {"redact_secrets": True})
     async with settings_http(None, is_sidecar=True) as http:
         exported = (await http.post(EXPORT, json={})).json()
-        exported["server_settings"]["features"] = {"redact_secrets": False}
-        response = await http.post(IMPORT, json=exported)
+
+    _write(settings_world, "feature_flags.json", {"redact_secrets": False})
+    response = await post_settings(monkeypatch, core_client, IMPORT, exported)
 
     assert response.json()["restart_required"] is True
     assert json.loads((settings_world / "feature_flags.json").read_text()) == {
-        "redact_secrets": False
+        "redact_secrets": True
     }
 
 

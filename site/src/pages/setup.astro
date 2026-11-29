@@ -102,10 +102,10 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
           <button data-server-method="stdio-local" class="option-card-large">
             <div class="flex items-center gap-2 mb-2">
               <PlatformIcon icon="computer" size={22} class="text-[var(--text-secondary)]" />
-              <span class="complexity-badge" data-complexity="advanced">Not recommended</span>
+              <span class="complexity-badge" data-complexity="advanced">Deprecated</span>
             </div>
             <h3 class="font-semibold text-white">Local stdio</h3>
-            <p class="text-sm text-slate-400">Legacy — known transport issues; fine for the demo server</p>
+            <p class="text-sm text-slate-400">Unsupported client-launched server</p>
           </button>
         </div>
       </section>
@@ -416,84 +416,15 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
       <div class="scroll-spacer" aria-hidden="true"></div>
     </div>
 
-    <!-- Demo server (local stdio) — relocated OS quick-install cards; ids preserved for external anchors -->
-    <section class="mt-12" aria-labelledby="demo-server-heading">
-      <h2 id="demo-server-heading" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 text-slate-300 text-sm mb-4">
-        <span class="inline-flex rounded-full h-2 w-2 bg-slate-500"></span>
-        Demo server (local stdio)
-      </h2>
-      <p class="text-slate-500 text-sm mb-4">Prefer to run ha-mcp locally over stdio, or just try the public demo Home Assistant? These per-OS walkthroughs cover it. stdio has known transport issues; not recommended for a permanent setup.</p>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-3xl items-start">
-        <details id="easy-macos" class="qs-details group">
-          <summary class="quick-start-card">
-            <div class="flex items-center gap-4">
-              <PlatformIcon icon="apple" size={40} class="text-[var(--text-secondary)]" />
-              <div class="text-left">
-                <h3 class="text-lg font-semibold text-white group-hover:text-blue-400">macOS</h3>
-                <p class="text-slate-400">Local or the Home Assistant App</p>
-              </div>
-            </div>
-            <span class="quick-start-badge">Demo server</span>
-          </summary>
-          <div class="qs-branch">
-            <a href={withBase('/guide-addon')} class="qs-option qs-option-rec">
-              <span class="inline-block mb-1 px-2 py-0.5 text-xs rounded-full bg-green-900/30 text-green-400 font-medium">Recommended</span>
-              <span class="block font-semibold text-white">Home Assistant app (add-on)</span>
-              <span class="block text-sm text-slate-400">Local or remote &middot; no access token</span>
-            </a>
-            <a href={withBase('/guide-macos')} class="qs-option">
-              <span class="block font-semibold text-white">Local install (stdio)</span>
-              <span class="block text-sm text-slate-400">Local machine only &middot; needs a long-lived token</span>
-            </a>
-          </div>
-        </details>
-        <details id="easy-linux" class="qs-details group">
-          <summary class="quick-start-card">
-            <div class="flex items-center gap-4">
-              <PlatformIcon icon="linux" size={40} class="text-[var(--text-secondary)]" />
-              <div class="text-left">
-                <h3 class="text-lg font-semibold text-white group-hover:text-blue-400">Linux</h3>
-                <p class="text-slate-400">Local or the Home Assistant App</p>
-              </div>
-            </div>
-            <span class="quick-start-badge">Demo server</span>
-          </summary>
-          <div class="qs-branch">
-            <a href={withBase('/guide-addon')} class="qs-option qs-option-rec">
-              <span class="inline-block mb-1 px-2 py-0.5 text-xs rounded-full bg-green-900/30 text-green-400 font-medium">Recommended</span>
-              <span class="block font-semibold text-white">Home Assistant app (add-on)</span>
-              <span class="block text-sm text-slate-400">Local or remote &middot; no access token</span>
-            </a>
-            <a href={withBase('/guide-linux')} class="qs-option">
-              <span class="block font-semibold text-white">Local install (stdio)</span>
-              <span class="block text-sm text-slate-400">Claude Desktop or Claude Code &middot; needs a long-lived token</span>
-            </a>
-          </div>
-        </details>
-        <details id="easy-windows" class="qs-details group">
-          <summary class="quick-start-card">
-            <div class="flex items-center gap-4">
-              <PlatformIcon icon="windows" size={40} class="text-[var(--text-secondary)]" />
-              <div class="text-left">
-                <h3 class="text-lg font-semibold text-white group-hover:text-blue-400">Windows</h3>
-                <p class="text-slate-400">Local or the Home Assistant App</p>
-              </div>
-            </div>
-            <span class="quick-start-badge">Demo server</span>
-          </summary>
-          <div class="qs-branch">
-            <a href={withBase('/guide-addon')} class="qs-option qs-option-rec">
-              <span class="inline-block mb-1 px-2 py-0.5 text-xs rounded-full bg-green-900/30 text-green-400 font-medium">Recommended</span>
-              <span class="block font-semibold text-white">Home Assistant app (add-on)</span>
-              <span class="block text-sm text-slate-400">Local or remote &middot; no access token</span>
-            </a>
-            <a href={withBase('/guide-windows')} class="qs-option">
-              <span class="block font-semibold text-white">Local install (stdio)</span>
-              <span class="block text-sm text-slate-400">Local machine only &middot; needs a long-lived token</span>
-            </a>
-          </div>
-        </details>
-      </div>
+    <section id="migrate-local-stdio" class="wizard-section mt-12" aria-labelledby="migration-heading">
+      <h2 id="migration-heading" class="text-xl font-semibold mb-3">Migrate from Local stdio</h2>
+      <p>Local stdio is deprecated and unsupported. Existing installs receive shared package updates. If your client launches <code>mcp-remote</code> to connect to a server URL, you already use a supported setup.</p>
+      <ol class="list-decimal pl-6 mt-3 space-y-2">
+        <li>Ask your AI client to open the HA-MCP settings page. Under <strong>Server Settings</strong>, select <strong>Download settings JSON</strong> and keep the file private.</li>
+        <li>Choose <a href="#section-method" class="underline">Docker or uvx (Python)</a> above for a standalone server. Start it with your Home Assistant URL and token using the wizard’s instructions.</li>
+        <li>Open the new server’s settings page, select the saved file under <strong>Server Settings</strong>, and choose <strong>Import settings</strong>. Apply any requested restart.</li>
+        <li>Replace the old HA-MCP entry in your AI client with the wizard’s configuration. Restart or reconnect the client and refresh its tools.</li>
+      </ol>
     </section>
 
     <!-- Footer -->
@@ -524,36 +455,6 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
     height: 60vh;
     pointer-events: none;
   }
-
-  /* Quick Start Cards */
-  .quick-start-card {
-    @apply relative pt-10 pb-6 px-6 rounded-2xl border-2 border-green-700/50 bg-gradient-to-br from-green-900/20 to-slate-800/50 hover:border-green-500 hover:from-green-900/30 transition-all text-left cursor-pointer block no-underline;
-  }
-  .quick-start-card:hover {
-    @apply shadow-xl shadow-green-900/30 scale-[1.02];
-  }
-  .quick-start-card:hover h3 {
-    @apply text-blue-400;
-  }
-  .quick-start-badge {
-    @apply absolute top-2 right-2 px-3 py-1 text-xs rounded-full bg-green-700 text-white font-medium;
-  }
-  /* Easy-Setup cards expand (native <details>) into a Local-vs-App choice. */
-  .qs-details > summary {
-    @apply list-none cursor-pointer;
-  }
-  .qs-details > summary::-webkit-details-marker { display: none; }
-  .qs-branch {
-    @apply mt-3 grid gap-2;
-  }
-  .qs-option {
-    @apply block rounded-xl border-2 border-slate-700 bg-slate-800/40 px-4 py-3 no-underline transition-colors;
-  }
-  .qs-option:hover { @apply border-slate-500; }
-  .qs-option-rec {
-    @apply border-green-700/50 bg-green-900/20;
-  }
-  .qs-option-rec:hover { @apply border-green-500; }
 
   .section-header {
     @apply text-lg font-semibold text-white mb-4 flex items-center gap-3 flex-wrap;

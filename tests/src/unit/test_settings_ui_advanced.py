@@ -167,16 +167,6 @@ class TestSave:
         reset_global_settings()
         assert get_global_settings().timeout == 90
 
-    async def test_the_sidecar_port_takes_off_or_a_port_above_1023(self) -> None:
-        """0 turns the pinned port off although it is under the port range."""
-        for port in (0, 8099):
-            response = await _save({"sidecar_pin_port": port})
-            assert response.status_code == 200
-            reset_global_settings()
-            assert get_global_settings().sidecar_pin_port == port
-
-        assert (await _save({"sidecar_pin_port": 80})).status_code == 400
-
     async def test_a_save_keeps_the_feature_flags_in_the_shared_file(
         self, tmp_path: Path
     ) -> None:

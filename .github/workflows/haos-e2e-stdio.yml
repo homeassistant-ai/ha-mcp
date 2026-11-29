@@ -1,4 +1,4 @@
-name: HAOS E2E Tests (stdio)
+name: HAOS E2E Tests (deprecated Local stdio)
 
 # Manual only: the installed `ha-mcp` command over a real stdio subprocess
 # against HAOS. Pull requests do not allocate a runner for it. It restores the
@@ -36,7 +36,7 @@ env:
 
 jobs:
   haos-e2e-stdio:
-    name: HAOS E2E Tests (stdio)
+    name: HAOS E2E Tests (deprecated Local stdio)
     runs-on: ubuntu-22.04
     timeout-minutes: 45
 

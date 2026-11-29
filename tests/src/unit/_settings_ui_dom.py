@@ -16,6 +16,7 @@ _TOP_LEVEL_ELEMENT_IDS = [
     "restartNotice",
     "restartNoticeText",
     "sidecarStopRow",
+    "localStdioWarning",
     "stopSidecarBtn",
     "search",
     "groups",

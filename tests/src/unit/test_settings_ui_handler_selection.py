@@ -1,6 +1,6 @@
 """The settings UI serves the live tool-approval routes only where a queue exists.
 
-A sidecar, no server, and a server running without tool security policies (no
+A missing server and a server running without tool security policies (no
 approval queue) all fall back to stub handlers that answer 503 on the pending,
 approve and deny routes. The decision PIN is a file in the data dir, so the stub
 set serves it for real.
@@ -50,8 +50,8 @@ def _server(
     return build_server(monkeypatch, core_client)
 
 
-async def _answer(server, route_name: str, *, is_sidecar: bool) -> httpx.Response:
-    handlers = build_settings_handlers(server, is_sidecar=is_sidecar)
+async def _answer(server, route_name: str) -> httpx.Response:
+    handlers = build_settings_handlers(server)
     method, body = _ROUTES[route_name]
     app = Starlette(routes=[Route("/r", handlers[route_name], methods=[method])])
     transport = httpx.ASGITransport(app=app)
@@ -61,7 +61,7 @@ async def _answer(server, route_name: str, *, is_sidecar: bool) -> httpx.Respons
 
 @pytest.mark.parametrize(
     ("setup", "stub"),
-    [("sidecar", True), ("no_server", True), ("no_queue", True), ("live", False)],
+    [("no_server", True), ("no_queue", True), ("live", False)],
 )
 @pytest.mark.parametrize(
     ("route_name", "live_status"),
@@ -80,30 +80,25 @@ async def test_the_approval_routes_are_live_only_with_a_queue(
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A sidecar falls back to the stubs even with a queue present: the
-    sidecar flag overrides it, for all three routes."""
     server = _server(setup, monkeypatch, core_client)
     if server is not None:
         queue = getattr(server, "approval_queue", None)
         assert (queue is None) is (setup == "no_queue")
 
-    response = await _answer(server, route_name, is_sidecar=setup == "sidecar")
+    response = await _answer(server, route_name)
 
     assert response.status_code == (503 if stub else live_status)
 
 
-@pytest.mark.parametrize("setup", ["sidecar", "no_server", "no_queue", "live"])
+@pytest.mark.parametrize("setup", ["no_server", "no_queue", "live"])
 async def test_the_decision_pin_route_answers_in_every_mode(
     setup: str, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ):
     """The config PUT refuses to switch event-bus decisions on while no PIN is
-    stored, so a sidecar that 503'd this route would make that switch
-    permanently unreachable there."""
+    stored, so the PIN route must work even without an approval queue."""
     server = _server(setup, monkeypatch, core_client)
 
-    response = await _answer(
-        server, "policy_get_decision_pin", is_sidecar=setup == "sidecar"
-    )
+    response = await _answer(server, "policy_get_decision_pin")
 
     assert response.status_code == 200
     assert json.loads(response.content) == {"set": False}
