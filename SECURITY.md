@@ -105,7 +105,8 @@ Assistant ingress, identified by its socket peer (the Supervisor,
 `172.30.32.2`) before any `X-Forwarded-For` handling, is exempt because it may
 forward those headers from a Cloudflare-proxied frontend. The Webhook Proxy
 app relays a call with the headers it reached Home Assistant with, so one that
-came through Cloudflare is refused; the app warns at start when both are set up. With only one of the two fields set, or a team domain with no
+came through Cloudflare is refused unless Home Assistant's hostname is behind
+the same Access application; the app warns at start when both are set up. With only one of the two fields set, or a team domain with no
 usable host, every Cloudflare-borne request is refused.
 
 ### Host/Origin validation (DNS-rebinding guard) is off by default

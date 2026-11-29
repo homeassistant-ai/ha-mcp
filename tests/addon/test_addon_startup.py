@@ -151,7 +151,8 @@ class TestWebhookProxyWarning:
 
         await asyncio.to_thread(addon.warn_about_webhook_proxy, "token")
 
-        assert ("Webhook Proxy app" in addon_stderr.getvalue()) is warned
+        warning = "Cloudflare Access is set and the Webhook Proxy app is installed"
+        assert (warning in addon_stderr.getvalue()) is warned
 
     async def test_does_not_ask_supervisor_without_cloudflare_access(
         self, options_supervisor, monkeypatch
