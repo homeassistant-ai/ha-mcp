@@ -2,8 +2,10 @@
 
 from typing import Any
 
+from ...errors import ErrorCode, create_error_response
 from ...visibility.resolver import visibility_state_and_wire
 from ..component_api import ask_component
+from ..helpers import raise_tool_error
 
 
 async def search_registry_names(
@@ -12,22 +14,29 @@ async def search_registry_names(
     """Return Core's typed, paged result, or explain why it could not be served."""
     visibility_active, _, _ = await visibility_state_and_wire()
     if visibility_active and registry_type == "device":
-        reason = "Core's device name search cannot apply the active entity visibility filter."
-    else:
-        reply = await ask_component(
-            client,
-            "registry_name_search",
-            query=query,
-            registry_type=registry_type,
-            offset=offset,
-            include_disabled=include_disabled,
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.CONFIG_INVALID,
+                "Core's device name search cannot apply the active entity visibility filter.",
+            )
         )
-        if reply is not None:
-            return reply
-        reason = "Registry name search requires a current ha_mcp_tools component and Core's search tool."
-    return {
-        "success": False,
-        "partial": True,
-        "partial_reason": reason,
-        "warnings": [reason],
-    }
+    reply = await ask_component(
+        client,
+        "registry_name_search",
+        query=query,
+        registry_type=registry_type,
+        offset=offset,
+        include_disabled=include_disabled,
+    )
+    if reply is None:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                "Registry name search requires a current ha_mcp_tools component and Core's search tool.",
+            )
+        )
+    if "error" in reply:
+        raise_tool_error(
+            create_error_response(ErrorCode.RESOURCE_NOT_FOUND, str(reply["error"]))
+        )
+    return {"success": True, **reply}

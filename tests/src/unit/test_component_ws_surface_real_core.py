@@ -138,6 +138,7 @@ async def test_every_command_is_registered_and_config_get_is_not(
         core_contract.COMMAND,
         core_contract.INTEGRATION_COMMAND,
         "ha_mcp_tools/statistics_units",
+        "ha_mcp_tools/registry_name_search",
         card_definitions.WS_DASHBOARD_CARDS,
         todo_items.WS_TODO_ITEM,
         update_entities.WS_UPDATE_ENTITIES,
@@ -164,7 +165,16 @@ async def test_every_command_is_registered_and_config_get_is_not(
     assert "ha_mcp_tools/config_get" not in registered
 
 
-@pytest.mark.parametrize(("command", "params"), list(_GATED_COMMANDS.items()))
+@pytest.mark.parametrize(
+    ("command", "params"),
+    [
+        *_GATED_COMMANDS.items(),
+        (
+            "ha_mcp_tools/registry_name_search",
+            {"query": "kitchen", "registry_type": "area"},
+        ),
+    ],
+)
 async def test_a_non_admin_is_refused_every_command(
     component_ws_read_only: MockHAClientWebSocket,
     command: str,

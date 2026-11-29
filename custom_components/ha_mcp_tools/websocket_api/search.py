@@ -229,10 +229,14 @@ def do_search(  # noqa: PLR0915
         partial_reasons.append(
             "Integration settings were skipped because the secret scrub was unavailable."
         )
-    elif SEARCH_TYPE_CONFIG_ENTRY in search_types:
+    elif SEARCH_TYPE_CONFIG_ENTRY in search_types and (
+        valid_entity_id(query_lower) or params.get("search_types") is not None
+    ):
         combined.extend(
             (SEARCH_TYPE_CONFIG_ENTRY, record)
-            for record in entry_references(hass, query_lower, secret_values, omit)
+            for record in entry_references(
+                hass, query_lower, secret_values, omit, partial_reasons
+            )
         )
     # After every phase: the helper phase reads the entity registry too.
     add_registry_failures(location, view._access_failures, diagnostics, partial_reasons)

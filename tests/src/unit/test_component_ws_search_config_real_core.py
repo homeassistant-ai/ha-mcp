@@ -111,6 +111,9 @@ async def test_entry_search_ignores_incomplete_ids_and_unrelated_text(
             component_ws, query=query, search_types=["config_entry"], exact=False
         )
         assert result["config_entries"] == []
+        if query != "sensor.kitchen":
+            assert result["partial"]
+            assert "Integration settings were not searched" in result["partial_reason"]
 
 
 @pytest.fixture

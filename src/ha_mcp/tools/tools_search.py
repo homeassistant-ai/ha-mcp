@@ -64,11 +64,12 @@ from .tool_hints import read_only_hints
 def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | None:
     """Parse a search selector and attach validation errors to its parameter."""
     try:
-        return parse_string_list_param(
+        parsed = parse_string_list_param(
             value, parameter, allow_csv=parameter != "search_types"
         )
     except ValueError as exc:
         raise_tool_error(create_validation_error(str(exc), parameter=parameter))
+    return parsed
 
 
 def _check_editor_body_support(
@@ -113,7 +114,7 @@ def _describe_entry_search(
     ):
         return
     if component_answered and req.entry_references:
-        if req.parsed_search_types is None:
+        if req.parsed_search_types is None and is_entity_id_shaped(req.query_text):
             response["search_types"] = [*response["search_types"], "config_entry"]
         return
     if is_entity_id_shaped(req.query_text) or req.parsed_search_types is not None:

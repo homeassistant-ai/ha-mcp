@@ -19,19 +19,11 @@ async def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     )
     api = await llm.async_get_api(hass, llm.LLM_API_HOME_ASSISTANT, context)
     if not any(tool.name == _TOOL for tool in api.tools):
-        reason = "Core's search tool is unavailable."
-        return {
-            "result": {
-                "success": False,
-                "partial": True,
-                "partial_reason": reason,
-                "warnings": [reason],
-            }
-        }
+        return {"result": {"error": "Core's search tool is unavailable."}}
     args = {key: msg[key] for key in ("query", "offset", "include_disabled")}
     args["type"] = msg["registry_type"]
     result = await api.async_call_tool(llm.ToolInput(tool_name=_TOOL, tool_args=args))
-    return {"result": {"success": not result.error, **result.data}}
+    return {"result": result.data}
 
 
 def command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:

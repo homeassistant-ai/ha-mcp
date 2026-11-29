@@ -27,12 +27,16 @@ def entry_references(
     entity_id: str,
     secret_values: frozenset[str],
     omit: Callable[[Any], bool] | None,
+    partial_reasons: list[str],
 ) -> Iterator[dict[str, Any]]:
     """Match a whole entity ID, including literal references inside a template."""
     if not valid_entity_id(entity_id) or (
         hass.states.get(entity_id) is None
         and er.async_get(hass).async_get(entity_id) is None
     ):
+        partial_reasons.append(
+            "Integration settings were not searched. Supply the full ID of an entity in Home Assistant's state machine or entity registry."
+        )
         return
     if entity_id in secret_values or (omit and omit(entity_id)):
         return

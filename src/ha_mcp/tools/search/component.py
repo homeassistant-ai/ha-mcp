@@ -26,6 +26,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..smart_search import DEFAULT_CONCURRENCY_LIMIT, DeepSearchMixin
+from ..smart_search.graph import is_entity_id_shaped
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
     _COMPOSED_NAME_FIELD,
@@ -182,7 +183,11 @@ def _component_body_search_types(req: _ResolvedSearch) -> list[str]:
     serves that bucket instead (issue #2289).
     """
     parsed = req.parsed_search_types or ["automation", "script", "scene", "helper"]
-    if req.entry_references and req.parsed_search_types is None:
+    if (
+        req.entry_references
+        and req.parsed_search_types is None
+        and is_entity_id_shaped(req.query_text)
+    ):
         return [*parsed, "config_entry"]
     return [t for t in parsed if t != _DASHBOARD_SEARCH_TYPE]
 
