@@ -122,8 +122,8 @@ class TestScriptOrchestration:
             state_data = await verify_script_execution_state(
                 mcp_client, script_entity, timeout=10
             )
-            if state_data.get("success"):  # Check if state is accessible
-                script_state = state_data.get("data", {}).get("state", "N/A")
+            if state_data.get("data"):  # Check if state is accessible
+                script_state = state_data["data"].get("state", "N/A")
                 logger.info(f"✅ Script state accessible: {script_state}")
             else:
                 logger.info(
@@ -388,8 +388,8 @@ class TestScriptOrchestration:
             state_data = await verify_script_execution_state(
                 mcp_client, script_entity, timeout=8
             )
-            if state_data.get("success"):
-                script_state = state_data.get("data", {}).get("state", "off")
+            if state_data.get("data"):
+                script_state = state_data["data"].get("state", "off")
                 logger.info(f"🔄 Script execution state: {script_state}")
 
             # 4. CLEANUP: Delete script

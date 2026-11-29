@@ -171,7 +171,8 @@ async def verify_script_execution_state(
             mcp_client,
             "ha_get_state",
             {"entity_id": script_entity},
-            lambda data: bool(data.get("success")),
+            # ha_get_state answers {"data": {...}} with no success key.
+            lambda data: bool(data.get("data", {}).get("state")),
             timeout=timeout,
             description=f"{script_entity} state",
         )
