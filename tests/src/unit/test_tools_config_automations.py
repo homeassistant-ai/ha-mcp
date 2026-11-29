@@ -560,6 +560,22 @@ class TestAutomationReplacementGuard:
         assert "conflict" in error_body(exc)["error"]["message"]
         upsert.assert_not_awaited()
 
+    async def test_a_reused_id_is_shown_with_how_to_create_separately(
+        self, tools: AutomationConfigTools, core_client: HomeAssistantClient
+    ) -> None:
+        """An agent that reused an id to create a second automation (#2407)
+        learns which automation it hit and how to create its own instead."""
+        with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
+            await _set(
+                tools, entity_id=CONFIG_ID, config=_config(alias="Bathroom lights")
+            )
+
+        error = error_body(exc)["error"]
+        assert "'Morning Routine'" in error["message"]
+        assert "'Bathroom lights'" in error["message"]
+        assert "omit entity_id and remove config['id']" in error["suggestions"][0]
+        upsert.assert_not_awaited()
+
     async def test_replace_with_fresh_hash_succeeds(
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
     ) -> None:

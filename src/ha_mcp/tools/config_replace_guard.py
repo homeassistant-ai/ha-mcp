@@ -47,22 +47,27 @@ def replace_hash_problems(
     read: str,
     edit_modes: str,
     force_replace: bool,
+    detail: str = "",
+    create_instead: str = "",
 ) -> list[dict[str, Any]]:
     """The refusal of a hashless replacement of an existing item, if unforced.
 
     Callers ask only when no ``config_hash`` was supplied. ``read`` names the
     call that returns the full config with its hash, and ``id_key`` the
-    tool's own identifier parameter.
+    tool's own identifier parameter. ``detail`` describes what is stored, and
+    ``create_instead`` says how to create a separate item when the caller may
+    have reused an id by mistake.
     """
     if force_replace:
         return []
     return [
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
-            f"{kind.capitalize()} {identifier!r} already exists. "
+            f"{kind.capitalize()} {identifier!r} already exists. {detail}"
             "Replacing it with config requires its current config_hash. "
             "Nothing was written.",
             suggestions=[
+                *([create_instead] if create_instead else []),
                 f"Read the full config with {read}, apply your change to that "
                 "config, and submit it with its config_hash",
                 f"For a targeted edit, use {edit_modes} instead of resending the whole config",
@@ -86,6 +91,8 @@ def require_replace_hash(
     read: str,
     edit_modes: str,
     force_replace: bool,
+    detail: str = "",
+    create_instead: str = "",
 ) -> None:
     """Raise :func:`replace_hash_problems`' refusal, if there is one."""
     for problem in replace_hash_problems(
@@ -95,5 +102,7 @@ def require_replace_hash(
         read=read,
         edit_modes=edit_modes,
         force_replace=force_replace,
+        detail=detail,
+        create_instead=create_instead,
     ):
         raise_tool_error(problem)

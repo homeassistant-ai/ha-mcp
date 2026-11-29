@@ -716,7 +716,7 @@ class AutomationConfigTools:
             operation = "created"
             if entity_id:
                 target, stored = await self._read_write_target(
-                    entity_id, config_hash, force_replace
+                    entity_id, config_hash, force_replace, config_dict
                 )
                 operation = "created" if stored is None else "updated"
 
@@ -1203,7 +1203,11 @@ class AutomationConfigTools:
         return response
 
     async def _read_write_target(
-        self, entity_id: str, config_hash: str | None, force_replace: bool
+        self,
+        entity_id: str,
+        config_hash: str | None,
+        force_replace: bool,
+        config: dict[str, Any],
     ) -> tuple[_Target, dict[str, Any] | None]:
         """Read a write's target: its stored body, or None for an unused config id.
 
@@ -1223,6 +1227,7 @@ class AutomationConfigTools:
                 compute_config_hash(stored), config_hash, entity_id, "set"
             )
         else:
+            # Naming both aliases shows a reused id (#2407) for what it is.
             require_replace_hash(
                 "automation",
                 "entity_id",
@@ -1230,6 +1235,10 @@ class AutomationConfigTools:
                 read="ha_config_get_automation(hash_only=False)",
                 edit_modes="python_transform",
                 force_replace=force_replace,
+                detail=f"It is stored as {stored.get('alias')!r}; this write "
+                f"would replace it with {config.get('alias')!r}. ",
+                create_instead="To create a separate automation, omit entity_id "
+                "and remove config['id']",
             )
         return target, stored
 
