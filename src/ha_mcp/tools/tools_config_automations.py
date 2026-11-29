@@ -620,6 +620,7 @@ class AutomationConfigTools:
                     category=category,
                     enabled=enabled,
                     run_actions=run_actions or None,
+                    force_replace=force_replace or None,
                 )
                 attach_skill_content(
                     ran,
