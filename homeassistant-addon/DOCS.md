@@ -151,7 +151,7 @@ The **Webhook Proxy** app routes MCP traffic through your existing Home Assistan
 
 Works with Nabu Casa, Cloudflare, DuckDNS, nginx, or any other reverse proxy pointing at HA.
 
-Do not combine it with this app's [`cloudflare_access`](#cloudflare_access) option: a webhook call that reaches Home Assistant through Cloudflare is then refused.
+With this app's [`cloudflare_access`](#cloudflare_access) option set, a webhook call that reaches Home Assistant through Cloudflare is refused.
 
 **Claude.ai:** **Settings** → **Customize** → **Add** → **Add custom connector** (the entry point can differ by browser; on accounts with the new Plugins page, **Customize** reads **Plugins**), enter a name and the URL, click **Continue**, and keep the settings Claude detects (**Authentication: No sign in** for the plain webhook URL; **Sign in now** or **Sign in when needed**, whichever is detected, + **Use Claude's published identity** if you enabled the proxy's `ha_auth` OAuth mode; **Use your own OAuth client** with the Client ID/Secret from the log for `legacy`). Click **Add**; if the connector then shows a **Connect** button, click it. After changing the proxy's OAuth mode, remove and re-add the connector.
 
@@ -628,7 +628,7 @@ For the [Cloudflared app](#option-b-cloudflared-app-no-existing-reverse-proxy-ne
 
 Once both are set, a request that comes through Cloudflare must carry a valid `Cf-Access-Jwt-Assertion` signed by your team for that application, or it gets `403`. Clients on your local network do not pass through Cloudflare and keep using the secret path as before, and Home Assistant ingress is exempt (Home Assistant has already signed you in); the secret path is still needed through the tunnel too. With only one field set, or a team domain that is not a host name, every request through Cloudflare is refused. Restart the app after changing them.
 
-> ⚠️ **Cloudflare Access cannot be used together with the [Webhook Proxy app](#option-a-webhook-proxy-app-simplest--if-you-have-nabu-casa-or-an-existing-reverse-proxy).** The Webhook Proxy relays each webhook call with the headers it reached Home Assistant with, so a call that came through Cloudflare is refused. Use one or the other: uninstall the Webhook Proxy app (stopping it leaves its webhook running), or leave both Cloudflare Access fields empty. The app logs a warning at start while both are set up. Home Assistant's own remote access (Nabu Casa, or a reverse proxy to Home Assistant) is not affected.
+> ⚠️ **[Webhook Proxy app](#option-a-webhook-proxy-app-simplest--if-you-have-nabu-casa-or-an-existing-reverse-proxy):** while Cloudflare Access is set, a Webhook Proxy call that reaches Home Assistant through Cloudflare is refused, because the proxy relays it with Cloudflare's headers. Webhook calls that do not pass through Cloudflare (Nabu Casa, another reverse proxy, the local network) are not affected. The app logs a warning at start while both are set up.
 
 ---
 

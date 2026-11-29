@@ -172,9 +172,9 @@ _WEBHOOK_PROXY_SLUG = re.compile(r"(^|_)ha_mcp_webhook_proxy(_dev)?$")
 def warn_about_webhook_proxy(supervisor_token: str) -> None:
     """Warn when Cloudflare Access is set while a Webhook Proxy app is installed.
 
-    The two cannot be used together (#3256): the proxy relays a webhook call
-    with the headers it reached Home Assistant with, so one that came through
-    Cloudflare is refused by the Cloudflare Access check.
+    The proxy relays a webhook call with the headers it reached Home Assistant
+    with, so one that came through Cloudflare is refused by the Cloudflare
+    Access check (#3256).
     """
     if not any(
         os.environ.get(env, "").strip()
@@ -194,10 +194,10 @@ def warn_about_webhook_proxy(supervisor_token: str) -> None:
     proxies = [app["slug"] for app in apps if _WEBHOOK_PROXY_SLUG.search(app["slug"])]
     if proxies:
         log_warning(
-            "Cloudflare Access cannot be used together with the Webhook Proxy app "
-            f"({', '.join(proxies)}): a webhook call that reaches Home Assistant "
-            "through Cloudflare is refused. Uninstall the Webhook Proxy app (stopping "
-            "it leaves its webhook running), or clear the Cloudflare Access options."
+            "Cloudflare Access is set and the Webhook Proxy app is installed "
+            f"({', '.join(proxies)}): a Webhook Proxy call that reaches Home "
+            "Assistant through Cloudflare is refused. Calls that do not pass "
+            "through Cloudflare are not affected."
         )
 
 
