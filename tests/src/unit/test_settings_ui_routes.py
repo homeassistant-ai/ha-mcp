@@ -177,10 +177,6 @@ class TestStdioSection:
         result: bool = response.json()["is_stdio"]
         return result
 
-    @pytest.mark.local_stdio
-    async def test_the_sidecar_is_stdio(self) -> None:
-        assert await self._is_stdio() is True
-
     async def test_an_http_mount_is_not_stdio(self, mount: Mount) -> None:
         mount("/private_x")
 

@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from ha_mcp import stdio_settings_sidecar as sidecar
+from tests.src.unit._core_client import free_port
 
-from ._core_client import free_port
 from ._stdio_sidecar_core import (
     SENTINEL,
     OldSidecar,
@@ -29,8 +29,6 @@ from ._stdio_sidecar_core import (
 from ._stdio_sidecar_core import data_dir as data_dir
 from ._stdio_sidecar_core import old_sidecar as old_sidecar
 from ._stdio_sidecar_core import spawned as spawned
-
-pytestmark = pytest.mark.local_stdio
 
 RETIRE = ("POST", "/private_old/api/settings/shutdown?mode=retire")
 LOGGER = "ha_mcp.stdio_settings_sidecar"

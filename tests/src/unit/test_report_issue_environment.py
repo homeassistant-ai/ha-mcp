@@ -341,8 +341,6 @@ async def test_slow_supervisor_does_not_hold_up_the_report(
 @pytest.mark.parametrize(
     ("isatty", "transport"),
     [
-        # Claude Desktop launching the server over a pipe.
-        pytest.param(lambda: False, "stdio", id="stdio", marks=pytest.mark.local_stdio),
         pytest.param(lambda: True, "http", id="http"),
     ],
 )

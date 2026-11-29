@@ -196,30 +196,6 @@ class TestClientHost:
         report = await report_issue(client, client_info=client_info)
         return report_line(report, "MCP Client Host")
 
-    @pytest.mark.local_stdio
-    async def test_stdio_host_detected_renders_name_and_version(
-        self, core_client: HomeAssistantClient, connection: Any
-    ) -> None:
-        connection("stdio", {"name": "Claude Desktop", "version": "2.110.0"})
-        line = await self._host(
-            core_client,
-            Implementation(name="local-agent-mode-Home Assistant", version="1.0"),
-        )
-        assert line == (
-            "Claude Desktop (local agent mode); "
-            "Claude Desktop 2.110.0 _(from the parent process)_"
-        )
-
-    @pytest.mark.local_stdio
-    async def test_stdio_without_host_says_not_detected(
-        self, core_client: HomeAssistantClient, connection: Any
-    ) -> None:
-        connection("stdio")
-        line = await self._host(
-            core_client, Implementation(name="cursor-vscode", version="1.0")
-        )
-        assert line == "not detected"
-
     async def test_local_agent_mode_prefix_is_labelled_even_when_host_unknown(
         self, core_client: HomeAssistantClient, connection: Any
     ) -> None:

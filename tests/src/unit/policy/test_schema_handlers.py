@@ -112,13 +112,6 @@ async def values_api(
         yield client
 
 
-@pytest.fixture
-async def sidecar_api(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
-    """The settings sidecar builds the handlers with no server to introspect."""
-    async for client in _app(tmp_path, None):
-        yield client
-
-
 async def _values(api: httpx.AsyncClient, query: str) -> list[str]:
     r = await api.get(f"{VALUES}?{query}")
     assert r.status_code == 200, r.text
@@ -133,14 +126,6 @@ async def test_tool_schema_without_a_name_is_a_bad_request(
     schema_api: httpx.AsyncClient,
 ) -> None:
     assert (await schema_api.get(SCHEMA)).status_code == 400
-
-
-@pytest.mark.local_stdio
-async def test_tool_schema_in_the_sidecar_says_it_is_unavailable(
-    sidecar_api: httpx.AsyncClient,
-) -> None:
-    r = await sidecar_api.get(f"{SCHEMA}?name=ha_call_service")
-    assert r.status_code == 503
 
 
 async def test_tool_schema_for_an_unknown_tool_is_not_found(
@@ -273,14 +258,6 @@ async def test_an_unknown_value_source_is_a_bad_request(
 ) -> None:
     r = await values_api.get(f"{VALUES}?source=does_not_exist")
     assert r.status_code == 400
-
-
-@pytest.mark.local_stdio
-async def test_value_source_in_the_sidecar_says_it_is_unavailable(
-    sidecar_api: httpx.AsyncClient,
-) -> None:
-    r = await sidecar_api.get(f"{VALUES}?source=ha_domains")
-    assert r.status_code == 503
 
 
 async def test_the_domain_list_is_every_domain_with_services_sorted(

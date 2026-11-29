@@ -12,8 +12,6 @@ import pytest
 from ha_mcp.utils import mcp_client_host
 from ha_mcp.utils.mcp_client_host import classify_host, detect_client_host
 
-pytestmark = pytest.mark.local_stdio
-
 
 class TestClassifyHost:
     def test_macos_claude_bundle_reads_version_from_info_plist(self, tmp_path):

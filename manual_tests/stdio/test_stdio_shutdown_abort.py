@@ -27,8 +27,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.local_stdio
-
 _FATAL = "Fatal Python error"
 
 # Parks a daemon thread in a blocking stdin read — the exact state the MCP

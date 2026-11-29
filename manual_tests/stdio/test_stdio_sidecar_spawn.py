@@ -31,8 +31,6 @@ from ._stdio_sidecar_core import data_dir as data_dir
 from ._stdio_sidecar_core import old_sidecar as old_sidecar
 from ._stdio_sidecar_core import spawned as spawned
 
-pytestmark = pytest.mark.local_stdio
-
 LOGGER = "ha_mcp.stdio_settings_sidecar"
 
 

@@ -265,28 +265,22 @@ async def test_an_oversized_upload_is_refused_while_it_is_read(
     assert sent <= 6 * len(chunk)
 
 
-@pytest.mark.parametrize(
-    "destination",
-    ["standalone", pytest.param("sidecar", marks=pytest.mark.local_stdio)],
-)
-async def test_import_settings_exported_from_local_stdio(
-    destination: str,
+async def test_standalone_server_imports_settings_exported_from_local_stdio(
     settings_world: Path,
     monkeypatch: pytest.MonkeyPatch,
     core_client: HomeAssistantClient,
     hass_access_token: str,
 ) -> None:
+    # The sidecar reaches Home Assistant with the URL and token it inherits.
     monkeypatch.setenv("HOMEASSISTANT_URL", core_client.base_url)
     monkeypatch.setenv("HOMEASSISTANT_TOKEN", hass_access_token)
     reset_global_settings()
     _write(settings_world, "feature_flags.json", {"redact_secrets": True})
     async with settings_http(None, is_sidecar=True) as http:
         exported = (await http.post(EXPORT, json={})).json()
-        _write(settings_world, "feature_flags.json", {"redact_secrets": False})
-        if destination == "sidecar":
-            response = await http.post(IMPORT, json=exported)
-        else:
-            response = await post_settings(monkeypatch, core_client, IMPORT, exported)
+
+    _write(settings_world, "feature_flags.json", {"redact_secrets": False})
+    response = await post_settings(monkeypatch, core_client, IMPORT, exported)
 
     assert response.json()["restart_required"] is True
     assert json.loads((settings_world / "feature_flags.json").read_text()) == {

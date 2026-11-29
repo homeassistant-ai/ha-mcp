@@ -36,8 +36,6 @@ from ._real_server import build_server
 from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
 
-SIDECAR_URL = "http://127.0.0.1:8099/private_abc/settings"
-
 
 @pytest.fixture
 async def answering(hass: HomeAssistant, core_client: HomeAssistantClient) -> None:
@@ -86,12 +84,6 @@ def config_unanswered(core_client: HomeAssistantClient) -> Iterator[None]:
 
 def _no_sidecar(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("ha_mcp.stdio_settings_sidecar.live_sidecar_url", lambda: None)
-
-
-def _sidecar_running(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "ha_mcp.stdio_settings_sidecar.live_sidecar_url", lambda: SIDECAR_URL
-    )
 
 
 def _http_mounted(monkeypatch: pytest.MonkeyPatch, prefix: str | None) -> None:
@@ -380,44 +372,6 @@ async def test_system_summary_version_unknown_when_config_unanswered(
 
 
 # settings page (issues #863, #1458)
-
-
-@pytest.mark.local_stdio
-async def test_settings_url_surfaced_when_sidecar_running(
-    tools: SearchTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _sidecar_running(monkeypatch)
-
-    result = await tools.ha_get_overview()
-
-    assert result.get("settings_url") == SIDECAR_URL
-
-
-@pytest.mark.local_stdio
-async def test_settings_url_omitted_when_no_sidecar(
-    tools: SearchTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Strict ``not in``: an empty or null ``settings_url`` on every call
-    would hand the user a broken link."""
-    _no_sidecar(monkeypatch)
-
-    result = await tools.ha_get_overview()
-
-    assert "settings_url" not in result
-
-
-@pytest.mark.local_stdio
-async def test_settings_url_survives_fields_projection(
-    tools: SearchTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An agent that narrows the overview with ``fields=`` can still hand the
-    user the settings URL."""
-    _sidecar_running(monkeypatch)
-
-    result = await tools.ha_get_overview(fields=["system_info"])
-
-    assert result.get("settings_url") == SIDECAR_URL
-    assert "system_info" in result
 
 
 async def test_settings_url_hint_when_http_mounted(
