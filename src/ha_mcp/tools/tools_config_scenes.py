@@ -1001,6 +1001,17 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 await self._client.get_scene_config(scene_id, resolution=resolution)
                 # A bare id that resolved to another key is no edit of it.
                 refuse_write_by_bare_id_of_another_key("scene", scene_id, resolved_id)
+                stored = True
+            else:
+                problems += entity_form_create_problems(scene_id, resolved_id)
+                # Without the component, a key whose entity is not scene.<key>
+                # gets here too: its stored config makes it an edit, which
+                # needs no warning but does need a hash.
+                stored = resolution.id_unchecked and (
+                    await self._client._config_exists("scene", resolved_id)
+                )
+                id_unchecked = resolution.id_unchecked and not stored
+            if stored:
                 require_replace_hash(
                     "scene",
                     scene_id,
@@ -1008,13 +1019,6 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                     "python_transform",
                     config_hash=None,
                     force_replace=force_replace,
-                )
-            else:
-                problems += entity_form_create_problems(scene_id, resolved_id)
-                # Without the component, a key whose entity is not scene.<key>
-                # gets here too; an edit of it needs no warning.
-                id_unchecked = resolution.id_unchecked and not (
-                    await self._client._config_exists("scene", resolved_id)
                 )
         # These input refusals (entity-form create, body, category, captures)
         # come in one response.

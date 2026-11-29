@@ -79,14 +79,16 @@ class TestScript:
         assert result["operation"] == "updated"
         assert (await stored_scripts(hass))[KEY]["sequence"] == NEW_SEQUENCE
 
+    @pytest.mark.parametrize("passed", ["stale", ""], ids=["stale", "empty"])
     async def test_force_replace_still_checks_a_hash_that_is_passed(
-        self, hass: HomeAssistant, tools: ConfigScriptTools
+        self, hass: HomeAssistant, tools: ConfigScriptTools, passed: str
     ) -> None:
+        """An empty hash is passed too: it used to skip the check."""
         with pytest.raises(ToolError):
             await tools.ha_config_set_script(
                 script_id=KEY,
                 config=NEW_SCRIPT,
-                config_hash="stale",
+                config_hash=passed,
                 force_replace=True,
             )
 

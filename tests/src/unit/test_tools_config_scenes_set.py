@@ -103,6 +103,7 @@ class TestPostWriteEntity:
             result = await tools.ha_config_set_scene(
                 scene_id="test_scene",
                 config={"name": "Friendly Name", "entities": TV_OFF},
+                force_replace=True,
                 wait=wait,
                 category=category_id,
             )

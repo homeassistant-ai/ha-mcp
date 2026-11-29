@@ -1216,10 +1216,10 @@ class AutomationConfigTools:
         target = await self._resolve_target(entity_id, with_entity=False)
         stored = await self._read_stored(target.config_id)
         if stored is None:
-            if config_hash or entity_id.startswith("automation."):
+            if config_hash is not None or entity_id.startswith("automation."):
                 await self._raise_automation_not_found(entity_id, target)
             return target, None
-        if config_hash:
+        if config_hash is not None:
             self._verify_hash(
                 compute_config_hash(stored), config_hash, entity_id, "set"
             )

@@ -722,7 +722,7 @@ class ConfigScriptTools:
 
             # The storage key is resolved here, by the hash check when it runs,
             # and threaded through so the upsert doesn't resolve it again.
-            if config_hash:
+            if config_hash is not None:
                 _, resolved_key = await self._fetch_and_verify_hash(
                     script_id, config_hash, "set"
                 )

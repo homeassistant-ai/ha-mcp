@@ -7,6 +7,8 @@ import logging
 import time
 from typing import Any
 
+from ...utilities.wait_helpers import _POLLING_TRANSIENT_ERRORS
+
 logger = logging.getLogger(__name__)
 
 
@@ -146,7 +148,7 @@ async def verify_script_exists_and_registered(
                     logger.info(f"✅ Script {script_entity} found via search API")
                     return True
 
-        except Exception as e:  # noqa: BLE001
+        except _POLLING_TRANSIENT_ERRORS as e:
             logger.debug(f"Script registration check failed: {e}")
 
         elapsed = time.monotonic() - start_time
@@ -180,7 +182,7 @@ async def verify_script_execution_state(
                 return state_data
 
             consecutive_failures = 0  # Reset on successful API call
-        except Exception as e:  # noqa: BLE001
+        except _POLLING_TRANSIENT_ERRORS as e:
             consecutive_failures += 1
             logger.debug(
                 f"State check failed ({consecutive_failures}/{max_consecutive_failures}): {e}"

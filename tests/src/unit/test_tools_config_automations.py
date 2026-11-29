@@ -541,6 +541,29 @@ class TestAutomationReplacementGuard:
         assert "config_hash" in str(exc.value)
         upsert.assert_not_awaited()
 
+    @pytest.mark.parametrize("entity_id", [CONFIG_ID, ENTITY_ID])
+    @pytest.mark.parametrize("force_replace", [False, True])
+    async def test_an_empty_hash_is_checked_and_conflicts(
+        self,
+        tools: AutomationConfigTools,
+        core_client: HomeAssistantClient,
+        entity_id: str,
+        force_replace: bool,
+    ) -> None:
+        """An empty hash is a supplied hash, not a missing one: it skipped
+        both the hash check and the hash requirement."""
+        with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
+            await _set(
+                tools,
+                entity_id=entity_id,
+                config=_config(alias="Renamed"),
+                config_hash="",
+                force_replace=force_replace,
+            )
+
+        assert "conflict" in error_body(exc)["error"]["message"]
+        upsert.assert_not_awaited()
+
     async def test_dropping_the_alias_without_hash_does_not_write(
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
     ) -> None:
