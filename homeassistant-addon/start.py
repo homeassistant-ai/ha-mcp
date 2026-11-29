@@ -196,8 +196,8 @@ def warn_about_webhook_proxy(supervisor_token: str) -> None:
         log_warning(
             "Cloudflare Access cannot be used together with the Webhook Proxy app "
             f"({', '.join(proxies)}): a webhook call that reaches Home Assistant "
-            "through Cloudflare is refused. Uninstall the Webhook Proxy app, or "
-            "clear the Cloudflare Access options."
+            "through Cloudflare is refused. Uninstall the Webhook Proxy app (stopping "
+            "it leaves its webhook running), or clear the Cloudflare Access options."
         )
 
 
