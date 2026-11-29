@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
+from homeassistant.components.search import ItemType, Searcher
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
+from homeassistant.helpers.entity import entity_sources
 
 from ..search_locations import (
     add_location_metadata,
@@ -189,6 +191,13 @@ def do_search(  # noqa: PLR0915
     # --- Config surfaces (automations + scripts + scenes + helpers) ----------
     # One combined pagination window, mirroring the server's config branch.
     combined: list[tuple[str, dict[str, Any]]] = []
+    related = (
+        Searcher(hass, entity_sources(hass)).async_search(ItemType.ENTITY, query_lower)
+        if valid_entity_id(query_lower)
+        and any(t in search_types for t in (*CONFIG_SEARCH_TYPES, SEARCH_TYPE_HELPER))
+        and not (omit and omit(query_lower))
+        else {}
+    )
     for domain in CONFIG_SEARCH_TYPES:
         if domain in search_types:
             combined.extend(
@@ -202,6 +211,7 @@ def do_search(  # noqa: PLR0915
                     exact=exact,
                     partial_reasons=partial_reasons,
                     diagnostics=diagnostics,
+                    references=related.get(domain, set()),
                     secret_values=secret_values,
                     saved_bodies=(saved_bodies or {}).get(domain, {})
                     if include_config and domain in EDITOR_FILES
@@ -219,6 +229,8 @@ def do_search(  # noqa: PLR0915
                 match_all=match_all,
                 exact=exact,
                 include_config=include_config,
+                references=related.get(ItemType.GROUP, set())
+                | related.get(ItemType.PERSON, set()),
                 secret_values=secret_values,
                 flow_domains=flow_domains,
                 custom_domains=custom_domains,

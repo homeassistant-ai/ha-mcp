@@ -287,17 +287,21 @@ integration's entry is matched on its title, its config is withheld as
 `options_withheld: custom_integration` (the component's own marker), and the
 result is `partial`.
 
-For integration usage audits, `ha_search` matches a live or registered entity
+For integration usage audits, `ha_search` matches a full entity
 ID against literal references in every config entry's `data` and `options`,
 including template text and dictionary keys. The component returns the entry's
 domain, entry ID, title and match flag. An explicit config-entry search with
-an unknown ID or a free-text query reports incomplete coverage. An installation
+free text asks for a full ID. Stored references remain discoverable after a
+rename or removal. An installation
 without the component also reports incomplete coverage for entry references.
-Core's `search/related` does not inspect the stored settings.
+The component uses the same `Searcher.async_search` as the frontend's
+`search/related` request for entity relationships. Its config-entry results
+identify owners. Finding consumers in stored settings requires the additional
+in-process read.
 
-For device, area, floor or label names, `registry_type` uses the running
+For grouped name search, `registry_type="all"` uses the running
 Core's `search__search` tool through the admin-authorized Home Assistant LLM
-API. Pass its per-type `next_offset` to read another page. The existing entity
+API. Pass a Core type and its `next_offset` to read another page. The existing entity
 and configuration searches serve HA-MCP's visibility, fuzzy matching, and
 configuration-body filters. An entity name search uses Core's computed aliases
 and name ranking. Disabled entities can be included even when they have no state.

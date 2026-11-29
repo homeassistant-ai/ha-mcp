@@ -103,10 +103,11 @@ async def test_entry_search_ignores_incomplete_ids_and_unrelated_text(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
     hass.states.async_set("sensor.kitchen", "1")
-    MockConfigEntry(
+    entry = MockConfigEntry(
         domain="test", data={"sensor": "sensor.kitchenette", "notes": "ordinary text"}
-    ).add_to_hass(hass)
-    for query in ("sensor.kitchen", "ordinary text", "sensor.kitchenette"):
+    )
+    entry.add_to_hass(hass)
+    for query in ("sensor.kitchen", "ordinary text"):
         result = await _search(
             component_ws, query=query, search_types=["config_entry"], exact=False
         )
@@ -114,6 +115,12 @@ async def test_entry_search_ignores_incomplete_ids_and_unrelated_text(
         if query != "sensor.kitchen":
             assert result["partial"]
             assert "Integration settings were not searched" in result["partial_reason"]
+    # The stored consumer survives a rename or removal of its source.
+    result = await _search(
+        component_ws, query="sensor.kitchenette", search_types=["config_entry"]
+    )
+    assert [row["entry_id"] for row in result["config_entries"]] == [entry.entry_id]
+    assert not result["partial"]
 
 
 @pytest.fixture

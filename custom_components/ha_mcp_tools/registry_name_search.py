@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import probatio
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
@@ -22,20 +23,26 @@ async def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         return {"result": {"error": "Core's search tool is unavailable."}}
     args = {
         "query": msg["query"],
-        "type": msg["registry_type"],
         "offset": msg["offset"],
     }
+    if msg["registry_type"] != "all":
+        args["type"] = msg["registry_type"]
     if msg["include_disabled"]:
         args["include_disabled"] = True
-    result = await api.async_call_tool(llm.ToolInput(tool_name=_TOOL, tool_args=args))
+    try:
+        result = await api.async_call_tool(
+            llm.ToolInput(tool_name=_TOOL, tool_args=args)
+        )
+    except probatio.Invalid as exc:
+        return {"result": {"error": str(exc)}}
     return {"result": result.data}
 
 
 def command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
-    """Register the four non-entity registries on the admin-gated connection."""
+    """Leave type validation and pagination to the installed Core search tool."""
     schema = {
         vol.Required("type"): "ha_mcp_tools/registry_name_search",
-        vol.Required("registry_type"): vol.In(("device", "area", "floor", "label")),
+        vol.Required("registry_type"): str,
         vol.Required("query"): str,
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
         vol.Optional("include_disabled", default=False): bool,

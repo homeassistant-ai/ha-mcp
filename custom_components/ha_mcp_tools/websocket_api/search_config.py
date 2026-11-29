@@ -5,9 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from homeassistant.components import automation, group, person, script
-from homeassistant.components.homeassistant import scene
-from homeassistant.core import HomeAssistant, valid_entity_id
+from homeassistant.core import HomeAssistant
 
 from ..helper_collections import collection_owner
 from .constants import (
@@ -28,12 +26,6 @@ from .registry import (
 from .search_score import _config_score
 from .secrets import _scrub_secret_values
 
-_REFERENCING_ENTITIES = {
-    "automation": automation.automations_with_entity,
-    "script": script.scripts_with_entity,
-    "scene": scene.scenes_with_entity,
-}
-
 
 # --- Config surfaces (automation/script/scene) -------------------------------
 def search_config_surface(
@@ -47,6 +39,7 @@ def search_config_surface(
     partial_reasons: list[str],
     diagnostics: dict[str, int],
     saved_bodies: dict[str, dict[str, Any]] | None,
+    references: set[str],
     secret_values: frozenset[str] = frozenset(),
     omit: Callable[[Any], bool] | None = None,
 ) -> list[dict[str, Any]]:
@@ -65,11 +58,6 @@ def search_config_surface(
 
     name_key = "name" if domain == SEARCH_TYPE_SCENE else "alias"
     results: list[dict[str, Any]] = []
-    references = (
-        set(_REFERENCING_ENTITIES[domain](hass, query_lower))
-        if valid_entity_id(query_lower) and not (omit and omit(query_lower))
-        else set()
-    )
     for entity in entities:
         entity_id = getattr(entity, "entity_id", None)
         if not entity_id:
@@ -287,6 +275,7 @@ def _search_helpers(
     match_all: bool,
     exact: bool,
     include_config: bool,
+    references: set[str],
     secret_values: frozenset[str] = frozenset(),
     flow_domains: frozenset[str] = FLOW_HELPER_DOMAINS,
     custom_domains: frozenset[str] = frozenset(),
@@ -366,27 +355,23 @@ def _search_helpers(
             omit=omit,
         )
     )
-    if valid_entity_id(query_lower) and not (omit and omit(query_lower)):
-        for entity_id in sorted(
-            set(group.groups_with_entity(hass, query_lower))
-            | set(person.persons_with_entity(hass, query_lower))
-        ):
-            state = hass.states.get(entity_id)
-            name = state.name if state else entity_id
-            if omit and omit((entity_id, name, state.attributes if state else {})):
-                continue
-            results.append(
-                {
-                    "entity_id": entity_id,
-                    "name": name,
-                    "helper_type": entity_id.partition(".")[0],
-                    "kind": "reference",
-                    "score": 100,
-                    "match_in_name": False,
-                    "match_in_config": False,
-                    "match_in_references": True,
-                }
-            )
+    for entity_id in references:
+        state = hass.states.get(entity_id)
+        name = state.name if state else entity_id
+        if omit and omit((entity_id, name, state.attributes if state else {})):
+            continue
+        results.append(
+            {
+                "entity_id": entity_id,
+                "name": name,
+                "helper_type": entity_id.partition(".")[0],
+                "kind": "reference",
+                "score": 100,
+                "match_in_name": False,
+                "match_in_config": False,
+                "match_in_references": True,
+            }
+        )
     return results
 
 

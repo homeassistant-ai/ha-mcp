@@ -13,11 +13,11 @@ async def search_registry_names(
 ) -> dict[str, Any]:
     """Return Core's typed, paged result, or explain why it could not be served."""
     visibility_active, _, _ = await visibility_state_and_wire()
-    if visibility_active and registry_type == "device":
+    if visibility_active and registry_type not in {"area", "floor", "label"}:
         raise_tool_error(
             create_error_response(
                 ErrorCode.CONFIG_INVALID,
-                "Core's device name search cannot apply the active entity visibility filter.",
+                "Core's native name search cannot apply the active entity visibility filter to this type. Omit registry_type to search visible entities.",
             )
         )
     reply = await ask_component(
@@ -37,6 +37,6 @@ async def search_registry_names(
         )
     if "error" in reply:
         raise_tool_error(
-            create_error_response(ErrorCode.RESOURCE_NOT_FOUND, str(reply["error"]))
+            create_error_response(ErrorCode.VALIDATION_FAILED, str(reply["error"]))
         )
     return {"success": True, **reply}

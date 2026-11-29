@@ -128,6 +128,12 @@ async def test_registry_name_search_uses_cores_aliases_and_pagination(
         query="Sleeping room", registry_type="area", offset=first["area"]["next_offset"]
     )
     assert list(last["area"]["results"].values()) == ["Bedroom 5"]
+    hass.states.async_set(
+        "sensor.sleeping_room", "21", {"friendly_name": "Sleeping room"}
+    )
+    grouped = await search.ha_search(query="Sleeping room", registry_type="all")
+    assert grouped["entity"]["results"]["sensor.sleeping_room"] == "Sleeping room"
+    assert grouped["area"] == first["area"]
 
 
 async def test_install_without_the_component_keeps_original_catalog(

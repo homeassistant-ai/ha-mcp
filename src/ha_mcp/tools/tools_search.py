@@ -244,9 +244,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             ),
         ] = False,
         registry_type: Annotated[
-            Literal["device", "area", "floor", "label"] | None,
+            str | None,
             Field(
-                description="Search one registry by name using Home Assistant's native ranking and page size. Use with query, offset and optionally include_disabled for devices. Follow the returned next_offset."
+                description="Use Home Assistant's native name search. Pass 'all' or one Core type such as 'entity', 'device', 'area', 'floor', 'label', 'automation', 'scene' or 'script'. For another page, use its type and next_offset. include_disabled includes disabled entities and devices."
             ),
         ] = None,
         include_config: Annotated[

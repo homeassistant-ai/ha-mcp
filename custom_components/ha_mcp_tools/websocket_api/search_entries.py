@@ -1,4 +1,4 @@
-"""Find references to known entities in integration settings without exposing values."""
+"""Find literal entity references in integration settings without exposing values."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant, valid_entity_id
-from homeassistant.helpers import entity_registry as er
 
 
 def _strings(value: Any) -> Iterator[str]:
@@ -30,12 +29,9 @@ def entry_references(
     partial_reasons: list[str],
 ) -> Iterator[dict[str, Any]]:
     """Match a whole entity ID, including literal references inside a template."""
-    if not valid_entity_id(entity_id) or (
-        hass.states.get(entity_id) is None
-        and er.async_get(hass).async_get(entity_id) is None
-    ):
+    if not valid_entity_id(entity_id):
         partial_reasons.append(
-            "Integration settings were not searched. Supply the full ID of an entity in Home Assistant's state machine or entity registry."
+            "Integration settings were not searched. Supply the full entity ID to find stored references, including references to a former ID."
         )
         return
     if entity_id in secret_values or (omit and omit(entity_id)):
