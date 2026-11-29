@@ -585,7 +585,7 @@ class TestAutomationReplacementGuard:
     async def test_force_replace_still_checks_a_given_hash(
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
     ) -> None:
-        with upserts(core_client) as upsert, pytest.raises(ToolError):
+        with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
             await _set(
                 tools,
                 entity_id=CONFIG_ID,
@@ -593,6 +593,7 @@ class TestAutomationReplacementGuard:
                 config_hash="0123456789abcdef",
                 force_replace=True,
             )
+        assert "conflict" in error_body(exc)["error"]["message"]
         upsert.assert_not_awaited()
 
     async def test_creating_with_an_unused_config_id_needs_no_hash(

@@ -744,6 +744,24 @@ class TestSetDashboardRequiresHashToReplace:
         stored = await _stored(core_client, "my-dashboard")
         assert stored["result"] == _SAVED
 
+    @pytest.mark.usefixtures("lovelace")
+    @pytest.mark.parametrize("url_path", ["default", "lovelace"])
+    async def test_hashless_replace_of_the_default_dashboard_writes_nothing(
+        self, core_client: HomeAssistantClient, url_path: str
+    ) -> None:
+        """Core's default dashboard is never listed but always exists."""
+        saved = await core_client.send_websocket_message(
+            {"type": "lovelace/config/save", "config": _SAVED}
+        )
+        assert saved["success"], saved
+
+        body = await rejected_call_body(
+            _set_tool(core_client)(url_path=url_path, config=_REPLACEMENT)
+        )
+
+        assert body["parameter"] == "config_hash"
+        assert (await _stored(core_client, None))["result"] == _SAVED
+
     async def test_a_yaml_dashboard_gets_its_own_refusal_not_a_hash_demand(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:

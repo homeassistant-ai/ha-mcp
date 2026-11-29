@@ -47,13 +47,16 @@ async def _scenes(
 
 
 class TestScript:
+    @pytest.mark.parametrize("script_id", [KEY, f"script.{KEY}"])
     async def test_a_hashless_replace_of_a_stored_script_is_refused_and_writes_nothing(
-        self, hass: HomeAssistant, tools: ConfigScriptTools
+        self, hass: HomeAssistant, tools: ConfigScriptTools, script_id: str
     ) -> None:
-        """A stale resend would overwrite another client's edit."""
+        """A stale resend would overwrite another client's edit, by key or
+        by entity id."""
         with pytest.raises(ToolError) as exc:
-            await tools.ha_config_set_script(script_id=KEY, config=NEW_SCRIPT)
+            await tools.ha_config_set_script(script_id=script_id, config=NEW_SCRIPT)
 
+        assert error_body(exc)["parameter"] == "config_hash"
         assert error_body(exc)["write_committed"] is False
         assert (await stored_scripts(hass))[KEY] == BODY
 
@@ -84,7 +87,7 @@ class TestScript:
         self, hass: HomeAssistant, tools: ConfigScriptTools, passed: str
     ) -> None:
         """An empty hash is passed too: it used to skip the check."""
-        with pytest.raises(ToolError):
+        with pytest.raises(ToolError) as exc:
             await tools.ha_config_set_script(
                 script_id=KEY,
                 config=NEW_SCRIPT,
@@ -92,6 +95,7 @@ class TestScript:
                 force_replace=True,
             )
 
+        assert "conflict" in error_body(exc)["error"]["message"]
         assert (await stored_scripts(hass))[KEY] == BODY
 
     async def test_creating_a_script_needs_no_hash(
@@ -141,7 +145,9 @@ class TestScene:
                 capture_entities=["input_boolean.tv"],
             )
 
+        assert error_body(exc)["parameter"] == "config_hash"
         assert error_body(exc)["write_committed"] is False
+        assert (await stored_scene(hass, "test_scene"))["entities"] == TV_ON
 
     async def test_a_missing_hash_is_reported_with_the_other_input_problems(
         self, hass: HomeAssistant, scenes: ConfigSceneTools
