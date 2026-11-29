@@ -58,7 +58,10 @@ dependencies = [
     "starlette>=1.0.1",
     "typing-extensions>=4.13.0",
     "typing-inspection>=0.4.1",
-    "uncalled-for>=0.6.1",
+    # 0.6.2 keeps a function alive when its cached signature leads back to it,
+    # so the embedded server's code stays in memory after a restart
+    # (chrisguidry/uncalled-for#38).
+    "uncalled-for>=0.6.3",
     "uvicorn>=0.35; sys_platform != 'emscripten'",
     "watchfiles>=1.0.0",
     # Shared with the embedded HA process: admit Core's versions, including

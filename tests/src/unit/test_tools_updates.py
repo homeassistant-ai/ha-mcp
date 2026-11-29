@@ -9,6 +9,7 @@ respx.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -385,8 +386,10 @@ async def answered(
     hass: HomeAssistant, call: asyncio.Task[Any], besides: set[asyncio.TimerHandle]
 ) -> None:
     """Return once Core has answered the refresh's call: the tool is done, or
-    it waits on a timer due in about 15 seconds."""
-    for _ in range(10_000):
+    it waits on a timer due in about 15 seconds. Waits on wall time (the answer
+    follows I/O with Core) without a timer."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
         due = [h.when() - hass.loop.time() for h in timers(hass) - besides]
         if call.done() or any(14 < seconds <= 15 for seconds in due):
             return
