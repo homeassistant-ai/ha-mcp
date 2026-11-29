@@ -45,7 +45,8 @@ from .._held_command import held_command
 from .._module_clock import set_module_clock
 from .._ws_transport import abort_transport, connected_ws, until
 
-PIN = "2468"
+# The log-redaction test searches whole messages, including event timestamps.
+PIN = "correct-pin-here"
 WRONG_PIN = "1111"
 
 WsClientSource = Callable[[], Awaitable[HomeAssistantWebSocketClient]]
