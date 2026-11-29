@@ -22,6 +22,7 @@ from custom_components.ha_mcp_tools.tools_settings_store import ALLOWED_PATHS_KE
 from ha_mcp import settings_transfer as server_transfer
 
 from ._config_flow_core import add_options_entry, add_tools_entry
+from ._server_entry import replace_bring_up
 from ._ui_panel_core import (
     _APP,
     _SettingsServer,
@@ -41,6 +42,13 @@ from ._ui_panel_core import (
 from ._ui_panel_core import (
     settings_server as settings_server,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_server_bring_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core sets up the server entry these tests add with the integration; the
+    tests read its data and never need the in-process server itself."""
+    replace_bring_up(monkeypatch)
 
 
 class TestSettingsTransfer:
