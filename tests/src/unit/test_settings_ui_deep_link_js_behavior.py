@@ -62,6 +62,8 @@ def _prelude(search: str, *, delay_ms: int = 0) -> str:
         + "Element.prototype.scrollIntoView = function () {"
         "  window.__scrolled = this.id"
         "    || this.getAttribute('data-pending-token') || '';"
+        "  window.__scrolledCards ="
+        "    document.querySelectorAll('[data-pending-token]').length;"
         "};"
     )
     if delay_ms:
@@ -199,7 +201,12 @@ def test_focus_pending_scrolls_the_list_once_it_has_rendered(
         invoke=(
             "await new Promise((r) => setTimeout(r, 2500));"
             "document.body.dataset.scrolled = String(window.__scrolled || '');"
+            "document.body.dataset.scrolledCards = String("
+            "  window.__scrolledCards === undefined ? -1 : window.__scrolledCards);"
         ),
     )
 
     assert probe(result, "scrolled") == "policy-pending-list"
+    # A scroll that runs before the delayed render would record 0 here, so the
+    # test fails if the fixed delay comes back.
+    assert probe(result, "scrolled-cards") == "1"
