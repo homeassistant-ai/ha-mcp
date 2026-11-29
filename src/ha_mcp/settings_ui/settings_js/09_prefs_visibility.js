@@ -37,6 +37,11 @@
         if (!Array.isArray(pending)) return;
         const list = document.getElementById('policy-pending-list');
         if (list && list.scrollIntoView) {
+          // The app header is sticky: starting the list at the very top would
+          // hide its first card under the bar, so leave room for its height.
+          const header = document.querySelector('.header');
+          const offset = header ? header.getBoundingClientRect().height : 0;
+          list.style.scrollMarginTop = (offset + 8) + 'px';
           list.scrollIntoView({behavior: 'smooth', block: 'start'});
         }
       }).catch(() => { /* best-effort */ });
