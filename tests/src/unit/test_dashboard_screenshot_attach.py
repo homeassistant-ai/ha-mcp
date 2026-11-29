@@ -776,6 +776,7 @@ class TestPublicScreenshotOptionForwarding:
         ).ha_config_set_dashboard(
             url_path="wall-panel",
             config=dashboard_config,
+            force_replace=True,
             return_screenshot=True,
             MandatoryBPS=False,
             view_path="home",

@@ -96,7 +96,7 @@ def raise_dashboard_edit_error(
     if code == "conflict" and action == "set" and hash_supplied:
         suggestions = [
             *suggestions,
-            "For a full replacement, omit config_hash to force replace",
+            "For a full replacement, pass force_replace=true to force replace",
         ]
     if code == "write_outcome_unknown":
         message = f"Dashboard write outcome unknown: {message}"
