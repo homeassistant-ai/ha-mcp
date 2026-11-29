@@ -14,7 +14,11 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from ha_mcp._vendor.fastmcp.server.context import reset_transport, set_transport
+from ha_mcp._vendor.fastmcp.server.context import (
+    TransportType,
+    reset_transport,
+    set_transport,
+)
 from ha_mcp._vendor.mcp.types import Implementation
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
@@ -87,7 +91,7 @@ async def test_llm_route_in_user_warning_and_filed_report(
 
 @pytest.mark.parametrize("transport", ["stdio", "streamable-http"])
 async def test_local_stdio_warning_follows_the_server_transport(
-    core_client: HomeAssistantClient, transport: Any
+    core_client: HomeAssistantClient, transport: TransportType
 ) -> None:
     token = set_transport(transport)
     try:

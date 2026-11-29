@@ -416,6 +416,16 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
       <div class="scroll-spacer" aria-hidden="true"></div>
     </div>
 
+    <section class="mt-12" aria-labelledby="demo-server-heading">
+      <h2 id="demo-server-heading" class="text-xl font-semibold text-white">Try the demo Home Assistant</h2>
+      <p>Choose Docker or uvx (Python) above. Use <code>https://ha-mcp-demo-server.qc-h.net</code> for the Home Assistant URL and <code>demo</code> for the token. For a walkthrough, choose your platform.</p>
+      <ul class="flex gap-4">
+        <li id="easy-macos"><a href={withBase('/guide-macos')} class="underline">macOS</a></li>
+        <li id="easy-linux"><a href={withBase('/guide-linux')} class="underline">Linux</a></li>
+        <li id="easy-windows"><a href={withBase('/guide-windows')} class="underline">Windows</a></li>
+      </ul>
+    </section>
+
     <section id="migrate-local-stdio" class="wizard-section mt-12" aria-labelledby="migration-heading">
       <h2 id="migration-heading" class="text-xl font-semibold mb-3">Migrate from Local stdio</h2>
       <p>Local stdio is deprecated and unsupported. Existing installs receive shared package updates. If your client launches <code>mcp-remote</code> to connect to a server URL, you already use a supported setup.</p>
