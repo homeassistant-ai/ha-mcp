@@ -1501,13 +1501,16 @@ def install_ha_mcp_dev_addon(ws: HAWebSocket) -> str:
     # external-HAOS branch). The schema in homeassistant-addon-dev/config.yaml
     # lists every flag we toggle here.
     LOG.info("Setting ha-mcp dev addon options (preset secret_path + all dev flags on)")
-    # Supervisor's options POST replaces the full options dict: a field left
-    # out here falls back to its default in homeassistant-addon-dev/config.yaml.
+    # Supervisor's options POST replaces the full options dict and requires
+    # every nested option section (``cloudflare_access``), which has no
+    # optional form, so the flags are merged over the installed options.
+    current = ws.supervisor_api(f"/addons/{slug}/info", method="get", timeout=30.0)
     ws.supervisor_api(
         f"/addons/{slug}/options",
         method="post",
         data={
             "options": {
+                **(current.get("options") or {}),
                 "secret_path": HA_MCP_TEST_SECRET_PATH,
                 "enable_tool_search": False,
                 "enable_yaml_config_editing": True,
