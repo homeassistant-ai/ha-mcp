@@ -77,9 +77,7 @@ async def test_backup_fixture_overrides_existing_legacy_directory(
     config.reset_global_settings()
 
 
-@pytest.mark.parametrize(
-    "backend", ["embedded", "haos_inaddon", "haos_embedded"]
-)
+@pytest.mark.parametrize("backend", ["embedded", "haos_inaddon", "haos_embedded"])
 def test_backup_fixture_preserves_out_of_process_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: str
 ) -> None:
