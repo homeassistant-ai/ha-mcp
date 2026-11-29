@@ -94,7 +94,18 @@ def test_finished_tests_home_assistant_and_server_are_freed(
     pytester.makepyfile(
         record=_RECORD, test_z=_COUNT.format(modules=_MODULES), **modules
     )
+    # The inner run's directory has no ``pyproject.toml``, so it repeats the
+    # entry points the repository's own configuration turns off.
     result = pytester.runpytest_subprocess(
-        "-p", "no:randomly", "-p", "no:cacheprovider", "-o", "asyncio_mode=auto"
+        "-p",
+        "no:pytest_homeassistant",
+        "-p",
+        "no:respx",
+        "-p",
+        "no:randomly",
+        "-p",
+        "no:cacheprovider",
+        "-o",
+        "asyncio_mode=auto",
     )
     result.assert_outcomes(passed=_MODULES + 1)

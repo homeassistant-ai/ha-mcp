@@ -34,6 +34,7 @@ entry or a mock's call record changes no state a test observes.
 from __future__ import annotations
 
 import gc
+import sys
 from collections.abc import Generator
 from unittest.mock import Mock
 
@@ -44,10 +45,6 @@ from homeassistant.helpers import aiohttp_client
 from uncalled_for import annotations as injected_annotations
 from uncalled_for import introspection, references
 
-from ha_mcp._vendor.fastmcp.server import dependencies, sessions
-from ha_mcp._vendor.fastmcp.tools import function_tool
-from ha_mcp._vendor.fastmcp.utilities import types
-
 _FUNCTION_CACHES = (
     injected_annotations._metadata_cache,
     injected_annotations._annotation_cache,
@@ -55,6 +52,16 @@ _FUNCTION_CACHES = (
     introspection._parameter_cache,
     references._reference_cache,
 )
+
+# Importing ``ha_mcp`` creates its data directory, and this module loads before
+# the unit conftest points ``HA_MCP_CONFIG_DIR`` at a temporary one. A cache
+# whose module no test imported holds nothing, so it is looked up, not imported.
+_VENDORED_CACHES = {
+    "ha_mcp._vendor.fastmcp.server.dependencies": "without_injected_parameters",
+    "ha_mcp._vendor.fastmcp.server.sessions": "session_id_parameter_names",
+    "ha_mcp._vendor.fastmcp.tools.function_tool": "_wrap_body_errors",
+    "ha_mcp._vendor.fastmcp.utilities.types": "get_cached_typeadapter",
+}
 
 
 def _forget_calls(function: object) -> None:
@@ -73,10 +80,10 @@ def pytest_runtest_teardown(
         web_app._cached_build_middleware.cache_clear()
         _forget_calls(aiohttp_client._async_make_resolver)
         _forget_calls(network.async_get_loaded_adapters)
-        dependencies.without_injected_parameters.cache_clear()
-        sessions.session_id_parameter_names.cache_clear()
-        function_tool._wrap_body_errors.cache_clear()
-        types.get_cached_typeadapter.cache_clear()
+        for module_name, cache_name in _VENDORED_CACHES.items():
+            module = sys.modules.get(module_name)
+            if module is not None:
+                getattr(module, cache_name).cache_clear()
         for cache in _FUNCTION_CACHES:
             cache.clear()
 
