@@ -989,10 +989,11 @@ async def _log_inbound_request(
 
 
 def _forward_headers(request: web.Request) -> dict[str, str]:
-    """Copy the request headers minus hop-by-hop and Cloudflare (#3256) ones."""
+    """Copy the request headers minus hop-by-hop headers for the upstream call."""
+    # Forward headers, excluding hop-by-hop headers
     forward_headers = {}
     for key, value in request.headers.items():
-        if key.lower().startswith("cf-") or key.lower() in (
+        if key.lower() in (
             "host",
             "content-length",
             "transfer-encoding",

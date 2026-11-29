@@ -104,8 +104,8 @@ LAN peer can reach the port without the JWT by leaving the headers off. Home
 Assistant ingress, identified by its socket peer (the Supervisor,
 `172.30.32.2`) before any `X-Forwarded-For` handling, is exempt because it may
 forward those headers from a Cloudflare-proxied frontend. The Webhook Proxy
-drops Cloudflare's headers before relaying, since its webhook has its own
-authentication. With only one of the two fields set, or a team domain with no
+app relays a call with the headers it reached Home Assistant with, so the two
+cannot be used together; the app warns at start when both are set up. With only one of the two fields set, or a team domain with no
 usable host, every Cloudflare-borne request is refused.
 
 ### Host/Origin validation (DNS-rebinding guard) is off by default

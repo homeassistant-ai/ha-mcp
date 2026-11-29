@@ -165,6 +165,42 @@ def persist_addon_options(options: dict[str, Any], supervisor_token: str) -> Non
         resp.read()
 
 
+# The Webhook Proxy app, stable or dev, under any repository prefix.
+_WEBHOOK_PROXY_SLUG = re.compile(r"(^|_)ha_mcp_webhook_proxy(_dev)?$")
+
+
+def warn_about_webhook_proxy(supervisor_token: str) -> None:
+    """Warn when Cloudflare Access is set while a Webhook Proxy app is installed.
+
+    The two cannot be used together (#3256): the proxy relays a webhook call
+    with the headers it reached Home Assistant with, so one that came through
+    Cloudflare is refused by the Cloudflare Access check.
+    """
+    if not any(
+        os.environ.get(env, "").strip()
+        for env in ("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "CLOUDFLARE_ACCESS_AUDIENCE")
+    ):
+        return
+    req = urllib.request.Request(
+        "http://supervisor/addons",
+        headers={"Authorization": f"Bearer {supervisor_token}"},
+    )
+    try:
+        with urlopen_supervisor(req, timeout=10) as resp:
+            apps = json.load(resp)["data"]["addons"]
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as e:
+        log_warning(f"Could not check for the Webhook Proxy app ({e}).")
+        return
+    proxies = [app["slug"] for app in apps if _WEBHOOK_PROXY_SLUG.search(app["slug"])]
+    if proxies:
+        log_warning(
+            "Cloudflare Access cannot be used together with the Webhook Proxy app "
+            f"({', '.join(proxies)}): a webhook call that reaches Home Assistant "
+            "through Cloudflare is refused. Uninstall the Webhook Proxy app, or "
+            "clear the Cloudflare Access options."
+        )
+
+
 def maybe_persist_secret_path(
     config: dict[str, Any], secret_path: str, supervisor_token: str
 ) -> None:
@@ -661,6 +697,7 @@ def main() -> int:
     # Set up environment for ha-mcp
     os.environ["HOMEASSISTANT_URL"] = "http://supervisor/core"
     export_options_env(config)
+    warn_about_webhook_proxy(supervisor_token)
 
     os.environ["HOMEASSISTANT_TOKEN"] = supervisor_token
 

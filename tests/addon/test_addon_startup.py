@@ -17,7 +17,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from tests.addon.docker_build import python_base_args
-from tests.src.unit._tools_addons_core import Supervisor
+from tests.src.unit._tools_addons_core import Supervisor, installed_apps
 from tests.src.unit._tools_addons_core import socket_supervisor as socket_supervisor
 from tests.src.unit._tools_addons_core import supervisor as supervisor
 from tests.src.unit._tools_addons_core import target_app as target_app
@@ -127,6 +127,42 @@ def addon_stderr(monkeypatch):
     stream = StringIO()
     monkeypatch.setattr(load_addon_start(), "sys", SimpleNamespace(stderr=stream))
     return stream
+
+
+class TestWebhookProxyWarning:
+    """Cloudflare Access refuses Webhook Proxy calls that came through
+    Cloudflare, so the app warns when both are set up (#3256)."""
+
+    @pytest.mark.parametrize(
+        ("apps", "warned"),
+        [
+            (("core_mosquitto", "local_ha_mcp_webhook_proxy"), True),
+            (("core_mosquitto", "81f33d0f_ha_mcp_webhook_proxy_dev"), True),
+            (("core_mosquitto",), False),
+        ],
+        ids=["stable proxy", "dev proxy", "no proxy"],
+    )
+    async def test_warns_only_when_a_webhook_proxy_is_installed(
+        self, options_supervisor, addon_stderr, monkeypatch, apps, warned
+    ):
+        monkeypatch.setenv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "myteam")
+        options_supervisor.answer("GET", "/addons", installed_apps(*apps))
+        addon = load_addon_start()
+
+        await asyncio.to_thread(addon.warn_about_webhook_proxy, "token")
+
+        assert ("Webhook Proxy app" in addon_stderr.getvalue()) is warned
+
+    async def test_does_not_ask_supervisor_without_cloudflare_access(
+        self, options_supervisor, monkeypatch
+    ):
+        monkeypatch.delenv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", raising=False)
+        monkeypatch.delenv("CLOUDFLARE_ACCESS_AUDIENCE", raising=False)
+        addon = load_addon_start()
+
+        await asyncio.to_thread(addon.warn_about_webhook_proxy, "token")
+
+        assert options_supervisor.requests == []
 
 
 class TestMaybePersistSecretPath:

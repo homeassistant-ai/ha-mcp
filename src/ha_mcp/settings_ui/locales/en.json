@@ -579,7 +579,7 @@
     "addon.pinned_tools.name": "Pinned tools (comma-separated)",
     "addon.pinned_tools.description": "Tools listed here are locked pinned — they appear at the top of the Tools tab and cannot be unpinned from the web Settings UI without unsetting this option first. Useful in combination with Tool Search. Comma-separated tool names.",
     "addon.cloudflare_access.name": "Cloudflare Access",
-    "addon.cloudflare_access.description": "For a Cloudflare Tunnel to the port of this app (add-on) behind a Cloudflare Access application, such as one with Managed OAuth. Once both fields are set, a request that comes through Cloudflare needs a valid Access token for that application, or it gets 403. Clients on your local network and Home Assistant ingress do not need one. Requires restart.",
+    "addon.cloudflare_access.description": "For a Cloudflare Tunnel to the port of this app (add-on) behind a Cloudflare Access application, such as one with Managed OAuth. Once both fields are set, a request that comes through Cloudflare needs a valid Access token for that application, or it gets 403. Clients on your local network and Home Assistant ingress do not need one. Cannot be used together with the Webhook Proxy app. Requires restart.",
     "addon.cloudflare_access.team_domain.name": "Team domain",
     "addon.cloudflare_access.team_domain.description": "Your Cloudflare Zero Trust team name or domain, for example myteam or myteam.cloudflareaccess.com.",
     "addon.cloudflare_access.audience.name": "Application audience (AUD) tag",

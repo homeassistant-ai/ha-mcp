@@ -13,7 +13,6 @@ import json
 from pathlib import Path
 from types import ModuleType
 
-import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.typing import ClientSessionGenerator
@@ -33,7 +32,7 @@ from ._auth_modes import (
     scoped_urls,
 )
 from ._proxy import Upstream, restart_issue, start_proxy
-from ._variants import Variant, cloudflare_headers_dropped
+from ._variants import Variant
 
 
 async def test_oauth_off_binds_discovery_and_autoapprove_routes_but_no_root_views(
@@ -138,35 +137,6 @@ async def test_forged_bearer_is_ignored_with_oauth_off(
 
     assert response.status == 200
     assert len(upstream.requests) == 1
-
-
-async def test_cloudflare_headers_do_not_reach_the_app(
-    hass: HomeAssistant,
-    hass_client_no_auth: ClientSessionGenerator,
-    component: ModuleType,
-    variant: Variant,
-    fs_root: Path,
-    upstream: Upstream,
-) -> None:
-    """With Home Assistant behind Cloudflare, a relayed call carrying Cloudflare's
-    headers would be refused by the app's Cloudflare Access check (#3256)."""
-    if not cloudflare_headers_dropped(variant):
-        pytest.skip("dropping Cloudflare headers rides the dev flavor until promote")
-    await start_proxy(
-        hass, variant, fs_root, proxy_config(target_url=upstream.target_url())
-    )
-    client = await hass_client_no_auth()
-
-    response = await client.post(
-        f"/api/webhook/{WEBHOOK_ID}",
-        data=b"{}",
-        headers={"CF-Ray": "1", "CF-Connecting-IP": "203.0.113.9", "X-Kept": "1"},
-    )
-
-    assert response.status == 200
-    forwarded = {key.lower() for key in upstream.requests[0].headers}
-    assert "x-kept" in forwarded
-    assert not {key for key in forwarded if key.startswith("cf-")}
 
 
 async def test_none_and_ha_auth_switch_documents_without_rebinding(
