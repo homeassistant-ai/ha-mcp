@@ -390,6 +390,13 @@ Core's executor. When `hass` stops, Core interrupts such a job with
 or replace what starts it, such as the server bring-up a server entry starts
 when the integration is set up (`replace_server` in `src/unit/_server_entry.py`).
 
+`tests/sys_path_dedupe.py` removes repeated `sys.path` entries after
+collection. A test module that inserts a folder at the front of `sys.path`
+makes pytest put the repository root back in front for the next module, and
+every copy of the root adds the repository's `custom_components` to that
+namespace package's path again. Core lists that folder and reads its manifests
+once per entry in every test that sets up `hass`.
+
 ## Test Design Rules
 
 Every test under `tests/` follows these. Reviewers check new and changed
