@@ -3230,7 +3230,7 @@ class DashboardConfigTools:
             # write: an unverified dashboard is not overwritten.
             if is_no_stored_config_error(exc):
                 return dashboards
-            raise
+            self._raise_unverified_replacement(url_path, exc)
         require_replace_hash(
             "dashboard",
             url_path,
@@ -3289,12 +3289,13 @@ class DashboardConfigTools:
     ) -> str | None:
         """Validate replacement safety/hash and warn on large full-config replacement.
 
-        Omitting ``config_hash`` remains the force-replace path, but the current
-        config must still be readable so strategy-dashboard protection can be
-        evaluated before any replacement write. The one exception is an existing
-        storage dashboard with no config yet and no supplied ``config_hash``:
-        there is no strategy state to protect, so its first full config may be
-        written. A supplied hash still conflicts with the now-absent config.
+        A replacement without ``config_hash`` (``force_replace``) still needs
+        the current config to be readable so strategy-dashboard protection can
+        be evaluated before any replacement write. The one exception is an
+        existing storage dashboard with no config yet and no supplied
+        ``config_hash``: there is no strategy state to protect, so its first
+        full config may be written. A supplied hash still conflicts with the
+        now-absent config.
         """
         try:
             existing_config, existing_hash = await _get_dashboard_config_internal(
@@ -3307,24 +3308,7 @@ class DashboardConfigTools:
                 self._raise_dashboard_hash_conflict(
                     url_path, message="Dashboard has no saved config"
                 )
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    "Cannot verify the current dashboard config before full replacement",
-                    details=extract_tool_error_message(exc),
-                    suggestions=[
-                        "Retry the operation",
-                        "Read the dashboard with ha_config_get_dashboard first",
-                    ],
-                    context={
-                        "action": "set",
-                        "url_path": url_path,
-                        "reason": "load_failed",
-                        "write_committed": False,
-                        "post_write_verified": False,
-                    },
-                )
-            )
+            self._raise_unverified_replacement(url_path, exc)
 
         existing_config_size = len(json.dumps(existing_config))
         if config_hash is not None and existing_hash != config_hash:
@@ -3338,6 +3322,28 @@ class DashboardConfigTools:
         )
 
         return _large_dashboard_replacement_warning(existing_config_size)
+
+    @staticmethod
+    def _raise_unverified_replacement(url_path: str, exc: ToolError) -> NoReturn:
+        """Refuse a replacement whose current config cannot be read."""
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.SERVICE_CALL_FAILED,
+                "Cannot verify the current dashboard config before full replacement",
+                details=extract_tool_error_message(exc),
+                suggestions=[
+                    "Retry the operation",
+                    "Read the dashboard with ha_config_get_dashboard first",
+                ],
+                context={
+                    "action": "set",
+                    "url_path": url_path,
+                    "reason": "load_failed",
+                    "write_committed": False,
+                    "post_write_verified": False,
+                },
+            )
+        )
 
     @staticmethod
     def _raise_dashboard_hash_conflict(

@@ -183,6 +183,7 @@ async def test_a_failed_config_write_still_reports_the_registry_write_before_it(
         title="After",
         config="[]" if failure == "invalid" else {"views": []},
         config_hash="stale" if failure == "conflict" else None,
+        force_replace=failure == "cancelled",
     )
 
     assert body["write_committed"] is True
@@ -211,7 +212,9 @@ async def test_a_replacement_reports_the_config_core_holds_after_it(
         if readback == "core_error":
             # The first read is the hash check before the replacement.
             with failing(hass, "async_json", from_call=2):
-                result = await set_dashboard(core_client, config={"views": []})
+                result = await set_dashboard(
+                    core_client, config={"views": []}, force_replace=True
+                )
         elif readback == "disconnected":
             # A new dashboard is not read before its first save.
             url_path = "new-dashboard"
@@ -221,7 +224,9 @@ async def test_a_replacement_reports_the_config_core_holds_after_it(
                 )
         else:
             with saved_over(hass, later):
-                result = await set_dashboard(core_client, config={"views": []})
+                result = await set_dashboard(
+                    core_client, config={"views": []}, force_replace=True
+                )
 
     assert result["write_committed"] is True
     assert result["post_write_verified"] is (readback == "another_writer")
