@@ -34,7 +34,7 @@ uv run ruff format src/ tests/     # Format
 uv run ruff check --fix src/ tests/ # Lint
 uv run mypy src/                   # Type check
 uv run mypy tests/src/unit/ tests/addon/  # Type check the unit and app tests
-uv run ast-grep scan               # AST lint (error handling patterns)
+uv run ast-grep scan --error       # AST lint (error handling patterns)
 uv run python scripts/error_wording.py  # No decision by an error's wording
 ```
 

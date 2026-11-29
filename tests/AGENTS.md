@@ -239,57 +239,13 @@ guess of what Core does, and such guesses have shipped bugs (#2752):
   dict typed into the test. A body the models cannot express is one Supervisor
   never sends.
 
-Twelve ast-grep rules refuse these in the source: a hand-made `hass`, also as
-`mock_hass`, `hass_mock`, `self.hass` or a test file's own `hass` fixture, or a
-placeholder put into `hass.data`
-(`rules/no-hand-made-hass.yml`), a fake Core object class
-(`rules/no-fake-core-objects.yml`), `patch.dict(sys.modules, ...)` or an
-assignment of a Core module name in `sys.modules`
-(`rules/no-core-module-stand-ins.yml`), a replaced client method, client or
-HTTP transport, or a hand-written client class
-(`rules/no-hand-made-core-replies.yml`), an import from another test module or
-from the old fake-client helpers, or the `mock_client` fixture, each of which
-hands a file someone else's fake client (`rules/no-shared-fake-clients.yml`),
-and a switch that turns one of these checks off for a line, a function or a
-file (`rules/no-stand-in-suppressions.yml`: `ast-grep-ignore`, `noqa: SLF001`,
-a bare `noqa`, any `# mypy:` setting comment, `no_type_check`, a bare
-`type: ignore` or one for `assignment`, `attr-defined` or `misc`). The seventh
-(`rules/no-untyped-core-fixtures.yml`) refuses a Core fixture that a test or
-fixture takes with no annotation or typed `Any`; see the mypy check below.
-The eighth (`rules/no-test-websocket-replies.yml`) refuses a WebSocket command
-a test registers (`@websocket_api.websocket_command`) and a reply it writes on
-a connection (`connection.send_result`, `send_error`, `send_message`,
-`send_event`); it has no list, so every unit test complies. The ninth
-(`rules/no-test-registry-store-writes.yml`) refuses a write into a registry's
-store (`.issues`, `.entities`, `.deleted_entities`, `.devices`,
-`.deleted_devices`, `.areas`, `.floors`, `.labels`, `.categories`): an item
-assigned or deleted by key, or `pop`, `clear`, `update` or `setdefault` on
-it. The test creates, changes or removes the entry through Core, and gets a
-restored one by having Core load it from storage. It has no list either.
-The tenth (`rules/no-typed-in-server-answers.yml`) refuses a replacement of a
-server function that hands back what Core, the component, the Supervisor or
-PyPI answered (`get_component_caps`, `component_serves`, `component_supports`,
-`get_addon_info`, `get_update_info`, any `fetch_*` or `_fetch_*`) when the
-replacement carries an answer written in the test (`return_value=`, a
-`lambda`), or is a patch with nothing but its target (`DEFAULT` in
-`patch.multiple`), whose mock answers for the function. A spy on the real
-function (`wraps=real_fn`) and a failure (`side_effect=SomeError`) stay; a
-`lambda` is refused in either, and so is importing `patch` under another name,
-which would hide a replacement from the rule. The test sets
-up the real component or integration, uses Core's Supervisor test support, or
-serves PyPI's JSON from a local server. It has no list.
-The eleventh (`rules/no-typed-core-objects.yml`) refuses a dict, as a literal
-or `dict(...)`, shaped like a Core state, entity or device registry row, or config entry, and the twelfth
-(`rules/no-typed-core-frames.yml`) one shaped like a frame Core sends over its
-WebSocket (a result, the login handshake, an event, a pong): set Core up and read it
-back, or let Core send it. A dict an assert compares (what our code or Core is
-expected to return), a user's automation, script or scene config, and a
-registry file Core loads at startup (`hass_storage[key] = ...`, the only way
-Core holds a row it refuses at runtime) are not refused. Neither has a list.
-`tests/core_stand_in_guard.py` checks `sys.modules` after every test body and
-fails a test whose stand-in module is still there, which covers `monkeypatch`
-swaps and computed names; it cannot see a swap the test has already undone,
-which is why the third rule exists.
+The ast-grep rules in `rules/` that scan `tests/src/unit/**` and
+`tests/addon/**` refuse these in the source. Each rule's `message` says what to
+use instead; the rule file shows what it matches and leaves alone.
+`tests/core_stand_in_guard.py` also checks `sys.modules` after every test body
+and fails a test whose stand-in module is still there, which covers
+`monkeypatch` swaps and computed names. It cannot see a swap the test has
+already undone; `rules/no-core-module-stand-ins.yml` refuses those.
 
 Every grandfather list is empty: the ast-grep rules, `sys.modules` guard,
 `SLF001` configurations and mypy check apply to every test. Violations fail
@@ -557,4 +513,4 @@ CI installs Node + jsdom in the `unit-tests` job. Local devs without `tests/js/n
 When adding a new UI surface:
 - Python-rendered HTML: register the renderer in `_js_harness.py::_PY_RENDERERS`.
 - Astro page: drop the `.astro` file under `site/src/`; discovery walks automatically.
-- Behavioural tests: add a `test_<surface>_js_behavior.py` module alongside the existing ones (`test_settings_ui_js_behavior.py`, `test_astro_setup_js_behavior.py`, `test_astro_tools_js_behavior.py`, `test_astro_layout_js_behavior.py`, `test_consent_form_js_behavior.py`) — one module per UI surface.
+- Behavioural tests: add a `test_<surface>[_<subject>]_js_behavior.py` module beside the existing `tests/src/unit/*_js_behavior.py` files. A large surface splits by subject, as the settings UI does.

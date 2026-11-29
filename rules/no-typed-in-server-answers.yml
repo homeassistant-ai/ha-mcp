@@ -114,3 +114,14 @@ rule:
 files:
   - "tests/src/unit/**"
   - "tests/addon/**"
+message: |
+  Do not replace a server function that hands back what Core, the component,
+  the Supervisor or PyPI answered (`get_component_caps`, `component_serves`,
+  `component_supports`, `get_addon_info`, `get_update_info`, `fetch_*`,
+  `_fetch_*`) with an answer written in the test: `return_value=`, a `lambda`,
+  or a bare patch whose mock answers for it. Set up the real component or
+  integration, use Core's Supervisor test support, or serve PyPI's JSON from a
+  local server. A spy (`wraps=real_fn`) and a failure (`side_effect=SomeError`)
+  are fine. Import `patch` under its own name. See tests/AGENTS.md, "Unit Tests
+  Run on Real Home Assistant Core".
+severity: error

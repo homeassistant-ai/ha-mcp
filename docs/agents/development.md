@@ -122,12 +122,12 @@ uv run ruff format src/ tests/
 uv run ruff check src/ tests/ --fix
 uv run mypy src/
 uv run mypy tests/src/unit/ tests/addon/
-uv run ast-grep scan
+uv run ast-grep scan --error
 uv run python scripts/error_wording.py
 ```
 
 The unit and app test trees carry extra checks that keep a test on real Home
-Assistant Core: twelve ast-grep rules, ruff's `SLF001` (their own `ruff.toml`)
+Assistant Core: the ast-grep rules in `rules/`, ruff's `SLF001` (their own `ruff.toml`)
 and the mypy run above. [`tests/AGENTS.md`](../../tests/AGENTS.md#unit-tests-run-on-real-home-assistant-core)
 owns these rules; every grandfather list is empty.
 

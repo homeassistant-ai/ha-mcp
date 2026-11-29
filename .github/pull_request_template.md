@@ -25,6 +25,9 @@
 
 - [ ] The author or a reviewer has live-tested this PR with an LLM agent on the dev environment or another live HA chosen by the user (if applicable)
 - [ ] Unit tests pass (`cd tests && uv run pytest src/unit/ -n auto`); CI runs the app (add-on), E2E, UAT and Docker suites
+<!-- Tick this only after a full local run. Otherwise leave it unticked:
+     CI's Unit Tests job runs the suite on every pull request. Do not start
+     a full run only to tick it. -->
 - [ ] Code passes lint, format, and type checks (`uv run ruff check`, `uv run ruff format --check` on changed files, `uv run mypy src/`, `uv run mypy tests/src/unit/ tests/addon/`)
 
 ## Future improvements

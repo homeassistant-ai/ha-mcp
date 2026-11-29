@@ -15,7 +15,7 @@ pre-commit:
             glob:
               - "src/ha_mcp/tools/*.py"
               - "src/ha_mcp/tools/**/*.py"
-            run: uv run ast-grep scan {staged_files}
+            run: uv run ast-grep scan --error {staged_files}
           - name: uv-lock
             glob:
               - "pyproject.toml"
