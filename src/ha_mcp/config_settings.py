@@ -787,8 +787,8 @@ class Settings(BaseSettings):
         "", alias="PINNED_TOOLS"
     )
 
-    # Cloudflare Access in front of the app's port (#3256); read by
-    # ``ha_mcp.cloudflare_access`` when the app's listener starts.
+    # Cloudflare Access in front of the app's port (#3256). Only the app's
+    # start.py reads these; other deployments ignore the env vars.
     cloudflare_access_team_domain: Annotated[
         str, Setting(app=_CLOUDFLARE_ACCESS, restart_required=True)
     ] = Field("", alias="CLOUDFLARE_ACCESS_TEAM_DOMAIN")

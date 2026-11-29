@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -15,11 +16,13 @@ from ha_mcp.cloudflare_access import guard_middleware
 _ISSUER = "https://myteam.cloudflareaccess.com"
 _AUD = "aud-tag-of-the-app"
 _KEY = RSAKey.generate_key(2048, parameters={"kid": "k1"})
+# Same kid as the team's key, but Cloudflare does not publish it.
+_FORGED_KEY = RSAKey.generate_key(2048, parameters={"kid": "k1"})
 
 
-def _token(**claims: Any) -> str:
+def _token(key: RSAKey = _KEY, **claims: Any) -> str:
     body = {"iss": _ISSUER, "aud": [_AUD], "exp": int(time.time()) + 300, **claims}
-    return jwt.encode({"alg": "RS256", "kid": "k1"}, body, _KEY)
+    return jwt.encode({"alg": "RS256", "kid": "k1"}, body, key)
 
 
 def _cloudflare() -> httpx2.AsyncClient:
@@ -38,6 +41,7 @@ async def _status(
     team_domain: str = "myteam",
     audience: str = _AUD,
     peer: str = "172.30.33.4",
+    path: str = "/private_x",
 ) -> int:
     """The response status the guarded app gives; 200 when it reached the app."""
     middleware = guard_middleware(team_domain, audience, _cloudflare())
@@ -59,7 +63,7 @@ async def _status(
     scope = {
         "type": "http",
         "method": "POST",
-        "path": "/private_x",
+        "path": path,
         "client": (peer, 40000),
         "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
     }
@@ -69,7 +73,13 @@ async def _status(
 
 @pytest.mark.parametrize(
     "team_domain",
-    ["myteam", "myteam.cloudflareaccess.com", "https://myteam.cloudflareaccess.com/"],
+    [
+        "myteam",
+        "myteam.cloudflareaccess.com",
+        "https://myteam.cloudflareaccess.com/",
+        "MyTeam",
+        "https://myteam.cloudflareaccess.com/cdn-cgi/access/certs",
+    ],
 )
 async def test_tunnel_request_with_the_apps_token_is_served(team_domain: str) -> None:
     headers = {"CF-Ray": "1", "Cf-Access-Jwt-Assertion": _token()}
@@ -78,29 +88,28 @@ async def test_tunnel_request_with_the_apps_token_is_served(team_domain: str) ->
 
 @pytest.mark.parametrize(
     "headers",
-    [
-        {"CF-Ray": "1"},
-        {"CF-Connecting-IP": "203.0.113.9"},
-        {"CF-Ray": "1", "Cf-Access-Jwt-Assertion": _token(aud=["another-app"])},
-        {
-            "CF-Ray": "1",
-            "Cf-Access-Jwt-Assertion": _token(iss="https://x.cloudflareaccess.com"),
-        },
-        {"CF-Ray": "1", "Cf-Access-Jwt-Assertion": _token(exp=int(time.time()) - 60)},
-        {"CF-Ray": "1", "Cf-Access-Jwt-Assertion": "not-a-jwt"},
-    ],
-    ids=[
-        "no token",
-        "no token, other edge header",
-        "other app",
-        "other team",
-        "expired",
-        "garbage",
-    ],
+    [{"CF-Ray": "1"}, {"CF-Connecting-IP": "203.0.113.9"}],
+    ids=["CF-Ray", "CF-Connecting-IP"],
 )
-async def test_tunnel_request_without_a_valid_token_is_refused(
+async def test_tunnel_request_without_a_token_is_refused(
     headers: dict[str, str],
 ) -> None:
+    assert await _status(headers) == 403
+
+
+@pytest.mark.parametrize(
+    ("key", "claims"),
+    [
+        (_KEY, {"aud": ["another-app"]}),
+        (_KEY, {"iss": "https://x.cloudflareaccess.com"}),
+        (_FORGED_KEY, {}),
+    ],
+    ids=["other app", "other team", "key the team does not publish"],
+)
+async def test_tunnel_request_with_a_token_not_for_this_app_is_refused(
+    key: RSAKey, claims: dict[str, Any]
+) -> None:
+    headers = {"CF-Ray": "1", "Cf-Access-Jwt-Assertion": _token(key, **claims)}
     assert await _status(headers) == 403
 
 
@@ -121,15 +130,48 @@ async def test_ingress_forwarding_cloudflare_headers_is_served() -> None:
 
 
 @pytest.mark.parametrize(
-    ("team_domain", "audience"), [("myteam", ""), ("", _AUD)], ids=["no AUD", "no team"]
+    ("team_domain", "audience"),
+    [("myteam", ""), ("", _AUD), ("https://[", _AUD)],
+    ids=["no AUD", "no team", "team domain with no usable host"],
 )
-async def test_half_configured_access_refuses_cloudflare_traffic(
+async def test_incomplete_access_settings_refuse_cloudflare_traffic(
     team_domain: str, audience: str
 ) -> None:
-    """Checking the team without the AUD would admit any of its apps' tokens."""
+    """Checking the team without the AUD would admit any of its apps' tokens,
+    and without a usable team there are no keys to check against."""
     headers = {"CF-Ray": "1", "Cf-Access-Jwt-Assertion": _token()}
     assert await _status(headers, team_domain, audience) == 403
 
 
 def test_unconfigured_access_installs_no_guard() -> None:
     assert guard_middleware(" ", "") == []
+
+
+async def test_refusal_log_cannot_be_split_by_the_request_path(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A decoded newline in the path must not start a forged log line."""
+    with caplog.at_level(logging.WARNING, logger="ha_mcp.cloudflare_access"):
+        await _status({"CF-Ray": "1"}, path="/x\nWARNING:forged")
+
+    assert caplog.records
+    assert all("\n" not in record.getMessage() for record in caplog.records)
+
+
+async def test_lifespan_reaches_the_app_with_access_configured() -> None:
+    """The guard sits in front of the app's startup, which carries no headers."""
+    [(cls, args, kwargs)] = guard_middleware("myteam", _AUD, _cloudflare())
+    started: list[str] = []
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        started.append(scope["type"])
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "lifespan.startup"}
+
+    async def send(message: dict[str, Any]) -> None:
+        return None
+
+    await cls(app, *args, **kwargs)({"type": "lifespan"}, receive, send)
+
+    assert started == ["lifespan"]

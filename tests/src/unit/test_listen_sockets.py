@@ -130,8 +130,50 @@ def test_specific_host_is_left_to_uvicorn() -> None:
     assert listen_sockets.wildcard_listen_sockets("127.0.0.1", free_port()) is None
 
 
+def _configure_cloudflare_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ha_mcp.config import get_global_settings
+
+    settings = get_global_settings()
+    monkeypatch.setattr(settings, "cloudflare_access_team_domain", "myteam")
+    monkeypatch.setattr(settings, "cloudflare_access_audience", "aud")
+
+
+async def _spoofed_ingress_status(middleware: list[Any]) -> int:
+    """A loopback proxy forwarding a Cloudflare request that claims to come
+    from ingress through X-Forwarded-For; 200 when it reached the app."""
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    for layer in reversed(middleware):
+        app = layer.cls(app, *layer.args, **layer.kwargs)
+    sent: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request"}
+
+    headers = [(b"cf-ray", b"1"), (b"x-forwarded-for", b"172.30.32.2")]
+    scope = {
+        "type": "http",
+        "path": "/p",
+        "client": ("127.0.0.1", 1),
+        "headers": headers,
+    }
+    await app(scope, receive, send)
+    return int(sent[0]["status"])
+
+
 @pytest.mark.usefixtures("ipv6_loopback")
-def test_app_hands_dual_stack_sockets_to_the_server() -> None:
+@pytest.mark.parametrize("access", [False, True], ids=["access off", "access on"])
+async def test_app_hands_dual_stack_sockets_to_the_server(
+    access: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if access:
+        _configure_cloudflare_access(monkeypatch)
     seen: dict[str, Any] = {}
 
     class _Mcp:
@@ -142,11 +184,15 @@ def test_app_hands_dual_stack_sockets_to_the_server() -> None:
 
     assert _START["run_mcp_server"](_Mcp(), "0.0.0.0", free_port(), "/p", {}) == 0
     assert seen["host"] == "0.0.0.0"
-    # IPv6 is only ever bound behind the local-network guard (#2915).
-    assert [m.cls.__name__ for m in seen["middleware"]] == ["IPv6LanGuard"]
+    # IPv6 is only ever bound behind the local-network guard (#2915), and the
+    # Cloudflare Access guard reads the peer before any proxy header (#3256).
+    names = [m.cls.__name__ for m in seen["middleware"]]
+    assert names == ["CloudflareAccessGuard", "IPv6LanGuard"][0 if access else 1 :]
     assert seen["uvicorn_config"]["proxy_headers"] is False
     families = {sock.family for sock in seen["sockets"]}
     assert families == {socket.AF_INET, socket.AF_INET6}
+    if access:
+        assert await _spoofed_ingress_status(seen["middleware"]) == 403
 
 
 def test_app_with_a_specific_host_keeps_uvicorns_own_bind() -> None:
@@ -162,6 +208,25 @@ def test_app_with_a_specific_host_keeps_uvicorns_own_bind() -> None:
     assert seen["sockets"] is None
     assert "middleware" not in seen
     assert "proxy_headers" not in seen["uvicorn_config"]
+
+
+async def test_app_with_a_specific_host_checks_cloudflare_access_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With an MCP_HOST override, the proxy headers are applied after the
+    Cloudflare Access guard has read the transport peer (#3256)."""
+    _configure_cloudflare_access(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    class _Mcp:
+        def run(self, **kwargs: Any) -> None:
+            seen.update(kwargs)
+
+    assert _START["run_mcp_server"](_Mcp(), "127.0.0.1", free_port(), "/p", {}) == 0
+    names = [m.cls.__name__ for m in seen["middleware"]]
+    assert names == ["CloudflareAccessGuard", "ProxyHeadersMiddleware"]
+    assert seen["uvicorn_config"]["proxy_headers"] is False
+    assert await _spoofed_ingress_status(seen["middleware"]) == 403
 
 
 @pytest.mark.usefixtures("ipv6_loopback")

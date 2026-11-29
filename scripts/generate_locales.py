@@ -209,7 +209,7 @@ def _option_text(
     messages: dict[str, str],
     english: dict[str, str],
 ) -> dict[str, Any]:
-    """One option's name and description; a group's carry its ``fields``."""
+    """One option's name and description; a group's also carries its ``fields``."""
     text: dict[str, Any] = {
         "name": resolve_text(messages, english, flavor, key, "name"),
         "description": resolve_text(messages, english, flavor, key, "description"),

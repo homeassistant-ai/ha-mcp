@@ -213,7 +213,7 @@ BETA_MASTER = "enable_beta_features"
 
 
 def load_app_options(path: Path = APP_OPTIONS_PATH) -> list[dict[str, Any]]:
-    """Return the app option table: key, env var, type, default and limits."""
+    """Return the app option table: key, group, env var, type, default and limits."""
     options: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
     return options
 
@@ -263,8 +263,9 @@ def resolve_option(config: dict[str, Any], option: dict[str, Any]) -> Any:
     problem = _option_problem(option, raw)
     if problem is None:
         return raw
+    name = f"{option['group']}.{key}" if option.get("group") else key
     log_warning(
-        f"app option {key!r} has invalid value {raw!r} ({problem}); "
+        f"app option {name!r} has invalid value {raw!r} ({problem}); "
         f"using default {default!r}."
     )
     return default
@@ -468,7 +469,10 @@ def _ipv6_lan_guard() -> list[Any]:
 
 
 def _cloudflare_access_guard() -> list[Any]:
-    """Return the Cloudflare Access guard when its app options are set (#3256)."""
+    """Return the Cloudflare Access guard when either app option is set (#3256).
+
+    With only one set, the guard refuses every request from Cloudflare.
+    """
     from ha_mcp.cloudflare_access import guard_middleware
     from ha_mcp.config import get_global_settings
 

@@ -85,7 +85,7 @@ def option_key(name: str, app: AppOption) -> str:
     prefix = f"{app.group}_"
     if not name.startswith(prefix):
         raise SystemExit(
-            f"{name}: a field in group {app.group!r} must start {prefix!r}"
+            f"{name}: a field in group {app.group!r} must start with {prefix!r}"
         )
     return name.removeprefix(prefix)
 
@@ -108,8 +108,9 @@ def _block(entries: list[tuple[str, str | None, str]]) -> list[str]:
 def options_block(flavor: str) -> str:
     """The generated ``options:`` and ``schema:`` blocks of one flavor.
 
-    Supervisor requires every nested option, so a group's defaults are
-    always written; Supervisor shows the group as its own section.
+    Supervisor requires a nested section to be present (a mapping schema
+    cannot be marked optional), so a group's defaults are always written; its
+    fields stay optional. Supervisor shows the group as its own section.
     """
     options = [
         (option_key(name, app), app.group, field, setting, app)

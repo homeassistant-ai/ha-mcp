@@ -57,8 +57,9 @@ class AppOption:
     flavors: tuple[Literal["stable", "dev"], ...] = ("stable", "dev")
     # The dev flavor's default when it differs from the field default.
     dev_default: bool | None = None
-    # A nested option the Configuration page shows as its own section: the
-    # option is ``<group>: {<field name without "<group>_">: ...}``.
+    # A nested option the Configuration page shows as its own section. The
+    # field name must start with ``<group>_``; the option is
+    # ``<group>: {<field name without "<group>_">: ...}``.
     group: str | None = None
 
 
