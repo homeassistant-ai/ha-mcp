@@ -1496,14 +1496,10 @@ def install_ha_mcp_dev_addon(ws: HAWebSocket) -> str:
     # covers the worst-case from-scratch uv sync + image build.
     _install_addon_with_retry(ws, slug, timeout=900.0)
 
-    # Pre-set every dev-channel flag the test suite relies on so the addon
-    # exposes the full tool surface (mirrors the env-var setup in _conftest_haos.py's
-    # external-HAOS branch). The schema in homeassistant-addon-dev/config.yaml
-    # lists every flag we toggle here.
+    # Pre-set every dev flag the suite relies on (mirrors _conftest_haos.py's
+    # external-HAOS env). The POST replaces all options and Supervisor requires
+    # every nested section, so the flags are merged over the installed options.
     LOG.info("Setting ha-mcp dev addon options (preset secret_path + all dev flags on)")
-    # Supervisor's options POST replaces the full options dict and requires
-    # every nested option section (``cloudflare_access``), which has no
-    # optional form, so the flags are merged over the installed options.
     current = ws.supervisor_api(f"/addons/{slug}/info", method="get", timeout=30.0)
     ws.supervisor_api(
         f"/addons/{slug}/options",
