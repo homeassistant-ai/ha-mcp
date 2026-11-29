@@ -37,7 +37,7 @@ from .component_api import COMPONENT_INSTALL_HINT
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
-    replace_hash_problem,
+    replace_hash_problems,
 )
 from .config_write_helpers import (
     apply_entity_category,
@@ -1008,15 +1008,14 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                     await self._client._config_exists("scene", resolved_id)
                 )
                 id_unchecked = resolution.id_unchecked and not stored
-            if stored and not force_replace:
-                problems.append(
-                    replace_hash_problem(
-                        "scene",
-                        "scene_id",
-                        scene_id,
-                        read="ha_config_get_scene",
-                        edit_modes="python_transform",
-                    )
+            if stored:
+                problems += replace_hash_problems(
+                    "scene",
+                    "scene_id",
+                    scene_id,
+                    read="ha_config_get_scene",
+                    edit_modes="python_transform",
+                    force_replace=force_replace,
                 )
         # These input refusals (entity-form create, missing hash, body,
         # category, captures) come in one response.

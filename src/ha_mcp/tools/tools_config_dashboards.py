@@ -65,7 +65,7 @@ from .component_dashboard_edit import edit_dashboard_via_component
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
-    replace_hash_problem,
+    require_replace_hash,
 )
 from .config_write_helpers import (
     attach_skill_content,
@@ -3246,14 +3246,13 @@ class DashboardConfigTools:
             if is_no_stored_config_error(exc):
                 return dashboards
             raise_unverified_replacement(url_path, exc)
-        raise_tool_error(
-            replace_hash_problem(
-                "dashboard",
-                "url_path",
-                url_path,
-                read="ha_config_get_dashboard without view_path",
-                edit_modes="patch or python_transform",
-            )
+        require_replace_hash(
+            "dashboard",
+            "url_path",
+            url_path,
+            read="ha_config_get_dashboard without view_path",
+            edit_modes="patch or python_transform",
+            force_replace=False,
         )
         # CodeQL does not infer the shared helper's NoReturn contract.
         raise AssertionError("unreachable: raise_tool_error always raises")

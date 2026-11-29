@@ -39,32 +39,43 @@ def reject_force_without_config(*, force_replace: bool, has_config: bool) -> Non
         )
 
 
-def replace_hash_problem(
-    kind: str, id_key: str, identifier: str, *, read: str, edit_modes: str
-) -> dict[str, Any]:
-    """The error for a hashless replacement of an existing item.
+def replace_hash_problems(
+    kind: str,
+    id_key: str,
+    identifier: str,
+    *,
+    read: str,
+    edit_modes: str,
+    force_replace: bool,
+) -> list[dict[str, Any]]:
+    """The refusal of a hashless replacement of an existing item, if unforced.
 
-    ``read`` names the call that returns the full config with its hash, and
-    ``id_key`` the tool's own identifier parameter.
+    Callers ask only when no ``config_hash`` was supplied. ``read`` names the
+    call that returns the full config with its hash, and ``id_key`` the
+    tool's own identifier parameter.
     """
-    return create_error_response(
-        ErrorCode.VALIDATION_INVALID_PARAMETER,
-        f"{kind.capitalize()} {identifier!r} already exists. "
-        "Replacing it with config requires its current config_hash. "
-        "Nothing was written.",
-        suggestions=[
-            f"Read the full config with {read}, apply your change to that "
-            "config, and submit it with its config_hash",
-            f"For a targeted edit, use {edit_modes} instead of resending the whole config",
-            "Set force_replace=true only to overwrite it deliberately",
-        ],
-        context={
-            id_key: identifier,
-            "action": "set",
-            "parameter": "config_hash",
-            "write_committed": False,
-        },
-    )
+    if force_replace:
+        return []
+    return [
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"{kind.capitalize()} {identifier!r} already exists. "
+            "Replacing it with config requires its current config_hash. "
+            "Nothing was written.",
+            suggestions=[
+                f"Read the full config with {read}, apply your change to that "
+                "config, and submit it with its config_hash",
+                f"For a targeted edit, use {edit_modes} instead of resending the whole config",
+                "Set force_replace=true only to overwrite it deliberately",
+            ],
+            context={
+                id_key: identifier,
+                "action": "set",
+                "parameter": "config_hash",
+                "write_committed": False,
+            },
+        )
+    ]
 
 
 def require_replace_hash(
@@ -76,13 +87,13 @@ def require_replace_hash(
     edit_modes: str,
     force_replace: bool,
 ) -> None:
-    """Refuse a hashless replacement of an existing item unless forced.
-
-    Callers run it only when no ``config_hash`` was supplied.
-    """
-    if not force_replace:
-        raise_tool_error(
-            replace_hash_problem(
-                kind, id_key, identifier, read=read, edit_modes=edit_modes
-            )
-        )
+    """Raise :func:`replace_hash_problems`' refusal, if there is one."""
+    for problem in replace_hash_problems(
+        kind,
+        id_key,
+        identifier,
+        read=read,
+        edit_modes=edit_modes,
+        force_replace=force_replace,
+    ):
+        raise_tool_error(problem)
