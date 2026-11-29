@@ -25,4 +25,11 @@ jobs:
       - run: uv sync --frozen --all-extras --dev --python 3.14
       - run: corepack npm ci
         working-directory: tests/js
+      - name: Prefer the project mirror for the Docker image check
+        run: |
+          pin=$(sed -n 's/^ARG PYTHON_BASE=//p' Dockerfile)
+          mirror="ghcr.io/homeassistant-ai/ha-mcp-python-base@${pin#*@}"
+          if docker pull "$mirror"; then
+            echo "PYTHON_BASE=$mirror" >> "$GITHUB_ENV"
+          fi
       - run: uv run --no-sync pytest tests/src/manual_stdio/
