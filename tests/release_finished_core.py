@@ -19,11 +19,12 @@ with every test:
   A tool function is a closure or a bound method of its server, so each
   entry keeps a whole server. The component clears the dicts for the same
   reason when it purges the server's modules (``purged_modules.py``).
-- Core's test plugin runs ``gc.collect()`` and then ``gc.freeze()`` at the
-  start of each module. Core's one-slot caches (the registry getters, the
-  requirements manager) still hold the previous test's instance at that
-  point, so it is frozen, and a frozen object is never collected.
-  ``garbage_collection`` replaces that fixture with the collection alone.
+
+Core's test plugin still runs ``gc.freeze()`` at the start of each module,
+while Core's one-slot caches (the registry getters, the requirements manager)
+hold the previous module's last instance, so that one instance stays. Without
+the freeze, every collection scans the objects it would have set aside, which
+costs more CPU than the one instance per module costs memory.
 
 Most of these caches have no public names, so this module reaches the private
 ones. It lives outside the unit and app trees, whose checks refuse private
@@ -33,7 +34,6 @@ entry or a mock's call record changes no state a test observes.
 
 from __future__ import annotations
 
-import gc
 import sys
 from collections.abc import Generator
 from unittest.mock import Mock
@@ -86,9 +86,3 @@ def pytest_runtest_teardown(
                 getattr(module, cache_name).cache_clear()
         for cache in _FUNCTION_CACHES:
             cache.clear()
-
-
-@pytest.fixture(autouse=True, scope="module")
-def garbage_collection() -> None:
-    """Collect at the start of each module, as Core's fixture does, without freezing."""
-    gc.collect()

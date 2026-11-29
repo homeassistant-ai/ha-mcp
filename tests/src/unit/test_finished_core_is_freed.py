@@ -10,10 +10,13 @@ with every test:
   Core calls with ``hass`` (the HTTP client session's resolver and the
   network adapters), which record every call;
 - the caches FastMCP and its dependency injection key on each tool function,
-  where a tool that closes over its server keeps the whole server;
-- the ``gc.freeze()`` Core's test plugin runs at the start of each module,
-  which froze the previous module's last instance while Core's one-slot
-  caches (the registry getters, for one) still pointed at it.
+  where a tool that closes over its server keeps the whole server.
+
+Core's test plugin freezes the previous module's last instance, which Core's
+one-slot caches still hold when the next module starts, so each inner module
+runs two tests and the check is on the first one's instance. The process's
+first instance stays alive whatever this plugin clears, so a warm-up module
+takes it.
 """
 
 from __future__ import annotations
@@ -29,11 +32,6 @@ _REPO = Path(__file__).resolve().parents[3]
 _MODULES = 3
 
 _RECORD = """
-FINISHED: list = []
-SERVERS: list = []
-"""
-
-_SERVES_A_REQUEST = """
 import weakref
 
 from homeassistant.components import network
@@ -42,16 +40,16 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp import FastMCP
 
-import record
+FIRST: list = []
+SERVERS: list = []
 
 
-async def test_serves_a_request(hass, hass_client, socket_enabled):
+async def serve(hass, hass_client):
     assert await async_setup_component(hass, "api", {})
     client = await hass_client()
     assert (await client.get("/api/")).status == 200
     async_get_clientsession(hass)
     assert network.async_get_loaded_adapters(hass)
-    record.FINISHED.append(weakref.ref(hass))
 
     server = FastMCP("finished")
 
@@ -60,7 +58,30 @@ async def test_serves_a_request(hass, hass_client, socket_enabled):
         return server.name
 
     assert (await server.call_tool("name", {})).structured_content
-    record.SERVERS.append(weakref.ref(server))
+    SERVERS.append(weakref.ref(server))
+"""
+
+_WARM_UP = """
+import record
+
+
+async def test_warm_up(hass, hass_client, socket_enabled):
+    await record.serve(hass, hass_client)
+"""
+
+_SERVES_TWICE = """
+import weakref
+
+import record
+
+
+async def test_first(hass, hass_client, socket_enabled):
+    await record.serve(hass, hass_client)
+    record.FIRST.append(weakref.ref(hass))
+
+
+async def test_second(hass, hass_client, socket_enabled):
+    await record.serve(hass, hass_client)
 """
 
 _COUNT = """
@@ -71,11 +92,10 @@ import record
 
 def test_finished_instances_are_freed():
     gc.collect()
-    live = sum(ref() is not None for ref in record.FINISHED)
-    # Core's one-slot caches may still hold the latest instance.
-    assert len(record.FINISHED) == {modules} and live <= 1, live
+    live = sum(ref() is not None for ref in record.FIRST)
+    assert len(record.FIRST) == {modules} and live == 0, f"{{live}} first instances alive"
     servers = sum(ref() is not None for ref in record.SERVERS)
-    assert len(record.SERVERS) == {modules} and servers == 0, servers
+    assert len(record.SERVERS) == 2 * {modules} + 1 and servers == 0, f"{{servers}} servers alive"
 """
 
 
@@ -90,9 +110,12 @@ def test_finished_tests_home_assistant_and_server_are_freed(
         'pytest_plugins = ["pytest_homeassistant.plugins", '
         '"tests.release_finished_core"]\n'
     )
-    modules = {f"test_m{i}": _SERVES_A_REQUEST for i in range(_MODULES)}
+    modules = {f"test_m{i}": _SERVES_TWICE for i in range(_MODULES)}
     pytester.makepyfile(
-        record=_RECORD, test_z=_COUNT.format(modules=_MODULES), **modules
+        record=_RECORD,
+        test_a_warm_up=_WARM_UP,
+        test_z=_COUNT.format(modules=_MODULES),
+        **modules,
     )
     # The inner run's directory has no ``pyproject.toml``, so it repeats the
     # entry points the repository's own configuration turns off.
@@ -108,4 +131,4 @@ def test_finished_tests_home_assistant_and_server_are_freed(
         "-o",
         "asyncio_mode=auto",
     )
-    result.assert_outcomes(passed=_MODULES + 1)
+    result.assert_outcomes(passed=2 * _MODULES + 2)
