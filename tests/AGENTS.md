@@ -397,7 +397,7 @@ every copy of the root adds the repository's `custom_components` to that
 namespace package's path again. Core lists that folder and reads its manifests
 once per entry in every test that sets up `hass`.
 
-The deprecated Local stdio unit tests live in `manual_tests/stdio/`, outside default pytest discovery and the PR shards. Run them with `uv run pytest manual_tests/stdio/` from the repository root or dispatch `stdio-unit-tests.yml`. The suite needs the unit-test dependencies, the packages in `tests/js`, and Docker for its image check.
+The deprecated Local stdio unit tests live in `tests/src/manual_stdio/`, outside default pytest discovery and the PR shards. Run them with `uv run pytest tests/src/manual_stdio/` from the repository root or dispatch `stdio-unit-tests.yml`. The suite needs the unit-test dependencies, the packages in `tests/js`, and Docker for its image check.
 
 ## Test Design Rules
 

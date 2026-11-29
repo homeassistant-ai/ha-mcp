@@ -28,6 +28,10 @@ from .timed_out_task import pytest_runtest_call  # noqa: F401
 
 _UNIT = Path(__file__).parent / "unit"
 _E2E = Path(__file__).parent / "e2e"
+_MANUAL_STDIO = Path(__file__).parent / "manual_stdio"
+
+# Collect the deprecated diagnostics only when their path is explicitly requested.
+collect_ignore = ["manual_stdio"]
 
 _MESSAGE = (
     "Unit and e2e tests cannot run in the same pytest session. Unit tests run "
@@ -59,7 +63,7 @@ def pytest_configure(config: pytest.Config) -> None:
     for arg in config.args:
         # Strip ``::node::ids`` and resolve relative to the invocation dir.
         target = (base / arg.split("::", 1)[0]).resolve()
-        if _is_under(target, _UNIT):
+        if _is_under(target, _UNIT) or _is_under(target, _MANUAL_STDIO):
             touches_unit = True
         elif _is_under(target, _E2E):
             touches_e2e = True

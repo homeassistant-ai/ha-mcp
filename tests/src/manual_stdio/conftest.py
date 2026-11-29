@@ -5,5 +5,4 @@ from tests.src.unit.conftest import pytest_plugins as unit_dependencies
 pytest_plugins = [
     *unit_dependencies,
     "tests.src.unit.conftest",
-    "tests.src.timed_out_task",
 ]
