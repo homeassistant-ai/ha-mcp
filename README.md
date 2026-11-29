@@ -81,7 +81,11 @@ Prefer to run ha-mcp as a Home Assistant **app (add-on)**? On **Home Assistant O
 
 [Full app documentation →](homeassistant-addon/DOCS.md)
 
-> ⚠️ **Configure exactly one install method per client.** The custom component, the app, Docker/PyPI, and local stdio are independent ways to run the same server — pick one and point your AI client at that single URL. Keeping two entries for the same server in one client (for example a local `uvx --python 3.14 ha-mcp@latest` entry with `HOMEASSISTANT_URL` / `HOMEASSISTANT_TOKEN` alongside an app or component URL) is a known cause of connection hangs.
+> ⚠️ **Supported setups**
+>
+> - **One install method per Home Assistant.** The custom component, the app, Docker/PyPI, and local stdio are independent ways to run the same server. Running two against one instance is not supported. Keeping two entries for the same server in one client (for example a local `uvx --python 3.14 ha-mcp@latest` entry alongside an app or component URL) is a known cause of connection hangs.
+> - **No per-client logins.** ha-mcp has no accounts of its own: clients that share one server share its Home Assistant access. [OAuth mode](docs/OAUTH.md) (`ha-mcp-oauth`) lets each user enter their own Home Assistant token instead; it runs on the standalone Docker/PyPI server only and is an advanced beta feature, not recommended for regular use.
+> - **Concurrent writes.** Several clients writing at once, and parallel calls to the same write tool, are not officially supported, even where the server allows them. `ha_tool_concurrency` (`HA_TOOL_CONCURRENCY`) caps tool calls across the whole server; it cannot tell clients apart and does not make simultaneous edits safe.
 
 ### Other install methods
 
