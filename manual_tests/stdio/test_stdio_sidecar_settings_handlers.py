@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from starlette.applications import Starlette
-from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from ha_mcp.policy import persistence as policy_persistence
@@ -22,25 +18,9 @@ from ha_mcp.settings_ui import (
     load_tool_metadata_cache,
 )
 from ha_mcp.utils import config_write_lock
+from tests.src.unit.test_settings_shared_handlers import _app, _recording_lock
 
 from ._stdio_sidecar_core import data_dir as data_dir
-
-
-def _app(key: str, path: str, *methods: str, **kwargs: Any) -> Starlette:
-    handlers = build_settings_handlers(server=kwargs.pop("server", None), **kwargs)
-    return Starlette(routes=[Route(path, handlers[key], methods=list(methods))])
-
-
-def _recording_lock(events: list[str]) -> Any:
-    @contextlib.contextmanager
-    def lock(data_dir: Path | None = None) -> Iterator[None]:
-        events.append("acquire")
-        try:
-            yield
-        finally:
-            events.append("release")
-
-    return lock
 
 
 class TestToolMetadataCache:

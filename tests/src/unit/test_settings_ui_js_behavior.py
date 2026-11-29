@@ -468,19 +468,17 @@ class TestTranslationHtmlSanitization:
 # ---------------------------------------------------------------------------
 
 
+def _footer_text(result: HarnessResult) -> str:
+    match = re.search(r'id="versionFooterText">([^<]*)</div>', result.dom)
+    assert match is not None, f"version footer missing; dom tail: {result.dom[-1500:]}"
+    return match.group(1)
+
+
 class TestVersionFooter:
     """The footer at the bottom of the settings page reads from
     /api/settings/info on init and renders the running version and installation
     method so an operator can identify the active build without leaving the UI.
     """
-
-    @staticmethod
-    def _footer_text(result: HarnessResult) -> str:
-        match = re.search(r'id="versionFooterText">([^<]*)</div>', result.dom)
-        assert match is not None, (
-            f"version footer missing; dom tail: {result.dom[-1500:]}"
-        )
-        return match.group(1)
 
     def test_version_rendered_from_settings_info(self, settings_script: str) -> None:
         fetches = {
@@ -503,7 +501,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == "ha-mcp 7.5.0.dev400"
+        assert _footer_text(result) == "ha-mcp 7.5.0.dev400"
 
     @pytest.mark.parametrize(
         ("deployment_mode", "expected_label"),
@@ -545,10 +543,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert (
-            self._footer_text(result)
-            == f"ha-mcp 8.2.0 · installation: {expected_label}"
-        )
+        assert _footer_text(result) == f"ha-mcp 8.2.0 · installation: {expected_label}"
 
     def test_server_mode_labels_stay_raw_when_footer_phrase_is_localized(
         self, settings_script: str
@@ -589,9 +584,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == (
-            "ha-mcp 8.2.0 · mode d’installation : embedded"
-        )
+        assert _footer_text(result) == ("ha-mcp 8.2.0 · mode d’installation : embedded")
 
     def test_version_omitted_when_info_response_lacks_version(
         self, settings_script: str
@@ -619,7 +612,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == ""
+        assert _footer_text(result) == ""
 
 
 class TestXssGuard:

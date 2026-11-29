@@ -1,3 +1,9 @@
-"""Run manual diagnostics with the same Core fixtures and isolation as the unit suite."""
+"""Reuse unit-test isolation after Core loads so its fixture overrides take effect."""
 
-pytest_plugins = ["tests.src.unit.conftest", "tests.src.timed_out_task"]
+from tests.src.unit.conftest import pytest_plugins as unit_dependencies
+
+pytest_plugins = [
+    *unit_dependencies,
+    "tests.src.unit.conftest",
+    "tests.src.timed_out_task",
+]

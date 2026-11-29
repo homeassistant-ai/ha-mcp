@@ -188,19 +188,19 @@ class TestClientInfo:
         assert "Claude Desktop (claude.ai integration)" in rendered
 
 
+async def _host(client: HomeAssistantClient, client_info: Implementation) -> str:
+    report = await report_issue(client, client_info=client_info)
+    return report_line(report, "MCP Client Host")
+
+
 class TestClientHost:
     """The `MCP Client Host:` row — what the server learned beyond clientInfo."""
-
-    @staticmethod
-    async def _host(client: HomeAssistantClient, client_info: Implementation) -> str:
-        report = await report_issue(client, client_info=client_info)
-        return report_line(report, "MCP Client Host")
 
     async def test_local_agent_mode_prefix_is_labelled_even_when_host_unknown(
         self, core_client: HomeAssistantClient, connection: Any
     ) -> None:
         connection("stdio")
-        line = await self._host(
+        line = await _host(
             core_client,
             Implementation(name="local-agent-mode-home-assistant", version="1.0"),
         )
@@ -213,9 +213,7 @@ class TestClientHost:
             "http",
             user_agent="Claude-User (+https://docs.anthropic.com/claude-code)",
         )
-        line = await self._host(
-            core_client, Implementation(name="claude-ai", version="1.0")
-        )
+        line = await _host(core_client, Implementation(name="claude-ai", version="1.0"))
         assert (
             line == "User-Agent `Claude-User (+https://docs.anthropic.com/claude-code)`"
         )
@@ -225,7 +223,7 @@ class TestClientHost:
     ) -> None:
         # The clientInfo fallback already parsed User-Agent into name/version.
         connection("http", user_agent="python-httpx/0.28.1")
-        line = await self._host(
+        line = await _host(
             core_client,
             Implementation(
                 name="python-httpx", version="0.28.1", title="from HTTP User-Agent"
@@ -239,9 +237,7 @@ class TestClientHost:
         # Observed live: Claude Desktop -> fastmcp-remote -> component shows
         # up as the Python MCP SDK's default clientInfo, hiding Desktop.
         connection("http", user_agent="python-httpx/0.28.1")
-        line = await self._host(
-            core_client, Implementation(name="mcp", version="0.1.0")
-        )
+        line = await _host(core_client, Implementation(name="mcp", version="0.1.0"))
         assert line.startswith("stdio bridge (Python MCP SDK default identity")
         assert "ask the user which app and version launched the bridge" in line
         assert "User-Agent `python-httpx/0.28.1`" in line
@@ -252,9 +248,7 @@ class TestClientHost:
         # Only the SDK's literal default (mcp 0.1.0) marks a bridge; a client
         # that calls itself "mcp" with its own version is reported as-is.
         connection("http")
-        line = await self._host(
-            core_client, Implementation(name="mcp", version="2.3.0")
-        )
+        line = await _host(core_client, Implementation(name="mcp", version="2.3.0"))
         assert "stdio bridge" not in line
         assert line == "not detected"
 
@@ -262,7 +256,7 @@ class TestClientHost:
         self, core_client: HomeAssistantClient, connection: Any
     ) -> None:
         connection("http")
-        line = await self._host(
+        line = await _host(
             core_client, Implementation(name="mcp-remote", version="1.0")
         )
         assert "stdio bridge (mcp-remote bridge)" in line

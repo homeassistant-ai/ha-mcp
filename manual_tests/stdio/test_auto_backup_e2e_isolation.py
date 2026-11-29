@@ -18,15 +18,14 @@ from tests.src.unit.test_auto_backup_e2e_isolation import (
 )
 
 
-@pytest.mark.parametrize("backend", ["haos_stdio"])
 def test_backup_fixture_preserves_out_of_process_environment(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("HAMCP_BACKUP_DIR", "/server/backups")
     reset = Mock()
     monkeypatch.setattr(config, "reset_global_settings", reset)
     fixture = contextmanager(inspect.unwrap(backup_fixtures.isolate_edit_backups))
-    with fixture(monkeypatch, tmp_path, {"backend": backend}):
+    with fixture(monkeypatch, tmp_path, {"backend": "haos_stdio"}):
         assert os.environ["HAMCP_BACKUP_DIR"] == "/server/backups"
         reset.assert_not_called()
     assert os.environ["HAMCP_BACKUP_DIR"] == "/server/backups"

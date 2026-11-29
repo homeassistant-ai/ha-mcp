@@ -6,7 +6,7 @@ import pytest
 
 from ha_mcp.tools.tools_search import SearchTools
 from tests.src.unit._update_check_sources import pypi as pypi
-from tests.src.unit.test_overview_system_info import _no_sidecar as _no_sidecar
+from tests.src.unit.test_overview_system_info import _no_sidecar
 from tests.src.unit.test_overview_system_info import smart as smart
 from tests.src.unit.test_overview_system_info import tools as tools
 

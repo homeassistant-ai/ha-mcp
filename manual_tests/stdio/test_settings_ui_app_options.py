@@ -11,7 +11,7 @@ from tests.src.unit._settings_ui_app import (
 from tests.src.unit._settings_ui_app import settings_world as settings_world
 from tests.src.unit._tools_addons_core import supervisor as supervisor
 from tests.src.unit._tools_addons_core import target_app as target_app
-from tests.src.unit.test_settings_ui_app_options import FEATURES as FEATURES
+from tests.src.unit.test_settings_ui_app_options import FEATURES
 
 
 class TestFeatureFlagSave:

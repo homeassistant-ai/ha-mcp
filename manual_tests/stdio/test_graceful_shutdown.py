@@ -17,30 +17,15 @@ import pytest
 from ha_mcp.__main__ import SHUTDOWN_TIMEOUT_SECONDS
 from ha_mcp.client import websocket_listener
 from ha_mcp.client.websocket_client import websocket_manager
+from tests.src.unit._graceful_shutdown_core import InProcessServer, StartedThreads
+from tests.src.unit._graceful_shutdown_core import started_threads as started_threads
+from tests.src.unit.test_graceful_shutdown import SignalledServer
 
-from ._graceful_shutdown_core import EntryPoints, InProcessServer, StartedThreads
+from ._graceful_shutdown_core import EntryPoints
 from ._graceful_shutdown_core import data_dir as data_dir
 from ._graceful_shutdown_core import entry_points as entry_points
-from ._graceful_shutdown_core import started_threads as started_threads
 
 MAIN_LOGGER = "ha_mcp.__main__"
-
-
-class SignalledServer(InProcessServer):
-    """A server that receives ``signum`` once it runs, then serves until cancelled."""
-
-    def __init__(self, signum: int) -> None:
-        super().__init__(serve=self.serve_until_cancelled)
-        self.signum = signum
-        self.cancelled = False
-
-    async def serve_until_cancelled(self) -> None:
-        signal.raise_signal(self.signum)
-        try:
-            await asyncio.Event().wait()
-        except asyncio.CancelledError:
-            self.cancelled = True
-            raise
 
 
 @contextlib.contextmanager

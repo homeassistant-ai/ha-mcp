@@ -8,7 +8,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
 from tests.src.unit._settings_ui_app import settings_http
 from tests.src.unit._settings_ui_app import settings_world as settings_world
-from tests.src.unit.test_settings_ui_fs_custom_paths import PATHS as PATHS
+from tests.src.unit.test_settings_ui_fs_custom_paths import PATHS
 from tests.src.unit.test_settings_ui_fs_custom_paths import (
     file_tools_on as file_tools_on,
 )
