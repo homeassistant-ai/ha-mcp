@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from homeassistant.components import automation, script
+from homeassistant.components import automation, group, person, script
 from homeassistant.components.homeassistant import scene
 from homeassistant.core import HomeAssistant, valid_entity_id
 
@@ -366,6 +366,27 @@ def _search_helpers(
             omit=omit,
         )
     )
+    if valid_entity_id(query_lower) and not (omit and omit(query_lower)):
+        for entity_id in sorted(
+            set(group.groups_with_entity(hass, query_lower))
+            | set(person.persons_with_entity(hass, query_lower))
+        ):
+            state = hass.states.get(entity_id)
+            name = state.name if state else entity_id
+            if omit and omit((entity_id, name, state.attributes if state else {})):
+                continue
+            results.append(
+                {
+                    "entity_id": entity_id,
+                    "name": name,
+                    "helper_type": entity_id.partition(".")[0],
+                    "kind": "reference",
+                    "score": 100,
+                    "match_in_name": False,
+                    "match_in_config": False,
+                    "match_in_references": True,
+                }
+            )
     return results
 
 

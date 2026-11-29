@@ -99,6 +99,20 @@ async def test_component_reports_the_reference_core_found_in_a_script_target(
     assert script["match_in_references"]
 
 
+async def test_entry_search_ignores_incomplete_ids_and_unrelated_text(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("sensor.kitchen", "1")
+    MockConfigEntry(
+        domain="test", data={"sensor": "sensor.kitchenette", "notes": "ordinary text"}
+    ).add_to_hass(hass)
+    for query in ("sensor.kitchen", "ordinary text", "sensor.kitchenette"):
+        result = await _search(
+            component_ws, query=query, search_types=["config_entry"], exact=False
+        )
+        assert result["config_entries"] == []
+
+
 @pytest.fixture
 async def yaml_and_storage_automations(hass: HomeAssistant) -> None:
     """Both automations have IDs. Only the editor owns UI Auto."""

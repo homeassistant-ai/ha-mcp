@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 
@@ -31,6 +31,7 @@ from .constants import (
 from .flow_domains import HELPER_FLOWS_DEGRADED_WARNING, _flow_helper_domains
 from .hidden_reference import _hidden_reference_test
 from .registry import (
+    _all_entity_entries,
     _area_name,
     _composed_entity_name,
     _device_dict_repr,
@@ -157,6 +158,7 @@ def do_search(  # noqa: PLR0915
             area_filter=location.area_ids if location else None,
             state_filter=state_filter,
             include_membership=membership_requested,
+            include_disabled=params.get("include_disabled", False),
         )
         # Opt-in visibility filter: a hard exclude applied BEFORE counts/pagination,
         # exactly where the legacy path drops ``visibility_hidden`` entities at the
@@ -223,7 +225,11 @@ def do_search(  # noqa: PLR0915
                 omit=omit,
             )
         )
-    if SEARCH_TYPE_CONFIG_ENTRY in search_types and not secret_scrub_degraded:
+    if SEARCH_TYPE_CONFIG_ENTRY in search_types and secret_scrub_degraded:
+        partial_reasons.append(
+            "Integration settings were skipped because the secret scrub was unavailable."
+        )
+    elif SEARCH_TYPE_CONFIG_ENTRY in search_types:
         combined.extend(
             (SEARCH_TYPE_CONFIG_ENTRY, record)
             for record in entry_references(hass, query_lower, secret_values, omit)
@@ -397,6 +403,18 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
 
 # --- Entity join + scoring ---------------------------------------------------
+def _entity_candidates(
+    hass: HomeAssistant, view: _RegistryView, include_disabled: bool
+) -> Iterator[Any]:
+    states = _iter_states(hass)
+    yield from states
+    if include_disabled:
+        live = {state.entity_id for state in states}
+        for entry in _all_entity_entries(view):
+            if entry.disabled_by and entry.entity_id not in live:
+                yield entry
+
+
 def search_entities(
     hass: HomeAssistant,
     view: _RegistryView,
@@ -409,6 +427,7 @@ def search_entities(
     area_filter: set[str] | None,
     state_filter: str | None,
     include_membership: bool = False,
+    include_disabled: bool = False,
 ) -> list[dict[str, Any]]:
     """Score every state against the query over the joined registry view."""
     results: list[dict[str, Any]] = []
@@ -418,7 +437,7 @@ def search_entities(
     state_filter_lower = state_filter.lower() if state_filter is not None else None
     rank_name_match = getattr(llm, "rank_name_match", None)
     query_folded = query_lower.casefold()
-    for state in _iter_states(hass):
+    for state in _entity_candidates(hass, view, include_disabled):
         rec = _entity_record(state, view, include_membership=include_membership)
         if domain_filter and rec["domain"] != domain_filter:
             continue
@@ -599,7 +618,12 @@ def _entity_record(
     entity_id = getattr(state, "entity_id", "") or ""
     domain = entity_id.split(".")[0] if "." in entity_id else ""
     attrs = getattr(state, "attributes", None) or {}
-    friendly = attrs.get("friendly_name", entity_id)
+    friendly = (
+        attrs.get("friendly_name")
+        or getattr(state, "name", None)
+        or getattr(state, "original_name", None)
+        or entity_id
+    )
     members = _normalize_member_entity_ids(attrs) if include_membership else None
 
     join = _registry_enrichment(view, entity_id)
@@ -633,7 +657,12 @@ def _entity_record(
         "name": name,
         "friendly_name": friendly,
         "domain": domain,
-        "state": getattr(state, "state", "unknown"),
+        "state": getattr(state, "state", None),
+        **(
+            {"disabled_by": state.disabled_by}
+            if getattr(state, "disabled_by", None)
+            else {}
+        ),
         "area": area_name,
         "floor": floor_name,
         "labels": label_names,
@@ -662,6 +691,7 @@ def _project_entity(
         "friendly_name": rec["friendly_name"],
         "domain": rec["domain"],
         "state": rec["state"],
+        **({"disabled_by": rec["disabled_by"]} if "disabled_by" in rec else {}),
         "area": rec["area"],
         "floor": rec["floor"],
         "labels": rec["labels"],
@@ -717,26 +747,10 @@ def _normalize_member_entity_ids(attributes: Any) -> list[str] | None:
         members: set[str] = set()
         valid = True
         for value in raw:
-            if not _is_entity_id(value):
+            if not isinstance(value, str) or not valid_entity_id(value):
                 valid = False
                 break
             members.add(value)
         if valid:
             return sorted(members)
     return None
-
-
-def _is_entity_id(value: Any) -> bool:
-    """Return whether a value has the Home Assistant entity ID shape."""
-    if not isinstance(value, str) or value.count(".") != 1:
-        return False
-    domain, object_id = value.split(".", 1)
-    return bool(
-        domain
-        and object_id
-        and value == value.lower()
-        and all(
-            char in "abcdefghijklmnopqrstuvwxyz0123456789_"
-            for char in domain + object_id
-        )
-    )

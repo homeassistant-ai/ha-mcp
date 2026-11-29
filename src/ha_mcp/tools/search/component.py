@@ -233,6 +233,8 @@ def _build_component_search_request(
     state_filter = (req.state_filter or "").strip()
     if state_filter:
         request["state_filter"] = state_filter
+    if req.include_disabled:
+        request["include_disabled"] = True
     return request
 
 
@@ -594,10 +596,11 @@ def _shape_component_search_response(
         record_keys = (
             *_ENTITY_RECORD_KEYS,
             _COMPOSED_NAME_FIELD,
+            "disabled_by",
             *_requested_enrichment(parsed_result_fields),
             *membership,
         )
-        conditional_keys = {_COMPOSED_NAME_FIELD, *membership}
+        conditional_keys = {_COMPOSED_NAME_FIELD, "disabled_by", *membership}
         entities = [
             {
                 key: rec.get(key)

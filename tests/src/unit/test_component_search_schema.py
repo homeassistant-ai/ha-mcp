@@ -42,6 +42,7 @@ _RETAINED = {
     "state_filter",
     "exact_match",
     "include_hidden",
+    "include_disabled",
     "limit",
     "offset",
     "result_fields",

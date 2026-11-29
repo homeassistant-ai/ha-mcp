@@ -225,6 +225,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 ),
             ),
         ] = True,
+        include_disabled: Annotated[
+            bool,
+            Field(
+                description="Include disabled entity registry entries, even when they have no state. Requires the component."
+            ),
+        ] = False,
         include_config: Annotated[
             bool,
             Field(
@@ -470,6 +476,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             body_eligible=body_eligible,
             body_skipped_by_intent_gate=body_skipped_by_intent_gate,
             entry_references=supports_references,
+            include_disabled=include_disabled
+            and component_supports(caps, "search_disabled_entities"),
         )
 
         if not _component_serves_search_types(req):
@@ -528,6 +536,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         )
         response.setdefault("warnings", []).extend(editor_body_notes + notes)
         _describe_entry_search(response, req, caps, component_answered)
+        if include_disabled and not (component_answered and req.include_disabled):
+            reason = "Disabled registry entries were not searched. A current ha_mcp_tools component is required."
+            response.setdefault("warnings", []).append(reason)
+            response["partial"] = True
+            _merge_partial_reason(response, reason)
         return _omit_empty_warnings(response)
 
     @tool(

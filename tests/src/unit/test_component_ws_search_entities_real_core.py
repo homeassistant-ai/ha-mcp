@@ -132,6 +132,24 @@ async def test_domain_filter_keeps_only_that_domain(
     assert {hit["entity_id"] for hit in hits} == {"light.kitchen"}
 
 
+async def test_disabled_entity_with_no_state_is_discoverable_on_request(
+    component_ws: MockHAClientWebSocket, entity_registry: er.EntityRegistry
+) -> None:
+    entry = _register(
+        entity_registry,
+        "sensor.spare",
+        "Spare probe",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    assert not await _entities(component_ws, query=entry.entity_id)
+    (hit,) = await _entities(component_ws, query=entry.entity_id, include_disabled=True)
+    assert (hit["entity_id"], hit["state"], hit["disabled_by"]) == (
+        entry.entity_id,
+        None,
+        "user",
+    )
+
+
 async def test_state_filter_compares_without_case(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:

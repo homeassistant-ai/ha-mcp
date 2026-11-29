@@ -726,6 +726,8 @@ async def test_a_search_of_only_non_graph_surfaces_is_not_partial(
     await load_configuration(hass, {})
     for helper in ("boolean", "number", "select", "text", "datetime", "button"):
         assert await async_setup_component(hass, f"input_{helper}", {})
+    for domain in ("counter", "timer", "schedule"):
+        assert await async_setup_component(hass, domain, {})
 
     response = await deep_search(core_client, search_types=["helper"])
 
