@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-import time
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
@@ -13,6 +13,11 @@ from joserfc.jwk import RSAKey
 
 from ha_mcp.cloudflare_access import guard_middleware
 
+_NOW = datetime(2026, 1, 1, tzinfo=UTC)
+# Tokens are minted and checked on one clock that starts at _NOW (tests/AGENTS.md
+# rule 6); it ticks so the event loop keeps running.
+pytestmark = pytest.mark.freeze_time(_NOW, tick=True)
+
 _ISSUER = "https://myteam.cloudflareaccess.com"
 _AUD = "aud-tag-of-the-app"
 _KEY = RSAKey.generate_key(2048, parameters={"kid": "k1"})
@@ -21,7 +26,7 @@ _FORGED_KEY = RSAKey.generate_key(2048, parameters={"kid": "k1"})
 
 
 def _token(key: RSAKey = _KEY, **claims: Any) -> str:
-    body = {"iss": _ISSUER, "aud": [_AUD], "exp": int(time.time()) + 300, **claims}
+    body = {"iss": _ISSUER, "aud": [_AUD], "exp": int(_NOW.timestamp()) + 300, **claims}
     return jwt.encode({"alg": "RS256", "kid": "k1"}, body, key)
 
 
