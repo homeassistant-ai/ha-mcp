@@ -633,7 +633,9 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
     another domain; the recorder's ``invalid_start_time``),
     ``service_validation_error`` and ``not_supported`` (e.g. ``todo/item/move``
     on a list without reordering) refuse the caller's input; ``not_found`` is an
-    item Core does not hold (e.g. a YAML-configured helper)."""
+    item Core does not hold (e.g. a YAML-configured helper); ``unauthorized``
+    is Core refusing the token's user, e.g. an admin-only command on a non-admin
+    token."""
     code = result.get("error_code")
     if code in ("service_validation_error", "not_supported") or (
         isinstance(code, str) and code.startswith("invalid_")
@@ -641,14 +643,21 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
         return ErrorCode.VALIDATION_INVALID_PARAMETER
     if code == "not_found":
         return ErrorCode.RESOURCE_NOT_FOUND
+    if code == "unauthorized":
+        return ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS
     return ErrorCode.SERVICE_CALL_FAILED
 
 
+_CLIENT_REFUSAL_PREFIX = re.compile(
+    r"^(?:Command failed|subscribe_command\('[^']*'\) failed): "
+)
+
+
 def core_error_message(error: object) -> str:
-    """Core's error text without the ``Command failed:`` prefix the WebSocket
-    client puts on a refused command (a result's ``error`` or the raised
+    """Core's error text without the prefix the WebSocket client puts on a
+    refused command or subscription (a result's ``error`` or the raised
     ``HomeAssistantCommandError``)."""
-    return str(error).removeprefix("Command failed: ")
+    return _CLIENT_REFUSAL_PREFIX.sub("", str(error), count=1)
 
 
 def raise_core_refusal(

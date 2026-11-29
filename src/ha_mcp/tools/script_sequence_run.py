@@ -109,6 +109,8 @@ async def run_script_sequence(
     if not result.get("success"):
         # Core does not say which step failed, and a refusal can come after
         # earlier steps ran: a service's data is checked when its step runs.
+        # execute_script is admin-only, and that refusal comes before any step.
+        may_have_run = result.get("error_code") != "unauthorized"
         raise_core_refusal(
             "Home Assistant did not complete the actions",
             result,
@@ -116,7 +118,9 @@ async def run_script_sequence(
             suggestions=[
                 "Steps before the failing one may already have run; check "
                 "their effects before sending the actions again."
-            ],
+            ]
+            if may_have_run
+            else None,
         )
     reply = result.get("result") or {}
     return {

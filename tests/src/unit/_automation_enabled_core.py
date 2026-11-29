@@ -21,7 +21,12 @@ from homeassistant.core import HomeAssistant, ServiceCall
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings
-from ha_mcp.tools import config_write_helpers, tools_config_automations, ws_waiters
+from ha_mcp.tools import (
+    automation_runtime,
+    config_write_helpers,
+    tools_config_automations,
+    ws_waiters,
+)
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from ._automation_core import load_automations_file
@@ -143,7 +148,7 @@ def registration_polls() -> Iterator[AsyncMock]:
         ws_waiters.wait_for_automation_entity_by_unique_id, timeout=0.1
     )
     with patch.object(
-        tools_config_automations,
+        automation_runtime,
         "wait_for_automation_entity_by_unique_id",
         AsyncMock(wraps=poll),
     ) as spy:

@@ -1,11 +1,12 @@
 """
 Utility tools for Home Assistant MCP server.
 
-Template and condition evaluation. The log tools that used to share this module
-are in ``tools_logs`` and its helpers, split out under `.gemini/styleguide.md` §
-Tool Consolidation and Module Size.
+Template and condition evaluation, and waiting for a trigger to fire. The log
+tools that used to share this module are in ``tools_logs`` and its helpers, split
+out under `.gemini/styleguide.md` § Tool Consolidation and Module Size.
 """
 
+import asyncio
 import logging
 from typing import Annotated, Any, NoReturn
 
@@ -14,7 +15,11 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.exceptions import http_failure_status
-from ..client.rest_client import HomeAssistantCommandError, HomeAssistantCommandTimeout
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
+)
 from ..client.websocket_client import get_websocket_client
 from ..error_wording import render_timed_out
 from ..errors import ErrorCode, create_error_response
@@ -30,6 +35,7 @@ from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
+    ws_failure_code,
 )
 from .tool_hints import read_only_hints
 
@@ -49,6 +55,36 @@ CONDITION_ERROR_SUGGESTIONS = [
     "Verify entity_ids exist using ha_get_state() or ha_search()",
     "See ha_get_skill_guide for native condition examples",
 ]
+
+TRIGGER_ERROR_SUGGESTIONS = [
+    "Check the trigger against the Home Assistant trigger schema",
+    "Verify entity_ids exist using ha_get_state() or ha_search()",
+]
+
+# What Core's test_condition and subscribe_trigger send for a condition or
+# trigger they cannot use: a schema refusal, or a HomeAssistantError such as an
+# unknown device or, for a condition, a state it cannot evaluate.
+_CONFIG_REFUSALS = frozenset({"invalid_format", "home_assistant_error"})
+
+
+def _raise_refusal(
+    exc: HomeAssistantCommandError,
+    context: dict[str, Any],
+    config_suggestions: list[str],
+) -> NoReturn:
+    """A refused condition or trigger gets the schema advice; any other refusal,
+    such as ``unauthorized`` from these admin-only commands, its own code."""
+    is_config = exc.code in _CONFIG_REFUSALS
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_FAILED
+            if is_config
+            else ws_failure_code({"error_code": exc.code}),
+            core_error_message(exc),
+            context={**context, "ha_error_code": exc.code},
+            suggestions=config_suggestions if is_config else None,
+        )
+    )
 
 
 def _render_outcome(
@@ -80,25 +116,29 @@ class UtilityTools:
         self,
         template: str | None,
         condition: dict[str, Any] | None,
+        trigger: dict[str, Any] | list[dict[str, Any]] | None,
         variables: dict[str, Any] | None,
         strict: bool,
         timeout: int,
         report_errors: bool,
     ) -> dict[str, Any]:
-        if (template is None) == (condition is None):
+        if [template, condition, trigger].count(None) != 2:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "Provide exactly one of 'template' or 'condition'",
+                    "Provide exactly one of 'template', 'condition' or 'trigger'",
                     suggestions=[
                         "Use 'template' to render a Jinja2 template",
                         "Use 'condition' to test an automation condition",
+                        "Use 'trigger' to wait for an automation trigger to fire",
                     ],
                 )
             )
         try:
             if condition is not None:
                 return await self._test_condition(condition, variables)
+            if trigger is not None:
+                return await self._wait_for_trigger(trigger, variables, timeout)
             assert template is not None
             return await self._render_template(
                 template, variables, strict, timeout, report_errors
@@ -109,25 +149,27 @@ class UtilityTools:
             suggestions = ["Check Home Assistant WebSocket connection"]
 
             if http_failure_status(e) == 403:
+                template_hints = [
+                    "  • Complex template triggering security filters",
+                    "Try simplifying the template (remove newlines, reduce complexity)",
+                    "Break complex templates into multiple simpler calls",
+                ]
                 suggestions = [
                     "The request was blocked (403 Forbidden) - this may be caused by:",
                     "  • Reverse proxy security rules (Apache, Nginx, Traefik)",
                     "  • Rate limiting from multiple simultaneous requests",
-                    "  • Complex template triggering security filters",
-                    "Try simplifying the template (remove newlines, reduce complexity)",
-                    "Break complex templates into multiple simpler calls",
+                    *(template_hints if template is not None else []),
                     "Use ha_report_issue to check Home Assistant logs for details",
                 ] + suggestions
 
-            exception_to_structured_error(
-                e,
-                context=(
-                    {"condition": condition}
-                    if condition is not None
-                    else {"template": template}
-                ),
-                suggestions=suggestions,
-            )
+            context: dict[str, Any]
+            if condition is not None:
+                context = {"condition": condition}
+            elif trigger is not None:
+                context = {"trigger": trigger}
+            else:
+                context = {"template": template}
+            exception_to_structured_error(e, context=context, suggestions=suggestions)
             raise  # unreachable: exception_to_structured_error always raises
 
     async def _render_template(
@@ -296,15 +338,7 @@ class UtilityTools:
         try:
             response = await ws.send_command("test_condition", **params)
         except HomeAssistantCommandError as exc:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_FAILED,
-                    core_error_message(exc),
-                    context={"condition": condition, "ha_error_code": exc.code},
-                    suggestions=CONDITION_ERROR_SUGGESTIONS,
-                )
-            )
-            raise AssertionError("unreachable: raise_tool_error always raises") from exc
+            _raise_refusal(exc, {"condition": condition}, CONDITION_ERROR_SUGGESTIONS)
         result = response.get("result") or {}
         data: dict[str, Any] = {
             "success": True,
@@ -316,6 +350,48 @@ class UtilityTools:
         if result.get("template_errors"):
             data["warnings"] = list(result["template_errors"])
         return data
+
+    async def _wait_for_trigger(
+        self,
+        trigger: dict[str, Any] | list[dict[str, Any]],
+        variables: dict[str, Any] | None,
+        timeout: int,
+    ) -> dict[str, Any]:
+        """Core's ``subscribe_trigger``, as the automation editor's "triggered"
+        indicator uses it: the variables of the first firing within ``timeout``."""
+        params: dict[str, Any] = {"trigger": trigger}
+        if variables is not None:
+            params["variables"] = variables
+        ws = await get_websocket_client(
+            url=self._client.base_url,
+            token=self._client.token,
+            verify_ssl=getattr(self._client, "verify_ssl", None),
+        )
+        try:
+            subscription, queue = await ws.subscribe_command(
+                "subscribe_trigger", **params
+            )
+        except HomeAssistantCommandError as exc:
+            _raise_refusal(exc, {"trigger": trigger}, TRIGGER_ERROR_SUGGESTIONS)
+        try:
+            message = await asyncio.wait_for(queue.get(), timeout=timeout)
+        except TimeoutError:
+            message = None
+        except asyncio.QueueShutDown:
+            # The socket closed: the trigger stopped listening, which is not
+            # the same as not firing.
+            raise HomeAssistantConnectionError(
+                "The connection to Home Assistant closed while waiting for the trigger"
+            ) from None
+        finally:
+            await ws.release_subscription(subscription)
+        return {
+            "success": True,
+            "trigger": trigger,
+            "triggered": message is not None,
+            "timeout": timeout,
+            "variables": (message or {}).get("event", {}).get("variables"),
+        }
 
 
 def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
@@ -331,7 +407,7 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         template: Annotated[
             str | None,
             Field(
-                description="Jinja2 template to render. Omit when using 'condition'."
+                description="Jinja2 template to render. Omit when using 'condition' or 'trigger'."
             ),
         ] = None,
         condition: Annotated[
@@ -346,13 +422,33 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 )
             ),
         ] = None,
+        trigger: Annotated[
+            dict[str, Any] | list[dict[str, Any]] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description=(
+                    "Automation trigger to wait for instead of a template, as "
+                    'the automation editor\'s "triggered" indicator does, e.g. '
+                    "{'trigger': 'state', 'entity_id': 'binary_sensor.door', "
+                    "'to': 'on'}. Returns the first firing's trigger variables, "
+                    "or triggered=false when it did not fire within timeout. "
+                    "Needs an admin token. Core refuses an invalid trigger. One "
+                    "that fails to attach, or fires with data Core cannot send, "
+                    "is only logged by Core and reads as triggered=false (check "
+                    "ha_get_logs); so do an empty list and a trigger with enabled: "
+                    "false, which never fire."
+                )
+            ),
+        ] = None,
         variables: Annotated[
             dict[str, Any] | None,
             JSON_STRING_COERCION,
             Field(
                 description=(
-                    "Variables available to the template or condition, e.g. "
-                    "sample trigger data: {'trigger': {'to_state': {'state': 'on'}}}"
+                    "Variables available to the template, condition or the "
+                    "trigger's own templates, e.g. sample trigger data for a "
+                    "template or condition: {'trigger': {'to_state': {'state': "
+                    "'on'}}}"
                 )
             ),
         ] = None,
@@ -371,7 +467,11 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             Field(
                 ge=1,
                 le=60,
-                description="Template only: maximum render time in seconds",
+                description=(
+                    "Template: maximum render time in seconds. Trigger: how long "
+                    "to wait for it to fire, echoed in the reply; the 3 s default "
+                    "is too short for a wait on a person, e.g. pass 60."
+                ),
             ),
         ] = 3,
         report_errors: Annotated[
@@ -385,24 +485,27 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             ),
         ] = True,
     ) -> dict[str, Any]:
-        """Execute a Jinja2 template render, or an automation condition check, in Home Assistant.
+        """Execute a Jinja2 template render, an automation condition check, or a trigger wait, in Home Assistant.
 
         Renders templates with Home Assistant's template engine (all states,
-        functions and filters available), or checks a condition block the way
-        an automation would and returns true/false.
-
-        When to use: any one-shot answer DERIVED from current HA state (an
-        average across sensors, a count of entities matching a condition, a
-        rendered message with live values), and testing a template or condition
-        before embedding it in an automation. One render beats fetching N states
-        and doing the math yourself.
+        functions and filters available), checks a condition block the way
+        an automation would and returns true/false, or listens for a trigger
+        definition to fire without storing it.
 
         When NOT to use: a plain single-entity value is ha_get_state /
         ha_search. Templates in automation `condition:` / `trigger:` positions
         or templated action names: prefer native constructs, which are validated
         at config load, where a template only errors at runtime and a non-truthy
         render is silently false — see ha_get_skill_guide for the anti-pattern
-        list. Test the native condition here with `condition`.
+        list. Test the native condition here with `condition`, the native
+        trigger with `trigger`.
+
+        When to use: any one-shot answer DERIVED from current HA state (an
+        average across sensors, a count of entities matching a condition, a
+        rendered message with live values), and testing a template or condition
+        before embedding it in an automation. One render beats fetching N states
+        and doing the math yourself. A trigger wait shows whether a trigger
+        fires, e.g. while the user presses the button.
 
         Results: a render that works but hits something suspect (an undefined
         variable, a missing attribute) still returns its result with the
@@ -415,7 +518,8 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         - ha_eval_template(template="{{ states.light | selectattr('state', 'eq', 'on') | list | count }}")
         - ha_eval_template(template="Hello {{ name }}", variables={"name": "Alice"})
         - ha_eval_template(condition={"condition": "numeric_state", "entity_id": "sensor.temperature", "above": 20})
+        - ha_eval_template(trigger={"trigger": "state", "entity_id": "binary_sensor.door", "to": "on"}, timeout=60)
         """
         return await tools.eval_template(
-            template, condition, variables, strict, timeout, report_errors
+            template, condition, trigger, variables, strict, timeout, report_errors
         )
