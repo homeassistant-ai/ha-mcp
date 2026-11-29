@@ -248,6 +248,21 @@ class TestFeatureFlagSave:
         assert response.status_code == 200, response.json()
         assert _written(supervisor) == {**stored, "enable_beta_features": True}
 
+    @pytest.mark.local_stdio
+    async def test_the_sidecar_with_an_inherited_token_cannot_save_to_supervisor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The stdio sidecar inherits its parent's environment but has no server."""
+        monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
+
+        async with settings_http(is_sidecar=True) as http:
+            response = await http.post(
+                FEATURES, json={"flags": {"enable_tool_search": True}}
+            )
+
+        assert response.status_code == 500
+        assert response.json()["error"]["code"] == "INTERNAL_ERROR"
+
 
 class TestAdvancedSave:
     async def test_an_app_synced_field_is_saved_to_supervisor(

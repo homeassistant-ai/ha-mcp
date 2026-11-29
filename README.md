@@ -119,6 +119,10 @@ For other remote access methods (Cloudflare Tunnel, custom reverse proxy), see t
 
 </details>
 
+### Demo server (Windows / macOS / Linux)
+
+Try HA-MCP with the public demo Home Assistant before connecting your own. In the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/), choose **uvx (Python)** or **Docker**, enter `https://ha-mcp-demo-server.qc-h.net` as the Home Assistant URL and `demo` as the token, then follow the connection instructions for your client. Ask it to list the demo lights. [Demo details](https://homeassistant-ai.github.io/ha-mcp/faq/#demo)
+
 ### 🧙 Setup Wizard for 15+ clients
 
 **Claude Code, Gemini CLI, ChatGPT, Open WebUI, VSCode, Cursor, and more.**

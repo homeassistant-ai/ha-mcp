@@ -316,6 +316,7 @@ strict_config = true
 
 # Command line options
 addopts = [
+    "-m", "not local_stdio",
     "--verbose",
     "--tb=short",
     # A module that fails to import is reported beside the failing tests
@@ -341,6 +342,8 @@ markers = [
     # Test speed
     "slow: marks tests as slow (use -m 'not slow' to skip)",
     "addon_disruptive: restarts the server-under-test's own process (addon self-restart); must never run concurrently with other tests on lanes where the MCP server is out-of-process - the lane workflow runs these in a single-worker phase AFTER the parallel run",
+
+    "local_stdio: manual diagnostics for the deprecated client-launched HA-MCP installation",
 
     # Test types
     "unit: unit tests (isolated, fast)",

@@ -10,7 +10,8 @@ Tests in this module:
 
 * Pin the state-machine progression for the reworked server-method-first
   flow: method -> client -> scope -> (platform) -> (remote-path) ->
-  config, including the branches where config is gated behind a remote-path choice (remote scope), and
+  config, including the branches where scope is skipped (stdio-local),
+  where config is gated behind a remote-path choice (remote scope), and
   where an HTTP method plus a stdio-only client forces the platform step
   for the stdio bridge.
 * Loop over every real client id and drive the happy path to config
@@ -114,6 +115,31 @@ class TestWizardStateMachine:
         )
         assert _section_has_hidden_class(result.dom, "section-platform"), (
             "platform step should stay hidden for the ha-component local flow"
+        )
+
+    @pytest.mark.local_stdio
+    def test_stdio_flow_skips_scope_and_reaches_config(
+        self, setup_script: str, wizard_vars: dict[str, Any]
+    ) -> None:
+        """stdio-local forces scope=local and has no scope step:
+        stdio-local -> claude-desktop -> macos reaches config while
+        section-scope stays hidden the whole time."""
+        result = run_script(
+            setup_script,
+            initial_html=_build_wizard_dom(wizard_vars),
+            invoke=(
+                _click("server-method", "stdio-local")
+                + _click("client", "claude-desktop")
+                + _click("platform", "macos")
+            ),
+        )
+        _assert_clean_init(result)
+        assert _section_has_hidden_class(result.dom, "section-scope"), (
+            "section-scope must stay hidden for the stdio-local flow "
+            "(scope is forced to 'local')"
+        )
+        assert not _section_has_hidden_class(result.dom, "section-config"), (
+            "section-config should be visible after stdio-local + platform"
         )
 
     def test_remote_flow_requires_remote_path_before_config(
@@ -315,6 +341,8 @@ class TestPerClientInstructionTemplate:
         setup_script: str,
         wizard_vars: dict[str, Any],
     ) -> None:
+        # Transports come from the real clientsData, not a hardcoded list,
+        # so a client whose transports change gets the right flow next run.
         flow = _flow_for_client(client_id, wizard_vars)
 
         # After the flow, snapshot the emitted content into body dataset
@@ -393,11 +421,17 @@ class TestYamlDialects:
     """
 
     @pytest.mark.parametrize(
+        "stdio",
+        [pytest.param(True, marks=pytest.mark.local_stdio), False],
+        ids=["stdio", "http"],
+    )
+    @pytest.mark.parametrize(
         "client_id", sorted(YAML_DIALECTS), ids=sorted(YAML_DIALECTS)
     )
     def test_yaml_client_gets_its_own_schema(
         self,
         client_id: str,
+        stdio: bool,
         setup_script: str,
         wizard_vars: dict[str, Any],
     ) -> None:
@@ -407,7 +441,17 @@ class TestYamlDialects:
         )
         own_marker, foreign_marker = YAML_DIALECTS[client_id]
 
-        flow = _flow_for_client(client_id, wizard_vars)
+        # stdio-local always asks for the platform; an HTTP method serving a
+        # client with native HTTP support reaches config after scope alone.
+        flow = (
+            _click("server-method", "stdio-local")
+            + _click("client", client_id)
+            + _click("platform", "macos")
+            if stdio
+            else _click("server-method", "ha-addon")
+            + _click("client", client_id)
+            + _click("scope", "local")
+        )
         result = run_script(
             setup_script,
             initial_html=_build_wizard_dom(wizard_vars),
@@ -422,11 +466,11 @@ class TestYamlDialects:
         config = match.group(1)
 
         assert own_marker in config, (
-            f"{client_id} (http): emitted config is "
+            f"{client_id} ({'stdio' if stdio else 'http'}): emitted config is "
             f"missing its own root key {own_marker!r}; config={config!r}"
         )
         assert foreign_marker not in config, (
-            f"{client_id} (http): emitted config "
+            f"{client_id} ({'stdio' if stdio else 'http'}): emitted config "
             f"carries {foreign_marker!r}, which belongs to the other YAML "
             f"client — the branch fell through to the wrong schema; "
             f"config={config!r}"
@@ -712,6 +756,24 @@ class TestTileDisableGuards:
     """Picking a method or client disables the tiles that can't work with it,
     so the user can't step into an unbuildable combination.
     """
+
+    @pytest.mark.local_stdio
+    def test_stdio_local_disables_transportless_client(
+        self, setup_script: str, wizard_vars: dict[str, Any]
+    ) -> None:
+        # ChatGPT has no stdio transport (sse/streamable-http only); the local
+        # stdio server can't serve it, so its client tile is disabled.
+        result = run_script(
+            setup_script,
+            initial_html=_build_wizard_dom(wizard_vars),
+            invoke=(
+                _click("server-method", "stdio-local")
+                + "document.body.dataset.chatgptDisabled = String("
+                "document.querySelector('[data-client=\"chatgpt\"]').disabled);\n"
+            ),
+        )
+        _assert_clean_init(result)
+        assert 'data-chatgpt-disabled="true"' in result.dom
 
     def test_remote_only_client_disables_local_scope(
         self, setup_script: str, wizard_vars: dict[str, Any]

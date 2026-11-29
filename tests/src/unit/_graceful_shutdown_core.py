@@ -1,23 +1,31 @@
-"""Run the standalone HTTP entry point with real signal handling and cleanup.
+"""Run ha-mcp's entry points to their end in a unit test, signals included.
 
-The test server replaces the network listener so the test controls when the
-server stops. The entry point still handles signals and chooses its exit code.
+Nothing here stands in for Home Assistant. The in-process server is this
+repository's own, and only its transport is replaced: ``serve`` runs where it
+would read stdin or bind a port. Signal registration, the real signal handler,
+the shutdown sequence, cleanup and the exit code are the entry point's own; the
+final ``os._exit`` is recorded instead of taken.
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import signal
+import sys
 import threading
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import IO, Any
 
 import pytest
 
-from ha_mcp.__main__ import main_web, reset_main_runtime
+from ha_mcp.__main__ import main, main_web, reset_main_runtime
 from ha_mcp._vendor.fastmcp import FastMCP
+
+from ._stdio_sidecar_core import data_dir as data_dir
 
 
 async def returns() -> None:
@@ -59,9 +67,22 @@ def signal_handlers_restored() -> Iterator[None]:
 
 @dataclass
 class EntryPoints:
-    """Run the standalone HTTP entry point with a controlled server transport."""
+    """Runs ``ha-mcp`` (stdio) and ``ha-mcp-web`` in this process.
+
+    ``stdin`` is what the stdio entry point finds on fd 0 (a pipe, as an MCP
+    client connects it, unless a test sets another); ``exits`` the codes it
+    force-exits with, after which ``after_exit`` runs if set.
+    """
 
     monkeypatch: pytest.MonkeyPatch
+    stdin: IO[str] | None
+    exits: list[int] = field(default_factory=list)
+    after_exit: Callable[[], None] | None = None
+
+    def force_exit(self, code: int) -> None:
+        self.exits.append(code)
+        if self.after_exit is not None:
+            self.after_exit()
 
     def install(self, server: InProcessServer) -> None:
         patch = self.monkeypatch
@@ -73,6 +94,15 @@ class EntryPoints:
         access_log = logging.getLogger("uvicorn.access")
         patch.setattr(access_log, "filters", list(access_log.filters))
 
+    def stdio(self, server: InProcessServer, *args: str) -> None:
+        """Run ``ha-mcp *args`` serving ``server``."""
+        self.install(server)
+        self.monkeypatch.setattr(sys, "argv", ["ha-mcp", *args])
+        self.monkeypatch.setattr(sys, "stdin", self.stdin)
+        self.monkeypatch.setattr("ha_mcp.__main__.force_exit", self.force_exit)
+        with signal_handlers_restored():
+            main()
+
     def web(self, server: InProcessServer) -> None:
         """Run ``ha-mcp-web`` serving ``server``."""
         self.install(server)
@@ -81,17 +111,22 @@ class EntryPoints:
 
 
 @pytest.fixture
-def entry_points(monkeypatch: pytest.MonkeyPatch) -> Iterator[EntryPoints]:
+def entry_points(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[EntryPoints]:
     """The entry points, configured for a standard install with the settings UI off."""
     monkeypatch.setenv("HOMEASSISTANT_URL", "http://homeassistant.invalid:8123")
     monkeypatch.setenv("HOMEASSISTANT_TOKEN", "test-token")
     monkeypatch.setenv("HA_MCP_DISABLE_SETTINGS_UI", "1")
     for name in ("MCP_HOST", "MCP_PORT", "MCP_SECRET_PATH"):
         monkeypatch.delenv(name, raising=False)
-    try:
-        yield EntryPoints(monkeypatch)
-    finally:
-        reset_main_runtime()
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd) as stdin:
+        try:
+            yield EntryPoints(monkeypatch, stdin)
+        finally:
+            os.close(write_fd)
+            reset_main_runtime()
 
 
 class StartedThreads:

@@ -397,6 +397,8 @@ every copy of the root adds the repository's `custom_components` to that
 namespace package's path again. Core lists that folder and reads its manifests
 once per entry in every test that sets up `hass`.
 
+The full unit suite excludes tests marked `local_stdio`, including both CI shards. Run the legacy diagnostics with `uv run pytest tests/src/unit -m local_stdio`. Mark only the Local stdio parameter when a test also covers supported installations.
+
 ## Test Design Rules
 
 Every test under `tests/` follows these. Reviewers check new and changed

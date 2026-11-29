@@ -509,6 +509,7 @@ class TestVersionFooter:
         ("deployment_mode", "expected_label"),
         [
             ("embedded", "embedded"),
+            pytest.param("sidecar", "sidecar", marks=pytest.mark.local_stdio),
             ("addon", "app/add-on"),
             ("docker", "container/docker"),
             ("git", "source checkout"),
@@ -530,7 +531,7 @@ class TestVersionFooter:
                 "status": 200,
                 "json": {
                     "is_addon": deployment_mode == "addon",
-                    "is_sidecar": False,
+                    "is_sidecar": deployment_mode == "sidecar",
                     "deployment_mode": deployment_mode,
                     "instance_id": "test-id",
                     "started_at": 0,
@@ -550,8 +551,18 @@ class TestVersionFooter:
             == f"ha-mcp 8.2.0 · installation: {expected_label}"
         )
 
+    @pytest.mark.parametrize(
+        ("deployment_mode", "translated_label"),
+        [
+            ("embedded", "intégré"),
+            pytest.param("sidecar", "accompagnement", marks=pytest.mark.local_stdio),
+        ],
+    )
     def test_server_mode_labels_stay_raw_when_footer_phrase_is_localized(
-        self, settings_script: str
+        self,
+        settings_script: str,
+        deployment_mode: str,
+        translated_label: str,
     ) -> None:
         from ha_mcp.settings_ui import build_payload, serialize_payload
 
@@ -559,7 +570,7 @@ class TestVersionFooter:
         catalog["messages"].update(
             {
                 "footer.installation": "mode d’installation : {method}",
-                "footer.deployment.embedded": "intégré",
+                f"footer.deployment.{deployment_mode}": translated_label,
             }
         )
         payload = serialize_payload(catalog)
@@ -574,8 +585,8 @@ class TestVersionFooter:
                 "status": 200,
                 "json": {
                     "is_addon": False,
-                    "is_sidecar": False,
-                    "deployment_mode": "embedded",
+                    "is_sidecar": deployment_mode == "sidecar",
+                    "deployment_mode": deployment_mode,
                     "instance_id": "test-id",
                     "started_at": 0,
                     "version": "8.2.0",
@@ -590,7 +601,7 @@ class TestVersionFooter:
         )
         _assert_clean_init(result)
         assert self._footer_text(result) == (
-            "ha-mcp 8.2.0 · mode d’installation : embedded"
+            f"ha-mcp 8.2.0 · mode d’installation : {deployment_mode}"
         )
 
     def test_version_omitted_when_info_response_lacks_version(

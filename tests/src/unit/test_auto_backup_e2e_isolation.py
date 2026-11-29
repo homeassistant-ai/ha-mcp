@@ -20,6 +20,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.utils import data_paths
 
 from ..e2e import conftest as e2e_fixtures
+from ..e2e.utilities.assertions import parse_mcp_result
 from ..e2e.workflows.auto_backup import conftest as backup_fixtures
 from ..e2e.workflows.auto_backup.test_capture_and_restore import _enable_auto_backup
 
@@ -78,7 +79,13 @@ async def test_backup_fixture_overrides_existing_legacy_directory(
 
 
 @pytest.mark.parametrize(
-    "backend", ["embedded", "haos_inaddon", "haos_embedded", "haos_stdio"]
+    "backend",
+    [
+        "embedded",
+        "haos_inaddon",
+        "haos_embedded",
+        pytest.param("haos_stdio", marks=pytest.mark.local_stdio),
+    ],
 )
 def test_backup_fixture_preserves_out_of_process_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: str
@@ -105,6 +112,31 @@ def developer_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (legacy / "existing.yaml").write_text("existing backup", encoding="utf-8")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("HAMCP_BACKUP_DIR", str(tmp_path / "developer-backups"))
+
+
+@pytest.mark.local_stdio
+@pytest.mark.usefixtures("developer_home")
+async def test_the_stdio_server_keeps_its_backups_in_its_disposable_directory(
+    core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """The stdio lanes run the installed ``ha-mcp`` with an environment of its
+    own: the developer's backup setting does not reach it, and its config
+    directory alone would still let the legacy store in their home be chosen."""
+    config_dir = tmp_path / "stdio"
+    fixture = inspect.unwrap(e2e_fixtures.stdio_mcp_client)
+    clients = fixture(
+        {"base_url": core_client.base_url, "token": core_client.token}, config_dir
+    )
+
+    client = await anext(clients)
+    try:
+        result = await client.call_tool(
+            "ha_manage_backup", {"scope": "edits", "action": "list"}
+        )
+    finally:
+        await clients.aclose()
+
+    assert parse_mcp_result(result)["data"]["backup_dir"] == str(config_dir / "backups")
 
 
 async def test_in_process_server_keeps_every_write_out_of_the_developer_home(

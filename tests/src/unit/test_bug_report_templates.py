@@ -14,11 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from ha_mcp._vendor.fastmcp.server.context import (
-    TransportType,
-    reset_transport,
-    set_transport,
-)
+from ha_mcp._vendor.fastmcp.server.context import reset_transport, set_transport
 from ha_mcp._vendor.mcp.types import Implementation
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
@@ -91,7 +87,7 @@ async def test_llm_route_in_user_warning_and_filed_report(
 
 @pytest.mark.parametrize("transport", ["stdio", "streamable-http"])
 async def test_local_stdio_warning_follows_the_server_transport(
-    core_client: HomeAssistantClient, transport: TransportType
+    core_client: HomeAssistantClient, transport: Any
 ) -> None:
     token = set_transport(transport)
     try:
@@ -195,6 +191,30 @@ class TestClientHost:
     async def _host(client: HomeAssistantClient, client_info: Implementation) -> str:
         report = await report_issue(client, client_info=client_info)
         return report_line(report, "MCP Client Host")
+
+    @pytest.mark.local_stdio
+    async def test_stdio_host_detected_renders_name_and_version(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
+        connection("stdio", {"name": "Claude Desktop", "version": "2.110.0"})
+        line = await self._host(
+            core_client,
+            Implementation(name="local-agent-mode-Home Assistant", version="1.0"),
+        )
+        assert line == (
+            "Claude Desktop (local agent mode); "
+            "Claude Desktop 2.110.0 _(from the parent process)_"
+        )
+
+    @pytest.mark.local_stdio
+    async def test_stdio_without_host_says_not_detected(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
+        connection("stdio")
+        line = await self._host(
+            core_client, Implementation(name="cursor-vscode", version="1.0")
+        )
+        assert line == "not detected"
 
     async def test_local_agent_mode_prefix_is_labelled_even_when_host_unknown(
         self, core_client: HomeAssistantClient, connection: Any
