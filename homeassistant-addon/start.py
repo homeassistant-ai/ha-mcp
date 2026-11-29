@@ -165,6 +165,42 @@ def persist_addon_options(options: dict[str, Any], supervisor_token: str) -> Non
         resp.read()
 
 
+# The Webhook Proxy app, stable or dev, under any repository prefix.
+_WEBHOOK_PROXY_SLUG = re.compile(r"(^|_)ha_mcp_webhook_proxy(_dev)?$")
+
+
+def warn_about_webhook_proxy(supervisor_token: str) -> None:
+    """Warn when Cloudflare Access is set while a Webhook Proxy app is installed.
+
+    The proxy relays a webhook call with the headers it reached Home Assistant
+    with, so one that came through Cloudflare is refused by the Cloudflare
+    Access check (#3256).
+    """
+    if not any(
+        os.environ.get(env, "").strip()
+        for env in ("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "CLOUDFLARE_ACCESS_AUDIENCE")
+    ):
+        return
+    req = urllib.request.Request(
+        "http://supervisor/addons",
+        headers={"Authorization": f"Bearer {supervisor_token}"},
+    )
+    try:
+        with urlopen_supervisor(req, timeout=10) as resp:
+            apps = json.load(resp)["data"]["addons"]
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as e:
+        log_warning(f"Could not check for the Webhook Proxy app ({e}).")
+        return
+    proxies = [app["slug"] for app in apps if _WEBHOOK_PROXY_SLUG.search(app["slug"])]
+    if proxies:
+        log_warning(
+            "Cloudflare Access is set and the Webhook Proxy app is installed "
+            f"({', '.join(proxies)}): a Webhook Proxy call that reaches Home "
+            "Assistant through Cloudflare is refused. Calls that do not pass "
+            "through Cloudflare are not affected."
+        )
+
+
 def maybe_persist_secret_path(
     config: dict[str, Any], secret_path: str, supervisor_token: str
 ) -> None:
@@ -213,7 +249,7 @@ BETA_MASTER = "enable_beta_features"
 
 
 def load_app_options(path: Path = APP_OPTIONS_PATH) -> list[dict[str, Any]]:
-    """Return the app option table: key, env var, type, default and limits."""
+    """Return the app option table: key, group, env var, type, default and limits."""
     options: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
     return options
 
@@ -236,6 +272,18 @@ def _option_problem(option: dict[str, Any], raw: Any) -> str | None:
     return None
 
 
+def _option_values(config: dict[str, Any], option: dict[str, Any]) -> dict[str, Any]:
+    """The mapping that holds the option: ``config``, or its group's section."""
+    group = option.get("group")
+    if group is None:
+        return config
+    section = config.get(group, {})
+    if isinstance(section, dict):
+        return section
+    log_warning(f"app option {group!r} is not a section ({section!r}); using defaults.")
+    return {}
+
+
 def resolve_option(config: dict[str, Any], option: dict[str, Any]) -> Any:
     """Return the option's value from ``config``, or its default.
 
@@ -244,14 +292,16 @@ def resolve_option(config: dict[str, Any], option: dict[str, Any]) -> Any:
     validates the schema, so such a value means a hand-edited options.json.
     """
     key, default = option["key"], option["default"]
-    if key not in config:
+    values = _option_values(config, option)
+    if key not in values:
         return default
-    raw = config[key]
+    raw = values[key]
     problem = _option_problem(option, raw)
     if problem is None:
         return raw
+    name = f"{option['group']}.{key}" if option.get("group") else key
     log_warning(
-        f"app option {key!r} has invalid value {raw!r} ({problem}); "
+        f"app option {name!r} has invalid value {raw!r} ({problem}); "
         f"using default {default!r}."
     )
     return default
@@ -272,13 +322,14 @@ def export_app_options(
     """
     exported: dict[str, Any] = {}
     for option in options:
-        if not option["always"] and option["key"] not in config:
+        if not option["always"] and option["key"] not in _option_values(config, option):
             continue
         value = resolve_option(config, option)
         os.environ[option["env"]] = (
             str(value).lower() if isinstance(value, bool) else str(value)
         )
-        exported[option["key"]] = value
+        group = option.get("group")
+        exported[f"{group}.{option['key']}" if group else option["key"]] = value
     return exported
 
 
@@ -439,8 +490,8 @@ def _arm_kill_signal_diagnostics_if_debug(effective_log_level: int) -> None:
         log_error(f"kill-signal diagnostics install failed: {e!r}; continuing")
 
 
-def _ipv6_lan_guard() -> dict[str, Any]:
-    """Return ``mcp.run`` kwargs keeping the IPv6 listener local-network-only.
+def _ipv6_lan_guard() -> list[Any]:
+    """Return the middleware keeping the IPv6 listener local-network-only.
 
     The guard re-applies uvicorn's proxy-header handling after its own check,
     so the caller turns uvicorn's off (#2915).
@@ -450,7 +501,30 @@ def _ipv6_lan_guard() -> dict[str, Any]:
     from ha_mcp.ipv6_lan_guard import IPv6LanGuard, configured_allowed_networks
 
     allowed = configured_allowed_networks()
-    return {"middleware": [Middleware(IPv6LanGuard, allowed_networks=allowed)]}
+    return [Middleware(IPv6LanGuard, allowed_networks=allowed)]
+
+
+def _cloudflare_access_guard() -> list[Any]:
+    """Return the Cloudflare Access guard when either app option is set (#3256).
+
+    With only one set, the guard refuses every request from Cloudflare.
+    """
+    from ha_mcp.cloudflare_access import guard_middleware
+    from ha_mcp.config import get_global_settings
+
+    settings = get_global_settings()
+    return guard_middleware(
+        settings.cloudflare_access_team_domain, settings.cloudflare_access_audience
+    )
+
+
+def _proxy_headers() -> list[Any]:
+    """Return uvicorn's proxy-header handling as middleware, with its defaults."""
+    from starlette.middleware import Middleware
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    trusted = os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1,::1")
+    return [Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted)]
 
 
 def run_mcp_server(
@@ -471,11 +545,18 @@ def run_mcp_server(
         )
 
         sockets = wildcard_listen_sockets(bind_host, port)
-        guard_kwargs: dict[str, Any] = {}
+        middleware = _cloudflare_access_guard()
         if sockets is not None:
             announce_when_listening(sockets, bind_host, port)
-            guard_kwargs = _ipv6_lan_guard()
+            middleware += _ipv6_lan_guard()
+        elif middleware:
+            middleware += _proxy_headers()
+        guard_kwargs: dict[str, Any] = {}
+        if middleware:
+            # The guards read the transport peer, so uvicorn must not rewrite
+            # it first; the innermost layer re-applies the proxy headers.
             uvicorn_config = {**uvicorn_config, "proxy_headers": False}
+            guard_kwargs = {"middleware": middleware}
         # Do not pass log_level here: fastmcp's temporary_log_level would
         # rebuild its rich log handlers at the default 80-column width,
         # undoing widen_fastmcp_log_console (#1918).
@@ -616,6 +697,7 @@ def main() -> int:
     # Set up environment for ha-mcp
     os.environ["HOMEASSISTANT_URL"] = "http://supervisor/core"
     export_options_env(config)
+    warn_about_webhook_proxy(supervisor_token)
 
     os.environ["HOMEASSISTANT_TOKEN"] = supervisor_token
 

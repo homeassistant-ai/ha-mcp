@@ -6,7 +6,9 @@ the wheel and sdist ship every file under `src/ha_mcp`.
 
 **This directory is the canonical translation store.** Besides the settings
 UI's own strings, each catalog carries the add-on option strings under
-`addon.<key>.*`. An option the settings UI also shows has no `addon.<key>.*`
+`addon.<key>.*` (a nested group's under `addon.<group>.*` and
+`addon.<group>.<option>.*`, projected as the group's `fields`). An option the
+settings UI also shows has no `addon.<key>.*`
 entry: it uses the UI's own `features.<key>.*`, `advanced.<key>.*` or
 `backup.fields.<key>.*` text, and `addon_stable.<key>.*` holds flavor-specific
 wording. Both add-on

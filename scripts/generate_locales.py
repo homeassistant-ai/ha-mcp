@@ -25,7 +25,8 @@ key and field the text is resolved in override order:
 A locale that lacks a key falls back to English, mirroring the settings UI's
 own per-key fallback, so every generated catalog is structurally complete.
 An option whose schema type carries a range (``int(0,32)``) gets
-``common.range`` appended to its description.
+``common.range`` appended to its description. A nested group's options are
+keyed ``<group>.<option>`` and written under the group's ``fields``.
 
 Best-effort locales are still generated when their canonical catalog is valid.
 If one is invalid, generation uses an empty override map (therefore English
@@ -50,6 +51,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 
@@ -131,10 +133,16 @@ def load_catalogs() -> dict[str, dict[str, str]]:
     return catalogs
 
 
-def schema(addon_dir: Path) -> dict[str, str]:
-    """One flavor's ``config.yaml`` ``schema:``, in schema order."""
+def schema(addon_dir: Path) -> dict[str, Any]:
+    """One flavor's ``config.yaml`` ``schema:``, in schema order.
+
+    A value is a type string, or a mapping of them for a nested group.
+    """
     config = yaml.safe_load((addon_dir / "config.yaml").read_text(encoding="utf-8"))
-    return {key: str(value) for key, value in config["schema"].items()}
+    return {
+        key: value if isinstance(value, dict) else str(value)
+        for key, value in config["schema"].items()
+    }
 
 
 def range_sentence(
@@ -194,26 +202,45 @@ def resolve_text(
     )
 
 
+def _option_text(
+    flavor: str,
+    key: str,
+    schema_type: str | dict[str, Any],
+    messages: dict[str, str],
+    english: dict[str, str],
+) -> dict[str, Any]:
+    """One option's name and description; a group's also carries its ``fields``."""
+    text: dict[str, Any] = {
+        "name": resolve_text(messages, english, flavor, key, "name"),
+        "description": resolve_text(messages, english, flavor, key, "description"),
+    }
+    if isinstance(schema_type, dict):
+        text["fields"] = {
+            child: _option_text(flavor, f"{key}.{child}", kind, messages, english)
+            for child, kind in schema_type.items()
+        }
+        return text
+    text["description"] = " ".join(
+        part
+        for part in (
+            text["description"],
+            range_sentence(messages, english, schema_type),
+        )
+        if part
+    )
+    return text
+
+
 def addon_yaml(
     flavor: str,
-    option_schema: dict[str, str],
+    option_schema: dict[str, Any],
     messages: dict[str, str],
     english: dict[str, str],
     code: str,
 ) -> str:
     """The full text of one flavor's ``translations/<code>.yaml``."""
     configuration = {
-        key: {
-            "name": resolve_text(messages, english, flavor, key, "name"),
-            "description": " ".join(
-                part
-                for part in (
-                    resolve_text(messages, english, flavor, key, "description"),
-                    range_sentence(messages, english, schema_type),
-                )
-                if part
-            ),
-        }
+        key: _option_text(flavor, key, schema_type, messages, english)
         for key, schema_type in option_schema.items()
     }
     body: str = yaml.safe_dump(

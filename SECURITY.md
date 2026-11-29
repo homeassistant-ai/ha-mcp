@@ -92,6 +92,23 @@ addresses, the host's directly connected networks and the operator's
 server's authentication mode applies to its webhook, not to this direct port,
 which is protected by the secret path as on IPv4.
 
+The app's `cloudflare_access` option adds a second check for a Cloudflare
+Tunnel to that port behind a Cloudflare Access application. A request that
+carries a header Cloudflare's edge sets (`CF-Ray`, `CF-Connecting-IP` or
+`Cf-Access-Jwt-Assertion`) must hold an RS256 Access JWT whose signature
+verifies against the team's published keys and whose issuer, audience and
+expiry match, or it is refused with 403. A request without those headers has
+not passed Cloudflare's HTTP proxy: local-network clients keep the secret path
+as their only credential, consistent with the trusted-LAN model above, and a
+LAN peer can reach the port without the JWT by leaving the headers off. Home
+Assistant ingress, identified by its socket peer (the Supervisor,
+`172.30.32.2`) before any `X-Forwarded-For` handling, is exempt because it may
+forward those headers from a Cloudflare-proxied frontend. The Webhook Proxy
+app relays a call with the headers it reached Home Assistant with, so one that
+came through Cloudflare is refused unless Home Assistant's hostname is behind
+the same Access application; the app warns at start when both are set up. With only one of the two fields set, or a team domain with no
+usable host, every Cloudflare-borne request is refused.
+
 ### Host/Origin validation (DNS-rebinding guard) is off by default
 
 fastmcp ships a Host/Origin guard — a DNS-rebinding defense that only accepts

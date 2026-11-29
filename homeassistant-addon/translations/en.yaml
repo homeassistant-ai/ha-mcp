@@ -182,6 +182,23 @@ configuration:
       Tools tab and cannot be unpinned from the web Settings UI without unsetting
       this option first. Useful in combination with Tool Search. Comma-separated tool
       names.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
+      Cloudflare Access application, such as one with Managed OAuth. Once both fields
+      are set, a request that comes through Cloudflare needs a valid Access token
+      for that application, or it gets 403. Clients on your local network and Home
+      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
+      through Cloudflare are refused. Requires restart.
+    fields:
+      team_domain:
+        name: Team domain
+        description: Your Cloudflare Zero Trust team name or domain, for example myteam
+          or myteam.cloudflareaccess.com.
+      audience:
+        name: Application audience (AUD) tag
+        description: The Access application's Application Audience (AUD) tag, from
+          its Additional settings in Cloudflare Zero Trust.
   secret_path:
     name: Secret path override
     description: 'Optional custom HTTP path for the MCP server. Leave empty to use

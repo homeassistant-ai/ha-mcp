@@ -46,6 +46,7 @@ if env_path.exists():
 # The app options declared by both flavors, and by the dev flavor only.
 _ALL_FLAVORS = AppOption()
 _DEV_FLAVOR = AppOption(flavors=("dev",))
+_CLOUDFLARE_ACCESS = AppOption(group="cloudflare_access")
 
 
 def _one_of(model: type[BaseSettings], field_name: str, value: str) -> str:
@@ -785,6 +786,15 @@ class Settings(BaseSettings):
     pinned_tools: Annotated[str, Setting(app=_ALL_FLAVORS)] = Field(
         "", alias="PINNED_TOOLS"
     )
+
+    # Cloudflare Access in front of the app's port (#3256). Only the app's
+    # start.py reads these; other deployments ignore the env vars.
+    cloudflare_access_team_domain: Annotated[
+        str, Setting(app=_CLOUDFLARE_ACCESS, restart_required=True)
+    ] = Field("", alias="CLOUDFLARE_ACCESS_TEAM_DOMAIN")
+    cloudflare_access_audience: Annotated[
+        str, Setting(app=_CLOUDFLARE_ACCESS, restart_required=True)
+    ] = Field("", alias="CLOUDFLARE_ACCESS_AUDIENCE")
 
     # Mirror the legacy ``os.getenv("FLAG", "").lower() in ("true", ...)``
     # semantics for the ex-direct-getenv ``enable_filesystem_tools`` flag (and
