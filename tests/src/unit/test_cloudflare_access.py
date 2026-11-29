@@ -14,9 +14,9 @@ from joserfc.jwk import RSAKey
 from ha_mcp.cloudflare_access import guard_middleware
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
-# Tokens are minted and checked on one clock that starts at _NOW (tests/AGENTS.md
-# rule 6); it ticks so the event loop keeps running.
-pytestmark = pytest.mark.freeze_time(_NOW, tick=True)
+# Tokens are minted and checked on one clock stopped at _NOW (tests/AGENTS.md rule 6),
+# so no pause between the two can expire them.
+pytestmark = pytest.mark.freeze_time(_NOW)
 
 _ISSUER = "https://myteam.cloudflareaccess.com"
 _AUD = "aud-tag-of-the-app"
