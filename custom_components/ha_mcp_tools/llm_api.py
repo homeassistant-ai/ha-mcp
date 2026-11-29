@@ -80,7 +80,13 @@ from .llm_api_search import CALL_TOOL_NAME as _CALL_TOOL_NAME
 from .llm_api_search import SEARCH_TOOL_NAME as _SEARCH_TOOL_NAME
 from .llm_api_search import HaMcpSearchTool
 from .llm_tool_exposure import META_PARAMS_KEY, _tool_meta_namespace, partition_tools
-from .llm_tool_metadata import declare_metadata, tool_hints, tool_result, tool_title
+from .llm_tool_metadata import (
+    declare_metadata,
+    forwarded_result,
+    tool_hints,
+    tool_result,
+    tool_title,
+)
 
 if TYPE_CHECKING:
     import httpx
@@ -673,25 +679,11 @@ async def _forward_tool_call(
         raise HomeAssistantError(
             f"Error calling the HA-MCP tool {name}: {err}"
         ) from err
-    # Full CallToolResult (content blocks, structuredContent, isError) —
-    # the same shape HA core's mcp integration hands to agents; ha-mcp
-    # signals tool failure via isError + structured error JSON, which the
-    # agent reads and reacts to like any tool output. Dumped by alias (2.x
-    # fields are snake_case) with ``meta`` kept at its 1.x key, so both SDK
-    # lines hand agents the same keys.
-    dumped = result.model_dump(exclude_unset=True, exclude_none=True, by_alias=True)
-    return cast("JsonObjectType", _meta_as_field_name(dumped))
-
-
-def _meta_as_field_name(dumped: dict[str, Any]) -> dict[str, Any]:
-    """Rename ``_meta`` to ``meta`` on the SDK models only, never in tool payloads."""
-    models: list[Any] = [dumped]
-    for block in dumped.get("content", []):
-        models += [block, block.get("resource") if isinstance(block, dict) else None]
-    for model in models:
-        if isinstance(model, dict) and "_meta" in model:
-            model["meta"] = model.pop("_meta")
-    return dumped
+    # The CallToolResult (content blocks, structuredContent, isError), the
+    # shape HA core's mcp integration hands to agents; ha-mcp signals tool
+    # failure via isError + structured error JSON, which the agent reads and
+    # reacts to like any tool output.
+    return forwarded_result(result)
 
 
 def _tool_input_schema(tool: Any) -> Any:
