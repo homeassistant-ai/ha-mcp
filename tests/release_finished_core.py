@@ -13,12 +13,10 @@ with every test:
   ``mock_network``): ``aiohttp_client._async_make_resolver``, called for each
   HTTP client session, and ``network.async_get_loaded_adapters``. A mock
   records every call, so each caller's ``hass`` stays in its call list.
-- FastMCP and its dependency injection (``uncalled_for``) cache what they
-  compute from each tool function, keyed on the function: four
-  ``lru_cache``\\ s of 5,000 entries and five dicts that never drop an entry.
-  A tool function is a closure or a bound method of its server, so each
-  entry keeps a whole server. The component clears the dicts for the same
-  reason when it purges the server's modules (``purged_modules.py``).
+- FastMCP caches what it computes from each tool function in four
+  ``lru_cache``\\ s of 5,000 entries keyed on the function. A tool function
+  is a closure or a bound method of its server, so each entry keeps a whole
+  server.
 
 Core's test plugin still runs ``gc.freeze()`` at the start of each module,
 while Core's one-slot caches (the registry getters, the requirements manager)
@@ -42,16 +40,6 @@ import pytest
 from aiohttp import web_app
 from homeassistant.components import network
 from homeassistant.helpers import aiohttp_client
-from uncalled_for import annotations as injected_annotations
-from uncalled_for import introspection, references
-
-_FUNCTION_CACHES = (
-    injected_annotations._metadata_cache,
-    injected_annotations._annotation_cache,
-    introspection._signature_cache,
-    introspection._parameter_cache,
-    references._reference_cache,
-)
 
 # Importing ``ha_mcp`` creates its data directory, and this module loads before
 # the unit conftest points ``HA_MCP_CONFIG_DIR`` at a temporary one. A cache
@@ -84,5 +72,3 @@ def pytest_runtest_teardown(
             module = sys.modules.get(module_name)
             if module is not None:
                 getattr(module, cache_name).cache_clear()
-        for cache in _FUNCTION_CACHES:
-            cache.clear()

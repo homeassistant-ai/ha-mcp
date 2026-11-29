@@ -9,8 +9,9 @@ with every test:
 - the session-long mocks Core's test plugin puts in place of two functions
   Core calls with ``hass`` (the HTTP client session's resolver and the
   network adapters), which record every call;
-- the caches FastMCP and its dependency injection key on each tool function,
-  where a tool that closes over its server keeps the whole server.
+- the caches FastMCP keys on each tool function, where a tool that closes
+  over its server keeps the whole server. Before 0.6.3, ``uncalled_for``
+  (FastMCP's dependency injection) kept them too.
 
 Core's test plugin freezes the previous module's last instance, which Core's
 one-slot caches still hold when the next module starts, so each inner module
