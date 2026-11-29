@@ -745,6 +745,22 @@ class TestSetDashboardRequiresHashToReplace:
         assert stored["result"] == _SAVED
 
     @pytest.mark.usefixtures("lovelace")
+    async def test_the_first_config_of_an_empty_dashboard_logs_no_error(
+        self, core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Its missing config is the expected answer to every read around
+        the write, not a failure for the user's log."""
+        await _create(core_client, "empty-dash")
+
+        with caplog.at_level(logging.DEBUG):
+            result = await _set_tool(core_client)(
+                url_path="empty-dash", config=_REPLACEMENT
+            )
+
+        assert result["config_updated"] is True
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+    @pytest.mark.usefixtures("lovelace")
     @pytest.mark.parametrize("url_path", ["default", "lovelace"])
     async def test_hashless_replace_of_the_default_dashboard_writes_nothing(
         self, core_client: HomeAssistantClient, url_path: str

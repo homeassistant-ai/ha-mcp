@@ -86,6 +86,7 @@ from .dashboard_list_checks import (
     reject_malformed_dashboard_patch,
 )
 from .dashboard_read_errors import (
+    CONFIG_NOT_FOUND_CODE,
     DASHBOARD_FETCH_FAILED_PREFIX,
     DASHBOARD_LIST_SUGGESTION,
     NO_STORED_CONFIG_NOTE,
@@ -873,7 +874,7 @@ WS_DASHBOARDS = "ha_mcp_tools/dashboards"
 # since listing metadata is safe.
 _DASHBOARD_STORAGE_MODE = "storage"
 # A dashboard with no saved config: an answer a replacement pre-read expects.
-_NO_CONFIG_CODES = frozenset({"config_not_found"})
+_NO_CONFIG_CODES = frozenset({CONFIG_NOT_FOUND_CODE})
 
 # Card search match cap, so one response stays bounded.
 _SEARCH_MATCH_CAP = 200
@@ -1224,7 +1225,7 @@ async def attach_dashboard_render_paths_after_write(
     result.update(config_hash=None, write_committed=True, post_write_verified=False)
     try:
         authoritative_config, config_hash = await _get_dashboard_config_internal(
-            client, url_path
+            client, url_path, expected_error_codes=_NO_CONFIG_CODES
         )
     except ToolError as exc:
         result.setdefault("warnings", []).append(
