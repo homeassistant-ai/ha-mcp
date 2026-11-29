@@ -6,6 +6,7 @@ server stops. The entry point still handles signals and chooses its exit code.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import signal
@@ -123,3 +124,20 @@ def started_threads() -> Iterator[StartedThreads]:
         yield threads
     finally:
         threads.finish()
+
+
+class SignalledServer(InProcessServer):
+    """A server that receives ``signum`` once it runs, then serves until cancelled."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(serve=self.serve_until_cancelled)
+        self.signum = signum
+        self.cancelled = False
+
+    async def serve_until_cancelled(self) -> None:
+        signal.raise_signal(self.signum)
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise

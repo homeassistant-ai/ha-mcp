@@ -6,8 +6,8 @@ from typing import Any
 
 from ha_mcp._vendor.mcp.types import Implementation
 from ha_mcp.client.rest_client import HomeAssistantClient
-from tests.src.unit.test_bug_report_templates import _host
-from tests.src.unit.test_bug_report_templates import connection as connection
+from tests.src.unit._report_issue import _host
+from tests.src.unit._report_issue import connection as connection
 
 
 class TestClientHost:

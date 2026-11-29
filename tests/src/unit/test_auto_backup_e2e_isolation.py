@@ -22,6 +22,7 @@ from ha_mcp.utils import data_paths
 from ..e2e import conftest as e2e_fixtures
 from ..e2e.workflows.auto_backup import conftest as backup_fixtures
 from ..e2e.workflows.auto_backup.test_capture_and_restore import _enable_auto_backup
+from ._backup_test_home import developer_home as developer_home
 
 
 def _legacy_history(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -91,18 +92,6 @@ def test_backup_fixture_preserves_out_of_process_environment(
     assert os.environ["HAMCP_BACKUP_DIR"] == "/server/backups"
     reset.assert_not_called()
     assert not (tmp_path / "backups").exists()
-
-
-@pytest.fixture
-def developer_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """A developer's home holding a pre-#2372 backup store, and their own
-    backup directory setting."""
-    home = tmp_path / "home"
-    legacy = home / ".local" / "share" / "ha_mcp" / "backups"
-    legacy.mkdir(parents=True)
-    (legacy / "existing.yaml").write_text("existing backup", encoding="utf-8")
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("HAMCP_BACKUP_DIR", str(tmp_path / "developer-backups"))
 
 
 async def test_in_process_server_keeps_every_write_out_of_the_developer_home(

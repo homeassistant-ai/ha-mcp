@@ -8,14 +8,14 @@ from typing import Any
 import pytest
 
 from tests.src.unit._astro_setup_wizard import (
+    YAML_DIALECTS,
     _build_wizard_dom,
     _click,
     _section_has_hidden_class,
 )
+from tests.src.unit._astro_setup_wizard import setup_script as setup_script
+from tests.src.unit._astro_setup_wizard import wizard_vars as wizard_vars
 from tests.src.unit._js_harness import _assert_clean_init, run_script
-from tests.src.unit.test_astro_setup_js_behavior import YAML_DIALECTS
-from tests.src.unit.test_astro_setup_js_behavior import setup_script as setup_script
-from tests.src.unit.test_astro_setup_js_behavior import wizard_vars as wizard_vars
 
 
 class TestWizardStateMachine:

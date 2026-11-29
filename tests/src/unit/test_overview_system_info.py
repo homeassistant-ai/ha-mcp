@@ -32,6 +32,9 @@ from ha_mcp.tool_catalog import CatalogMode, catalog_endpoint
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools, register_search_tools
 
+from ._overview_search import _no_sidecar
+from ._overview_search import smart as smart
+from ._overview_search import tools as tools
 from ._real_server import build_server
 from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
@@ -43,16 +46,6 @@ async def answering(hass: HomeAssistant, core_client: HomeAssistantClient) -> No
     repairs reads of the overview."""
     for domain in ("config", "persistent_notification", "repairs"):
         assert await async_setup_component(hass, domain, {})
-
-
-@pytest.fixture
-def smart(core_client: HomeAssistantClient) -> SmartSearchTools:
-    return SmartSearchTools(client=core_client)
-
-
-@pytest.fixture
-def tools(core_client: HomeAssistantClient, smart: SmartSearchTools) -> SearchTools:
-    return SearchTools(core_client, smart)
 
 
 @pytest.fixture
@@ -80,10 +73,6 @@ def config_unanswered(core_client: HomeAssistantClient) -> Iterator[None]:
         side_effect=HomeAssistantConnectionError("config unavailable"),
     ):
         yield
-
-
-def _no_sidecar(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("ha_mcp.stdio_settings_sidecar.live_sidecar_url", lambda: None)
 
 
 def _http_mounted(monkeypatch: pytest.MonkeyPatch, prefix: str | None) -> None:

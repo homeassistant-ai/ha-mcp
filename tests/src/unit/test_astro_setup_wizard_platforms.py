@@ -5,34 +5,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import pytest
-
 from ._astro_setup_wizard import (
+    _CAPTURE,
     _build_wizard_dom,
     _click,
-    bundle_setup_script,
-    load_wizard_vars,
 )
+from ._astro_setup_wizard import setup_script as setup_script
+from ._astro_setup_wizard import wizard_vars as wizard_vars
 from ._js_harness import _assert_clean_init, run_script
-
-_CAPTURE = """
-document.body.dataset.configCode = (
-  document.querySelector('#config-output code').textContent || ''
-);
-document.body.dataset.instructionsHtml = String(
-  document.getElementById('setup-instructions').innerHTML || ''
-);
-"""
-
-
-@pytest.fixture(scope="module")
-def setup_script() -> str:
-    return bundle_setup_script()
-
-
-@pytest.fixture(scope="module")
-def wizard_vars() -> dict[str, Any]:
-    return load_wizard_vars()
 
 
 def test_continue_http_config_is_a_standalone_block(

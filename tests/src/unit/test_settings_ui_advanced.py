@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 
 from ha_mcp.config import (
@@ -20,10 +19,10 @@ from ha_mcp.config import (
     reset_global_settings,
 )
 
+from ._settings_http_cases import ADVANCED, _save
+from ._settings_http_cases import _no_advanced_variables as _no_advanced_variables
 from ._settings_ui_app import settings_http, with_env
 from ._settings_ui_app import settings_world as settings_world
-
-ADVANCED = "/api/settings/advanced"
 
 
 async def _fields() -> dict[str, dict[str, Any]]:
@@ -31,18 +30,6 @@ async def _fields() -> dict[str, dict[str, Any]]:
         response = await http.get(ADVANCED)
     assert response.status_code == 200
     return {row["field"]: row for row in response.json()["fields"]}
-
-
-async def _save(body: Any) -> httpx.Response:
-    async with settings_http() as http:
-        return await http.post(ADVANCED, json=body)
-
-
-@pytest.fixture(autouse=True)
-def _no_advanced_variables(monkeypatch: pytest.MonkeyPatch) -> None:
-    for _field, env_name, *_rest in ADVANCED_SETTINGS_FIELDS:
-        monkeypatch.delenv(env_name, raising=False)
-    reset_global_settings()
 
 
 class TestFields:

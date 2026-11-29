@@ -10,6 +10,7 @@ import pytest
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.mcp.types import Implementation
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools import tools_bug_report
 from ha_mcp.tools.helpers import log_tool_usage
 from ha_mcp.tools.tools_bug_report import BugReportTools, register_bug_report_tools
 
@@ -56,3 +57,26 @@ async def fail_a_tool_call(error: BaseException, tool_name: str = "ha_probe") ->
     probe.__name__ = tool_name
     with pytest.raises(type(error)):
         await log_tool_usage(probe)()
+
+
+@pytest.fixture
+def connection(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Set the transport, the launching host app and the request's User-Agent."""
+
+    def _set(
+        transport: str, host: dict[str, str] | None = None, user_agent: str = ""
+    ) -> None:
+        monkeypatch.setenv("FASTMCP_TRANSPORT", transport)
+        monkeypatch.setattr(tools_bug_report, "detect_client_host", lambda: host or {})
+        monkeypatch.setattr(
+            tools_bug_report,
+            "get_http_headers",
+            lambda include=None: {"user-agent": user_agent} if user_agent else {},
+        )
+
+    return _set
+
+
+async def _host(client: HomeAssistantClient, client_info: Implementation) -> str:
+    report = await report_issue(client, client_info=client_info)
+    return report_line(report, "MCP Client Host")

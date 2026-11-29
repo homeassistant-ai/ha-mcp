@@ -18,7 +18,7 @@ from ha_mcp.settings_ui import (
     load_tool_metadata_cache,
 )
 from ha_mcp.utils import config_write_lock
-from tests.src.unit.test_settings_shared_handlers import _app, _recording_lock
+from tests.src.unit._settings_handler_cases import _app, _recording_lock
 
 from ._stdio_sidecar_core import data_dir as data_dir
 

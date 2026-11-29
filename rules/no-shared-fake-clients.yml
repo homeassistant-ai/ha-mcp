@@ -31,6 +31,7 @@ rule:
         stopBy: end
 files:
   - "tests/src/unit/**"
+  - "tests/src/manual_stdio/**"
   - "tests/addon/**"
 message: |
   Do not import from another test module or from the old fake-client helpers,

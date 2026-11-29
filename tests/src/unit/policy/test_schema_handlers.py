@@ -8,7 +8,7 @@ the handlers one carrying just the catalog and the client.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -19,8 +19,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
-from starlette.applications import Starlette
-from starlette.routing import Route
 
 from ha_mcp._vendor.fastmcp import FastMCP
 from ha_mcp._vendor.fastmcp.tools import Tool
@@ -28,20 +26,9 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
-from ha_mcp.policy.approval_queue import ApprovalQueue
-from ha_mcp.policy.handlers import build_policy_handlers
-from ha_mcp.policy.value_sources import clear_value_source_cache
 
-SCHEMA = "/api/policy/tool-schema"
-VALUES = "/api/policy/value-source"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_value_cache() -> Iterator[None]:
-    """Fetched values are cached for 30s per process; each test reads its own Core."""
-    clear_value_source_cache()
-    yield
-    clear_value_source_cache()
+from ._schema_handler_client import SCHEMA, VALUES, _app
+from ._schema_handler_client import _fresh_value_cache as _fresh_value_cache
 
 
 def _catalog() -> FastMCP:
@@ -79,22 +66,6 @@ def _catalog() -> FastMCP:
         return entry_id
 
     return mcp
-
-
-async def _app(
-    tmp_path: Path, server: object | None
-) -> AsyncIterator[httpx.AsyncClient]:
-    h = build_policy_handlers(data_dir=tmp_path, queue=ApprovalQueue(), server=server)
-    app = Starlette(
-        routes=[
-            Route(SCHEMA, h["policy_get_tool_schema"], methods=["GET"]),
-            Route(VALUES, h["policy_get_value_source"], methods=["GET"]),
-        ]
-    )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://settings"
-    ) as client:
-        yield client
 
 
 @pytest.fixture

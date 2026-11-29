@@ -6,11 +6,11 @@ from ha_mcp.config import (
     get_global_settings,
     reset_global_settings,
 )
-from tests.src.unit._settings_ui_app import settings_world as settings_world
-from tests.src.unit.test_settings_ui_advanced import (
+from tests.src.unit._settings_http_cases import (
     _no_advanced_variables as _no_advanced_variables,
 )
-from tests.src.unit.test_settings_ui_advanced import _save
+from tests.src.unit._settings_http_cases import _save
+from tests.src.unit._settings_ui_app import settings_world as settings_world
 
 
 class TestSave:

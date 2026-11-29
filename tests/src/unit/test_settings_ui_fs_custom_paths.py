@@ -12,29 +12,16 @@ from typing import Any
 
 import httpx
 import pytest
-from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import reset_global_settings
 
-from ._file_services import make_file_service
+from ._settings_http_cases import PATHS
+from ._settings_http_cases import file_tools_on as file_tools_on
+from ._settings_http_cases import tools_entry as tools_entry
 from ._settings_ui_app import app_server, settings_http
 from ._settings_ui_app import settings_world as settings_world
 
-PATHS = "/api/settings/fs-custom-paths"
 UNREACHABLE = "Could not reach the ha_mcp_tools component:"
-
-
-@pytest.fixture
-def file_tools_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ENABLE_BETA_FEATURES", "true")
-    monkeypatch.setenv("HAMCP_ENABLE_FILESYSTEM_TOOLS", "true")
-    reset_global_settings()
-
-
-@pytest.fixture
-async def tools_entry(hass: HomeAssistant) -> None:
-    await make_file_service(hass, allowed="pyscript")
 
 
 async def _get(

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import os
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -32,27 +30,11 @@ from ha_mcp.utils import config_write_lock
 from ha_mcp.visibility import persistence as visibility_persistence
 
 from ._server_entry import add_server_entry
+from ._settings_handler_cases import _app, _recording_lock
 from ._settings_ui_app import settings_world as settings_world
 
 # The override file the settings page writes; users find it by this name.
 OVERRIDE_FILE = "feature_flags.json"
-
-
-def _app(key: str, path: str, *methods: str, **kwargs: Any) -> Starlette:
-    handlers = build_settings_handlers(server=kwargs.pop("server", None), **kwargs)
-    return Starlette(routes=[Route(path, handlers[key], methods=list(methods))])
-
-
-def _recording_lock(events: list[str]) -> Any:
-    @contextlib.contextmanager
-    def lock(data_dir: Path | None = None) -> Iterator[None]:
-        events.append("acquire")
-        try:
-            yield
-        finally:
-            events.append("release")
-
-    return lock
 
 
 @pytest.mark.parametrize(

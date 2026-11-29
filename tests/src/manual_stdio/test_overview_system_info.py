@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 
 from ha_mcp.tools.tools_search import SearchTools
+from tests.src.unit._overview_search import _no_sidecar
+from tests.src.unit._overview_search import smart as smart
+from tests.src.unit._overview_search import tools as tools
 from tests.src.unit._update_check_sources import pypi as pypi
-from tests.src.unit.test_overview_system_info import _no_sidecar
-from tests.src.unit.test_overview_system_info import smart as smart
-from tests.src.unit.test_overview_system_info import tools as tools
 
 SIDECAR_URL = "http://127.0.0.1:8099/private_abc/settings"
 

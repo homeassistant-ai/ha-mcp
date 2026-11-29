@@ -32,6 +32,7 @@ from ._settings_ui_dom import (
     DEFAULT_FETCHES,
     MIN_DOM,
 )
+from ._settings_ui_js_helpers import _footer_text
 from ._settings_ui_js_helpers import localized_policy_dom as _localized_policy_dom
 from ._settings_ui_js_helpers import policy_panel_dom as _policy_panel_dom
 from ._settings_ui_js_helpers import probe as _probe
@@ -466,12 +467,6 @@ class TestTranslationHtmlSanitization:
 # ---------------------------------------------------------------------------
 # restartAddon() flow
 # ---------------------------------------------------------------------------
-
-
-def _footer_text(result: HarnessResult) -> str:
-    match = re.search(r'id="versionFooterText">([^<]*)</div>', result.dom)
-    assert match is not None, f"version footer missing; dom tail: {result.dom[-1500:]}"
-    return match.group(1)
 
 
 class TestVersionFooter:

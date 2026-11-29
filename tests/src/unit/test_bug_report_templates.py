@@ -24,25 +24,8 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
 from ha_mcp.tools import tools_bug_report
 
-from ._report_issue import fail_a_tool_call, report_issue, report_line
-
-
-@pytest.fixture
-def connection(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Set the transport, the launching host app and the request's User-Agent."""
-
-    def _set(
-        transport: str, host: dict[str, str] | None = None, user_agent: str = ""
-    ) -> None:
-        monkeypatch.setenv("FASTMCP_TRANSPORT", transport)
-        monkeypatch.setattr(tools_bug_report, "detect_client_host", lambda: host or {})
-        monkeypatch.setattr(
-            tools_bug_report,
-            "get_http_headers",
-            lambda include=None: {"user-agent": user_agent} if user_agent else {},
-        )
-
-    return _set
+from ._report_issue import _host, fail_a_tool_call, report_issue, report_line
+from ._report_issue import connection as connection
 
 
 @pytest.mark.parametrize(
@@ -186,11 +169,6 @@ class TestClientInfo:
         )
         assert "ClaudeDesktop 0.7.42" in rendered
         assert "Claude Desktop (claude.ai integration)" in rendered
-
-
-async def _host(client: HomeAssistantClient, client_info: Implementation) -> str:
-    report = await report_issue(client, client_info=client_info)
-    return report_line(report, "MCP Client Host")
 
 
 class TestClientHost:

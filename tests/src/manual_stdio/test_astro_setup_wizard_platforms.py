@@ -8,15 +8,15 @@ from typing import Any
 import pytest
 
 from tests.src.unit._astro_setup_wizard import (
+    _CAPTURE,
     _build_wizard_dom,
     _click,
 )
-from tests.src.unit._js_harness import _assert_clean_init, run_script
-from tests.src.unit.test_astro_setup_wizard_platforms import _CAPTURE
-from tests.src.unit.test_astro_setup_wizard_platforms import (
+from tests.src.unit._astro_setup_wizard import (
     setup_script as setup_script,
 )
-from tests.src.unit.test_astro_setup_wizard_platforms import wizard_vars as wizard_vars
+from tests.src.unit._astro_setup_wizard import wizard_vars as wizard_vars
+from tests.src.unit._js_harness import _assert_clean_init, run_script
 
 
 def _stdio_output(

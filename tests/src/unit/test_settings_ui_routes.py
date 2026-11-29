@@ -23,7 +23,8 @@ from ha_mcp.settings_ui import (
     register_settings_routes,
 )
 
-from ._settings_ui_app import app_server, mounted_http, settings_http
+from ._settings_http_cases import _is_stdio
+from ._settings_ui_app import app_server, mounted_http
 from ._settings_ui_app import settings_world as settings_world
 
 TOOLS = "/api/settings/tools"
@@ -166,13 +167,6 @@ class TestMounts:
         assert await _status(mcp, "/private_s/settings") == 200
         assert get_http_settings_prefix() is None
         assert is_http_settings_mounted() is True
-
-
-async def _is_stdio() -> bool:
-    async with settings_http() as http:
-        response = await http.get("/api/settings/advanced")
-    result: bool = response.json()["is_stdio"]
-    return result
 
 
 class TestStdioSection:

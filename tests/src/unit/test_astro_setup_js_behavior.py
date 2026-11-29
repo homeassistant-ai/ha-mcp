@@ -38,24 +38,14 @@ import pytest
 
 from ._astro_setup_wizard import (
     WIZARD_DATA,
+    YAML_DIALECTS,
     _build_wizard_dom,
     _click,
     _section_has_hidden_class,
-    bundle_setup_script,
-    load_wizard_vars,
 )
+from ._astro_setup_wizard import setup_script as setup_script
+from ._astro_setup_wizard import wizard_vars as wizard_vars
 from ._js_harness import _assert_clean_init, module_exports, run_script
-
-
-@pytest.fixture(scope="module")
-def setup_script() -> str:
-    return bundle_setup_script()
-
-
-@pytest.fixture(scope="module")
-def wizard_vars() -> dict[str, Any]:
-    return load_wizard_vars()
-
 
 # ---------------------------------------------------------------------------
 # State-machine shape
@@ -370,14 +360,6 @@ class TestPerClientInstructionTemplate:
 # ---------------------------------------------------------------------------
 # YAML dialects
 # ---------------------------------------------------------------------------
-
-
-# client id -> (marker its own config must carry, marker that belongs to the
-# other YAML client and must therefore not appear).
-YAML_DIALECTS = {
-    "continue": ("mcpServers:", "mcp_servers:"),
-    "hermes": ("mcp_servers:", "mcpServers:"),
-}
 
 
 class TestYamlDialects:

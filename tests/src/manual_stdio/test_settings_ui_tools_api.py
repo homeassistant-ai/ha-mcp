@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from ha_mcp.settings_ui import dump_tool_metadata_cache
+from tests.src.unit._settings_http_cases import _tools
 from tests.src.unit._settings_ui_app import settings_world as settings_world
-from tests.src.unit.test_settings_ui_tools_api import _tools
 
 
 class TestToolRows:

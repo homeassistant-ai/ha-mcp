@@ -10,7 +10,7 @@ from tests.src.unit._settings_ui_dom import (
     DEFAULT_FETCHES,
     MIN_DOM,
 )
-from tests.src.unit.test_settings_ui_js_behavior import _footer_text
+from tests.src.unit._settings_ui_js_helpers import _footer_text
 
 
 class TestVersionFooter:

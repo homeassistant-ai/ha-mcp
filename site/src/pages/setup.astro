@@ -431,6 +431,7 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
       <p>Local stdio is deprecated and unsupported. Existing installs receive shared package updates. If your client launches <code>mcp-remote</code> to connect to a server URL, you already use a supported setup.</p>
       <ol class="list-decimal pl-6 mt-3 space-y-2">
         <li>Ask your AI client to open the HA-MCP settings page. Under <strong>Server Settings</strong>, select <strong>Download settings JSON</strong> and keep the file private.</li>
+        <li>After exporting, select <strong>Permanently disable settings server</strong> on the old settings page and confirm. This stops the detached sidecar and prevents it from restarting. If you already disabled it, continue to the next step.</li>
         <li>Choose <a href="#section-method" class="underline">Docker or uvx (Python)</a> above for a standalone server. Start it with your Home Assistant URL and token using the wizard’s instructions.</li>
         <li>Open the new server’s settings page, select the saved file under <strong>Server Settings</strong>, and choose <strong>Import settings</strong>. Apply any requested restart.</li>
         <li>Replace the old HA-MCP entry in your AI client with the wizard’s configuration. Restart or reconnect the client and refresh its tools.</li>

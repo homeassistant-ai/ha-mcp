@@ -13,7 +13,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from tests.src.e2e import conftest as e2e_fixtures
 from tests.src.e2e.utilities.assertions import parse_mcp_result
 from tests.src.e2e.workflows.auto_backup import conftest as backup_fixtures
-from tests.src.unit.test_auto_backup_e2e_isolation import (
+from tests.src.unit._backup_test_home import (
     developer_home as developer_home,
 )
 

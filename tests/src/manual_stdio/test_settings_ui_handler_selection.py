@@ -9,8 +9,8 @@ from starlette.routing import Route
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.settings_ui import build_settings_handlers
-from tests.src.unit.test_settings_ui_handler_selection import _ROUTES, _server
-from tests.src.unit.test_settings_ui_handler_selection import (
+from tests.src.unit._settings_handler_cases import _ROUTES, _server
+from tests.src.unit._settings_handler_cases import (
     _own_data_dir as _own_data_dir,
 )
 

@@ -17,21 +17,11 @@ import pytest
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import FEATURE_FLAG_FIELDS, reset_global_settings
 from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
-from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.settings_ui import FEATURE_GATED_TOOLS, dump_tool_metadata_cache
 
+from ._settings_http_cases import TOOLS, _tools
 from ._settings_ui_app import app_server, settings_http, with_env
 from ._settings_ui_app import settings_world as settings_world
-
-TOOLS = "/api/settings/tools"
-
-
-async def _tools(server: HomeAssistantSmartMCPServer | None = None) -> dict[str, Any]:
-    async with settings_http(server) as http:
-        response = await http.get(TOOLS)
-    assert response.status_code == 200
-    body: dict[str, Any] = response.json()
-    return body
 
 
 async def _save(body: Any) -> httpx.Response:

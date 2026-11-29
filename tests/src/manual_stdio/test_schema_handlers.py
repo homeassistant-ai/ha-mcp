@@ -8,8 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.src.unit.policy.test_schema_handlers import SCHEMA, VALUES, _app
-from tests.src.unit.policy.test_schema_handlers import (
+from tests.src.unit.policy._schema_handler_client import SCHEMA, VALUES, _app
+from tests.src.unit.policy._schema_handler_client import (
     _fresh_value_cache as _fresh_value_cache,
 )
 

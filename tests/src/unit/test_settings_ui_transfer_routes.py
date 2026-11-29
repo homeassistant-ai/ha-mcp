@@ -31,6 +31,7 @@ from ha_mcp.config import reset_global_settings
 from ha_mcp.utils.config_write_lock import get_config_write_lock
 
 from ._file_services import make_file_service
+from ._settings_http_cases import EXPORT, IMPORT, _write
 from ._settings_ui_app import (
     SELF_INFO,
     SELF_OPTIONS,
@@ -44,9 +45,6 @@ from ._tools_addons_core import Supervisor, app_info
 from ._tools_addons_core import supervisor as supervisor
 from ._tools_addons_core import target_app as target_app
 
-EXPORT = "/api/settings/transfer/export"
-IMPORT = "/api/settings/transfer/import"
-
 
 async def _export(
     monkeypatch: pytest.MonkeyPatch, client: HomeAssistantClient
@@ -56,10 +54,6 @@ async def _export(
     assert response.headers["content-disposition"].startswith("attachment;")
     bundle: dict[str, Any] = response.json()
     return bundle
-
-
-def _write(directory: Path, name: str, document: dict[str, Any]) -> None:
-    (directory / name).write_text(json.dumps(document), encoding="utf-8")
 
 
 async def test_standalone_settings_round_trip_without_connection_secrets(

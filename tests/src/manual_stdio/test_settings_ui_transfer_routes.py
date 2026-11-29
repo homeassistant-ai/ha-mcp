@@ -9,11 +9,11 @@ import pytest
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
+from tests.src.unit._settings_http_cases import EXPORT, IMPORT, _write
 from tests.src.unit._settings_ui_app import settings_http
 from tests.src.unit._settings_ui_app import settings_world as settings_world
 from tests.src.unit._tools_addons_core import supervisor as supervisor
 from tests.src.unit._tools_addons_core import target_app as target_app
-from tests.src.unit.test_settings_ui_transfer_routes import EXPORT, IMPORT, _write
 
 
 async def test_the_sidecar_moves_settings_without_a_live_server(
