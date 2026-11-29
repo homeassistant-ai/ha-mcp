@@ -50,6 +50,10 @@ ALLOWLIST: set[str] = {
     # Advanced Settings or Feature Flags panels.
     "DISABLED_TOOLS",
     "PINNED_TOOLS",
+    # Only the app's listener checks Cloudflare Access (#3256), so these live
+    # on the app's Configuration page alone.
+    "CLOUDFLARE_ACCESS_TEAM_DOMAIN",
+    "CLOUDFLARE_ACCESS_AUDIENCE",
 }
 
 
