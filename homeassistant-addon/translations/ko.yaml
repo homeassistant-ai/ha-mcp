@@ -133,6 +133,23 @@ configuration:
     name: 고정할 도구(쉼표로 구분)
     description: 여기에 나열한 도구는 고정 상태로 잠깁니다. 도구 탭 맨 위에 표시되며, 이 옵션을 먼저 해제하지 않으면 웹 설정 UI에서
       고정을 해제할 수 없습니다. 도구 검색과 함께 쓰면 유용합니다. 도구 이름을 쉼표로 구분해 입력하세요.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
+      Cloudflare Access application, such as one with Managed OAuth. Once both fields
+      are set, a request that comes through Cloudflare needs a valid Access token
+      for that application, or it gets 403. Clients on your local network and Home
+      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
+      through Cloudflare are refused. Requires restart.
+    fields:
+      team_domain:
+        name: Team domain
+        description: Your Cloudflare Zero Trust team name or domain, for example myteam
+          or myteam.cloudflareaccess.com.
+      audience:
+        name: Application audience (AUD) tag
+        description: The Access application's Application Audience (AUD) tag, from
+          its Additional settings in Cloudflare Zero Trust.
   secret_path:
     name: 비밀 경로 재정의
     description: 'MCP 서버에 사용할 사용자 지정 HTTP 경로입니다(선택). 자동 생성된 안전한 경로를 쓰려면 비워 두세요.

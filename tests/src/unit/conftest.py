@@ -36,6 +36,7 @@ pytest_plugins = [
     "tests.core_stand_in_guard",
     "tests.executor_job_guard",
     "tests.release_finished_core",
+    "tests.sys_path_dedupe",
     "tests.src.unit._core_client",
     "tests.src.unit._settings_script",
 ]

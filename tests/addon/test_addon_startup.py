@@ -9,6 +9,7 @@ import urllib.error
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import pytest_socket
@@ -16,7 +17,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from tests.addon.docker_build import python_base_args
-from tests.src.unit._tools_addons_core import Supervisor
+from tests.src.unit._tools_addons_core import Supervisor, installed_apps
 from tests.src.unit._tools_addons_core import socket_supervisor as socket_supervisor
 from tests.src.unit._tools_addons_core import supervisor as supervisor
 from tests.src.unit._tools_addons_core import target_app as target_app
@@ -126,6 +127,43 @@ def addon_stderr(monkeypatch):
     stream = StringIO()
     monkeypatch.setattr(load_addon_start(), "sys", SimpleNamespace(stderr=stream))
     return stream
+
+
+class TestWebhookProxyWarning:
+    """Cloudflare Access refuses Webhook Proxy calls that came through
+    Cloudflare, so the app warns when both are set up (#3256)."""
+
+    @pytest.mark.parametrize(
+        ("apps", "warned"),
+        [
+            (("core_mosquitto", "local_ha_mcp_webhook_proxy"), True),
+            (("core_mosquitto", "81f33d0f_ha_mcp_webhook_proxy_dev"), True),
+            (("core_mosquitto",), False),
+        ],
+        ids=["stable proxy", "dev proxy", "no proxy"],
+    )
+    async def test_warns_only_when_a_webhook_proxy_is_installed(
+        self, options_supervisor, addon_stderr, monkeypatch, apps, warned
+    ):
+        monkeypatch.setenv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "myteam")
+        options_supervisor.answer("GET", "/addons", installed_apps(*apps))
+        addon = load_addon_start()
+
+        await asyncio.to_thread(addon.warn_about_webhook_proxy, "token")
+
+        warning = "Cloudflare Access is set and the Webhook Proxy app is installed"
+        assert (warning in addon_stderr.getvalue()) is warned
+
+    async def test_does_not_ask_supervisor_without_cloudflare_access(
+        self, options_supervisor, monkeypatch
+    ):
+        monkeypatch.delenv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", raising=False)
+        monkeypatch.delenv("CLOUDFLARE_ACCESS_AUDIENCE", raising=False)
+        addon = load_addon_start()
+
+        await asyncio.to_thread(addon.warn_about_webhook_proxy, "token")
+
+        assert options_supervisor.requests == []
 
 
 class TestMaybePersistSecretPath:
@@ -279,13 +317,34 @@ class TestAppOptions:
         with no effect."""
         from ha_mcp.config_settings import Settings
 
-        config = {option["key"]: _valid_non_default(option) for option in self.options}
+        config: dict[str, Any] = {}
+        expected = {}
+        for option in self.options:
+            values = (
+                config.setdefault(option["group"], {}) if option["group"] else config
+            )
+            values[option["key"]] = expected[option["env"]] = _valid_non_default(option)
 
         self.addon.export_app_options(config, self.options)
 
         settings = Settings(_env_file=None)
-        for key, value in config.items():
-            assert getattr(settings, key) == value, key
+        field_of = {field.alias: name for name, field in Settings.model_fields.items()}
+        for env, value in expected.items():
+            assert getattr(settings, field_of[env]) == value, env
+
+    def test_option_group_that_is_not_a_section_warns_and_uses_defaults(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A hand-edited options.json can hold a group as a plain value; the
+        start must not crash on it, and the log must say it was ignored."""
+        option = next(o for o in self.options if o["group"])
+
+        exported = self.addon.export_app_options({option["group"]: "x"}, [option])
+
+        assert exported == {f"{option['group']}.{option['key']}": option["default"]}
+        assert f"app option {option['group']!r} is not a section" in (
+            capsys.readouterr().err
+        )
 
     @pytest.mark.parametrize(
         ("key", "raw"),

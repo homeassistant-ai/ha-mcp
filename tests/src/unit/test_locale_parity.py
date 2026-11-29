@@ -1089,14 +1089,14 @@ def test_generated_addon_projections_are_translated(locale: str) -> None:
     committed YAML (which the derived-files test already pins byte-exact).
     """
     catalogs = generate_locales.load_catalogs()
-    english = catalogs["en"]
-    messages = catalogs.get(locale, {})
+    english, messages = catalogs["en"], catalogs.get(locale, {})
     for flavor, addon_dir in generate_locales.ADDON_FLAVORS.items():
         texts = {
             (key, field): generate_locales.resolve_text(
                 messages, english, flavor, key, field
             )
-            for key in generate_locales.schema(addon_dir)
+            for top, kind in generate_locales.schema(addon_dir).items()
+            for key in [top, *(f"{top}.{c}" for c in kind if isinstance(kind, dict))]
             for field in ("name", "description")
         }
         untranslated = sorted(

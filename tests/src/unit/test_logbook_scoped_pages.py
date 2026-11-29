@@ -86,7 +86,7 @@ async def test_scoped_pages_are_cores_own_rows_with_what_caused_them(
             break
         params["offset"] = result["data"]["next_offset"]
 
-    def comparable(row: dict[str, Any]) -> dict[str, Any]:
+    def comparable(row: dict[str, Any]) -> tuple[dict[str, Any], float]:
         when = row["when"]
         stamp = (
             when
@@ -95,10 +95,13 @@ async def test_scoped_pages_are_cores_own_rows_with_what_caused_them(
         )
         # Core's WebSocket rows carry no entity name; the component's do.
         rest = {key: value for key, value in row.items() if key not in ("when", "name")}
-        return {**rest, "when": round(stamp, 3)}
+        return rest, stamp
 
     expected = native if order == "oldest" else native[::-1]
-    assert [comparable(row) for row in rows] == [comparable(row) for row in expected]
+    got, want = [comparable(r) for r in rows], [comparable(r) for r in expected]
+    assert [fields for fields, _ in got] == [fields for fields, _ in want]
+    # Core's float and the tool's timestamp text can round to adjacent milliseconds.
+    assert all(abs(a - b) < 0.001 for (_, a), (_, b) in zip(got, want, strict=True))
 
 
 @pytest.mark.usefixtures("logbook")
