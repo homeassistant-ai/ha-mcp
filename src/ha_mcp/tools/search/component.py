@@ -26,7 +26,6 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..smart_search import DEFAULT_CONCURRENCY_LIMIT, DeepSearchMixin
-from ..smart_search.graph import is_entity_id_shaped
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
     _COMPOSED_NAME_FIELD,
@@ -183,12 +182,6 @@ def _component_body_search_types(req: _ResolvedSearch) -> list[str]:
     serves that bucket instead (issue #2289).
     """
     parsed = req.parsed_search_types or ["automation", "script", "scene", "helper"]
-    if (
-        req.entry_references
-        and req.parsed_search_types is None
-        and is_entity_id_shaped(req.query_text)
-    ):
-        return [*parsed, "config_entry"]
     return [t for t in parsed if t != _DASHBOARD_SEARCH_TYPE]
 
 
@@ -240,6 +233,9 @@ def _build_component_search_request(
         request["state_filter"] = state_filter
     if req.include_disabled:
         request["include_disabled"] = True
+    if req.entry_references and req.body_eligible and req.parsed_search_types is None:
+        # The component selects its default surfaces using Core's entity-ID validator.
+        del request["search_types"]
     return request
 
 
@@ -641,6 +637,10 @@ def _shape_component_search_response(
         _apply_search_outcome(response, "entities", entity_payload)
 
     if req.body_eligible:
+        if req.parsed_search_types is None and component_result.get(
+            "entry_reference_search"
+        ):
+            response["search_types"] = [*response["search_types"], "config_entry"]
         _apply_search_outcome(
             response,
             "configs",

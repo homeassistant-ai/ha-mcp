@@ -194,6 +194,7 @@ def do_search(  # noqa: PLR0915
     related = (
         Searcher(hass, entity_sources(hass)).async_search(ItemType.ENTITY, query_lower)
         if valid_entity_id(query_lower)
+        and query_lower not in secret_values
         and any(t in search_types for t in (*CONFIG_SEARCH_TYPES, SEARCH_TYPE_HELPER))
         and not (omit and omit(query_lower))
         else {}
@@ -237,13 +238,14 @@ def do_search(  # noqa: PLR0915
                 omit=omit,
             )
         )
-    if SEARCH_TYPE_CONFIG_ENTRY in search_types and secret_scrub_degraded:
+    entry_reference_search = SEARCH_TYPE_CONFIG_ENTRY in search_types and (
+        valid_entity_id(query_lower) or params.get("search_types") is not None
+    )
+    if entry_reference_search and secret_scrub_degraded:
         partial_reasons.append(
             "Integration settings were skipped because the secret scrub was unavailable."
         )
-    elif SEARCH_TYPE_CONFIG_ENTRY in search_types and (
-        valid_entity_id(query_lower) or params.get("search_types") is not None
-    ):
+    elif entry_reference_search:
         combined.extend(
             (SEARCH_TYPE_CONFIG_ENTRY, record)
             for record in entry_references(
@@ -280,6 +282,7 @@ def do_search(  # noqa: PLR0915
         "entity_total_matches": entity_total,
         "entity_has_more": entity_has_more,
         **buckets,
+        "entry_reference_search": entry_reference_search,
         "config_total_matches": config_total,
         "config_has_more": config_has_more,
         "partial": bool(partial_reasons),

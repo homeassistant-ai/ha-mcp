@@ -98,6 +98,12 @@ async def test_component_reports_the_reference_core_found_in_a_script_target(
     (script,) = result["scripts"]
     assert script["match_in_references"]
 
+    write_secrets(hass, "private_target: light.kitchen\n")
+    redacted = await _search(
+        component_ws, query="light.kitchen", search_types=["script"]
+    )
+    assert redacted["scripts"] == []
+
 
 async def test_entry_search_ignores_incomplete_ids_and_unrelated_text(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket

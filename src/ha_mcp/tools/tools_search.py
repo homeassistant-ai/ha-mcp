@@ -57,7 +57,6 @@ from .search.response import (
     _validate_search_types,
 )
 from .search.state import StateMixin
-from .smart_search.graph import is_entity_id_shaped
 from .tool_hints import read_only_hints
 
 
@@ -114,10 +113,8 @@ def _describe_entry_search(
     ):
         return
     if component_answered and req.entry_references:
-        if req.parsed_search_types is None and is_entity_id_shaped(req.query_text):
-            response["search_types"] = [*response["search_types"], "config_entry"]
         return
-    if is_entity_id_shaped(req.query_text) or req.parsed_search_types is not None:
+    if "." in req.query_text or req.parsed_search_types is not None:
         reason = (
             "The component did not search integration settings for entity references."
         )

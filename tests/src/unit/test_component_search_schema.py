@@ -17,6 +17,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import websocket_api
 from custom_components.ha_mcp_tools.websocket_api import system
@@ -134,6 +135,20 @@ async def test_registry_name_search_uses_cores_aliases_and_pagination(
     grouped = await search.ha_search(query="Sleeping room", registry_type="all")
     assert grouped["entity"]["results"]["sensor.sleeping_room"] == "Sleeping room"
     assert grouped["area"] == first["area"]
+
+
+async def test_default_search_finds_the_same_entry_as_explicit_search(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    entry = MockConfigEntry(domain="test", options={"target": "zone.home"})
+    entry.add_to_hass(hass)
+    search = SearchTools(
+        component_core_client, SmartSearchTools(client=component_core_client)
+    )
+    for query in ("zone.home", "ZONE.HOME"):
+        result = await search.ha_search(query=query)
+        assert "config_entry" in result["search_types"]
+        assert [row["entry_id"] for row in result["config_entries"]] == [entry.entry_id]
 
 
 async def test_install_without_the_component_keeps_original_catalog(
