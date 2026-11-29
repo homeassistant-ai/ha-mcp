@@ -1096,7 +1096,12 @@ def test_generated_addon_projections_are_translated(locale: str) -> None:
             (key, field): generate_locales.resolve_text(
                 messages, english, flavor, key, field
             )
-            for key in generate_locales.schema(addon_dir)
+            for top, kind in generate_locales.schema(addon_dir).items()
+            # A nested group's options are labelled as ``<group>.<option>``.
+            for key in [
+                top,
+                *(f"{top}.{child}" for child in kind if isinstance(kind, dict)),
+            ]
             for field in ("name", "description")
         }
         untranslated = sorted(

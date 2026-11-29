@@ -624,7 +624,9 @@ For the [Cloudflared app](#option-b-cloudflared-app-no-existing-reverse-proxy-ne
 - **Team domain** (`team_domain`): your Zero Trust team name or domain, for example `myteam` or `myteam.cloudflareaccess.com`.
 - **Application audience (AUD) tag** (`audience`): in Cloudflare Zero Trust, **Access controls** → **Applications** → your application → **Edit** → **Additional settings**.
 
-Once both are set, a request that comes through Cloudflare must carry a valid `Cf-Access-Jwt-Assertion` signed by your team for that application, or it gets `403`. Clients on your local network and Home Assistant ingress do not pass through Cloudflare and keep using the secret path as before; the secret path is still needed through the tunnel too. With only one field set, every request through Cloudflare is refused. Restart the app after changing them.
+Once both are set, a request that comes through Cloudflare must carry a valid `Cf-Access-Jwt-Assertion` signed by your team for that application, or it gets `403`. Clients on your local network do not pass through Cloudflare and keep using the secret path as before, and Home Assistant ingress is exempt (Home Assistant has already signed you in); the secret path is still needed through the tunnel too. With only one field set, or a team domain that is not a host name, every request through Cloudflare is refused. Restart the app after changing them.
+
+If Home Assistant itself is reached through Cloudflare and you also use the Webhook Proxy app, the Webhook Proxy must drop Cloudflare's headers before it calls this app, or every webhook call gets `403`. The Webhook Proxy (Dev) does from version 3.0.7.dev2; the stable Webhook Proxy does from its next release.
 
 ---
 
