@@ -248,8 +248,8 @@ async def test_the_pin_never_reaches_the_log(
     )
     assert APPROVAL_RESPONSE_EVENT in ours
     assert "wrong-pin-here" not in ours
-    # As a whole token: event timestamps carry digit runs that can contain it.
-    assert re.search(rf"\b{PIN}\b", ours) is None
+    # Not inside a longer digit run: event timestamps carry ones that contain it.
+    assert re.search(rf"(?<!\d){PIN}(?!\d)", ours) is None
 
 
 @pytest.mark.parametrize(
