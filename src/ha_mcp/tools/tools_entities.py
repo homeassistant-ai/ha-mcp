@@ -1532,11 +1532,11 @@ class EntityTools:
         from that map is not stored as exposed: either it is stored as not
         exposed, or nothing is stored yet and Home Assistant applies its own
         default when an assistant first asks (it depends on the assistant's
-        expose-new-entities flag and on the entity). When the ha_mcp_tools
-        component advertises it, `entity_info` names each listed entity:
-        domain, area, floor and labels (plus friendly_name and state when it
-        has a state). Without it the listing has no `entity_info`, and a
-        warning says whether to install or update the component.
+        expose-new-entities flag and on the entity). When the ha_mcp_tools component
+        advertises it, `entity_info` names each listed entity: full_name (as above; an
+        older component omits it, with a warning), domain, area, floor and labels (plus
+        friendly_name and state when it has a state). Without it there is no
+        `entity_info`, and a warning says whether to install or update the component.
 
         RELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()
         for current state/attributes; ha_search() to find entities.

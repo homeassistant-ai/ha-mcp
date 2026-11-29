@@ -175,6 +175,9 @@ CAPABILITIES: list[str] = [
     # composes, as the overview's ``full_name``.
     "entity_enrich_full_name",
     "exposure",
+    # A flag on exposure: each ``entity_info`` row carries ``full_name``, the
+    # name Core composes, as entity_enrich does.
+    "exposure_full_name",
     "config_entries",
     # A flag on config_entries: gates its opt-in ``include_subentry_data``, the
     # scrubbed subentry ``data`` the server's config_subentry backups capture.

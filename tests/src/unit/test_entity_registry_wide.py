@@ -179,6 +179,7 @@ class TestRegistryWideRead:
                 "area": None,
                 "floor": None,
                 "labels": [],
+                "full_name": None,
             }
         }
 

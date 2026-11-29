@@ -3,9 +3,9 @@
 Core's ``homeassistant/expose_entity/list`` gives a bare ``{entity_id:
 {assistant: True}}`` map. When the component advertises ``exposure`` (with
 ``device_registry_child_semantics``), one ``ha_mcp_tools/exposure`` frame gives
-the same map plus ``entity_info`` (friendly name, domain, area, floor, labels,
-state). Without it, or when the component no longer knows the command, the
-listing is Core's map alone. The warning that says why is pinned in
+the same map plus ``entity_info`` (friendly name, full name, domain, area,
+floor, labels, state). Without it, or when the component no longer knows the
+command, the listing is Core's map alone. The warning that says why is pinned in
 ``test_entity_component_real_core.py``. Registries and exposure settings are
 Core's own.
 """
