@@ -164,6 +164,7 @@ class TestCapture:
             config={"name": "Test Scene"},
             capture_entities=["light.desk"],
             wait=False,
+            force_replace=True,
         )
         current = await tools.ha_config_get_scene(scene_id="test_scene")
         current["config"]["metadata"]["light.desk"] = {"entity_only": False}
@@ -191,6 +192,7 @@ class TestCapture:
             scene_id="test_scene",
             config={"name": "Edited", "entities": TV_ON},
             wait=False,
+            force_replace=True,
         )
         before = await stored_scenes(hass)
 

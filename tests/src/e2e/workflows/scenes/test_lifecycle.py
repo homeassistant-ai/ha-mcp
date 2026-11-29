@@ -159,6 +159,12 @@ class TestSceneLifecycle:
                 "light.kitchen_lights": {"state": "off"},
             },
         )
+        # A hashless replace of the stored scene is refused, writing nothing
+        await MCPAssertions(mcp_client).call_tool_failure(
+            "ha_config_set_scene",
+            {"scene_id": scene_id, "config": replacement},
+            expected_error="config_hash",
+        )
         update_data = await safe_call_tool(
             mcp_client,
             "ha_config_set_scene",
@@ -176,6 +182,25 @@ class TestSceneLifecycle:
         )
         body_3 = get_data_3["config"]
         assert "light.kitchen_lights" in body_3.get("entities", {})
+
+        # force_replace overwrites without a hash
+        forced_data = await safe_call_tool(
+            mcp_client,
+            "ha_config_set_scene",
+            {
+                "scene_id": scene_id,
+                "config": _make_test_scene_config("Basic"),
+                "force_replace": True,
+                "wait": True,
+            },
+        )
+        assert forced_data.get("success") is True, (
+            f"force_replace failed: {forced_data}"
+        )
+        get_data_4 = await safe_call_tool(
+            mcp_client, "ha_config_get_scene", {"scene_id": scene_id}
+        )
+        assert "light.kitchen_lights" not in get_data_4["config"].get("entities", {})
 
         # 4. Delete
         await MCPAssertions(mcp_client).call_tool_success(

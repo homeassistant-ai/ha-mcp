@@ -136,6 +136,7 @@ class TestPostWriteEntity:
                 scene_id="test_scene",
                 config={"name": "Test Scene", "entities": TV_OFF},
                 wait=False,
+                force_replace=True,
             )
         await hass.async_block_till_done()
 
@@ -302,6 +303,7 @@ class TestConfigWrite:
             scene_id="scene.led_desk_strip",
             config={"name": "LED Desk Strip", "entities": TV_OFF},
             wait=False,
+            force_replace=True,
         )
 
         assert result["scene_id"] == "night_light_led_desk_strip"
@@ -418,6 +420,7 @@ class TestConfigWrite:
             scene_id="test_scene",
             config={"id": None, "name": "Test Scene", "entities": TV_OFF},
             wait=False,
+            force_replace=True,
         )
 
         assert await stored_scene(hass, "test_scene") == {
@@ -440,7 +443,10 @@ class TestConfigWrite:
         new = {"id": "storage_key", "name": "Renamed Scene", "entities": TV_OFF}
 
         await tools.ha_config_set_scene(
-            scene_id="scene.renamed_scene", config=dict(new), wait=False
+            scene_id="scene.renamed_scene",
+            config=dict(new),
+            wait=False,
+            force_replace=True,
         )
 
         assert await stored_scenes(hass) == [new]
@@ -468,6 +474,7 @@ class TestResolvesOnce:
                 scene_id="test_scene",
                 config={"name": "Test Scene", "entities": TV_OFF},
                 wait=False,
+                force_replace=True,
             )
         await hass.async_block_till_done()
 
@@ -789,6 +796,7 @@ class TestCategoryValidation:
             scene_id="test_scene",
             config={"name": "X", "entities": TV_ON},
             wait=False,
+            force_replace=True,
         )
         await hass.async_block_till_done()
 

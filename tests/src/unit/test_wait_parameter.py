@@ -21,8 +21,8 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import (
+    script_write_finalize,
     tools_config_automations,
-    tools_config_scripts,
     tools_service,
     ws_waiters,
 )
@@ -198,7 +198,7 @@ async def test_set_script_confirms_its_entity_only_when_asked(
 ) -> None:
     tools = await script_tools(hass, core_client, monkeypatch)
 
-    with spy(tools_config_scripts, "wait_for_entity_registered") as waiter:
+    with spy(script_write_finalize, "wait_for_entity_registered") as waiter:
         result = await tools.ha_config_set_script(
             script_id="test_script", config=SCRIPT, wait=wait
         )

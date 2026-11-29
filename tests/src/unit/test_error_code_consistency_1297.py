@@ -319,6 +319,7 @@ async def test_set_script_with_the_entity_id_updates_the_bare_key(
     await scripts.ha_config_set_script(
         script_id="script.morning_routine",
         config={"alias": "Morning routine", "sequence": _SEQUENCE},
+        force_replace=True,
         wait=False,
     )
 

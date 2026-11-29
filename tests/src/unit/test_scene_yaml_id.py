@@ -512,7 +512,7 @@ async def test_without_the_component_a_failed_registry_read_is_no_create(
 
 _OWN_KEY_CALLS: dict[str, dict[str, Any]] = {
     "get": {},
-    "set": {"config": {"name": "Mykey", "entities": _ON}},
+    "set": {"config": {"name": "Mykey", "entities": _ON}, "force_replace": True},
     "hash": {"config": {"name": "Mykey", "entities": _ON}, "config_hash": True},
     "transform": {"python_transform": "config['name'] = 'Mykey'", "config_hash": True},
 }
