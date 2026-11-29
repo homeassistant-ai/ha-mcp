@@ -148,7 +148,7 @@
     "visibility.boundary": "在沒有強制模式（如下所示）的情況下，這只是降噪而非存取控制：隱藏的實體仍然會透過直接讀取其 entity_id 來回傳，並且仍然會出現在自動化、儀表板和範本內容中。請勿僅依賴此過濾器作為安全性邊界。",
     "visibility.enabled": "啟用實體能見度過濾器",
     "visibility.enforce.title": "強制模式",
-    "visibility.enforce.help": "預設將過濾範圍從精簡搜尋與總覽擴展到除了 ha_report_issue 之外的所有工具讀取。直接讀取隱藏實體會傳回「找不到」，而會顯示該實體的內容讀取將會被拒絕。報告工具的例外情況控制在下方。這是針對偶發暴露的盡力隱藏，而非強化的安全性邊界。它也可能會拒絕過多的內容：僅共用隱藏腳本、情境或自動化金鑰或 ID 的讀取也可能會被拒絕。",
+    "visibility.enforce.help": "預設將過濾範圍從精簡搜尋和概覽擴展至除 ha_report_issue 之外的所有工具讀取操作。直接讀取隱藏的實體會傳回「找不到」，而會暴露隱藏實體的內容讀取則會被拒絕。回報工具例外情形由下方控制。此功能為防止意外暴露的盡力防護，並非強固的安全邊界。它也可能會拒絕超過需要的內容：僅分享隱藏腳本、場景或自動化金鑰或 ID 的讀取操作也可能會被拒絕。當腳本、場景或自動化被隱藏時，設定檔工具（ha_read_file、ha_config_get_yaml、ha_write_file、ha_delete_file）會拒絕讀取定義它的檔案，而 ha_manage_backup 會拒絕檢視、比較、還原或備份該檔案。",
     "visibility.enforce.only_enforced": "使隱藏實體在所有工具讀取中皆無法讀取（預設的議題回報除外）",
     "visibility.enforce.report_issue_help": "當此功能關閉時，ha_report_issue 及其所有診斷輸出（包含記錄）在每次呼叫時都不受強制模式限制，即使能見度資料正常或無法取得亦然。開啟此功能以像其他讀取一樣掃描並拒絕該工具。",
     "visibility.enforce.restrict_report_issue": "將強制模式套用到 ha_report_issue",
@@ -622,7 +622,7 @@
     },
     "ha_config_get_automation": {
       "title": "取得自動化設定",
-      "description": "取得 Home Assistant 自動化的儲存設定。"
+      "description": "取得 Home Assistant 自動化的設定。"
     },
     "ha_config_get_calendar_events": {
       "title": "取得行事曆活動",
@@ -846,7 +846,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "管理能源儀表板偏好設定",
-      "description": "管理 Home Assistant 能源儀表板偏好設定：其能源"
+      "description": "管理 Home Assistant 能耗儀表板偏好設定。"
     },
     "ha_manage_hacs": {
       "title": "管理市集",

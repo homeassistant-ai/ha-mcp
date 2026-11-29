@@ -148,7 +148,7 @@
     "visibility.boundary": "Zonder afdwingmodus (hieronder) is dit ruisonderdrukking, geen toegangscontrole: een verborgen entiteit wordt nog steeds geretourneerd door een directe uitlezing van zijn entity_id en verschijnt nog steeds in automatisering, dashboard en sjablooninhoud. Vertrouw niet alleen op het filter als een beveiligingsgrens.",
     "visibility.enabled": "Schakel filter voor entiteitszichtbaarheid in",
     "visibility.enforce.title": "Afdwingmodus",
-    "visibility.enforce.help": "Breidt het filter van opschoonzoekopdrachten en overzicht standaard uit naar elke tool-read behalve ha_report_issue. Een directe read van een verborgen entiteit geeft \"niet gevonden\" terug, en een inhouds-read die er een zou tonen wordt geweigerd. De uitzondering voor de rapportagetool wordt hieronder geregeld. Dit is een poging tot verberging tegen incidentele blootstelling, geen harde beveiligingsgrens. Het kan ook meer weigeren dan nodig: een read die alleen de sleutel of ID van een verborgen script, scène of automatisering deelt, kan eveneens worden geweigerd.",
+    "visibility.enforce.help": "Breidt het filter van opschoonzoekopdrachten en overzichten standaard uit naar elke tool-read behalve ha_report_issue. Een directe read van een verborgen entiteit retourneert \"niet gevonden\" en een content-read die er een zou tonen wordt geweigerd. De uitzondering voor de report-tool wordt hieronder geregeld. Dit is een verberging op basis van beste inspanning tegen incidentele blootstelling, geen geharde beveiligingsgrens. Het kan ook meer weigeren dan nodig is: een read die alleen de sleutel of ID van een verborgen script, scène of automations deelt, kan ook worden geweigerd. Terwijl een script, scène of automation verborgen is, weigeren de config-file-tools (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) een bestand dat dit definieert, en weigert ha_manage_backup om dat bestand te bekijken, te vergelijken, te herstellen of er een back-up van te maken.",
     "visibility.enforce.only_enforced": "Maak verborgen entiteiten onleesbaar bij alle tool-lezingen (standaard uitgezonderd foutmeldingen)",
     "visibility.enforce.report_issue_help": "Terwijl dit is uitgeschakeld, blijven ha_report_issue en al zijn diagnostische uitvoer — inclusief logboeken — bij elke aanroep buiten de afdwingmodus, zelfs wanneer zichtbaarheidsgegevens gezond of niet beschikbaar zijn. Schakel dit in om dat hulpprogramma te scannen en te weigeren net als andere lezingen.",
     "visibility.enforce.restrict_report_issue": "Pas afdwingmodus toe op ha_report_issue",
@@ -622,7 +622,7 @@
     },
     "ha_config_get_automation": {
       "title": "Haal Automatisering Config op",
-      "description": "Haal de opgeslagen configuratie van een Home Assistant-automatisering op."
+      "description": "Haal de configuratie van een Home Assistant-automation op."
     },
     "ha_config_get_calendar_events": {
       "title": "Haal Kalendergebeurtenissen op",
@@ -846,7 +846,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Voorkeuren Energie Dashboard Beheren",
-      "description": "Beheer de voorkeuren van het Home Assistant-energiedashboard: het energie"
+      "description": "Beheer de voorkeuren van het Home Assistant Energy-dashboard."
     },
     "ha_manage_hacs": {
       "title": "Marktplaats beheren",

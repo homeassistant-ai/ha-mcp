@@ -148,7 +148,7 @@
     "visibility.boundary": "Sem o modo de imposição (abaixo), isso é redução de ruído, não controle de acesso: uma entidade oculta ainda é retornada por uma leitura direta de seu entity_id e ainda aparece em conteúdo de automação, painel e template. Não confie apenas no filtro como um limite de segurança.",
     "visibility.enabled": "Ativar filtro de visibilidade de entidade",
     "visibility.enforce.title": "Modo de imposição",
-    "visibility.enforce.help": "Estende o filtro de busca e visão geral para todas as leituras de ferramentas, exceto ha_report_issue por padrão. Uma leitura direta de uma entidade oculta retorna \"não encontrado\", e uma leitura de conteúdo que exibisse tal entidade é recusada. A exceção da ferramenta de relatório é controlada abaixo. Ocultação com o melhor esforço contra exposição acidental, e não um limite de segurança rígido. Ela também pode recusar mais do que o necessário: uma leitura que compartilhe apenas a chave ou ID de um script, cena ou automação ocultos também pode ser recusada.",
+    "visibility.enforce.help": "Estende o filtro de busca e resumo despoluídos para todas as leituras de ferramentas, exceto ha_report_issue por padrão. A leitura direta de uma entidade oculta retorna \"não encontrada\", e uma leitura de conteúdo que exiba uma é recusada. A exceção da ferramenta de relatório é controlada abaixo. Ocultação de melhor esforço contra exposição acidental, e não um limite de segurança rígido. Também pode recusar mais do que o necessário: uma leitura que compartilhe apenas a chave ou ID de um script, cena ou automação ocultos também pode ser recusada. Enquanto um script, cena ou automação estiver oculto, as ferramentas de arquivo de configuração (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) recusam um arquivo que o defina, e ha_manage_backup recusa visualizar, comparar, restaurar ou fazer backup desse arquivo.",
     "visibility.enforce.only_enforced": "Tornar entidades ocultas ilegíveis em todas as leituras de ferramenta (exceto relatórios de problemas por padrão)",
     "visibility.enforce.report_issue_help": "Enquanto isso estiver desativado, o ha_report_issue e toda a sua saída de diagnóstico — incluindo logs — permanecem fora do modo de imposição em cada chamada, mesmo quando os dados de visibilidade estiverem íntegros ou indisponíveis. Ative para escanear e recusar essa ferramenta como as outras leituras.",
     "visibility.enforce.restrict_report_issue": "Aplicar modo de imposição a ha_report_issue",
@@ -653,7 +653,7 @@
     },
     "ha_config_get_automation": {
       "title": "Obter Configuração de Automação",
-      "description": "Obtenha a configuração armazenada de uma automação do Home Assistant."
+      "description": "Obter a configuração de uma automação do Home Assistant."
     },
     "ha_config_get_calendar_events": {
       "title": "Obter Eventos do Calendário",
@@ -877,7 +877,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Gerenciar Preferências do Painel de Energia",
-      "description": "Gerenciar as preferências do painel de Energia do Home Assistant: sua energia"
+      "description": "Gerenciar as preferências do painel de Energia do Home Assistant."
     },
     "ha_manage_hacs": {
       "title": "Gerenciar o Marketplace",

@@ -148,7 +148,7 @@
     "visibility.boundary": "Məcburi tətbiq rejimi (aşağıda) olmadan bu, girişə nəzarət deyil, artıq nəticələrin azaldılmasıdır: gizli obyekt entity_id vasitəsilə birbaşa oxunduqda yenə qaytarılır və avtomatlaşdırma, idarə paneli və şablon məzmununda görünür. Təhlükəsizlik sərhədi kimi təkcə süzgəcə güvənməyin.",
     "visibility.enabled": "Obyektlərin görünürlük süzgəcini aktivləşdir",
     "visibility.enforce.title": "Məcburi tətbiq rejimi",
-    "visibility.enforce.help": "Süzgəci səliqəyə salınmış axtarış və icmal ekranından standart olaraq ha_report_issue istisna olmaqla hər oxuma alətinə şamil edir. Gizli obyektin birbaşa oxunması \"tapılmadı\" qaytarır və onu üzə çıxaracaq məzmunun oxunması rədd edilir. Hesabat aləti istisnası aşağıda idarə olunur. Təsadüfi ifşaya qarşı ən yaxşı səylə gizlətmədir, möhkəmləndirilmiş təhlükəsizlik sərhədi deyil. O, həm də lazımdan çoxunu rədd edə bilər: yalnız gizli skriptin, səhnənin və ya avtomatlaşdırmanın açarını və ya ID-sini paylaşan oxuma da rədd edilə bilər.",
+    "visibility.enforce.help": "Axtarış və icmalın səliqəsizliyini aradan qaldırmağa kömək edən filtri standart olaraq ha_report_issue istisna olmaqla, hər oxuma alətinə şamil edir. Gizli obyektin birbaşa oxunması \"tapılmadı\" qaytarır və onu üzə çıxara biləcək məzmunun oxunması rədd edilir. Hesabat aləti istisnası aşağıda idarə olunur. Təsadüfi ifşaya qarşı ən yaxşı səy göstərilməklə gizlətmədir, sərt təhlükəsizlik sərhədi deyil. O, həm də ehtiyac duyulduğundan çoxunu rədd edə bilər: yalnız gizli skript, səhnə və ya avtomatlaşdırma açarını və ya ID-sini paylaşan oxuma da rədd edilə bilər. Skript, səhnə və ya avtomatlaşdırma gizlədildiyi müddətcə, konfiqurasiya faylı alətləri (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) onu təyin edən faylı rədd edir və ha_manage_backup həmin faylı nəzərdən keçirməyi, müqayisə etməyi, bərpa etməyi və ya ehtiyat nüsxəsini çıxarmağı rədd edir.",
     "visibility.enforce.only_enforced": "Gizli obyektləri bütün alət oxumalarında oxunmaz et (standart olaraq problem hesabatları istisna olmaqla)",
     "visibility.enforce.report_issue_help": "Bu seçim deaktiv olduqda ha_report_issue və onun bütün diaqnostik çıxışı—jurnallar da daxil olmaqla—hər çağırışda məcburi tətbiq rejimindən kənarda qalır, hətta görünürlük məlumatları sağlam olduqda və ya əlçatan olmadıqda belə. Bu aləti də digər oxumalar kimi yoxlamaq və rədd etmək üçün seçimi aktivləşdirin.",
     "visibility.enforce.restrict_report_issue": "Məcburi tətbiq rejimini ha_report_issue alətinə tətbiq et",
@@ -653,7 +653,7 @@
     },
     "ha_config_get_automation": {
       "title": "Avtomatlaşdırmanın konfiqurasiyasını al",
-      "description": "Home Assistant avtomatlaşdırmasının yadda saxlanılan konfiqurasiyasını əldə edin."
+      "description": "Home Assistant avtomatlaşdırmasının konfiqurasiyasını əldə edin."
     },
     "ha_config_get_calendar_events": {
       "title": "Təqvim hadisələrini al",
@@ -877,7 +877,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Enerji idarə panelinin tərcihlərini idarə et",
-      "description": "Home Assistant Enerji idarəetmə panelinin tənzimləmələrini idarə edin: onun enerji"
+      "description": "Home Assistant Enerji idarəetmə panelinin seçimlərini idarə edin."
     },
     "ha_manage_hacs": {
       "title": "Marketplace-i İdarə Edin",

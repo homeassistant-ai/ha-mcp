@@ -148,7 +148,7 @@
     "visibility.boundary": "Ohne den Erzwingungsmodus (unten) ist dies Rauschreduzierung, keine Zugriffskontrolle: Eine versteckte Entität wird weiterhin durch ein direktes Lesen ihrer entity_id zurückgegeben und erscheint weiterhin in Automatisierungs-, Dashboard- und Template-Inhalten. Verlasse dich nicht allein auf den Filter als Sicherheitsgrenze.",
     "visibility.enabled": "Entitäts-Sichtbarkeitsfilter aktivieren",
     "visibility.enforce.title": "Erzwingungsmodus",
-    "visibility.enforce.help": "Erweitert den Filter von der übersichtlichen Suche und Übersicht standardmäßig auf jeden Lese-Tool-Aufruf außer ha_report_issue. Ein direkter Lesezugriff auf eine ausgeblendete Entität gibt „nicht gefunden“ zurück, und ein Inhaltslesevorgang, der eine solche anzeigen würde, wird verweigert. Die Ausnahme für das Bericht-Tool wird unten gesteuert. Best-Effort-Versteckung gegen beiläufige Offenlegung, keine gehärtete Sicherheitsgrenze. Es kann auch mehr als nötig verweigern: Ein Lesezugriff, der nur den Schlüssel oder die ID eines ausgeblendeten Skripts, einer Szene oder Automatisierung teilt, wird möglicherweise ebenfalls verweigert.",
+    "visibility.enforce.help": "Erweitert den Filter von der übersichtlichen Suche und Übersicht auf standardmäßig jeden Tool-Lesevorgang außer ha_report_issue. Ein direktes Auslesen einer versteckten Entität gibt „nicht gefunden“ zurück, und ein Inhaltslesevorgang, der eine solche anzeigen würde, wird abgelehnt. Die Ausnahme für das Bericht-Tool wird unten gesteuert. Best-Effort-Verbergen gegen unbeabsichtigte Offenlegung, keine gehärtete Sicherheitsgrenze. Es kann auch mehr als nötig abgelehnt werden: Ein Lesevorgang, der nur den Schlüssel oder die ID eines versteckten Skripts, einer Szene oder Automatisierung preisgibt, wird möglicherweise ebenfalls abgelehnt. Solange ein Skript, eine Szene oder eine Automatisierung versteckt ist, verweigern die Konfigurationsdateien-Tools (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) eine Datei, die diese definiert, und ha_manage_backup verweigert das Anzeigen, Vergleichen, Wiederherstellen oder Sichern dieser Datei.",
     "visibility.enforce.only_enforced": "Versteckte Entitäten bei Tool-Lesevorgängen unlesbar machen (standardmäßig außer Fehlerberichten)",
     "visibility.enforce.report_issue_help": "Solange dies deaktiviert ist, bleiben ha_report_issue und all seine Diagnoseausgaben – einschließlich Protokolle – bei jedem Aufruf außerhalb des Erzwingungsmodus, selbst wenn die Sichtbarkeitsdaten intakt oder nicht verfügbar sind. Aktiviere dies, um dieses Tool wie andere Lesevorgänge zu scannen und zu verweigern.",
     "visibility.enforce.restrict_report_issue": "Erzwingungsmodus auf ha_report_issue anwenden",
@@ -653,7 +653,7 @@
     },
     "ha_config_get_automation": {
       "title": "Automatisierung abrufen",
-      "description": "Rufe die gespeicherte Konfiguration einer Home Assistant Automatisierung ab."
+      "description": "Konfiguration einer Home Assistant-Automatisierung abrufen."
     },
     "ha_config_get_calendar_events": {
       "title": "Kalenderereignisse abrufen",
@@ -877,7 +877,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Energie-Dashboard konfigurieren",
-      "description": "Verwalte die Einstellungen des Home Assistant Energy-Dashboards: dessen Energie"
+      "description": "Einstellungen des Home Assistant-Energie-Dashboards verwalten."
     },
     "ha_manage_hacs": {
       "title": "Marketplace verwalten",

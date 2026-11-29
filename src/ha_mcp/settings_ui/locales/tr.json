@@ -148,7 +148,7 @@
     "visibility.boundary": "Uygulama modu (aşağıda) olmadan bu bir erişim kontrolü değil, gürültü azaltmadır: gizli bir varlık, entity_id doğrudan okumasıyla döndürülmeye devam eder ve otomasyon, pano ve şablon içeriğinde görünmeye devam eder. Yalnızca filtreye bir güvenlik sınırı olarak güvenmeyin.",
     "visibility.enabled": "Varlık görünürlük filtresini etkinleştir",
     "visibility.enforce.title": "Zorlama modu",
-    "visibility.enforce.help": "Filtreyi arama ve genel bakışı düzenleme kapsamından, varsayılan olarak ha_report_issue hariç her araç okumasına genişletir. Gizli bir varlığın doğrudan okuması \"bulunamadı\" döndürür ve birini açığa çıkaracak bir içerik okuması reddedilir. Rapor aracı istisnası aşağıda kontrol edilir. Sertleştirilmiş bir güvenlik sınırı değil, tesadüfi maruziyete karşı en iyi çaba gizlemedir. Ayrıca gerekenden fazlasını reddedebilir: yalnızca gizli bir komut dosyasının, sahnenin veya otomasyonun anahtarını ya da kimliğini paylaşan bir okuma da reddedilebilir.",
+    "visibility.enforce.help": "Varsayılan olarak, filtreyi arama ve genel bakıştaki kalabalıktan arındırma işleminden ha_report_issue hariç tüm araç okumalarına genişletir. Gizli bir varlığın doğrudan okunması \"bulunamadı\" döndürür ve bunu ortaya çıkaracak bir içerik okuması reddedilir. Rapor aracı istisnası aşağıdan kontrol edilir. Güvenliği artırılmış bir sınır değil, tesadüfi maruziyete karşı en iyi çaba gizlemedir. Gereğinden fazlasını da reddedebilir: Yalnızca gizli bir betiğin, sahnenin veya otomasyonun anahtarını veya kimliğini paylaşan bir okuma da reddedilebilir. Bir betik, sahne veya otomasyon gizliyken, yapılandırma dosyası araçları (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) bunu tanımlayan bir dosyayı reddeder ve ha_manage_backup bu dosyanın görüntülenmesini, karşılaştırılmasını, geri yüklenmesini veya bu dosyanın yedeğinin alınmasını reddeder.",
     "visibility.enforce.only_enforced": "Gizli varlıkları araç okumalarında okunamaz hale getir (varsayılan olarak sorun raporları hariç)",
     "visibility.enforce.report_issue_help": "Bu kapalıyken, ha_report_issue ve günlükler dahil tüm tanılama çıktıları, görünüm verileri sağlıklı veya kullanılamaz olsa bile her çağrıda uygulama modunun dışında kalır. Bu aracı diğer okumalar gibi taramak ve reddetmek için açın.",
     "visibility.enforce.restrict_report_issue": "Uygulama modunu ha_report_issue için geçerli kıl",
@@ -653,7 +653,7 @@
     },
     "ha_config_get_automation": {
       "title": "Otomasyon Yapılandırmasını Al",
-      "description": "Bir Home Assistant otomasyonunun saklanan yapılandırmasını alın."
+      "description": "Bir Home Assistant otomasyonunun yapılandırmasını alır."
     },
     "ha_config_get_calendar_events": {
       "title": "Takvim Etkinliklerini Al",
@@ -877,7 +877,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Enerji Panosu Tercihlerini Yönet",
-      "description": "Home Assistant Enerji paneli tercihlerini yönetin: enerji"
+      "description": "Home Assistant Enerji paneli tercihini yönetir."
     },
     "ha_manage_hacs": {
       "title": "Marketi Yönet",

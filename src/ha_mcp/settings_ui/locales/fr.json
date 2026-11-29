@@ -148,7 +148,7 @@
     "visibility.boundary": "Sans le mode d'application (ci-dessous), il s'agit d'une réduction du bruit, pas d'un contrôle d'accès : une entité masquée est toujours renvoyée par une lecture directe de son entity_id et apparaît toujours dans le contenu des automatisations, tableaux de bord et modèles. Ne vous fiez pas uniquement au filtre comme barrière de sécurité.",
     "visibility.enabled": "Activer le filtre de visibilité des entités",
     "visibility.enforce.title": "Mode d'application",
-    "visibility.enforce.help": "Éend le filtre de la recherche d'allègement et de la vue d'ensemble à toutes les lectures d'outils, sauf ha_report_issue par défaut. Une lecture directe d'une entité masquée renvoie « non trouvé », et une lecture de contenu qui en afficherait une est refusée. L'exception de l'outil de rapport est contrôlée ci-dessous. Dissimulation au mieux contre l'exposition accidentelle, et non une frontière de sécurité renforcée. Elle peut également refuser plus que nécessaire : une lecture qui partage seulement la clé ou l'ID d'un script, d'une scène ou d'une automatisation masqués peut également être refusée.",
+    "visibility.enforce.help": "Étend par défaut le filtre de la recherche et de la vue d'ensemble épurées à toutes les lectures d'outils, à l'exception de ha_report_issue. La lecture directe d'une entité masquée renvoie « introuvable », et toute lecture de contenu susceptible d'en exposer une est refusée. L'exception relative à l'outil de signalement est contrôlée ci-dessous. Il s'agit d'un masquage au mieux contre l'exposition accidentelle, et non d'une limite de sécurité renforcée. Cela peut également refuser plus que nécessaire : une lecture qui partage uniquement la clé ou l'ID d'un script, d'une scène ou d'une automatisation masqué(e) peut également être refusée. Tant qu'un script, une scène ou une automatisation est masqué(e), les outils de fichiers de configuration (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) refusent tout fichier qui le/la définit, et ha_manage_backup refuse d'afficher, de comparer, de restaurer ou de sauvegarder ce fichier.",
     "visibility.enforce.only_enforced": "Rendre les entités masquées illisibles lors des lectures d'outils (sauf les rapports de problèmes par défaut)",
     "visibility.enforce.report_issue_help": "Lorsque cette option est désactivée, ha_report_issue et l'ensemble de ses sorties de diagnostic (y compris les journaux) restent en dehors du mode d'application à chaque appel, même lorsque les données de visibilité sont saines ou indisponibles. Activez-le pour analyser et refuser cet outil comme les autres lectures.",
     "visibility.enforce.restrict_report_issue": "Appliquer le mode d'application à ha_report_issue",
@@ -653,7 +653,7 @@
     },
     "ha_config_get_automation": {
       "title": "Obtenir l'automatisation",
-      "description": "Obtenir la configuration enregistrée d'une automatisation Home Assistant."
+      "description": "Obtenir la configuration d'une automatisation Home Assistant."
     },
     "ha_config_get_calendar_events": {
       "title": "Obtenir les événements du calendrier",
@@ -877,7 +877,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Configurer le tableau de bord énergétique",
-      "description": "Gérer les préférences du tableau de bord Énergie de Home Assistant : son énergie"
+      "description": "Gérer les préférences du tableau de bord Énergie de Home Assistant."
     },
     "ha_manage_hacs": {
       "title": "Gérer le Marketplace",

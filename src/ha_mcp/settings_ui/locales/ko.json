@@ -148,7 +148,7 @@
     "visibility.boundary": "아래의 강제 모드를 켜지 않으면 이것은 접근 제어가 아니라 노이즈 감소일 뿐입니다. 숨긴 엔티티도 entity_id를 직접 조회하면 그대로 반환되고, 자동화·대시보드·템플릿 내용에도 여전히 나타납니다. 이 필터만으로 보안 경계를 삼지 마세요.",
     "visibility.enabled": "엔티티 표시 범위 필터 사용",
     "visibility.enforce.title": "강제 모드",
-    "visibility.enforce.help": "검색 및 개요 숨기기를 넘어 ha_report_issue를 제외한 모든 도구 읽기에 기본적으로 필터를 확장합니다. 숨겨진 엔티티를 직접 읽으면 \"찾을 수 없음\"이 반환되며, 이를 노출할 수 있는 콘텐츠 읽기는 거부됩니다. 보고 도구 예외는 아래에서 제어됩니다. 보안 경계가 아니라 우발적 노출에 대한 최선의 은폐 기능을 제공합니다. 숨겨진 스크립트, 장면 또는 자동화의 키나 ID만 공유하는 읽기 작업도 거부되는 등 필요 이상으로 거부될 수 있습니다.",
+    "visibility.enforce.help": "기본적으로 검색 및 개요의 항목 정리 필터를 ha_report_issue를 제외한 모든 도구 읽기로 확장합니다. 숨겨진 엔티티를 직접 읽으면 \"찾을 수 없음\"이 반환되며, 이를 노출할 수 있는 콘텐츠 읽기는 거부됩니다. 보고 도구 예외는 아래에서 제어됩니다. 보안 경계가 아닌, 우발적 노출에 대한 최선의 은폐 방식입니다. 또한 필요한 것보다 더 많이 거부할 수 있습니다. 숨겨진 스크립트, 장면 또는 자동화의 키나 ID만 공유하는 읽기도 거부될 수 있습니다. 스크립트, 장면 또는 자동화가 숨겨져 있는 동안 설정 파일 도구(ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file)는 이를 정의하는 파일의 읽기를 거부하며, ha_manage_backup은 해당 파일의 보기, 비교, 복원 또는 백업 생성을 거부합니다.",
     "visibility.enforce.only_enforced": "숨긴 엔티티를 모든 도구 조회에서 읽을 수 없게 하기(기본적으로 이슈 리포트는 제외)",
     "visibility.enforce.report_issue_help": "이 옵션이 꺼져 있는 동안에는 ha_report_issue와 로그를 포함한 모든 진단 출력이, 표시 범위 데이터가 정상이든 사용할 수 없든 관계없이 매 호출마다 강제 모드에서 제외됩니다. 켜면 다른 조회와 마찬가지로 해당 도구도 검사하고 거부합니다.",
     "visibility.enforce.restrict_report_issue": "ha_report_issue에도 강제 모드 적용",
@@ -653,7 +653,7 @@
     },
     "ha_config_get_automation": {
       "title": "자동화 설정 조회",
-      "description": "Home Assistant 자동화의 저장된 설정을 가져옵니다."
+      "description": "Home Assistant 자동화의 설정을 가져옵니다."
     },
     "ha_config_get_calendar_events": {
       "title": "캘린더 일정 조회",
@@ -877,7 +877,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "에너지 대시보드 환경설정 관리",
-      "description": "Manage the Home Assistant Energy dashboard preferences: its energy"
+      "description": "Home Assistant 에너지 대시보드 설정을 관리합니다."
     },
     "ha_manage_hacs": {
       "title": "마켓플레이스 관리",

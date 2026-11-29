@@ -148,7 +148,7 @@
     "visibility.boundary": "Kényszerítés mód (alább) nélkül ez zajszűrés, nem hozzáférés-szabályozás: egy rejtett entitást az entity_id-jének közvetlen olvasása továbbra is visszaad, és továbbra sem jelenik meg az automatizálási, irányítópult- és sablontartalmakban. Ne hagyatkozzon kizárékban a szűrőre biztonsági határként.",
     "visibility.enabled": "Entitás-láthatósági szűrő engedélyezése",
     "visibility.enforce.title": "Kényszerítés mód",
-    "visibility.enforce.help": "Kiterjeszti a szűrőt a keresés és az áttekintés zavarmentesítéséről alapértelmezés szerint minden eszközolvasásra, kivéve a ha_report_issue-t. Egy rejtett entitás közvetlen olvasása „nem található” választ ad, és a tartalomolvasás, amely azt felszínre hozná, elutasításra kerül. A jelentéseszköz kivételét alább lehet vezérelni. Legjobb szándékú rejtés a véletlen kitettség ellen, nem pedig megerősített biztonsági határ. Előfordulhat az is, hogy többet utasít el a szükségesnél: az olyan olvasás is elutasításra kerülhet, amely csak egy rejtett parancsfájl, jelenet vagy automatizálás kulcsát vagy azonosítóját osztja meg.",
+    "visibility.enforce.help": "Alapértelmezés szerint kiterjeszti a szűrőt a zajcsökkentő kereséstől és áttekintéstől az összes eszközolvasásra, kivéve a ha_report_issue-t. A rejtett entitás közvetlen olvasása „nem található” választ ad, a tartalomolvasás pedig, amely megjelenítene egyet, elutasításra kerül. A jelentéskészítő eszköz kivételét alább lehet szabályozni. Ez egy legjobb erőfeszítésen alapuló elfedés a véletlen kitettség ellen, nem pedig egy megerősített biztonsági határ. Előfordulhat, hogy a szükségesnél többet is elutasít: egy olyan olvasás is elutasításra kerülhet, amely csak egy rejtett parancsfájl, jelenet vagy automatizálás kulcsát vagy azonosítóját osztja meg. Amíg egy parancsfájl, jelenet vagy automatizálás rejtve van, a konfigurációs fájl eszközök (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) elutasítják az azt definiáló fájlokat, a ha_manage_backup pedig elutasítja az adott fájl megtekintését, összehasonlítását, visszaállítását vagy biztonsági mentés készítését róla.",
     "visibility.enforce.only_enforced": "Rejtett entitások olvashatatlanná tétele az eszközolvasások során (alapértelmezés szerint a hibajelentések kivételével)",
     "visibility.enforce.report_issue_help": "Amíg ez ki van kapcsolva, a ha_report_issue és annak összes diagnosztikai kimenete – beleértve a naplókat is – minden hívás során kívül marad a kényszerítés módon, még akkor is, ha a láthatósági adatok épek vagy nem érhetők el. Kapcsolja be az eszköz vizsgálatához és elutasításához, akárcsak a többi olvasást.",
     "visibility.enforce.restrict_report_issue": "Kényszerítés mód alkalmazása a ha_report_issue-ra",
@@ -622,7 +622,7 @@
     },
     "ha_config_get_automation": {
       "title": "Automatizálási konfiguráció lekérése",
-      "description": "Home Assistant automatizálás tárolt konfigurációjának lekérése."
+      "description": "Home Assistant automatizálás konfigurációjának lekérése."
     },
     "ha_config_get_calendar_events": {
       "title": "Naptáresemények lekérése",
@@ -846,7 +846,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Energiavezérlőpult beállításainak kezelése",
-      "description": "A Home Assistant Energia irányítópult beállításainak kezelése: az energia"
+      "description": "A Home Assistant energiairányítópult beállításainak kezelése."
     },
     "ha_manage_hacs": {
       "title": "Piactér kezelése",

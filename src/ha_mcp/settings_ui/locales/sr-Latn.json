@@ -148,7 +148,7 @@
     "visibility.boundary": "Bez režima primene (ispod), ovo je smanjenje buke, a ne kontrola pristupa: skriveni entitet se i dalje vraća direktnim čitanjem njegovog entity_id-ja i i dalje se pojavljuje u automatizacijama, kontrolnim tabama i sadržaju šablona. Nemojte se oslanjati samo na filter kao na bezbednosnu granicu.",
     "visibility.enabled": "Omogući filter vidljivosti entiteta",
     "visibility.enforce.title": "Režim primene",
-    "visibility.enforce.help": "Proširuje filter sa raščišćavanja pretrage i pregleda na svako čitanje alata, osim za ha_report_issue po defaultu. Direktno čitanje skrivenog entiteta vraća \"nije pronađeno\", a čitanje sadržaja koje bi ga prikazalo se odbija. Izuzetak za alat za izveštavanje se kontroliše ispod. Skrivanje po principu najboljeg truda protiv slučajnog izlaganja, a ne očvršćena bezbednosna granica. Takođe može odbiti više nego što je potrebno: čitanje koje deli samo ključ ili ID skrivene skripte, scene ili automatizacije takođe može biti odbijeno.",
+    "visibility.enforce.help": "Proširuje filter sa pretrage i pregleda na svako čitanje alata podrazumevano, osim za ha_report_issue. Direktno čitanje sakrivenog entiteta vraća „nije pronađeno”, a čitanje sadržaja koje bi ga prikazalo se odbija. Izuzetak za alat za izveštavanje je kontrolisan ispod. Sakrivanje po najboljem nudi zaštitu od slučajnog izlaganja, a ne čvrstu bezbednosnu granicu. Takođe može odbiti više nego što je potrebno: čitanje koje deli samo ključ ili ID sakrivene skripte, scene ili automatizacije takođe može biti odbijeno. Dok je skripta, scena ili automatizacija sakrivena, alati za konfiguracione fajlove (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) odbijaju fajl koji je definiše, a ha_manage_backup odbija da pregleda, uporedi, vrati ili napravi rezervnu kopiju tog fajla.",
     "visibility.enforce.only_enforced": "Učini skrivene entitete nečitljivim u svim čitanjima alata (osim izveštaja o problemima po defaultu)",
     "visibility.enforce.report_issue_help": "Dok je ovo isključivo, ha_report_issue i sav njegov dijagnostički izlaz — uključujući dnevnike — ostaju izvan režima primene pri svakom pozivu, čak i kada su podaci o vidljivosti ispravni ili nedostupni. Uključite ovo da biste skenirali i odbili taj alat kao i druga čitanja.",
     "visibility.enforce.restrict_report_issue": "Primeni režim primene na ha_report_issue",
@@ -622,7 +622,7 @@
     },
     "ha_config_get_automation": {
       "title": "Preuzmi konfiguraciju automatizacije",
-      "description": "Dobijte sačuvanu konfiguraciju Home Assistant automatizacije."
+      "description": "Preuzmi konfiguraciju Home Assistant automatizacije."
     },
     "ha_config_get_calendar_events": {
       "title": "Preuzmi kalendarske događaje",
@@ -846,7 +846,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Upravljaj željama energetske kontrolne table",
-      "description": "Upravljajte podešavanjima kontrolne table za energiju u sistemu Home Assistant: energija"
+      "description": "Upravljaj podešavanjima Home Assistant energetske kontrolne table."
     },
     "ha_manage_hacs": {
       "title": "Upravljaj Marketplace-om",

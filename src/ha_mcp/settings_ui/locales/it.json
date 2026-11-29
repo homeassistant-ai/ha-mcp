@@ -148,7 +148,7 @@
     "visibility.boundary": "Senza la modalità di applicazione rigorosa (qui sotto) questo riduce il rumore, non controlla l'accesso: un'entità nascosta viene comunque restituita da una lettura diretta del suo entity_id e compare ancora nei contenuti di automazioni, dashboard e template. Non considerare il filtro da solo come un confine di sicurezza.",
     "visibility.enabled": "Attiva il filtro di visibilità delle entità",
     "visibility.enforce.title": "Modalità di applicazione rigorosa",
-    "visibility.enforce.help": "Estende il filtro dalla ricerca di alleggerimento e dalla panoramica a ogni lettura di strumenti tranne ha_report_issue per impostazione predefinita. Una lettura diretta di un'entità nascosta restituisce \"non trovato\" e una lettura di contenuti che ne mostrerebbe una viene rifiutata. L'eccezione dello strumento di segnalazione è controllata di seguito. Occultamento a massimo sforzo contro l'esposizione accidentale, non un confine di sicurezza blindato. Può anche rifiutare più del necessario: una lettura che condivide solo la chiave o l'ID di uno script, una scena o un'automazione nascosti potrebbe essere rifiutata anch'essa.",
+    "visibility.enforce.help": "Estende il filtro dalla ricerca di pulizia e dalla panoramica a ogni lettura di strumenti tranne ha_report_issue per impostazione predefinita. Una lettura diretta di un'entità nascosta restituisce \"non trovato\" e una lettura di contenuto che ne mostrerebbe una viene rifiutata. L'eccezione dello strumento di segnalazione è controllata di seguito. Occultamento a massimo sforzo contro l'esposizione accidentale, non un confine di sicurezza blindato. Può anche rifiutare più del necessario: una lettura che condivide solo la chiave o l'ID di uno script, una scena o un'automazione nascosti potrebbe essere rifiutata anch'essa. Mentre uno script, una scena o un'automazione sono nascosti, gli strumenti dei file di configurazione (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) rifiutano un file che li definisce, e ha_manage_backup rifiuta di visualizzare, confrontare, ripristinare o eseguire un backup di quel file.",
     "visibility.enforce.only_enforced": "Rendi le entità nascoste illeggibili in tutte le letture degli strumenti (tranne i rapporti di problemi per impostazione predefinita)",
     "visibility.enforce.report_issue_help": "Mentre questo è disattivato, ha_report_issue e tutta la sua emissione diagnostica, inclusi i log, rimangono al di fuori della modalità di applicazione a ogni chiamata, anche quando i dati di visibilità sono integri o non disponibili. Attivalo per scansionare e rifiutare tale strumento come le altre letture.",
     "visibility.enforce.restrict_report_issue": "Applica la modalità di applicazione a ha_report_issue",
@@ -653,7 +653,7 @@
     },
     "ha_config_get_automation": {
       "title": "Ottieni la configurazione di un'automazione",
-      "description": "Ottieni la configurazione memorizzata di un'automazione di Home Assistant."
+      "description": "Ottieni la configurazione di un'automazione di Home Assistant."
     },
     "ha_config_get_calendar_events": {
       "title": "Ottieni gli eventi del calendario",
@@ -877,7 +877,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Gestisci le preferenze della dashboard Energia",
-      "description": "Gestisci le preferenze del cruscotto energetico di Home Assistant: la sua energia"
+      "description": "Gestisci le preferenze del cruscotto Energy di Home Assistant."
     },
     "ha_manage_hacs": {
       "title": "Gestisci Marketplace",
