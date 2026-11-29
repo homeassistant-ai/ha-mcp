@@ -295,7 +295,7 @@ ingress:
           <details class="mt-4">
             <summary class="cursor-pointer text-sm text-slate-300 font-medium hover:text-slate-100">Running on Home Assistant OS? Use the Cloudflared app</summary>
             <p class="text-slate-300 text-sm mt-3 mb-2">If your ha-mcp is the HA app, install the Cloudflared app alongside it and route the tunnel to the MCP app's port:</p>
-            <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbrenner-tobias%2Faddon-cloudflared" target="_blank" rel="noopener noreferrer" class="inline-block mt-1 mb-2">
+            <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhomeassistant-apps%2Frepository" target="_blank" rel="noopener noreferrer" class="inline-block mt-1 mb-2">
               <img src="https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg" alt="Add Cloudflared App" />
             </a>
             <p class="text-slate-300 text-sm mb-2">In the Cloudflared app configuration:</p>

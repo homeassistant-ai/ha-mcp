@@ -161,7 +161,7 @@ Use the **Cloudflared app** for a dedicated tunnel:
 
 ##### Install Cloudflared App
 
-[![Add Cloudflared Repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbrenner-tobias%2Faddon-cloudflared)
+[![Add Cloudflared Repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhomeassistant-apps%2Frepository)
 
 ##### Configure Cloudflared
 
@@ -172,23 +172,17 @@ Add to Cloudflared app configuration:
 ```yaml
 additional_hosts:
   - hostname: ha-mcp  # Named tunnel (requires Cloudflare account)
-    service: http://localhost:9583
+    service: http://homeassistant:9583
 ```
 
 Or with a custom domain (requires DNS setup in Cloudflare):
 ```yaml
 additional_hosts:
   - hostname: ha-mcp.yourdomain.com
-    service: http://localhost:9583
+    service: http://homeassistant:9583
 ```
 
-**If `localhost` doesn't reach the MCP app** (the Cloudflared app tunnels from inside its own container), point the tunnel at the MCP app's container hostname instead — find it on the MCP Server app's **Information** page (e.g. `b37de126-ha-mcp`):
-
-```yaml
-additional_hosts:
-  - hostname: ha-mcp.yourdomain.com
-    service: http://<your-prefix>-ha-mcp:9583
-```
+The Cloudflared app tunnels from inside its own container, so `localhost` is that container, not the MCP app. `homeassistant` reaches the host the MCP app listens on; the MCP app's hostname from its **Information** page (e.g. `http://b37de126-ha-mcp:9583`) works too.
 
 ##### Authenticate and Get Your Public URL
 
@@ -238,7 +232,7 @@ Cloudflare's "Block AI training bots" feature blocks requests from AI/LLM client
 
 **Also check geo / country blocking.** Most AI/LLM services connect from US-based cloud infrastructure, so if a Cloudflare WAF rule blocks US IP addresses (or only allows your own country), your client cannot connect even with AI-bot blocking disabled. Allow your AI provider's IP ranges — Claude.ai connects from Anthropic's network, `160.79.104.0/21` (see [Anthropic's IP ranges](https://platform.claude.com/docs/en/api/ip-addresses)).
 
-See [Cloudflared app documentation](https://github.com/brenner-tobias/addon-cloudflared/blob/main/cloudflared/DOCS.md) for advanced configuration.
+See [Cloudflared app documentation](https://github.com/homeassistant-apps/app-cloudflared/blob/main/cloudflared/DOCS.md) for advanced configuration.
 
 </details>
 
