@@ -9,6 +9,13 @@ history from before the fork.
 -->
 
 
+## v3.0.7.dev2 (2026-11-29)
+
+- The webhook no longer passes Cloudflare's `cf-*` request headers on to the
+  MCP Server app. With Home Assistant behind Cloudflare, the app's
+  `cloudflare_access` check read them as a request from Cloudflare and refused
+  every webhook call (#3256).
+
 ## v3.0.7.dev1 (2026-11-27)
 
 The dev version advances after the promotion of `3.0.6.dev4` to stable

@@ -105,6 +105,11 @@ def load_start(variant: Variant) -> ModuleType:
     return module
 
 
+def cloudflare_headers_dropped(variant: Variant) -> bool:
+    """The relay drops Cloudflare's ``cf-*`` headers (#3256)."""
+    return 'startswith("cf-")' in variant.component_src("__init__.py")
+
+
 def relay_total_unbounded(variant: Variant) -> bool:
     """The relay session drops the wall-clock ``total`` bound so long-lived
     MCP response streams survive."""
