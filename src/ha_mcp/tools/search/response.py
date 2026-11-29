@@ -33,6 +33,7 @@ _CONFIG_BUCKETS: tuple[str, ...] = (
     "scripts",
     "scenes",
     "helpers",
+    "config_entries",
     "dashboards",
 )
 
@@ -70,7 +71,10 @@ ENTITIES_BRANCH_SKIP_KEYS: tuple[str, ...] = (
 # response-key (``automations`` etc.); the ``search_types`` token is the
 # singular (drop the trailing ``s``). Deriving keeps the two lists in
 # lockstep — adding a new bucket auto-extends the allowed set.
-_VALID_SEARCH_TYPES: frozenset[str] = frozenset(b[:-1] for b in _CONFIG_BUCKETS)
+_VALID_SEARCH_TYPES = frozenset(
+    "config_entry" if bucket == "config_entries" else bucket[:-1]
+    for bucket in _CONFIG_BUCKETS
+)
 
 
 def _validate_search_types(parsed: list[str] | None) -> None:
@@ -642,6 +646,7 @@ class _ResolvedSearch:
     registry_eligible: bool
     body_eligible: bool
     body_skipped_by_intent_gate: bool
+    entry_references: bool = False
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

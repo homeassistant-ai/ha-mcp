@@ -72,15 +72,28 @@ async def test_dependency_search_identifies_entries_without_returning_their_sett
         options_entry.entry_id,
     }
     assert _SECRET not in json.dumps(result)
-    assert all("data" not in row and "options" not in row for row in result["config_entries"])
+    assert all(
+        "data" not in row and "options" not in row for row in result["config_entries"]
+    )
 
 
 async def test_component_reports_the_reference_core_found_in_a_script_target(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    await _set_up(hass, "script", {"kitchen": {"sequence": [
-        {"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}
-    ]}})
+    await _set_up(
+        hass,
+        "script",
+        {
+            "kitchen": {
+                "sequence": [
+                    {
+                        "action": "light.turn_on",
+                        "target": {"entity_id": "light.kitchen"},
+                    }
+                ]
+            }
+        },
+    )
     result = await _search(component_ws, query="light.kitchen", search_types=["script"])
     (script,) = result["scripts"]
     assert script["match_in_references"]

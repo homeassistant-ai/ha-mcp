@@ -101,7 +101,7 @@ async def test_search_joins_and_matches_every_registry_dimension(
         assert hits[0]["entity_id"] == "light.lamp"
 
 
-async def test_the_computed_name_alias_is_neither_listed_nor_matched(
+async def test_the_computed_name_alias_uses_cores_display_name(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
     entity_registry: er.EntityRegistry,
@@ -117,7 +117,7 @@ async def test_the_computed_name_alias_is_neither_listed_nor_matched(
 
     (hit,) = await _entities(component_ws, query="reading light")
 
-    assert hit["aliases"] == ["reading light"]
+    assert hit["aliases"] == ["Desk Lamp", "reading light"]
     assert await _entities(component_ws, query="singleton") == []
 
 

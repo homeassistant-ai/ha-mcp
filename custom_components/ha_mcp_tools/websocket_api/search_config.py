@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.components import automation, script
+from homeassistant.components.homeassistant import scene
+from homeassistant.core import HomeAssistant, valid_entity_id
 
 from ..helper_collections import collection_owner
 from .constants import (
@@ -25,6 +27,12 @@ from .registry import (
 )
 from .search_score import _config_score
 from .secrets import _scrub_secret_values
+
+_REFERENCING_ENTITIES = {
+    "automation": automation.automations_with_entity,
+    "script": script.scripts_with_entity,
+    "scene": scene.scenes_with_entity,
+}
 
 
 # --- Config surfaces (automation/script/scene) -------------------------------
@@ -57,6 +65,11 @@ def search_config_surface(
 
     name_key = "name" if domain == SEARCH_TYPE_SCENE else "alias"
     results: list[dict[str, Any]] = []
+    references = (
+        set(_REFERENCING_ENTITIES[domain](hass, query_lower))
+        if valid_entity_id(query_lower) and not (omit and omit(query_lower))
+        else set()
+    )
     for entity in entities:
         entity_id = getattr(entity, "entity_id", None)
         if not entity_id:
@@ -76,9 +89,9 @@ def search_config_surface(
                 exact=exact,
                 secret_values=secret_values,
             )
-            if scored is None:
+            if scored is None and entity_id not in references:
                 continue
-            score, match_in_name, match_in_config = scored
+            score, match_in_name, match_in_config = scored or (100, False, False)
         # Search matches the running configuration. Return the editor's saved
         # definition by ID; Core can normalize action syntax during loading.
         config_out = saved_bodies.get(item_id) if saved_bodies and item_id else None
@@ -100,6 +113,7 @@ def search_config_surface(
             "score": score,
             "match_in_name": match_in_name,
             "match_in_config": match_in_config,
+            "match_in_references": entity_id in references,
             "config": config_out,
         }
         if missing_editor_body:

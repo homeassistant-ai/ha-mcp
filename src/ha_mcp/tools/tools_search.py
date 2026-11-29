@@ -50,11 +50,13 @@ from .search.overview import (
 )
 from .search.response import (
     _compute_eligibility,
+    _merge_partial_reason,
     _omit_empty_warnings,
     _ResolvedSearch,
     _validate_search_types,
 )
 from .search.state import StateMixin
+from .smart_search.graph import is_entity_id_shaped
 from .tool_hints import read_only_hints
 
 
@@ -86,6 +88,34 @@ def _check_editor_body_support(
             None, "automation and script definition searches may be incomplete"
         )
     ]
+
+
+def _describe_entry_search(
+    response: dict[str, Any],
+    req: _ResolvedSearch,
+    caps: ComponentCaps | None,
+    component_answered: bool,
+) -> None:
+    if not req.body_eligible or (
+        req.parsed_search_types is not None
+        and "config_entry" not in req.parsed_search_types
+    ):
+        return
+    if component_answered and req.entry_references:
+        if req.parsed_search_types is None:
+            response["search_types"] = [*response["search_types"], "config_entry"]
+        return
+    if is_entity_id_shaped(req.query_text) or req.parsed_search_types is not None:
+        reason = (
+            "The component did not search integration settings for entity references."
+        )
+        if not req.entry_references:
+            reason = component_unusable_warning(
+                caps, "integration settings were not searched for entity references"
+            )
+        response.setdefault("warnings", []).append(reason)
+        response["partial"] = True
+        _merge_partial_reason(response, reason)
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -151,9 +181,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Configuration types to include in body search: 'automation', 'script',"
-                    " 'scene', 'helper', 'dashboard'. Explicitly providing this selects "
+                    " 'scene', 'helper', 'config_entry', 'dashboard'. Explicitly providing this selects "
                     "configuration-only search and skips entities. Omit it for entity "
-                    "discovery. Default = automation+script+scene+helper."
+                    "discovery. A full entity ID also finds integration entries whose settings "
+                    "reference it. Entry results contain the domain, entry ID and title."
                 ),
             ),
         ] = None,
@@ -274,7 +305,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "state. Distinct from `result_fields` (which projects "
                     "each entity record's keys). Available keys: success, "
                     "query, entities, automations, scripts, scenes, "
-                    "helpers, dashboards, search_types, search_type, "
+                    "helpers, config_entries, dashboards, search_types, search_type, "
                     "entity_total_matches, config_total_matches, count, "
                     "offset, limit, has_more, next_offset, "
                     "entity_has_more, entity_next_offset, "
@@ -416,6 +447,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 )
             )
 
+        caps = await get_component_caps(self._client)
+        supports_references = component_supports(caps, "search_entry_references")
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,
@@ -436,12 +469,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             registry_eligible=registry_eligible,
             body_eligible=body_eligible,
             body_skipped_by_intent_gate=body_skipped_by_intent_gate,
+            entry_references=supports_references,
         )
 
         if not _component_serves_search_types(req):
             return _omit_empty_warnings(await self._legacy_ha_search(req, ctx))
 
-        caps = await get_component_caps(self._client)
         naming: ComponentNaming = "absent"
         if caps is not None:
             naming = (
@@ -457,6 +490,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         editor_body_notes = _check_editor_body_support(req, caps)
         if (
             mode_supported
+            and (
+                supports_references or "config_entry" not in (parsed_search_types or ())
+            )
             and component_supports(caps, "search")
             and component_supports(caps, DEVICE_REGISTRY_CHILD_SEMANTICS)
             and (
@@ -491,6 +527,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             and not response.get("config_total_matches"),
         )
         response.setdefault("warnings", []).extend(editor_body_notes + notes)
+        _describe_entry_search(response, req, caps, component_answered)
         return _omit_empty_warnings(response)
 
     @tool(

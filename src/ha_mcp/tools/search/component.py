@@ -76,6 +76,10 @@ def _normalize_component_config_record(
     their body under ``options`` component-side (data-minimized
     ``ConfigEntry.options``); legacy calls the same payload ``config``.
     """
+    if bucket == "config_entries":
+        return {
+            key: rec[key] for key in ("entry_id", "domain", "title", "match_in_config")
+        }
     entity_id = rec.get("entity_id")
     name = rec.get("alias") or rec.get("name") or rec.get("friendly_name")
     out: dict[str, Any] = {}
@@ -101,11 +105,7 @@ def _normalize_component_config_record(
     # True when Home Assistant's reference graph named this config as
     # referencing the queried entity (#2258). Independent of
     # ``match_in_config``: a config the graph confirms but whose body was
-    # unreadable carries this flag alone. Always False on the component route,
-    # which consults no graph because its in-process scan already reads the
-    # YAML and has no fetch budget, so it has neither blind spot the graph
-    # covers. Read it as "the graph named this one", never as "the graph found
-    # nothing".
+    # unreadable carries this flag alone.
     out["match_in_references"] = bool(rec.get("match_in_references"))
     if include_config:
         config = rec.get("config")
@@ -127,7 +127,7 @@ def _normalize_component_config_record(
 # while the dashboards leg fills that bucket and the server merges the two
 # (issue #2289) — only the wire request drops it.
 _COMPONENT_BODY_SEARCH_TYPES: frozenset[str] = frozenset(
-    {"automation", "script", "scene", "helper"}
+    {"automation", "script", "scene", "helper", "config_entry"}
 )
 
 
@@ -182,6 +182,8 @@ def _component_body_search_types(req: _ResolvedSearch) -> list[str]:
     serves that bucket instead (issue #2289).
     """
     parsed = req.parsed_search_types or ["automation", "script", "scene", "helper"]
+    if req.entry_references and req.parsed_search_types is None:
+        return [*parsed, "config_entry"]
     return [t for t in parsed if t != _DASHBOARD_SEARCH_TYPE]
 
 
@@ -338,6 +340,7 @@ def _merge_sort_key(record: dict[str, Any]) -> str:
         record.get("entity_id")
         or record.get("id")
         or record.get("name")
+        or record.get("entry_id")
         or record.get("url_path")
         or ""
     )

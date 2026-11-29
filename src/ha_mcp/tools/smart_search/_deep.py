@@ -8,6 +8,7 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantAPIError
+from ...storage_helper_types import SIMPLE_HELPER_TYPES
 from ..component_api import component_supports, get_component_caps
 from ..dashboard_read_errors import no_stored_config
 from ..helpers import exception_to_structured_error, safe_progress
@@ -712,8 +713,8 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
     @staticmethod
     def _build_helper_registry_map(
         prefetched_registry: Any,
-        helper_types: set[str],
-    ) -> dict[str, tuple[str, str | None]]:
+        helper_types: frozenset[str],
+    ) -> dict[tuple[str, str], tuple[str, str | None]]:
         """Map each input_* helper's storage ``unique_id`` to current ``(entity_id, name)``.
 
         Derived from the entity-registry snapshot the ha_search orchestrator
@@ -737,7 +738,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             isinstance(prefetched_registry, dict) and prefetched_registry.get("success")
         ):
             return {}
-        out: dict[str, tuple[str, str | None]] = {}
+        out: dict[tuple[str, str], tuple[str, str | None]] = {}
         for entry in prefetched_registry.get("result") or []:
             if not isinstance(entry, dict):
                 continue
@@ -748,7 +749,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             if not uid or not entity_id:
                 continue
             current_name = entry.get("name") or entry.get("original_name")
-            out[uid] = (entity_id, current_name)
+            out[entry["platform"], uid] = (entity_id, current_name)
         return out
 
     async def search_helper_type(
@@ -758,7 +759,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         exact_match: bool,
         semaphore: asyncio.Semaphore,
         *,
-        registry_by_uid: dict[str, tuple[str, str | None]] | None = None,
+        registry_by_uid: dict[tuple[str, str], tuple[str, str | None]] | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         """Fetch one input_* helper type via WS list and return query matches.
 
@@ -805,7 +806,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     # helper isn't in the snapshot (or no snapshot was handed
                     # down at all).
                     reg_entity_id, reg_name = registry_by_uid.get(
-                        helper_id, (None, None)
+                        (helper_type, helper_id), (None, None)
                     )
                     entity_id = reg_entity_id or f"{helper_type}.{helper_id}"
                     display_name = reg_name or storage_name
@@ -888,17 +889,11 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         direct ``deep_search`` path yields an empty map and
         storage-name-only matching.
         """
-        helper_types = [
-            "input_boolean",
-            "input_number",
-            "input_select",
-            "input_text",
-            "input_datetime",
-            "input_button",
-        ]
+        # Zones, people and tags have their own pages in Home Assistant.
+        helper_types = SIMPLE_HELPER_TYPES.difference({"zone", "person", "tag"})
 
         registry_by_uid = self._build_helper_registry_map(
-            prefetched_registry, set(helper_types)
+            prefetched_registry, helper_types
         )
 
         results: list[dict[str, Any]] = []
@@ -912,7 +907,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     semaphore,
                     registry_by_uid=registry_by_uid,
                 )
-                for ht in helper_types
+                for ht in sorted(helper_types)
             ],
             return_exceptions=True,
         )
