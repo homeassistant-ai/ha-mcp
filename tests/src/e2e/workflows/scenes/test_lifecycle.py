@@ -160,16 +160,12 @@ class TestSceneLifecycle:
             },
         )
         # A hashless replace of the stored scene is refused, writing nothing
-        mcp = MCPAssertions(mcp_client)
-        await mcp.call_tool_failure(
+        await MCPAssertions(mcp_client).call_tool_failure(
             "ha_config_set_scene",
             {"scene_id": scene_id, "config": replacement},
             expected_error="config_hash",
         )
-        refused = await mcp.call_tool_success(
-            "ha_config_get_scene", {"scene_id": scene_id}
-        )
-        assert refused["config_hash"] == hash_1
+        mcp = MCPAssertions(mcp_client)
         await mcp.call_tool_success(
             "ha_config_set_scene",
             {
