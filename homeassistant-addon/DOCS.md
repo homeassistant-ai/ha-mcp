@@ -216,7 +216,7 @@ https://ha-mcp-<random>.cfargotunnel.com/private_zctpwlX7ZkIAr7oqdfLPxw
 **Benefits:**
 - No port forwarding required
 - Automatic HTTPS encryption
-- Optional Cloudflare Zero Trust authentication
+- Optional Cloudflare Zero Trust authentication, checked by the app too when [`cloudflare_access`](#cloudflare_access) is set
 - Centrally managed with other Home Assistant services
 
 **Note on Quick Tunnels:** True Quick Tunnel mode (temporary `*.trycloudflare.com` URLs without account) requires running `cloudflared tunnel --url http://localhost:9583` directly via CLI or Docker, which is not supported by this app. The Home Assistant Cloudflared app uses named tunnels that require a Cloudflare account for authentication and management.
@@ -620,6 +620,17 @@ These tools cannot be disabled and keep running even when listed: `ha_search`, `
 **Default:** empty
 
 Comma-separated tool names to pin. Pinned tools appear at the top of the **Tools** tab and stay pinned in the web UI until you remove them here. Useful with `enable_tool_search`.
+
+### cloudflare_access
+
+**Default:** both fields empty (off)
+
+For the [Cloudflared app](#option-b-cloudflared-app-no-existing-reverse-proxy-needed) setup with a [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/) application in front of the tunnel's hostname, for example one with [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) so web clients such as Claude.ai and ChatGPT sign in through Access. Cloudflare asks the MCP server to check the token Access forwards; these fields turn that check on.
+
+- **Team domain** (`team_domain`): your Zero Trust team name or domain, for example `myteam` or `myteam.cloudflareaccess.com`.
+- **Application audience (AUD) tag** (`audience`): in Cloudflare Zero Trust, **Access controls** → **Applications** → your application → **Edit** → **Additional settings**.
+
+Once both are set, a request that comes through Cloudflare must carry a valid `Cf-Access-Jwt-Assertion` signed by your team for that application, or it gets `403`. Clients on your local network and Home Assistant ingress do not pass through Cloudflare and keep using the secret path as before; the secret path is still needed through the tunnel too. With only one field set, every request through Cloudflare is refused. Restart the app after changing them.
 
 ---
 
