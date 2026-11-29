@@ -989,11 +989,7 @@ async def _log_inbound_request(
 
 
 def _forward_headers(request: web.Request) -> dict[str, str]:
-    """Copy the request headers minus hop-by-hop headers for the upstream call.
-
-    Cloudflare's ``cf-*`` headers describe the client's hop to Home Assistant;
-    the app's port reads them as a request Cloudflare sent it directly (#3256).
-    """
+    """Copy the request headers minus hop-by-hop and Cloudflare (#3256) ones."""
     forward_headers = {}
     for key, value in request.headers.items():
         if key.lower().startswith("cf-") or key.lower() in (
