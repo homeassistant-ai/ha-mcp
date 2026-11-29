@@ -1242,6 +1242,22 @@ automation:
             url: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
 ```
 
+A dashboard shortcut has no token to name, so it can ask for the pending list
+itself. `/ha-mcp?tab=tool-security-policies&focus=pending` opens the tab and
+scrolls to the list once it has rendered:
+
+```yaml
+type: button
+name: Approvals
+icon: mdi:shield-check
+tap_action:
+  action: navigate
+  navigation_path: /ha-mcp?tab=tool-security-policies&focus=pending
+```
+
+A link that does carry a `token` still scrolls to that request's card; `focus`
+only applies when no token is given.
+
 The event data carries `token`, `tool_name`, `args`, `created_at` and
 `expires_at`, plus `matched_rule` whenever a rule matched the call. A policy
 can also gate a call no rule matched — through one of the fail-safes for raw
