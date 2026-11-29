@@ -1,7 +1,9 @@
-"""The unit suite logs at DEBUG whatever the verbosity.
+"""The unit suite logs at INFO whatever the verbosity.
 
 Core's test plugin turns DEBUG on only when pytest runs verbose, so without the
-suite's own setting a quiet run takes other code paths than a verbose one.
+suite's own setting a quiet run takes other code paths than a verbose one. At
+DEBUG, every test's captured log is many times larger, and pytest keeps it
+until the run ends.
 """
 
 import logging
@@ -14,11 +16,11 @@ QUIET_RUN = "HA_MCP_UNIT_LOG_LEVEL_QUIET_RUN"
 REPO = Path(__file__).resolve().parents[3]
 
 
-def test_a_quiet_run_logs_at_debug() -> None:
-    """Checked in a quiet pytest of its own: this run may be verbose, where
-    Core's plugin sets the level and a missing setting would not show."""
+def test_quiet_and_verbose_runs_log_at_info() -> None:
+    """Checked here and in a quiet pytest of its own: the repository's options
+    make this run verbose, where Core's plugin turns DEBUG on."""
+    assert logging.getLogger().level == logging.INFO
     if os.environ.get(QUIET_RUN):
-        assert logging.getLogger().level == logging.DEBUG
         return
     env = {k: v for k, v in os.environ.items() if k != "UNIT_TEST_SHARD"}
     quiet = subprocess.run(
