@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
-from importlib.util import find_spec
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -22,7 +21,6 @@ from homeassistant.setup import async_setup_component
 from custom_components.ha_mcp_tools import websocket_api
 from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp._vendor.fastmcp import Client, FastMCP
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.experimental.transforms.code_mode import GetSchemas
 from ha_mcp._vendor.fastmcp.tools import Tool
 from ha_mcp._vendor.mcp.types import ToolAnnotations
@@ -123,10 +121,6 @@ async def test_registry_name_search_uses_cores_aliases_and_pagination(
     search = SearchTools(
         component_core_client, SmartSearchTools(client=component_core_client)
     )
-    if find_spec("homeassistant.components.search.llm") is None:
-        with pytest.raises(ToolError, match="search tool"):
-            await search.ha_search(query="Sleeping room", registry_type="area")
-        return
     first = await search.ha_search(query="Sleeping room", registry_type="area")
     assert first["area"]["total"] == 6
     assert len(first["area"]["results"]) == 5
