@@ -20,6 +20,7 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 from custom_components.ha_mcp_tools import (
     automation_config,
     card_definitions,
+    config_entry_health,
     config_file_items,
     config_keys,
     config_references,
@@ -158,6 +159,7 @@ async def test_every_command_is_registered_and_config_get_is_not(
         "ha_mcp_tools/core_log_records",
         "ha_mcp_tools/supervisor_log",
         "ha_mcp_tools/log_time_window",
+        config_entry_health.WS_CONFIG_ENTRY_HEALTH,
     }
     assert "ha_mcp_tools/config_get" not in registered
 

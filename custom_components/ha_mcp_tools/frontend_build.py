@@ -28,7 +28,7 @@ _ALIAS_RE = re.compile(
 )
 
 _ENGINE_JS = r"""
-var REG = {}, CACHE = {}, STRUCTS = {}, PURE = {}, MODS = {};
+var REG = {}, CACHE = {}, STRUCTS = {}, PURE = {}, MODS = {}, SETTLED;
 var ANY = new Proxy(function () {}, {
   get: function (t, k) {
     if (k === Symbol.toPrimitive) return function () { return ''; };
@@ -155,6 +155,22 @@ function engine(op, p) {
       var f = MODS[String(p.id)][p.name];
       return { value: plain(typeof f === 'function' ? f.apply(null, p.args) : f) };
     }
+    if (op === 'apply_async') {
+      // A fetch helper, handed a call that answers with what Core returned,
+      // in each form the frontend passes one: callWS, or a connection.
+      SETTLED = undefined;
+      var answer = function () { return Promise.resolve(p.reply); };
+      answer.callWS = answer;
+      answer.sendMessagePromise = answer;
+      Promise.resolve(PURE[p.key](answer)).then(
+        function (v) { SETTLED = { value: plain(v) }; },
+        function (e) { SETTLED = { error: String(e) }; }
+      );
+      return { value: null };
+    }
+    if (op === 'settled') {
+      return SETTLED === undefined ? { error: 'not settled' } : SETTLED;
+    }
     if (op === 'field_types') {
       function fields(s, depth) {
         var out = {};
@@ -252,6 +268,30 @@ def _expr_end(s: str, i: int) -> int:
 _ASYNC_DEPENDENCY_RE = re.compile(
     r"\(([\w$]+)=\(([\w$]+)\.then\?\(await \2\)\(\):\2\)\[0\]\)"
 )
+
+
+_EXPORT_MAP_RE = re.compile(r"\.d\([\w$]+,\{[^}]*\},\{")
+_EXPORT_KEY_RE = re.compile(r"([\w$]+):")
+
+
+def _export_map(body: str) -> dict[str, str]:
+    """The module's export map written inline, ``.d(exports,{},{name:value})``:
+    each name with its value expression."""
+    m = _EXPORT_MAP_RE.search(body)
+    if m is None:
+        return {}
+    entries = body[m.end() : _balanced_end(body, m.end() - 1) - 1]
+    exports: dict[str, str] = {}
+    at = 0
+    while (key := _EXPORT_KEY_RE.match(entries, at)) is not None:
+        end = _expr_end(entries, key.end())
+        exports[key.group(1)] = entries[key.end() : end]
+        at = end + 1
+    return exports
+
+
+def _inline_export(body: str, name: str) -> str | None:
+    return _export_map(body).get(name)
 
 
 def _local_definition(body: str, name: str) -> str | None:
@@ -402,6 +442,50 @@ class FrontendBuild:
             self._resolve_export(needed[0], needed[1], {}, 0, inert_ok=False)
         raise ValueError("unresolved references")
 
+    def export_definitions(self, module_id: str) -> dict[str, str]:
+        """Each name of the module's inline export map with the code it
+        exports: its own expression, or the definition of the local it names."""
+        body = self._module_body(module_id)
+        out: dict[str, str] = {}
+        for name, value in _export_map(body).items():
+            local = re.fullmatch(r"(?:\(\)=>)?([\w$]+)", value)
+            definition = _local_definition(body, local.group(1)) if local else None
+            out[name] = definition or value
+        return out
+
+    def run_fetch(self, module_id: str, name: str, reply: Any) -> Any:
+        """Await the frontend's fetch helper ``name`` of ``module_id`` on the
+        answer Core gave its WebSocket command, so the helper's own handling of
+        that answer applies."""
+        # Only the helper's own code runs: its module may start browser APIs.
+        expr = self.export_definitions(module_id)[name]
+        key = f"{module_id}:{expr}"
+        if key not in self._expressions:
+            self._evaluate("export", self._module_body(module_id), expr, key)
+            self._expressions.add(key)
+        engine = self._engine
+
+        def settle() -> Any:
+            # On the engine's own thread: start the helper, run its promise
+            # jobs and read the result as one step, so no other call lands in
+            # between.
+            started = engine._call(
+                "apply_async", {"key": key, "reply": reply}, run_gc=False
+            )
+            if "error" in started:
+                return started
+            while engine._context.execute_pending_job():
+                pass
+            return engine._call("settled", {}, run_gc=False)
+
+        # Held the way Function.__call__ holds it: the caller takes the lock,
+        # the engine's thread does the work.
+        with engine._lock:
+            out = engine._threadpool.submit(settle).result()
+        if "error" in out:
+            raise ValueError(out["error"])
+        return out["value"]
+
     def _js(self, op: str, payload: Any) -> Any:
         # run_gc=True (quickjs-ng's default) calls Context.gc() after every call:
         # Python's full gc.collect() and QuickJS's JS_RunGC(), under the GIL. Over
@@ -500,7 +584,11 @@ class FrontendBuild:
         ref = re.search(
             r"(?<=[{,])" + re.escape(exported) + r":(?:\(\)=>)?([\w$]+)(?=[,}])", source
         )
-        definition = _local_definition(source, ref.group(1)) if ref else None
+        definition = (
+            _local_definition(source, ref.group(1))
+            if ref
+            else _inline_export(source, exported)
+        )
         if definition:
             self._evaluate(
                 "export", source, definition, f"{module_id}:{exported}", depth + 1

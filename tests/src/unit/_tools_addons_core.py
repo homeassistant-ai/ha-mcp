@@ -19,6 +19,7 @@ import asyncio
 import json
 import shutil
 import tempfile
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, fields, replace
@@ -590,9 +591,12 @@ def timers(hass: HomeAssistant) -> set[asyncio.TimerHandle]:
 async def armed(
     hass: HomeAssistant, low: float, high: float, besides: set[asyncio.TimerHandle]
 ) -> None:
-    """Return once a timer outside ``besides`` is due in ``low``-``high`` s."""
+    """Return once a timer outside ``besides`` is due in ``low``-``high`` s.
+    Waits on wall time (the timer follows I/O with Core) without a timer."""
     loop = hass.loop
-    for _ in range(10_000):
+    deadline = time.monotonic() + 10
+    due: list[float] = []
+    while time.monotonic() < deadline:
         due = [
             handle.when() - loop.time()
             for handle in timers(hass) - besides

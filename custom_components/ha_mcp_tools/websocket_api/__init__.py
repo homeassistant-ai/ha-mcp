@@ -177,6 +177,11 @@ the info handshake carries no capability entry:
   function on Core's statistics, preferences and states and the connected
   user's dismissals, with its map of the field each slot fills. Read only. See
   ``energy_suggestions.py``.
+* ``ha_mcp_tools/config_entry_health`` — each config entry's health as the
+  integration health dialog rates it, computed by the installed frontend's own
+  function on the entry, its registry rows and states and the Repairs, system
+  log, flow and setup answers the caller passes. Read only. See
+  ``config_entry_health.py``.
 * ``ha_mcp_tools/logbook_events`` — Core's own logbook query run in-process:
   ``EventProcessor`` with the REST flags (``timestamp=False`` ISO ``when``,
   ``include_entity_name=True``) and the ``logbook/get_events`` filter set
@@ -404,6 +409,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .. import (
     automation_config,
+    config_entry_health,
     config_file_items,
     config_keys,
     config_references,
@@ -623,6 +629,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *scene_editor.command_specs(vol),
         *config_keys.command_specs(vol),
         *energy_suggestions.command_specs(vol),
+        *config_entry_health.command_specs(vol),
         *automation_config.command_specs(vol),
         *config_references.command_specs(vol),
         *config_file_items.command_specs(vol),

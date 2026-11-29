@@ -9,6 +9,7 @@ from homeassistant.generated.config_flows import FLOWS
 from .. import (
     automation_config,
     card_definitions,
+    config_entry_health,
     config_file_items,
     config_keys,
     config_references,
@@ -270,6 +271,7 @@ CAPABILITIES: list[str] = [
     scene_editor.CAPABILITY,
     config_keys.CAPABILITY,
     energy_suggestions.CAPABILITY,
+    config_entry_health.CAPABILITY,
     automation_config.CAPABILITY,
     automation_config.SCRIPT_LOOKUP_CAPABILITY,
     config_references.CAPABILITY,
