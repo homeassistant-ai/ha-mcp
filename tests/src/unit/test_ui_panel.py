@@ -869,6 +869,29 @@ class TestBootLink:
             "/api/ha_mcp_tools/ui/app/settings?tab=entity-visibility&ha_lang=en"
         ), (result.errors, src)
 
+    async def test_a_shortcut_can_focus_the_pending_list(
+        self, boot_script: str
+    ) -> None:
+        """A dashboard button has no token to name: it asks for the list."""
+        src, result = _boot_iframe(
+            boot_script,
+            search="?tab=tool-security-policies&focus=pending",
+        )
+
+        assert src == (
+            "/api/ha_mcp_tools/ui/app/settings"
+            "?tab=tool-security-policies&focus=pending&ha_lang=en"
+        ), result.errors
+
+    async def test_an_unknown_focus_never_reaches_the_app(
+        self, boot_script: str
+    ) -> None:
+        src, result = _boot_iframe(boot_script, search="?tab=tools&focus=other")
+
+        assert src == ("/api/ha_mcp_tools/ui/app/settings?tab=tools&ha_lang=en"), (
+            result.errors
+        )
+
 
 class TestPanelRegistration:
     async def test_registers_the_views_and_an_admin_only_iframe_panel(
