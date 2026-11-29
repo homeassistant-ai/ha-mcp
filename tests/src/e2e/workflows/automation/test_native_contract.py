@@ -130,7 +130,8 @@ async def test_fresh_explicit_id_reports_created_then_updated(mcp_client) -> Non
             )
             assert first["operation"] == "created", first
             second = await mcp.call_tool_success(
-                "ha_config_set_automation", {"entity_id": config_id, "config": config}
+                "ha_config_set_automation",
+                {"entity_id": config_id, "config": config, "force_replace": True},
             )
             assert second["operation"] == "updated", second
         finally:

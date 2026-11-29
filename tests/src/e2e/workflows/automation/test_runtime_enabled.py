@@ -81,6 +81,7 @@ async def test_config_write_disable_survives_reload(mcp_client, cleanup_tracker)
         {
             "entity_id": identifier,
             "config": {**config, "description": "changed"},
+            "force_replace": True,
             "enabled": False,
             "wait": False,
         },
@@ -161,6 +162,7 @@ async def test_run_actions_standalone_and_after_write(mcp_client, cleanup_tracke
         {
             "entity_id": identifier,
             "config": {**config, "description": "changed"},
+            "force_replace": True,
             "run_actions": True,
         },
     )

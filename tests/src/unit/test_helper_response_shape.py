@@ -399,7 +399,7 @@ UPDATES: dict[str, Callable[[Any], Awaitable[dict[str, Any]]]] = {
         object_id="test_group", name="Renamed Test Group"
     ),
     "automations": lambda t: t.ha_config_set_automation(
-        entity_id="automation.test_auto", config=AUTOMATION
+        entity_id="automation.test_auto", config=AUTOMATION, force_replace=True
     ),
 }
 
