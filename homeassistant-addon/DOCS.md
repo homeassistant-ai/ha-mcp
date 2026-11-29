@@ -879,7 +879,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_set_todo_item` — Create, update or reorder a todo item in Home Assistant.
 
 ### Utilities
-- `ha_eval_template` — Execute a Jinja2 template render, or an automation condition check, in Home Assistant.
+- `ha_eval_template` — Execute a Jinja2 template render, an automation condition check, or a trigger wait, in Home Assistant.
 - `ha_report_issue` — Get diagnostics and a finished GitHub issue for a bug, agent feedback or a feature request.
 
 ### Zones
