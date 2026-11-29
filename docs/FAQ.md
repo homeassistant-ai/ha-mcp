@@ -253,7 +253,7 @@ In Claude Desktop this often shows up as the server briefly connecting, then "tr
 
 **Cause:** `uv` (which backs `uvx`) ships its own bundled root-certificate store and ignores the operating-system certificate store by default. If anything on your machine intercepts HTTPS — a corporate proxy, Zscaler, or antivirus with HTTPS/SSL scanning (Kaspersky, ESET, Bitdefender, etc.) — it presents a certificate chained to a root your OS trusts but `uv`'s bundled store does not, producing `UnknownIssuer`. This is most common on Windows.
 
-**Fix:** launch the standalone Python HTTP server with `uvx --native-tls --python 3.14 --from ha-mcp@latest ha-mcp-web`. See [#1506](https://github.com/homeassistant-ai/ha-mcp/issues/1506).
+**Fix:** follow the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) steps for uvx (Python). Set the Home Assistant URL and token in the same terminal, then start the server with `uvx --native-tls --python 3.14 --from ha-mcp@latest ha-mcp-web`. See [#1506](https://github.com/homeassistant-ai/ha-mcp/issues/1506).
 
 Connecting to the HA app through `npx mcp-remote` instead? Node.js also ignores the operating-system certificate store by default. Set `NODE_EXTRA_CA_CERTS` in that config's `env` block to the path of the intercepting proxy's root certificate (a `.pem` file), as described in [mcp-remote's VPN certificate notes](https://github.com/punkpeye/mcp-remote#vpn-certs).
 

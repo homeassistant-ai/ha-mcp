@@ -68,7 +68,7 @@ If the demo server works but your local HA (`192.168.x.x`) doesn't:
 
 3. **http:// vs https://** — HA in container mode (Docker, K3s) uses HTTP by default. Use `http://` unless you configured SSL/TLS.
 
-4. **Python 3.14 required** — ha-mcp requires Python 3.14+. Older versions get outdated ha-mcp with known bugs. Run `brew install python@3.14` then `uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web`. If uvx still picks the old Python, add `"--python", "3.14"` to your config args.
+4. **Python 3.14 required** — ha-mcp requires Python 3.14+. Older versions get outdated ha-mcp with known bugs. Run `brew install python@3.14` then `uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web`. Use this command when restarting the standalone server.
 
 See the [FAQ](FAQ.md) for full details.
 
