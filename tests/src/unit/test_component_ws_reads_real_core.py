@@ -588,7 +588,8 @@ async def test_an_unknown_entity_is_not_exposed_rather_than_an_error(
     result = await ws_result(component_ws, WS_EXPOSURE, entity_id="light.ghost")
 
     assert result["exposed_entities"] == {}
-    assert result["entity_info"]["light.ghost"]["domain"] == "light"
+    info = result["entity_info"]["light.ghost"]
+    assert (info["domain"], info["full_name"]) == ("light", None)
 
 
 async def test_an_entity_without_a_state_has_no_live_fields(

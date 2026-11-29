@@ -121,6 +121,21 @@ def _assert_refused_without_mutation(
         # Core's integration lookup is case-sensitive today; normalising the
         # domain is defence in depth, so a mixed-case one is still refused.
         pytest.param({"domain": "HA_MCP_TOOLS"}, id="add-mixed-case"),
+        pytest.param(
+            {"entry_id": _OWN_ENTRY_ID, "entry_settings": {"title": "x"}},
+            id="entry-settings",
+        ),
+        pytest.param(
+            {
+                "entry_id": _OWN_ENTRY_ID,
+                "subentry_id": "s1",
+                "entry_settings": {"title": "x"},
+            },
+            id="subentry-settings",
+        ),
+        pytest.param(
+            {"domain": "ha_mcp_tools", "flow_id": "f1", "ignore": "x"}, id="ignore"
+        ),
     ],
 )
 async def test_set_integration_cannot_alter_ha_mcps_own_entries(

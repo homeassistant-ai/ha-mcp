@@ -9,6 +9,7 @@ from homeassistant.generated.config_flows import FLOWS
 from .. import (
     automation_config,
     card_definitions,
+    config_entry_health,
     config_file_items,
     config_keys,
     config_references,
@@ -175,6 +176,9 @@ CAPABILITIES: list[str] = [
     # composes, as the overview's ``full_name``.
     "entity_enrich_full_name",
     "exposure",
+    # A flag on exposure: each ``entity_info`` row carries ``full_name``, the
+    # name Core composes, as entity_enrich does.
+    "exposure_full_name",
     "config_entries",
     # A flag on config_entries: gates its opt-in ``include_subentry_data``, the
     # scrubbed subentry ``data`` the server's config_subentry backups capture.
@@ -267,6 +271,7 @@ CAPABILITIES: list[str] = [
     scene_editor.CAPABILITY,
     config_keys.CAPABILITY,
     energy_suggestions.CAPABILITY,
+    config_entry_health.CAPABILITY,
     automation_config.CAPABILITY,
     automation_config.SCRIPT_LOOKUP_CAPABILITY,
     config_references.CAPABILITY,

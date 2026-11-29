@@ -450,6 +450,23 @@ async def test_a_browser_step_is_refused_its_flow_aborted_and_nothing_applied(
     assert config_flows(hass) == []
 
 
+async def test_reading_a_reconfigure_that_opens_in_the_browser_keeps_the_entry_read(
+    hass: HomeAssistant, tools: IntegrationTools
+) -> None:
+    """An OAuth reconfigure (Spotify's re-runs the authorization) opens with an
+    external step: the probe has no form to describe, and the entry read stays."""
+    entry = add_hub(hass, opens="external")
+
+    result = await tools.ha_get_integration(
+        entry_id=entry.entry_id, include_reconfigure_schema=True
+    )
+
+    assert result["entry"]["entry_id"] == entry.entry_id
+    assert "reconfigure_schema" not in result
+    assert any("reconfigure schema probe failed" in w for w in result["warnings"])
+    assert config_flows(hass) == []
+
+
 async def test_a_registry_that_cannot_be_read_stops_the_reconfigure(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,

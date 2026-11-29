@@ -12,6 +12,7 @@ through the server's REST client and is read off the same bus.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -248,7 +249,8 @@ async def test_the_pin_never_reaches_the_log(
     )
     assert APPROVAL_RESPONSE_EVENT in ours
     assert "wrong-pin-here" not in ours
-    assert PIN not in ours
+    # Not inside a longer digit run: event timestamps carry ones that contain it.
+    assert re.search(rf"(?<!\d){PIN}(?!\d)", ours) is None
 
 
 @pytest.mark.parametrize(

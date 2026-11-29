@@ -108,6 +108,13 @@ class TestListIntegrations:
 
         # Verify no query was applied
         assert data["query"] is None
+        # Flows in progress are listed only on request.
+        assert "flows_in_progress" not in data
+        flows = assert_mcp_success(
+            await mcp_client.call_tool("ha_get_integration", {"include_flows": True}),
+            "list with flows in progress",
+        )["flows_in_progress"]
+        assert isinstance(flows, list)
 
         logger.info("All integrations listed successfully")
 

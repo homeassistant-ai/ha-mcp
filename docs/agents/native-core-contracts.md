@@ -315,10 +315,12 @@ helper flows) the component's `ha_mcp_tools/flow_outline` bridge (capability
 and a form response lists them as `later_forms`; a form or next step Core
 computes from the answers is marked as such, never evaluated or copied.
 A `flow_id` continues only the flow opened for
-the call's target; one the server no longer holds (it restarted) is bound by
-Core's own record of the flow, read through the component's
-`ha_mcp_tools/flow_record` bridge (capability `flow_record`), and refused
-without it. The one thing the dialog does that Core does not is post back the
+the call's target; one the server no longer holds (it restarted, or Core
+opened the flow itself) is bound by Core's own record of the flow, read
+through the component's `ha_mcp_tools/flow_record` bridge (capability
+`flow_record`). Without the component, a flow Core lists in
+`config_entries/flow/progress` (the flows no user started) is bound from that
+row, and any other is refused. The one thing the dialog does that Core does not is post back the
 values an edit form shows; Core drops a stored optional value a submit leaves
 out, so a submit to an options or reconfigure form goes over those values
 (`config_entry_flow_form`). A backup restore is the exception: it replays a

@@ -62,6 +62,7 @@ from .config_entry_flow_submit import (
 )
 from .config_entry_identity import check_reconfigure_identity
 from .config_entry_reload_watch import watch_entry_reload
+from .config_flows_in_progress import progress_record
 from .config_helpers.describe import describe_form
 from .helpers import raise_tool_error, validate_identifier_not_empty
 from .ignored_entries import refuse_ignored_entry
@@ -195,8 +196,9 @@ def _raise_flow_not_open(target: FlowTarget, flow_id: str) -> NoReturn:
 
 def _record_anchor(kind: str, record: dict[str, Any]) -> tuple[str, str | None] | None:
     """The ``FlowTarget.anchor`` of the flow Core recorded, read as a flow of
-    ``kind``; ``None`` when it is not one (a discovery or reauth flow is not a
-    setup flow a caller started)."""
+    ``kind``; ``None`` when it is not one. Any flow but a reauth or
+    reconfigure flow is a setup flow of its handler (a user-started or a
+    discovered one, for instance)."""
     handler, source = record.get("handler"), record.get("source")
     if kind == "repair":
         return (kind, f"{handler}/{record.get('issue_id')}")
@@ -209,21 +211,33 @@ def _record_anchor(kind: str, record: dict[str, Any]) -> tuple[str, str | None] 
     # Core's SOURCE_RECONFIGURE and SOURCE_REAUTH are the kinds' names.
     if kind in ("reconfigure", "reauth") and source == kind:
         return (kind, record.get("entry_id"))
-    if kind == "setup" and source == "user":
+    if kind == "setup" and source not in ("reauth", "reconfigure"):
         return (kind, handler)
     return None
+
+
+async def _core_record(
+    client: Any, manager: str, flow_id: str
+) -> dict[str, Any] | None:
+    """Core's record of a flow: through the component, else, for a config
+    flow no user started, the row Core lists in ``config_entries/flow/progress``."""
+    record = await flow_record(client, manager, flow_id)
+    if record is None and manager == "config":
+        record = await progress_record(client, flow_id)
+    return record
 
 
 async def _require_opened(client: Any, target: FlowTarget, flow_id: str) -> None:
     """Refuse a flow that was not opened for the call's kind and anchor, so a
     flow_id cannot carry one call's checks over to another flow. A flow this
     server does not hold (it restarted, or Home Assistant opened the flow
-    itself, as it opens a reauth flow) is the one Core's record says it is."""
+    itself, as it opens a reauth or discovery flow) is the one Core's record
+    says it is."""
     if opened_flows.get(flow_id) == target.anchor:
         return
     record = None
     if flow_id not in opened_flows:
-        record = await flow_record(client, _FLOW_MANAGERS[target.kind], flow_id)
+        record = await _core_record(client, _FLOW_MANAGERS[target.kind], flow_id)
         if record is not None:
             if not record.get("found"):
                 _raise_flow_not_open(target, flow_id)
@@ -254,10 +268,11 @@ def _raise_not_opened(
             suggestions=[
                 "Start the flow again without flow_id."
                 + (
-                    " ha-mcp did not open the flow (Home Assistant opens a "
-                    "reauth flow itself) or restarted since, and "
-                    "without a current ha_mcp_tools component it cannot read "
-                    f"the flow's target from Home Assistant. {COMPONENT_INSTALL_HINT}"
+                    " ha-mcp did not open the flow or restarted since, and "
+                    "Home Assistant does not list it among the flows no user "
+                    "started: it ended, or a user started it, and only a current "
+                    "ha_mcp_tools component reads such a flow's target. "
+                    f"{COMPONENT_INSTALL_HINT}"
                     if unreadable
                     else ""
                 )
@@ -834,7 +849,7 @@ async def _reauth_target(client: Any, entry_id: str, flow_id: str) -> FlowTarget
     held = opened_flows.get(flow_id)
     if held is not None and held[0] != "reauth":
         return None
-    record = await flow_record(client, "config", flow_id)
+    record = await _core_record(client, "config", flow_id)
     if record is None and held is None:
         # Refused as the options flow would be, but before the entry checks
         # that flow makes, which a reauth flow's entry need not pass.

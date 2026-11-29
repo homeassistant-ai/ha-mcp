@@ -12,6 +12,7 @@ stall, Core holds that leg's own command (``_held_command.py``).
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -109,22 +110,16 @@ def _dashboard_leg_pending() -> bool:
     return bool(_dashboard_legs())
 
 
-# A wait that fails only when the code under test never gets there; a slow run
-# waits longer instead of failing.
-_WAIT_SECONDS = 10
-
-
 async def _until_the_leg_is_being_cancelled() -> None:
     """Yield until the call has cancelled its dashboards leg, which then needs
-    several loop steps to unwind its side-by-side dashboard reads."""
-    try:
-        async with asyncio.timeout(_WAIT_SECONDS):
-            while True:
-                if any(task.cancelling() for task in _dashboard_legs()):
-                    return
-                await asyncio.sleep(0)
-    except TimeoutError:
-        raise AssertionError("the dashboards leg was never cancelled") from None
+    several loop steps to unwind its side-by-side dashboard reads. Waits on wall
+    time: the cancel follows Core's reply to the component search."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if any(task.cancelling() for task in _dashboard_legs()):
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("the dashboards leg was never cancelled")
 
 
 class TestDashboardSplitComponentLegFailure:

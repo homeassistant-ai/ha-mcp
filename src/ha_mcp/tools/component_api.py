@@ -85,6 +85,10 @@ ENTITY_ENRICH_FULL_NAME = "entity_enrich_full_name"
 # domain's entity component holds the entity.
 ENTITY_LOOKUP_LOADED = "entity_lookup_loaded"
 
+# Additive flag on exposure: each entity_info row carries the name Core
+# composes (as under ENTITY_COMPOSED_NAME) as ``full_name``.
+EXPOSURE_FULL_NAME = "exposure_full_name"
+
 # Negative (None) caps entries expire after this many seconds of monotonic
 # time, so a component installed / upgraded mid-session is re-probed and
 # adopted instead of being pinned to "absent" for the whole process lifetime
