@@ -211,7 +211,10 @@ def _raise_no_answer(
             f"Home Assistant did not answer {command} ({type(cause).__name__}); "
             "the change may have been applied",
             suggestions=[
-                "Read the entry back with ha_get_integration(entry_id=...) "
+                "Read the subentry back with ha_get_integration(entry_id=..., "
+                "include_subentries=True) before retrying."
+                if "subentry_id" in context
+                else "Read the entry back with ha_get_integration(entry_id=...) "
                 "before retrying."
             ],
             context={**context, "status": ReconfigureStatus.APPLIED_BUT_UNVERIFIED},

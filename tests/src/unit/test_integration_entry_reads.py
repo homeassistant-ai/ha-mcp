@@ -297,8 +297,28 @@ async def test_entry_settings_with_an_empty_ignore_is_refused(
     assert hub.title == "Hub"
 
 
+@pytest.mark.parametrize(
+    ("command", "context", "read_back"),
+    [
+        (
+            "config_entries/update",
+            {"entry_id": "e"},
+            "ha_get_integration(entry_id=...)",
+        ),
+        (
+            "config_entries/subentries/update",
+            {"entry_id": "e", "subentry_id": "s"},
+            "include_subentries=True",
+        ),
+    ],
+    ids=["entry", "subentry"],
+)
 async def test_a_settings_write_whose_answer_is_lost_may_have_applied(
-    flow_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    flow_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    context: dict[str, str],
+    read_back: str,
 ) -> None:
     monkeypatch.setattr(
         flow_client,
@@ -307,12 +327,11 @@ async def test_a_settings_write_whose_answer_is_lost_may_have_applied(
     )
 
     body = await rejected_call_body(
-        send_settings_write(
-            flow_client, {"type": "config_entries/update"}, {"entry_id": "e"}
-        )
+        send_settings_write(flow_client, {"type": command}, context)
     )
 
     assert body["status"] == "applied_but_unverified"
+    assert read_back in str(body["error"])
 
 
 async def test_a_settings_write_that_never_left_is_not_reported_as_applied(
