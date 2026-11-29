@@ -32,6 +32,7 @@ ELSEWHERE = {
     "tests/lab-setup",
     "tests/renovate",
     "tests/src",
+    "tests/src/manual_stdio",  # stdio-unit-tests.yml, manual dispatch only
     "tests/test-env",
     "tests/test-env/src",
     "tests/test-env/src/hamcp_test_env",
