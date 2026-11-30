@@ -66,10 +66,12 @@ def pytest_configure(config: pytest.Config) -> None:
     _PREVIOUS_ENV.update({name: os.environ.get(name) for name in _ISOLATION_VARS})
     os.environ["HA_MCP_CONFIG_DIR"] = _SESSION_DATA_DIR
     os.environ["HA_MCP_DISABLE_SETTINGS_UI"] = "1"
-    # Core's test plugin turns DEBUG on for a verbose run only; a quiet run
-    # would then skip each ``logger.debug`` call and what a captured record
-    # keeps alive.
-    logging.getLogger().setLevel(logging.DEBUG)
+    # Core's test plugin turns DEBUG on for a verbose run only, so a quiet and
+    # a verbose run would log at different levels. INFO for both: pytest keeps
+    # every test's captured log until the run ends, and a test that reads a
+    # DEBUG record asks for it with ``caplog``, which Core's plugin sets to
+    # DEBUG.
+    logging.getLogger().setLevel(logging.INFO)
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:

@@ -1,7 +1,9 @@
-"""The unit suite logs at DEBUG whatever the verbosity.
+"""The unit suite drops DEBUG records, at the same level whatever the verbosity.
 
 Core's test plugin turns DEBUG on only when pytest runs verbose, so without the
-suite's own setting a quiet run takes other code paths than a verbose one.
+suite's own setting a quiet run takes other code paths than a verbose one. At
+DEBUG, every test's captured log is many times larger, and pytest keeps it
+until the run ends.
 """
 
 import logging
@@ -10,21 +12,23 @@ import subprocess
 import sys
 from pathlib import Path
 
-QUIET_RUN = "HA_MCP_UNIT_LOG_LEVEL_QUIET_RUN"
+VERBOSE_RUN_LEVEL = "HA_MCP_UNIT_LOG_LEVEL_OF_VERBOSE_RUN"
 REPO = Path(__file__).resolve().parents[3]
 
 
-def test_a_quiet_run_logs_at_debug() -> None:
-    """Checked in a quiet pytest of its own: this run may be verbose, where
-    Core's plugin sets the level and a missing setting would not show."""
-    if os.environ.get(QUIET_RUN):
-        assert logging.getLogger().level == logging.DEBUG
+def test_quiet_and_verbose_runs_drop_debug_records_alike() -> None:
+    """Checked here and in a quiet pytest of its own: the repository's options
+    make this run verbose, where Core's plugin turns DEBUG on."""
+    root = logging.getLogger()
+    assert not root.isEnabledFor(logging.DEBUG)
+    if verbose_level := os.environ.get(VERBOSE_RUN_LEVEL):
+        assert root.level == int(verbose_level)
         return
     env = {k: v for k, v in os.environ.items() if k != "UNIT_TEST_SHARD"}
     quiet = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", __file__],
         cwd=REPO,
-        env={**env, QUIET_RUN: "1"},
+        env={**env, VERBOSE_RUN_LEVEL: str(root.level)},
         capture_output=True,
         text=True,
         timeout=180,
