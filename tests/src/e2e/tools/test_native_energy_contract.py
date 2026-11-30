@@ -192,9 +192,8 @@ async def test_energy_suggestions_come_from_the_frontend_through_the_component(
     mcp_client: Client,
 ) -> None:
     """From Core 2026.12 the component runs the installed frontend's
-    suggestions and names whose dismissals they reflect; an older frontend
-    says it has none; without the component the read still answers and names
-    it."""
+    suggestions and names whose dismissals they reflect. Without the
+    component the read reports that suggestions are unavailable."""
     raw = assert_mcp_success(
         await mcp_client.call_tool(
             "ha_manage_energy_prefs", {"mode": "get", "include_suggestions": True}
