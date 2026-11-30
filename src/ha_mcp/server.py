@@ -239,7 +239,7 @@ class HomeAssistantSmartMCPServer:
         # models get actionable guidance instead of raw Pydantic messages.
         from .tools.validation_middleware import ValidationErrorMiddleware
 
-        self.mcp.add_middleware(ValidationErrorMiddleware())
+        self.mcp.add_middleware(ValidationErrorMiddleware(lambda: self.client))
 
         # Replace the opaque "Unknown tool" FastMCP raises when a client calls
         # ha_search_tools / the ha_call_* proxies on a full-catalog connection
@@ -678,28 +678,20 @@ class HomeAssistantSmartMCPServer:
             emit_result=partial(emit_approval_result_as, self),
         )
 
-        try:
-            self.mcp.add_middleware(
-                PolicyMiddleware(
-                    policy_provider=_policy_provider,
-                    queue=self.approval_queue,
-                    get_client=lambda: self.client,
-                    ensure_decisions_listener=(
-                        self.approval_response_listener.ensure_subscribed
-                    ),
-                )
+        self.mcp.add_middleware(
+            PolicyMiddleware(
+                policy_provider=_policy_provider,
+                queue=self.approval_queue,
+                get_client=lambda: self.client,
+                ensure_decisions_listener=(
+                    self.approval_response_listener.ensure_subscribed
+                ),
             )
-            logger.info(
-                "Tool security policies middleware registered (data_dir=%s)",
-                data_dir,
-            )
-        except Exception:
-            logger.exception(
-                "Failed to register PolicyMiddleware (data_dir=%s, "
-                "ENABLE_TOOL_SECURITY_POLICIES=true). TOOL SECURITY GATING IS NOT ACTIVE; "
-                "all tool calls pass through ungated.",
-                data_dir,
-            )
+        )
+        logger.info(
+            "Tool security policies middleware registered (data_dir=%s)",
+            data_dir,
+        )
 
     def _apply_read_only_catalog_filter(self) -> None:
         """Install the Read Only Mode catalog filter (discussion #1569).
@@ -808,12 +800,13 @@ class HomeAssistantSmartMCPServer:
 
         Two paths to the same content:
 
-        - **Resources**: ``SkillsDirectoryProvider`` serves every skill
-          file at ``skill://<skill>/<path>``. Resource-capable clients
-          (Claude Code, Cursor, anything that supports the MCP
-          ``resources/list`` / ``resources/read`` methods) discover and
-          read skills natively. Best-effort: skipped if the provider
-          can't be loaded or the skills dir is missing.
+        - **Resources and the Skills extension**: ``SkillsDirectoryProvider``
+          serves every skill file at ``skill://<skill>/<path>`` and
+          registers the SEP-2640 Skills extension, so clients on protocol
+          2026-07-28 also discover skills through ``skills/list`` and
+          ``skills/get``. Best-effort: skipped if the skills dir is
+          missing, and reported as failed if a skill folder is not a
+          valid Agent Skill.
         - **Tool**: ``ha_get_skill_guide`` serves the best-practices
           skill to tool-only clients (claude.ai, etc. that don't read
           server instructions). No arguments returns SKILL.md; ``file``
@@ -845,28 +838,17 @@ class HomeAssistantSmartMCPServer:
                 SKILL_TOOL_NAME,
             )
         else:
+            from ha_mcp._vendor.fastmcp.skills.provider import (
+                SkillsDirectoryProvider,
+            )
+
             try:
-                from ha_mcp._vendor.fastmcp.server.providers.skills import (
-                    SkillsDirectoryProvider,
-                )
-            except ImportError:
-                logger.warning(
-                    "SkillsDirectoryProvider not available in fastmcp; "
-                    "skill resources unavailable. %s will still be registered.",
-                    SKILL_TOOL_NAME,
-                )
-            else:
-                try:
-                    self.mcp.add_provider(
-                        SkillsDirectoryProvider(
-                            roots=[skills_dir], supporting_files="resources"
-                        )
-                    )
-                    logger.info("Registered bundled skills as MCP resources")
-                    status["provider"] = "ok"
-                except Exception:
-                    logger.exception("Failed to register skills as resources")
-                    status["provider"] = "failed"
+                self.mcp.add_provider(SkillsDirectoryProvider([skills_dir]))
+                logger.info("Registered bundled skills as MCP resources")
+                status["provider"] = "ok"
+            except Exception:
+                logger.exception("Failed to register skills as resources")
+                status["provider"] = "failed"
 
         # Phase 3: Register the skill tool unconditionally. Tool
         # absence would be a silent failure for tool-only clients; an

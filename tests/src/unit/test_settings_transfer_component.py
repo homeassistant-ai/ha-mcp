@@ -45,7 +45,15 @@ from ._config_flow_core import (
     submit_options_step,
 )
 from ._file_services import make_file_service
-from ._server_entry import add_server_entry, replace_server, set_up
+from ._server_entry import add_server_entry, replace_bring_up, replace_server, set_up
+
+
+@pytest.fixture(autouse=True)
+def _no_server_bring_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core sets up the server entries these tests add with the integration;
+    the tests read their data and never need the in-process server itself.
+    A test that counts bring-ups replaces them again with ``replace_server``."""
+    replace_bring_up(monkeypatch)
 
 
 async def test_mirror_backup_restores_connection_and_permissions_on_main(

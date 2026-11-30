@@ -1,6 +1,7 @@
 [
   {
     "key": "verify_ssl",
+    "group": null,
     "env": "HA_VERIFY_SSL",
     "type": "bool",
     "default": true,
@@ -10,6 +11,7 @@
   },
   {
     "key": "ha_tool_concurrency",
+    "group": null,
     "env": "HA_TOOL_CONCURRENCY",
     "type": "int",
     "default": 0,
@@ -22,6 +24,7 @@
   },
   {
     "key": "custom_instructions",
+    "group": null,
     "env": "HAMCP_CUSTOM_INSTRUCTIONS",
     "type": "str",
     "default": "",
@@ -31,6 +34,7 @@
   },
   {
     "key": "enable_beta_features",
+    "group": null,
     "env": "ENABLE_BETA_FEATURES",
     "type": "bool",
     "default": false,
@@ -40,6 +44,7 @@
   },
   {
     "key": "enable_tool_search",
+    "group": null,
     "env": "ENABLE_TOOL_SEARCH",
     "type": "bool",
     "default": false,
@@ -49,6 +54,7 @@
   },
   {
     "key": "tool_search_max_results",
+    "group": null,
     "env": "TOOL_SEARCH_MAX_RESULTS",
     "type": "int",
     "default": 5,
@@ -61,6 +67,7 @@
   },
   {
     "key": "enable_tool_security_policies",
+    "group": null,
     "env": "ENABLE_TOOL_SECURITY_POLICIES",
     "type": "bool",
     "default": false,
@@ -70,6 +77,7 @@
   },
   {
     "key": "enable_security_policy_tool",
+    "group": null,
     "env": "ENABLE_SECURITY_POLICY_TOOL",
     "type": "bool",
     "default": false,
@@ -79,6 +87,7 @@
   },
   {
     "key": "read_only_mode",
+    "group": null,
     "env": "READ_ONLY_MODE",
     "type": "bool",
     "default": false,
@@ -88,6 +97,7 @@
   },
   {
     "key": "redact_secrets",
+    "group": null,
     "env": "REDACT_SECRETS",
     "type": "bool",
     "default": false,
@@ -97,6 +107,7 @@
   },
   {
     "key": "redact_app_option_keys",
+    "group": null,
     "env": "REDACT_APP_OPTION_KEYS",
     "type": "str",
     "default": "",
@@ -106,6 +117,7 @@
   },
   {
     "key": "ipv6_allowed_networks",
+    "group": null,
     "env": "IPV6_ALLOWED_NETWORKS",
     "type": "str",
     "default": "",
@@ -115,6 +127,7 @@
   },
   {
     "key": "enable_mandatory_bps",
+    "group": null,
     "env": "ENABLE_MANDATORY_BPS",
     "type": "bool",
     "default": true,
@@ -124,6 +137,7 @@
   },
   {
     "key": "enable_strict_mandatory_bps",
+    "group": null,
     "env": "ENABLE_STRICT_MANDATORY_BPS",
     "type": "bool",
     "default": true,
@@ -133,6 +147,7 @@
   },
   {
     "key": "enable_yaml_config_editing",
+    "group": null,
     "env": "ENABLE_YAML_CONFIG_EDITING",
     "type": "bool",
     "default": false,
@@ -142,6 +157,7 @@
   },
   {
     "key": "enable_yaml_edit_confirm",
+    "group": null,
     "env": "ENABLE_YAML_EDIT_CONFIRM",
     "type": "bool",
     "default": true,
@@ -151,6 +167,7 @@
   },
   {
     "key": "enable_yaml_packages_automation",
+    "group": null,
     "env": "ENABLE_YAML_PACKAGES_AUTOMATION",
     "type": "bool",
     "default": false,
@@ -160,6 +177,7 @@
   },
   {
     "key": "enable_yaml_packages_script",
+    "group": null,
     "env": "ENABLE_YAML_PACKAGES_SCRIPT",
     "type": "bool",
     "default": false,
@@ -169,6 +187,7 @@
   },
   {
     "key": "enable_yaml_packages_scene",
+    "group": null,
     "env": "ENABLE_YAML_PACKAGES_SCENE",
     "type": "bool",
     "default": false,
@@ -178,6 +197,7 @@
   },
   {
     "key": "enable_lite_docstrings",
+    "group": null,
     "env": "ENABLE_LITE_DOCSTRINGS",
     "type": "bool",
     "default": false,
@@ -187,6 +207,7 @@
   },
   {
     "key": "enable_filesystem_tools",
+    "group": null,
     "env": "HAMCP_ENABLE_FILESYSTEM_TOOLS",
     "type": "bool",
     "default": false,
@@ -196,6 +217,7 @@
   },
   {
     "key": "enable_code_mode",
+    "group": null,
     "env": "ENABLE_CODE_MODE",
     "type": "bool",
     "default": false,
@@ -205,6 +227,7 @@
   },
   {
     "key": "enable_dashboard_screenshot",
+    "group": null,
     "env": "HAMCP_ENABLE_DASHBOARD_SCREENSHOT",
     "type": "bool",
     "default": false,
@@ -214,6 +237,7 @@
   },
   {
     "key": "enable_auto_backup",
+    "group": null,
     "env": "ENABLE_AUTO_BACKUP",
     "type": "bool",
     "default": true,
@@ -223,6 +247,7 @@
   },
   {
     "key": "auto_backup_throttle_minutes",
+    "group": null,
     "env": "AUTO_BACKUP_THROTTLE_MINUTES",
     "type": "int",
     "default": 0,
@@ -235,6 +260,7 @@
   },
   {
     "key": "auto_backup_retain_per_entity",
+    "group": null,
     "env": "AUTO_BACKUP_RETAIN_PER_ENTITY",
     "type": "int",
     "default": 100,
@@ -247,6 +273,7 @@
   },
   {
     "key": "enable_snapshot_actions",
+    "group": null,
     "env": "ENABLE_SNAPSHOT_ACTIONS",
     "type": "bool",
     "default": true,
@@ -256,6 +283,7 @@
   },
   {
     "key": "backup_read_only",
+    "group": null,
     "env": "BACKUP_READ_ONLY",
     "type": "bool",
     "default": false,
@@ -265,6 +293,7 @@
   },
   {
     "key": "enable_settings_transfer_actions",
+    "group": null,
     "env": "ENABLE_SETTINGS_TRANSFER_ACTIONS",
     "type": "bool",
     "default": false,
@@ -274,6 +303,7 @@
   },
   {
     "key": "enable_snapshot_delete",
+    "group": null,
     "env": "ENABLE_SNAPSHOT_DELETE",
     "type": "bool",
     "default": false,
@@ -283,6 +313,7 @@
   },
   {
     "key": "snapshot_delete_min_age_days",
+    "group": null,
     "env": "SNAPSHOT_DELETE_MIN_AGE_DAYS",
     "type": "int",
     "default": 7,
@@ -295,6 +326,7 @@
   },
   {
     "key": "disabled_tools",
+    "group": null,
     "env": "DISABLED_TOOLS",
     "type": "str",
     "default": "",
@@ -304,7 +336,28 @@
   },
   {
     "key": "pinned_tools",
+    "group": null,
     "env": "PINNED_TOOLS",
+    "type": "str",
+    "default": "",
+    "range": null,
+    "choices": null,
+    "always": true
+  },
+  {
+    "key": "team_domain",
+    "group": "cloudflare_access",
+    "env": "CLOUDFLARE_ACCESS_TEAM_DOMAIN",
+    "type": "str",
+    "default": "",
+    "range": null,
+    "choices": null,
+    "always": true
+  },
+  {
+    "key": "audience",
+    "group": "cloudflare_access",
+    "env": "CLOUDFLARE_ACCESS_AUDIENCE",
     "type": "str",
     "default": "",
     "range": null,

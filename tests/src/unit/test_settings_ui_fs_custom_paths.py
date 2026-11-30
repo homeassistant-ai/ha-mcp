@@ -12,29 +12,16 @@ from typing import Any
 
 import httpx
 import pytest
-from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import reset_global_settings
 
-from ._file_services import make_file_service
+from ._settings_http_cases import PATHS
+from ._settings_http_cases import file_tools_on as file_tools_on
+from ._settings_http_cases import tools_entry as tools_entry
 from ._settings_ui_app import app_server, settings_http
 from ._settings_ui_app import settings_world as settings_world
 
-PATHS = "/api/settings/fs-custom-paths"
 UNREACHABLE = "Could not reach the ha_mcp_tools component:"
-
-
-@pytest.fixture
-def file_tools_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ENABLE_BETA_FEATURES", "true")
-    monkeypatch.setenv("HAMCP_ENABLE_FILESYSTEM_TOOLS", "true")
-    reset_global_settings()
-
-
-@pytest.fixture
-async def tools_entry(hass: HomeAssistant) -> None:
-    await make_file_service(hass, allowed="pyscript")
 
 
 async def _get(
@@ -111,32 +98,6 @@ class TestEntrySetUp:
         response = await _save(core_client, monkeypatch, content=b"not json")
 
         assert response.status_code == 400
-
-    async def test_the_sidecar_asks_with_a_client_of_its_own_and_closes_it(
-        self,
-        core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The stdio sidecar has no server: it builds a client from the URL and
-        token it inherits, and must not leave it open."""
-        monkeypatch.setenv("HOMEASSISTANT_URL", core_client.base_url)
-        monkeypatch.setenv("HOMEASSISTANT_TOKEN", core_client.token)
-        reset_global_settings()
-        closed: list[HomeAssistantClient] = []
-        close = HomeAssistantClient.close
-
-        async def recording_close(client: HomeAssistantClient) -> None:
-            closed.append(client)
-            await close(client)
-
-        monkeypatch.setattr(HomeAssistantClient, "close", recording_close)
-
-        async with settings_http(is_sidecar=True) as http:
-            response = await http.get(PATHS)
-
-        assert response.json()["available"] is True
-        assert len(closed) == 1
-        assert closed[0] is not core_client
 
 
 @pytest.mark.usefixtures("file_tools_on")

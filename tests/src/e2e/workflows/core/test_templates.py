@@ -541,6 +541,24 @@ class TestEvalCondition:
             )
 
 
+@pytest.mark.asyncio
+@pytest.mark.core
+class TestEvalTrigger:
+    """ha_eval_template(trigger=...) waits for a trigger through subscribe_trigger."""
+
+    async def test_trigger_that_fires_returns_its_variables(self, mcp_client):
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_success(
+                "ha_eval_template",
+                {
+                    "trigger": {"trigger": "time_pattern", "seconds": "/1"},
+                    "timeout": 10,
+                },
+            )
+        assert data["triggered"] is True
+        assert data["variables"]["trigger"]["platform"] == "time_pattern"
+
+
 async def _component_diagnoses(ha_client) -> bool:
     """Whether this lane's ha_mcp_tools component can name a template line.
 

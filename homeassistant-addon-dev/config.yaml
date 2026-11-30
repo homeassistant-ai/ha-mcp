@@ -1,6 +1,6 @@
 name: "Home Assistant MCP Server (Dev)"
 description: "Development channel - AI assistant integration via MCP (unstable)"
-version: "9.3.0.dev3729"
+version: "9.4.0.dev3865"
 slug: "ha_mcp_dev"
 url: "https://github.com/homeassistant-ai/ha-mcp"
 stage: experimental
@@ -62,6 +62,9 @@ options:
   snapshot_delete_min_age_days: 7
   disabled_tools: ""
   pinned_tools: ""
+  cloudflare_access:
+    team_domain: ""
+    audience: ""
 schema:
   verify_ssl: bool?
   ha_tool_concurrency: int(0,32)?
@@ -96,6 +99,9 @@ schema:
   snapshot_delete_min_age_days: int(0,365)?
   disabled_tools: str?
   pinned_tools: str?
+  cloudflare_access:
+    team_domain: str?
+    audience: str?
   secret_path: str?
 ports:
   9583/tcp: 9583

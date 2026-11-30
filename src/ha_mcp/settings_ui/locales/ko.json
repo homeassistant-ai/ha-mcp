@@ -29,6 +29,9 @@
     "tabs.accessibility": "접근성",
     "notice.restart_required": "⚠ 변경 사항이 저장되었습니다. 적용하려면 HA-MCP를 다시 시작하세요. 다음 시작 시 HA-MCP는 비활성화된 도구를 MCP 도구 목록에서 완전히 제거합니다. 그 후 AI 클라이언트에서 MCP 서버를 다시 연결하거나 새로고침하고(예: claude.ai에서 도구 목록 새로고침; ChatGPT에서는 설정, 플러그인 설정으로 이동하여 커넥터를 선택하고 도구 새로고침 클릭; Claude Desktop 커스텀 커넥터 연결 해제 후 재연결; 또는 claude_desktop_config.json에 설정된 서버의 경우 Claude Desktop을 종료 후 다시 실행) 도구 목록을 다시 불러온 뒤 새 대화를 시작하세요. 앱(애드온)이나 Home Assistant를 다시 시작해도 클라이언트의 캐시된 도구 목록은 새로고침되지 않습니다. ChatGPT는 커넥터를 삭제하고 다시 추가한 후에도 캐시된 도구 목록을 계속 제공하는 경우가 있으므로, 도구가 여전히 누락된 경우 커넥터를 삭제하고 다른 이름으로 새로 만드세요.",
     "notice.shared_settings": "서버 전역 기능(도구 검색, YAML 설정 편집, 파일 시스템 도구 등)은 <strong>서버 설정</strong> 탭과 앱(애드온) 구성 페이지 양쪽에 나타나며, 어느 쪽이든 동일한 설정입니다. 앱(애드온)이 다시 시작되면 두 화면은 서로 동기화됩니다. 변경 사항을 적용하려면 HA-MCP를 다시 시작해야 합니다.",
+    "notice.embedded_settings": "도구 검색, YAML 설정 편집, 파일 시스템 도구 등의 서버 전체 기능을 <strong>서버 설정</strong>에서 관리하세요. 변경 사항을 적용하려면 HA-MCP를 다시 시작하세요. 연결 설정 및 시작 알림의 경우 통합 페이지를 열고 <strong>HA-MCP Server</strong> 옆의 톱니바퀴를 선택하세요.",
+    "notice.integration_settings_link": "고급 통합 설정",
+    "notice.integration_settings_embedded_only": "(내장 설치 전용)",
     "notice.env_pins": "<code>DISABLED_TOOLS</code> 또는 <code>PINNED_TOOLS</code> 환경 변수에 나열된 도구는 읽기 전용으로 잠깁니다. 여기서 편집하려면 해당 환경 변수를 해제하세요. 고정 토글은 도구 검색이 켜져 있을 때만(서버 설정 탭 또는 앱(애드온) 구성 페이지) 효과가 있습니다.",
     "actions.restart_addon": "앱(애드온) 다시 시작",
     "actions.save": "저장",
@@ -145,7 +148,7 @@
     "visibility.boundary": "아래의 강제 모드를 켜지 않으면 이것은 접근 제어가 아니라 노이즈 감소일 뿐입니다. 숨긴 엔티티도 entity_id를 직접 조회하면 그대로 반환되고, 자동화·대시보드·템플릿 내용에도 여전히 나타납니다. 이 필터만으로 보안 경계를 삼지 마세요.",
     "visibility.enabled": "엔티티 표시 범위 필터 사용",
     "visibility.enforce.title": "강제 모드",
-    "visibility.enforce.help": "검색 및 개요 숨기기를 넘어 ha_report_issue를 제외한 모든 도구 읽기에 기본적으로 필터를 확장합니다. 숨겨진 엔티티를 직접 읽으면 \"찾을 수 없음\"이 반환되며, 이를 노출할 수 있는 콘텐츠 읽기는 거부됩니다. 보고 도구 예외는 아래에서 제어됩니다. 보안 경계가 아니라 우발적 노출에 대한 최선의 은폐 기능을 제공합니다. 숨겨진 스크립트, 장면 또는 자동화의 키나 ID만 공유하는 읽기 작업도 거부되는 등 필요 이상으로 거부될 수 있습니다.",
+    "visibility.enforce.help": "기본적으로 검색 및 개요의 항목 정리 필터를 ha_report_issue를 제외한 모든 도구 읽기로 확장합니다. 숨겨진 엔티티를 직접 읽으면 \"찾을 수 없음\"이 반환되며, 이를 노출할 수 있는 콘텐츠 읽기는 거부됩니다. 보고 도구 예외는 아래에서 제어됩니다. 보안 경계가 아닌, 우발적 노출에 대한 최선의 은폐 방식입니다. 또한 필요한 것보다 더 많이 거부할 수 있습니다. 숨겨진 스크립트, 장면 또는 자동화의 키나 ID만 공유하는 읽기도 거부될 수 있습니다. 스크립트, 장면 또는 자동화가 숨겨져 있는 동안 설정 파일 도구(ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file)는 이를 정의하는 파일의 읽기를 거부하며, ha_manage_backup은 해당 파일의 보기, 비교, 복원 또는 백업 생성을 거부합니다.",
     "visibility.enforce.only_enforced": "숨긴 엔티티를 모든 도구 조회에서 읽을 수 없게 하기(기본적으로 이슈 리포트는 제외)",
     "visibility.enforce.report_issue_help": "이 옵션이 꺼져 있는 동안에는 ha_report_issue와 로그를 포함한 모든 진단 출력이, 표시 범위 데이터가 정상이든 사용할 수 없든 관계없이 매 호출마다 강제 모드에서 제외됩니다. 켜면 다른 조회와 마찬가지로 해당 도구도 검사하고 거부합니다.",
     "visibility.enforce.restrict_report_issue": "ha_report_issue에도 강제 모드 적용",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "여기에 나열한 도구는 강제로 꺼지고 웹 설정 UI(도구 탭)에서 잠깁니다. 이 옵션을 먼저 해제하지 않으면 거기서 다시 켤 수 없습니다. 소수의 필수 도구(ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup)는 비활성화할 수 없으며 여기에 적어도 계속 동작합니다. ha_get_skill_guide는 엄격 모범 사례 모드(enable_strict_mandatory_bps)가 꺼져 있을 때만 비활성화할 수 있습니다. 도구 이름을 쉼표로 구분해 입력하세요(예: ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "고정할 도구(쉼표로 구분)",
     "addon.pinned_tools.description": "여기에 나열한 도구는 고정 상태로 잠깁니다. 도구 탭 맨 위에 표시되며, 이 옵션을 먼저 해제하지 않으면 웹 설정 UI에서 고정을 해제할 수 없습니다. 도구 검색과 함께 쓰면 유용합니다. 도구 이름을 쉼표로 구분해 입력하세요.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Managed OAuth와 같은 Cloudflare Access 애플리케이션 뒤에서 이 앱(애드온)의 포트로 연결되는 Cloudflare Tunnel을 위한 설정입니다. 두 필드가 모두 설정되면 Cloudflare를 통해 들어오는 요청에는 해당 애플리케이션에 대한 유효한 Access 토큰이 필요하며, 그렇지 않으면 403 오류가 발생합니다. 로컬 네트워크의 클라이언트와 Home Assistant 인그레스에는 토큰이 필요하지 않습니다. Cloudflare를 통해 Home Assistant에 도달하는 Webhook Proxy 앱 호출은 거부됩니다. 재시작이 필요합니다.",
+    "addon.cloudflare_access.team_domain.name": "팀 도메인",
+    "addon.cloudflare_access.team_domain.description": "Cloudflare Zero Trust 팀 이름 또는 도메인입니다(예: myteam 또는 myteam.cloudflareaccess.com).",
+    "addon.cloudflare_access.audience.name": "애플리케이션 수신자(AUD) 태그",
+    "addon.cloudflare_access.audience.description": "Cloudflare Zero Trust의 추가 설정에서 가져온 Access 애플리케이션의 애플리케이션 수신자(AUD) 태그입니다.",
     "addon_stable.enable_tool_search.description": "전체 도구 카탈로그 대신 검색 기반 탐색을 사용합니다. 대기 상태 컨텍스트를 약 90% 줄여 약 5K 토큰 수준으로 낮춥니다. ⚠️ 자체 도구 검색이나 지연 로딩 도구 기능을 갖춘 클라이언트(claude.ai, Claude Desktop, Claude Code)에서는 켜지 마세요. 두 검색 계층이 충돌하며, 그런 환경에서는 클라이언트 내장 도구 검색이 더 낫습니다. 도구가 지연 로딩되는지는 클라이언트와 모델 조합에 따라 다릅니다. 전체 카탈로그를 처음부터 모두 불러오는 환경(네이티브 지연 로딩 도구가 없는 모델(예: Gemini, OpenAI 호환 로컬 모델, Claude Haiku), 모델과 무관하게 모든 도구 스키마를 인라인으로 넣는 클라이언트(예: GitHub Copilot CLI), 컨텍스트 창이 작은 경우)에서 사용하세요. 일부 Codex 모델과 ChatGPT도 지연 로딩 도구를 지원하므로, 불필요하게 켜 두지 않도록 사용 중인 클라이언트/모델의 기능을 직접 확인하세요. 도구는 ha_search_tools로 찾고 범주별 프록시(읽기/쓰기/삭제)를 통해 실행됩니다. 적용하려면 앱(애드온)을 다시 시작한 뒤, AI 클라이언트에서 MCP 서버에 다시 연결하거나 새로 고쳐 도구 목록을 다시 불러오게 하세요. 앱(애드온)만 다시 시작해서는 클라이언트에 캐시된 도구 목록이 갱신되지 않으며, 이는 여기의 어떤 설정을 바꾸든 마찬가지입니다.",
     "policies.global.event_decisions.label": "Home Assistant 이벤트에서 승인/거부 허용",
     "policies.global.event_decisions.help": "기본적으로 꺼져 있습니다. 켜져 있는 동안에는 대기 중인 요청의 토큰, 결정 및 아래의 PIN이 포함된 <code>ha_mcp_approval_response</code> 이벤트가 해당 요청을 처리하므로, 휴대폰의 알림 자동화를 통해 이를 승인할 수 있습니다. 켜기 전에 PIN을 설정해야 합니다.",
@@ -650,7 +659,7 @@
     },
     "ha_config_get_automation": {
       "title": "자동화 설정 조회",
-      "description": "Home Assistant 자동화의 저장된 설정을 가져옵니다."
+      "description": "Home Assistant 자동화의 설정을 가져옵니다."
     },
     "ha_config_get_calendar_events": {
       "title": "캘린더 일정 조회",
@@ -778,7 +787,7 @@
     },
     "ha_eval_template": {
       "title": "템플릿 평가",
-      "description": "Home Assistant에서 Jinja2 템플릿 렌더링 또는 자동화 조건 검사를 실행합니다."
+      "description": "Home Assistant에서 Jinja2 템플릿 렌더링, 자동화 조건 확인 또는 트리거 대기를 실행합니다."
     },
     "ha_get_app": {
       "title": "앱(애드온) 조회",
@@ -874,7 +883,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "에너지 대시보드 환경설정 관리",
-      "description": "Home Assistant 에너지 대시보드 기본 설정(그리드 / 태양광 /)을 관리합니다."
+      "description": "Home Assistant 에너지 대시보드 설정을 관리합니다."
     },
     "ha_manage_hacs": {
       "title": "마켓플레이스 관리",

@@ -19,7 +19,9 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    COMPONENT_VIA_MARKETPLACE,
     DEVICE_REGISTRY_CHILD_SEMANTICS,
+    EXPOSURE_FULL_NAME,
     ComponentDiscoveryError,
     component_supports,
     component_unasked_warning,
@@ -28,10 +30,11 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
-from .entity_registry_reads import _NOT_IN_REGISTRY, _extract_ws_error, get_entries_raw
+from .entity_registry_reads import _extract_ws_error, get_entries_raw
 from .helpers import (
     core_error_message,
     get_entity_state_or_none,
+    ha_error_code_field,
     raise_core_refusal,
 )
 
@@ -91,14 +94,16 @@ async def read_exposure(
     client: Any,
 ) -> tuple[dict[str, Any], dict[str, Any], str | None]:
     """Core's exposed-entity map, each entity's names when the component serves
-    them, and a warning when it does not.
+    them, and a warning when it serves none or not all of them.
 
     Prefers the component's in-process read when advertised: the same map as
     ``expose_entity/list`` plus an ``entity_info`` enrichment (names/areas), so
     a caller needs no second ha_search to name an exposed entity. Otherwise
     reads Core's list, with no ``entity_info``, and the warning says why: no
     component answered (install it), it is too old for the command (update
-    it), or the probe could not be asked.
+    it), or the probe could not be asked. A component too old for
+    ``full_name`` still supplies the listing and ``entity_info``, and the
+    warning says to update it.
     """
     # Strict, so a refused or failed probe is not taken for no component.
     try:
@@ -108,7 +113,13 @@ async def read_exposure(
     else:
         component = await _fetch_exposure_via_component(client)
         if component is not None:
-            return component["exposed_entities"], component["entity_info"], None
+            stale = None
+            if not component_supports(caps, EXPOSURE_FULL_NAME):
+                stale = (
+                    "The ha_mcp_tools component predates full_name, so entity_info "
+                    f"comes without it. Update it {COMPONENT_VIA_MARKETPLACE}"
+                )
+            return component["exposed_entities"], component["entity_info"], stale
         warning = component_unusable_warning(caps, _WITHOUT_ENTITY_INFO)
     result = await client.send_websocket_message(
         {"type": "homeassistant/expose_entity/list"}
@@ -196,17 +207,17 @@ async def get_entries_or_unregistered(
 ) -> tuple[
     dict[str, dict[str, Any]],
     dict[str, tuple[str, dict[str, Any]]],
-    dict[str, str],
+    dict[str, dict[str, str]],
 ]:
     """Registry entries, the ids without one that Home Assistant knows (as
-    ``unregistered_lookup`` returns them), and the get_entries error of every
-    id without a registry entry.
+    ``unregistered_lookup`` returns them), and the failure row fields (as
+    ``get_entries_raw`` gives them) of every other id.
 
     When the lookup fails, each id without a registry entry gets that failure
-    as its error, since whether Home Assistant knows it is still open.
+    as its error, with the failure's code as ``ha_error_code`` if it has one,
+    since whether Home Assistant knows it is still open.
     """
-    found, errors = await get_entries_raw(client, entity_ids)
-    missing = [eid for eid, err in errors.items() if err == _NOT_IN_REGISTRY]
+    found, errors, missing = await get_entries_raw(client, entity_ids)
     try:
         known = await unregistered_lookup(client, missing)
     except HomeAssistantError as exc:
@@ -215,7 +226,8 @@ async def get_entries_or_unregistered(
             "no registry entry, and checking whether Home Assistant knows it "
             f"failed: {exc}"
         )
-        errors.update(dict.fromkeys(missing, unchecked))
+        code_field = ha_error_code_field(getattr(exc, "code", None))
+        errors.update({eid: {"error": unchecked, **code_field} for eid in missing})
     return found, known, errors
 
 

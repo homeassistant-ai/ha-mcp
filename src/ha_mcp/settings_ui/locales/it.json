@@ -29,6 +29,9 @@
     "tabs.accessibility": "Accessibilità",
     "notice.restart_required": "⚠ Modifiche salvate. Riavvia HA-MCP affinché abbiano effetto. Al prossimo avvio, HA-MCP rimuove completamente gli strumenti disabilitati dall'elenco degli strumenti MCP. Quindi riconnetti o aggiorna il server MCP nel tuo AI client (ad es. aggiorna l'elenco degli strumenti su claude.ai; in ChatGPT apri Settings, poi le impostazioni del plugin, seleziona il connettore e fai clic su Refresh tools; disconnetti e riconnetti un connettore personalizzato di Claude Desktop; oppure chiudi e riapri Claude Desktop per un server in claude_desktop_config.json) in modo che ricarichi l'elenco degli strumenti, quindi avvia una nuova conversazione. Il riavvio dell'app (add-on) o di Home Assistant NON aggiorna l'elenco degli strumenti memorizzato nella cache del client. ChatGPT a volte continua a fornire il suo elenco di strumenti memorizzato nella cache anche dopo che il connettore è stato rimosso e riaggiunto; se mancano ancora degli strumenti, elimina il connettore e creane uno nuovo con un nome diverso.",
     "notice.shared_settings": "Le funzionalità a livello di server (Ricerca strumenti, modifica della configurazione YAML, strumenti per il filesystem, ecc.) compaiono sia nella scheda <strong>Server Settings</strong> sia nella pagina di configurazione dell'applicazione (add-on); sono le stesse impostazioni in entrambi i casi. Ciascuna interfaccia rimane sincronizzata con l'altra dopo il riavvio dell'applicazione (add-on). Le modifiche richiedono il riavvio di HA-MCP.",
+    "notice.embedded_settings": "Gestisci le funzionalità a livello di server come Tool Search, la modifica della configurazione YAML e gli strumenti del filesystem in <strong>Server Settings</strong>. Riavvia HA-MCP per applicare le modifiche. Per le impostazioni di connessione e la notifica di avvio, apri la pagina dell'integrazione e seleziona l'ingranaggio accanto a <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Impostazioni avanzate dell'integrazione",
+    "notice.integration_settings_embedded_only": "(solo per installazioni incorporate)",
     "notice.env_pins": "Gli strumenti elencati nelle variabili d'ambiente <code>DISABLED_TOOLS</code> o <code>PINNED_TOOLS</code> sono bloccati in sola lettura; rimuovi la variabile d'ambiente per modificarli qui. I selettori di blocco (pin) hanno effetto solo quando la Ricerca strumenti è abilitata (scheda Server Settings o pagina di configurazione dell'applicazione (add-on)).",
     "actions.restart_addon": "Riavvia l'applicazione (add-on)",
     "actions.save": "Salva",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Senza la modalità di applicazione rigorosa (qui sotto) questo riduce il rumore, non controlla l'accesso: un'entità nascosta viene comunque restituita da una lettura diretta del suo entity_id e compare ancora nei contenuti di automazioni, dashboard e template. Non considerare il filtro da solo come un confine di sicurezza.",
     "visibility.enabled": "Attiva il filtro di visibilità delle entità",
     "visibility.enforce.title": "Modalità di applicazione rigorosa",
-    "visibility.enforce.help": "Estende il filtro dalla ricerca di alleggerimento e dalla panoramica a ogni lettura di strumenti tranne ha_report_issue per impostazione predefinita. Una lettura diretta di un'entità nascosta restituisce \"non trovato\" e una lettura di contenuti che ne mostrerebbe una viene rifiutata. L'eccezione dello strumento di segnalazione è controllata di seguito. Occultamento a massimo sforzo contro l'esposizione accidentale, non un confine di sicurezza blindato. Può anche rifiutare più del necessario: una lettura che condivide solo la chiave o l'ID di uno script, una scena o un'automazione nascosti potrebbe essere rifiutata anch'essa.",
+    "visibility.enforce.help": "Estende il filtro dalla ricerca di pulizia e dalla panoramica a ogni lettura di strumenti tranne ha_report_issue per impostazione predefinita. Una lettura diretta di un'entità nascosta restituisce \"non trovato\" e una lettura di contenuto che ne mostrerebbe una viene rifiutata. L'eccezione dello strumento di segnalazione è controllata di seguito. Occultamento a massimo sforzo contro l'esposizione accidentale, non un confine di sicurezza blindato. Può anche rifiutare più del necessario: una lettura che condivide solo la chiave o l'ID di uno script, una scena o un'automazione nascosti potrebbe essere rifiutata anch'essa. Mentre uno script, una scena o un'automazione sono nascosti, gli strumenti dei file di configurazione (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) rifiutano un file che li definisce, e ha_manage_backup rifiuta di visualizzare, confrontare, ripristinare o eseguire un backup di quel file.",
     "visibility.enforce.only_enforced": "Rendi le entità nascoste illeggibili in tutte le letture degli strumenti (tranne i rapporti di problemi per impostazione predefinita)",
     "visibility.enforce.report_issue_help": "Mentre questo è disattivato, ha_report_issue e tutta la sua emissione diagnostica, inclusi i log, rimangono al di fuori della modalità di applicazione a ogni chiamata, anche quando i dati di visibilità sono integri o non disponibili. Attivalo per scansionare e rifiutare tale strumento come le altre letture.",
     "visibility.enforce.restrict_report_issue": "Applica la modalità di applicazione a ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Gli strumenti elencati qui vengono forzatamente disattivati e bloccati nell'interfaccia web delle impostazioni (scheda Strumenti): non possono essere riattivati lì senza prima togliere questa opzione. Un piccolo insieme di strumenti obbligatori (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) non può essere disattivato e continua a funzionare anche se elencato qui. ha_get_skill_guide può essere disattivato solo mentre la modalità rigorosa per le buone pratiche (enable_strict_mandatory_bps) è disattivata. Nomi degli strumenti separati da virgole (per esempio ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Strumenti fissati (separati da virgole)",
     "addon.pinned_tools.description": "Gli strumenti elencati qui restano fissati in modo bloccato: compaiono in cima alla scheda Strumenti e non possono essere sganciati dall'interfaccia web delle impostazioni senza prima togliere questa opzione. Utile in combinazione con la ricerca degli strumenti. Nomi degli strumenti separati da virgole.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Per un Cloudflare Tunnel verso la porta di questa applicazione (add-on) dietro un'applicazione Cloudflare Access, come una con OAuth gestito. Una volta impostati entrambi i campi, una richiesta che arriva tramite Cloudflare necessita di un token Access valido per quell'applicazione, altrimenti riceve 403. I client sulla rete locale e l'ingress di Home Assistant non ne hanno bisogno. Le chiamate dell'app Webhook Proxy che raggiungono Home Assistant tramite Cloudflare vengono rifiutate. Richiede il riavvio.",
+    "addon.cloudflare_access.team_domain.name": "Dominio del team",
+    "addon.cloudflare_access.team_domain.description": "Il nome o il dominio del team Cloudflare Zero Trust, ad esempio myteam o myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Tag dell'audience dell'applicazione (AUD)",
+    "addon.cloudflare_access.audience.description": "Il tag Application Audience (AUD) dell'applicazione Access, dalle sue impostazioni aggiuntive in Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Sostituisci il catalogo completo degli strumenti con la scoperta basata sulla ricerca. Riduce il contesto inattivo di circa il 90%, a circa 5K token. ⚠️ NON abilitare questa opzione nei client con ricerca di strumenti integrata / strumenti differiti (claude.ai, Claude Desktop, Claude Code) — i due livelli di ricerca entrano in conflitto e la ricerca di strumenti integrata del client è la scelta migliore in quel caso; lasciala disattivata. Se gli strumenti siano differiti dipende dalla combinazione di client e modello: usalo quando la tua configurazione carica l'intero catalogo in anticipo — modelli senza strumenti differiti nativi (es. Gemini, modelli locali compatibili con OpenAI, Claude Haiku), client che inseriscono tutti gli schemi di strumenti indipendentemente dal modello (es. GitHub Copilot CLI), o finestre di contesto più piccole. Alcuni modelli Codex e ChatGPT includono anch'essi strumenti differiti — verifica direttamente il tuo client/modello per confermare le sue funzionalità in modo da non lasciare questa opzione abilitata inutilmente. Gli strumenti vengono trovati tramite ha_search_tools ed eseguiti tramite proxy categorizzati (lettura/scrittura/eliminazione). Richiede il riavvio dell'app (componente aggiuntivo) per avere effetto — quindi riconnettiti o aggiorna il server MCP nel tuo client di IA in modo che ricarichi l'elenco degli strumenti. Il solo riavvio dell'app (componente aggiuntivo) NON aggiorna l'elenco degli strumenti memorizzato nella cache di un client; questo si applica dopo aver modificato qualsiasi impostazione qui.",
     "policies.global.event_decisions.label": "Consenti approvazione/rifiuto dagli eventi di Home Assistant",
     "policies.global.event_decisions.help": "Disattivato per impostazione predefinita. Quando è attivo, un evento <code>ha_mcp_approval_response</code> contenente il token di una richiesta in sospeso, una decisione e il PIN sottostante decide quella richiesta, in modo che la tua automazione di notifica possa approvarla da un telefono. Richiede un PIN prima di poter essere attivato.",
@@ -650,7 +659,7 @@
     },
     "ha_config_get_automation": {
       "title": "Ottieni la configurazione di un'automazione",
-      "description": "Ottieni la configurazione memorizzata di un'automazione di Home Assistant."
+      "description": "Ottieni la configurazione di un'automazione di Home Assistant."
     },
     "ha_config_get_calendar_events": {
       "title": "Ottieni gli eventi del calendario",
@@ -778,7 +787,7 @@
     },
     "ha_eval_template": {
       "title": "Valuta un template",
-      "description": "Esegue il rendering di un template Jinja2 o un controllo delle condizioni di un'automazione in Home Assistant."
+      "description": "Esegue il rendering di un modello Jinja2, un controllo delle condizioni di un'automazione o un'attesa di attivazione in Home Assistant."
     },
     "ha_get_app": {
       "title": "Ottieni app (componenti aggiuntivi)",
@@ -874,7 +883,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Gestisci le preferenze della dashboard Energia",
-      "description": "Gestisci le preferenze del cruscotto energetico di Home Assistant: rete / solare /"
+      "description": "Gestisci le preferenze del cruscotto Energy di Home Assistant."
     },
     "ha_manage_hacs": {
       "title": "Gestisci Marketplace",

@@ -9,13 +9,19 @@ from homeassistant.generated.config_flows import FLOWS
 from .. import (
     automation_config,
     card_definitions,
+    config_entry_health,
     config_file_items,
+    config_keys,
     config_references,
     core_contract,
+    energy_suggestions,
     entity_restore,
+    flow_format,
     flow_outline,
     flow_record,
     helper_collections,
+    history_page,
+    loaded_config,
     recorder_status,
     scene_editor,
     todo_items,
@@ -63,6 +69,7 @@ __all__ = [
     "WS_DASHBOARD_EDIT",
     "WS_DEVICE_GET",
     "WS_DEVICE_LIST",
+    "WS_ENTITY_ALIASES",
     "WS_ENTITY_ENRICH",
     "WS_ENTITY_LOOKUP",
     "WS_EXPOSURE",
@@ -98,6 +105,7 @@ WS_BLUEPRINT_GET = f"{WS_API_PREFIX}/blueprint_get"
 WS_DEVICE_GET = f"{WS_API_PREFIX}/device_get"
 WS_DEVICE_LIST = f"{WS_API_PREFIX}/device_list"
 WS_ENTITY_ENRICH = f"{WS_API_PREFIX}/entity_enrich"
+WS_ENTITY_ALIASES = f"{WS_API_PREFIX}/entity_aliases"
 WS_EXPOSURE = f"{WS_API_PREFIX}/exposure"
 WS_CONFIG_ENTRIES = f"{WS_API_PREFIX}/config_entries"
 WS_REGISTRY_LOOKUP = f"{WS_API_PREFIX}/registry_lookup"
@@ -134,6 +142,9 @@ CAPABILITIES: list[str] = [
     # Location/state filters precede pagination; search accepts any result window.
     "search_unified",
     "search_editor_bodies",
+    "search_entry_references",
+    "search_disabled_entities",
+    "registry_name_search",
     # A flag on search: gates its additive result_fields request and generic
     # is_group/member_entity_ids response fields.
     "search_entity_membership",
@@ -163,10 +174,14 @@ CAPABILITIES: list[str] = [
     # unless this flag accompanies the individual command capability.
     "device_registry_child_semantics",
     "entity_enrich",
+    "entity_aliases",
     # A flag on entity_enrich: each entity carries ``full_name``, the name Core
     # composes, as the overview's ``full_name``.
     "entity_enrich_full_name",
     "exposure",
+    # A flag on exposure: each ``entity_info`` row carries ``full_name``, the
+    # name Core composes, as entity_enrich does.
+    "exposure_full_name",
     "config_entries",
     # A flag on config_entries: gates its opt-in ``include_subentry_data``, the
     # scrubbed subentry ``data`` the server's config_subentry backups capture.
@@ -220,6 +235,9 @@ CAPABILITIES: list[str] = [
     # hidden entity. The server sends an enforcing search here only with it.
     "search_visibility_enforce",
     "server_entry",
+    # A flag on server_entry: gates its ``install_pending`` field, whether the
+    # configured spec still waits for its install.
+    "server_entry_install_pending",
     # The WRITE counterpart of ``server_entry`` (Phase 3). The server gates its
     # ``ha_dev_manage_server(update_source)`` embedded-mode direct-write on this; an
     # old component that lacks it is never sent the frame and the server stays on its
@@ -252,12 +270,25 @@ CAPABILITIES: list[str] = [
     flow_record.CAPABILITY,
     flow_record.REPAIRS_CAPABILITY,
     flow_outline.CAPABILITY,
+    flow_format.CAPABILITY,
     scene_editor.CAPABILITY,
+    config_keys.CAPABILITY,
+    energy_suggestions.CAPABILITY,
+    config_entry_health.CAPABILITY,
     automation_config.CAPABILITY,
+    automation_config.SCRIPT_LOOKUP_CAPABILITY,
     config_references.CAPABILITY,
     config_file_items.CAPABILITY,
+    loaded_config.CAPABILITY,
     recorder_status.CAPABILITY,
     *card_definitions.CAPABILITIES,
+    history_page.CAPABILITY,
+    "fault_log",
+    "system_log_entries",
+    "core_log_window",
+    "core_log_records",
+    "supervisor_log",
+    "log_time_window",
 ]
 
 # The registry kinds ``ha_mcp_tools/registries`` can serve. The WS schema gates
@@ -309,12 +340,14 @@ SEARCH_TYPE_AUTOMATION = "automation"
 SEARCH_TYPE_SCRIPT = "script"
 SEARCH_TYPE_SCENE = "scene"
 SEARCH_TYPE_HELPER = "helper"
+SEARCH_TYPE_CONFIG_ENTRY = "config_entry"
 ALL_SEARCH_TYPES = [
     SEARCH_TYPE_ENTITY,
     SEARCH_TYPE_AUTOMATION,
     SEARCH_TYPE_SCRIPT,
     SEARCH_TYPE_SCENE,
     SEARCH_TYPE_HELPER,
+    SEARCH_TYPE_CONFIG_ENTRY,
 ]
 # raw_config surfaces reached via each domain's EntityComponent in hass.data.
 CONFIG_SEARCH_TYPES = (

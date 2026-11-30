@@ -195,6 +195,24 @@ configuration:
       horní části karty Nástroje a nelze je odepnout z webového uživatelského rozhraní
       Nastavení, aniž byste nejprve zrušili toto nastavení. Užitečné v kombinaci s
       vyhledáváním nástrojů. Názvy nástrojů oddělené čárkami.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Pro Cloudflare Tunnel směřující na port této aplikace (doplňku) za
+      aplikací Cloudflare Access, jako je například ta s Managed OAuth. Jakmile jsou
+      vyplněna obě pole, požadavek přicházející přes Cloudflare vyžaduje platný přístupový
+      token pro tuto aplikaci, jinak obdrží chybu 403. Klienti v rámci vaší místní
+      sítě a Home Assistant Ingress jej nepotřebují. Volání aplikace Webhook Proxy,
+      která se do Home Assistant dostávají přes Cloudflare, jsou odmítnuta. Vyžaduje
+      restart.
+    fields:
+      team_domain:
+        name: Doména týmu
+        description: Název nebo doména vašeho týmu v Cloudflare Zero Trust, například
+          myteam nebo myteam.cloudflareaccess.com.
+      audience:
+        name: Značka publika aplikace (AUD)
+        description: Značka publika aplikace (AUD) pro aplikaci Access, kterou najdete
+          v jejích Dalších nastaveních v Cloudflare Zero Trust.
   secret_path:
     name: Přepsání tajné cesty
     description: 'Volitelná vlastní HTTP cesta pro server MCP. Ponechte prázdné pro

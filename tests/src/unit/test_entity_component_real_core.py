@@ -23,6 +23,7 @@ from ha_mcp.tools.component_api import (
     COMPONENT_VIA_MARKETPLACE,
     DEVICE_REGISTRY_CHILD_SEMANTICS,
     ENTITY_ENRICH_FULL_NAME,
+    EXPOSURE_FULL_NAME,
 )
 from ha_mcp.tools.entity_exposure import WS_EXPOSURE
 from ha_mcp.tools.tools_entities import WS_ENTITY_ENRICH, EntityTools
@@ -234,6 +235,30 @@ async def test_a_listing_the_component_serves_names_its_entities_without_warning
 
     assert set(result["entity_info"]) == {power}
     assert "warnings" not in result
+
+
+async def test_a_component_that_predates_the_listing_full_name_says_so(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    tools: EntityTools,
+    power: str,
+) -> None:
+    core_exposed.async_expose_entity(hass, "conversation", power, True)
+    monkeypatch.setattr(
+        system,
+        "CAPABILITIES",
+        [cap for cap in system.CAPABILITIES if cap != EXPOSURE_FULL_NAME],
+    )
+
+    result = await tools.ha_get_entity()
+
+    # Only the flag is removed, so this pins the warning gate; the rest of the
+    # listing is still served.
+    assert set(result["entity_info"]) == {power}
+    assert result["warnings"] == [
+        "The ha_mcp_tools component predates full_name, so entity_info comes "
+        "without it. Update it " + COMPONENT_VIA_MARKETPLACE
+    ]
 
 
 async def test_without_a_component_the_listing_says_to_install_it(

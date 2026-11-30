@@ -45,6 +45,7 @@ The dev app uses the same configuration as the stable version. See the main app'
 | `tool_search_max_results` | Max hidden tools returned per `ha_search_tools` call (range 2-10); a pinned tool that ranks inside that top count is added as a name-only stub on top of it | `5` |
 | `disabled_tools` | Comma-separated list of tool names to disable (seed value; web UI is primary). Mandatory tools can't be disabled and are unaffected. | empty |
 | `pinned_tools` | Comma-separated list of tool names to pin when tool search is enabled (seed value; web UI is primary) | empty |
+| `cloudflare_access` | Section with `team_domain` and `audience`: the Cloudflare Zero Trust team and the Access application's AUD tag. Once both are set, a request that comes through Cloudflare needs a valid `Cf-Access-Jwt-Assertion` for that application, or it gets `403`; local-network clients and ingress do not. Webhook Proxy app calls that reach Home Assistant through Cloudflare are refused. Restart to apply. | empty |
 | `verify_ssl` | Verify the HA server's TLS certificate. Disable for self-signed certs or hostname mismatches. Weakens security — leave on unless needed. | `true` |
 
 *Removed in 7.4.x:* `enable_skills` *and* `enable_skills_as_tools`*. Bundled skills are now always served via* `skill://` *resources (for resource-capable clients) and via the* `ha_get_skill_guide` *tool (for tool-only clients).*

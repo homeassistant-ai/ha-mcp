@@ -20,13 +20,18 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 from custom_components.ha_mcp_tools import (
     automation_config,
     card_definitions,
+    config_entry_health,
     config_file_items,
+    config_keys,
     config_references,
     core_contract,
+    energy_suggestions,
     entity_restore,
+    flow_format,
     flow_outline,
     flow_record,
     helper_collections,
+    loaded_config,
     recorder_status,
     scene_editor,
     todo_items,
@@ -53,6 +58,7 @@ _GATED_COMMANDS: dict[str, dict[str, Any]] = {
     c.WS_DEVICE_GET: {"device_id": "d1"},
     c.WS_DEVICE_LIST: {},
     c.WS_ENTITY_ENRICH: {"entity_ids": []},
+    c.WS_ENTITY_ALIASES: {"entity_ids": []},
     c.WS_EXPOSURE: {},
     c.WS_CONFIG_ENTRIES: {},
     c.WS_REGISTRY_LOOKUP: {"entity_ids": ["light.x"]},
@@ -132,21 +138,43 @@ async def test_every_command_is_registered_and_config_get_is_not(
         core_contract.COMMAND,
         core_contract.INTEGRATION_COMMAND,
         "ha_mcp_tools/statistics_units",
+        "ha_mcp_tools/registry_name_search",
         card_definitions.WS_DASHBOARD_CARDS,
         todo_items.WS_TODO_ITEM,
         update_entities.WS_UPDATE_ENTITIES,
         automation_config.WS_AUTOMATION_CONFIG,
         config_references.WS_CONFIG_REFERENCES,
         config_file_items.WS_CONFIG_FILE_ITEMS,
+        loaded_config.WS_LOADED_CONFIG,
         flow_record.WS_FLOW_RECORD,
+        flow_format.WS_FLOW_FORMAT,
         recorder_status.WS_RECORDER_STATUS,
         flow_outline.WS_FLOW_OUTLINE,
         scene_editor.WS_SCENE_IGNORED_DOMAINS,
+        config_keys.WS_CONFIG_KEYS,
+        energy_suggestions.WS_ENERGY_SUGGESTIONS,
+        "ha_mcp_tools/history_page",
+        "ha_mcp_tools/fault_log",
+        "ha_mcp_tools/system_log_entries",
+        "ha_mcp_tools/core_log_window",
+        "ha_mcp_tools/core_log_records",
+        "ha_mcp_tools/supervisor_log",
+        "ha_mcp_tools/log_time_window",
+        config_entry_health.WS_CONFIG_ENTRY_HEALTH,
     }
     assert "ha_mcp_tools/config_get" not in registered
 
 
-@pytest.mark.parametrize(("command", "params"), list(_GATED_COMMANDS.items()))
+@pytest.mark.parametrize(
+    ("command", "params"),
+    [
+        *_GATED_COMMANDS.items(),
+        (
+            "ha_mcp_tools/registry_name_search",
+            {"query": "kitchen", "registry_type": "area"},
+        ),
+    ],
+)
 async def test_a_non_admin_is_refused_every_command(
     component_ws_read_only: MockHAClientWebSocket,
     command: str,

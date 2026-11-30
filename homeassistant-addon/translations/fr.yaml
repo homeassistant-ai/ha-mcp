@@ -213,6 +213,24 @@ configuration:
       en haut de l'onglet Outils et ne peuvent pas être retirés de l'interface Web
       des paramètres sans d'abord supprimer cette option. Utile en combinaison avec
       la recherche d'outils. Noms d'outils séparés par des virgules.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Pour un tunnel Cloudflare vers le port de cette application (add-on)
+      derrière une application Cloudflare Access, telle qu'une application avec OAuth
+      géré. Une fois les deux champs renseignés, une requête transitant par Cloudflare
+      requiert un jeton d'accès valide pour cette application, sous peine de renvoyer
+      une erreur 403. Les clients de votre réseau local et l'interface Ingress de
+      Home Assistant n'en ont pas besoin. Les appels de l'application Webhook Proxy
+      atteignant Home Assistant via Cloudflare sont refusés. Redémarrage requis.
+    fields:
+      team_domain:
+        name: Domaine de l'équipe
+        description: Votre nom d'équipe ou domaine Cloudflare Zero Trust, par exemple
+          myteam ou myteam.cloudflareaccess.com.
+      audience:
+        name: Balise d'audience de l'application (AUD)
+        description: La balise d'audience (AUD) de l'application Access, disponible
+          dans ses paramètres additionnels sur Cloudflare Zero Trust.
   secret_path:
     name: Remplacement du chemin secret
     description: 'Chemin HTTP personnalisé optionnel pour le serveur MCP. Laissez

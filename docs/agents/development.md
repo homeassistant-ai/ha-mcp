@@ -26,13 +26,11 @@ runtime test rather than relying on memory.
 ```bash
 uv sync --group dev
 cp .env.example .env
-uv run ha-mcp
 uv run ha-mcp-web
 ```
 
-`ha-mcp` uses stdio and needs interactive stdin. `ha-mcp-web` runs HTTP mode
-and serves the settings UI at `http://localhost:8086/mcp/settings`. Settings UI
-details are in
+`ha-mcp-web` runs HTTP mode and serves the settings UI at
+`http://localhost:8086/mcp/settings`. Settings UI details are in
 [`src/ha_mcp/settings_ui/AGENTS.md`](../../src/ha_mcp/settings_ui/AGENTS.md).
 
 The repository-root checkout is where `master` is kept; feature work goes in
@@ -76,9 +74,10 @@ CI runs them on two runners: each
 takes its share by test id from `UNIT_TEST_SHARD` (`1/2`, `2/2`;
 `tests/src/unit/_shards.py`), and the required `Unit Tests` check passes when
 both did. The beta Core unit job is split the same way.
-The root `pyproject.toml` sets `--maxfail=3`, so
-a report with three failures may be an early stop; use `--maxfail=0` only when
-the complete failure set is actually needed.
+Pytest reports the full failure set by default, collection errors included:
+`pyproject.toml` sets `--continue-on-collection-errors`, so a module that
+fails to import does not end the run. Pass `-x` to stop a focused run at its
+first failure.
 
 Both testcontainer lanes preinstall pip packages before Home Assistant's
 `/init` — the component's manifest requirements, and on the embedded lane the
@@ -121,12 +120,12 @@ uv run ruff format src/ tests/
 uv run ruff check src/ tests/ --fix
 uv run mypy src/
 uv run mypy tests/src/unit/ tests/addon/
-uv run ast-grep scan
+uv run ast-grep scan --error
 uv run python scripts/error_wording.py
 ```
 
 The unit and app test trees carry extra checks that keep a test on real Home
-Assistant Core: twelve ast-grep rules, ruff's `SLF001` (their own `ruff.toml`)
+Assistant Core: the ast-grep rules in `rules/`, ruff's `SLF001` (their own `ruff.toml`)
 and the mypy run above. [`tests/AGENTS.md`](../../tests/AGENTS.md#unit-tests-run-on-real-home-assistant-core)
 owns these rules; every grandfather list is empty.
 
@@ -202,15 +201,8 @@ enough.
 
 ## Docker
 
-Stdio mode is local to the process and does not expose a network port:
-
-```bash
-docker run --rm -i \
-  -e HOMEASSISTANT_URL=... -e HOMEASSISTANT_TOKEN=... \
-  ghcr.io/homeassistant-ai/ha-mcp:latest
-```
-
-For a same-host HTTP client, bind only loopback:
+The image's default command is the deprecated Local stdio server; run
+`ha-mcp-web` instead. For a same-host client, bind only loopback:
 
 ```bash
 docker run -d -p 127.0.0.1:8086:8086 \

@@ -291,6 +291,7 @@ class TestConfigToolCategories:
                     "action": [{"delay": {"seconds": 1}}],
                 },
                 "category": category_id,
+                "force_replace": True,
             },
         )
         update_data = assert_mcp_success(

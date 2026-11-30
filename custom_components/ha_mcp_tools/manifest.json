@@ -10,10 +10,14 @@
         "frontend",
         "hassio",
         "http",
+        "llm",
         "logbook",
+        "logger",
         "lovelace",
         "network",
         "recorder",
+        "search",
+        "system_log",
         "trace"
     ],
     "categories": [

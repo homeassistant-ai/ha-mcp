@@ -24,7 +24,10 @@ from ._embedded_server_core import embedded_server_env as embedded_server_env
 from ._embedded_server_core import package_index as package_index
 from ._embedded_server_core import running_server
 
-pytestmark = pytest.mark.usefixtures("embedded_server_env", "socket_enabled")
+pytestmark = [
+    pytest.mark.usefixtures("embedded_server_env", "socket_enabled"),
+    pytest.mark.loop_debug,
+]
 
 # An override makes every start load the server's code again.
 OVERRIDE = {OPT_PIP_SPEC: "ha-mcp==99.0.0"}

@@ -29,6 +29,9 @@
     "tabs.accessibility": "無障礙設定",
     "notice.restart_required": "⚠ 變更已儲存。請重新啟動 HA-MCP 以使變更生效。在下次啟動時，HA-MCP 會從 MCP 工具清單中完全移除停用的工具。然後在您的 AI 用戶端中重新連線或重新整理 MCP 伺服器（例如在 claude.ai 上重新整理工具清單；在 ChatGPT 中開啟「Settings」，然後前往外掛程式設定，選取連接器並點擊「Refresh tools」；中斷連線並重新連線 Claude Desktop 自訂連接器；或者針對 claude_desktop_config.json 中的伺服器結束並重新開啟 Claude Desktop），以便重新載入工具清單，然後開始新的對話。重新啟動應用程式（附加元件）或 Home Assistant 並「不會」重新整理您用戶端的快取工具清單。即使在移除並重新加入連接器之後，ChatGPT 有時仍會繼續提供其快取的工具清單 — 如果工具仍然遺失，請刪除連接器並以不同的名稱建立一個新的。",
     "notice.shared_settings": "伺服器全域功能（工具搜尋、YAML 設定編輯、檔案系統工具等）同時顯示在<strong>伺服器設定</strong>標籤頁與應用程式（附加元件）組態頁面中；兩處的設定完全相同。無論透過哪一個介面，在應用程式（附加元件）重新啟動後都會與另一個介面保持同步。更改需要重新啟動 HA-MCP。",
+    "notice.embedded_settings": "在<strong>伺服器設定</strong>中管理工具搜尋、YAML 設定編輯和檔案系統工具等全伺服器功能。重新啟動 HA-MCP 以套用變更。如需連線設定與啟動通知，請開啟整合頁面並選取 <strong>HA-MCP Server</strong> 旁邊的齒輪。",
+    "notice.integration_settings_link": "進階整合設定",
+    "notice.integration_settings_embedded_only": "（僅限內嵌安裝）",
     "notice.env_pins": "列在 <code>DISABLED_TOOLS</code> 或 <code>PINNED_TOOLS</code> 環境變數中的工具會被鎖定為唯讀；請取消設定該環境變數以便在此處進行編輯。釘選切換僅在啟用「工具搜尋」時生效（位於「伺服器設定」標籤頁或應用程式（附加元件）組態頁面）。",
     "actions.restart_addon": "重新啟動應用程式（附加元件）",
     "actions.save": "儲存",
@@ -145,7 +148,7 @@
     "visibility.boundary": "在沒有強制模式（如下所示）的情況下，這只是降噪而非存取控制：隱藏的實體仍然會透過直接讀取其 entity_id 來回傳，並且仍然會出現在自動化、儀表板和範本內容中。請勿僅依賴此過濾器作為安全性邊界。",
     "visibility.enabled": "啟用實體能見度過濾器",
     "visibility.enforce.title": "強制模式",
-    "visibility.enforce.help": "預設將過濾範圍從精簡搜尋與總覽擴展到除了 ha_report_issue 之外的所有工具讀取。直接讀取隱藏實體會傳回「找不到」，而會顯示該實體的內容讀取將會被拒絕。報告工具的例外情況控制在下方。這是針對偶發暴露的盡力隱藏，而非強化的安全性邊界。它也可能會拒絕過多的內容：僅共用隱藏腳本、情境或自動化金鑰或 ID 的讀取也可能會被拒絕。",
+    "visibility.enforce.help": "預設將過濾範圍從精簡搜尋和概覽擴展至除 ha_report_issue 之外的所有工具讀取操作。直接讀取隱藏的實體會傳回「找不到」，而會暴露隱藏實體的內容讀取則會被拒絕。回報工具例外情形由下方控制。此功能為防止意外暴露的盡力防護，並非強固的安全邊界。它也可能會拒絕超過需要的內容：僅分享隱藏腳本、場景或自動化金鑰或 ID 的讀取操作也可能會被拒絕。當腳本、場景或自動化被隱藏時，設定檔工具（ha_read_file、ha_config_get_yaml、ha_write_file、ha_delete_file）會拒絕讀取定義它的檔案，而 ha_manage_backup 會拒絕檢視、比較、還原或備份該檔案。",
     "visibility.enforce.only_enforced": "使隱藏實體在所有工具讀取中皆無法讀取（預設的議題回報除外）",
     "visibility.enforce.report_issue_help": "當此功能關閉時，ha_report_issue 及其所有診斷輸出（包含記錄）在每次呼叫時都不受強制模式限制，即使能見度資料正常或無法取得亦然。開啟此功能以像其他讀取一樣掃描並拒絕該工具。",
     "visibility.enforce.restrict_report_issue": "將強制模式套用到 ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "此處列出的工具會被強制關閉並在網頁設定 UI（「工具」分頁）中鎖定 — 若不先取消此選項，將無法在該處重新啟用。一小組強制性工具（ha_search、ha_get_overview、ha_get_state、ha_report_issue、ha_manage_backup）無法停用，即使列在此處也會繼續執行。ha_get_skill_guide 僅能在嚴格最佳實務模式（enable_strict_mandatory_bps）關閉時停用。以逗號分隔的工具名稱（例如 ha_call_event,ha_eval_template）。",
     "addon.pinned_tools.name": "固定的工具（以逗號分隔）",
     "addon.pinned_tools.description": "此處列出的工具會被鎖定固定 — 牠們會顯示在「工具」分頁的最上方，若不先取消此選項，將無法從網頁設定 UI 取消固定。結合「工具搜尋」使用非常實用。以逗號分隔的工具名稱。",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "用於透過 Cloudflare Tunnel 連線至此應用程式（附加元件）連接埠，並置於 Cloudflare Access 應用程式（例如具備託管 OAuth 的應用程式）後方。一旦填寫這兩個欄位，透過 Cloudflare 傳入的請求就需要該應用程式的有效 Access 權杖，否則會收到 403 錯誤。您本機網路上的用戶端和 Home Assistant ingress 不需要此權杖。透過 Cloudflare 到達 Home Assistant 的 Webhook Proxy 應用程式呼叫將被拒絕。需要重新啟動。",
+    "addon.cloudflare_access.team_domain.name": "團隊網域",
+    "addon.cloudflare_access.team_domain.description": "您的 Cloudflare Zero Trust 團隊名稱或網域，例如 myteam 或 myteam.cloudflareaccess.com。",
+    "addon.cloudflare_access.audience.name": "應用程式對象 (AUD) 標籤",
+    "addon.cloudflare_access.audience.description": "Access 應用程式的應用程式對象 (AUD) 標籤，來自 Cloudflare Zero Trust 中的「額外設定」(Additional settings)。",
     "addon_stable.enable_tool_search.description": "使用基於搜尋的探索來取代完整的工具目錄。可將閒置上下文減少約 90%，降至約 5K 個 Token。⚠️ 如果用戶端本身具有內建工具搜尋／延遲工具功能（claude.ai、Claude Desktop、Claude Code），請勿啟用此功能——這兩個搜尋層會發生衝突，而用戶端內建的工具搜尋在此處是更好的選擇；請保持關閉。工具是否被延遲取決於您的用戶端與模型組合：當您的設定會預先載入完整目錄時請使用此功能——適用於沒有原生延遲工具的模型（例如 Gemini、相容 OpenAI 的本地模型、Claude Haiku）、無論模型為何都內嵌所有工具結構描述的用戶端（例如 GitHub Copilot CLI），或是較小的上下文視窗。部分 Codex 模型和 ChatGPT 也包含延遲工具——請直接檢查您的用戶端／模型以確認其功能，以免不必要地保持啟用。工具是透過 ha_search_tools 尋找，並透過分類代理（讀取／寫入／刪除）執行。需要重新啟動應用程式（附加元件）才會生效——然後請在您的 AI 用戶端中重新連線或重新整理 MCP 伺服器，以便重新載入工具列表。單獨重新啟動應用程式（附加元件）並不會重新整理用戶端快取的工具列表；這適用於變更此處的任何設定之後。",
     "policies.global.event_decisions.label": "允許從 Home Assistant 事件進行批准／拒絕",
     "policies.global.event_decisions.help": "預設為關閉。開啟時，攜帶待處理請求權杖、決定及下方 PIN 碼的 <code>ha_mcp_approval_response</code> 事件將決定該請求 — 讓您自己的通知自動化能夠從手機上進行批准。啟用前需要設定 PIN 碼。",
@@ -619,7 +628,7 @@
     },
     "ha_config_get_automation": {
       "title": "取得自動化設定",
-      "description": "取得 Home Assistant 自動化的儲存設定。"
+      "description": "取得 Home Assistant 自動化的設定。"
     },
     "ha_config_get_calendar_events": {
       "title": "取得行事曆活動",
@@ -747,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "評估範本",
-      "description": "在 Home Assistant 中執行 Jinja2 範本渲染或自動化條件檢查。"
+      "description": "在 Home Assistant 中執行 Jinja2 範本算繪、自動化條件檢查或觸發等待。"
     },
     "ha_get_app": {
       "title": "取得應用程式 (add-ons)",
@@ -843,7 +852,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "管理能源儀表板偏好設定",
-      "description": "管理 Home Assistant 能源儀表板偏好設定：電網 / 太陽能 /"
+      "description": "管理 Home Assistant 能耗儀表板偏好設定。"
     },
     "ha_manage_hacs": {
       "title": "管理市集",

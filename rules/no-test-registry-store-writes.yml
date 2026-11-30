@@ -37,6 +37,7 @@ files:
 message: |
   A unit test does not write into a registry's store. Create, update or remove
   the entry through Core (the registry's own methods, ir.async_create_issue, a
-  real integration setup), so the tool sees a state Core can reach. See
+  real integration setup), so the tool sees a state Core can reach. For a
+  restored entry, have Core load it from storage (`hass_storage`). See
   tests/AGENTS.md, "Unit Tests Run on Real Home Assistant Core".
 severity: error

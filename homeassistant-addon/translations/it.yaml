@@ -213,6 +213,24 @@ configuration:
       in cima alla scheda Strumenti e non possono essere sganciati dall''interfaccia
       web delle impostazioni senza prima togliere questa opzione. Utile in combinazione
       con la ricerca degli strumenti. Nomi degli strumenti separati da virgole.'
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Per un Cloudflare Tunnel verso la porta di questa applicazione (add-on)
+      dietro un'applicazione Cloudflare Access, come una con OAuth gestito. Una volta
+      impostati entrambi i campi, una richiesta che arriva tramite Cloudflare necessita
+      di un token Access valido per quell'applicazione, altrimenti riceve 403. I client
+      sulla rete locale e l'ingress di Home Assistant non ne hanno bisogno. Le chiamate
+      dell'app Webhook Proxy che raggiungono Home Assistant tramite Cloudflare vengono
+      rifiutate. Richiede il riavvio.
+    fields:
+      team_domain:
+        name: Dominio del team
+        description: Il nome o il dominio del team Cloudflare Zero Trust, ad esempio
+          myteam o myteam.cloudflareaccess.com.
+      audience:
+        name: Tag dell'audience dell'applicazione (AUD)
+        description: Il tag Application Audience (AUD) dell'applicazione Access, dalle
+          sue impostazioni aggiuntive in Cloudflare Zero Trust.
   secret_path:
     name: Percorso segreto personalizzato
     description: 'Percorso HTTP personalizzato facoltativo per il server MCP. Lascialo

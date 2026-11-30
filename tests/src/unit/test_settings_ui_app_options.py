@@ -17,6 +17,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings
 
 from ._core_client import refused_url
+from ._settings_http_cases import FEATURES
 from ._settings_ui_app import (
     APP_TOKEN,
     SELF_INFO,
@@ -34,7 +35,6 @@ from ._tools_addons_core import supervisor as supervisor
 from ._tools_addons_core import target_app as target_app
 
 BACKUP_CONFIG = "/api/settings/backup-config"
-FEATURES = "/api/settings/features"
 ADVANCED = "/api/settings/advanced"
 STORED = {
     "ha_tool_concurrency": 4,
@@ -247,20 +247,6 @@ class TestFeatureFlagSave:
 
         assert response.status_code == 200, response.json()
         assert _written(supervisor) == {**stored, "enable_beta_features": True}
-
-    async def test_the_sidecar_with_an_inherited_token_cannot_save_to_supervisor(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The stdio sidecar inherits its parent's environment but has no server."""
-        monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
-
-        async with settings_http(is_sidecar=True) as http:
-            response = await http.post(
-                FEATURES, json={"flags": {"enable_tool_search": True}}
-            )
-
-        assert response.status_code == 500
-        assert response.json()["error"]["code"] == "INTERNAL_ERROR"
 
 
 class TestAdvancedSave:

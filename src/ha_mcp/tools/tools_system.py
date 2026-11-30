@@ -42,21 +42,36 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .system_health_entries import add_config_entry_health, add_config_flows
 from .system_health_sections import (
+    add_database_usage,
+    add_ha_mcp_update,
     add_health_labels,
     add_repair_data,
     add_repair_texts,
+    parse_includes,
     read_integration_startup,
     read_matter_network,
     read_supervisor,
     read_system_health,
     reraise_if_fatal,
+    stub_ws_unavailable,
+    warn_unknown_includes,
 )
 from .system_restart import restart_home_assistant
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import filter_active_repairs
 
 logger = logging.getLogger(__name__)
+
+# Sections served without the system_health WebSocket.
+_BASELINE_FREE = {
+    "config_check",
+    "supervisor",
+    "dead_entities",
+    "config_flows",
+    "config_entry_health",
+}
 
 # The ha_mcp_tools/system_snapshot WS command: one consistent in-process read of
 # config_entries/issues/entities/states, collapsing what used to be up to 3x
@@ -363,16 +378,16 @@ class SystemTools:
     async def _reload_config_entry(self, entry_id: str) -> dict[str, Any]:
         """Reload a single config entry via the REST config-entries endpoint.
 
-        POSTs to ``/config/config_entries/entry/{entry_id}/reload`` through the
-        REST client's generic request method — the ``/entry/`` path segment the
-        hand-rolled workaround in issue #1813 was easy to get wrong. A 404
-        surfaces as a not-found error naming the ``entry_id``; other failures
-        route through the shared exception classifier. Returns the tool's
-        standard envelope plus ``reloaded``/``entry_id``.
+        POSTs to ``/config/config_entries/entry/{entry_id}/reload``, with the id
+        kept to one path segment so it reaches no other endpoint. A 404 is a
+        not-found error naming ``entry_id``, a 403 means the integration cannot
+        reload, and other failures go to the shared exception classifier.
+        Returns the standard envelope plus ``reloaded``/``entry_id``.
         """
         try:
             resp = await self._client._request(
-                "POST", f"/config/config_entries/entry/{entry_id}/reload"
+                "POST",
+                f"/config/config_entries/entry/{self._client.path_segment(entry_id)}/reload",
             )
         except ToolError:
             raise
@@ -468,6 +483,10 @@ class SystemTools:
                     "unhealthy and unsupported reasons, and the Core and "
                     "Supervisor container stats); 'integration_startup' (each "
                     "integration's setup time in seconds, slowest first); "
+                    "'database_usage' (Home Assistant 2026.12+: the recorder "
+                    "database size per table, entity and statistic, as the "
+                    "Storage card shows it, the 50 largest entities and "
+                    "statistics); "
                     "'config_check' (validate the HA configuration, the "
                     "pre-restart check ha_restart runs automatically; returns "
                     "Core's {result: valid|invalid, errors, warnings}, the "
@@ -478,7 +497,13 @@ class SystemTools:
                     "entries HA restored on startup that the loaded integration no "
                     "longer provides, each with entity_id + platform for cleanup "
                     "via ha_remove_entity; unknown-state entities and "
-                    "merely-offline devices are excluded)."
+                    "merely-offline devices are excluded); 'config_flows' (the "
+                    "config flows no user started: discovered devices and "
+                    "re-authentication requests); 'config_entry_health' (Home "
+                    "Assistant 2026.12+, with the HA-MCP component: each entry "
+                    "the integration health dialog rates other than ok, with "
+                    "its rating: state, unavailable entities, Repairs issues, "
+                    "log errors and warnings, flows needing attention)."
                 )
             ),
         ] = None,
@@ -489,6 +514,17 @@ class SystemTools:
                     "Include user-dismissed/ignored repairs. Only meaningful when "
                     "'repairs' is in include. Dismiss or restore one with "
                     "ha_manage_updates(action='ignore_repair' / 'unignore_repair')."
+                )
+            ),
+        ] = False,
+        refresh_database_usage: Annotated[
+            bool | None,
+            Field(
+                description=(
+                    "Analyze the recorder database now instead of returning the "
+                    "report Home Assistant cached. Only meaningful when "
+                    "'database_usage' is in include; a large database takes a "
+                    "while to analyze."
                 )
             ),
         ] = False,
@@ -517,7 +553,7 @@ class SystemTools:
         - ha_get_system_health(include="repairs,zha_network,zwave_network,config_check")
         - ha_get_system_health(include="supervisor,integration_startup")
         """
-        includes = self._parse_includes(include)
+        includes = parse_includes(include)
         include_dismissed_repairs_bool = bool(include_dismissed_repairs)
 
         # Sections that require the system_health WebSocket connection;
@@ -530,6 +566,7 @@ class SystemTools:
             "thread_network",
             "matter_network",
             "integration_startup",
+            "database_usage",
         }
 
         ws_client = None
@@ -538,26 +575,11 @@ class SystemTools:
             try:
                 ws_client, result = await self._fetch_health_info()
             except ToolError as health_err:
-                # The system_health/info baseline (WebSocket) is unavailable.
-                # Only ``await self._fetch_health_info()`` runs in this inner
-                # try, and it raises ToolError solely for baseline-unavailable
-                # conditions (connect failure / timeout / WS error), so this
-                # catch cannot swallow an unrelated ToolError.
-                #
-                # Degrade gracefully ONLY when the caller asked for a section
-                # (config_check / supervisor / dead_entities) that can still be
-                # served without the health WebSocket. config_check is the
-                # pure-REST replacement for the removed ha_check_config tool, so
-                # it must not depend on the health WebSocket (the
-                # system_health/info read can take up to HEALTH_DEADLINE_SECONDS
-                # and can be absent on some installs). dead_entities uses the REST
-                # client's own per-client WebSocket bridge for the registry +
-                # config-entries (not this health ws_client), so it is likewise
-                # independent of the baseline. If the caller asked for nothing
-                # (the health baseline itself) or only WS-backed sections, the
-                # baseline WAS the deliverable: re-raise so the failure surfaces
-                # as isError=true, exactly as before this change.
-                if not (includes & {"config_check", "supervisor", "dead_entities"}):
+                # The system_health/info baseline is unavailable. Degrade only
+                # when a requested section is served without the health
+                # WebSocket (REST or the client's own WebSocket bridge);
+                # otherwise the baseline was the deliverable, so re-raise.
+                if not (includes & _BASELINE_FREE):
                     raise
                 logger.warning("system_health baseline unavailable: %s", health_err)
                 ws_client = None
@@ -576,7 +598,7 @@ class SystemTools:
             await add_health_labels(self._client, result)
 
             # Warn about unrecognized include values
-            self._warn_unknown_includes(result, includes)
+            warn_unknown_includes(result, includes)
 
             # Fetch optional sections concurrently. The ws_client serialises
             # outgoing writes via its internal `_send_lock`, but per-message
@@ -602,7 +624,7 @@ class SystemTools:
                 # sub-dict under its own key (same shape the section carries when
                 # the baseline is up but the fetch fails), plus a summary
                 # warning, then skip them so the other sections below still run.
-                self._stub_ws_unavailable(
+                stub_ws_unavailable(
                     result,
                     includes,
                     ws_backed,
@@ -612,29 +634,20 @@ class SystemTools:
                     want_thread=want_thread,
                     want_matter=want_matter,
                     want_startup=want_startup,
+                    want_database_usage="database_usage" in includes,
                 )
                 want_repairs = want_zha = want_zwave = want_thread = want_matter = (
                     want_startup
                 ) = False
 
-            want_dead_entities = "dead_entities" in includes
-
-            # One ``ha_mcp_tools/system_snapshot`` read up front, threaded into
-            # every consuming section below, when the component supports it and
-            # at least one consuming section was actually requested — never
-            # fetched (and never counted against the component) for a call that
-            # only wants repairs/zha_network/thread_network/matter_network/
-            # integration_startup/supervisor/config_check. ``None`` (capability miss, command error/timeout, or
-            # a malformed slice) means every consuming section below falls back
-            # to its own legacy fetch — all-or-nothing per call, never a partial
-            # hybrid. Only the slices a requested section actually needs are
-            # asked for, so e.g. a zwave-only call doesn't pay for a full
-            # states/entities dump.
+            # One system_snapshot read for the sections that consume it, with
+            # only the slices they need; None means each falls back to its own
+            # fetch (all-or-nothing per call).
+            want_registry = "dead_entities" in includes
             snapshot: _SystemSnapshotSlices | None = None
-            if want_zwave or want_dead_entities:
+            if want_zwave or want_registry:
                 snapshot = await self._fetch_system_snapshot(
-                    include_entities=want_dead_entities,
-                    include_states=want_dead_entities,
+                    include_entities=want_registry, include_states=want_registry
                 )
 
             sections = self._build_ws_sections(
@@ -650,6 +663,9 @@ class SystemTools:
                 want_startup=want_startup,
             )
             await self._gather_and_attribute(sections, result)
+            await add_database_usage(
+                ws_client, result, includes, refresh=bool(refresh_database_usage)
+            )
 
             if "supervisor" in includes:
                 result["supervisor"] = await read_supervisor(self._client)
@@ -660,18 +676,9 @@ class SystemTools:
                 # the ws ``sections`` gather above.
                 result["config_check"] = await self._fetch_config_check()
 
-            await self._run_dead_entities_section(result, snapshot, want_dead_entities)
+            await self._run_registry_sections(result, snapshot, includes)
 
-            # Surface the MCP server's own update status so the model can relay
-            # it in chat. ``get_update_field`` is best-effort, thread-offloaded,
-            # and never raises (omits the field on any hiccup); see
-            # ha_mcp.update_check for gating/throttle details.
-            from ..update_check import get_update_field
-
-            mcp_update = await get_update_field()
-            if mcp_update is not None:
-                result["ha_mcp_update"] = mcp_update
-
+            await add_ha_mcp_update(result)
             return result
 
         except ToolError:
@@ -687,74 +694,6 @@ class SystemTools:
             return None  # unreachable: exception_to_structured_error always raises
         finally:
             await self._safe_disconnect(ws_client)
-
-    @staticmethod
-    def _warn_unknown_includes(result: dict[str, Any], includes: set[str]) -> None:
-        """Append a warning to ``result`` for any unrecognized include sections.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
-        VALID_INCLUDES = {
-            "repairs",
-            "zha_network",
-            "zha_network_full",
-            "zwave_network",
-            "thread_network",
-            "matter_network",
-            "integration_startup",
-            "supervisor",
-            "config_check",
-            "dead_entities",
-        }
-        unknown = includes - VALID_INCLUDES
-        if unknown:
-            result.setdefault("warnings", []).append(
-                f"Unknown include sections ignored: {', '.join(sorted(unknown))}"
-            )
-        for section, replacement in (
-            ("diagnostics", "ha_get_integration(include_diagnostics=True)"),
-            ("themes", "ha_manage_theme(action='list')"),
-        ):
-            if section in unknown:
-                result["warnings"].append(f"'{section}' moved to {replacement}")
-
-    @staticmethod
-    def _stub_ws_unavailable(
-        result: dict[str, Any],
-        includes: set[str],
-        ws_backed: set[str],
-        *,
-        want_repairs: bool,
-        want_zha: bool,
-        want_zwave: bool,
-        want_thread: bool,
-        want_matter: bool,
-        want_startup: bool,
-    ) -> None:
-        """Stub each requested WS-backed section as an error and add a summary
-        warning when the health WebSocket is unavailable.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
-        ws_error = "requires the system_health WebSocket, which is unavailable"
-        if want_repairs:
-            result["repairs"] = {"error": ws_error}
-        if want_zha:
-            result["zha_network"] = {"error": ws_error}
-        if want_zwave:
-            result["zwave_network"] = {"error": ws_error}
-        if want_thread:
-            result["thread_network"] = {"error": ws_error}
-        if want_matter:
-            result["matter_network"] = {"error": ws_error}
-        if want_startup:
-            result["integration_startup"] = {"error": ws_error}
-        unavailable = sorted(includes & ws_backed)
-        if unavailable:
-            result.setdefault("warnings", []).append(
-                "These sections require the system_health WebSocket, "
-                f"which is unavailable: {', '.join(unavailable)}"
-            )
 
     def _build_ws_sections(
         self,
@@ -869,18 +808,18 @@ class SystemTools:
                     result.setdefault("warnings", []).extend(bubbled)
                 result[section_name] = section_result
 
-    async def _run_dead_entities_section(
+    async def _run_registry_sections(
         self,
         result: dict[str, Any],
         snapshot: _SystemSnapshotSlices | None,
-        want_dead_entities: bool,
+        includes: set[str],
     ) -> None:
-        """Run the dead-entities section and bubble its warnings to
-        ``result["warnings"]`` when requested.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
-        if not want_dead_entities:
+        """The dead-entities, config flow and config entry health sections."""
+        if "config_flows" in includes:
+            await add_config_flows(self._client, result)
+        if "config_entry_health" in includes:
+            await add_config_entry_health(self._client, result)
+        if "dead_entities" not in includes:
             return
         # REST + the REST client's own per-client WebSocket bridge
         # (states via /api/states, registry + config-entries via the
@@ -902,13 +841,6 @@ class SystemTools:
         if section_warnings:
             result.setdefault("warnings", []).extend(section_warnings)
         result["dead_entities"] = dead_section
-
-    @staticmethod
-    def _parse_includes(include: str | None) -> set[str]:
-        """Parse the comma-separated include parameter into a set of section names."""
-        if not include:
-            return set()
-        return {s.strip().lower() for s in include.split(",") if s.strip()}
 
     @staticmethod
     async def _safe_disconnect(ws_client: Any) -> None:
@@ -1004,7 +936,7 @@ class SystemTools:
         the dead-entities detector fails loud rather than answer while blind.
 
         Only the ``include_*`` flags the caller actually needs are requested
-        (``want_dead_entities`` alone needs entities and states), so a call
+        (``dead_entities`` alone needs entities and states), so a call
         asking only for ``zwave_network`` doesn't pay for a full
         states/entities dump.
         """

@@ -58,3 +58,9 @@ def probe(result: HarnessResult, attr: str) -> str | None:
     """
     m = re.search(rf'data-{attr}="([^"]*)"', result.dom)
     return m.group(1) if m else None
+
+
+def _footer_text(result: HarnessResult) -> str:
+    match = re.search(r'id="versionFooterText">([^<]*)</div>', result.dom)
+    assert match is not None, f"version footer missing; dom tail: {result.dom[-1500:]}"
+    return match.group(1)

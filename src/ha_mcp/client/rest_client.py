@@ -9,6 +9,7 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Any, NoReturn, cast
+from urllib.parse import quote
 
 import httpx
 
@@ -599,7 +600,7 @@ class HomeAssistantClient:
             Entity state data
         """
         logger.debug(f"Fetching state for entity: {entity_id}")
-        return await self._request("GET", f"/states/{entity_id}")
+        return await self._request("GET", self.state_path(entity_id))
 
     async def call_service(
         self,
@@ -848,7 +849,7 @@ class HomeAssistantClient:
           ``APIErrorLog`` view (``api/__init__.py:89-90``) never registers.
           The hassio proxy reaches the same underlying log stream.
         - **External client → Container/pip HA** (neither of the above):
-          keep the historical ``/api/error_log`` proxy path.
+          the whole-file ``/api/error_log``.
 
         The two Supervisor-backed branches express the window as a journald
         ``Range`` header, either anchored on the newest entry (integer
@@ -894,14 +895,13 @@ class HomeAssistantClient:
 
                 if isinstance(offset, str):
                     raise HomeAssistantAPIError(
-                        "Cursor-token paging needs a Supervisor-backed install; "
-                        "the container /api/error_log endpoint has no cursor"
+                        "A cursor token cannot be continued without the HA-MCP "
+                        "component on this install; start a new read without the token"
                     )
-                logger.debug("Fetching error log via HA Core proxy (Container/pip)")
-                raw_response = await self._raw_request(
+                response = await self._raw_request(
                     "GET", "/error_log", headers={"Accept": "text/plain"}
                 )
-                return container_page(raw_response.text, window, offset)
+                return container_page(response.text, window, offset)
         except TimeoutError as e:
             raise HomeAssistantConnectionError(
                 f"Timeout fetching the error log after {self.timeout}s: "
@@ -975,9 +975,9 @@ class HomeAssistantClient:
         Branch on ``is_running_in_addon()``, which requires a truthy
         ``SUPERVISOR_TOKEN`` and excludes ``HA_MCP_EMBEDDED``: inside the app
         (add-on) container goes directly to the Supervisor
-        REST API at ``http://supervisor/addons/{slug}/logs`` with the
-        Supervisor token. The HA Core proxy at
-        ``/api/hassio/addons/{slug}/logs`` rejects this token+path combination
+        REST API at ``http://supervisor/addons/{slug}/logs`` (over the app's
+        socket when it has one). The HA Core proxy at
+        ``/api/hassio/addons/{slug}/logs`` rejects an app's request for this path
         on current HA Core releases (see #1116) — the direct path bypasses
         HA Core entirely and is the documented Supervisor contract.
 
@@ -1079,12 +1079,12 @@ class HomeAssistantClient:
 
         Bypasses ``HomeAssistantClient.httpx_client`` because that client targets
         Home Assistant Core through ``http://supervisor/core/api``, while logs
-        belong to Supervisor at ``http://supervisor``. Plain HTTP here is the
-        platform contract, not a downgrade: Supervisor serves its API over
-        HTTP only (no TLS endpoint or IPC socket exists), on the internal
-        ``hassio`` docker network whose isolation is the boundary protecting
-        the token — see SECURITY.md § "Local network is the trusted zone". Both clients use the same
-        ``SUPERVISOR_TOKEN``; the Core proxy requires ``homeassistant_api``, while
+        belong to Supervisor at ``http://supervisor``. The request goes over
+        the app's Supervisor socket when Supervisor gave it one, otherwise over
+        plain HTTP on the internal ``hassio`` docker network — see
+        SECURITY.md § "Local network is the trusted zone". Over TCP both
+        clients use the same ``SUPERVISOR_TOKEN``; the Core proxy requires
+        ``homeassistant_api``, while
         system-service and arbitrary app-log paths require ``hassio_api`` and
         ``hassio_role: manager``. The recognized-app-token exception is
         ``/addons/self/logs``.
@@ -1115,9 +1115,13 @@ class HomeAssistantClient:
         return response.text
 
     async def _supervisor_logs_response(
-        self, path: str, headers: dict[str, str], params: dict[str, Any]
+        self,
+        path: str,
+        headers: dict[str, str],
+        params: dict[str, Any],
+        selection: str = "",
     ) -> httpx.Response:
-        """Send one Supervisor ``/logs`` request and map its failures.
+        """Send one Supervisor ``/logs<selection>`` request and map its failures.
 
         Split from ``_supervisor_logs_get`` so the error-log route can read
         Supervisor's ``X-First-Cursor`` while plain-text callers keep the body.
@@ -1132,7 +1136,7 @@ class HomeAssistantClient:
                 f"Supervisor token absent at call time for /{path}/logs "
                 "(addon-mode gate fired but SUPERVISOR_TOKEN env var not set)"
             )
-        relative_path = f"/{path}/logs"
+        relative_path = f"/{path}/logs{selection}"
 
         try:
             async with asyncio.timeout(self.timeout):
@@ -1213,23 +1217,20 @@ class HomeAssistantClient:
     ) -> str:
         """Fetch HA system-service logs.
 
-        ``service`` must be one of the six Supervisor-managed services:
-        ``supervisor``, ``host``, ``core``, ``dns``, ``audio``, ``multicast``.
-        Caller is responsible for validating ``service``; this helper performs
-        no validation, and unsupported paths are rejected by the selected
-        direct-Supervisor or Core-proxy route.
+        ``service`` is a Supervisor-managed service, such as ``supervisor``,
+        ``host`` or ``core``. This helper performs no validation: the selected
+        direct-Supervisor or Core-proxy route rejects a name it does not serve.
 
         Branch on ``is_running_in_addon()`` — mirror of ``get_addon_logs``:
         inside the app (add-on) container goes directly to Supervisor at
-        ``http://supervisor/{service}/logs`` with the Supervisor token
-        (``hassio_api`` and ``hassio_role: manager`` required). On non-app
+        ``http://supervisor/{service}/logs``, over the app's socket when it has
+        one (``hassio_api`` and ``hassio_role: manager`` required). On non-app
         installs (Docker
         without Supervisor, pip pointing at a normal HA URL),
         falls back to the HA Core proxy at ``/api/hassio/{service}/logs``.
 
         HA Core's hassio proxy accepts ``/cli`` and ``/observer`` too, but
-        Supervisor serves no log route for either, so those always 404; the
-        six slugs here are the ones with a real ``/<slug>/logs`` route.
+        Supervisor serves no log route for either, so those always 404.
         """
         if is_running_in_addon():
             return await self._supervisor_logs_get(service, lines=lines)
@@ -1319,7 +1320,7 @@ class HomeAssistantClient:
 
         try:
             response = await self._request(
-                "GET", f"/config/automation/config/{unique_id}"
+                "GET", self.config_path("automation", unique_id)
             )
             return response
         except HomeAssistantAPIError as e:
@@ -1395,7 +1396,7 @@ class HomeAssistantClient:
 
         try:
             response = await self._request(
-                "POST", f"/config/automation/config/{unique_id}", json=config
+                "POST", self.config_path("automation", unique_id), json=config
             )
 
             actual_entity_id = None
@@ -1486,7 +1487,7 @@ class HomeAssistantClient:
 
         try:
             response = await self._request(
-                "DELETE", f"/config/automation/config/{unique_id}"
+                "DELETE", self.config_path("automation", unique_id)
             )
             return {
                 "identifier": identifier,
@@ -1982,7 +1983,7 @@ class HomeAssistantClient:
         """A script's config by script_id; ``resolved_id`` is a known key."""
         resolved_id = resolved_id or await self._resolve_script_id(script_id)
         try:
-            endpoint = f"config/script/config/{resolved_id}"
+            endpoint = self.config_path("script", resolved_id)
             response = await self._request("GET", endpoint)
 
             return {"success": True, "script_id": resolved_id, "config": response}
@@ -2020,20 +2021,13 @@ class HomeAssistantClient:
             else await self._resolve_script_id(script_id)
         )
         try:
-            endpoint = f"config/script/config/{write_id}"
+            endpoint = self.config_path("script", write_id)
 
             # Default a missing alias from the CALLER's ``script_id`` (not
             # ``write_id``) so a renamed script's user-visible name is preserved
             # instead of being reset to the storage key.
             if "alias" not in config:
                 config["alias"] = script_id.removeprefix("script.")
-
-            # Validate that either sequence or use_blueprint is present
-            if "sequence" not in config and "use_blueprint" not in config:
-                raise ValueError(
-                    "Script configuration must include either 'sequence' (regular scripts) "
-                    "or 'use_blueprint' (blueprint-based scripts)"
-                )
 
             response = await self._request("POST", endpoint, json=config)
 
@@ -2051,7 +2045,7 @@ class HomeAssistantClient:
         bare = not script_id.startswith("script.")
         resolved_id = script_id if bare else await self._resolve_script_id(script_id)
         try:
-            endpoint = f"config/script/config/{resolved_id}"
+            endpoint = self.config_path("script", resolved_id)
             response = await self._request("DELETE", endpoint)
 
             return {
@@ -2066,21 +2060,6 @@ class HomeAssistantClient:
                 if resolved_id != script_id:
                     msg += f" (resolved storage key: {resolved_id})"
                 raise HomeAssistantAPIError(msg, status_code=404) from e
-            elif e.status_code == 405:
-                raise HomeAssistantAPIError(
-                    f"Cannot delete script '{script_id}': The HTTP DELETE method is blocked. "
-                    f"This typically occurs when running ha-mcp as a Home Assistant add-on, because "
-                    f"the Supervisor ingress proxy only allows GET and POST requests. "
-                    f"It may also occur if the script is defined in YAML configuration files. "
-                    f"WORKAROUNDS: "
-                    f"(1) Use ha-mcp via pip, Docker, or as an external MCP server instead of the add-on. "
-                    f"(2) Use a long-lived access token to connect directly to Home Assistant's API. "
-                    f"(3) If the script is YAML-defined, edit the configuration file directly. "
-                    f"(4) As a fallback, disable the script and rename it with a 'DELETE_' prefix "
-                    f"(e.g., 'DELETE_{script_id}') so you can identify and manually delete it later "
-                    f"via the Home Assistant UI (Settings > Automations & Scenes > Scripts).",
-                    status_code=405,
-                ) from e
             raise
 
     async def _resolve_scene(self, identifier: str) -> SceneResolution:
@@ -2154,10 +2133,29 @@ class HomeAssistantClient:
             result, f"Could not look up {entity_id}: {result.get('error')}"
         )
 
+    @staticmethod
+    def path_segment(value: str) -> str:
+        """``value`` as one path segment, so a caller's id reaches no other endpoint:
+        every reserved character encoded (``/``, ``?`` and ``#`` among them), and a
+        bare ``.`` or ``..`` too, which the HTTP client resolves as a dot segment."""
+        if value in (".", ".."):
+            return value.replace(".", "%2E")
+        return quote(value, safe="")
+
+    @staticmethod
+    def state_path(entity_id: str) -> str:
+        """Core's state API path for ``entity_id``, kept to one segment."""
+        return f"states/{HomeAssistantClient.path_segment(entity_id)}"
+
+    @staticmethod
+    def config_path(domain: str, key: str) -> str:
+        """Core's config API path for ``key``, kept to one segment."""
+        return f"config/{domain}/config/{HomeAssistantClient.path_segment(key)}"
+
     async def _config_exists(self, domain: str, storage_key: str) -> bool:
         """Whether Core's config API holds a ``domain`` config under ``storage_key``."""
         try:
-            await self._request("GET", f"config/{domain}/config/{storage_key}")
+            await self._request("GET", self.config_path(domain, storage_key))
         except HomeAssistantAPIError as e:
             if e.status_code == 404:
                 return False
@@ -2256,7 +2254,7 @@ class HomeAssistantClient:
             resolution = await self._resolve_scene(scene_id)
             resolved_id = resolution.storage_key
         try:
-            endpoint = f"config/scene/config/{resolved_id}"
+            endpoint = self.config_path("scene", resolved_id)
             response = await self._request("GET", endpoint)
 
             return {"success": True, "scene_id": resolved_id, "config": response}
@@ -2291,7 +2289,7 @@ class HomeAssistantClient:
             else await self.resolve_scene_id(scene_id)
         )
         try:
-            endpoint = f"config/scene/config/{write_id}"
+            endpoint = self.config_path("scene", write_id)
 
             # Default a name when missing from the CALLER's ``scene_id`` (not
             # ``write_id``) — mirrors the script upsert behaviour so a bare
@@ -2341,7 +2339,7 @@ class HomeAssistantClient:
             resolution = await self._resolve_scene(scene_id)
             resolved_id = resolution.storage_key
         try:
-            endpoint = f"config/scene/config/{resolved_id}"
+            endpoint = self.config_path("scene", resolved_id)
             response = await self._request("DELETE", endpoint)
 
             return {

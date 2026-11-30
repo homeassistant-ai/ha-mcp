@@ -1,9 +1,8 @@
-name: HAOS E2E Tests (stdio)
+name: HAOS E2E Tests (deprecated Local stdio)
 
 # Manual only: the installed `ha-mcp` command over a real stdio subprocess
-# against HAOS. Pull requests do not allocate a runner for it. It restores the
-# HAOS image that haos-e2e-tests.yml's external lane saves, and builds locally
-# on a cache miss without saving.
+# against HAOS. It restores the HAOS image that haos-e2e-tests.yml's external
+# lane saves, and builds locally on a cache miss without saving.
 
 on:
   workflow_dispatch:
@@ -36,7 +35,7 @@ env:
 
 jobs:
   haos-e2e-stdio:
-    name: HAOS E2E Tests (stdio)
+    name: HAOS E2E Tests (deprecated Local stdio)
     runs-on: ubuntu-22.04
     timeout-minutes: 45
 
@@ -62,6 +61,7 @@ jobs:
             tests/initial_test_state \
             custom_components/ha_mcp_tools \
             homeassistant-addon-webhook-proxy \
+            homeassistant-addon/app_options.json \
             | grep -v '\.md$' | sha256sum | cut -d' ' -f1 | head -c16)
           echo "cache-key=haos-image-$hash" >> "$GITHUB_OUTPUT"
 
@@ -122,7 +122,7 @@ jobs:
       # pull request's external lane cannot race its save.
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
           version: "0.13.9"
@@ -177,14 +177,14 @@ jobs:
           # lanes. Both stay unquoted for word splitting.
           # shellcheck disable=SC2086
           uv run pytest $PYTEST_PATHS \
-            -n2 --dist loadscope -v --tb=short --maxfail=0 \
+            -n2 --dist loadscope -v --tb=short \
             -m "not addon_disruptive" $PYTEST_ARGS || parallel=$?
           # Exit 5 is an empty selection: a -k can pick only disruptive tests,
           # or none. Either phase may be empty, not both.
           [ "${parallel:-0}" -eq 0 ] || [ "$parallel" -eq 5 ] || exit "$parallel"
           # shellcheck disable=SC2086
           uv run pytest $PYTEST_PATHS \
-            -n0 -v --tb=short --maxfail=0 \
+            -n0 -v --tb=short \
             -m addon_disruptive $PYTEST_ARGS || serial=$?
           [ "${serial:-0}" -eq 0 ] || [ "$serial" -eq 5 ] || exit "$serial"
           if [ "${parallel:-0}" -eq 5 ] && [ "${serial:-0}" -eq 5 ]; then

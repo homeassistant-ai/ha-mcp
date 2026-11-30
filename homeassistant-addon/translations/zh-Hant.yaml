@@ -96,6 +96,20 @@ configuration:
   pinned_tools:
     name: 固定的工具（以逗號分隔）
     description: 此處列出的工具會被鎖定固定 — 牠們會顯示在「工具」分頁的最上方，若不先取消此選項，將無法從網頁設定 UI 取消固定。結合「工具搜尋」使用非常實用。以逗號分隔的工具名稱。
+  cloudflare_access:
+    name: Cloudflare Access
+    description: 用於透過 Cloudflare Tunnel 連線至此應用程式（附加元件）連接埠，並置於 Cloudflare Access 應用程式（例如具備託管
+      OAuth 的應用程式）後方。一旦填寫這兩個欄位，透過 Cloudflare 傳入的請求就需要該應用程式的有效 Access 權杖，否則會收到 403
+      錯誤。您本機網路上的用戶端和 Home Assistant ingress 不需要此權杖。透過 Cloudflare 到達 Home Assistant
+      的 Webhook Proxy 應用程式呼叫將被拒絕。需要重新啟動。
+    fields:
+      team_domain:
+        name: 團隊網域
+        description: 您的 Cloudflare Zero Trust 團隊名稱或網域，例如 myteam 或 myteam.cloudflareaccess.com。
+      audience:
+        name: 應用程式對象 (AUD) 標籤
+        description: Access 應用程式的應用程式對象 (AUD) 標籤，來自 Cloudflare Zero Trust 中的「額外設定」(Additional
+          settings)。
   secret_path:
     name: 密鑰路徑覆寫
     description: 'MCP 伺服器的選用自訂 HTTP 路徑。保持空白以使用自動產生的安全路徑。

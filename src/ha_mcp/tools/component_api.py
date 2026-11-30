@@ -85,6 +85,10 @@ ENTITY_ENRICH_FULL_NAME = "entity_enrich_full_name"
 # domain's entity component holds the entity.
 ENTITY_LOOKUP_LOADED = "entity_lookup_loaded"
 
+# Additive flag on exposure: each entity_info row carries the name Core
+# composes (as under ENTITY_COMPOSED_NAME) as ``full_name``.
+EXPOSURE_FULL_NAME = "exposure_full_name"
+
 # Negative (None) caps entries expire after this many seconds of monotonic
 # time, so a component installed / upgraded mid-session is re-probed and
 # adopted instead of being pinned to "absent" for the whole process lifetime
@@ -643,7 +647,7 @@ def component_unusable_warning(caps: ComponentCaps | None, without: str) -> str:
     )
 
 
-def component_unasked_warning(exc: ComponentDiscoveryError, without: str) -> str:
+def component_unasked_warning(exc: Exception, without: str) -> str:
     """A read that could not ask the component whether it serves its part."""
     return f"The ha_mcp_tools component could not be asked ({exc}), so {without}."
 

@@ -29,6 +29,9 @@
     "tabs.accessibility": "Toegankelijkheid",
     "notice.restart_required": "⚠ Wijzigingen opgeslagen. Herstart HA-MCP zodat ze van kracht worden. Bij de volgende opstart verwijdert HA-MCP uitgeschakelde tools volledig uit de MCP-toollijst. Maak daarna opnieuw verbinding of ververs de MCP-server in je AI-client (bijv. ververs de toollijst op claude.ai; open in ChatGPT Instellingen, vervolgens de plugin-instellingen, selecteer de connector en klik op Refresh tools; verbreek de verbinding met een Claude Desktop-aangepaste connector en maak deze opnieuw; of sluit Claude Desktop af en heropen het voor een server in claude_desktop_config.json) zodat de toollijst wordt herladen, en start vervolgens een nieuw gesprek. Het herstarten van de app (add-on) of Home Assistant ververst de gecachete toollijst van je client NIET. ChatGPT blijft soms zijn gecachete toollijst serveren, zelfs nadat de connector is verwijderd en opnieuw is toegevoegd — als er nog steeds tools ontbreken, verwijder dan de connector en maak een nieuwe aan onder een andere naam.",
     "notice.shared_settings": "Serverbrede functies (Tool Zoeken, YAML-configuratie bewerken, bestandsysteemtools, etc.) verschijnen in zowel het tabblad <strong>Serverinstellingen</strong> als op de configuratiepagina van de app (add-on); het zijn in beide gevallen dezelfde instellingen. Beide locaties blijven met elkaar gesynchroniseerd nadat de app (add-on) is herstart. Voor wijzigingen moet HA-MCP worden herstart.",
+    "notice.embedded_settings": "Beheer serverbrede functies zoals Tool Search, YAML-configuratiebewerking en bestandssysteemtools in <strong>Serverinstellingen</strong>. Herstart HA-MCP om wijzigingen toe te passen. Open voor verbindingsinstellingen en de opstartmelding de integratiepagina en selecteer het tandwiel naast <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Geavanceerde integratie-instellingen",
+    "notice.integration_settings_embedded_only": "(alleen ingebedde installaties)",
     "notice.env_pins": "Tools die vermeld staan in de omgevingsvariabelen <code>DISABLED_TOOLS</code> of <code>PINNED_TOOLS</code> zijn vergrendeld als alleen-lezen; hef de omgevingsvariabele op om ze hier te bewerken. Vastzetschakelaars hebben alleen effect wanneer Tool Zoeken is ingeschakeld (tabblad Serverinstellingen of configuratiepagina van de app (add-on)).",
     "actions.restart_addon": "App (add-on) herstarten",
     "actions.save": "Opslaan",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Zonder afdwingmodus (hieronder) is dit ruisonderdrukking, geen toegangscontrole: een verborgen entiteit wordt nog steeds geretourneerd door een directe uitlezing van zijn entity_id en verschijnt nog steeds in automatisering, dashboard en sjablooninhoud. Vertrouw niet alleen op het filter als een beveiligingsgrens.",
     "visibility.enabled": "Schakel filter voor entiteitszichtbaarheid in",
     "visibility.enforce.title": "Afdwingmodus",
-    "visibility.enforce.help": "Breidt het filter van opschoonzoekopdrachten en overzicht standaard uit naar elke tool-read behalve ha_report_issue. Een directe read van een verborgen entiteit geeft \"niet gevonden\" terug, en een inhouds-read die er een zou tonen wordt geweigerd. De uitzondering voor de rapportagetool wordt hieronder geregeld. Dit is een poging tot verberging tegen incidentele blootstelling, geen harde beveiligingsgrens. Het kan ook meer weigeren dan nodig: een read die alleen de sleutel of ID van een verborgen script, scène of automatisering deelt, kan eveneens worden geweigerd.",
+    "visibility.enforce.help": "Breidt het filter van opschoonzoekopdrachten en overzichten standaard uit naar elke tool-read behalve ha_report_issue. Een directe read van een verborgen entiteit retourneert \"niet gevonden\" en een content-read die er een zou tonen wordt geweigerd. De uitzondering voor de report-tool wordt hieronder geregeld. Dit is een verberging op basis van beste inspanning tegen incidentele blootstelling, geen geharde beveiligingsgrens. Het kan ook meer weigeren dan nodig is: een read die alleen de sleutel of ID van een verborgen script, scène of automations deelt, kan ook worden geweigerd. Terwijl een script, scène of automation verborgen is, weigeren de config-file-tools (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) een bestand dat dit definieert, en weigert ha_manage_backup om dat bestand te bekijken, te vergelijken, te herstellen of er een back-up van te maken.",
     "visibility.enforce.only_enforced": "Maak verborgen entiteiten onleesbaar bij alle tool-lezingen (standaard uitgezonderd foutmeldingen)",
     "visibility.enforce.report_issue_help": "Terwijl dit is uitgeschakeld, blijven ha_report_issue en al zijn diagnostische uitvoer — inclusief logboeken — bij elke aanroep buiten de afdwingmodus, zelfs wanneer zichtbaarheidsgegevens gezond of niet beschikbaar zijn. Schakel dit in om dat hulpprogramma te scannen en te weigeren net als andere lezingen.",
     "visibility.enforce.restrict_report_issue": "Pas afdwingmodus toe op ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Tools die hier worden vermeld, zijn geforceerd uitgeschakeld en vergrendeld in de webinstellingen-UI (tabblad 'Tools') — ze kunnen daar niet opnieuw worden ingeschakeld zonder eerst deze optie ongedaan te maken. Een kleine set verplichte tools (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) kan niet worden uitgeschakeld en blijft actief, zelfs als ze hier worden vermeld. ha_get_skill_guide kan alleen worden uitgeschakeld als de strikte best-practices-modus (enable_strict_mandatory_bps) is uitgeschakeld. Door komma's gescheiden toolnamen (bijv. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Vastgezette tools (komma-gescheiden)",
     "addon.pinned_tools.description": "Tools die hier worden vermeld, zijn vastgezet — ze verschijnen bovenaan het tabblad 'Tools' en kunnen niet worden losgemaakt vanuit de webinstellingen-UI zonder eerst deze optie ongedaan te maken. Handig in combinatie met Tool Search. Door komma's gescheiden toolnamen.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Voor een Cloudflare Tunnel naar de poort van deze app (add-on) achter een Cloudflare Access-applicatie, zoals een met Managed OAuth. Zodra beide velden zijn ingesteld, heeft een verzoek dat via Cloudflare binnenkomt een geldig Access-token voor die applicatie nodig, anders krijgt het een 403. Clients op je lokale netwerk en Home Assistant ingress hebben dit niet nodig. Webhook Proxy-appaanroepen die Home Assistant bereiken via Cloudflare worden geweigerd. Vereist een herstart.",
+    "addon.cloudflare_access.team_domain.name": "Teamdomein",
+    "addon.cloudflare_access.team_domain.description": "Je Cloudflare Zero Trust-teamnaam of -domein, bijvoorbeeld myteam of myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Applicatie-audience (AUD)-tag",
+    "addon.cloudflare_access.audience.description": "De Application Audience (AUD)-tag van de Access-applicatie, te vinden bij de aanvullende instellingen in Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Vervang de volledige toolcatalogus door zoekgebaseerde ontdekking. Vermindert inactieve context met ongeveer 90%, tot ongeveer 5K tokens. ⚠️ Schakel dit NIET in bij clients met een ingebouwde toolzoekfunctie / uitgestelde tools (claude.ai, Claude Desktop, Claude Code) — de twee zoeklagen conflicteren en de ingebouwde toolzoekfunctie van de client heeft daar de voorkeur; laat dit uitgeschakeld. Of tools worden uitgesteld hangt af van je client- en modelcombinatie: gebruik dit wanneer je opstelling de volledige catalogus vooraf laadt — modellen zonder native uitgestelde tools (bijv. Gemini, OpenAI-compatibele lokale modellen, Claude Haiku), clients die alle toolschema's inline opnemen ongeacht het model (bijv. GitHub Copilot CLI), of kleinere contextvensters. Sommige Codex-modellen en ChatGPT bevatten ook uitgestelde tools — controleer je client/model direct om de functies te bevestigen zodat je dit niet onnodig ingeschakeld laat. Tools worden gevonden via ha_search_tools en uitgevoerd via gecategoriseerde proxy's (lezen/schrijven/verwijderen). Vereist een herstart van de app (add-on) om van kracht te worden — maak daarna opnieuw verbinding of vernieuw de MCP-server in je AI-client zodat deze de toollijst opnieuw laadt. Alleen de app (add-on) herstarten vernieuwt de gecached toollijst van een client NIET; dit is van toepassing na het wijzigen van een instelling hier.",
     "policies.global.event_decisions.label": "Goedkeuren/afwijzen toestaan via Home Assistant-gebeurtenissen",
     "policies.global.event_decisions.help": "Standaard uitgeschakeld. Indien ingeschakeld, beslist een <code>ha_mcp_approval_response</code>-gebeurtenis met het token van een openstaand verzoek, een beslissing en de onderstaande pincode over dat verzoek — zodat je eigen meldingsautomatisering dit vanaf een telefoon kan goedkeuren. Vereist een pincode voordat dit kan worden ingeschakeld.",
@@ -619,7 +628,7 @@
     },
     "ha_config_get_automation": {
       "title": "Haal Automatisering Config op",
-      "description": "Haal de opgeslagen configuratie van een Home Assistant-automatisering op."
+      "description": "Haal de configuratie van een Home Assistant-automation op."
     },
     "ha_config_get_calendar_events": {
       "title": "Haal Kalendergebeurtenissen op",
@@ -747,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Evalueer Sjabloon",
-      "description": "Voer een Jinja2-sjabloonweergave of een automatiseringsvoorwaardecontrole uit in Home Assistant."
+      "description": "Voer een Jinja2-templaterender, een automatiseringsvoorwaardecheck of een triggerwachtrij uit in Home Assistant."
     },
     "ha_get_app": {
       "title": "Apps ophalen (add-ons)",
@@ -843,7 +852,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Voorkeuren Energie Dashboard Beheren",
-      "description": "Beheer de voorkeuren van het Home Assistant Energy Dashboard: elektriciteitsnet / zonne-energie /"
+      "description": "Beheer de voorkeuren van het Home Assistant Energy-dashboard."
     },
     "ha_manage_hacs": {
       "title": "Marktplaats beheren",

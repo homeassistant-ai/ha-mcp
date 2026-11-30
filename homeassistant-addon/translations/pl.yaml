@@ -205,6 +205,24 @@ configuration:
       się na górze zakładki „Narzędzia” i nie można ich odpiąć z interfejsu ustawień
       sieciowych bez wcześniejszego usunięcia tej opcji. Przydatne w połączeniu z
       wyszukiwaniem narzędzi. Nazwy narzędzi oddzielone przecinkami.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Dla tunelu Cloudflare do portu tej aplikacji (dodatku) za aplikacją
+      Cloudflare Access, taką jak ta z zarządzanym OAuth. Po skonfigurowaniu obu pól
+      każde żądanie przechodzące przez Cloudflare będzie wymagało ważnego tokenu dostępu
+      dla tej aplikacji, w przeciwnym razie otrzyma błąd 403. Klienci w Twojej sieci
+      lokalnej i usłudze Home Assistant ingress go nie potrzebują. Wywołania aplikacji
+      Webhook Proxy docierające do Home Assistant przez Cloudflare są odrzucane. Wymaga
+      ponownego uruchomienia.
+    fields:
+      team_domain:
+        name: Domena zespołu
+        description: Nazwa lub domena zespołu Cloudflare Zero Trust, na przykład myteam
+          lub myteam.cloudflareaccess.com.
+      audience:
+        name: Znacznik odbiorców aplikacji (AUD)
+        description: Znacznik odbiorców aplikacji (AUD) aplikacji Access z jej ustawień
+          dodatkowych w Cloudflare Zero Trust.
   secret_path:
     name: Nadpisanie tajnej ścieżki
     description: 'Opcjonalna niestandardowa ścieżka HTTP dla serwera MCP. Pozostaw

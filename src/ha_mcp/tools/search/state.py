@@ -285,7 +285,8 @@ class StateMixin(SearchToolsBase):
             return {"success": True, "entity_id": eid, "state": state}
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to fetch state for '{eid}': {e}")
-            # ast-grep-ignore — batch item failure, aggregated via asyncio.gather
+            # Batch item failure, aggregated via asyncio.gather.
+            # ast-grep-ignore: no-return-error-response
             return exception_to_structured_error(
                 e,
                 context={"entity_id": eid},
@@ -340,7 +341,8 @@ class StateMixin(SearchToolsBase):
         """One found/missing per-id result from the component's ``states`` map."""
         if entity_id in states:
             return {"success": True, "entity_id": entity_id, "state": states[entity_id]}
-        # ast-grep-ignore — batch item failure, mapped to the legacy 404 shape
+        # Batch item failure, mapped to the legacy 404 shape.
+        # ast-grep-ignore: no-return-error-response
         return exception_to_structured_error(
             _missing_entity_exc(entity_id),
             context={"entity_id": entity_id},

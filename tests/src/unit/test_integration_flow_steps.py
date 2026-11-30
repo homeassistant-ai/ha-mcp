@@ -15,6 +15,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -25,6 +26,7 @@ from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from ._backup_core import backup_settings as backup_settings
+from ._core_client import formats_flow_texts
 from ._integration_flow_steps_core import (
     ERROR_TEXTS,
     EXTERNAL,
@@ -50,6 +52,7 @@ from ._integration_flow_steps_core import (
     flow_calls,
     reauth_issue,
     snapshot_count,
+    start_discovery,
     start_reauth,
 )
 from ._integration_flow_steps_core import annex as annex
@@ -250,14 +253,20 @@ async def test_a_form_fields_help_is_filled_with_the_steps_placeholders(
 
 
 async def test_a_step_core_ships_no_strings_for_carries_no_texts(
-    flow_tools: IntegrationTools,
+    hass: HomeAssistant, flow_tools: IntegrationTools
 ) -> None:
+    """Without a string of its own the step has no description or submit
+    label. Core's formatter titles it with the integration's name, the
+    strings lookup leaves the title out."""
     result = await flow_tools.ha_set_integration(
         domain=STEPS, config={"connection_type": "routing"}
     )
 
     assert result["step_id"] == "routing"
-    assert not {"title", "description", "submit"} & result.keys()
+    assert not {"description", "submit"} & result.keys()
+    titles = await async_get_translations(hass, "en", "title", [STEPS])
+    expected = titles[f"component.{STEPS}.title"] if formats_flow_texts(hass) else None
+    assert result.get("title") == expected
     assert "warnings" not in result
 
 
@@ -408,6 +417,8 @@ async def _open_flow(
     ],
 )
 @pytest.mark.parametrize("call", [{"config": {"host": "h"}}, {"abort": True}])
+# With the component a flow the UI opened is bound by Core's own record.
+@pytest.mark.parametrize("flow_client", ["without_component"], indirect=True)
 async def test_a_flow_not_opened_for_the_calls_target_is_refused(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
@@ -442,6 +453,7 @@ async def test_a_flow_not_opened_for_the_calls_target_is_refused(
         ("hub-reconfigure", True),
         ("annex-reconfigure", False),
         ("user-setup", True),
+        ("discovered-setup", True),
         ("hub-reauth", False),
     ],
 )
@@ -455,7 +467,8 @@ async def test_a_flow_the_server_forgot_is_bound_by_cores_record(
     continued: bool,
 ) -> None:
     """After an ha-mcp restart the flow's target is the one Core recorded: a
-    reconfigure flow continues only for its own entry, and a reauth flow Core
+    reconfigure flow continues only for its own entry, a flow Core opened for
+    a discovered device is a setup flow of its domain, and a reauth flow Core
     started for the domain is not a setup flow to answer."""
     if started_for == "hub-reconfigure":
         started = await hub.start_reconfigure_flow(hass)
@@ -463,6 +476,8 @@ async def test_a_flow_the_server_forgot_is_bound_by_cores_record(
         started = await annex.start_reconfigure_flow(hass)
     elif started_for == "hub-reauth":
         started = await hub.start_reauth_flow(hass)
+    elif started_for == "discovered-setup":
+        started = {"flow_id": await start_discovery(hass)}
     else:
         started = await hass.config_entries.flow.async_init(
             STEPS, context={"source": SOURCE_USER}
@@ -775,14 +790,16 @@ async def test_a_refused_reauth_answer_shows_cores_field_error_and_keeps_the_flo
 
 async def test_a_reauth_flow_is_refused_for_another_entry(
     hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
+    core_client: HomeAssistantClient,
     flow_tools: IntegrationTools,
     hub: MockConfigEntry,
     annex: MockConfigEntry,
 ) -> None:
+    """Core's record (the component's, or the flows-in-progress row without
+    it) names the entry, so the flow does not carry over to another."""
     flow_id = await start_reauth(hass, hub)
 
-    with flow_calls(component_core_client) as calls:
+    with flow_calls(core_client) as calls:
         body = await rejected_call_body(
             flow_tools.ha_set_integration(
                 entry_id=annex.entry_id, flow_id=flow_id, config={"host": "new"}
@@ -812,33 +829,59 @@ async def test_abort_ends_a_reauth_flow(
     assert config_flow_ids(hass) == []
 
 
-async def test_a_reauth_flow_without_the_component_is_refused_with_the_install_hint(
+@pytest.mark.parametrize("flow_client", ["without_component"], indirect=True)
+@pytest.mark.parametrize("opened_by", ["reauth", "discovery"])
+async def test_a_flow_core_opened_continues_without_the_component(
+    hass: HomeAssistant,
+    flow_tools: IntegrationTools,
+    hub: MockConfigEntry,
+    opened_by: str,
+) -> None:
+    """Core lists the flows no user started with their handler and entry, so
+    a reauth or discovery flow is bound without the component."""
+    if opened_by == "reauth":
+        flow_id, named = await start_reauth(hass, hub), {"entry_id": hub.entry_id}
+    else:
+        flow_id, named = await start_discovery(hass), {"domain": STEPS}
+
+    step = await flow_tools.ha_set_integration(flow_id=flow_id, **named)
+
+    assert step["flow_id"] == flow_id
+
+
+@pytest.mark.parametrize("flow_client", ["without_component"], indirect=True)
+async def test_a_forgotten_user_flow_without_the_component_is_refused_with_the_install_hint(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     flow_tools: IntegrationTools,
-    hub: MockConfigEntry,
 ) -> None:
-    """Only the component reads which entry a flow Core opened belongs to."""
-    flow_id = await start_reauth(hass, hub)
+    """Core does not list a flow a user started, so only the component reads
+    which target it was opened for."""
+    started = await hass.config_entries.flow.async_init(
+        STEPS, context={"source": SOURCE_USER}
+    )
 
     with flow_calls(core_client) as calls:
         body = await rejected_call_body(
             flow_tools.ha_set_integration(
-                entry_id=hub.entry_id, flow_id=flow_id, config={"host": "new"}
+                domain=STEPS,
+                flow_id=started["flow_id"],
+                config={"connection_type": "routing"},
             )
         )
 
     assert COMPONENT_INSTALL_HINT in body["error"]["suggestion"]
     for spy in calls.values():
         spy.assert_not_called()
-    assert config_flow_ids(hass) == [flow_id]
+    assert config_flow_ids(hass) == [started["flow_id"]]
 
 
 # --- auto-backup wiring of ha_set_integration ---------------------------------
 
 
 @pytest.mark.parametrize(
-    ("call", "captures"), [("options", 1), ("abort", 0), ("log_level", 0)]
+    ("call", "captures"),
+    [("options", 1), ("abort", 0), ("log_level", 0), ("entry_settings", 0)],
 )
 async def test_every_flow_call_but_an_abort_captures_a_backup(
     hass: HomeAssistant,
@@ -853,6 +896,8 @@ async def test_every_flow_call_but_an_abort_captures_a_backup(
     args: dict[str, Any] = {"log_level": "DEBUG"}
     if call == "options":
         args = {"config": {"string": "BAT"}}
+    elif call == "entry_settings":
+        args = {"entry_settings": {"title": "BAT"}}
     elif call == "abort":
         opened = await flow_tools.ha_set_integration(entry_id=hub.entry_id)
         args = {"flow_id": opened["flow_id"], "abort": True}

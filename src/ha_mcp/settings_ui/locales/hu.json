@@ -29,13 +29,16 @@
     "tabs.accessibility": "Akadálymentesség",
     "notice.restart_required": "⚠ A módosítások elmentve. Indítsa újra a HA-MCP-t, hogy érvénybe lépjenek. A következő indításkor a HA-MCP teljesen eltávolítja a letiltott eszközöket az MCP-eszközök listájából. Ezután csatlakozzon újra, vagy frissítse az MCP-szervert az AI-kliensben (pl. frissítse az eszközlistát a claude.ai oldalon; a ChatGPT-ben nyissa meg a Beállításokat, majd a bővítménybeállításokat, válassza ki a csatlakozót, és kattintson az Eszközök frissítése elemre; válassza le és csatlakoztassa újra a Claude Desktop egyéni csatlakozóját; vagy lépjen ki, és nyissa meg újra a Claude Desktopot a claude_desktop_config.json fájlban lévő szerverhez), hogy az újratöltse az eszközlistát, majd indítson új beszélgetést. Az alkalmazás (bővítmény) vagy a Home Assistant újraindítása NEM frissíti a kliens gyorsítótárazott eszközlistáját. A ChatGPT néha továbbra is a gyorsítótárazott eszközlistáját szolgálja ki még a csatlakozás eltávolítása és újbóli hozzáadása után is — ha továbbra is hiányoznak eszközök, törölje a csatlakozót, és hozzon létre egy újat egy másik név alatt.",
     "notice.shared_settings": "A kiszolgálószintű funkciók (Eszközkeresés, YAML-konfiguráció szerkesztése, fájlrendszer-eszközök stb.) mind a <strong>Kiszolgáló beállításai</strong> lapon, mind az alkalmazás (bővítmény) Konfiguráció oldalán megjelennek; mindkét helyen ugyanazok a beállítások találhatók. Az alkalmazás (bővítmény) újraindítása után az egyik felület szinkronban marad a másikkal. A módosításokhoz a HA-MCP újraindítása szükséges.",
+    "notice.embedded_settings": "Kezelje a kiszolgálószintű funkciókat, mint például az eszközkeresést, a YAML-konfiguráció szerkesztését és a fájlrendszerelemeket a <strong>Szerverbeállítások</strong> menüpontban. Indítsa újra a HA-MCP-t a módosítások alkalmazásához. A kapcsolatbeállításokért és az indítási értesítésért nyissa meg az integrációs oldalt, és válassza a fogaskereket a <strong>HA-MCP szerver</strong> mellett.",
+    "notice.integration_settings_link": "Speciális integrációs beállítások",
+    "notice.integration_settings_embedded_only": "(csak beágyazott telepítések esetén)",
     "notice.env_pins": "A <code>DISABLED_TOOLS</code> vagy <code>PINNED_TOOLS</code> környezeti változókban felsorolt eszközök csak olvasható módon le vannak zárva; a szerkesztésükhöz szüntesse meg a környezeti változó beállítását. A kitűzési kapcsolók csak akkor lépnek életbe, ha az Eszközkeresés engedélyezve van (Kiszolgáló beállításai lap vagy alkalmazás (bővítmény) Konfiguráció oldala).",
     "actions.restart_addon": "Alkalmazás (bővítmény) újraindítása",
     "actions.save": "Mentés",
     "actions.save_settings": "Beállítások mentése",
     "actions.refresh": "Frissítés",
     "actions.close": "Bezárás",
-    "tools.read_only.label": "Csak olvasás mód",
+    "tools.read_only.label": "Csak olvasható mód",
     "tools.read_only.help": "Kikapcsolja az összes írási eszközt, és megakadályozza, hogy bármelyik eszköz írási یا romboló hívást hajtson végre. A vegyes olvasási/írási eszközök (biztonsági mentések, alkalmazások (bővítmények), energiabeállítások, hangfolyamatok és a kód mód, ha engedélyezve van) elérhetőek maradnak, de az írási műveleteik blokkolva vannak.",
     "tools.read_only.unknown": "A kiszolgáló beállításait nem sikerült beolvasni. A Csak olvasás mód állapota ismeretlen; előfordulhat, hogy ez a nézet nem tükrözi a kiszolgáló által érvényesített szabályokat.",
     "tools.search": "Ezközök keresése...",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Kényszerítés mód (alább) nélkül ez zajszűrés, nem hozzáférés-szabályozás: egy rejtett entitást az entity_id-jének közvetlen olvasása továbbra is visszaad, és továbbra sem jelenik meg az automatizálási, irányítópult- és sablontartalmakban. Ne hagyatkozzon kizárékban a szűrőre biztonsági határként.",
     "visibility.enabled": "Entitás-láthatósági szűrő engedélyezése",
     "visibility.enforce.title": "Kényszerítés mód",
-    "visibility.enforce.help": "Kiterjeszti a szűrőt a keresés és az áttekintés zavarmentesítéséről alapértelmezés szerint minden eszközolvasásra, kivéve a ha_report_issue-t. Egy rejtett entitás közvetlen olvasása „nem található” választ ad, és a tartalomolvasás, amely azt felszínre hozná, elutasításra kerül. A jelentéseszköz kivételét alább lehet vezérelni. Legjobb szándékú rejtés a véletlen kitettség ellen, nem pedig megerősített biztonsági határ. Előfordulhat az is, hogy többet utasít el a szükségesnél: az olyan olvasás is elutasításra kerülhet, amely csak egy rejtett parancsfájl, jelenet vagy automatizálás kulcsát vagy azonosítóját osztja meg.",
+    "visibility.enforce.help": "Alapértelmezés szerint kiterjeszti a szűrőt a zajcsökkentő kereséstől és áttekintéstől az összes eszközolvasásra, kivéve a ha_report_issue-t. A rejtett entitás közvetlen olvasása „nem található” választ ad, a tartalomolvasás pedig, amely megjelenítene egyet, elutasításra kerül. A jelentéskészítő eszköz kivételét alább lehet szabályozni. Ez egy legjobb erőfeszítésen alapuló elfedés a véletlen kitettség ellen, nem pedig egy megerősített biztonsági határ. Előfordulhat, hogy a szükségesnél többet is elutasít: egy olyan olvasás is elutasításra kerülhet, amely csak egy rejtett parancsfájl, jelenet vagy automatizálás kulcsát vagy azonosítóját osztja meg. Amíg egy parancsfájl, jelenet vagy automatizálás rejtve van, a konfigurációs fájl eszközök (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) elutasítják az azt definiáló fájlokat, a ha_manage_backup pedig elutasítja az adott fájl megtekintését, összehasonlítását, visszaállítását vagy biztonsági mentés készítését róla.",
     "visibility.enforce.only_enforced": "Rejtett entitások olvashatatlanná tétele az eszközolvasások során (alapértelmezés szerint a hibajelentések kivételével)",
     "visibility.enforce.report_issue_help": "Amíg ez ki van kapcsolva, a ha_report_issue és annak összes diagnosztikai kimenete – beleértve a naplókat is – minden hívás során kívül marad a kényszerítés módon, még akkor is, ha a láthatósági adatok épek vagy nem érhetők el. Kapcsolja be az eszköz vizsgálatához és elutasításához, akárcsak a többi olvasást.",
     "visibility.enforce.restrict_report_issue": "Kényszerítés mód alkalmazása a ha_report_issue-ra",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Az itt felsorolt eszközök kényszerítve ki vannak kapcsolva és zárolva a webes beállítások felhasználói felületén (Ezközök lap) – ott nem engedélyezhetők újra anélkül, hogy először törölné ezt az opciót. A kötelező eszközök egy kis halmaza (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) nem tiltható le, és továbbra is fut, még akkor is, ha itt szerepelnek. A ha_get_skill_guide csak akkor tiltható le, ha a szigorú legjobb gyakorlatok mód (enable_strict_mandatory_bps) ki van kapcsolva. Vesszővel elválasztott eszköznevek (pl. ha_call_event, ha_eval_template).",
     "addon.pinned_tools.name": "Rögzített eszközök (vesszővel elválasztva)",
     "addon.pinned_tools.description": "Az itt felsorolt eszközök rögzítve vannak – az Eszközök lap tetején jelennek meg, és nem oldhatók fel a webes beállítások felhasználói felületén anélkül, hogy először törölné ezt opciót. Hasznos az Eszközkeresővel kombinálva. Vesszővel elválasztott eszköznevek.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Cloudflare alagút (Tunnel) használatához az alkalmazás (bővítmény) portjához egy Cloudflare Access alkalmazás mögött, például felügyelt OAuth esetén. Ha mindkét mező ki van töltve, a Cloudflare-en keresztül érkező kérésekhez érvényes Access-jogkivonat szükséges az adott alkalmazáshoz, különben 403-as hiba lép fel. A helyi hálózaton lévő klienseknek és a Home Assistant ingressnek nincs erre szüksége. A Home Assistantot a Cloudflare-en keresztül elérő Webhook Proxy alkalmazáshívások elutasításra kerülnek. Újraindítást igényel.",
+    "addon.cloudflare_access.team_domain.name": "Csapat tartományneve",
+    "addon.cloudflare_access.team_domain.description": "Az Ön Cloudflare Zero Trust csapatneve vagy tartományneve, például myteam vagy myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Alkalmazás közönség (AUD) címke",
+    "addon.cloudflare_access.audience.description": "Az Access alkalmazás alkalmazásközönség (AUD) címkéje a Cloudflare Zero Trust További beállítások (Additional settings) menüpontjából.",
     "addon_stable.enable_tool_search.description": "Cserélje le a teljes eszközkatalógust a keresésalapú felderítésre. Körülbelül 90%-kal csökkenti az üresjárati kontextust, körülbelül 5 ezer tokenre. ⚠️ NE engedélyezze ezt olyan kliensekben, amelyek saját beépített eszközkeresővel / késleltetett eszközökkel rendelkeznek (claude.ai, Claude Desktop, Claude Code) – a két keresési réteg ütközik, és a kliens beépített eszközkeresője a jobb választás; hagyja ezt kikapcsolva. Az, hogy az eszközök késleltetve vannak-e, a klienstől és a modellkombinációtól függ: akkor használja ezt, amikor a beállítása előre betölti a teljes katalógust – natív késleltetett eszközök nélküli modellek (pl. Gemini, OpenAI-kompatibilis helyi modellek, Claude Haiku), modellektől függetlenül az összes eszközsémát beágyazó kliensek (pl. GitHub Copilot CLI), vagy kisebb kontextusablakok. Egyes Codex modellek és a ChatGPT szintén tartalmaznak késleltetett eszközöket – közvetlenül ellenőrizze a klienst/modellt a funkciói megerősítéséhez, hogy ne hagyja ezt feleslegesen bekapcsolva. Az eszközök a ha_search_tools segítségével találhatók meg, és a kategorizált proxykon (olvasás/írás/törlés) keresztül hajthatók végre. Az érvénybe lépéshez az alkalmazás (bővítmény) újraindítása szükséges – ezután csatlakozzon újra vagy frissítse az MCP-szervert az AI-kliensben, hogy az újratöltse az eszközlistát. Az alkalmazás (bővítmény) önmagában történő újraindítása NEM frissíti a kliens gyorsítótárazott eszközlistáját; ez az itt megadott beállítások módosítása után lép érvénybe.",
     "policies.global.event_decisions.label": "Jóváhagyás/elutasítás engedélyezése Home Assistant eseményekből",
     "policies.global.event_decisions.help": "Alapértelmezés szerint ki van kapcsolva. Ha be van kapcsolva, egy függőben lévő kérés tokenjét, egy döntést és az alábbi PIN-kódot tartalmazó <code>ha_mcp_approval_response</code> esemény dönt arról a kérésről – így a saját értesítési automatizálása jóváhagyhatja azt telefonról. PIN-kód szükséges a bekapcsolásához.",
@@ -619,7 +628,7 @@
     },
     "ha_config_get_automation": {
       "title": "Automatizálási konfiguráció lekérése",
-      "description": "Home Assistant automatizálás tárolt konfigurációjának lekérése."
+      "description": "Home Assistant automatizálás konfigurációjának lekérése."
     },
     "ha_config_get_calendar_events": {
       "title": "Naptáresemények lekérése",
@@ -747,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Sablon kiértékelése",
-      "description": "Jinja2 sablonrenderelés vagy automatizálási feltétel ellenőrzése a Home Assistantban."
+      "description": "Jinja2-sablon renderelés, automatizálási feltételellenőrzés vagy triggervárakozás végrehajtása a Home Assistantban."
     },
     "ha_get_app": {
       "title": "Alkalmazások lekérése (bővítmények)",
@@ -843,7 +852,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Energiavezérlőpult beállításainak kezelése",
-      "description": "A Home Assistant energiavezérlőpult beállításainak kezelése: hálózat / napelem /"
+      "description": "A Home Assistant energiairányítópult beállításainak kezelése."
     },
     "ha_manage_hacs": {
       "title": "Piactér kezelése",

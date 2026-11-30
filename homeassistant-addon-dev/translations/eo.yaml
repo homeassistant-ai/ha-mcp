@@ -297,6 +297,23 @@ configuration:
       supro de la langeto 'Iloj' kaj ne povas esti malfiksitaj de la reta Agorda UI
       sen unue malaktivigi ĉi tiun opcion. Utila kombine kun 'Ilo-Serĉo'. Ilnomoj
       disigitaj per komoj.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Por Cloudflare Tunnel al la pordo de ĉi tiu aplikaĵo (aldonaĵo) malantaŭ
+      Cloudflare Access-aplikaĵo, kiel unu kun Administrata OAuth. Kiam ambaŭ kampoj
+      estas agorditaj, peto trapasanta Cloudflare bezonas validan Access-ĵetonon por
+      tiu aplikaĵo, aŭ ĝi ricevas 403. Klientoj en via loka reto kaj Home Assistant
+      ingress ne bezonas ĝin. Retmesaĝaj prokuraj aplikaĵvokoj (Webhook Proxy), kiuj
+      atingas Home Assistant tra Cloudflare, estas rifuzitaj. Postulas restartigon.
+    fields:
+      team_domain:
+        name: Teama domajno
+        description: Via Cloudflare Zero Trust-teamnomo aŭ domajno, ekzemple myteam
+          aŭ myteam.cloudflareaccess.com.
+      audience:
+        name: Aplikada spektantaro (AUD)-etikedo
+        description: La aplikaĵa spektantara (AUD)-etikedo de la Access-aplikaĵo,
+          el ĝiaj aldonaj agordoj en Cloudflare Zero Trust.
   secret_path:
     name: Anstataŭigo de sekreta vojo
     description: 'Laŭvola kutima HTTP-vojo por la MCP-servilo. Lasu malplena por uzi

@@ -76,6 +76,10 @@ def _normalize_component_config_record(
     their body under ``options`` component-side (data-minimized
     ``ConfigEntry.options``); legacy calls the same payload ``config``.
     """
+    if bucket == "config_entries":
+        return {
+            key: rec[key] for key in ("entry_id", "domain", "title", "match_in_config")
+        }
     entity_id = rec.get("entity_id")
     name = rec.get("alias") or rec.get("name") or rec.get("friendly_name")
     out: dict[str, Any] = {}
@@ -101,11 +105,7 @@ def _normalize_component_config_record(
     # True when Home Assistant's reference graph named this config as
     # referencing the queried entity (#2258). Independent of
     # ``match_in_config``: a config the graph confirms but whose body was
-    # unreadable carries this flag alone. Always False on the component route,
-    # which consults no graph because its in-process scan already reads the
-    # YAML and has no fetch budget, so it has neither blind spot the graph
-    # covers. Read it as "the graph named this one", never as "the graph found
-    # nothing".
+    # unreadable carries this flag alone.
     out["match_in_references"] = bool(rec.get("match_in_references"))
     if include_config:
         config = rec.get("config")
@@ -127,7 +127,7 @@ def _normalize_component_config_record(
 # while the dashboards leg fills that bucket and the server merges the two
 # (issue #2289) — only the wire request drops it.
 _COMPONENT_BODY_SEARCH_TYPES: frozenset[str] = frozenset(
-    {"automation", "script", "scene", "helper"}
+    {"automation", "script", "scene", "helper", "config_entry"}
 )
 
 
@@ -231,6 +231,12 @@ def _build_component_search_request(
     state_filter = (req.state_filter or "").strip()
     if state_filter:
         request["state_filter"] = state_filter
+    if req.include_disabled:
+        request["include_disabled"] = True
+    if req.entry_references and req.body_eligible and req.parsed_search_types is None:
+        # The component's default surfaces include integration settings, which
+        # it searches only when Core's valid_entity_id accepts the query.
+        del request["search_types"]
     return request
 
 
@@ -338,6 +344,7 @@ def _merge_sort_key(record: dict[str, Any]) -> str:
         record.get("entity_id")
         or record.get("id")
         or record.get("name")
+        or record.get("entry_id")
         or record.get("url_path")
         or ""
     )
@@ -591,10 +598,11 @@ def _shape_component_search_response(
         record_keys = (
             *_ENTITY_RECORD_KEYS,
             _COMPOSED_NAME_FIELD,
+            "disabled_by",
             *_requested_enrichment(parsed_result_fields),
             *membership,
         )
-        conditional_keys = {_COMPOSED_NAME_FIELD, *membership}
+        conditional_keys = {_COMPOSED_NAME_FIELD, "disabled_by", *membership}
         entities = [
             {
                 key: rec.get(key)
@@ -630,6 +638,10 @@ def _shape_component_search_response(
         _apply_search_outcome(response, "entities", entity_payload)
 
     if req.body_eligible:
+        if req.parsed_search_types is None and component_result.get(
+            "entry_reference_search"
+        ):
+            response["search_types"] = [*response["search_types"], "config_entry"]
         _apply_search_outcome(
             response,
             "configs",

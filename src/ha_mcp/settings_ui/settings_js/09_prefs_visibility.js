@@ -1,5 +1,6 @@
 // Auto-activate tab from the query string; supports deep links of the form
-// ?tab=<panel>&token=<approval token>.
+// ?tab=<panel>&token=<approval token>, and ?tab=<panel>&focus=pending for a
+// shortcut that has no token and wants the pending list itself.
 // If a &token=X is present and the target is the policy tab, scroll to
 // the matching pending entry once policyLoadPending() has rendered the list.
 (function activateTabFromQuery() {
@@ -28,6 +29,21 @@
         }
         showToast(t('policies.pending.invalid_token', {},
           'This approval token is no longer valid (already consumed or expired).'), {isError: true});
+      }).catch(() => { /* best-effort */ });
+    } else if (target === 'tool-security-policies' && params.get('focus') === 'pending') {
+      // A dashboard shortcut has no token: show the list once it has rendered
+      // rather than leaving the user at the top of the tab.
+      Promise.resolve(loaded).then((pending) => {
+        if (!Array.isArray(pending)) return;
+        const list = document.getElementById('policy-pending-list');
+        if (list && list.scrollIntoView) {
+          // The app header is sticky: starting the list at the very top would
+          // hide its first card under the bar, so leave room for its height.
+          const header = document.querySelector('.header');
+          const offset = header ? header.getBoundingClientRect().height : 0;
+          list.style.scrollMarginTop = (offset + 8) + 'px';
+          list.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
       }).catch(() => { /* best-effort */ });
     }
   } catch (_) { /* best-effort */ }

@@ -4,6 +4,7 @@ Tests for ha_get_logs tool - log access with multiple sources and pagination.
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -16,6 +17,10 @@ from ha_mcp.tools.error_log_parsing import (
 
 from ..utilities.assertions import MCPAssertions, safe_call_tool
 from ..utilities.cleanup import CleanupSteps
+from ..utilities.component_path import (
+    assert_component_path,
+    component_fallback_warnings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +40,14 @@ async def test_logbook_basic(mcp_client):
 
     async with MCPAssertions(mcp_client) as mcp:
         raw_data = await mcp.call_tool_success("ha_get_logs", {"hours_back": 1})
+        actions = await mcp.call_tool_success(
+            "ha_get_logs", {"hours_back": 1, "action_calls": True}
+        )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
+    # The action-call view holds actions, not state changes.
+    assert_component_path(actions)
+    assert all("service" in row for row in get_logbook_data(actions)["entries"])
 
     # Verify response structure
     assert "entries" in data, "Response should contain entries"
@@ -65,6 +77,7 @@ async def test_logbook_with_custom_limit(mcp_client):
             "ha_get_logs", {"hours_back": 1, "limit": 10}
         )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     # Verify custom limit is applied
     assert data["limit"] == 10, f"Limit should be 10, got {data['limit']}"
@@ -86,6 +99,7 @@ async def test_logbook_limit_capped_at_maximum(mcp_client):
             {"hours_back": 1, "limit": 1000},  # Request more than maximum
         )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     # Verify limit is capped at 500
     assert data["limit"] == 500, f"Limit should be capped at 500, got {data['limit']}"
@@ -147,11 +161,15 @@ async def test_logbook_pagination_with_offset(mcp_client):
         )
     first_data = get_logbook_data(first_raw)
     second_data = get_logbook_data(second_raw)
+    assert_component_path(first_raw)
+    assert_component_path(second_raw)
 
     # The generated recorder seed (tests/src/recorder_seed.py) holds >5
     # logbook-visible events in the last 24h, so a missing seed fails here
     # instead of skipping.
-    assert first_data.get("total_entries", 0) > 5, (
+    assert (
+        first_data["total_entries"] or first_data.get("total_entries_lower_bound", 0)
+    ) > 5, (
         f"Expected >5 logbook entries from seed, got "
         f"{first_data.get('total_entries', 0)}; see the generated recorder "
         f"seed in tests/src/recorder_seed.py."
@@ -208,12 +226,13 @@ async def test_logbook_has_more_indicator(mcp_client):
         {"hours_back": 24, "limit": 2, "offset": 0},
     )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     total = data["total_entries"]
     has_more = data["has_more"]
 
-    # has_more should be True if total > limit + offset
-    expected_has_more = total > 2
+    # has_more is True when more than this page matches, or the count was capped
+    expected_has_more = total is None or total > 2
     assert has_more == expected_has_more, (
         f"has_more should be {expected_has_more} when total={total}, limit=2, offset=0"
     )
@@ -237,6 +256,7 @@ async def test_logbook_entity_filter(mcp_client):
             "ha_get_logs", {"hours_back": 24, "entity_id": "sun.sun", "limit": 50}
         )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     # Verify entity filter is recorded in response
     assert data["entity_filter"] == "sun.sun", (
@@ -265,6 +285,7 @@ async def test_logbook_response_metadata(mcp_client):
         {"hours_back": 2, "limit": 10},
     )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     # Skip if no entries — can't verify full metadata on an empty response
     if not data.get("success"):
@@ -315,6 +336,7 @@ async def test_logbook_empty_result(mcp_client):
             },
         )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     # Empty results are a valid success — not an error
     assert data["success"] is True, "Empty logbook should return success"
@@ -331,9 +353,9 @@ async def test_logbook_empty_result(mcp_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.requires_tools_entry
+@pytest.mark.requires_component_surface
 async def test_logs_fault_log_source_reads_seeded_crash(mcp_client):
-    """source='fault_log' reads faulthandler's dump via the tools entry (#2373).
+    """Read faulthandler's dump with either component entry.
 
     ``tests/initial_test_state/home-assistant.log.fault`` ships two fake
     faulthandler blocks (a segfault, then an abort). HA Core opens the file in
@@ -343,6 +365,7 @@ async def test_logs_fault_log_source_reads_seeded_crash(mcp_client):
     """
     async with MCPAssertions(mcp_client) as mcp:
         raw_data = await mcp.call_tool_success("ha_get_logs", {"source": "fault_log"})
+    assert_component_path(raw_data)
     data = get_logbook_data(raw_data)
 
     assert data["success"] is True
@@ -407,6 +430,7 @@ async def test_logs_system_source(mcp_client):
 
     async with MCPAssertions(mcp_client) as mcp:
         raw_data = await mcp.call_tool_success("ha_get_logs", {"source": "system"})
+    assert_component_path(raw_data)
     data = get_logbook_data(raw_data)
 
     assert data["success"] is True
@@ -471,9 +495,13 @@ async def test_logs_error_log_source(mcp_client):
     # response has to say how big it was and whether history remains. The
     # window carries a header lookback beyond the caller's limit so the oldest
     # visible record can arrive whole; when the window opens inside a record
-    # the tool re-fetches wider, so only the floor is fixed here.
+    # the tool re-fetches wider, so only the floor is fixed here. Without the
+    # component no record headers are known, and the window is the limit.
     assert data["offset"] == 0
-    assert data["window_lines"] >= 20 + _ERROR_LOG_HEADER_LOOKBACK_LINES
+    lookback = (
+        0 if component_fallback_warnings(raw_data) else _ERROR_LOG_HEADER_LOOKBACK_LINES
+    )
+    assert data["window_lines"] >= 20 + lookback
     assert isinstance(data["has_more"], bool), (
         f"has_more should be a bool, got {data['has_more']!r}"
     )
@@ -617,6 +645,7 @@ async def test_logs_default_source_is_logbook(mcp_client):
     async with MCPAssertions(mcp_client) as mcp:
         raw_data = await mcp.call_tool_success("ha_get_logs", {"hours_back": 1})
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     assert data["success"] is True
     assert data.get("source") == "logbook", "Default source should be 'logbook'"
@@ -648,6 +677,7 @@ async def test_logs_system_source_with_search(mcp_client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.requires_component_surface
 async def test_logs_error_log_with_level_filter(mcp_client):
     """Test error log filtering by level.
 
@@ -675,6 +705,7 @@ async def test_logs_error_log_with_level_filter(mcp_client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.requires_component_surface
 async def test_logs_error_log_structured_parses_real_log(mcp_client):
     """structured=True must actually parse a REAL log, not just return a shape.
 
@@ -738,12 +769,58 @@ async def test_logs_logbook_with_search(mcp_client):
             "ha_get_logs", {"source": "logbook", "hours_back": 24, "search": "sun"}
         )
     data = get_logbook_data(raw_data)
+    assert_component_path(raw_data)
 
     assert data["success"] is True
     assert data.get("source") == "logbook"
     assert "entries" in data
 
     logger.info(f"Logbook search returned {data.get('returned_entries', 0)} entries")
+
+
+@pytest.mark.asyncio
+@pytest.mark.container_only
+@pytest.mark.requires_component_surface
+async def test_file_log_tail_pages_through_the_component(mcp_client):
+    """The component reads the newest line of Core's log file and the one before."""
+    async with MCPAssertions(mcp_client) as mcp:
+        data = await mcp.call_tool_success(
+            "ha_get_logs", {"source": "error_log", "limit": 1}
+        )
+        assert_component_path(data)
+        assert data["returned_records"] == 1
+        if data["has_more"]:
+            older = await mcp.call_tool_success(
+                "ha_get_logs",
+                {"source": "error_log", "limit": 1, "offset": data["next_offset"]},
+            )
+            assert_component_path(older)
+            assert older["returned_records"] == 1
+            assert older["log"] != data["log"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.container_only
+@pytest.mark.requires_component_surface
+async def test_core_timeline_and_exact_window_read_the_log_file(mcp_client):
+    """A time window of Core's log file, as records and as raw lines."""
+    end = datetime.now(UTC) + timedelta(minutes=1)
+    window = {
+        "start_time": (end - timedelta(hours=6)).isoformat(),
+        "end_time": end.isoformat(),
+    }
+    async with MCPAssertions(mcp_client) as mcp:
+        timeline = await mcp.call_tool_success(
+            "ha_get_logs", {"sources": ["core"], "limit": 5, **window}
+        )
+        raw = await mcp.call_tool_success(
+            "ha_get_logs", {"source": "error_log", "limit": 2, **window}
+        )
+    assert_component_path(timeline)
+    assert timeline["source"] == "timeline"
+    assert {row["source"] for row in timeline["records"]} == {"core"}
+    assert_component_path(raw)
+    assert raw["returned_lines"] >= 1
 
 
 # -------------------- source="logger" (logger/log_info) --------------------

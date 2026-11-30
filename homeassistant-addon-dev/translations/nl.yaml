@@ -314,6 +314,23 @@ configuration:
       het tabblad 'Tools' en kunnen niet worden losgemaakt vanuit de webinstellingen-UI
       zonder eerst deze optie ongedaan te maken. Handig in combinatie met Tool Search.
       Door komma's gescheiden toolnamen.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Voor een Cloudflare Tunnel naar de poort van deze app (add-on) achter
+      een Cloudflare Access-applicatie, zoals een met Managed OAuth. Zodra beide velden
+      zijn ingesteld, heeft een verzoek dat via Cloudflare binnenkomt een geldig Access-token
+      voor die applicatie nodig, anders krijgt het een 403. Clients op je lokale netwerk
+      en Home Assistant ingress hebben dit niet nodig. Webhook Proxy-appaanroepen
+      die Home Assistant bereiken via Cloudflare worden geweigerd. Vereist een herstart.
+    fields:
+      team_domain:
+        name: Teamdomein
+        description: Je Cloudflare Zero Trust-teamnaam of -domein, bijvoorbeeld myteam
+          of myteam.cloudflareaccess.com.
+      audience:
+        name: Applicatie-audience (AUD)-tag
+        description: De Application Audience (AUD)-tag van de Access-applicatie, te
+          vinden bij de aanvullende instellingen in Cloudflare Zero Trust.
   secret_path:
     name: Overschrijving van geheim pad
     description: 'Optioneel aangepast HTTP-pad voor de MCP-server. Laat leeg om het

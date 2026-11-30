@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -53,8 +54,10 @@ def _listen(hass: HomeAssistant, event_type: str, times: int) -> None:
 
 
 async def _closed(socket: HomeAssistantWebSocketClient) -> None:
-    """Return once the client has seen Core close ``socket``."""
-    for _ in range(10_000):
+    """Return once the client has seen Core close ``socket``. Waits on wall
+    time: the close follows I/O with Core."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
         if not socket.is_connected:
             return
         await asyncio.sleep(0)

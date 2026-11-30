@@ -31,6 +31,7 @@ from ha_mcp.config import reset_global_settings
 from ha_mcp.utils.config_write_lock import get_config_write_lock
 
 from ._file_services import make_file_service
+from ._settings_http_cases import EXPORT, IMPORT, _write
 from ._settings_ui_app import (
     SELF_INFO,
     SELF_OPTIONS,
@@ -44,9 +45,6 @@ from ._tools_addons_core import Supervisor, app_info
 from ._tools_addons_core import supervisor as supervisor
 from ._tools_addons_core import target_app as target_app
 
-EXPORT = "/api/settings/transfer/export"
-IMPORT = "/api/settings/transfer/import"
-
 
 async def _export(
     monkeypatch: pytest.MonkeyPatch, client: HomeAssistantClient
@@ -56,10 +54,6 @@ async def _export(
     assert response.headers["content-disposition"].startswith("attachment;")
     bundle: dict[str, Any] = response.json()
     return bundle
-
-
-def _write(directory: Path, name: str, document: dict[str, Any]) -> None:
-    (directory / name).write_text(json.dumps(document), encoding="utf-8")
 
 
 async def test_standalone_settings_round_trip_without_connection_secrets(
@@ -265,7 +259,7 @@ async def test_an_oversized_upload_is_refused_while_it_is_read(
     assert sent <= 6 * len(chunk)
 
 
-async def test_the_sidecar_moves_settings_without_a_live_server(
+async def test_standalone_server_imports_settings_exported_from_local_stdio(
     settings_world: Path,
     monkeypatch: pytest.MonkeyPatch,
     core_client: HomeAssistantClient,
@@ -278,12 +272,13 @@ async def test_the_sidecar_moves_settings_without_a_live_server(
     _write(settings_world, "feature_flags.json", {"redact_secrets": True})
     async with settings_http(None, is_sidecar=True) as http:
         exported = (await http.post(EXPORT, json={})).json()
-        exported["server_settings"]["features"] = {"redact_secrets": False}
-        response = await http.post(IMPORT, json=exported)
+
+    _write(settings_world, "feature_flags.json", {"redact_secrets": False})
+    response = await post_settings(monkeypatch, core_client, IMPORT, exported)
 
     assert response.json()["restart_required"] is True
     assert json.loads((settings_world / "feature_flags.json").read_text()) == {
-        "redact_secrets": False
+        "redact_secrets": True
     }
 
 

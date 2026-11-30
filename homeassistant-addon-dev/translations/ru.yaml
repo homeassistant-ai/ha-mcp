@@ -320,6 +320,23 @@ configuration:
       отображаются в верхней части вкладки «Инструменты», и их нельзя открепить в
       веб-интерфейсе настроек, не очистив сначала этот параметр. Полезно вместе с
       поиском инструментов. Укажите имена инструментов через запятую.'
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Для Cloudflare Tunnel к порту этого приложения (аддона) за приложением
+      Cloudflare Access, например с Managed OAuth. Когда оба поля заполнены, запрос
+      через Cloudflare требует действительный токен Access для этого приложения, иначе
+      возвращается 403. Клиентам в вашей локальной сети и через Home Assistant ingress
+      он не требуется. Вызовы Webhook Proxy, поступающие в Home Assistant через Cloudflare,
+      отклоняются. Требуется перезапуск.
+    fields:
+      team_domain:
+        name: Домен команды
+        description: Имя или домен вашей команды Cloudflare Zero Trust, например myteam
+          или myteam.cloudflareaccess.com.
+      audience:
+        name: Тег аудитории приложения (AUD)
+        description: Тег Application Audience (AUD) приложения Access из раздела дополнительных
+          настроек в Cloudflare Zero Trust.
   secret_path:
     name: Переопределение секретного пути
     description: 'Необязательный пользовательский HTTP-путь к MCP-серверу. Оставьте

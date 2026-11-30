@@ -29,6 +29,9 @@
     "tabs.accessibility": "Tillgänglighet",
     "notice.restart_required": "⚠ Ändringar sparade. Starta om HA-MCP för att de ska träda i kraft. Vid nästa start tar HA-MCP bort inaktiverade verktyg helt från listan över MCP-verktyg. Återanslut eller uppdatera sedan MCP-servern i din AI-klient (t.ex. uppdatera verktygslistan på claude.ai; i ChatGPT öppnar du Inställningar, sedan inställningarna för tillägg, väljer anslutningen och klickar på Uppdatera verktyg; koppla från och återanslut en anpassad anslutning i Claude Desktop; eller avsluta och öppna Claude Desktop igen för en server i claude_desktop_config.json) så att den läser in verktygslistan på nytt, och starta sedan en ny konversation. Att starta om appen (tillägget) eller Home Assistant uppdaterar INTE klientens cachade verktygslista. ChatGPT fortsätter ibland att tillhandahålla sin cachade verktygslista även efter att anslutningen har tagits bort och lagts till igen — om verktyg fortfarande saknas tar du bort anslutningen och skapar en ny med ett annat namn.",
     "notice.shared_settings": "Serveromfattande funktioner (verktygssökning, redigering av YAML-konfiguration, filsystemsektyg med mera) visas både på fliken <strong>Server Settings</strong> och på appens (tilläggets) konfigurationssida; det är samma inställningar oavsett var. Vardera gränssnitt hålls synkroniserat med det andra efter att appen (tillägget) har startats om. Ändringar kräver att HA-MCP startas om.",
+    "notice.embedded_settings": "Hantera serverövergripande funktioner som Tool Search, YAML-konfigurationsredigering och filsystemverktyg i <strong>Serverinställningar</strong>. Starta om HA-MCP för att tillämpa ändringarna. För anslutningsinställningar och startnotisen öppnar du integrationssidan och väljer kugghjulet bredvid <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Avancerade integrationsinställningar",
+    "notice.integration_settings_embedded_only": "(endast inbäddade installationer)",
     "notice.env_pins": "Verktyg som finns med i miljövariablerna <code>DISABLED_TOOLS</code> eller <code>PINNED_TOOLS</code> är låsta som skrivskyddade; ta bort miljövariabeln för att redigera dem här. Växlingar för fästning träder bara i kraft när verktygssökning är aktiverat (på fliken Server Settings eller appens (tilläggets) konfigurationssida).",
     "actions.restart_addon": "Starta om app (tillägg)",
     "actions.save": "Spara",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Utan tvingande läge (nedan) är detta brusreducering, inte åtkomstkontroll: en dold entitet returneras fortfarande vid en direkt läsning av dess entity_id och visas fortfarande i innehåll för automatisering, instrumentpaneler och mallar. Förlita dig inte enbart på filtret som en säkerhetsgräns.",
     "visibility.enabled": "Aktivera entitets synlighetsfilter",
     "visibility.enforce.title": "Tvingande läge",
-    "visibility.enforce.help": "Utökar filtret från att rensa sökningar och översikter till att som standard gälla alla verktygsläsningar förutom ha_report_issue. En direkt läsning av en dold entitet returnerar \"hittades inte\", och en innehållsläsning som skulle visa en sådan nekas. Undantaget för rapportverktyget styrs nedan. Bästa möjliga döljande mot oavsiktlig exponering, inte en säkerhetsgräns. Den kan också neka mer än nödvändigt: en läsning som bara delar nyckeln eller ID:t för ett dolt skript, en dold scen eller automatisering kan också nekas.",
+    "visibility.enforce.help": "Utökar filtret från att rensa sökningar och översikter till att som standard gälla alla läsverktyg utom ha_report_issue. En direkt läsning av en dold entitet returnerar \"ej hittades\", och en innehållsläsning som skulle visa en vägras. Rapporteringsverktygets undantag styrs nedan. Bästa ansträngning för att dölja mot oavsiktlig exponering, inte en säkerhetsgräns. Det kan också vägra mer än nödvändigt: en läsning som bara delar en dold skript-, scen- eller automationsnyckel eller ID kan också vägras. Medan ett skript, en scen eller en automation är dold, vägrar konfigurationsfilsverktygen (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) en fil som definierar den, och ha_manage_backup vägrar att visa, jämföra, återställa eller säkerhetskopiera den filen.",
     "visibility.enforce.only_enforced": "Gör dolda entiteter oläsbara vid alla verktygsläsandet (förutom felrapporter som standard)",
     "visibility.enforce.report_issue_help": "Medan detta är avstängt förblir ha_report_issue och all dess diagnostiska utdata – inklusive loggar – utanför tvingande läge vid varje anrop, även när synlighetsdata är felfri eller otillgänglig. Slå på det för att skanna och neka det verktyget liksom andra läsningar.",
     "visibility.enforce.restrict_report_issue": "Tillämpa tvingande läge på ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Verktyg som listas här är tvingade att vara avstängda och låsta i webbinställningsgränssnittet (fliken Verktyg) – de kan inte återaktiveras där utan att först avmarkera detta alternativ. En liten uppsättning obligatoriska verktyg (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) kan inte inaktiveras och fortsätter att köras även om de listas här. ha_get_skill_guide kan endast inaktiveras när strikt bästa praxis-läge (enable_strict_mandatory_bps) är avstängt. Kommaseparerade verktygsnamn (t.ex. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Fästa verktyg (kommaseparerade)",
     "addon.pinned_tools.description": "Verktyg som listas här är låsta som fästa – de visas överst på fliken Verktyg och kan inte lossas från webbinställningsgränssnittet utan att först avmarkera detta alternativ. Användbart i kombination med Verktygssökning. Kommaseparerade verktygsnamn.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "För en Cloudflare Tunnel till porten för denna app (tillägg) bakom en Cloudflare Access-applikation, som en med Managed OAuth. När båda fälten har angetts behöver en förfrågan som kommer via Cloudflare en giltig Access-token för den applikation som avses, annars ges 403. Klienter i ditt lokala nätverk och Home Assistant Ingress behöver ingen. Webhook Proxy-approp som når Home Assistant via Cloudflare avvisas. Kräver omstart.",
+    "addon.cloudflare_access.team_domain.name": "Teamdomän",
+    "addon.cloudflare_access.team_domain.description": "Ditt Cloudflare Zero Trust-teamnamn eller domän, till exempel myteam eller myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Applikationens audience-tagg (AUD)",
+    "addon.cloudflare_access.audience.description": "Access-applikationens Application Audience-tagg (AUD), från dess ytterligare inställningar i Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Ersätt hela verktygskatalogen med sökbaserad upptäckt. Minskar inaktiv kontext med ungefär 90 %, till cirka 5K tokens. ⚠️ Aktivera INTE detta i klienter med inbyggd verktygssökning / uppskjutna verktyg (claude.ai, Claude Desktop, Claude Code) – de två söklagren krockar, och klientens inbyggda verktygssökning är det bättre valet där; lämna denna avstängd. Huruvida verktyg skjuts upp beror på din klient- och modellkombination: använd detta när din konfiguration läser in hela katalogen i förväg – modeller utan inbyggda uppskjutna verktyg (t.ex. Gemini, OpenAI-kompatibla lokala modeller, Claude Haiku), klienter som infogar alla verktygsscheman oavsett modell (t.ex. GitHub Copilot CLI), eller mindre kontextfönster. Vissa Codex-modeller och ChatGPT inkluderar också uppskjutna verktyg – kontrollera din klient/modell direkt för att bekräfta dess funktioner så att du inte lämnar detta aktiverat i onödan. Verktyg hittas via ha_search_tools och exekveras via kategoriserade proxyservrar (läs/skriv/ta bort). Kräver omstart av appen (tillägget) för att träda i kraft – återanslut eller uppdatera sedan MCP-servern i din AI-klient så att den läser om verktygslistan. Enbart omstart av appen (tillägget) uppdaterar INTE en klients cachade verktygslista; detta gäller efter att du har ändrat någon inställning här.",
     "policies.global.event_decisions.label": "Tillåt godkännande/nekande från Home Assistant-händelser",
     "policies.global.event_decisions.help": "Av som standard. När funktionen är aktiverad avgör en <code>ha_mcp_approval_response</code>-händelse som innehåller en väntande begärans token, ett beslut och PIN-koden nedan den begäran – så att din egen notifieringsautomatisering kan godkänna den från en telefon. Kräver en PIN-kod innan den kan slås på.",
@@ -619,7 +628,7 @@
     },
     "ha_config_get_automation": {
       "title": "Hämta Automatiseringskonfiguration",
-      "description": "Hämta en Home Assistant-automations lagrade konfiguration."
+      "description": "Hämta konfigurationen för en Home Assistant-automation."
     },
     "ha_config_get_calendar_events": {
       "title": "Hämta Kalenderhändelser",
@@ -747,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Utvärdera Mall",
-      "description": "Kör en Jinja2-mallrendering eller en automationsvillkorskontroll i Home Assistant."
+      "description": "Utför en Jinja2-mallrendering, en kontroll av automatiseringsvillkor eller en utlösarväntan i Home Assistant."
     },
     "ha_get_app": {
       "title": "Hämta appar (tillägg)",
@@ -843,7 +852,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Hantera inställningar för energipanelen",
-      "description": "Hantera inställningar för Home Assistant Energy Dashboard: elnät / solenergi /"
+      "description": "Hantera inställningarna för Home Assistant-energipanelen."
     },
     "ha_manage_hacs": {
       "title": "Hantera Marketplace",

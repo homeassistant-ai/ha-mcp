@@ -336,6 +336,24 @@ configuration:
       jelennek meg, és nem oldhatók fel a webes beállítások felhasználói felületén
       anélkül, hogy először törölné ezt opciót. Hasznos az Eszközkeresővel kombinálva.
       Vesszővel elválasztott eszköznevek.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Cloudflare alagút (Tunnel) használatához az alkalmazás (bővítmény)
+      portjához egy Cloudflare Access alkalmazás mögött, például felügyelt OAuth esetén.
+      Ha mindkét mező ki van töltve, a Cloudflare-en keresztül érkező kérésekhez érvényes
+      Access-jogkivonat szükséges az adott alkalmazáshoz, különben 403-as hiba lép
+      fel. A helyi hálózaton lévő klienseknek és a Home Assistant ingressnek nincs
+      erre szüksége. A Home Assistantot a Cloudflare-en keresztül elérő Webhook Proxy
+      alkalmazáshívások elutasításra kerülnek. Újraindítást igényel.
+    fields:
+      team_domain:
+        name: Csapat tartományneve
+        description: Az Ön Cloudflare Zero Trust csapatneve vagy tartományneve, például
+          myteam vagy myteam.cloudflareaccess.com.
+      audience:
+        name: Alkalmazás közönség (AUD) címke
+        description: Az Access alkalmazás alkalmazásközönség (AUD) címkéje a Cloudflare
+          Zero Trust További beállítások (Additional settings) menüpontjából.
   secret_path:
     name: Titkos útvonal felülbírálása
     description: 'Opcionális egyéni HTTP-útvonal az MCP-szerverhez. Hagyja üresen

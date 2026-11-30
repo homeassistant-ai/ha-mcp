@@ -26,6 +26,8 @@ files:
 message: |
   Use the real `hass` fixture from Core's test plugin (with `MockConfigEntry`,
   the registry fixtures and `hass_ws_client`) instead of a hand-made Home
-  Assistant: a stand-in asserts against a guess of what Core does. See
+  Assistant: a stand-in asserts against a guess of what Core does. This covers
+  the same stand-in as `mock_hass`, `hass_mock` or `self.hass`, a test file's
+  own `hass` fixture, and a placeholder put into `hass.data`. See
   tests/AGENTS.md, "Unit Tests Run on Real Home Assistant Core".
 severity: error

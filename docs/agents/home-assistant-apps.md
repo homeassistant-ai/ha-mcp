@@ -27,7 +27,11 @@ functional configuration left `ingress` off the stable app.
 The `options:` and `schema:` blocks of both `config.yaml` files and
 `homeassistant-addon/app_options.json` are generated from the `Settings`
 model: a field whose `Setting` metadata carries an `AppOption` is an app
-option, and `AppOption.flavors` says which flavors declare it. To add or
+option, and `AppOption.flavors` says which flavors declare it.
+`AppOption.group` nests the option under a section of that name on the
+Configuration page; the field name must start with `<group>_`, and the option
+key is the rest. Supervisor requires the section itself to be present, so its
+defaults are always generated. To add or
 change an option, edit the field in `src/ha_mcp/config_settings.py`, then run
 `python scripts/generate_app_options.py` and
 `python scripts/generate_locales.py`. `start.py` exports each option from

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.components.search import ItemType, Searcher
+from homeassistant.core import HomeAssistant, valid_entity_id
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import llm
+from homeassistant.helpers.entity import entity_sources
 
 from ..search_locations import (
     add_location_metadata,
@@ -20,6 +24,7 @@ from .constants import (
     DEFAULT_LIMIT,
     FLOW_HELPER_DOMAINS,
     SEARCH_TYPE_AUTOMATION,
+    SEARCH_TYPE_CONFIG_ENTRY,
     SEARCH_TYPE_ENTITY,
     SEARCH_TYPE_HELPER,
     SEARCH_TYPE_SCENE,
@@ -28,6 +33,7 @@ from .constants import (
 from .flow_domains import HELPER_FLOWS_DEGRADED_WARNING, _flow_helper_domains
 from .hidden_reference import _hidden_reference_test
 from .registry import (
+    _all_entity_entries,
     _area_name,
     _composed_entity_name,
     _device_dict_repr,
@@ -42,6 +48,7 @@ from .registry import (
 )
 from .search_bodies import EDITOR_FILES, editor_bodies
 from .search_config import _search_helpers, search_config_surface
+from .search_entries import entry_references
 from .search_score import _apply_hidden_penalty, _text_tier, _tokenize
 from .secrets import (
     SCRUB_DEGRADED_MATCH_WARNING,
@@ -153,6 +160,7 @@ def do_search(  # noqa: PLR0915
             area_filter=location.area_ids if location else None,
             state_filter=state_filter,
             include_membership=membership_requested,
+            include_disabled=params.get("include_disabled", False),
         )
         # Opt-in visibility filter: a hard exclude applied BEFORE counts/pagination,
         # exactly where the legacy path drops ``visibility_hidden`` entities at the
@@ -163,7 +171,9 @@ def do_search(  # noqa: PLR0915
             scored_entities = [
                 r for r in scored_entities if r["entity_id"] not in hidden
             ]
-        scored_entities.sort(key=lambda r: (-r["score"], r["entity_id"]))
+        scored_entities.sort(
+            key=lambda r: (-r["score"], r["_name_rank"], r["entity_id"])
+        )
         entity_total = len(scored_entities)
         page = scored_entities[offset : offset + limit]
         _redact_hidden_members(
@@ -178,9 +188,19 @@ def do_search(  # noqa: PLR0915
             _project_entity(r, include_membership=membership_requested) for r in page
         ]
 
-    # --- Config surfaces (automations + scripts + scenes + helpers) ----------
+    # --- Config surfaces (automations, scripts, scenes, helpers, entries) ----
     # One combined pagination window, mirroring the server's config branch.
     combined: list[tuple[str, dict[str, Any]]] = []
+    # What Core's Related dialog lists for the entity. Skipped for a query that
+    # is a secret or names a hidden entity, which the text scan withholds too.
+    related = (
+        Searcher(hass, entity_sources(hass)).async_search(ItemType.ENTITY, query_lower)
+        if valid_entity_id(query_lower)
+        and query_lower not in secret_values
+        and any(t in search_types for t in (*CONFIG_SEARCH_TYPES, SEARCH_TYPE_HELPER))
+        and not (omit and omit(query_lower))
+        else {}
+    )
     for domain in CONFIG_SEARCH_TYPES:
         if domain in search_types:
             combined.extend(
@@ -194,6 +214,7 @@ def do_search(  # noqa: PLR0915
                     exact=exact,
                     partial_reasons=partial_reasons,
                     diagnostics=diagnostics,
+                    references=related.get(domain, set()),
                     secret_values=secret_values,
                     saved_bodies=(saved_bodies or {}).get(domain, {})
                     if include_config and domain in EDITOR_FILES
@@ -211,11 +232,31 @@ def do_search(  # noqa: PLR0915
                 match_all=match_all,
                 exact=exact,
                 include_config=include_config,
+                references=related.get(ItemType.GROUP, set())
+                | related.get(ItemType.PERSON, set()),
                 secret_values=secret_values,
                 flow_domains=flow_domains,
                 custom_domains=custom_domains,
                 omit=omit,
             )
+        )
+    entry_reference_search = SEARCH_TYPE_CONFIG_ENTRY in search_types and (
+        valid_entity_id(query_lower) or params.get("search_types") is not None
+    )
+    if entry_reference_search and secret_scrub_degraded:
+        partial_reasons.append(
+            "Integration settings were skipped because the secret scrub was unavailable."
+        )
+    elif entry_reference_search:
+        listed = {
+            rec.get("entry_id") for surface, rec in combined if surface == "helper"
+        }
+        combined.extend(
+            (SEARCH_TYPE_CONFIG_ENTRY, record)
+            for record in entry_references(
+                hass, query_lower, secret_values, omit, partial_reasons
+            )
+            if record["entry_id"] not in listed
         )
     # After every phase: the helper phase reads the entity registry too.
     add_registry_failures(location, view._access_failures, diagnostics, partial_reasons)
@@ -230,12 +271,14 @@ def do_search(  # noqa: PLR0915
         "scripts": [],
         "scenes": [],
         "helpers": [],
+        "config_entries": [],
     }
     bucket_of = {
         SEARCH_TYPE_AUTOMATION: "automations",
         SEARCH_TYPE_SCRIPT: "scripts",
         SEARCH_TYPE_SCENE: "scenes",
         "helper": "helpers",
+        SEARCH_TYPE_CONFIG_ENTRY: "config_entries",
     }
     for surface, rec in config_page:
         buckets[bucket_of[surface]].append(rec)
@@ -244,10 +287,8 @@ def do_search(  # noqa: PLR0915
         "entities": entities,
         "entity_total_matches": entity_total,
         "entity_has_more": entity_has_more,
-        "automations": buckets["automations"],
-        "scripts": buckets["scripts"],
-        "scenes": buckets["scenes"],
-        "helpers": buckets["helpers"],
+        **buckets,
+        "entry_reference_search": entry_reference_search,
         "config_total_matches": config_total,
         "config_has_more": config_has_more,
         "partial": bool(partial_reasons),
@@ -333,7 +374,13 @@ def _add_optional_keys(
 
 def _sort_key(rec: dict[str, Any]) -> str:
     """Stable tiebreak for combined config sorting."""
-    return str(rec.get("entity_id") or rec.get("id") or rec.get("name") or "")
+    return str(
+        rec.get("entity_id")
+        or rec.get("id")
+        or rec.get("name")
+        or rec.get("entry_id")
+        or ""
+    )
 
 
 async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -341,16 +388,21 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     for a helper search ask Core which domains are helper flows
     (:func:`_flow_helper_domains`).
 
-    The scrub only applies to config/helper surfaces, so an entity-only search
-    skips the ``secrets.yaml`` read entirely (perf gate). When a scrubbed surface
-    is requested, the blocking ``open()`` + ``yaml.safe_load`` runs in the
-    executor via :meth:`hass.async_add_executor_job` so the WS handler never
-    blocks the event loop. The loaded set, and for a helper search the degraded
-    flag and the :func:`_flow_helper_domains` keys, are handed to
+    The scrub only applies to config, helper and config-entry surfaces, so an
+    entity-only search skips the ``secrets.yaml`` read entirely (perf gate). When
+    a scrubbed surface is requested, the blocking ``open()`` + ``yaml.safe_load``
+    runs in the executor via :meth:`hass.async_add_executor_job` so the WS
+    handler never blocks the event loop. The loaded set, for a helper or
+    config-entry search the degraded flag (which skips the entry search), and
+    for a helper search the :func:`_flow_helper_domains` keys, are handed to
     :func:`do_search`.
     """
     search_types = msg.get("search_types") or ALL_SEARCH_TYPES
-    scrub_surfaces = (*CONFIG_SEARCH_TYPES, SEARCH_TYPE_HELPER)
+    scrub_surfaces = (
+        *CONFIG_SEARCH_TYPES,
+        SEARCH_TYPE_HELPER,
+        SEARCH_TYPE_CONFIG_ENTRY,
+    )
     if not any(st in search_types for st in scrub_surfaces):
         return {"secret_values": frozenset()}
     prep: dict[str, Any] = {}
@@ -360,6 +412,11 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
             editor_bodies, hass, domains
         )
     if SEARCH_TYPE_HELPER not in search_types:
+        if SEARCH_TYPE_CONFIG_ENTRY in search_types:
+            values, degraded = await hass.async_add_executor_job(
+                _load_secret_scrub, hass
+            )
+            return {**prep, "secret_values": values, "secret_scrub_degraded": degraded}
         values = await hass.async_add_executor_job(_load_secret_values, hass)
         return {**prep, "secret_values": values}
     values, degraded = await hass.async_add_executor_job(_load_secret_scrub, hass)
@@ -372,6 +429,18 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
 
 # --- Entity join + scoring ---------------------------------------------------
+def _entity_candidates(
+    hass: HomeAssistant, view: _RegistryView, include_disabled: bool
+) -> Iterator[Any]:
+    states = _iter_states(hass)
+    yield from states
+    if include_disabled:
+        live = {state.entity_id for state in states}
+        for entry in _all_entity_entries(view):
+            if entry.disabled_by and entry.entity_id not in live:
+                yield entry
+
+
 def search_entities(
     hass: HomeAssistant,
     view: _RegistryView,
@@ -384,14 +453,19 @@ def search_entities(
     area_filter: set[str] | None,
     state_filter: str | None,
     include_membership: bool = False,
+    include_disabled: bool = False,
 ) -> list[dict[str, Any]]:
-    """Score every state against the query over the joined registry view."""
+    """Score every state, and with ``include_disabled`` every disabled registry
+    entry without a state, against the query over the joined registry view."""
     results: list[dict[str, Any]] = []
     # Lower the state filter once; the entity state is lowered per record so the
     # compare is case-insensitive (e.g. an input_select holding "Vacation"
     # matches state_filter="vacation").
     state_filter_lower = state_filter.lower() if state_filter is not None else None
-    for state in _iter_states(hass):
+    # 2026.11 has no rank_name_match. Remove once the hacs.json minimum is 2026.12.
+    rank_name_match = getattr(llm, "rank_name_match", None)
+    query_folded = query_lower.casefold()
+    for state in _entity_candidates(hass, view, include_disabled):
         rec = _entity_record(state, view, include_membership=include_membership)
         if domain_filter and rec["domain"] != domain_filter:
             continue
@@ -405,14 +479,26 @@ def search_entities(
         if area_filter is not None and rec["_area_id"] not in area_filter:
             continue
 
+        rank = None
         if match_all:
             score: int | None = _apply_hidden_penalty(100, rec["_hidden"])
             match_type = "match_all"
         else:
+            if rank_name_match is not None:
+                rank = rank_name_match(
+                    query_folded,
+                    (rec["name"], rec["friendly_name"]),
+                    rec["aliases"],
+                    (rec["entity_id"],),
+                )
             tier = _text_tier(query_lower, rec["_match_texts"], fuzzy=not exact)
-            if tier is None:
+            if tier is None and rank is None:
                 continue
-            score = _apply_hidden_penalty(tier, rec["_hidden"])
+            # Core's ranks 0-1 are exact name/alias matches, 2-3 partial ones.
+            score = _apply_hidden_penalty(
+                tier if tier is not None else (100 if rank in (0, 1) else 80),
+                rec["_hidden"],
+            )
             match_type = _entity_match_type(
                 query_lower,
                 rec["entity_id"],
@@ -422,6 +508,11 @@ def search_entities(
                 exact=exact,
             )
         rec["score"] = score
+        # Among equal scores: the queried entity ID first, then Core's name
+        # rank, then entities Core did not rank.
+        rec["_name_rank"] = (
+            -1 if rec["entity_id"] == query_lower else rank if rank is not None else 4
+        )
         rec["match_type"] = match_type
         results.append(rec)
     return results
@@ -520,18 +611,7 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
     the internal ``_area_id`` / ``_hidden`` / ``_dev_texts`` the scorer consumes.
     """
     reg = _reg_entity(view, entity_id)
-    # String entries only: HA core's aliases can carry the COMPUTED_NAME
-    # sentinel (entity_registry.ComputedNameType._singleton, "the computed
-    # entity name is an alias"). Blind str() published it as a literal
-    # "ComputedNameType._singleton" alias on every carrying entity — fake data
-    # in results AND a scored match_text. The name it stands for is the
-    # composed name ``_entity_record`` scores, so dropping the sentinel loses
-    # nothing.
-    aliases = (
-        sorted(a for a in (getattr(reg, "aliases", None) or []) if isinstance(a, str))
-        if reg
-        else []
-    )
+    aliases = er.async_get_entity_aliases(view.hass, reg) if reg and view.hass else []
     area_id = _effective_area_for_entry(view, reg) if reg else None
     device_id = getattr(reg, "device_id", None) if reg else None
     labels = set(getattr(reg, "labels", None) or []) if reg else set()
@@ -565,16 +645,23 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
 def _entity_record(
     state: Any, view: _RegistryView, *, include_membership: bool = False
 ) -> dict[str, Any]:
-    """Join a state with the entity/device/area/floor/label registries."""
+    """Join a state, or a disabled registry entry without one, with the
+    entity/device/area/floor/label registries."""
     entity_id = getattr(state, "entity_id", "") or ""
     domain = entity_id.split(".")[0] if "." in entity_id else ""
     attrs = getattr(state, "attributes", None) or {}
-    friendly = attrs.get("friendly_name", entity_id)
     members = _normalize_member_entity_ids(attrs) if include_membership else None
 
     join = _registry_enrichment(view, entity_id)
-    # An entity outside the registry has no composed name, only the legacy one.
-    name = _composed_entity_name(view, _reg_entity(view, entity_id)) or friendly
+    composed = _composed_entity_name(view, _reg_entity(view, entity_id))
+    # A registry entry has no friendly_name attribute; it is shown by its
+    # composed name. An entity outside the registry has only the legacy name.
+    friendly = (
+        composed or entity_id
+        if isinstance(state, er.RegistryEntry)
+        else attrs.get("friendly_name", entity_id)
+    )
+    name = composed or friendly
     area_name = join["area"]
     floor_name = join["floor"]
     label_names = join["labels"]
@@ -603,7 +690,12 @@ def _entity_record(
         "name": name,
         "friendly_name": friendly,
         "domain": domain,
-        "state": getattr(state, "state", "unknown"),
+        "state": getattr(state, "state", None),
+        **(
+            {"disabled_by": state.disabled_by}
+            if getattr(state, "disabled_by", None)
+            else {}
+        ),
         "area": area_name,
         "floor": floor_name,
         "labels": label_names,
@@ -632,6 +724,7 @@ def _project_entity(
         "friendly_name": rec["friendly_name"],
         "domain": rec["domain"],
         "state": rec["state"],
+        **({"disabled_by": rec["disabled_by"]} if "disabled_by" in rec else {}),
         "area": rec["area"],
         "floor": rec["floor"],
         "labels": rec["labels"],
@@ -687,26 +780,10 @@ def _normalize_member_entity_ids(attributes: Any) -> list[str] | None:
         members: set[str] = set()
         valid = True
         for value in raw:
-            if not _is_entity_id(value):
+            if not isinstance(value, str) or not valid_entity_id(value):
                 valid = False
                 break
             members.add(value)
         if valid:
             return sorted(members)
     return None
-
-
-def _is_entity_id(value: Any) -> bool:
-    """Return whether a value has the Home Assistant entity ID shape."""
-    if not isinstance(value, str) or value.count(".") != 1:
-        return False
-    domain, object_id = value.split(".", 1)
-    return bool(
-        domain
-        and object_id
-        and value == value.lower()
-        and all(
-            char in "abcdefghijklmnopqrstuvwxyz0123456789_"
-            for char in domain + object_id
-        )
-    )

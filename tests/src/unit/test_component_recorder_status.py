@@ -24,6 +24,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from ._command_faults import arrival, before_handling
 from ._component_core import ws_result
 
+pytestmark = pytest.mark.loop_debug
+
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
 
@@ -40,6 +42,7 @@ async def test_the_status_is_the_recorder_instances_own(
     )
 
     assert status == {
+        "enabled": recorder_mock.enabled,
         "purge_keep_days": recorder_mock.keep_days,
         "auto_purge": recorder_mock.auto_purge,
         "oldest_state": START.timestamp(),

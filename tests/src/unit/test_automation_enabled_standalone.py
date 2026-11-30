@@ -20,7 +20,7 @@ from pytest_homeassistant.common import async_capture_events
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.config import Settings
-from ha_mcp.tools import tools_config_automations, ws_waiters
+from ha_mcp.tools import automation_runtime, ws_waiters
 
 from ._automation_enabled_core import (
     CONFIG_ID,
@@ -157,7 +157,7 @@ async def test_enabled_with_wait_reports_whether_the_state_was_reached(
     tools = await morning_tools(hass, core_client, monkeypatch)
     await turn_off_in_core(hass)
     monkeypatch.setattr(
-        tools_config_automations,
+        automation_runtime,
         "wait_for_state_change",
         functools.partial(ws_waiters.wait_for_state_change, timeout=0.1),
     )
@@ -228,7 +228,16 @@ async def test_standalone_enabled_is_refused_without_a_usable_target(
     [
         ({"entity_id": ENTITY_ID, "enabled": False}, False),
         ({"entity_id": ENTITY_ID, "run_actions": True}, False),
-        ({"entity_id": ENTITY_ID, "enabled": False, "config": morning(2)}, True),
+        ({"entity_id": ENTITY_ID, "run_sequence": [{"event": "x"}]}, False),
+        (
+            {
+                "entity_id": ENTITY_ID,
+                "enabled": False,
+                "config": morning(2),
+                "force_replace": True,
+            },
+            True,
+        ),
         (
             {
                 "entity_id": ENTITY_ID,
@@ -246,7 +255,14 @@ async def test_standalone_enabled_is_refused_without_a_usable_target(
             True,
         ),
     ],
-    ids=["enabled", "run", "config", "python_transform", "take_control"],
+    ids=[
+        "enabled",
+        "run",
+        "run_sequence",
+        "config",
+        "python_transform",
+        "take_control",
+    ],
 )
 async def test_auto_backup_skips_only_calls_that_write_no_config(
     hass: HomeAssistant,
@@ -256,8 +272,9 @@ async def test_auto_backup_skips_only_calls_that_write_no_config(
     call: dict[str, Any],
     snapshotted: bool,
 ) -> None:
-    """Turning an automation on or off or running it changes no config, so it
-    takes no snapshot; a write that also does either still takes one."""
+    """Turning an automation on or off, running it or running actions changes
+    no config, so it takes no snapshot; a write that also turns it on or off or
+    runs it still takes one (run_sequence cannot be combined with a write)."""
     await write_config_files(
         hass, {"blueprints/automation/local/ping.yaml": _BLUEPRINT}
     )

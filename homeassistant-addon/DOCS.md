@@ -151,6 +151,8 @@ The **Webhook Proxy** app routes MCP traffic through your existing Home Assistan
 
 Works with Nabu Casa, Cloudflare, DuckDNS, nginx, or any other reverse proxy pointing at HA.
 
+With this app's [`cloudflare_access`](#cloudflare_access) option set, a webhook call that reaches Home Assistant through Cloudflare is refused unless Home Assistant's hostname is behind the same Access application.
+
 **Claude.ai:** **Settings** → **Customize** → **Add** → **Add custom connector** (the entry point can differ by browser; on accounts with the new Plugins page, **Customize** reads **Plugins**), enter a name and the URL, click **Continue**, and keep the settings Claude detects (**Authentication: No sign in** for the plain webhook URL; **Sign in now** or **Sign in when needed**, whichever is detected, + **Use Claude's published identity** if you enabled the proxy's `ha_auth` OAuth mode; **Use your own OAuth client** with the Client ID/Secret from the log for `legacy`). Click **Add**; if the connector then shows a **Connect** button, click it. After changing the proxy's OAuth mode, remove and re-add the connector.
 
 On a Team or Enterprise plan, an Owner or Primary Owner opens the form under **Organization settings** → **Connectors** → **Add** → **Custom** → **Web** instead and adds the connector the same way; members then find it under **Customize** → **Connectors** (under **Plugins** on accounts with the new Plugins page) and click **Connect**. With the plain webhook URL, the URL is the only credential, and in the proxy's `legacy` mode the Client ID and Secret the owner enters are, so every member who connects it gets this server's Home Assistant access without signing in. With the proxy's `ha_auth` OAuth mode each member signs in to Home Assistant, but any account that can sign in gets the same admin-equivalent access, not its own Home Assistant permissions.
@@ -161,7 +163,7 @@ Use the **Cloudflared app** for a dedicated tunnel:
 
 ##### Install Cloudflared App
 
-[![Add Cloudflared Repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbrenner-tobias%2Faddon-cloudflared)
+[![Add Cloudflared Repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhomeassistant-apps%2Frepository)
 
 ##### Configure Cloudflared
 
@@ -172,23 +174,17 @@ Add to Cloudflared app configuration:
 ```yaml
 additional_hosts:
   - hostname: ha-mcp  # Named tunnel (requires Cloudflare account)
-    service: http://localhost:9583
+    service: http://homeassistant:9583
 ```
 
 Or with a custom domain (requires DNS setup in Cloudflare):
 ```yaml
 additional_hosts:
   - hostname: ha-mcp.yourdomain.com
-    service: http://localhost:9583
+    service: http://homeassistant:9583
 ```
 
-**If `localhost` doesn't reach the MCP app** (the Cloudflared app tunnels from inside its own container), point the tunnel at the MCP app's container hostname instead — find it on the MCP Server app's **Information** page (e.g. `b37de126-ha-mcp`):
-
-```yaml
-additional_hosts:
-  - hostname: ha-mcp.yourdomain.com
-    service: http://<your-prefix>-ha-mcp:9583
-```
+The Cloudflared app tunnels from inside its own container, so `localhost` is that container, not the MCP app. `homeassistant` reaches the host the MCP app listens on; the MCP app's hostname from its **Information** page (e.g. `http://b37de126-ha-mcp:9583`) works too.
 
 ##### Authenticate and Get Your Public URL
 
@@ -216,7 +212,7 @@ https://ha-mcp-<random>.cfargotunnel.com/private_zctpwlX7ZkIAr7oqdfLPxw
 **Benefits:**
 - No port forwarding required
 - Automatic HTTPS encryption
-- Optional Cloudflare Zero Trust authentication
+- Optional Cloudflare Zero Trust authentication, checked by the app too when [`cloudflare_access`](#cloudflare_access) is set
 - Centrally managed with other Home Assistant services
 
 **Note on Quick Tunnels:** True Quick Tunnel mode (temporary `*.trycloudflare.com` URLs without account) requires running `cloudflared tunnel --url http://localhost:9583` directly via CLI or Docker, which is not supported by this app. The Home Assistant Cloudflared app uses named tunnels that require a Cloudflare account for authentication and management.
@@ -238,7 +234,7 @@ Cloudflare's "Block AI training bots" feature blocks requests from AI/LLM client
 
 **Also check geo / country blocking.** Most AI/LLM services connect from US-based cloud infrastructure, so if a Cloudflare WAF rule blocks US IP addresses (or only allows your own country), your client cannot connect even with AI-bot blocking disabled. Allow your AI provider's IP ranges — Claude.ai connects from Anthropic's network, `160.79.104.0/21` (see [Anthropic's IP ranges](https://platform.claude.com/docs/en/api/ip-addresses)).
 
-See [Cloudflared app documentation](https://github.com/brenner-tobias/addon-cloudflared/blob/main/cloudflared/DOCS.md) for advanced configuration.
+See [Cloudflared app documentation](https://github.com/homeassistant-apps/app-cloudflared/blob/main/cloudflared/DOCS.md) for advanced configuration.
 
 </details>
 
@@ -464,7 +460,7 @@ Mixed read/write tools whose read functionality exists nowhere else stay availab
 - `ha_config_get_dashboard` — config/list/search reads; optional screenshot rendering is a beta feature that uses a separate screenshot engine (see [beta documentation](../docs/beta.md))
 - `ha_manage_backup` — only listing and viewing per-edit backups
 - `ha_manage_app` — only HTTP GET proxy reads of app (add-on) APIs
-- `ha_manage_energy_prefs` — only `mode='get'` and `dry_run=true` previews
+- `ha_manage_energy_prefs` — only `mode='get'` and dry-run previews (`mode='set'`, `dry_run=true`)
 - `ha_manage_pipeline` — only `action='list'` / `'get'`
 - `ha_manage_custom_tool` — only `list_saved=true`
 
@@ -621,6 +617,19 @@ These tools cannot be disabled and keep running even when listed: `ha_search`, `
 
 Comma-separated tool names to pin. Pinned tools appear at the top of the **Tools** tab and stay pinned in the web UI until you remove them here. Useful with `enable_tool_search`.
 
+### cloudflare_access
+
+**Default:** both fields empty (off)
+
+For the [Cloudflared app](#option-b-cloudflared-app-no-existing-reverse-proxy-needed) setup with a [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/) application in front of the tunnel's hostname, for example one with [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) so web clients such as Claude.ai and ChatGPT sign in through Access. Cloudflare asks the MCP server to check the token Access forwards; these fields turn that check on.
+
+- **Team domain** (`team_domain`): your Zero Trust team name or domain, for example `myteam` or `myteam.cloudflareaccess.com`.
+- **Application audience (AUD) tag** (`audience`): in Cloudflare Zero Trust, **Access controls** → **Applications** → your application → **Edit** → **Additional settings**.
+
+Once both are set, a request that comes through Cloudflare must carry a valid `Cf-Access-Jwt-Assertion` signed by your team for that application, or it gets `403`. Clients on your local network do not pass through Cloudflare and keep using the secret path as before, and Home Assistant ingress is exempt (Home Assistant has already signed you in); the secret path is still needed through the tunnel too. With only one field set, or a team domain that is not a host name, every request through Cloudflare is refused. Restart the app after changing them.
+
+> ⚠️ **[Webhook Proxy app](#option-a-webhook-proxy-app-simplest--if-you-have-nabu-casa-or-an-existing-reverse-proxy):** while Cloudflare Access is set, a Webhook Proxy call that reaches Home Assistant through Cloudflare is refused, because the proxy relays it with Cloudflare's headers, unless Home Assistant's hostname is behind the same Access application. Webhook calls that do not pass through Cloudflare (Nabu Casa, another reverse proxy, the local network) are not affected. The app logs a warning at start while both are set up.
+
 ---
 
 ## Tool Settings Web UI
@@ -755,7 +764,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_manage_pipeline` — Manage Home Assistant Assist pipelines.
 
 ### Automations
-- `ha_config_get_automation` — Get a Home Assistant automation's stored configuration.
+- `ha_config_get_automation` — Get a Home Assistant automation's configuration.
 - `ha_config_remove_automation` — Delete a Home Assistant automation permanently.
 - `ha_config_set_automation` — Create or update a Home Assistant automation.
 
@@ -791,7 +800,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_set_device` — Update device properties such as name, area, disabled state, or labels.
 
 ### Energy
-- `ha_manage_energy_prefs` — Manage the Home Assistant Energy Dashboard preferences: grid / solar /
+- `ha_manage_energy_prefs` — Manage the Home Assistant Energy dashboard preferences.
 
 ### Entity Registry
 - `ha_get_entity` — Get entity registry entries, or without an entity the registry settings and exposed entities.
@@ -879,7 +888,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_set_todo_item` — Create, update or reorder a todo item in Home Assistant.
 
 ### Utilities
-- `ha_eval_template` — Execute a Jinja2 template render, or an automation condition check, in Home Assistant.
+- `ha_eval_template` — Execute a Jinja2 template render, an automation condition check, or a trigger wait, in Home Assistant.
 - `ha_report_issue` — Get diagnostics and a finished GitHub issue for a bug, agent feedback or a feature request.
 
 ### Zones

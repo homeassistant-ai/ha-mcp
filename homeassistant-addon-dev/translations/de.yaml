@@ -320,6 +320,24 @@ configuration:
       oben im Tools-Tab und können nicht vom Web-Settings-UI entfernt werden, ohne
       diese Option zuerst zu entfernen. Nützlich in Kombination mit Tool Search. Kommagetrennte
       Tool-Namen.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Für einen Cloudflare Tunnel zum Port dieser App (Add-on) hinter einer
+      Cloudflare Access-Anwendung, wie einer mit Managed OAuth. Sobald beide Felder
+      gesetzt sind, benötigt eine Anfrage, die über Cloudflare kommt, ein gültiges
+      Access-Token für diese Anwendung, andernfalls wird sie mit 403 abgelehnt. Clients
+      in deinem lokalen Netzwerk und Home Assistant Ingress benötigen keines. Webhook
+      Proxy-App-Anrufe, die Home Assistant über Cloudflare erreichen, werden abgelehnt.
+      Erfordert einen Neustart.
+    fields:
+      team_domain:
+        name: Team-Domain
+        description: Dein Cloudflare Zero Trust-Teamname oder deine Domain, zum Beispiel
+          myteam oder myteam.cloudflareaccess.com.
+      audience:
+        name: Anwendungs-Audience-Tag (AUD)
+        description: Das Application Audience-Tag (AUD) der Access-Anwendung aus deren
+          zusätzlichen Einstellungen in Cloudflare Zero Trust.
   secret_path:
     name: Secret-Pfad Override
     description: 'Optionaler benutzerdefinierter HTTP-Pfad für den MCP-Server. Leer

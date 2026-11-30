@@ -196,6 +196,23 @@ configuration:
       Verktyg och kan inte lossas från webbinställningsgränssnittet utan att först
       avmarkera detta alternativ. Användbart i kombination med Verktygssökning. Kommaseparerade
       verktygsnamn.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: För en Cloudflare Tunnel till porten för denna app (tillägg) bakom
+      en Cloudflare Access-applikation, som en med Managed OAuth. När båda fälten
+      har angetts behöver en förfrågan som kommer via Cloudflare en giltig Access-token
+      för den applikation som avses, annars ges 403. Klienter i ditt lokala nätverk
+      och Home Assistant Ingress behöver ingen. Webhook Proxy-approp som når Home
+      Assistant via Cloudflare avvisas. Kräver omstart.
+    fields:
+      team_domain:
+        name: Teamdomän
+        description: Ditt Cloudflare Zero Trust-teamnamn eller domän, till exempel
+          myteam eller myteam.cloudflareaccess.com.
+      audience:
+        name: Applikationens audience-tagg (AUD)
+        description: Access-applikationens Application Audience-tagg (AUD), från dess
+          ytterligare inställningar i Cloudflare Zero Trust.
   secret_path:
     name: Åsidosättning av hemlig sökväg
     description: 'Valfri anpassad HTTP-sökväg för MCP-servern. Lämna tom för att använda

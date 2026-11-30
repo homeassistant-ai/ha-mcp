@@ -29,6 +29,9 @@
     "tabs.accessibility": "Alirebleco",
     "notice.restart_required": "⚠ Ŝanĝoj konservitaj. Restartigu HA-MCP por ke ili ekvalidu. Ĉe la sekva pravalorizo, HA-MCP plene forigas malŝaltitajn ilojn el la MCP-ila listo. Tiam reonektiĝu aŭ refreŝigu la MCP-servilon en via AI-kliento (ekz. refreŝigu la ilan liston ĉe claude.ai; en ChatGPT malfermu Settings, poste la kromaĵajn agordojn, elektu la konektilon kaj alklaku Refresh tools; malkonektiĝu kaj reonektiĝu al propra konektilo de Claude Desktop; aŭ eliru kaj remalfermu Claude Desktop por servilo en claude_desktop_config.json) por ke ĝi reŝargu la ilan liston, tiam komencu novan konversacion. Restartigi la apon (aldonaĵon) aŭ Home Assistant NE refreŝigas la kaŝmemoritan ilan liston de via kliento. ChatGPT foje daŭre servas sian kaŝmemoritan ilan liston eĉ post kiam la konektilo estas forigita kaj readdita — se iloj ankoraŭ mankas, forigu la konektilon kaj kreu novan sub alia nomo.",
     "notice.shared_settings": "Tutservilaj funkcioj (Ilo-Serĉo, YAML-agorda redaktado, dosiersistemaj iloj, ktp.) aperas kaj en la langeto <strong>Servilaj Agordoj</strong> kaj en la agorda paĝo de la apo (aldonaĵo); ili estas la samaj agordoj ambaŭkaze. Ambaŭ interfacoj restas sinkronigitaj unu kun la alia post kiam la apo (aldonaĵo) restartas. Ŝanĝoj postulas restartigon de HA-MCP.",
+    "notice.embedded_settings": "Administru tutservilajn funkciojn kiel Serĉon de Iloj, redaktadon de YAML-agordoj, kaj dosiersistemajn ilojn en la <strong>Servilaj Agordoj</strong>. Restartigu HA-MCP por apliki ŝanĝojn. Por konektaj agordoj kaj la startiga sciigo, malfermu la integriĝan paĝon kaj elektu la dentradon apud <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Altnivelaj integriĝaj agordoj",
+    "notice.integration_settings_embedded_only": "(nur en enigitaj instalaĵoj)",
     "notice.env_pins": "Iloj listigitaj en la medivariabloj <code>DISABLED_TOOLS</code> aŭ <code>PINNED_TOOLS</code> estas ŝlositaj kiel nur-legeblaj; malagordu la medivariablon por redakti ilin ĉi tie. Alpinglajŝaltiloj ekvalidas nur kiam Ilo-Serĉo estas ebligita (langeto Servilaj Agordoj aŭ agorda paĝo de la apo (aldonaĵo)).",
     "actions.restart_addon": "Restartigi apon (aldonaĵon)",
     "actions.save": "Konservi",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Sen deviga reĝimo (malsupre), ĉi tio estas bruo-redukto, ne alirkontrolo: kaŝita ento estas ankoraŭ redonita per rekta legado de ĝia entity_id kaj ankoraŭ aperas en aŭtomatigo, panelo kaj ŝablona enhavo. Ne fidu nur je la filtrilo kiel sekureca limo.",
     "visibility.enabled": "Ebligi filtrilon de enta videbleco",
     "visibility.enforce.title": "Deviga reĝimo",
-    "visibility.enforce.help": "Etendas la filtrilon de malpleniga serĝo kaj superrigardo al ĉiu illegado krom ha_report_issue defaŭlte. Rekta legado de kaŝita unuo revenigas “ne trovita”, kaj enhavolegado, kiu elmontrus tian, estas rifuzita. La escepto por la raportilo estas regata malsupre. Plejforta kaŝado kontraŭ hazarda elmontro, ne fortika sekureca limo. Ĝi ankaŭ povas rifuzi pli ol necesas: legado kiu nur dividas la ŝlosilon aŭ identigilon de kaŝita skripto, sceno aŭ aŭtomatigo eble estos rifuzita ankaŭ.",
+    "visibility.enforce.help": "Etendas la filtrilon de malordiga serĉo kaj superrigardo al ĉiu illega lego krom ha_report_issue defaŭlte. Rekta lego de kaŝita unuo redonas \"ne trovita\", kaj enhava lego, kiu montrus unu, estas rifuzita. La escepto de la raportilo estas regata sube. Plejforta kaŝado kontraŭ hazarda elmetado, ne fortika sekureca limo. Ĝi ankaŭ povas rifuzi pli ol bezonate: lego, kiu nur dividas la ŝlosilon aŭ identigilon de kaŝita skripto, sceno aŭ aŭtomatigo, povus esti rifuzita ankaŭ. Dum skripto, sceno aŭ aŭtomatigo estas kaŝita, la agorddosieraj iloj (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) rifuzas dosieron kiu difinas ĝin, kaj ha_manage_backup rifuzas vidi, kompari, restarigi aŭ fari sekurkopion de tiu dosiero.",
     "visibility.enforce.only_enforced": "Maliberi legadon de kaŝitaj entoj tra ĉiuj illegadoj (krom problemnotoj defaŭlte)",
     "visibility.enforce.report_issue_help": "Dum ĉi tio estas malŝaltita, ha_report_issue kaj ĉiuj ĝiaj diagnozaj eliraĵoj—inkluzive de protokoloj—restas ekster la deviga reĝimo je ĉiu voko, eĉ kiam videblecaj datumoj estas sanaj aŭ nehaveblaj. Ŝaltu ĝin por skani kaj rifuzi tiun ilon kiel aliajn legadojn.",
     "visibility.enforce.restrict_report_issue": "Apliki devigan reĝimon al ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Iloj listigitaj ĉi tie estas devige malŝaltitaj kaj ŝlositaj en la reta Agorda UI (langeto 'Iloj') — ili ne povas esti re-ebligitaj tie sen unue malaktivigi ĉi tiun opcion. Malgranda aro de devigaj iloj (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) ne povas esti malaktivigitaj kaj daŭre funkcias eĉ se listigitaj ĉi tie. ha_get_skill_guide povas esti malaktivigita nur dum la strikta plejbonaj praktikoj reĝimo (enable_strict_mandatory_bps) estas malŝaltita. Ilnomoj disigitaj per komoj (ekz. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Fiksitaj iloj (disigitaj per komoj)",
     "addon.pinned_tools.description": "Iloj listigitaj ĉi tie estas ŝlositaj fiksitaj — ili aperas ĉe la supro de la langeto 'Iloj' kaj ne povas esti malfiksitaj de la reta Agorda UI sen unue malaktivigi ĉi tiun opcion. Utila kombine kun 'Ilo-Serĉo'. Ilnomoj disigitaj per komoj.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Por Cloudflare Tunnel al la pordo de ĉi tiu aplikaĵo (aldonaĵo) malantaŭ Cloudflare Access-aplikaĵo, kiel unu kun Administrata OAuth. Kiam ambaŭ kampoj estas agorditaj, peto trapasanta Cloudflare bezonas validan Access-ĵetonon por tiu aplikaĵo, aŭ ĝi ricevas 403. Klientoj en via loka reto kaj Home Assistant ingress ne bezonas ĝin. Retmesaĝaj prokuraj aplikaĵvokoj (Webhook Proxy), kiuj atingas Home Assistant tra Cloudflare, estas rifuzitaj. Postulas restartigon.",
+    "addon.cloudflare_access.team_domain.name": "Teama domajno",
+    "addon.cloudflare_access.team_domain.description": "Via Cloudflare Zero Trust-teamnomo aŭ domajno, ekzemple myteam aŭ myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Aplikada spektantaro (AUD)-etikedo",
+    "addon.cloudflare_access.audience.description": "La aplikaĵa spektantara (AUD)-etikedo de la Access-aplikaĵo, el ĝiaj aldonaj agordoj en Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Anstataŭigu la plenan il-katalogon per serĉ-bazita malkovro. Reduktas senchovan kuntekston je ĉirkaŭ 90%, ĝis proksimume 5K tokenoj. ⚠️ NE ebligu ĉi tion en klientoj kun propra enkonstruita il-serĉo / prokrastitaj iloj (claude.ai, Claude Desktop, Claude Code) — la du serĉ-tavoloj konfliktas, kaj la enkonstruita il-serĉo de la kliento estas la pli bona elekto tie; lasu ĉi tion malŝaltita. Ĉu iloj estas prokrastitaj dependas de via kliento kaj modelo-kombinaĵo: uzu ĉi tion kiam via agordo ŝarĝas la plenan katalogon frue — modeloj sen denaskaj prokrastitaj iloj (ekz. Gemini, OpenAI-kongruaj lokaj modeloj, Claude Haiku), klientoj kiuj enlinias ĉiujn il-skemojn sendepende de modelo (ekz. GitHub Copilot CLI), aŭ pli malgrandaj kuntekstaj fenestroj. Kelkaj Codex-modeloj kaj ChatGPT ankaŭ inkluzivas prokrastitajn ilojn — kontrolu rekte vian klienton/modelon por konfirmi ties funkciojn, por ke vi ne lasu ĉi tion ebligita senbezone. Iloj estas trovitaj per ha_search_tools kaj ekzekutitaj per kategoriigitaj prokurserviloj (legado/skribado/forigo). Postulas restartigon de la programo (aldonaĵo) por ekvalidi — tiam reKonekti aŭ aktualigi la MCP-servilon en via AI-kliento por ke ĝi reŝarĝu la il-liston. Restartigi la programon (aldonaĵo) sole NE aktualigas la kaŝmemoritan il-liston de kliento; ĉi tio aplikiĝas post ŝanĝo de iu ajn agordo ĉi tie.",
     "policies.global.event_decisions.label": "Permesi aprobon/malaprobon per Home Assistant eventoj",
     "policies.global.event_decisions.help": "Malŝaltite defaŭlte. Dum ĝi estas ŝaltita, evento <code>ha_mcp_approval_response</code> enhavanta la signon de pritraktata peto, decidon kaj la suban PIN-kodon decidas pri tiu peto — do via propra sciiga aŭtomatigo povas aprobi ĝin de telefono. Postulas PIN-kodon antaŭ ol ĝi povas esti ŝaltita.",
@@ -619,7 +628,7 @@
     },
     "ha_config_get_automation": {
       "title": "Akiri Aŭtomatigan Agordon",
-      "description": "Akiri la konservitan agordon de Home Assistant aŭtomatigo."
+      "description": "Akiri la agordon de Home Assistant-aŭtomatigo."
     },
     "ha_config_get_calendar_events": {
       "title": "Akiri Kalendarajn Eventojn",
@@ -747,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Taksi Ŝablonon",
-      "description": "Plenumi Jinja2-ŝablonan rendorigon, aŭ aŭtomatigan kondiĉan kontrolon, en Home Assistant."
+      "description": "Plenumi Jinja2-ŝablonan renderadon, aŭtomatigan kondiĉan kontrolon, aŭ ekigilan atendon en Home Assistant."
     },
     "ha_get_app": {
       "title": "Akiri programojn (aldonaĵojn)",
@@ -843,7 +852,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Administri Preferojn de Energia Panelo",
-      "description": "Administri la preferojn de la Energio-Panelo de Home Assistant: reto / sunenergio /"
+      "description": "Administri la preferojn de la Home Assistant-energia panelo."
     },
     "ha_manage_hacs": {
       "title": "Administri Marketplace",

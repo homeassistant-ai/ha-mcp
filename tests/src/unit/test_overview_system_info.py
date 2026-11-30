@@ -32,11 +32,12 @@ from ha_mcp.tool_catalog import CatalogMode, catalog_endpoint
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools, register_search_tools
 
+from ._overview_search import _no_sidecar
+from ._overview_search import smart as smart
+from ._overview_search import tools as tools
 from ._real_server import build_server
 from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
-
-SIDECAR_URL = "http://127.0.0.1:8099/private_abc/settings"
 
 
 @pytest.fixture
@@ -45,16 +46,6 @@ async def answering(hass: HomeAssistant, core_client: HomeAssistantClient) -> No
     repairs reads of the overview."""
     for domain in ("config", "persistent_notification", "repairs"):
         assert await async_setup_component(hass, domain, {})
-
-
-@pytest.fixture
-def smart(core_client: HomeAssistantClient) -> SmartSearchTools:
-    return SmartSearchTools(client=core_client)
-
-
-@pytest.fixture
-def tools(core_client: HomeAssistantClient, smart: SmartSearchTools) -> SearchTools:
-    return SearchTools(core_client, smart)
 
 
 @pytest.fixture
@@ -82,16 +73,6 @@ def config_unanswered(core_client: HomeAssistantClient) -> Iterator[None]:
         side_effect=HomeAssistantConnectionError("config unavailable"),
     ):
         yield
-
-
-def _no_sidecar(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("ha_mcp.stdio_settings_sidecar.live_sidecar_url", lambda: None)
-
-
-def _sidecar_running(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "ha_mcp.stdio_settings_sidecar.live_sidecar_url", lambda: SIDECAR_URL
-    )
 
 
 def _http_mounted(monkeypatch: pytest.MonkeyPatch, prefix: str | None) -> None:
@@ -380,41 +361,6 @@ async def test_system_summary_version_unknown_when_config_unanswered(
 
 
 # settings page (issues #863, #1458)
-
-
-async def test_settings_url_surfaced_when_sidecar_running(
-    tools: SearchTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _sidecar_running(monkeypatch)
-
-    result = await tools.ha_get_overview()
-
-    assert result.get("settings_url") == SIDECAR_URL
-
-
-async def test_settings_url_omitted_when_no_sidecar(
-    tools: SearchTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Strict ``not in``: an empty or null ``settings_url`` on every call
-    would hand the user a broken link."""
-    _no_sidecar(monkeypatch)
-
-    result = await tools.ha_get_overview()
-
-    assert "settings_url" not in result
-
-
-async def test_settings_url_survives_fields_projection(
-    tools: SearchTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An agent that narrows the overview with ``fields=`` can still hand the
-    user the settings URL."""
-    _sidecar_running(monkeypatch)
-
-    result = await tools.ha_get_overview(fields=["system_info"])
-
-    assert result.get("settings_url") == SIDECAR_URL
-    assert "system_info" in result
 
 
 async def test_settings_url_hint_when_http_mounted(

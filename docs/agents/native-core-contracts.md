@@ -192,7 +192,8 @@ with a new uid, at the place the list gives new items.
 The automation config tools prefer the component's
 `ha_mcp_tools/automation_config` bridge (capability `automation_config`).
 Its `validate` runs Core's own automation validator in process and answers
-Core's validation status and humanized error, so a config Core would refuse
+Core's validation status and humanized error (and, from Core 2026.12, the
+located `errors` list Core's config view returns), so a config Core would refuse
 is refused before the write, naming the section Core failed on. Its
 `describe` returns Core's registered trigger or condition descriptions;
 when Core's error names an unknown trigger or condition key, the closest
@@ -236,7 +237,8 @@ is not found, never a create. Core's DELETE answers 400 "Resource not
 found" for a missing id, which the remove tool reports as not found. An
 automation the registry resolves but Core's config API answers "Resource not
 found" for is defined in YAML or a package, outside `automations.yaml`; the
-get, set and remove tools report it as CONFIG_NOT_FOUND. A config id with no
+get tool returns the definition Core has loaded, and the set and remove tools
+report it as CONFIG_NOT_FOUND. A config id with no
 registry row returns the body Core stores under it, with `entity` None; only
 an id Core stores nothing under is not found. References in a proposed
 automation, script or scene come from the component's
@@ -252,9 +254,9 @@ for its item is reported with what Core does offer (`offered`). The server
 keeps no copy of these rules: when the component is absent or outdated, the
 check fails, or Core refuses the config, `validation.references_unchecked`
 says why nothing was checked. The tools' own checks are HA-MCP
-policies, not Core rules: the `config_hash` optimistic lock, the
-alias-replacement guard, the guard against a config `id` passed without an
-entity_id, the config-`id` mismatch guard, write-mode exclusivity, keeping
+policies, not Core rules: the `config_hash` optimistic lock (required to
+replace an existing item, with `force_replace` to opt out), the guard
+against a config `id` passed without an entity_id, the config-`id` mismatch guard, write-mode exclusivity, keeping
 the `enabled` and `category` parameters out of the stored config, blueprint
 empty-list stripping, the best-practice checker and the reference
 validator.
@@ -285,6 +287,17 @@ integration's entry is matched on its title, its config is withheld as
 `options_withheld: custom_integration` (the component's own marker), and the
 result is `partial`.
 
+Where Core ships its own presentation of something a tool returns, the
+component runs it instead of the server copying how Core looks the texts
+up: a flow step's title, field labels and help, errors, menu labels and
+progress, create-entry and abort texts come from Core's flow formatter
+(`homeassistant.components.llm.flow.format_result`, 2026.12) through the
+`ha_mcp_tools/flow_format` bridge (capability `flow_format`), called in
+process and never through Core's LLM API. What it does not present (a
+submit label, menu option descriptions, a select's option labels) is added
+from Core's strings, and a Core without the formatter or an install without
+the component gets the strings lookup it had before.
+
 Home Assistant's flows (config, options, reconfigure, subentry) are answered
 one step per tool call, as the frontend's dialog runs them: the tool returns
 Core's step (a form's fields with Core's help text, or a menu's options) and
@@ -302,10 +315,12 @@ helper flows) the component's `ha_mcp_tools/flow_outline` bridge (capability
 and a form response lists them as `later_forms`; a form or next step Core
 computes from the answers is marked as such, never evaluated or copied.
 A `flow_id` continues only the flow opened for
-the call's target; one the server no longer holds (it restarted) is bound by
-Core's own record of the flow, read through the component's
-`ha_mcp_tools/flow_record` bridge (capability `flow_record`), and refused
-without it. The one thing the dialog does that Core does not is post back the
+the call's target; one the server no longer holds (it restarted, or Core
+opened the flow itself) is bound by Core's own record of the flow, read
+through the component's `ha_mcp_tools/flow_record` bridge (capability
+`flow_record`). Without the component, a flow Core lists in
+`config_entries/flow/progress` (the flows no user started) is bound from that
+row, and any other is refused. The one thing the dialog does that Core does not is post back the
 values an edit form shows; Core drops a stored optional value a submit leaves
 out, so a submit to an options or reconfigure form goes over those values
 (`config_entry_flow_form`). A backup restore is the exception: it replays a
@@ -317,6 +332,17 @@ Core's `stat_*` / `included_in_stat` naming convention; it is not an authoritati
 reference catalog for hypothetical differently named future fields. Preserve
 the complete native preferences regardless, and do not turn ordinary strings
 that happen to match statistic IDs into asserted references.
+
+## Frontend-only rules
+
+Some rules and data exist only in the frontend's JavaScript. Read them from
+the installed build (`hass_frontend`) through the component's
+`frontend_build.py` instead of rewriting them in Python: find the webpack
+module by strings its source must hold, run that module's own factory so its
+exports keep their closures, and call the export on Core's data. The module's
+imports are resolved one export at a time, so browser-only dependencies never
+start. A build that lacks the module (an older frontend) answers that it lacks
+it.
 
 ## Frontend and custom-card semantics
 
@@ -349,8 +375,10 @@ rejected by the wrapper because it requests timestamps without any values. Name 
 not Core validation rules. Generic native options must not override the entity,
 time or response-size inputs that the wrapper has already bounded.
 
-Recorder scan estimation is a safety policy: Core currently performs calendar
-alignment inside its query implementation and exposes no independent estimator.
+HA-MCP estimates recorder scans as a safety policy. Core aligns calendar
+periods inside its query and, since 2026.12, exposes per-entity and
+per-statistic row counts through `recorder/database_usage`: whole-table
+counts, not counts for a time window, so they do not replace the estimate.
 Keep this conservative model explicit, fail closed for periods it cannot
 estimate, and compare it against live Core queries. Do not disguise it as a
 complete list of valid Core periods. Disabling this operator-controlled guard

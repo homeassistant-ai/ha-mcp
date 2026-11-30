@@ -337,7 +337,7 @@ async def test_a_delete_core_refuses_is_reported_with_its_reason(
         IntegrationTools(read_only_client), entity_id, helper_type="input_button"
     )
 
-    assert error["code"] == "SERVICE_CALL_FAILED"
+    assert error["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     assert "Failed to delete helper" in error["message"]
     assert "Unauthorized" in error["message"]
     assert storage_id in await _stored_buttons(core_client)

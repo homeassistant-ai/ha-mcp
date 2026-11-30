@@ -14,6 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ha_mcp._version import get_version
 from ha_mcp.config_meta import AppOption, Setting, setting_of
+from ha_mcp.runtime_config import parse_boolean_string
 
 # All config modules log under the ``ha_mcp.config`` logger name.
 logger = logging.getLogger("ha_mcp.config")
@@ -45,6 +46,7 @@ if env_path.exists():
 # The app options declared by both flavors, and by the dev flavor only.
 _ALL_FLAVORS = AppOption()
 _DEV_FLAVOR = AppOption(flavors=("dev",))
+_CLOUDFLARE_ACCESS = AppOption(group="cloudflare_access")
 
 
 def _one_of(model: type[BaseSettings], field_name: str, value: str) -> str:
@@ -785,6 +787,15 @@ class Settings(BaseSettings):
         "", alias="PINNED_TOOLS"
     )
 
+    # Cloudflare Access in front of the app's port (#3256). Only the app's
+    # start.py reads these; other deployments ignore the env vars.
+    cloudflare_access_team_domain: Annotated[
+        str, Setting(app=_CLOUDFLARE_ACCESS, restart_required=True)
+    ] = Field("", alias="CLOUDFLARE_ACCESS_TEAM_DOMAIN")
+    cloudflare_access_audience: Annotated[
+        str, Setting(app=_CLOUDFLARE_ACCESS, restart_required=True)
+    ] = Field("", alias="CLOUDFLARE_ACCESS_AUDIENCE")
+
     # Mirror the legacy ``os.getenv("FLAG", "").lower() in ("true", ...)``
     # semantics for the ex-direct-getenv ``enable_filesystem_tools`` flag (and
     # its sibling toggles listed above): an empty env var value MUST be treated
@@ -804,6 +815,12 @@ class Settings(BaseSettings):
         if isinstance(v, str) and not v.strip():
             return False
         return v
+
+    @field_validator("read_only_mode", mode="before")
+    @classmethod
+    def _shared_read_only_boolean(cls, value: object) -> object:
+        """Use the same env boolean parser as the embedded switch."""
+        return parse_boolean_string(value) if isinstance(value, str) else value
 
     @field_validator("*", mode="before")
     @classmethod

@@ -12,6 +12,7 @@ stall, Core holds that leg's own command (``_held_command.py``).
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -111,8 +112,10 @@ def _dashboard_leg_pending() -> bool:
 
 async def _until_the_leg_is_being_cancelled() -> None:
     """Yield until the call has cancelled its dashboards leg, which then needs
-    several loop steps to unwind its side-by-side dashboard reads."""
-    for _ in range(1000):
+    several loop steps to unwind its side-by-side dashboard reads. Waits on wall
+    time: the cancel follows Core's reply to the component search."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
         if any(task.cancelling() for task in _dashboard_legs()):
             return
         await asyncio.sleep(0)

@@ -24,6 +24,7 @@ from .constants import (
     WS_DASHBOARDS,
     WS_DEVICE_GET,
     WS_DEVICE_LIST,
+    WS_ENTITY_ALIASES,
     WS_ENTITY_ENRICH,
     WS_ENTITY_LOOKUP,
     WS_EXPOSURE,
@@ -135,6 +136,7 @@ def _search_schema() -> dict[Any, Any]:
         vol.Optional("result_fields"): [vol.In(("is_group", "member_entity_ids"))],
         vol.Optional("exact", default=True): bool,
         vol.Optional("include_hidden", default=True): bool,
+        vol.Optional("include_disabled", default=False): bool,
         vol.Optional("include_config", default=False): bool,
         vol.Optional("limit", default=DEFAULT_LIMIT): vol.All(int, vol.Range(min=1)),
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
@@ -195,6 +197,13 @@ def _device_list_schema() -> dict[Any, Any]:
 def _entity_enrich_schema() -> dict[Any, Any]:
     return {
         vol.Required("type"): WS_ENTITY_ENRICH,
+        vol.Required("entity_ids"): [str],
+    }
+
+
+def _entity_aliases_schema() -> dict[Any, Any]:
+    return {
+        vol.Required("type"): WS_ENTITY_ALIASES,
         vol.Required("entity_ids"): [str],
     }
 
@@ -399,6 +408,7 @@ def _logbook_events_schema() -> dict[Any, Any]:
     row_key = vol.ExactSequence([vol.Coerce(float), vol.In((0, 1)), int])
     return {
         vol.Required("type"): WS_LOGBOOK_EVENTS,
+        vol.Optional("action_calls"): bool,
         vol.Required("start_time"): str,
         vol.Optional("end_time"): str,
         vol.Optional("entity_ids"): [cv.entity_id],
@@ -409,13 +419,9 @@ def _logbook_events_schema() -> dict[Any, Any]:
             vol.Required("limit"): vol.All(int, vol.Range(min=1, max=500)),
             vol.Required("skip"): vol.All(int, vol.Range(min=0)),
             vol.Optional("search"): str,
-            vol.Optional("count_range"): vol.ExactSequence(
-                [vol.Coerce(float), vol.Coerce(float)]
-            ),
+            vol.Optional("count_only"): bool,
             vol.Optional("after"): row_key,
             vol.Optional("used_bytes"): vol.All(int, vol.Range(min=0)),
-            vol.Optional("collect_keys"): vol.All(int, vol.Range(min=1, max=500)),
-            vol.Optional("keys"): vol.All([row_key], vol.Length(min=1, max=500)),
         },
     }
 

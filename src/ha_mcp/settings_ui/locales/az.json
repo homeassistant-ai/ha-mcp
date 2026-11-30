@@ -29,6 +29,9 @@
     "tabs.accessibility": "Əlçatanlıq",
     "notice.restart_required": "⚠ Dəyişikliklər yadda saxlanıldı. Qüvvəyə minməsi üçün HA-MCP-ni yenidən başladın. Növbəti işə düşmə zamanı HA-MCP deaktiv edilmiş alətləri MCP alətlər siyahısından tamamilə silir. Sonra süni intellekt müştərinizdə MCP serverini yenidən qoşun və ya yeniləyin (məsələn, claude.ai-də alətlər siyahısını yeniləyin; ChatGPT-də Ayarları, sonra plagin ayarlarını açın, konektoru seçin və Alətləri yenilə klikləyin; Claude Desktop fərdi konektorunu ayırın və yenidən qoşun; və ya claude_desktop_config.json-dakı server üçün Claude Desktop-u bağlayıb yenidən açın) ki, o, alətlər siyahısını yenidən yükləsin, bundan sonra yeni söhbətə başlayın. Proqramın (əlavənin) və ya Home Assistant-ın yenidən başladılması müştərinin keşlənmiş alətlər siyahısını yeniləmir. ChatGPT bəzən konektor silinib yenidən əlavə edildikdən sonra belə keşlənmiş alətlər siyahısını təqdim etməyə davam edir — əgər alətlər hələ də yoxdursa, konektoru silin və fərqli ad altında yeni konektor yaradın.",
     "notice.shared_settings": "Server üzrə ümumi funksiyalar (alət axtarışı, YAML konfiqurasiyasının redaktəsi, fayl sistemi alətləri və s.) həm <strong>Server parametrləri</strong> bölməsində, həm də tətbiqin (əlavənin) Konfiqurasiya səhifəsində görünür; hər iki yerdə eyni parametrlərdir. Tətbiq (əlavə) yenidən başladıldıqdan sonra hər iki interfeysdəki parametrlər bir-biri ilə sinxronlaşır. Dəyişikliklər üçün HA-MCP yenidən başladılmalıdır.",
+    "notice.embedded_settings": "Alət Axtarışı (Tool Search), YAML konfiqurasiya redaktəsi və fayl sistemi alətləri kimi server miqyaslı xüsusiyyətləri <strong>Server Parametrləri</strong> bölməsində idarə edin. Dəyişiklikləri tətbiq etmək üçün HA-MCP-ni yenidən başladın. Qoşulma parametrləri və işə salınma bildirişi üçün inteqrasiya səhifəsini açın və <strong>HA-MCP Server</strong> yanındakı dişli çarx işarəsini seçin.",
+    "notice.integration_settings_link": "Ətraflı inteqrasiya parametrləri",
+    "notice.integration_settings_embedded_only": "(yalnız daxil edilmiş quraşdırmalar üçün)",
     "notice.env_pins": "<code>DISABLED_TOOLS</code> və ya <code>PINNED_TOOLS</code> mühit dəyişənlərində sadalanan alətlər yalnız oxuma rejimində kilidlənib; onları burada redaktə etmək üçün mühit dəyişənini ləğv edin. Sancaqlama seçimləri yalnız alət axtarışı aktiv olduqda qüvvəyə minir (Server parametrləri bölməsində və ya tətbiqin (əlavənin) Konfiqurasiya səhifəsində).",
     "actions.restart_addon": "Tətbiqi (əlavəni) yenidən başlat",
     "actions.save": "Yadda saxla",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Məcburi tətbiq rejimi (aşağıda) olmadan bu, girişə nəzarət deyil, artıq nəticələrin azaldılmasıdır: gizli obyekt entity_id vasitəsilə birbaşa oxunduqda yenə qaytarılır və avtomatlaşdırma, idarə paneli və şablon məzmununda görünür. Təhlükəsizlik sərhədi kimi təkcə süzgəcə güvənməyin.",
     "visibility.enabled": "Obyektlərin görünürlük süzgəcini aktivləşdir",
     "visibility.enforce.title": "Məcburi tətbiq rejimi",
-    "visibility.enforce.help": "Süzgəci səliqəyə salınmış axtarış və icmal ekranından standart olaraq ha_report_issue istisna olmaqla hər oxuma alətinə şamil edir. Gizli obyektin birbaşa oxunması \"tapılmadı\" qaytarır və onu üzə çıxaracaq məzmunun oxunması rədd edilir. Hesabat aləti istisnası aşağıda idarə olunur. Təsadüfi ifşaya qarşı ən yaxşı səylə gizlətmədir, möhkəmləndirilmiş təhlükəsizlik sərhədi deyil. O, həm də lazımdan çoxunu rədd edə bilər: yalnız gizli skriptin, səhnənin və ya avtomatlaşdırmanın açarını və ya ID-sini paylaşan oxuma da rədd edilə bilər.",
+    "visibility.enforce.help": "Axtarış və icmalın səliqəsizliyini aradan qaldırmağa kömək edən filtri standart olaraq ha_report_issue istisna olmaqla, hər oxuma alətinə şamil edir. Gizli obyektin birbaşa oxunması \"tapılmadı\" qaytarır və onu üzə çıxara biləcək məzmunun oxunması rədd edilir. Hesabat aləti istisnası aşağıda idarə olunur. Təsadüfi ifşaya qarşı ən yaxşı səy göstərilməklə gizlətmədir, sərt təhlükəsizlik sərhədi deyil. O, həm də ehtiyac duyulduğundan çoxunu rədd edə bilər: yalnız gizli skript, səhnə və ya avtomatlaşdırma açarını və ya ID-sini paylaşan oxuma da rədd edilə bilər. Skript, səhnə və ya avtomatlaşdırma gizlədildiyi müddətcə, konfiqurasiya faylı alətləri (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) onu təyin edən faylı rədd edir və ha_manage_backup həmin faylı nəzərdən keçirməyi, müqayisə etməyi, bərpa etməyi və ya ehtiyat nüsxəsini çıxarmağı rədd edir.",
     "visibility.enforce.only_enforced": "Gizli obyektləri bütün alət oxumalarında oxunmaz et (standart olaraq problem hesabatları istisna olmaqla)",
     "visibility.enforce.report_issue_help": "Bu seçim deaktiv olduqda ha_report_issue və onun bütün diaqnostik çıxışı—jurnallar da daxil olmaqla—hər çağırışda məcburi tətbiq rejimindən kənarda qalır, hətta görünürlük məlumatları sağlam olduqda və ya əlçatan olmadıqda belə. Bu aləti də digər oxumalar kimi yoxlamaq və rədd etmək üçün seçimi aktivləşdirin.",
     "visibility.enforce.restrict_report_issue": "Məcburi tətbiq rejimini ha_report_issue alətinə tətbiq et",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Burada sadalanan alətlər məcburi söndürülür və veb Parametrlər interfeysində (Alətlər vərəqində) kilidlənir — əvvəlcə bu seçimdəki təyinatı ləğv etmədən onları orada yenidən aktivləşdirmək mümkün deyil. Məcburi alətlərin kiçik bir qrupu (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) söndürülə bilməz və burada sadalansa belə işləməyə davam edir. ha_get_skill_guide yalnız ən yaxşı təcrübələrə ciddi riayət rejimi (enable_strict_mandatory_bps) deaktiv olduqda söndürülə bilər. Vergüllə ayrılmış alət adları (məs. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Sancaqlanmış alətlər (vergüllə ayrılmış)",
     "addon.pinned_tools.description": "Burada sadalanan alətlər sancaqlanmış vəziyyətdə kilidlənir — Alətlər vərəqinin yuxarısında görünür və əvvəlcə bu seçimdəki təyinatı ləğv etmədən veb Parametrlər interfeysindən sancaqlarını çıxarmaq mümkün deyil. Alət axtarışı ilə birlikdə faydalıdır. Vergüllə ayrılmış alət adları.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Managed OAuth kimi Cloudflare Access tətbiqinin arxasında bu tətbiqin (əlavənin) portuna Cloudflare Tuneli üçün. Hər iki sahə təyin edildikdən sonra Cloudflare vasitəsilə gələn sorğu həmin tətbiq üçün etibarlı Access token tələb edir, əks halda 403 xətası alır. Yerli şəbəkənizdəki və Home Assistant ingress üzərindəki müştərilərin buna ehtiyacı yoxdur. Cloudflare vasitəsilə Home Assistant-a çatan Webhook Proxy tətbiq zəngləri rədd edilir. Yenidən başladılmalıdır.",
+    "addon.cloudflare_access.team_domain.name": "Komanda domeni",
+    "addon.cloudflare_access.team_domain.description": "Cloudflare Zero Trust komanda adınız və ya domeniniz, məsələn myteam və ya myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Tətbiq auditoriyası (AUD) teqi",
+    "addon.cloudflare_access.audience.description": "Cloudflare Zero Trust-da Əlavə parametrlərdən (Additional settings) əldə edilən Access tətbiqinin Tətbiq Auditoriyası (AUD) teqi.",
     "addon_stable.enable_tool_search.description": "Tam alət kataloqunu axtarış əsasında aşkarlama ilə əvəz edin. Boşdayanma zamanı kontekst həcmini təxminən 90% azaldaraq təqribən 5K tokenə endirir. ⚠️ Öz daxili alət axtarışı / təxirə salınmış alətləri olan müştərilərdə (claude.ai, Claude Desktop, Claude Code) bunu aktivləşdirməyin — iki axtarış qatı toqquşur və həmin müştərilərdə daxili alət axtarışı daha yaxşı seçimdir; bunu deaktiv saxlayın. Alətlərin təxirə salınıb-salınmaması müştəri və model birləşməsindən asılıdır: quruluşunuz tam kataloqu əvvəlcədən yükləyirsə, bundan istifadə edin — təxirə salınmış alətləri özündə dəstəkləməyən modellər (məs. Gemini, OpenAI ilə uyğun lokal modellər, Claude Haiku), modeldən asılı olmayaraq bütün alət sxemlərini birbaşa kontekstə daxil edən müştərilər (məs. GitHub Copilot CLI) və ya daha kiçik kontekst pəncərələri üçün. Bəzi Codex modelləri və ChatGPT də təxirə salınmış alətləri dəstəkləyir — bu seçimi lazımsız yerə aktiv saxlamamaq üçün müştərinizin/modelinizin funksiyalarını birbaşa yoxlayın. Alətlər ha_search_tools vasitəsilə tapılır və kateqoriyalara ayrılmış proksilər (oxuma/yazma/silmə) vasitəsilə icra olunur. Qüvvəyə minməsi üçün tətbiqi (əlavəni) yenidən başlatmaq tələb olunur — sonra alət siyahısının yenidən yüklənməsi üçün AI müştərinizdə MCP serverinə yenidən qoşulun və ya onu yeniləyin. Təkcə tətbiqi (əlavəni) yenidən başlatmaq müştərinin keşindəki alət siyahısını yeniləmir; bu, buradakı istənilən parametr dəyişdirildikdən sonra keçərlidir.",
     "policies.global.event_decisions.label": "Home Assistant hadisələrindən təsdiqləməyə/rədd etməyə icazə ver",
     "policies.global.event_decisions.help": "Varsayılan olaraq söndürülür. Aktiv olduqda, gözləyən sorğunun tokenini, qərarı və aşağıdakı PİN-i daşıyan <code>ha_mcp_approval_response</code> hadisəsi həmin sorğunu müəyyən edir — beləliklə, öz bildiriş avtomatlaşdırmanız onu telefondan təsdiq edə bilər. Aktivləşdirilməzdən əvvəl PİN tələb olunur.",
@@ -650,7 +659,7 @@
     },
     "ha_config_get_automation": {
       "title": "Avtomatlaşdırmanın konfiqurasiyasını al",
-      "description": "Home Assistant avtomatlaşdırmasının yadda saxlanılan konfiqurasiyasını əldə edin."
+      "description": "Home Assistant avtomatlaşdırmasının konfiqurasiyasını əldə edin."
     },
     "ha_config_get_calendar_events": {
       "title": "Təqvim hadisələrini al",
@@ -778,7 +787,7 @@
     },
     "ha_eval_template": {
       "title": "Şablonu emal et",
-      "description": "Home Assistant-də Jinja2 şablonunun render edilməsini və ya avtomatlaşdırma şərtinin yoxlanılmasını icra edin."
+      "description": "Home Assistant-da Jinja2 şablon renderini, avtomatlaşdırma şərtinin yoxlanılmasını və ya tətikləyici gözləməsini icra edin."
     },
     "ha_get_app": {
       "title": "Tətbiqləri (əlavələri) al",
@@ -874,7 +883,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Enerji idarə panelinin tərcihlərini idarə et",
-      "description": "Home Assistant Enerji Paneli seçimlərini idarə edin: şəbəkə / günəş /"
+      "description": "Home Assistant Enerji idarəetmə panelinin seçimlərini idarə edin."
     },
     "ha_manage_hacs": {
       "title": "Marketplace-i İdarə Edin",

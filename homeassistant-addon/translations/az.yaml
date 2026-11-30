@@ -204,6 +204,23 @@ configuration:
       vərəqinin yuxarısında görünür və əvvəlcə bu seçimdəki təyinatı ləğv etmədən
       veb Parametrlər interfeysindən sancaqlarını çıxarmaq mümkün deyil. Alət axtarışı
       ilə birlikdə faydalıdır. Vergüllə ayrılmış alət adları.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Managed OAuth kimi Cloudflare Access tətbiqinin arxasında bu tətbiqin
+      (əlavənin) portuna Cloudflare Tuneli üçün. Hər iki sahə təyin edildikdən sonra
+      Cloudflare vasitəsilə gələn sorğu həmin tətbiq üçün etibarlı Access token tələb
+      edir, əks halda 403 xətası alır. Yerli şəbəkənizdəki və Home Assistant ingress
+      üzərindəki müştərilərin buna ehtiyacı yoxdur. Cloudflare vasitəsilə Home Assistant-a
+      çatan Webhook Proxy tətbiq zəngləri rədd edilir. Yenidən başladılmalıdır.
+    fields:
+      team_domain:
+        name: Komanda domeni
+        description: Cloudflare Zero Trust komanda adınız və ya domeniniz, məsələn
+          myteam və ya myteam.cloudflareaccess.com.
+      audience:
+        name: Tətbiq auditoriyası (AUD) teqi
+        description: Cloudflare Zero Trust-da Əlavə parametrlərdən (Additional settings)
+          əldə edilən Access tətbiqinin Tətbiq Auditoriyası (AUD) teqi.
   secret_path:
     name: Gizli yolun əvəzlənməsi
     description: 'MCP serveri üçün istəyə bağlı fərdi HTTP yolu. Avtomatik yaradılmış

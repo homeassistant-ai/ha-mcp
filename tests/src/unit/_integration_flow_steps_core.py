@@ -2,8 +2,10 @@
 runs, for the ``ha_set_integration`` flow-step tests.
 
 Every flow is a mock integration's own ``ConfigFlow``, run by Core's flow
-managers; the server's client (``core_client``) drives them over Core's flow
-endpoints, and Core's ``frontend/get_translations`` reads their strings.
+managers; the server's client (``flow_client``: without the component, and
+with it, where Home Assistant 2026.12 formats the texts) drives them over
+Core's flow endpoints, and Core's ``frontend/get_translations`` reads their
+strings.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import voluptuous as vol
 from homeassistant.config_entries import (
+    SOURCE_INTEGRATION_DISCOVERY,
     SOURCE_USER,
     ConfigEntry,
     ConfigFlow,
@@ -70,6 +73,8 @@ REFUSED_ADDRESS = "0.0.0"
 # The host STEPS' reauth form refuses.
 REFUSED_HOST = "refused.invalid"
 MAC = "AA:BB:CC:DD:EE:01"
+# The name a discovered STEPS device announces.
+DISCOVERED = "Garage router"
 # The user form's description_placeholders value for {router}.
 ROUTER = "KNX/IP"
 ERROR_TEXTS = {
@@ -154,6 +159,20 @@ class _StepsFlow(ConfigFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         return self.async_show_form(step_id="reconfigure", data_schema=_HOST)
+
+    async def async_step_integration_discovery(
+        self, discovery_info: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        await self.async_set_unique_id(MAC)
+        self.context["title_placeholders"] = {"name": DISCOVERED}
+        return await self.async_step_discovery_confirm()
+
+    async def async_step_discovery_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is None:
+            return self.async_show_form(step_id="discovery_confirm", data_schema=_HOST)
+        return self.async_create_entry(title=DISCOVERED, data=user_input)
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -309,7 +328,7 @@ _FLOWS: dict[str, type[ConfigFlow]] = {
 @pytest.fixture
 async def flow_tools(
     hass: HomeAssistant,
-    core_client: HomeAssistantClient,
+    flow_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[IntegrationTools]:
@@ -326,7 +345,7 @@ async def flow_tools(
     with ExitStack() as stack:
         for domain, flow in _FLOWS.items():
             stack.enter_context(mock_config_flow(domain, flow))
-        yield IntegrationTools(core_client)
+        yield IntegrationTools(flow_client)
 
 
 @pytest.fixture
@@ -390,6 +409,15 @@ async def start_reauth(hass: HomeAssistant, entry: MockConfigEntry) -> str:
     assert issue is not None
     assert issue.data is not None
     return str(issue.data["flow_id"])
+
+
+async def start_discovery(hass: HomeAssistant) -> str:
+    """Have Core discover a STEPS device, as an integration's discovery
+    does, and return the flow it opens."""
+    started = await hass.config_entries.flow.async_init(
+        STEPS, context={"source": SOURCE_INTEGRATION_DISCOVERY}, data={}
+    )
+    return str(started["flow_id"])
 
 
 def reauth_issue(entry: MockConfigEntry) -> str:

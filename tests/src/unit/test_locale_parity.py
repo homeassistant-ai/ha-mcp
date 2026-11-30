@@ -1089,14 +1089,14 @@ def test_generated_addon_projections_are_translated(locale: str) -> None:
     committed YAML (which the derived-files test already pins byte-exact).
     """
     catalogs = generate_locales.load_catalogs()
-    english = catalogs["en"]
-    messages = catalogs.get(locale, {})
+    english, messages = catalogs["en"], catalogs.get(locale, {})
     for flavor, addon_dir in generate_locales.ADDON_FLAVORS.items():
         texts = {
             (key, field): generate_locales.resolve_text(
                 messages, english, flavor, key, field
             )
-            for key in generate_locales.schema(addon_dir)
+            for top, kind in generate_locales.schema(addon_dir).items()
+            for key in [top, *(f"{top}.{c}" for c in kind if isinstance(kind, dict))]
             for field in ("name", "description")
         }
         untranslated = sorted(
@@ -1774,8 +1774,7 @@ def test_translations_keep_english_numbers_and_identifiers(locale: str) -> None:
     a maintainer decision rather than something to infer here.
 
     A tool string has more than one English rendering, and the check compares
-    against the one the sync sends rather than whichever one matches: seven of
-    the 176 tool keys differ between renderings, and accepting any of them
+    against the one the sync sends. Accepting any of the renderings
     would let a fault in the real source hide behind another. Which one that is
     needs no guessing -- ``_plan_settings`` builds its ``tool_texts`` from
     ``_english_tool_texts()`` and feeds the engine that alone.
@@ -1788,6 +1787,7 @@ def test_translations_keep_english_numbers_and_identifiers(locale: str) -> None:
         fault = parity_fault(
             english,
             text,
+            locale=locale,
             tolerated_losses=tolerated_losses,
             tolerated_additions=tolerated_additions,
         )

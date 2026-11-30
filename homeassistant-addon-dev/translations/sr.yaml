@@ -303,6 +303,23 @@ configuration:
       картице Алати и не могу се откачити из веб интерфејса Подешавања без претходног
       поништавања ове опције. Корисно у комбинацији са Претрагом алата. Имена алата
       раздвојена запетама.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: За Cloudflare Tunnel до порта ове апликације (ад-она) иза Cloudflare
+      Access апликације, као што је она са Managed OAuth-ом. Када су оба поља подешена,
+      захтев који стигне кроз Cloudflare захтева важећи Access токен за ту апликацију,
+      иначе добија 403. Клијенти на вашој локалној мрежи и Home Assistant ingress-у
+      га не захтевају. Позиви Webhook Proxy апликације који стижу у Home Assistant
+      кроз Cloudflare се одбијају. Захтева поновно покретање.
+    fields:
+      team_domain:
+        name: Тимски домен
+        description: Ваше Cloudflare Zero Trust име тима или домен, на пример myteam
+          или myteam.cloudflareaccess.com.
+      audience:
+        name: Ознака публике апликације (AUD)
+        description: Ознака публике Access апликације (AUD), из њених додатних подешавања
+          у Cloudflare Zero Trust-у.
   secret_path:
     name: Замена путање за тајне
     description: 'Опциона прилагођена HTTP путања за MCP сервер. Оставите празно да

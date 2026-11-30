@@ -171,6 +171,14 @@ Test code that drives Core lives in one of these two trees, the only ones the
 checks below scan. A new directory under `tests/` goes inside a tree CI runs in
 full (`src/unit`, `src/e2e`, `addon`, `uat`); anywhere else CI would ignore it,
 and `src/unit/test_tests_tree_layout.py` fails.
+
+The one exception is `src/manual_stdio/`: the deprecated Local stdio tests,
+frozen as they stood at the deprecation and kept for reference only. They are
+not meant to be run or modified. No pull-request job runs them and none of the
+checks below scan them, so they may go stale; `stdio-unit-tests.yml` can still
+run them on manual dispatch. `test_tests_tree_layout.py` fails when a file or a
+test is added there: a new test goes in `src/unit`.
+
 A test never writes its own Home Assistant. A hand-made one asserts against a
 guess of what Core does, and such guesses have shipped bugs (#2752):
 
@@ -239,61 +247,39 @@ guess of what Core does, and such guesses have shipped bugs (#2752):
   dict typed into the test. A body the models cannot express is one Supervisor
   never sends.
 
-Twelve ast-grep rules refuse these in the source: a hand-made `hass`, also as
-`mock_hass`, `hass_mock`, `self.hass` or a test file's own `hass` fixture, or a
-placeholder put into `hass.data`
-(`rules/no-hand-made-hass.yml`), a fake Core object class
-(`rules/no-fake-core-objects.yml`), `patch.dict(sys.modules, ...)` or an
-assignment of a Core module name in `sys.modules`
-(`rules/no-core-module-stand-ins.yml`), a replaced client method, client or
-HTTP transport, or a hand-written client class
-(`rules/no-hand-made-core-replies.yml`), an import from another test module or
-from the old fake-client helpers, or the `mock_client` fixture, each of which
-hands a file someone else's fake client (`rules/no-shared-fake-clients.yml`),
-and a switch that turns one of these checks off for a line, a function or a
-file (`rules/no-stand-in-suppressions.yml`: `ast-grep-ignore`, `noqa: SLF001`,
-a bare `noqa`, any `# mypy:` setting comment, `no_type_check`, a bare
-`type: ignore` or one for `assignment`, `attr-defined` or `misc`). The seventh
-(`rules/no-untyped-core-fixtures.yml`) refuses a Core fixture that a test or
-fixture takes with no annotation or typed `Any`; see the mypy check below.
-The eighth (`rules/no-test-websocket-replies.yml`) refuses a WebSocket command
-a test registers (`@websocket_api.websocket_command`) and a reply it writes on
-a connection (`connection.send_result`, `send_error`, `send_message`,
-`send_event`); it has no list, so every unit test complies. The ninth
-(`rules/no-test-registry-store-writes.yml`) refuses a write into a registry's
-store (`.issues`, `.entities`, `.deleted_entities`, `.devices`,
-`.deleted_devices`, `.areas`, `.floors`, `.labels`, `.categories`): an item
-assigned or deleted by key, or `pop`, `clear`, `update` or `setdefault` on
-it. The test creates, changes or removes the entry through Core, and gets a
-restored one by having Core load it from storage. It has no list either.
-The tenth (`rules/no-typed-in-server-answers.yml`) refuses a replacement of a
-server function that hands back what Core, the component, the Supervisor or
-PyPI answered (`get_component_caps`, `component_serves`, `component_supports`,
-`get_addon_info`, `get_update_info`, any `fetch_*` or `_fetch_*`) when the
-replacement carries an answer written in the test (`return_value=`, a
-`lambda`), or is a patch with nothing but its target (`DEFAULT` in
-`patch.multiple`), whose mock answers for the function. A spy on the real
-function (`wraps=real_fn`) and a failure (`side_effect=SomeError`) stay; a
-`lambda` is refused in either, and so is importing `patch` under another name,
-which would hide a replacement from the rule. The test sets
-up the real component or integration, uses Core's Supervisor test support, or
-serves PyPI's JSON from a local server. It has no list.
-The eleventh (`rules/no-typed-core-objects.yml`) refuses a dict, as a literal
-or `dict(...)`, shaped like a Core state, entity or device registry row, or config entry, and the twelfth
-(`rules/no-typed-core-frames.yml`) one shaped like a frame Core sends over its
-WebSocket (a result, the login handshake, an event, a pong): set Core up and read it
-back, or let Core send it. A dict an assert compares (what our code or Core is
-expected to return), a user's automation, script or scene config, and a
-registry file Core loads at startup (`hass_storage[key] = ...`, the only way
-Core holds a row it refuses at runtime) are not refused. Neither has a list.
-`tests/core_stand_in_guard.py` checks `sys.modules` after every test body and
-fails a test whose stand-in module is still there, which covers `monkeypatch`
-swaps and computed names; it cannot see a swap the test has already undone,
-which is why the third rule exists.
+The ast-grep rules in `rules/` that scan `tests/src/unit/**` and
+`tests/addon/**` refuse these in the source. Each rule's `message` says what to
+use instead; the rule file shows what it matches and leaves alone:
+
+- `no-hand-made-hass`: a hand-made `hass`; use the plugin's `hass` fixture.
+- `no-fake-core-objects`: a fake Core object class; build the real one.
+- `no-core-module-stand-ins`: a stand-in module in `sys.modules`; patch one
+  function on the real module.
+- `no-hand-made-core-replies`: a replaced client method, client or HTTP
+  transport, or a hand-written client; take `core_client`.
+- `no-shared-fake-clients`: an import from another test module or the
+  `mock_client` fixture; take `core_client`.
+- `no-stand-in-suppressions`: a comment that switches a check off.
+- `no-untyped-core-fixtures`: a Core fixture with no type or `Any`; annotate
+  its real type.
+- `no-test-websocket-replies`: a WebSocket command or reply the test writes;
+  set up the integration that owns it.
+- `no-test-registry-store-writes`: a write into a registry's store; go through
+  Core.
+- `no-typed-in-server-answers`: a server function replaced with a typed-in
+  answer; set up what answers it.
+- `no-typed-core-objects`, `no-typed-core-frames`: a dict shaped like a Core
+  state, registry row, config entry or WebSocket frame; get it from Core.
+
+`tests/core_stand_in_guard.py` also checks `sys.modules` after every test body
+and fails a test whose stand-in module is still there, which covers
+`monkeypatch` swaps and computed names. It cannot see a swap the test has
+already undone; `rules/no-core-module-stand-ins.yml` refuses those.
 
 Every grandfather list is empty: the ast-grep rules, `sys.modules` guard,
-`SLF001` configurations and mypy check apply to every test. Violations fail
-Fast Checks. `src/unit/test_core_reply_rules.py` also keeps the empty
+`SLF001` configurations and mypy check apply to every test outside the
+frozen `src/manual_stdio/`. Violations fail Fast Checks.
+`src/unit/test_core_reply_rules.py` also keeps the empty
 private-access lists exact, so adding an unnecessary exemption fails too. The
 lists and the ratchet below stay so that no file can be put back on one.
 
@@ -376,6 +362,26 @@ The plugin enforces, for every test:
   `socket_enabled`, and only `127.0.0.1` accepts connections;
 - no thread, task or timer left behind (`_no_threads_left_by_the_test` in
   `src/unit/conftest.py` stops the per-process ones).
+
+It also turns on asyncio debug mode for every test. `src/unit/conftest.py`
+replaces that fixture: debug mode costs a stat of each frame's source file for
+every scheduled callback, so it stays off unless a module is marked
+`loop_debug`. Mark a module whose code runs a second event loop or calls into
+one from another thread; debug mode then raises on a loop call made from the
+wrong thread.
+
+`tests/executor_job_guard.py` also fails a test that leaves a job running in
+Core's executor. When `hass` stops, Core interrupts such a job with
+`SystemExit`, which can surface in a later test's teardown. Wait for the job,
+or replace what starts it, such as the server bring-up a server entry starts
+when the integration is set up (`replace_server` in `src/unit/_server_entry.py`).
+
+`tests/sys_path_dedupe.py` removes repeated `sys.path` entries after
+collection. A test module that inserts a folder at the front of `sys.path`
+makes pytest put the repository root back in front for the next module, and
+every copy of the root adds the repository's `custom_components` to that
+namespace package's path again. Core lists that folder and reads its manifests
+once per entry in every test that sets up `hass`.
 
 ## Test Design Rules
 
@@ -473,7 +479,7 @@ await mcp.call_tool("ha_config_get_script", {"script_id": "nonexistent"})
 ```
 
 **Automation configs come back as Core stores them:** the automation tools send the config to Core as written and `ha_config_get_automation` returns Core's stored body verbatim, so `python_transform` operates on that body. Core itself renames the singular root keys `trigger`/`condition`/`action` to the plural forms and `service` to `action` while validating a write (Core's backward-compat validators: `cv.renamed` for the root keys, the service schema's own rename for `service`; both rename in place and the config view stores that dict), and refuses a config holding both forms of one key; a trigger's `platform` key is kept. So a config written with singular keys reads back plural, and `test_data_factory.automation_config`'s singular `trigger`/`action` defaults must be overridden with the same singular keys, never the plural ones.
-An automation the registry knows but Core's config API answers "Resource not found" for (defined in YAML or a package) is CONFIG_NOT_FOUND on get, set and remove. The component's lookup reports `loaded`; while Core has not loaded the automation, `references` is None and the get tool warns. The reference validator reads Core's verdict from the component's `config_references`; without the component it reports `validation.references_unchecked`.
+An automation or script Core has loaded but its config API answers "Resource not found" for (defined in YAML or a package) is read from Core's loaded definition on get (`source.kind` is `yaml`) and is CONFIG_NOT_FOUND on set and remove. The component's lookup reports `loaded`; while Core has not loaded the automation, `references` is None and the get tool warns. The reference validator reads Core's verdict from the component's `config_references`; without the component it reports `validation.references_unchecked`.
 
 **Poll after creating entities.** After creating an entity (automation, script, helper, etc.), HA needs time to register it. Never search/query immediately — use polling helpers from `tests/src/e2e/utilities/wait_helpers.py`:
 ```python
@@ -537,4 +543,4 @@ CI installs Node + jsdom in the `unit-tests` job. Local devs without `tests/js/n
 When adding a new UI surface:
 - Python-rendered HTML: register the renderer in `_js_harness.py::_PY_RENDERERS`.
 - Astro page: drop the `.astro` file under `site/src/`; discovery walks automatically.
-- Behavioural tests: add a `test_<surface>_js_behavior.py` module alongside the existing ones (`test_settings_ui_js_behavior.py`, `test_astro_setup_js_behavior.py`, `test_astro_tools_js_behavior.py`, `test_astro_layout_js_behavior.py`, `test_consent_form_js_behavior.py`) — one module per UI surface.
+- Behavioural tests: add a `test_<surface>[_<subject>]_js_behavior.py` module beside the existing `tests/src/unit/*_js_behavior.py` files. A large surface splits by subject, as the settings UI does.

@@ -116,6 +116,23 @@ def extract_tool_error_message(te: ToolError | str) -> str:
         return str(te)
 
 
+def ha_error_code_field(code: object) -> dict[str, str]:
+    """The ``ha_error_code`` of a per-item failure row: Core's code when the
+    failure carries one as a string, else nothing, so a failure without a
+    code from Core has no such key rather than null."""
+    return {"ha_error_code": code} if isinstance(code, str) and code else {}
+
+
+def tool_error_ha_code(exc: ToolError) -> str | None:
+    """Core's code a ToolError keeps as ``ha_error_code``, if any."""
+    try:
+        payload = json.loads(str(exc))
+    except ValueError, TypeError:
+        return None
+    code = payload.get("ha_error_code") if isinstance(payload, dict) else None
+    return code if isinstance(code, str) else None
+
+
 def extract_structured_error_reason(exc: BaseException) -> str | None:
     """Extract "message" + first actionable suggestion from a structured error.
 
@@ -616,7 +633,9 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
     another domain; the recorder's ``invalid_start_time``),
     ``service_validation_error`` and ``not_supported`` (e.g. ``todo/item/move``
     on a list without reordering) refuse the caller's input; ``not_found`` is an
-    item Core does not hold (e.g. a YAML-configured helper)."""
+    item Core does not hold (e.g. a YAML-configured helper); ``unauthorized``
+    is Core refusing the token's user, e.g. an admin-only command on a non-admin
+    token."""
     code = result.get("error_code")
     if code in ("service_validation_error", "not_supported") or (
         isinstance(code, str) and code.startswith("invalid_")
@@ -624,14 +643,21 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
         return ErrorCode.VALIDATION_INVALID_PARAMETER
     if code == "not_found":
         return ErrorCode.RESOURCE_NOT_FOUND
+    if code == "unauthorized":
+        return ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS
     return ErrorCode.SERVICE_CALL_FAILED
 
 
+_CLIENT_REFUSAL_PREFIX = re.compile(
+    r"^(?:Command failed|subscribe_command\('[^']*'\) failed): "
+)
+
+
 def core_error_message(error: object) -> str:
-    """Core's error text without the ``Command failed:`` prefix the WebSocket
-    client puts on a refused command (a result's ``error`` or the raised
+    """Core's error text without the prefix the WebSocket client puts on a
+    refused command or subscription (a result's ``error`` or the raised
     ``HomeAssistantCommandError``)."""
-    return str(error).removeprefix("Command failed: ")
+    return _CLIENT_REFUSAL_PREFIX.sub("", str(error), count=1)
 
 
 def raise_core_refusal(
@@ -654,7 +680,12 @@ def raise_core_refusal(
     )
 
 
-def raise_entity_refusal(what: str, result: dict[str, Any], entity_id: str) -> NoReturn:
+def raise_entity_refusal(
+    what: str,
+    result: dict[str, Any],
+    entity_id: str,
+    suggestions: list[str] | None = None,
+) -> NoReturn:
     """:func:`raise_core_refusal` for a command on one entity; when Core does
     not know the entity, the caller is also told how to find a valid id."""
     unknown = result.get("error_code") == "not_found"
@@ -662,7 +693,7 @@ def raise_entity_refusal(what: str, result: dict[str, Any], entity_id: str) -> N
         what,
         result,
         {"entity_id": entity_id},
-        ["Use ha_search() to find valid entity IDs"] if unknown else None,
+        ["Use ha_search() to find valid entity IDs"] if unknown else suggestions,
     )
 
 

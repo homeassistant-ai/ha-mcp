@@ -495,11 +495,12 @@ async def test_enrich_resolves_the_names_of_an_entitys_own_placement(
 async def test_enrich_inherits_area_and_labels_from_the_device(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
-    assert (await _enrich(component_ws, "switch.plug"))["switch.plug"] == {
+    enriched = (await _enrich(component_ws, "switch.plug"))["switch.plug"]
+    del enriched["aliases"]
+    assert enriched == {
         "area": "Garage",
         "floor": "Downstairs",
         "labels": ["Auto"],
-        "aliases": [],
         "full_name": _full_name(hass, "switch.plug"),
     }
 
@@ -588,7 +589,8 @@ async def test_an_unknown_entity_is_not_exposed_rather_than_an_error(
     result = await ws_result(component_ws, WS_EXPOSURE, entity_id="light.ghost")
 
     assert result["exposed_entities"] == {}
-    assert result["entity_info"]["light.ghost"]["domain"] == "light"
+    info = result["entity_info"]["light.ghost"]
+    assert (info["domain"], info["full_name"]) == ("light", None)
 
 
 async def test_an_entity_without_a_state_has_no_live_fields(

@@ -80,7 +80,13 @@ from .llm_api_search import CALL_TOOL_NAME as _CALL_TOOL_NAME
 from .llm_api_search import SEARCH_TOOL_NAME as _SEARCH_TOOL_NAME
 from .llm_api_search import HaMcpSearchTool
 from .llm_tool_exposure import META_PARAMS_KEY, _tool_meta_namespace, partition_tools
-from .llm_tool_metadata import declare_metadata, tool_hints, tool_result, tool_title
+from .llm_tool_metadata import (
+    declare_metadata,
+    forwarded_result,
+    tool_hints,
+    tool_result,
+    tool_title,
+)
 
 if TYPE_CHECKING:
     import httpx
@@ -497,6 +503,8 @@ def _loopback_httpx_client_factory(
 @asynccontextmanager
 async def mcp_session(
     url: str,
+    *,
+    caller_platform: str | None = None,
 ) -> AsyncIterator[tuple[ClientSession, mcp_types.InitializeResult]]:
     """Open an initialized MCP session against the loopback server.
 
@@ -541,6 +549,11 @@ async def mcp_session(
 
     sdk_transport = importlib.import_module("mcp.client.streamable_http")
 
+    headers = {}
+    if caller_platform is not None:
+        headers["X-HA-MCP-LLM-Caller"] = (
+            "mcp_server" if caller_platform == "mcp_server" else "llm_api"
+        )
     async with AsyncExitStack() as stack:
         streamable_http_client = getattr(sdk_transport, "streamable_http_client", None)
         if streamable_http_client is None:
@@ -551,7 +564,9 @@ async def mcp_session(
             # keeps this fallback on the same verify=False/trust_env=False
             # posture as the canonical path below.
             transport = sdk_transport.streamablehttp_client(
-                url=url, httpx_client_factory=_loopback_httpx_client_factory
+                url=url,
+                headers=headers,
+                httpx_client_factory=_loopback_httpx_client_factory,
             )
         else:
             # SDK 1.x takes an httpx client, 2.x an httpx2 one: use the library
@@ -563,6 +578,7 @@ async def mcp_session(
                 http_lib = importlib.import_module("httpx")
             http_client = await stack.enter_async_context(
                 http_lib.AsyncClient(
+                    headers=headers,
                     verify=False,
                     trust_env=False,
                     timeout=http_lib.Timeout(CALL_TOOL_TIMEOUT_SECONDS),
@@ -608,7 +624,11 @@ class HaMcpTool(llm.Tool):
     ) -> llm.ToolResult:
         """Call the tool on the in-process server and return its result."""
         dumped = await _forward_tool_call(
-            hass, self._server_url, self.name, tool_input.tool_args
+            hass,
+            self._server_url,
+            self.name,
+            tool_input.tool_args,
+            llm_context.platform,
         )
         if dumped is None:
             return _unknown_tool(self.name)
@@ -627,7 +647,11 @@ def _unknown_tool(name: str) -> llm.ToolResult:
 
 
 async def _forward_tool_call(
-    hass: HomeAssistant, server_url: str, name: str, arguments: dict[str, Any]
+    hass: HomeAssistant,
+    server_url: str,
+    name: str,
+    arguments: dict[str, Any],
+    caller_platform: str,
 ) -> JsonObjectType | None:
     """Forward one tool call over loopback and dump the result for the agent.
 
@@ -638,7 +662,10 @@ async def _forward_tool_call(
     try:
         async with (
             asyncio.timeout(CALL_TOOL_TIMEOUT_SECONDS),
-            mcp_session(server_url) as (session, _init),
+            mcp_session(server_url, caller_platform=caller_platform) as (
+                session,
+                _init,
+            ),
         ):
             exposed, _pinned, _stamped = partition_tools(
                 (await session.list_tools()).tools
@@ -652,25 +679,11 @@ async def _forward_tool_call(
         raise HomeAssistantError(
             f"Error calling the HA-MCP tool {name}: {err}"
         ) from err
-    # Full CallToolResult (content blocks, structuredContent, isError) —
-    # the same shape HA core's mcp integration hands to agents; ha-mcp
-    # signals tool failure via isError + structured error JSON, which the
-    # agent reads and reacts to like any tool output. Dumped by alias (2.x
-    # fields are snake_case) with ``meta`` kept at its 1.x key, so both SDK
-    # lines hand agents the same keys.
-    dumped = result.model_dump(exclude_unset=True, exclude_none=True, by_alias=True)
-    return cast("JsonObjectType", _meta_as_field_name(dumped))
-
-
-def _meta_as_field_name(dumped: dict[str, Any]) -> dict[str, Any]:
-    """Rename ``_meta`` to ``meta`` on the SDK models only, never in tool payloads."""
-    models: list[Any] = [dumped]
-    for block in dumped.get("content", []):
-        models += [block, block.get("resource") if isinstance(block, dict) else None]
-    for model in models:
-        if isinstance(model, dict) and "_meta" in model:
-            model["meta"] = model.pop("_meta")
-    return dumped
+    # The CallToolResult (content blocks, structuredContent, isError), the
+    # shape HA core's mcp integration hands to agents; ha-mcp signals tool
+    # failure via isError + structured error JSON, which the agent reads and
+    # reacts to like any tool output.
+    return forwarded_result(result)
 
 
 def _tool_input_schema(tool: Any) -> Any:
@@ -721,7 +734,9 @@ class HaMcpCallTool(llm.Tool):
         arguments = tool_input.tool_args.get("arguments") or {}
         if name not in self._exposed_names:
             return _unknown_tool(name)
-        dumped = await _forward_tool_call(hass, self._server_url, name, arguments)
+        dumped = await _forward_tool_call(
+            hass, self._server_url, name, arguments, llm_context.platform
+        )
         if dumped is None:
             return _unknown_tool(name)
         return tool_result(dumped, error=dumped.get("isError") is True)

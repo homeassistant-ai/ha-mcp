@@ -78,23 +78,59 @@ def _default(field: Any, app: AppOption, flavor: str) -> Any:
     return field.default
 
 
+def option_key(name: str, app: AppOption) -> str:
+    """The option's key: the field name, or inside its group without the prefix."""
+    if app.group is None:
+        return name
+    prefix = f"{app.group}_"
+    if not name.startswith(prefix):
+        raise SystemExit(
+            f"{name}: a field in group {app.group!r} must start with {prefix!r}"
+        )
+    return name.removeprefix(prefix)
+
+
+def _block(entries: list[tuple[str, str | None, str]]) -> list[str]:
+    """YAML lines for ``(key, group, value)`` entries, a group nested once."""
+    lines: list[str] = []
+    opened: set[str] = set()
+    for key, group, value in entries:
+        if group is None:
+            lines.append(f"  {key}: {value}")
+            continue
+        if group not in opened:
+            opened.add(group)
+            lines.append(f"  {group}:")
+            lines += [f"    {k}: {v}" for k, g, v in entries if g == group]
+    return lines
+
+
 def options_block(flavor: str) -> str:
-    """The generated ``options:`` and ``schema:`` blocks of one flavor."""
+    """The generated ``options:`` and ``schema:`` blocks of one flavor.
+
+    Supervisor requires a nested section to be present (a mapping schema
+    cannot be marked optional), so a group's defaults are always written; its
+    fields stay optional. Supervisor shows the group as its own section.
+    """
     options = [
-        (name, field, setting, app)
+        (option_key(name, app), app.group, field, setting, app)
         for name, field, setting, app in app_options()
         if flavor in app.flavors
     ]
     lines = [MARKER.rstrip("\n"), "options:"]
-    lines += [
-        f"  {name}: {json.dumps(_default(field, app, flavor))}"
-        for name, field, _setting, app in options
-    ]
+    lines += _block(
+        [
+            (key, group, json.dumps(_default(field, app, flavor)))
+            for key, group, field, _setting, app in options
+        ]
+    )
     lines.append("schema:")
-    lines += [
-        f"  {name}: {_schema_type(field, setting)}"
-        for name, field, setting, app in options
-    ]
+    lines += _block(
+        [
+            (key, group, _schema_type(field, setting))
+            for key, group, field, setting, _app in options
+        ]
+    )
     lines += [f"  {key}: {kind}" for key, kind in APP_ONLY_SCHEMA.items()]
     return "\n".join(lines) + "\n"
 
@@ -132,7 +168,8 @@ def options_table() -> str:
     for name, field, setting, app in app_options():
         rows.append(
             {
-                "key": name,
+                "key": option_key(name, app),
+                "group": app.group,
                 "env": field.alias,
                 "type": field.annotation.__name__,
                 "default": field.default,

@@ -29,6 +29,9 @@
     "tabs.accessibility": "Dostępność",
     "notice.restart_required": "⚠ Zmiany zostały zapisane. Uruchom ponownie HA-MCP, aby zaczęły obowiązywać. Podczas następnego uruchomienia HA-MCP całkowicie usuwa wyłączone narzędzia z listy narzędzi MCP. Następnie połącz się ponownie lub odśwież serwer MCP w swoim kliencie AI (np. odśwież listę narzędzi na claude.ai; w ChatGPT otwórz Ustawienia, następnie ustawienia wtyczek, wybierz łącznik i kliknij Odśwież narzędzia; rozłącz i połącz ponownie niestandardowy łącznik Claude Desktop; bądź zamknij i otwórz ponownie Claude Desktop dla serwera w claude_desktop_config.json), aby wczytać ponownie listę narzędzi, a następnie rozpocznij nową konwersję. Ponowne uruchomienie aplikacji (dodatku) lub Home Assistant NIE odświeża listy narzędzi w pamięci podręcznej klienta. ChatGPT czasami nadal serwuje listę narzędzi ze swojej pamięci podręcznej nawet po usunięciu i ponownym dodaniu łącznika — jeśli narzędzia nadal brakuje, usuń łącznik i utwórz nowy pod inną nazwą.",
     "notice.shared_settings": "Funkcje obejmujące cały serwer (wyszukiwanie narzędzi, edycja konfiguracji YAML, narzędzia systemu plików itp.) pojawiają się zarówno na karcie <strong>Ustawienia serwera</strong>, jak i na stronie konfiguracji aplikacji (dodatku); są to dokładnie te same ustawienia. Oba interfejsy pozostają ze sobą zsynchronizowane po ponownym uruchomieniu aplikacji (dodatku). Zmiany wymagają ponownego uruchomienia HA-MCP.",
+    "notice.embedded_settings": "Zarządzaj funkcjami obejmującymi cały serwer, takimi jak wyszukiwanie narzędzi, edycja konfiguracji YAML i narzędzia systemu plików, w sekcji <strong>Ustawienia serwera</strong>. Uruchom ponownie HA-MCP, aby zastosować zmiany. Aby zmienić ustawienia połączenia i powiadomienie o uruchomieniu, otwórz stronę integracji i wybierz koło zębate obok pozycji <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Zaawansowane ustawienia integracji",
+    "notice.integration_settings_embedded_only": "(tylko w instalacjach osadzonych)",
     "notice.env_pins": "Narzędzia wymienione w zmiennych środowiskowych <code>DISABLED_TOOLS</code> lub <code>PINNED_TOOLS</code> są zablokowane jako tylko do odczytu; usuń zmienną środowiskową, aby je tutaj edytować. Przełączniki przypięcia działają tylko wtedy, gdy włączone jest wyszukiwanie narzędzi (karta Ustawienia serwera lub strona konfiguracji aplikacji (dodatku)).",
     "actions.restart_addon": "Uruchom ponownie aplikację (dodatek)",
     "actions.save": "Zapisz",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Bez trybu wymuszenia (poniżej), jest to redukcja szumu, a nie kontrola dostępu: ukryta encja jest nadal zwracana przez bezpośredni odczyt jej entity_id i nadal pojawia się w automatyzacjach, panelach i zawartości szablonów. Nie polegaj wyłącznie na filtrze jako granicy bezpieczeństwa.",
     "visibility.enabled": "Włącz filtr widoczności encji",
     "visibility.enforce.title": "Tryb wymuszenia",
-    "visibility.enforce.help": "Rozszerza domyślny filtr z uporządkowanego wyszukiwania i przeglądu na każdy odczyt narzędzia z wyjątkiem ha_report_issue. Bezpośredni odczyt ukrytej encji zwraca komunikat „nie znaleziono”, a odczyt zawartości, który by ją ujawnił, jest odrzucany. Wyjątek dotyczący narzędzia raportowania jest kontrolowany poniżej. Jest to ukrywanie w miarę możliwości przed przypadkowym ujawnieniem, a nie twarda granica bezpieczeństwa. Może również odrzucać więcej, niż to konieczne: odczyt, który udostępnia jedynie klucz lub identyfikator ukrytego skryptu, sceny lub automatyzacji, również może zostać odrzucony.",
+    "visibility.enforce.help": "Rozszerza filtr ukrywania z wyszukiwania i widoku przeglądowego na każde odczytowe narzędzie z wyjątkiem ha_report_issue domyślnie. Bezpośredni odczyt ukrytej encji zwraca „nie znaleziono”, a odczyt zawartości, który by ją ujawnił, jest odrzucany. Wyjątek dotyczący narzędzia raportowania jest kontrolowany poniżej. Jest to ukrywanie w miarę możliwości przed przypadkowym ujawnieniem, a nie twarda granica bezpieczeństwa. Może również odrzucić więcej, niż potrzeba: odczyt, który udostępnia jedynie klucz lub identyfikator ukrytego skryptu, sceny lub automatyzacji, również może zostać odrzucony. Dopóki skrypt, scena lub automatyzacja są ukryte, narzędzia plików konfiguracyjnych (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) odrzucają plik, który je definiuje, a ha_manage_backup odmawia wyświetlenia, porównania, przywrócenia lub utworzenia kopii zapasowej tego pliku.",
     "visibility.enforce.only_enforced": "Uczyń ukryte encje nieczytelnymi we wszystkich odczytach narzędzi (domyślnie z wyjątkiem raportów błędów)",
     "visibility.enforce.report_issue_help": "Gdy ta opcja jest wyłączona, ha_report_issue oraz wszystkie jego dane diagnostyczne — w tym logi — pozostają poza trybem egzekwowania przy każdym wywołaniu, nawet gdy dane widoczności są poprawne lub niedostępne. Włącz tę opcję, aby skanować i odrzucać to narzędzie podobnie jak inne odczyty.",
     "visibility.enforce.restrict_report_issue": "Zastosuj tryb egzekwowania do ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Narzędzia wymienione tutaj są wymuszone na wyłączone i zablokowane w interfejsie użytkownika Ustawień (zakładka Tools) — nie można ich ponownie włączyć bez wcześniejszego wyłączenia tej opcji. Niewielki zestaw obowiązkowych narzędzi (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) nie może zostać wyłączony i działa nadal, nawet jeśli jest tutaj wymieniony. ha_get_skill_guide może zostać wyłączony tylko wtedy, gdy tryb ścisłych najlepszych praktyk (enable_strict_mandatory_bps) jest wyłączony. Nazwy narzędzi oddzielone przecinkami (np. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Przypięte narzędzia (oddzielone przecinkami)",
     "addon.pinned_tools.description": "Narzędzia wymienione tutaj są zablokowane jako przypięte — pojawiają się na górze zakładki „Narzędzia” i nie można ich odpiąć z interfejsu ustawień sieciowych bez wcześniejszego usunięcia tej opcji. Przydatne w połączeniu z wyszukiwaniem narzędzi. Nazwy narzędzi oddzielone przecinkami.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Dla tunelu Cloudflare do portu tej aplikacji (dodatku) za aplikacją Cloudflare Access, taką jak ta z zarządzanym OAuth. Po skonfigurowaniu obu pól każde żądanie przechodzące przez Cloudflare będzie wymagało ważnego tokenu dostępu dla tej aplikacji, w przeciwnym razie otrzyma błąd 403. Klienci w Twojej sieci lokalnej i usłudze Home Assistant ingress go nie potrzebują. Wywołania aplikacji Webhook Proxy docierające do Home Assistant przez Cloudflare są odrzucane. Wymaga ponownego uruchomienia.",
+    "addon.cloudflare_access.team_domain.name": "Domena zespołu",
+    "addon.cloudflare_access.team_domain.description": "Nazwa lub domena zespołu Cloudflare Zero Trust, na przykład myteam lub myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Znacznik odbiorców aplikacji (AUD)",
+    "addon.cloudflare_access.audience.description": "Znacznik odbiorców aplikacji (AUD) aplikacji Access z jej ustawień dodatkowych w Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Zastąp pełny katalog narzędzi wyszukiwaniem. Zmniejsza bezczynny kontekst o około 90%, do około 5K tokenów. ⚠️ NIE włączaj tego w klientach z własnym wbudowanym wyszukiwaniem narzędzi / odroczonymi narzędziami (claude.ai, Claude Desktop, Claude Code) — obie warstwy wyszukiwania będą w konflikcie, a wbudowane wyszukiwanie narzędzi klienta jest w tym przypadku lepszym wyborem; pozostaw to wyłączone. To, czy narzędzia są odraczane, zależy od kombinacji klienta i modelu: użyj tego, gdy konfiguracja ładowała pełny katalog na początku — modele bez natywnych odroczonych narzędzi (np. Gemini, modele lokalne kompatybilne z OpenAI, Claude Haiku), klienci, którzy wstawiają wszystkie schematy narzędzi niezależnie od modelu (np. GitHub Copilot CLI), lub mniejsze okna kontekstu. Niektóre modele Codex i ChatGPT również zawierają odroczone narzędzia — sprawdź bezpośrednio swojego klienta/model, aby potwierdzić jego funkcje, aby nie pozostawiać tego włączonego niepotrzebnie. Narzędzia są wyszukiwane przez ha_search_tools i wykonywane za pośrednictwem skategoryzowanych serwerów proxy (odczyt/zapis/usuwanie). Wymaga ponownego uruchomienia aplikacji (dodatku), aby zaczęło obowiązywać — następnie połącz się ponownie lub odśwież serwer MCP w kliencie AI, aby załadował listę narzędzi ponownie. Samo ponowne uruchomienie aplikacji (dodatku) NIE odświeża listy narzędzi w pamięci podręcznej klienta; dotyczy to zmiany dowolnego ustawienia tutaj.",
     "policies.global.event_decisions.label": "Zezwalaj na zatwierdzanie/odrzucanie ze zdarzeń Home Assistant",
     "policies.global.event_decisions.help": "Domyślnie wyłączone. Po włączeniu zdarzenie <code>ha_mcp_approval_response</code> zawierające token oczekującego żądania, decyzję oraz poniższy kod PIN decyduje o tym żądaniu — dzięki czemu Twoja własna automatyzacja powiadomień może je zatwierdzić z poziomu telefonu. Wymaga ustawienia kodu PIN przed włączeniem.",
@@ -619,7 +628,7 @@
     },
     "ha_config_get_automation": {
       "title": "Pobierz konfigurację automatyzacji",
-      "description": "Pobierz zapisaną konfigurację automatyzacji Home Assistant."
+      "description": "Pobiera konfigurację automatyzacji w Home Assistant."
     },
     "ha_config_get_calendar_events": {
       "title": "Pobierz wydarzenia z kalendarza",
@@ -747,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Oceń szablon",
-      "description": "Wykonaj renderowanie szablonu Jinja2 lub sprawdź warunek automatyzacji w Home Assistant."
+      "description": "Wykonaj renderowanie szablonu Jinja2, sprawdzenie warunku automatyzacji lub oczekiwanie na wyzwalacz w Home Assistant."
     },
     "ha_get_app": {
       "title": "Pobierz aplikacje (dodatki)",
@@ -843,7 +852,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Zarządzaj preferencjami panelu energii",
-      "description": "Zarządzaj preferencjami panelu energii Home Assistant: sieć / fotowoltaika /"
+      "description": "Zarządza preferencjami panelu energii w Home Assistant."
     },
     "ha_manage_hacs": {
       "title": "Zarządzaj Marketplace",

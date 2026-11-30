@@ -17,9 +17,10 @@ from pydantic import Field
 from .._vendor.fastmcp.exceptions import ToolError
 from ..client.error_log_journald import is_cursor_token, parse_cursor_token
 from ..client.journal_window import parse_window_token
-from ..errors import TOOL_ERROR_LOG_LEVEL
+from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
+from .coercion import JSON_STRING_COERCION
 from .error_log_parsing import _DEFAULT_TOP_N
-from .helpers import log_tool_usage
+from .helpers import log_tool_usage, raise_tool_error
 from .log_common import (
     MAX_LIMIT,
     _collect_log_warnings,
@@ -31,6 +32,7 @@ from .log_sources_fault import FaultLogSourceMixin
 from .log_sources_logbook import LogbookLogSourceMixin
 from .log_sources_supervisor import SupervisorLogSourcesMixin
 from .logbook_cursor import LOGBOOK_CURSOR_PREFIX, LogbookCursor
+from .supervisor_log_reader import exact_log_window, selected_journal
 from .tool_hints import read_only_hints
 
 
@@ -92,6 +94,22 @@ def _validate_log_offset(source: str, offset: int | str) -> int | str:
     return offset
 
 
+def _with_warnings(result: dict[str, Any], *groups: list[str]) -> dict[str, Any]:
+    """Put ``groups`` of warnings ahead of the ones ``result`` already carries."""
+    warnings = [warning for group in groups for warning in group]
+    if warnings:
+        result["warnings"] = warnings + result.get("warnings", [])
+    return result
+
+
+def _unused(**given: object) -> list[str]:
+    """A warning naming the parameters given that this read does not use."""
+    names = [name for name, value in given.items() if value]
+    if not names:
+        return []
+    return [f"Parameters {', '.join(names)} do not apply to this read; ignored."]
+
+
 class LogTools(
     LogbookLogSourceMixin,
     CoreLogSourcesMixin,
@@ -120,6 +138,9 @@ class LogTools(
         order: Literal["newest", "oldest"] | None,
         structured: bool = False,
         top_n: int | None = None,
+        action_calls: bool = False,
+        integration: str | None = None,
+        start_time: str | None = None,
     ) -> dict[str, Any]:
         # Only a supervisor/system_service page read can take its order from a
         # token, so only those two are given ``order`` as it came.
@@ -137,10 +158,17 @@ class LogTools(
                 search=search,
                 compact=compact,
                 order=chosen,
+                action_calls=action_calls,
+                start_time=start_time,
             )
         if source == "system":
             return await self._get_system_log(
-                limit=limit, search=search, level=level, order=chosen, compact=compact
+                limit=limit,
+                search=search,
+                level=level,
+                order=chosen,
+                compact=compact,
+                integration=integration,
             )
         if source == "error_log":
             return await self._get_error_log(
@@ -151,6 +179,7 @@ class LogTools(
                 offset=offset,
                 structured=structured,
                 top_n=top_n,
+                integration=integration,
             )
         if source == "logger":
             # logger reports per-integration levels, not time-ordered events;
@@ -197,9 +226,84 @@ class LogTools(
         order: Literal["newest", "oldest"] | None = None,
         structured: bool = False,
         top_n: int | None = None,
+        action_calls: bool = False,
+        integration: str | None = None,
+        boot: int | str | None = None,
+        identifier: str | None = None,
+        latest: bool = False,
+        listing: str | None = None,
+        start_time: str | None = None,
+        sources: list[str] | None = None,
     ) -> dict[str, Any]:
         level = _validate_log_level(level)
         offset = _validate_log_offset(source, offset)
+        unused_here = {
+            "entity_id": entity_id,
+            "device_id": device_id,
+            "context_id": context_id,
+            "action_calls": action_calls,
+            "top_n": top_n,
+        }
+        # Logbook has its own window; every other start_time is an exact window.
+        if sources is not None or (start_time is not None and source != "logbook"):
+            if any(
+                (
+                    hours_back,
+                    level,
+                    structured,
+                    integration,
+                    boot is not None,
+                    identifier,
+                    latest,
+                    listing,
+                )
+            ):
+                raise_tool_error(
+                    create_error_response(
+                        ErrorCode.VALIDATION_INVALID_PARAMETER,
+                        "An exact window takes start_time, end_time, search and limit, "
+                        "with sources for a timeline or offset for one raw source.",
+                    )
+                )
+            return _with_warnings(
+                await exact_log_window(
+                    self._client,
+                    source,
+                    slug,
+                    sources,
+                    start_time,
+                    end_time,
+                    limit,
+                    offset,
+                    search,
+                    order,
+                ),
+                _unused(**unused_here, slug=sources is not None and slug),
+            )
+        if boot is not None or identifier or latest or listing:
+            if hours_back or offset or integration or level or structured:
+                raise_tool_error(
+                    create_error_response(
+                        ErrorCode.VALIDATION_INVALID_PARAMETER,
+                        "A journal selection (boot, latest, identifier, listing) "
+                        "takes limit, search and order.",
+                    )
+                )
+            return _with_warnings(
+                await selected_journal(
+                    self._client,
+                    source,
+                    slug,
+                    boot=boot,
+                    identifier=identifier,
+                    latest=latest,
+                    listing=listing,
+                    limit=limit,
+                    search=search,
+                    order=order,
+                ),
+                _unused(**unused_here, end_time=end_time),
+            )
         warnings = _collect_log_warnings(
             source,
             level,
@@ -212,6 +316,7 @@ class LogTools(
             offset,
             hours_back=hours_back,
             search=search,
+            action_calls=action_calls,
         )
         structured_error_log = structured and source == "error_log"
         if structured and source != "error_log":
@@ -233,6 +338,10 @@ class LogTools(
                 f"structured=True; {reason}"
             )
         _validate_log_slug(source, slug)
+        if integration and source not in {"error_log", "system"}:
+            warnings.append(
+                f"Parameter 'integration' applies to system and error_log; ignored for source='{source}'."
+            )
         result = await self._fetch_log_source(
             source,
             limit,
@@ -249,13 +358,14 @@ class LogTools(
             order,
             structured=structured_error_log,
             top_n=top_n,
+            action_calls=action_calls,
+            integration=integration,
+            start_time=start_time,
         )
-        if warnings:
-            # Prepend, don't overwrite: the structured error_log path emits its
-            # own warnings (format drift, ignored limit/order) and clobbering
-            # them would drop the "this is NOT an all-clear" notice.
-            result["warnings"] = warnings + result.get("warnings", [])
-        return result
+        # Prepended, not overwritten: the structured error_log path emits its
+        # own warnings (format drift, ignored limit/order) and clobbering
+        # them would drop the "this is NOT an all-clear" notice.
+        return _with_warnings(result, warnings)
 
 
 def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
@@ -280,7 +390,8 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             ],
             Field(
                 description=(
-                    "'logbook': entity state-change history. 'system': HA's "
+                    "'logbook': entity state-change history, or the actions "
+                    "called with action_calls. 'system': HA's "
                     "structured system_log entries (errors, warnings) with full "
                     "exception tracebacks; search also matches those exceptions. "
                     "'error_log': raw log text (home-assistant.log on "
@@ -299,7 +410,7 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "never reaches journald or error_log; empty on a healthy "
                     "install (crash_recorded=False); whole crash blocks are "
                     "ordered with each block's lines kept in place; reads "
-                    "through the 'HA-MCP File & YAML Tools' entry."
+                    "through either HA-MCP component entry."
                 )
             ),
         ] = "logbook",
@@ -315,7 +426,9 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "lines were cut. Does not apply to source='error_log' with "
                     "structured=True. On a supervisor/system_service page read "
                     "(see offset) it counts journal entries, and an entry can "
-                    "print several lines."
+                    "print several lines. A timeline (sources) counts records and "
+                    "keeps the records of one instant together, so it can return "
+                    "a few more."
                 )
             ),
         ] = None,
@@ -325,7 +438,8 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 description=(
                     "Keyword filter on entries/lines. Logbook searches the displayed "
                     "name and message together (e.g. 'Home Assistant started'), "
-                    "and the entity ID. For source='system' it "
+                    "and the entity ID; an action call matches on domain.service. "
+                    "For source='system' it "
                     "matches message, name and exception text; for the raw "
                     "error_log path it matches any line of a record, so a "
                     "traceback frame brings back its header and siblings. "
@@ -345,7 +459,8 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "direction of the newest lines read. A supervisor/"
                     "system_service page read (hours_back, no search) is "
                     "always oldest-first, so this may be omitted there; "
-                    "'newest' is answered oldest-first with a warning. "
+                    "'newest' is answered oldest-first with a warning, as is an "
+                    "exact window or timeline (start_time). "
                     "Default 'newest'. "
                     "fault_log orders whole crash blocks; error_log orders "
                     "whole records and keeps each record's lines in place. Ignored "
@@ -361,7 +476,7 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 ge=1,
                 description=(
                     "How many hours back to read. Logbook (default 1), "
-                    "supervisor and system_service. For Logbook continuation see offset. "
+                    "supervisor and system_service. Without a current component, HA-MCP caps Logbook reads at 24 hours. "
                     "For the journal sources, only "
                     "when given: the journal serves that window, from its "
                     "start to the journal's end, one page at a time, "
@@ -404,16 +519,22 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         ] = None,
         end_time: Annotated[
             str | None,
-            Field(description="Logbook only: end of the window (ISO datetime)."),
+            Field(
+                description=(
+                    "End of the window, ISO 8601. Logbook: defaults to now, and "
+                    "a time without an offset is Home Assistant's local time. "
+                    "The other sources need it with start_time, both with a "
+                    "UTC offset."
+                )
+            ),
         ] = None,
         offset: Annotated[
             int | str,
             Field(
                 description=(
-                    "For a whole-instance Logbook cursor, pass next_offset as offset with the same "
-                    "search and order. The cursor pins the window and its first-page match count. "
-                    "For an integer next_offset, reuse the original hours_back and returned end_time. "
-                    "Scoped Logbook reads provide pagination_hint with those arguments. "
+                    "For a Logbook cursor, pass next_offset as offset with the same filters, "
+                    "search and order. HA-MCP caps recorder pages per call. When total_entries is null, "
+                    "total_entries_lower_bound counts verified matches, and a page can come back short or empty with has_more true: keep following next_offset. For integer offsets reuse hours_back and end_time. "
                     "Page deeper into source='logbook', 'error_log', "
                     "'fault_log', and supervisor/system_service on a page "
                     "read: hours_back and no search (ignored otherwise). "
@@ -423,10 +544,12 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "(hours_back may be omitted). An integer skips that many "
                     "entries from the window's first. A page's total_lines is its line count. On error_log it "
                     "counts raw log lines back from the newest entry, or is the "
-                    "opaque token a previous page returned in 'next_offset' on "
-                    "Supervisor/journald installs, which keeps paging exact "
+                    "opaque token a previous page returned in 'next_offset', "
+                    "which keeps paging exact "
                     "while new log lines arrive (`structured=True` accepts and "
-                    "returns that token too); on fault_log it counts lines "
+                    "returns that token too); with integration, and in an exact "
+                    "raw window (start_time), it is an integer; on fault_log it "
+                    "counts lines "
                     "from the start of the assembled crash text. Pass the "
                     "response's 'next_offset' to continue while 'has_more' is "
                     "true."
@@ -437,8 +560,8 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             bool,
             Field(
                 description=(
-                    f"logbook / system only: save context. Logbook strips "
-                    f"attribute dicts; system keeps the start and end of each "
+                    "Logbook returns every native field in either mode. For system logs, "
+                    f"compact mode keeps the start and end of each "
                     f"message string within {_SYSTEM_LOG_MESSAGE_CAP} characters "
                     f"(counted in 'truncated_messages'). search still matches the "
                     f"full message; text inside the cut is not shown. To read one "
@@ -446,7 +569,19 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 )
             ),
         ] = True,
+        action_calls: Annotated[
+            bool,
+            Field(
+                description="Logbook only. Read admin-only action calls and their service data for the time window. Omit entity, device and context filters."
+            ),
+        ] = False,
         # System/error_log-specific
+        integration: Annotated[
+            str | None,
+            Field(
+                description="Filter system entries or the raw Core log by integration domain, including its library loggers."
+            ),
+        ] = None,
         level: Annotated[
             str | None,
             Field(
@@ -463,9 +598,10 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             bool,
             Field(
                 description=(
-                    "source='error_log' only. When True, return a deduplicated, "
-                    "component-grouped summary of the log (counted issues sorted by "
-                    "frequency) instead of raw text. Ignored for other sources."
+                    "source='error_log' only. When True, return a deduplicated "
+                    "summary of the log grouped by integration (counted issues "
+                    "sorted by frequency) instead of raw text. Ignored for other "
+                    "sources."
                 )
             ),
         ] = False,
@@ -479,15 +615,73 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 ),
             ),
         ] = None,
-        # Supervisor + system_service-specific (different namespaces)
+        # Exact windows and journal selections
+        start_time: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Start of an exact window, ISO 8601 with offset, for "
+                    "error_log, supervisor, system_service or sources. Logbook: "
+                    "the window's start, in place of hours_back."
+                )
+            ),
+        ] = None,
+        sources: Annotated[
+            list[str] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description=(
+                    "Up to twelve timeline sources: core, supervisor, host, a "
+                    "plugin name or app:<slug>. The journal ones need a "
+                    "Supervisor install. A source that cannot be read is named "
+                    "in 'errors' and the others are returned."
+                )
+            ),
+        ] = None,
+        boot: Annotated[
+            int | str | None,
+            Field(
+                description=(
+                    "Journal boot for error_log, supervisor or system_service: "
+                    "an offset (0 current, -1 previous) or a boot ID from "
+                    "listing='boots'."
+                )
+            ),
+        ] = None,
+        identifier: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Syslog identifier in the host journal (source="
+                    "'system_service', slug='host'), from listing='identifiers'."
+                )
+            ),
+        ] = None,
+        latest: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Read since the app or service container last started "
+                    "(error_log, supervisor, system_service; not the host)."
+                )
+            ),
+        ] = False,
+        listing: Annotated[
+            Literal["boots", "identifiers"] | None,
+            Field(
+                description=(
+                    "List the host journal's boots or syslog identifiers "
+                    "instead of reading lines (Supervisor installs)."
+                )
+            ),
+        ] = None,
         slug: Annotated[
             str | None,
             Field(
                 description=(
                     "source='supervisor': app slug, e.g. 'core_mosquitto' (use "
                     "ha_get_app() to list installed slugs). "
-                    "source='system_service': service name, one of supervisor, "
-                    "host, core, dns, audio, multicast — here "
+                    "source='system_service': a Supervisor service name, e.g. host or core. Here "
                     "'supervisor' is the Supervisor service's own logs, not an "
                     "app with that name."
                 )
@@ -503,7 +697,7 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         as window_start/window_end; every install reads a capped window) and
         drops tracebacks; structured=False returns the raw records instead, so
         it covers what falls outside system_log's WARNING+ in-memory buffer. Use
-        structured=True for the per-component rollup; in structured mode
+        structured=True for the per-integration rollup; in structured mode
         limit/order do not apply: issues are ranked by count, then severity,
         then recency, over a fixed deep window.
 
@@ -515,6 +709,17 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         pagination_hint; error_log, fault_log and supervisor/system_service
         page reads carry has_more with a next_offset to pass back while it
         stays true.
+
+        Exact windows: start_time and end_time with a source return that
+        source's lines in the window. With sources they return one merged
+        timeline of records instead; pass next_start_time back as start_time
+        to continue. boot, latest, identifier and listing take only limit,
+        search and order.
+
+        EXAMPLES:
+        - Timeline: ha_get_logs(sources=["core", "supervisor"],
+          start_time="2026-01-05T10:00:00+00:00", end_time="2026-01-05T10:05:00+00:00")
+        - Core log of the previous boot: ha_get_logs(source="error_log", boot=-1)
         """
         return await tools.get_logs(
             source=source,
@@ -532,4 +737,12 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             order=order,
             structured=structured,
             top_n=top_n,
+            action_calls=action_calls,
+            integration=integration,
+            boot=boot,
+            identifier=identifier,
+            latest=latest,
+            listing=listing,
+            start_time=start_time,
+            sources=sources,
         )

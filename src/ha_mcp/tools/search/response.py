@@ -26,13 +26,14 @@ logger = logging.getLogger(__name__)
 # Configuration-body buckets the merged ``ha_search`` orchestrator collects
 # from ``_ha_deep_search``. ``dashboards`` is opt-in (excluded from the default
 # response shape) — the orchestrator's pre-populated defaults intentionally
-# omit it; this tuple is the canonical "all five" list used by the bucket-copy
-# and metadata-shadow logic.
+# omit it; this tuple is the canonical list of every bucket, used by the
+# bucket-copy and metadata-shadow logic.
 _CONFIG_BUCKETS: tuple[str, ...] = (
     "automations",
     "scripts",
     "scenes",
     "helpers",
+    "config_entries",
     "dashboards",
 )
 
@@ -67,10 +68,13 @@ ENTITIES_BRANCH_SKIP_KEYS: tuple[str, ...] = (
 
 
 # Derived from ``_CONFIG_BUCKETS``: every bucket entry is the plural
-# response-key (``automations`` etc.); the ``search_types`` token is the
-# singular (drop the trailing ``s``). Deriving keeps the two lists in
-# lockstep — adding a new bucket auto-extends the allowed set.
-_VALID_SEARCH_TYPES: frozenset[str] = frozenset(b[:-1] for b in _CONFIG_BUCKETS)
+# response-key (``automations`` etc.); the ``search_types`` token is its
+# singular. Deriving keeps the two lists in lockstep; a bucket whose singular
+# is not the plural minus its ``s`` is named here.
+_VALID_SEARCH_TYPES: frozenset[str] = frozenset(
+    "config_entry" if bucket == "config_entries" else bucket[:-1]
+    for bucket in _CONFIG_BUCKETS
+)
 
 
 def _validate_search_types(parsed: list[str] | None) -> None:
@@ -642,6 +646,8 @@ class _ResolvedSearch:
     registry_eligible: bool
     body_eligible: bool
     body_skipped_by_intent_gate: bool
+    entry_references: bool = False
+    include_disabled: bool = False
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

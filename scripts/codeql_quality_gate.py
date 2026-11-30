@@ -173,14 +173,24 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
     ),
     (
         "py/unused-global-variable",
-        "custom_components/ha_mcp_tools/embedded_server.py",
-        "_PENDING_INSTALL_DONE",
+        "src/ha_mcp/visibility/enforcement.py",
+        "_last_good_config",
         "",
-        "Cross-method use: _async_run_tracked_install_job registers/clears the "
-        "slot under a 'global' declaration and _async_wait_for_pending_install "
-        "reads it on the NEXT bring-up (a different coroutine). CodeQL's "
-        "single-pass dead-store analysis misses the cross-method read, so the "
-        "assignment looks dead.",
+        "Cross-invocation use: a successful visibility config load stores the "
+        "config, and a later call whose load fails reads it as the last good "
+        "config instead of failing closed. CodeQL's single-pass dead-store "
+        "analysis misses the later call's read, so the assignment looks dead.",
+    ),
+    (
+        "py/unused-global-variable",
+        "custom_components/ha_mcp_tools/embedded_server.py",
+        "_PENDING_PACKAGE_JOB_DONE",
+        "",
+        "Cross-method use: _async_run_tracked_package_job registers/clears the "
+        "slot under a 'global' declaration and "
+        "_async_wait_for_pending_package_job reads it on the NEXT bring-up "
+        "(a different coroutine). CodeQL's single-pass dead-store analysis "
+        "misses the cross-method read, so the assignment looks dead.",
     ),
     (
         "py/unused-global-variable",

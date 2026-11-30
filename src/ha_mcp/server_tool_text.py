@@ -171,8 +171,8 @@ SEARCH_KEYWORDS: dict[str, str] = {
     # #2322: the Energy Dashboard's tariffs live in .storage/energy, not
     # in the state machine, so an agent hunting for electricity prices
     # searches entities, finds none, and invents input_number helpers.
-    # The docstring says "cost tariffs" but never "price", "peak" or
-    # "kWh" — the words agents actually query with — and the title reads
+    # The docstring names no tariffs, prices or "kWh" — the words agents
+    # actually query with — and the title reads
     # write-only ("Manage ..."), so lead the boost with the read verbs.
     "ha_manage_energy_prefs": (
         "read get inspect energy dashboard preferences prefs "
@@ -234,9 +234,11 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "to convert a blueprint-backed automation into an editable "
         "standalone one (the UI's Take control action). Omit "
         "`entity_id` to create a new automation. Reusing an entity_id targets "
-        "the same automation; changing its alias requires config_hash from a prior read. "
+        "the same automation. "
         "`enabled` turns it on or off and `run_actions` runs it now, with a "
-        "write or alone with `entity_id`.\n\n"
+        "write or alone with `entity_id`. `run_sequence` runs actions now "
+        "without storing them (the editor's Run on one action), in a call "
+        "without other modes, `enabled`, `run_actions` or `category`.\n\n"
         "For schema details, examples, and native-vs-template "
         "guidance, see ha_get_skill_guide or your locally "
         "installed skills."

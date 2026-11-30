@@ -12,9 +12,9 @@ You can also use ha-mcp with other AI clients. See the [Setup Wizard](https://ho
 
 ### Do I need the Home Assistant app (add-on)?
 
-**No.** The HA app is just one installation method. Most users run ha-mcp directly on their computer using `uvx` (recommended for Claude Desktop). To run ha-mcp inside Home Assistant itself, you can install it as the app (Home Assistant OS / Supervised) or via the [HA-MCP custom component](#custom-component-ha_mcp_tools)'s in-process server, which works on every installation type.
+**No.** The app is one installation method. The recommended one is the [HA-MCP integration](#custom-component-ha_mcp_tools)'s in-process server, which runs inside Home Assistant on every installation type. The app also runs inside Home Assistant (Home Assistant OS / Supervised). For advanced setups, Docker and the Python package run a standalone HTTP server.
 
-If you *do* run the app, you don't also need `uvx` — that would be a second, separate instance. HTTP-native clients (Cursor, Windsurf, Claude Code) connect straight to the app's URL, no proxy needed. Codex is HTTP-native too, but as of early 2026 its HTTP MCP support has a [known initialization bug](https://github.com/openai/codex/issues/11284) where it loads no tools; if you hit that, run ha-mcp locally over stdio with `uvx` instead.
+If you *do* run the app, you don't also need `uvx` — that would be a second, separate instance. HTTP-native clients can connect directly to the server URL. If the client has trouble connecting, use the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) for its connection options.
 
 **Don't run both for the same client.** If you switch to the app, remove any local/stdio entry from your client config — a Claude Desktop server running `uvx --python 3.14 ha-mcp@latest` with `HOMEASSISTANT_URL` / `HOMEASSISTANT_TOKEN` is the local version and bypasses the app entirely. Pointing both at the same Home Assistant can leave the connection wedged until you restart. The app's Claude Desktop config uses `npx mcp-remote` with the app's URL and **no** token.
 
@@ -28,13 +28,16 @@ If you *do* run the app, you don't also need `uvx` — that would be a second, s
 | Dashboards | No | Full dashboard management |
 | Cameras | No | Screenshot and analysis |
 
-Built-in = operate devices. ha-mcp = administer your system.
+Using Home Assistant’s built-in MCP server (`/api/mcp` or `/api/mcp/<api-id>`) to connect an external client to ha-mcp is unsupported. The ha-mcp tools listed under **Settings → System → AI** are intended for Home Assistant conversation agents, including Assist chat and voice.
+
+If you installed the ha-mcp app, use the MCP server URL from the app logs. For the embedded server, copy the connect URL from the **HA-MCP Server** entry’s **Configure** screen. For Docker and other installations, follow the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/).
 
 ### How do I open the ha-mcp settings page?
 
 ha-mcp ships a web settings page where you can enable, disable, and pin individual MCP tools, toggle feature flags and advanced (beta) settings, manage automatic backups, and review tool-approval requests. How you reach it depends on how ha-mcp is running:
 
-- **Claude Desktop / Claude Code / any stdio install (`uvx ha-mcp`):** a localhost settings server spawns automatically alongside the MCP process. The easiest way to find the URL is to **ask the AI** something like *"how do I open the ha-mcp settings page?"* — the URL is included in `ha_get_overview`'s response. You can also read it directly from `~/.ha-mcp/ui.url` (Windows: `%USERPROFILE%\.ha-mcp\ui.url`). The URL is bound to `127.0.0.1` only and gated by a random secret path generated on first launch and reused afterwards, so the URL stays stable. To rotate it, stop the sidecar with the **Permanently disable settings server** button at the bottom of the settings page's Server tab, then delete **both** `~/.ha-mcp/ui.state` and `~/.ha-mcp/ui.url`, and remove the `~/.ha-mcp/settings_ui_disabled` sentinel that button writes so the next launch spawns again. Deleting `ui.state` alone is not enough: the next startup re-seeds it from a surviving `ui.url` and serves the same secret path, and since the sidecar outlives the client that spawned it, quitting your client does not stop it.
+- **Local stdio is deprecated and unsupported.** [Migrate using settings export/import](https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio).
+- **Existing deprecated Python Local stdio install (`uvx ha-mcp`):** a localhost settings server spawns automatically alongside the MCP process. The easiest way to find the URL is to **ask the AI** something like *"how do I open the ha-mcp settings page?"* — the URL is included in `ha_get_overview`'s response. You can also read it directly from `~/.ha-mcp/ui.url` (Windows: `%USERPROFILE%\.ha-mcp\ui.url`). The URL is bound to `127.0.0.1` only and gated by a random secret path generated on first launch and reused afterwards, so the URL stays stable. To rotate it, stop the sidecar with the **Permanently disable settings server** button at the bottom of the settings page's Server tab, then delete **both** `~/.ha-mcp/ui.state` and `~/.ha-mcp/ui.url`, and remove the `~/.ha-mcp/settings_ui_disabled` sentinel that button writes so the next launch spawns again. Deleting `ui.state` alone is not enough: the next startup re-seeds it from a surviving `ui.url` and serves the same secret path, and since the sidecar outlives the client that spawned it, quitting your client does not stop it.
 - **Docker as a stdio server (`docker run --rm -i …` in a client config):** the settings server starts inside the container, bound to the container's own `127.0.0.1`, and writes its URL into the `ha-mcp-data` volume, so it is not reachable from your machine. Run ha-mcp as an HTTP server instead (the `ha-mcp-web` / Docker bullet below) to use the settings page.
 - **HA Custom Component (in-process server):** open the admin-only **HA-MCP** panel in the Home Assistant sidebar — it serves the settings page through Home Assistant itself, no URL or secret needed.
 - **HA App:** easiest is the **"Open Web UI"** button on the app page (served over Home Assistant ingress — no secret needed). For direct access outside the HA UI **on your trusted LAN**, the page lives behind the app's secret path: `http://<home-assistant-ip>:9583/<secret-path>/settings`. That URL is plain HTTP, so it carries the secret path in cleartext — don't use it across an untrusted network. Reach it remotely through ingress or an HTTPS reverse proxy instead (see the Remote bullet below). Find `<secret-path>` in the app's **Configuration** tab ("Secret path override") or in `/data/secret_path.txt`. The bare `:9583/settings` without the secret path is rejected for non-ingress callers.
@@ -215,13 +218,7 @@ brew install python@3.14
 Then force a refresh:
 
 ```bash
-uvx --python 3.14 --refresh ha-mcp@latest
-```
-
-If `uvx` still uses the old Python after installing 3.14, explicitly pin it by adding `--python 3.14` to your config args:
-
-```json
-"args": ["--python", "3.14", "ha-mcp@latest"]
+uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web
 ```
 
 ### SSL certificate errors (self-signed certificates)
@@ -235,24 +232,7 @@ If your Home Assistant uses HTTPS with a self-signed certificate or custom CA, y
    cat $(python3 -m certifi) /path/to/your-ca.crt > combined-ca-bundle.crt
    ```
 
-2. Mount it and set `SSL_CERT_FILE`. The bind source must be an **absolute** host path — your MCP client spawns `docker` from its own working directory, not the one you built the bundle in, so a `./` relative source resolves somewhere else:
-   ```json
-   {
-     "mcpServers": {
-       "home-assistant": {
-         "command": "docker",
-         "args": [
-           "run", "--rm", "-i",
-           "-e", "HOMEASSISTANT_URL=https://your-ha:8123",
-           "-e", "HOMEASSISTANT_TOKEN=your_token",
-           "-e", "SSL_CERT_FILE=/certs/ca-bundle.crt",
-           "-v", "/absolute/path/to/combined-ca-bundle.crt:/certs/ca-bundle.crt:ro",
-           "ghcr.io/homeassistant-ai/ha-mcp:latest"
-         ]
-       }
-     }
-   }
-   ```
+2. In the standalone Docker command from the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/), add `-v /absolute/path/to/combined-ca-bundle.crt:/certs/ca-bundle.crt:ro` and `-e SSL_CERT_FILE=/certs/ca-bundle.crt` before the image name.
 
 ### mcp-proxy fails with `ImportError: cannot import name 'request_ctx'`
 
@@ -273,25 +253,7 @@ In Claude Desktop this often shows up as the server briefly connecting, then "tr
 
 **Cause:** `uv` (which backs `uvx`) ships its own bundled root-certificate store and ignores the operating-system certificate store by default. If anything on your machine intercepts HTTPS — a corporate proxy, Zscaler, or antivirus with HTTPS/SSL scanning (Kaspersky, ESET, Bitdefender, etc.) — it presents a certificate chained to a root your OS trusts but `uv`'s bundled store does not, producing `UnknownIssuer`. This is most common on Windows.
 
-**Fix:** point `uv` at the OS native certificate store by adding `UV_NATIVE_TLS=1` to the server's `env` block:
-
-```json
-{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "uvx",
-      "args": ["--python", "3.14", "ha-mcp@latest"],
-      "env": {
-        "HOMEASSISTANT_URL": "http://homeassistant.local:8123",
-        "HOMEASSISTANT_TOKEN": "your_long_lived_token",
-        "UV_NATIVE_TLS": "1"
-      }
-    }
-  }
-}
-```
-
-The equivalent `--native-tls` flag also works, but it is a global `uv` option, so it must come before the package name. See [#1506](https://github.com/homeassistant-ai/ha-mcp/issues/1506).
+**Fix:** follow the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) steps for uvx (Python). Set the Home Assistant URL and token in the same terminal, then start the server with `uvx --native-tls --python 3.14 --from ha-mcp@latest ha-mcp-web`. See [#1506](https://github.com/homeassistant-ai/ha-mcp/issues/1506).
 
 Connecting to the HA app through `npx mcp-remote` instead? Node.js also ignores the operating-system certificate store by default. Set `NODE_EXTRA_CA_CERTS` in that config's `env` block to the path of the intercepting proxy's root certificate (a `.pem` file), as described in [mcp-remote's VPN certificate notes](https://github.com/punkpeye/mcp-remote#vpn-certs).
 
@@ -302,24 +264,7 @@ If you see `Failed to install: pywin32` or `os error 32` ("file is used by anoth
 1. The MCP Python SDK requires `pywin32` on Windows even though server-only users don't need it ([python-sdk#2233](https://github.com/modelcontextprotocol/python-sdk/issues/2233))
 2. `uv` has a known issue installing `pywin32` on Windows ([uv#17679](https://github.com/astral-sh/uv/issues/17679))
 
-**Workaround — use Docker:**
-
-```json
-{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "docker",
-      "args": [
-        "run", "--rm", "-i",
-        "-v", "ha-mcp-data:/home/mcpuser/.ha-mcp",
-        "-e", "HOMEASSISTANT_URL=http://host.docker.internal:8123",
-        "-e", "HOMEASSISTANT_TOKEN=your_token",
-        "ghcr.io/homeassistant-ai/ha-mcp:latest"
-      ]
-    }
-  }
-}
-```
+**Workaround:** Choose Docker in the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) and connect your client to its HTTP URL.
 
 See [#672](https://github.com/homeassistant-ai/ha-mcp/issues/672) for details.
 
@@ -558,7 +503,7 @@ If you're seeing fewer tools than expected or outdated behavior, `uvx` may be us
 uv cache clean
 
 # Force refresh to latest version
-uvx --python 3.14 --refresh ha-mcp@latest
+uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web
 ```
 
 **Verify the version:**
@@ -597,11 +542,8 @@ If the old tool list is still there after a refresh, delete the connector on tha
 
 ### Antigravity client troubleshooting
 
-- **"Unexpected server output" error:** Add `FASTMCP_SHOW_SERVER_BANNER=false` to your stdio env config. This disables the startup banner that Antigravity misinterprets as unexpected output.
 - **"EOF" errors:** Use absolute paths for the command, not relative paths.
-- **First run timeout:** Run `uvx --python 3.14 ha-mcp@latest --version` in your terminal first to download and cache the package before Antigravity tries to start it.
 - **`sending "subscriptions/listen": failed to connect (session ID: ): session not found`:** A bug in Antigravity's built-in MCP client, not a server or config problem: it opens a `subscriptions/listen` stream the server never offered, then misreads the spec-mandated `404 Method not found` reply as a lost session (request sequence in [#2545](https://github.com/homeassistant-ai/ha-mcp/issues/2545); fixed in Go MCP SDK v1.8.0 by [modelcontextprotocol/go-sdk#1193](https://github.com/modelcontextprotocol/go-sdk/pull/1193), which Antigravity has not shipped yet; the same error is reported in [google-antigravity/antigravity-cli#877](https://github.com/google-antigravity/antigravity-cli/issues/877)). Until Antigravity ships a fix, connect through the `mcp-remote` stdio bridge: `"command": "npx", "args": ["-y", "mcp-remote", "<your MCP server URL>"]` (append `"--allow-http"` for a LAN `http://` URL).
-- **Tools load but fail when called:** Try switching to stdio mode instead of HTTP. HTTP mode can experience "connection closed" or reconnection errors with this client.
 - **Connection issues after config changes:** Restart the Agent session in Antigravity after saving any config changes.
 
 ### Claude.ai connection issues
@@ -641,10 +583,10 @@ The legacy fallback is the same self-hosted authorization path used for [Google 
 Before setting up a client, you can run a quick smoke test against the public demo server to confirm `uvx` is installed and ha-mcp launches correctly:
 
 ```bash
-HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 ha-mcp@latest
+MCP_HOST=127.0.0.1 HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 --from ha-mcp@latest ha-mcp-web
 ```
 
-This starts ha-mcp in stdio mode connected to the public demo Home Assistant instance. Press **Ctrl+C** to stop. If it launches without errors, your environment is ready — replace the URL and token with your own values to connect to your Home Assistant.
+Leave the terminal open. Connect your client to http://127.0.0.1:8086/mcp and ask it to list the demo lights. Press Ctrl+C in the terminal to stop the server.
 
 ### Keep ha-mcp-web running in the background
 
@@ -1061,18 +1003,42 @@ dimension. What it covers:
   with `domain: script` and that key as `service`, is concealed as not-found
   too. A script or automation body that calls `script.<storage key>`, a raw
   `trace/*` command or result naming the key, and an `ha_read_file` /
-  `ha_config_get_yaml` read or `ha_write_file(edits=)` edit of a file that
-  defines a hidden item are refused. A file defines one when Home Assistant's
-  loader takes part of the item's definition from it: `scripts.yaml`,
-  `scenes.yaml` and `automations.yaml`, a package, or any file pulled in with
-  `!include` or `!include_dir_*`. The whole file counts, even when only a
-  `tail_lines` or `yaml_path` slice is asked for. A copy Home Assistant does
-  not load stays readable. A file that holds a single value, or no text at all
-  (only numbers, booleans or nulls), can stay readable too: `!include` names
-  the included value after the including file, and `!include_dir_merge_list`
-  keeps only each file's items. Core's log files and `secrets.yaml` are not
-  checked. If the configuration does not load, or the component cannot be
-  reached or lacks the check, these reads and edits are refused. Elsewhere,
+  `ha_config_get_yaml` read, an `ha_write_file` write or an `ha_delete_file`
+  delete of a file that defines a hidden item are refused, the write and
+  delete before their auto-backup is taken. A file defines a hidden item when
+  Home Assistant's loader takes part of the item's definition from it:
+  `scripts.yaml`, `scenes.yaml` and `automations.yaml`, a package, or any file
+  pulled in with `!include` or `!include_dir_*`. The whole file counts, even
+  when only a `tail_lines` or `yaml_path` slice is asked for. A copy Home
+  Assistant does not load passes this check, including a file an agent makes
+  into such a copy by rewriting the file that includes it: the check reads the
+  files on disk, not the configuration Home Assistant has loaded. A file that
+  holds a single value, or no text at all (only numbers, booleans or nulls), can
+  pass it too: `!include` names the included value after the including file,
+  and `!include_dir_merge_list` keeps only each file's items. What such a read
+  returns is still scanned like any other output. Core's log files
+  and `secrets.yaml` are not checked. `ha_manage_backup(scope="edits")` likewise
+  refuses to show, compare, restore or take a backup of a file that defines a
+  hidden item, and a legacy backup that could not be read or whose name does not
+  map to exactly one file. Any backup whose file no longer defines the item
+  stays readable, including one taken by an `ha_config_set_yaml` write, which is
+  not checked.
+  If the configuration does not load, or the component cannot be reached or
+  lacks the check, these calls are refused, except that a broken configuration
+  stays repairable: while it does not load, a whole-file `ha_write_file`, a
+  confirmed `ha_delete_file` and a backup `restore` still run, so the backup
+  such a write, delete or restore takes is not checked and can hold a hidden
+  definition.
+  An agent can cause that state itself, with a YAML error in an included
+  file it may write. Such a backup is taken even of a file the file tools
+  may read but not change, and it turns readable once the configuration
+  loads again and the file no longer defines the item. A hidden definition
+  in a file these calls can replace (by default one under `www/`, `themes/`,
+  `custom_templates/` or `dashboards/`, plus any folder added in the File &
+  YAML Tools permissions, or one a backup `restore` puts back) is therefore
+  not concealed from an agent set on reading it, and one in any other file
+  once that file no longer defines it.
+  Elsewhere,
   because keys and ids now count, enforce mode can also refuse a read that
   only shares a hidden entity's key or id.
   An automation's bare `identifier` is only ever read as its config `id`.
@@ -1215,6 +1181,22 @@ automation:
             clickAction: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
             url: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
 ```
+
+A dashboard shortcut has no token to name, so it can ask for the pending list
+itself. `/ha-mcp?tab=tool-security-policies&focus=pending` opens the tab and
+scrolls to the list once it has rendered:
+
+```yaml
+type: button
+name: Approvals
+icon: mdi:shield-check
+tap_action:
+  action: navigate
+  navigation_path: /ha-mcp?tab=tool-security-policies&focus=pending
+```
+
+A link that does carry a `token` still scrolls to that request's card; `focus`
+only applies when no token is given.
 
 The event data carries `token`, `tool_name`, `args`, `created_at` and
 `expires_at`, plus `matched_rule` whenever a rule matched the call. A policy

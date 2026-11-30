@@ -50,6 +50,7 @@ files:
 message: |
   Do not type a frame Home Assistant Core sends over its WebSocket (a command
   result, a login answer, an event, a pong). Connect to the real Core in the test
-  (`core_client`, `hass_ws_client`) and let it answer. See tests/AGENTS.md,
+  (`core_client`, `hass_ws_client`) and let it answer. A dict an assert
+  compares is not refused. See tests/AGENTS.md,
   "Unit Tests Run on Real Home Assistant Core".
 severity: error

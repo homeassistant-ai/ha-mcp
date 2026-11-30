@@ -7,7 +7,13 @@ for why the plugin is loaded here rather than from its entry point.
 
 import pytest
 
-pytest_plugins = ["pytest_homeassistant.plugins", "tests.core_stand_in_guard"]
+pytest_plugins = [
+    "pytest_homeassistant.plugins",
+    "tests.core_stand_in_guard",
+    "tests.executor_job_guard",
+    "tests.release_finished_core",
+    "tests.sys_path_dedupe",
+]
 
 
 @pytest.fixture

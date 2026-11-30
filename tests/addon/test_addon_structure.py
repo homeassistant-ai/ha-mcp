@@ -239,8 +239,17 @@ class TestAddonStructure:
                     f"config.yaml no longer declares in `schema:`: {orphaned}. "
                     "Supervisor renders nothing for them — delete the entries."
                 )
-                for key in sorted(schema_keys):
-                    entry = configuration.get(key)
+                # A nested group's options are labelled from its ``fields``.
+                expected = [
+                    (key, configuration.get(key)) for key in sorted(schema_keys)
+                ]
+                expected += [
+                    (f"{key}.fields.{child}", (entry.get("fields") or {}).get(child))
+                    for key, entry in list(expected)
+                    if entry is not None and isinstance(cfg["schema"][key], dict)
+                    for child in cfg["schema"][key]
+                ]
+                for key, entry in expected:
                     assert entry is not None, (
                         f"{tf} is missing a `configuration.{key}` entry for the "
                         "schema field declared in config.yaml"

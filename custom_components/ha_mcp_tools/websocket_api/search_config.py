@@ -20,6 +20,7 @@ from .registry import (
     _iter_config_entries,
     _iter_states,
     _plainify,
+    _reg_entity,
     _reg_entity_id,
     _RegistryView,
 )
@@ -39,10 +40,14 @@ def search_config_surface(
     partial_reasons: list[str],
     diagnostics: dict[str, int],
     saved_bodies: dict[str, dict[str, Any]] | None,
+    references: set[str],
     secret_values: frozenset[str] = frozenset(),
     omit: Callable[[Any], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Score one config domain's loaded entities (raw_config indexed, not emitted for YAML).
+
+    An entity in ``references`` (Core's Related set) is listed even when its
+    text does not match.
 
     ``omit`` is the enforcing search's test for a record that names a hidden
     entity (``hidden_reference._hidden_reference_test``); such a record is left out.
@@ -76,9 +81,9 @@ def search_config_surface(
                 exact=exact,
                 secret_values=secret_values,
             )
-            if scored is None:
+            if scored is None and entity_id not in references:
                 continue
-            score, match_in_name, match_in_config = scored
+            score, match_in_name, match_in_config = scored or (100, False, False)
         # Search matches the running configuration. Return the editor's saved
         # definition by ID; Core can normalize action syntax during loading.
         config_out = saved_bodies.get(item_id) if saved_bodies and item_id else None
@@ -100,6 +105,7 @@ def search_config_surface(
             "score": score,
             "match_in_name": match_in_name,
             "match_in_config": match_in_config,
+            "match_in_references": entity_id in references,
             "config": config_out,
         }
         if missing_editor_body:
@@ -273,12 +279,16 @@ def _search_helpers(
     match_all: bool,
     exact: bool,
     include_config: bool,
+    references: set[str],
     secret_values: frozenset[str] = frozenset(),
     flow_domains: frozenset[str] = FLOW_HELPER_DOMAINS,
     custom_domains: frozenset[str] = frozenset(),
     omit: Callable[[Any], bool] | None = None,
 ) -> list[dict[str, Any]]:
-    """Index collection helpers (states) + flow helpers (config-entry options).
+    """Index collection helpers (states) + flow helpers (config-entry options),
+    plus the YAML groups and persons in ``references`` (Core's Related set),
+    as ``kind: "reference"``. A group helper Core relates is already listed
+    by its config entry.
 
     An entry of a custom-only domain is matched on its title only and emitted with
     ``options: None`` and ``options_withheld`` (see
@@ -352,6 +362,29 @@ def _search_helpers(
             omit=omit,
         )
     )
+    listed = {
+        key for rec in results for key in (rec.get("entity_id"), rec.get("entry_id"))
+    } - {None}
+    for entity_id in references:
+        reg = _reg_entity(view, entity_id)
+        if entity_id in listed or getattr(reg, "config_entry_id", None) in listed:
+            continue
+        state = hass.states.get(entity_id)
+        name = state.name if state else entity_id
+        if omit and omit((entity_id, name, state.attributes if state else {})):
+            continue
+        results.append(
+            {
+                "entity_id": entity_id,
+                "name": name,
+                "helper_type": entity_id.partition(".")[0],
+                "kind": "reference",
+                "score": 100,
+                "match_in_name": False,
+                "match_in_config": False,
+                "match_in_references": True,
+            }
+        )
     return results
 
 

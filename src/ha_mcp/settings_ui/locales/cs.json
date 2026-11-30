@@ -29,6 +29,9 @@
     "tabs.accessibility": "Přístupnost",
     "notice.restart_required": "⚠ Změny byly uloženy. Aby se projevily, restartujte HA-MCP. Při příštím spuštění HA-MCP zcela odstraní zakázané nástroje ze seznamu nástrojů MCP. Poté v AI klientoch znovu připojte nebo aktualizujte server MCP (např. aktualizujte seznam nástrojů na claude.ai; v ChatGPT otevřete Settings, poté nastavení pluginu, vyberte konektor a klikněte na Refresh tools; odpojte a znovu připojte vlastní konektor Claude Desktop; nebo ukončete a znovu otevřete Claude Desktop pro server v claude_desktop_config.json), aby se seznam nástrojů načetl, a poté zahajte novou konverzaci. Restartování aplikaci (doplňku) nebo Home Assistant NEAKTUALIZUJE mezipaměť seznamu nástrojů vašeho klienta. ChatGPT někdy nadále poskytuje seznam nástrojů ze své mezipaměti i po odebrání a opětovném přidání konektoru – pokud nástroje stále chybí, smažte konektor a vytvořte nový pod jiným názvem.",
     "notice.shared_settings": "Funkce platné pro celý server (vyhledávání nástrojů, úpravy konfigurace YAML, nástroje souborového systému atd.) se objevují jak na kartě <strong>Server Settings</strong>, tak na stránce Konfigurace aplikace (doplňku); v obou případech jde o totožné nastavení. Po restartování aplikace (doplňku) zůstává jedno rozhraní synchronizované s druhým. Změny vyžadují restartování HA-MCP.",
+    "notice.embedded_settings": "Funkce platné pro celý server, jako je vyhledávání nástrojů, úpravy konfigurace YAML a nástroje souborového systému, můžete spravovat v <strong>nastavení serveru</strong>. Pro projevení změn restartujte HA-MCP. Nastavení připojení a oznámení při spuštění otevřete na stránce integrace výběrem ozubeného kola vedle položky <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Pokročilá nastavení integrace",
+    "notice.integration_settings_embedded_only": "(pouze pro vložené instalace)",
     "notice.env_pins": "Nástroje uvedené v proměnných prostředí <code>DISABLED_TOOLS</code> nebo <code>PINNED_TOOLS</code> jsou zamčené pouze pro čtení; chcete-li je upravit zde, zrušte nastavení proměnné prostředí. Přepínače připnutí se projeví pouze tehdy, když je povoleno vyhledávání nástrojů (karta Server Settings nebo stránka Konfigurace aplikace (doplňku)).",
     "actions.restart_addon": "Restartovat aplikaci (doplněk)",
     "actions.save": "Uložit",
@@ -145,7 +148,7 @@
     "visibility.boundary": "Bez režimu vynucení (níže) jde o redukci šumu, nikoli o řízení přístupu: skrytá entita je stále vrácena přímým čtením jejího entity_id a stále se objevuje v obsahu automatizací, řídicích panelů a šablon. Nespoléhejte se na samotný filtr jako na bezpečnostní hranici.",
     "visibility.enabled": "Povolit filtr viditelnosti entit",
     "visibility.enforce.title": "Režim vynucení",
-    "visibility.enforce.help": "Rozšiřuje filtr z přehledového a úklidového vyhledávání na všechna čtení nástrojů kromě ha_report_issue ve výchozím nastavení. Přímé čtení skryté entity vrátí „nenalezeno“ a čtení obsahu, které by ji odhalilo, je odmítnuto. Výjimka pro nástroj pro hlášení se ovládá níže. Jde o snahu o skrytí před náhodným vystavením, nikoli o zabezpečenou bezpečnostní hranici. Může také odmítnout více, než je nutné: čtení, které sdílí pouze klíč nebo ID skrytého skriptu, scény nebo automatizace, může být rovněž odmítnuto.",
+    "visibility.enforce.help": "Rozšiřuje filtr z úklidu vyhledávání a přehledu na každé čtení nástroje kromě výchozího ha_report_issue. Přímé čtení skryté entity vrátí \"nenalezeno\" a čtení obsahu, které by ji zobrazil, je odmítnuto. Výjimka pro nástroj pro hlášení je ovládána níže. Jedná se o snahu o skrytí před náhodným vystavením, nikoli o zabezpečenou bezpečnostní hranici. Může také odmítnout více, než je nutné: čtení, které sdílí pouze klíč nebo ID skrytého skriptu, scény nebo automatizace, může být také odmítnuto. Dokud je skript, scéna nebo automatizace skrytá, nástroje pro konfigurační soubory (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) odmítnou soubor, který ji definuje, a ha_manage_backup odmítne zobrazit, porovnat, obnovit nebo vytvořit zálohu tohoto souboru.",
     "visibility.enforce.only_enforced": "Udělat skryté entity nečitelnými napříč čteními nástrojů (kromě hlášení problémů ve výchozím nastavení)",
     "visibility.enforce.report_issue_help": "Dokud je toto vypnuto, ha_report_issue a veškerý jeho diagnostický výstup – včetně protokolů – zůstávají mimo režim vynucení při každém volání, a to i když jsou data o viditelnosti v pořádku nebo nedostupná. Zapněte toto nastavení pro prohledání a odmítnutí tohoto nástroje stejně jako u jiných čtení.",
     "visibility.enforce.restrict_report_issue": "Použít režim vynucení na ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "Nástroje zde uvedené jsou vynuceně vypnuty a uzamčeny ve webovém uživatelském rozhraní Nastavení (karta Nástroje) — nelze je tam znovu povolit, aniž byste nejprve zrušili toto nastavení. Malá sada povinných nástrojů (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) nelze zakázat a zůstávají spuštěny, i když jsou zde uvedeny. ha_get_skill_guide lze zakázat pouze, když je vypnut režim přísných osvědčených postupů (enable_strict_mandatory_bps). Názvy nástrojů oddělené čárkami (např. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Připnuté nástroje (oddělené čárkami)",
     "addon.pinned_tools.description": "Nástroje zde uvedené jsou uzamčeny jako připnuté — zobrazují se v horní části karty Nástroje a nelze je odepnout z webového uživatelského rozhraní Nastavení, aniž byste nejprve zrušili toto nastavení. Užitečné v kombinaci s vyhledáváním nástrojů. Názvy nástrojů oddělené čárkami.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Pro Cloudflare Tunnel směřující na port této aplikace (doplňku) za aplikací Cloudflare Access, jako je například ta s Managed OAuth. Jakmile jsou vyplněna obě pole, požadavek přicházející přes Cloudflare vyžaduje platný přístupový token pro tuto aplikaci, jinak obdrží chybu 403. Klienti v rámci vaší místní sítě a Home Assistant Ingress jej nepotřebují. Volání aplikace Webhook Proxy, která se do Home Assistant dostávají přes Cloudflare, jsou odmítnuta. Vyžaduje restart.",
+    "addon.cloudflare_access.team_domain.name": "Doména týmu",
+    "addon.cloudflare_access.team_domain.description": "Název nebo doména vašeho týmu v Cloudflare Zero Trust, například myteam nebo myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Značka publika aplikace (AUD)",
+    "addon.cloudflare_access.audience.description": "Značka publika aplikace (AUD) pro aplikaci Access, kterou najdete v jejích Dalších nastaveních v Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Nahradit úplný katalog nástrojů vyhledáváním. Snižuje klidový kontext přibližně o 90 %, na asi 5 tisíc tokenů. ⚠️ NEZAPÍNEJTE toto v klientech s vlastním vestavěným vyhledáváním nástrojů / odloženými nástroji (claude.ai, Claude Desktop, Claude Code) – obě vrstvy vyhledávání se střetávají a vestavěné vyhledávání nástrojů v klientovi je zde lepší volbou; nechte to vypnuté. Zda jsou nástroje odloženy, závisí na kombinaci vašeho klienta a modelu: použijte toto, když vaše nastavení načítá celý katalog předem – modely bez nativních odložených nástrojů (např. Gemini, lokální modely kompatibilní s OpenAI, Claude Haiku), klienti, kteří vkládají všechna schémata nástrojů bez ohledu na model (např. GitHub Copilot CLI), nebo menší kontextová okna. Některé modely Codex a ChatGPT také obsahují odložené nástroje – ověřte si funkce přímo u svého klienta/modelu, abyste to nenechávali zbytečně zapnuté. Nástroje se vyhledávají přes ha_search_tools a spouštějí se přes kategorizované proxy (read/write/delete). Vyžaduje restart aplikace (doplněku), aby se projevila změna – poté znovu připojte nebo obnovte MCP server ve svém AI klientovi, aby se znovu načetl seznam nástrojů. Samotný restart aplikace (doplněku) NEAKTUALIZUJE mezipaměť seznamu nástrojů klienta; toto platí po změně jakéhokoli nastavení zde.",
     "policies.global.event_decisions.label": "Povolit schválení/zamítnutí z událostí Home Assistant",
     "policies.global.event_decisions.help": "Ve výchozím nastavení vypnuto. Pokud je zapnuto, událost <code>ha_mcp_approval_response</code> obsahující token čekajícího požadavku, rozhodnutí a níže uvedený PIN o tomto požadavku rozhodne — takže vaše vlastní automatizace oznámení jej může schválit z telefonu. Před zapnutím je vyžadován PIN.",
@@ -619,7 +628,7 @@
     },
     "ha_config_get_automation": {
       "title": "Získat konfiguraci automatizace",
-      "description": "Získat uloženou konfiguraci automatizace v Home Assistant."
+      "description": "Získat konfiguraci automatizace v Home Assistant."
     },
     "ha_config_get_calendar_events": {
       "title": "Získat události kalendáře",
@@ -747,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Vyhodnotit šablonu",
-      "description": "Provede vykreslení šablony Jinja2 nebo kontrolu podmínki automatizace v Home Assistant."
+      "description": "Provede vykreslení šablony Jinja2, kontrolu podmínky automatizace nebo čekání na spouštěč v Home Assistant."
     },
     "ha_get_app": {
       "title": "Získat aplikace (doplňky)",
@@ -843,7 +852,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Spravovat předvolby energetického panelu",
-      "description": "Spravuje předvolby panelu Energy v Home Assistant: síť / solární /"
+      "description": "Spravovat předvolby panelu Energy v Home Assistant."
     },
     "ha_manage_hacs": {
       "title": "Spravovat Marketplace",

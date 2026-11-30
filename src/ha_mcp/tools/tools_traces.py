@@ -20,6 +20,7 @@ from .helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
+    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     safe_progress,
@@ -30,7 +31,6 @@ from .trace_diagnostics import _gather_diagnostics
 from .trace_logbook import TraceLogbook, fetch_trace_logbook
 from .trace_lookup import (
     ContextTraceMatch,
-    _raise_trace_ws_failure,
     _requested_sections,
     resolve_context_trace,
     resolve_global_context,
@@ -348,7 +348,10 @@ class TraceTools:
           resolving the context id, and is 0 when Core's own-context map
           answered.
         - `logbook_entries`, `logbook_transport`, `logbook_total` and
-          `logbook_truncated` describe the run's logbook rows.
+          `logbook_truncated` describe the run's logbook rows. `logbook_total`
+          is null only when the read stopped before counting them all; then
+          `logbook_total_lower_bound` says how many were seen. Read the rest
+          of a truncated run with ha_get_logs(source='logbook', context_id=...).
         """
         try:
             if run_id is not None and context_id is not None:
@@ -487,8 +490,9 @@ class TraceTools:
                 }
             )
             if not result.get("success"):
-                _raise_trace_ws_failure(
-                    result.get("error", "Failed to retrieve trace"),
+                raise_core_refusal(
+                    "trace/get failed",
+                    result,
                     {
                         "entity_id": entity_id,
                         "domain": domain,
@@ -546,8 +550,9 @@ class TraceTools:
         result = await self._client.send_websocket_message(message)
 
         if not result.get("success"):
-            _raise_trace_ws_failure(
-                result.get("error", "Failed to list traces"),
+            raise_core_refusal(
+                "trace/list failed",
+                result,
                 {"entity_id": entity_id, "domain": domain, "item_id": item_id},
             )
 
@@ -615,6 +620,8 @@ def _add_context_match(
     detail["context_id"] = context_id
     detail["context_match"] = match.match
     detail["context_scanned"] = match.scanned
+    if match.warning:
+        detail.setdefault("warnings", []).append(match.warning)
     if match.other_matches:
         detail["context_other_matches"] = list(match.other_matches)
 
@@ -749,6 +756,7 @@ _TRACE_METADATA_KEYS = frozenset(
         "logbook_entries",
         "logbook_transport",
         "logbook_total",
+        "logbook_total_lower_bound",
         "logbook_truncated",
     }
 )
@@ -788,6 +796,8 @@ def _format_detailed_trace(
         if logbook.transport is not None:
             result["logbook_transport"] = logbook.transport
         result["logbook_total"] = logbook.total
+        if logbook.lower_bound is not None:
+            result["logbook_total_lower_bound"] = logbook.lower_bound
         result["logbook_truncated"] = logbook.truncated
     if sections:
         result = _filter_trace_sections(result, sections)

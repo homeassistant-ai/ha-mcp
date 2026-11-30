@@ -47,6 +47,7 @@ async def snapshot_of_movie(
     await core_client.upsert_scene_config(
         {"name": "Changed", "entities": dict(TV_ON)}, "movie"
     )
+    await hass.async_block_till_done()
     return path.name
 
 
@@ -63,6 +64,7 @@ async def test_the_restore_writes_the_scene_the_snapshot_holds(
     hass: HomeAssistant, backup_manager: BackupManager, snapshot_of_movie: str
 ) -> None:
     outcome = await backup_manager.restore_snapshot(snapshot_of_movie)
+    await hass.async_block_till_done()
 
     names = {s["id"]: s["name"] for s in await stored_scenes(hass)}
     assert names == {"movie": "Movie", "other": "Other"}
@@ -89,6 +91,7 @@ async def snapshot_of_deleted_movie(
     path = await backup_manager.maybe_snapshot("scene", "movie", force=True)
     assert path is not None
     await core_client.delete_scene_config("movie")
+    await hass.async_block_till_done()
     if request.param == "deleted_and_taken":
         er.async_get(hass).async_update_entity(
             "scene.other", new_entity_id="scene.movie"
@@ -134,6 +137,8 @@ async def test_a_deleted_scene_comes_back_under_its_own_key(
     hass: HomeAssistant, backup_manager: BackupManager, snapshot_of_deleted_movie: str
 ) -> None:
     outcome = await backup_manager.restore_snapshot(snapshot_of_deleted_movie)
+    # Core answers the write before its scene reload finishes updating the registry.
+    await hass.async_block_till_done()
 
     names = {s["id"]: s["name"] for s in await stored_scenes(hass)}
     assert names == {"movie": "Movie", "other": "Other"}

@@ -160,6 +160,18 @@
   </div>
 </div>
 <main id="main-content" tabindex="-1" style="outline:none">
+<div id="localStdioStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="localStdioWarning" hidden>
+  <div class="ha-alert ha-alert-warning">
+    <svg class="ha-alert-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/>
+    </svg>
+    <div class="ha-alert-body">
+      <span data-i18n="notice.stdio.deprecated">Local stdio is deprecated and unsupported. Export your settings, then move to the HA-MCP integration (recommended) or another supported installation.</span>
+      <a href="https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio" data-i18n="notice.stdio.migrate">Migration guide</a>
+    </div>
+  </div>
+</div>
 <div class="tabs" role="tablist" aria-label="Settings sections" data-i18n-aria-label="tabs.aria">
   <button class="tab active" data-panel="tools" role="tab" id="tab-tools" aria-controls="panel-tools" aria-selected="true" data-i18n="tabs.tools">Tools</button>
   <button class="tab" data-panel="server" role="tab" id="tab-server" aria-controls="panel-server" aria-selected="false" tabindex="-1" data-i18n="tabs.server">Server Settings</button>
@@ -184,12 +196,23 @@
   <button class="restart-btn" id="restartBtn" style="display:none" data-i18n="actions.restart_addon">Restart App (add-on)</button>
 </div>
 <div class="panel active" id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" tabindex="0">
-  <div class="readonly-notice" data-i18n-html="notice.shared_settings">
-    Server-wide features (Tool Search, YAML config editing, filesystem
-    tools, etc.) appear in both the <strong>Server Settings</strong>
-    tab and the App (add-on) Configuration page; they're the same settings
-    either way. Either surface stays in sync with the other after the
-    App (add-on) restarts. Changes require HA-MCP to be restarted.
+  <div class="readonly-notice" id="sharedSettingsNotice">
+    <span data-i18n-html="notice.shared_settings">
+      Server-wide features (Tool Search, YAML config editing, filesystem tools, etc.) appear in both the
+      <strong>Server Settings</strong> tab and the app (add-on) Configuration page; they're the same settings
+      either way. Either surface stays in sync with the other after the app (add-on) restarts.
+      Changes require HA-MCP to be restarted.
+    </span>
+    <span hidden data-i18n-html="notice.embedded_settings">
+      Manage server-wide features such as Tool Search, YAML config editing, and filesystem tools in
+      <strong>Server Settings</strong>. Restart HA-MCP to apply changes. For connection settings and the
+      startup notification, open the integration page and select the gear next to <strong>HA-MCP Server</strong>.
+    </span>
+    <div>
+      <a id="integrationSettingsLink" role="link" aria-disabled="true" target="_blank" rel="noreferrer"
+         data-i18n="notice.integration_settings_link">Advanced integration settings</a>
+      <span data-i18n="notice.integration_settings_embedded_only">(embedded installations only)</span>
+    </div>
   </div>
   <div class="pin-notice show" id="pinNotice" data-i18n-html="notice.env_pins">
     Tools listed in the <code>DISABLED_TOOLS</code> or <code>PINNED_TOOLS</code>
@@ -604,7 +627,7 @@
 
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="visibility.enforce.title">Enforce mode</h2>
-    <p class="a11y-section-help" data-i18n="visibility.enforce.help">Extends the filter from decluttering search and overview to every tool read except ha_report_issue by default. A direct read of a hidden entity returns &ldquo;not found&rdquo;, and a content read that would surface one is refused. The report-tool exception is controlled below. Best-effort concealment against incidental exposure, not a hardened security boundary.</p>
+    <p class="a11y-section-help" data-i18n="visibility.enforce.help">Extends the filter from decluttering search and overview to every tool read except ha_report_issue by default. A direct read of a hidden entity returns &ldquo;not found&rdquo;, and a content read that would surface one is refused. The report-tool exception is controlled below. Best-effort concealment against incidental exposure, not a hardened security boundary. It can also refuse more than needed: a read that only shares a hidden script, scene or automation&rsquo;s key or ID may be refused too. While a script, scene or automation is hidden, the config-file tools (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) refuse a file that defines it, and ha_manage_backup refuses to view, compare, restore or take a backup of that file.</p>
     <label class="a11y-option"><input type="checkbox" id="visibility-enforce"> <span data-i18n="visibility.enforce.only_enforced">Make hidden entities unreadable across tool reads (except issue reports by default)</span></label>
     <p class="a11y-section-help" data-i18n="visibility.enforce.report_issue_help">While this is off, ha_report_issue and all of its diagnostic output&mdash;including logs&mdash;stay outside enforce mode on every call, even when visibility data is healthy or unavailable. Turn it on to scan and refuse that tool like other reads.</p>
     <label class="a11y-option"><input type="checkbox" id="visibility-restrict-report-issue"> <span data-i18n="visibility.enforce.restrict_report_issue">Apply enforce mode to ha_report_issue</span></label>

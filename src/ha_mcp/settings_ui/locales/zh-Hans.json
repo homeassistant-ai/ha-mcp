@@ -29,6 +29,9 @@
     "tabs.accessibility": "无障碍",
     "notice.restart_required": "⚠ 更改已保存。请重新启动 HA-MCP 以使更改生效。在下次启动时，HA-MCP 将从 MCP 工具列表中完全移除已禁用的工具。然后，在您的 AI 客户端中重新连接或刷新 MCP 服务端（例如：在 claude.ai 上刷新工具列表；在 ChatGPT 中打开“Settings”，然后进入插件设置，选择连接器并点击“Refresh tools”；断开并重新连接 Claude Desktop 自定义连接器；或者对于 claude_desktop_config.json 中的服务端，退出并重新打开 Claude Desktop）以重新加载工具列表，随后开始一项新对话。仅重新启动应用（加载项）或 Home Assistant 不会刷新客户端缓存的工具列表。即使在移除并重新添加连接器后，ChatGPT 有时仍会继续提供其缓存的工具列表——如果工具仍然缺失，请删除该连接器并使用不同的名称创建一个新连接器。",
     "notice.shared_settings": "服务器范围内的功能（工具搜索、YAML 配置编辑、文件系统工具等）同时显示在 <strong>服务器设置</strong> 标签页和应用（附加组件）配置页面中；两处的设置完全相同。应用（附加组件）重启后，任一界面的设置都会与另一界面保持同步。更改需要重启 HA-MCP。",
+    "notice.embedded_settings": "在<strong>服务器设置</strong>中管理服务器范围的功能，例如工具搜索、YAML 配置编辑和文件系统工具。重新启动 HA-MCP 以应用更改。有关连接设置和启动通知，请打开集成页面并选择 <strong>HA-MCP Server</strong> 旁边的齿轮图标。",
+    "notice.integration_settings_link": "高级集成设置",
+    "notice.integration_settings_embedded_only": "（仅限嵌入式安装）",
     "notice.env_pins": "在 <code>DISABLED_TOOLS</code> 或 <code>PINNED_TOOLS</code> 环境变量中列出的工具已被锁定为只读状态；如需在此处进行编辑，请取消设置该环境变量。置顶切换开关仅在启用工具搜索时（“服务器设置”标签页或应用（附加组件）配置页面）才会生效。",
     "actions.restart_addon": "重启应用（附加组件）",
     "actions.save": "保存",
@@ -145,7 +148,7 @@
     "visibility.boundary": "在未启用下方的强制模式时，这只是降噪，而非访问控制：被隐藏的实体仍会在直接读取其 entity_id 时返回，并仍会出现在自动化、仪表盘和模板内容中。请勿仅依赖此过滤器作为安全边界。",
     "visibility.enabled": "启用实体可见性过滤器",
     "visibility.enforce.title": "强制模式",
-    "visibility.enforce.help": "默认将筛选范围从精简搜索和概览扩展到除 ha_report_issue 之外的所有工具读取操作。直接读取隐藏实体会返回“未找到”，而会暴露出隐藏实体的批量内容读取则会被拒绝。报告工具的例外情况在下方控制。这是一种针对偶发暴露的尽力而为的隐藏机制，而非硬化的安全边界。它也可能会拒绝超出需求的内容：仅共享隐藏脚本、场景或自动化键或 ID 的读取操作也可能会被拒绝。",
+    "visibility.enforce.help": "默认将过滤范围从清理搜索和概览扩展到除 ha_report_issue 之外的所有工具读取。直接读取隐藏实体会返回“未找到”，而会暴露出隐藏实体的正文读取将被拒绝。报告工具的例外情况控制在下方。这是针对偶然暴露的最佳努力隐藏，而非坚固的安全边界。它也可能会拒绝比预期更多的内容：仅共享隐藏脚本、场景或自动化的键或 ID 的读取也可能会被拒绝。当脚本、场景或自动化被隐藏时，配置文件工具（ha_read_file、ha_config_get_yaml、ha_write_file、ha_delete_file）会拒绝包含其定义的文件，并且 ha_manage_backup 会拒绝查看、比较、恢复或备份该文件。",
     "visibility.enforce.only_enforced": "使隐藏实体在所有工具读取中均不可读（默认故障排除报告除外）",
     "visibility.enforce.report_issue_help": "当此选项关闭时，ha_report_issue 及其所有诊断输出（包括日志）在每次调用时都不受强制模式约束，即使可见性数据正常或不可用。开启此选项以像其他读取一样扫描并拒绝该工具。",
     "visibility.enforce.restrict_report_issue": "将强制模式应用于 ha_report_issue",
@@ -575,6 +578,12 @@
     "addon.disabled_tools.description": "此处列出的工具会被强制关闭，并在网页设置界面（“工具”选项卡）中锁定——在取消此选项之前无法在那里重新启用。少数必备工具（ha_search、ha_get_overview、ha_get_state、ha_report_issue、ha_manage_backup）无法禁用，即使列在此处也会继续运行。ha_get_skill_guide 仅在严格最佳实践模式（enable_strict_mandatory_bps）关闭时才能禁用。以逗号分隔的工具名称（例如 ha_call_event,ha_eval_template）。",
     "addon.pinned_tools.name": "已固定的工具（以逗号分隔）",
     "addon.pinned_tools.description": "此处列出的工具会被锁定为固定——它们显示在“工具”选项卡顶部，且在取消此选项之前无法从网页设置界面取消固定。与工具搜索搭配使用时很有用。以逗号分隔的工具名称。",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "用于通过受 Cloudflare Access 应用程序（例如启用了 Managed OAuth 的应用程序）保护的 Cloudflare 隧道连接到此应用（加载项）的端口。一旦两个字段均已设置，通过 Cloudflare 传入的请求必须包含该应用程序的有效 Access 令牌，否则将收到 403 错误。您的本地网络上的客户端和 Home Assistant Ingress 不需要此令牌。通过 Cloudflare 到达 Home Assistant 的 Webhook 代理应用调用将被拒绝。更改后需要重启。",
+    "addon.cloudflare_access.team_domain.name": "团队域",
+    "addon.cloudflare_access.team_domain.description": "您的 Cloudflare Zero Trust 团队名称或域，例如 myteam 或 myteam.cloudflareaccess.com。",
+    "addon.cloudflare_access.audience.name": "应用程序受众 (AUD) 标签",
+    "addon.cloudflare_access.audience.description": "Access 应用程序的应用程序受众 (AUD) 标签，可在 Cloudflare Zero Trust 的“附加设置 (Additional settings)”中找到。",
     "addon_stable.enable_tool_search.description": "将完整的工具目录替换为基于搜索的发现。可将空闲上下文减少约 90%，至大约 5K 个 token。⚠️ 请勿在具有内置工具搜索/延迟工具功能的客户端（claude.ai、Claude Desktop、Claude Code）中启用此功能 — 两个搜索层会发生冲突，而客户端的内置工具搜索在此类情况下是更好的选择；请将其关闭。工具是否延迟加载取决于您的客户端和模型组合：在您的设置会预先加载完整目录时使用此功能 — 不支持原生延迟工具的模型（例如 Gemini、OpenAI 兼容的本地模型、Claude Haiku）、无论模型如何都内联所有工具架构的客户端（例如 GitHub Copilot CLI），或较小的上下文窗口。某些 Codex 模型和 ChatGPT 也包含延迟工具 — 请直接检查您的客户端/模型以确认其功能，以免不必要地启用此功能。通过 ha_search_tools 查找工具，并通过分类代理（读/写/删除）执行。需要重启应用（add-on）才能生效 — 然后在您的 AI 客户端中重新连接或刷新 MCP 服务器以重新加载工具列表。仅重启应用（add-on）并不会刷新客户端缓存的工具列表；这在更改此处的任何设置后适用。",
     "policies.global.event_decisions.label": "允许从 Home Assistant 事件中进行批准/拒绝",
     "policies.global.event_decisions.help": "默认关闭。开启后，携带待处理请求令牌、决定以及下方 PIN 码的 <code>ha_mcp_approval_response</code> 事件将决定该请求——因此您的通知自动化可以通过手机批准它。启用前需要设置 PIN 码。",
@@ -650,7 +659,7 @@
     },
     "ha_config_get_automation": {
       "title": "获取自动化配置",
-      "description": "获取 Home Assistant 自动化存储的配置。"
+      "description": "获取 Home Assistant 自动化配置。"
     },
     "ha_config_get_calendar_events": {
       "title": "获取日历事件",
@@ -778,7 +787,7 @@
     },
     "ha_eval_template": {
       "title": "评估模板",
-      "description": "在 Home Assistant 中执行 Jinja2 模板渲染或自动化条件检查。"
+      "description": "在 Home Assistant 中执行 Jinja2 模板渲染、自动化条件检查或触发器等待。"
     },
     "ha_get_app": {
       "title": "获取应用（add-on）",
@@ -874,7 +883,7 @@
     },
     "ha_manage_energy_prefs": {
       "title": "管理能源仪表盘偏好",
-      "description": "管理 Home Assistant 能源面板首选项：电网 / 太阳能 /"
+      "description": "管理 Home Assistant 能源仪表盘首选项。"
     },
     "ha_manage_hacs": {
       "title": "管理应用商店",

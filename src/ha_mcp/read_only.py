@@ -45,7 +45,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 from ha_mcp._vendor.fastmcp.server.transforms import Transform
 from ha_mcp._vendor.fastmcp.tools import Tool
 
-from .config import get_global_settings
+from .config import get_global_settings, is_embedded_mode
 from .errors import ErrorCode, create_error_response
 from .renamed_tools import current_tool_name
 from .tool_dispatch import CALL_PROXY_META_TOOLS, coerce_proxy_arguments
@@ -86,6 +86,12 @@ def read_only_remedy_hint() -> str:
     so it stays nameable when it is the (or an) active source.
     """
     if get_global_settings().read_only_mode:
+        if is_embedded_mode():
+            return (
+                "To allow changes, the user must turn off the Read Only Mode "
+                "switch on the HA-MCP Server device or in the HA-MCP settings "
+                "panel."
+            )
         return (
             "To allow changes, the user must turn off Read Only Mode in the "
             "ha-mcp settings UI (Tools tab) or the app (add-on) configuration."
@@ -152,12 +158,11 @@ def _energy_write(args: dict[str, Any]) -> str | None:
     mode = args.get("mode")
     if mode == "get":
         return None
-    # dry_run=True previews validate/simulate without saving (every
-    # write mode short-circuits before energy/save_prefs). Strict
-    # ``is True``: the middleware sees RAW pre-validation arguments, so
-    # a non-bool truthy value (e.g. the string "false") that schema
-    # coercion could turn into False must fail closed here.
-    if args.get("dry_run") is True:
+    # A mode='set' dry run previews without saving. Strict ``is True``: the
+    # middleware sees RAW pre-validation arguments, so a non-bool truthy value
+    # (e.g. the string "false") that schema coercion could turn into False
+    # must fail closed here.
+    if mode == "set" and args.get("dry_run") is True:
         return None
     return f"mode={mode!r}"
 
@@ -301,7 +306,7 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     "ha_manage_energy_prefs": ReadOnlyExemption(
         _energy_write,
         "reading the energy configuration (mode='get') and dry-run "
-        "previews (dry_run=true)",
+        "previews (mode='set', dry_run=true)",
     ),
     "ha_manage_pipeline": ReadOnlyExemption(
         _pipeline_write,

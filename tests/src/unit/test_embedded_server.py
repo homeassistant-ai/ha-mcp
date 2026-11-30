@@ -60,7 +60,7 @@ from ._embedded_server_core import import_hook as import_hook
 from ._embedded_server_core import package_index as package_index
 
 # Every test here needs the stand-in; the tests that start a real worker also need sockets.
-pytestmark = pytest.mark.usefixtures("embedded_server_env")
+pytestmark = [pytest.mark.usefixtures("embedded_server_env"), pytest.mark.loop_debug]
 
 DEV_VERSION = "8.7.0.dev3"
 PIN = f"{STABLE}=={INDEX_VERSION}"

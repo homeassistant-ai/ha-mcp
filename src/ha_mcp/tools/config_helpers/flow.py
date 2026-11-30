@@ -17,6 +17,7 @@ from ..config_entry_flow import (
     subentry_create_lock,
 )
 from ..helpers import raise_tool_error, validate_identifier_not_empty
+from ..integration_entry_settings import rename_config_subentry
 from ..integration_flow_steps import (
     FlowTarget,
     abort_open_flow,
@@ -344,9 +345,25 @@ async def _handle_set_config_subentry(
     flow_id: str | None = None,
     menu_choice: str | None = None,
     abort: bool = False,
+    name: str | None = None,
 ) -> dict[str, Any]:
     """One step of a config subentry's flow: its create flow, or with
-    ``subentry_id`` its reconfigure flow."""
+    ``subentry_id`` its reconfigure flow. ``name`` renames the subentry."""
+    if name is not None:
+        return await rename_config_subentry(
+            client,
+            entry_id,
+            subentry_id,
+            name,
+            others={
+                "action='create'": action == "create",
+                "subentry_type": subentry_type,
+                "config": config is not None,
+                "flow_id": flow_id,
+                "menu_choice": menu_choice,
+                "abort": abort,
+            },
+        )
     action = _subentry_action(action, subentry_id)
     context = {"helper_type": "config_subentry", "action": action}
     entry_id = validate_identifier_not_empty(

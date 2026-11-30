@@ -17,6 +17,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
@@ -101,7 +102,7 @@ async def test_search_joins_and_matches_every_registry_dimension(
         assert hits[0]["entity_id"] == "light.lamp"
 
 
-async def test_the_computed_name_alias_is_neither_listed_nor_matched(
+async def test_the_computed_name_alias_uses_cores_display_name(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
     entity_registry: er.EntityRegistry,
@@ -117,7 +118,7 @@ async def test_the_computed_name_alias_is_neither_listed_nor_matched(
 
     (hit,) = await _entities(component_ws, query="reading light")
 
-    assert hit["aliases"] == ["reading light"]
+    assert hit["aliases"] == ["Desk Lamp", "reading light"]
     assert await _entities(component_ws, query="singleton") == []
 
 
@@ -130,6 +131,78 @@ async def test_domain_filter_keeps_only_that_domain(
     hits = await _entities(component_ws, query="kitchen", domain_filter="light")
 
     assert {hit["entity_id"] for hit in hits} == {"light.kitchen"}
+
+
+async def test_disabled_entity_with_no_state_is_discoverable_on_request(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """It is shown by the name Home Assistant composes from its device."""
+    config_entry = MockConfigEntry(domain="test")
+    config_entry.add_to_hass(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "probe")},
+        name="Kitchen Sensor",
+    )
+    entry = _register(
+        entity_registry,
+        "sensor.spare",
+        "Temperature",
+        disabled_by=er.RegistryEntryDisabler.USER,
+        device_id=device.id,
+        config_entry=config_entry,
+        has_entity_name=True,
+    )
+    assert not await _entities(component_ws, query=entry.entity_id)
+    (hit,) = await _entities(component_ws, query=entry.entity_id, include_disabled=True)
+    assert (
+        hit["entity_id"],
+        hit["state"],
+        hit["disabled_by"],
+        hit["friendly_name"],
+    ) == (entry.entity_id, None, "user", "Kitchen Sensor Temperature")
+
+
+async def test_a_state_without_a_friendly_name_is_shown_by_its_entity_id(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """As the search without the component shows it."""
+    hass.states.async_set("sensor.bed_light_level", "1")
+
+    (hit,) = await _entities(component_ws, query="bed_light_level")
+
+    assert hit["friendly_name"] == "sensor.bed_light_level"
+
+
+@pytest.mark.skipif(
+    not hasattr(llm, "rank_name_match"), reason="Core's name rank is 2026.12"
+)
+async def test_equal_scores_follow_cores_name_rank(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    entity_registry: er.EntityRegistry,
+    area_registry: ar.AreaRegistry,
+) -> None:
+    """An exact name, then an exact alias, then an area match, whatever the IDs."""
+    desk = area_registry.async_create("Desk")
+    in_area = _register(entity_registry, "sensor.a_area", "Lamp")
+    entity_registry.async_update_entity(in_area.entity_id, area_id=desk.id)
+    alias = _register(entity_registry, "sensor.b_alias", "Reading")
+    entity_registry.async_update_entity(alias.entity_id, aliases=["Desk"])
+    _register(entity_registry, "sensor.c_name", "Desk")
+    for entity_id in ("sensor.a_area", "sensor.b_alias", "sensor.c_name"):
+        hass.states.async_set(entity_id, "on")
+
+    hits = await _entities(component_ws, query="desk")
+
+    assert [hit["entity_id"] for hit in hits] == [
+        "sensor.c_name",
+        "sensor.b_alias",
+        "sensor.a_area",
+    ]
 
 
 async def test_state_filter_compares_without_case(
@@ -269,7 +342,8 @@ async def test_exact_ranking_matches_the_servers_own_search(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The same ids and scores, in the same order, as ``ha_search``'s exact
-    path on an install without the component, hidden entity included."""
+    path on an install without the component, hidden entity included. No two
+    entities here tie on score, so Core's name rank does not reorder them."""
     _setup_visibility_disabled(tmp_path, monkeypatch)
     assert await async_setup_component(hass, "config", {})
     for entity_id, name in _PARITY_CORPUS:

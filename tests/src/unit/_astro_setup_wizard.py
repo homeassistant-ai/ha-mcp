@@ -3,9 +3,8 @@
 ``test_astro_setup_js_behavior.py`` and ``test_astro_setup_wizard_platforms.py``
 drive the same bundled wizard against the same minimal DOM; this module owns
 the bundle, the production data and the DOM builder so neither test module
-carries a copy. Fixtures stay in the test modules (thin wrappers over
-``bundle_setup_script`` / ``load_wizard_vars``) so pytest finds them without
-star imports.
+carries a copy. The frozen `tests/src/manual_stdio/` copies of both modules
+import it too.
 """
 
 from __future__ import annotations
@@ -14,6 +13,8 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from ._js_harness import (
     bundle_inline_script,
@@ -191,3 +192,31 @@ def _build_wizard_dom(wizard_vars: dict[str, Any]) -> str:
 
     parts.append("</body></html>")
     return "\n".join(parts)
+
+
+@pytest.fixture(scope="module")
+def setup_script() -> str:
+    return bundle_setup_script()
+
+
+@pytest.fixture(scope="module")
+def wizard_vars() -> dict[str, Any]:
+    return load_wizard_vars()
+
+
+# client id -> (marker its own config must carry, marker that belongs to the
+# other YAML client and must therefore not appear).
+YAML_DIALECTS = {
+    "continue": ("mcpServers:", "mcp_servers:"),
+    "hermes": ("mcp_servers:", "mcpServers:"),
+}
+
+
+CAPTURE_WIZARD_OUTPUT = """
+document.body.dataset.configCode = (
+  document.querySelector('#config-output code').textContent || ''
+);
+document.body.dataset.instructionsHtml = String(
+  document.getElementById('setup-instructions').innerHTML || ''
+);
+"""

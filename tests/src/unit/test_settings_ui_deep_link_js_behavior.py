@@ -60,7 +60,10 @@ def _prelude(search: str, *, delay_ms: int = 0) -> str:
         f"history.replaceState({{}}, '', {json.dumps(_APP + '?' + search)});"
         + _ESCAPE_STUB
         + "Element.prototype.scrollIntoView = function () {"
-        "  window.__scrolled = this.getAttribute('data-pending-token') || '';"
+        "  window.__scrolled = this.id"
+        "    || this.getAttribute('data-pending-token') || '';"
+        "  window.__scrolledCards ="
+        "    document.querySelectorAll('[data-pending-token]').length;"
         "};"
     )
     if delay_ms:
@@ -184,3 +187,26 @@ def test_a_token_that_names_no_pending_request_is_reported(
     )
 
     assert _MESSAGES["invalid"] in (probe(result, "toast") or "")
+
+
+def test_focus_pending_scrolls_the_list_once_it_has_rendered(
+    settings_script: str,
+) -> None:
+    """A dashboard shortcut has no token: the page still has to bring the
+    pending list into view instead of leaving the tab at the top."""
+    result = _run(
+        settings_script,
+        "tab=tool-security-policies&focus=pending",
+        delay_ms=1500,
+        invoke=(
+            "await new Promise((r) => setTimeout(r, 2500));"
+            "document.body.dataset.scrolled = String(window.__scrolled || '');"
+            "document.body.dataset.scrolledCards = String("
+            "  window.__scrolledCards === undefined ? -1 : window.__scrolledCards);"
+        ),
+    )
+
+    assert probe(result, "scrolled") == "policy-pending-list"
+    # A scroll that runs before the delayed render would record 0 here, so the
+    # test fails if the fixed delay comes back.
+    assert probe(result, "scrolled-cards") == "1"

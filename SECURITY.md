@@ -59,14 +59,18 @@ secrecy and is designed for loopback HTTP or LAN HTTP with a high-entropy
 `MCP_SECRET_PATH`. Any peer that can reach the configured path is treated as
 trusted — securing the local network is outside ha-mcp's scope.
 
-On app (add-on) installs, ha-mcp additionally talks to the Supervisor REST
-API at `http://supervisor` with the Supervisor-issued token. That transport
-is the platform's contract, not a choice this project can harden: Supervisor
-serves its API over plain HTTP only (`web.TCPSite(..., port=80)` in
-`supervisor/api/__init__.py` — no TLS endpoint, no IPC socket), on the
-internal `hassio` docker network that is not reachable from the LAN. The
-isolation of that internal network is the boundary protecting the token, and
-it is enforced by the Home Assistant OS platform, not by ha-mcp.
+On app (add-on) installs, ha-mcp additionally calls the Supervisor REST API.
+When Supervisor mounts the app's Unix socket (`SUPERVISOR_SOCKET`, Supervisor
+2026.11.1 and later), those calls go over it: Supervisor identifies the app by
+the socket and no token is sent. Otherwise they go to `http://supervisor`
+with the Supervisor-issued token. Either way the app reaches Core through
+Supervisor's `/core` proxy with that token, over plain HTTP on the internal
+`hassio` docker network that is not reachable from the LAN; the proxy handler
+checks the token itself, and Supervisor does not count those proxy paths as
+Supervisor API use. The isolation of that network, enforced by the Home
+Assistant OS platform, is the boundary protecting the token. The embedded
+server makes no Supervisor call of its own: it asks Core's `hassio`
+integration, which reaches Supervisor as Core does.
 
 For internet-facing deployments use the OAuth entrypoint (`ha-mcp-oauth`) or,
 for gating access behind an external identity provider instead of per-user HA
@@ -87,6 +91,23 @@ addresses, the host's directly connected networks and the operator's
 `X-Forwarded-For` handling, so a forged header cannot pass it. The in-process
 server's authentication mode applies to its webhook, not to this direct port,
 which is protected by the secret path as on IPv4.
+
+The app's `cloudflare_access` option adds a second check for a Cloudflare
+Tunnel to that port behind a Cloudflare Access application. A request that
+carries a header Cloudflare's edge sets (`CF-Ray`, `CF-Connecting-IP` or
+`Cf-Access-Jwt-Assertion`) must hold an RS256 Access JWT whose signature
+verifies against the team's published keys and whose issuer, audience and
+expiry match, or it is refused with 403. A request without those headers has
+not passed Cloudflare's HTTP proxy: local-network clients keep the secret path
+as their only credential, consistent with the trusted-LAN model above, and a
+LAN peer can reach the port without the JWT by leaving the headers off. Home
+Assistant ingress, identified by its socket peer (the Supervisor,
+`172.30.32.2`) before any `X-Forwarded-For` handling, is exempt because it may
+forward those headers from a Cloudflare-proxied frontend. The Webhook Proxy
+app relays a call with the headers it reached Home Assistant with, so one that
+came through Cloudflare is refused unless Home Assistant's hostname is behind
+the same Access application; the app warns at start when both are set up. With only one of the two fields set, or a team domain with no
+usable host, every Cloudflare-borne request is refused.
 
 ### Host/Origin validation (DNS-rebinding guard) is off by default
 
@@ -149,17 +170,41 @@ surface a hidden entity_id are refused on contact. A hidden script, scene or
 automation addressed by its bare storage key or config `id` (the registry
 `unique_id`) rather than its entity_id is concealed the same way, including
 its traces. A `script.<storage key>` service call is concealed, and a config
-body or result that names one is refused. A config-file read or edit is
-refused when the file holds part of a hidden script, scene or automation's
+body or result that names one is refused. A config-file read (`ha_read_file`,
+`ha_config_get_yaml`), an `ha_write_file` write or an `ha_delete_file` delete
+is refused when the file holds part of a hidden script, scene or automation's
 definition as Home Assistant's loader reads the configuration, `!include`,
 `!include_dir_*` and packages included (judged per file, whatever slice was
-asked for). A copy Home Assistant does not load defines nothing and stays
-readable. A file that holds a single value, or no text at all (only numbers,
-booleans or nulls), can stay readable too: `!include` names the included value
-after the including file, and `!include_dir_merge_list` keeps only each file's
-items. Core's log files and `secrets.yaml` are not checked. Those enforced
-paths fail closed when registry data or the configuration cannot be loaded, or
-the component cannot be reached or lacks the check.
+asked for); the write and delete are refused before their auto-backup is taken.
+A copy Home Assistant does not load defines nothing and passes this check. That
+includes a file an agent makes into such a copy by rewriting the file that
+includes it: the check reads the files on disk, not the configuration Home
+Assistant has loaded. A file that holds a single value, or no text at all (only
+numbers, booleans or nulls), can pass it too: `!include` names the included
+value after the including file, and `!include_dir_merge_list` keeps only each
+file's items. Such a read is still refused on contact when its content surfaces
+a hidden entity, like any content read above. Core's log files and
+`secrets.yaml` are not checked.
+`ha_manage_backup(scope="edits")` refuses to show, compare, restore or take a
+backup of a file while the file defines a hidden item, and, while enforce mode
+hides a script, scene or automation, a backup whose file it cannot tell (a
+legacy backup that could not be read, or whose name does not map to exactly one
+file). The check judges the file as it is now: any backup whose file no longer
+defines the item stays readable, including one taken by an `ha_config_set_yaml`
+write, which is not checked. Those enforced paths fail closed when registry data
+or the configuration cannot be loaded, or the component cannot be reached or
+lacks the check. One exception keeps a broken configuration repairable: while
+the configuration does not load, a whole-file `ha_write_file`, a confirmed
+`ha_delete_file` and a backup `restore` still run, so the backup such a write,
+delete or restore takes is not checked and can hold a hidden definition.
+An agent can cause that state itself, with a YAML error in an included file it
+may write. Such a backup is taken even of a file the file tools may read but
+not change, and it turns readable once the configuration loads again and the
+file no longer defines the item. A hidden definition in a file these calls can
+replace (by default one under `www/`, `themes/`, `custom_templates/` or
+`dashboards/`, plus any folder added in the File & YAML Tools permissions, or
+one a backup `restore` puts back) is therefore not concealed from an agent set
+on reading it, and one in any other file once that file no longer defines it.
 
 One shape-bounded exception preserves an allowed entity's state: JSON
 `ha_get_state` results omit fields, mapping keys, list items, or related records
