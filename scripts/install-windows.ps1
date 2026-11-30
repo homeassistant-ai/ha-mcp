@@ -10,12 +10,14 @@ Write-Host "This installer replaces an existing Claude Desktop config; other MCP
 
 # Configuration: detect which Claude Desktop variant is installed so the
 # config lands where Claude will actually read it. Get-AppxPackage queries
-# the package registry, which is authoritative — it won't match a stale
+# the package registry, which is authoritative: it won't match a stale
 # %LOCALAPPDATA%\Packages\Claude_* folder left behind after an MSIX uninstall.
+$AppxQueryFailed = $false
 try {
     $ClaudeAppx = Get-AppxPackage -Name Claude -ErrorAction Stop | Select-Object -First 1
 } catch {
     $ClaudeAppx = $null
+    $AppxQueryFailed = $true
 }
 
 if ($ClaudeAppx) {
@@ -28,6 +30,11 @@ if ($ClaudeAppx) {
     $ConfigDir = @($StoreDirs | Where-Object { Test-Path $_ })[0]
     if (-not $ConfigDir) { $ConfigDir = $StoreDirs[0] }
     $DetectedVariant = "Microsoft Store install"
+} elseif (-not $AppxQueryFailed) {
+    # The query ran and found no Store package: any Claude_* folder is left
+    # over from an uninstall.
+    $ConfigDir = "$env:APPDATA\Claude"
+    $DetectedVariant = "Traditional install"
 } else {
     # Fallback for environments where Get-AppxPackage isn't usable (e.g.,
     # Constrained Language Mode under WDAC/AppLocker, Server Core/Nano).
