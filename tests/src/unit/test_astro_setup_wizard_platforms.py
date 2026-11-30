@@ -84,10 +84,9 @@ def test_standalone_start_command_runs_the_http_server(
     assert match is not None, "instructions were not captured"
     instructions = html.unescape(match.group(1))
     if method == "docker":
-        argv = _start_command(instructions, "docker run")
-        image = next(i for i, arg in enumerate(argv) if arg.startswith("ghcr.io/"))
-        before = argv[:image]
-        assert argv[image + 1 :] == ["ha-mcp-web"]
+        *before, image, command = _start_command(instructions, "docker run")
+        assert command == "ha-mcp-web"
+        assert image.rsplit("/", 1)[-1].split(":")[0] == "ha-mcp"
         assert "ha-mcp-data:/home/mcpuser/.ha-mcp" in before
         for name in ("HOMEASSISTANT_URL", "HOMEASSISTANT_TOKEN"):
             assert any(arg.startswith(f"{name}=") for arg in before), name

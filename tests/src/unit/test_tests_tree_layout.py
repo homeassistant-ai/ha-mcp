@@ -46,7 +46,15 @@ def _tracked_files(directory: str) -> list[str]:
     files = subprocess.run(
         # CI's container runs as another uid than the checkout's owner, which
         # git refuses as dubious ownership.
-        ["git", "-c", f"safe.directory={REPOSITORY}", "ls-files", "-z", "--", directory],
+        [
+            "git",
+            "-c",
+            f"safe.directory={REPOSITORY}",
+            "ls-files",
+            "-z",
+            "--",
+            directory,
+        ],
         cwd=REPOSITORY,
         capture_output=True,
         text=True,
@@ -143,8 +151,6 @@ def test_no_test_is_added_to_the_frozen_local_stdio_folder() -> None:
     }
     assert set(found) <= set(FROZEN_STDIO_TESTS), "new file in the frozen folder"
     grown = {
-        name: count
-        for name, count in found.items()
-        if count > FROZEN_STDIO_TESTS[name]
+        name: count for name, count in found.items() if count > FROZEN_STDIO_TESTS[name]
     }
     assert grown == {}, "new test in the frozen folder"

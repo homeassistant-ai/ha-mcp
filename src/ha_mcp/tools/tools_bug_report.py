@@ -306,12 +306,7 @@ def _report_transport(ctx: Context | None) -> tuple[str, str | None]:
 
 
 def detect_mcp_transport() -> str:
-    """Estimate the transport when no live MCP transport is available.
-
-    Returns ``stdio`` / ``http`` / ``sse`` / ``unknown``. ha-mcp ships no SSE
-    entry point, so ``sse`` only appears when an operator drives fastmcp's own
-    deprecated SSE transport via ``FASTMCP_TRANSPORT``, an unsupported run shape.
-    """
+    """Estimate ``stdio``/``http``/``sse``/``unknown`` without a live session."""
     # Entry-point script name (e.g. ``ha-mcp-web`` for HTTP;
     # pyproject.toml's [project.scripts] is the source of truth).
     argv0 = (sys.argv[0] if sys.argv else "").lower()
@@ -319,9 +314,9 @@ def detect_mcp_transport() -> str:
     if basename.endswith("-web"):
         return "http"
 
-    # Env hints set by HTTP wrappers / supervisors. ``streamable-http`` is the
-    # documented FastMCP variant; collapse it to ``http`` since the
-    # distinction doesn't change triage decisions.
+    # Env hints set by HTTP wrappers / supervisors; ``streamable-http`` collapses
+    # to ``http``. ``sse`` is fastmcp's deprecated SSE transport, which ha-mcp
+    # ships no entry point for: an unsupported run shape worth reporting.
     transport_env = os.environ.get("FASTMCP_TRANSPORT", "").strip().lower()
     if transport_env in {"http", "stdio", "sse"}:
         return transport_env
@@ -336,9 +331,8 @@ def detect_mcp_transport() -> str:
     if is_embedded():
         return "http"
 
-    # The app (add-on) always serves HTTP. After the explicit hints so an
-    # operator override still wins; before the isatty fallback because
-    # Supervisor-launched containers have piped stdin.
+    # The app always serves HTTP: after the explicit hints so an override wins,
+    # before the isatty fallback because Supervisor pipes stdin.
     if is_running_in_addon():
         return "http"
 
