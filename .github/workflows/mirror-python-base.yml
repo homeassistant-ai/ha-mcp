@@ -28,7 +28,7 @@ jobs:
     name: Copy pinned python base digests to GHCR
     # Forks cannot write the project's package.
     if: github.repository == 'homeassistant-ai/ha-mcp'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
