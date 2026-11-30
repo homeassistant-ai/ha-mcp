@@ -234,7 +234,8 @@ def _build_component_search_request(
     if req.include_disabled:
         request["include_disabled"] = True
     if req.entry_references and req.body_eligible and req.parsed_search_types is None:
-        # The component selects its default surfaces using Core's entity-ID validator.
+        # The component's default surfaces include integration settings, which
+        # it searches only when Core's valid_entity_id accepts the query.
         del request["search_types"]
     return request
 

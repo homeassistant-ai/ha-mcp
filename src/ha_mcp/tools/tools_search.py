@@ -57,11 +57,15 @@ from .search.response import (
     _validate_search_types,
 )
 from .search.state import StateMixin
+from .smart_search.graph import is_entity_id_shaped
 from .tool_hints import read_only_hints
+
+_DEFAULT_LIMIT = 10
 
 
 def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | None:
-    """Parse a search selector and attach validation errors to its parameter."""
+    """Parse a list parameter (CSV accepted except for ``search_types``) and
+    attach validation errors to it."""
     try:
         parsed = parse_string_list_param(
             value, parameter, allow_csv=parameter != "search_types"
@@ -101,12 +105,27 @@ def _check_editor_body_support(
     ]
 
 
+def _mark_unsearched(
+    response: dict[str, Any], caps: ComponentCaps | None, advertised: bool, what: str
+) -> None:
+    """Mark the result partial because the component did not search ``what``."""
+    reason = (
+        f"The ha_mcp_tools component did not answer this search, so {what}."
+        if advertised
+        else component_unusable_warning(caps, what)
+    )
+    response.setdefault("warnings", []).append(reason)
+    response["partial"] = True
+    _merge_partial_reason(response, reason)
+
+
 def _describe_entry_search(
     response: dict[str, Any],
     req: _ResolvedSearch,
     caps: ComponentCaps | None,
     component_answered: bool,
 ) -> None:
+    """Mark an entity-ID search partial when integration settings went unsearched."""
     if not req.body_eligible or (
         req.parsed_search_types is not None
         and "config_entry" not in req.parsed_search_types
@@ -114,17 +133,31 @@ def _describe_entry_search(
         return
     if component_answered and req.entry_references:
         return
-    if "." in req.query_text or req.parsed_search_types is not None:
-        reason = (
-            "The component did not search integration settings for entity references."
+    if (
+        is_entity_id_shaped(req.query_text.lower())
+        or req.parsed_search_types is not None
+    ):
+        _mark_unsearched(
+            response,
+            caps,
+            req.entry_references,
+            "integration settings were not searched for entity references",
         )
-        if not req.entry_references:
-            reason = component_unusable_warning(
-                caps, "integration settings were not searched for entity references"
+
+
+def _describe_helper_search(
+    response: dict[str, Any], req: _ResolvedSearch, caps: ComponentCaps | None
+) -> None:
+    """Point a helper search without the component at what it would add."""
+    if caps is None and (
+        req.body_eligible
+        and (req.parsed_search_types is None or "helper" in req.parsed_search_types)
+    ):
+        response.setdefault("warnings", []).append(
+            component_unusable_warning(
+                caps, "only input_* helpers and helper config entries were searched"
             )
-        response.setdefault("warnings", []).append(reason)
-        response["partial"] = True
-        _merge_partial_reason(response, reason)
+        )
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -151,8 +184,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "config term, entity_id). "
                     "Pass the exact entity_id, not a name fragment, when "
                     "checking what a rename or delete would break: that form "
-                    "reports automations, scripts and scenes referencing it "
-                    "even when their configuration could not be read. "
+                    "reports the automations, scripts, scenes, groups and "
+                    "persons Home Assistant names as referencing it, even when "
+                    "their configuration could not be read, and the "
+                    "integration entries whose stored settings name it. "
                     "Omit `query` to enumerate by `domain_filter`, "
                     "`area_filter`, and/or `state_filter` alone "
                     "(registry-listing mode); configuration-body search is "
@@ -192,19 +227,21 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "Configuration types to include in body search: 'automation', 'script',"
                     " 'scene', 'helper', 'config_entry', 'dashboard'. Explicitly providing this selects "
                     "configuration-only search and skips entities. Omit it for entity "
-                    "discovery. A full entity ID also finds integration entries whose settings "
-                    "reference it. Entry results contain the domain, entry ID and title."
+                    "discovery. Default = automation+script+scene+helper, plus "
+                    "config_entry when query is a full entity ID. A config_entry "
+                    "result holds the entry's domain, entry ID and title, never its "
+                    "settings."
                 ),
             ),
         ] = None,
         limit: Annotated[
             int,
             Field(
-                default=10,
+                default=_DEFAULT_LIMIT,
                 ge=1,
                 description=("Maximum results per surface (entities, configs)."),
             ),
-        ] = 10,
+        ] = _DEFAULT_LIMIT,
         offset: Annotated[
             int,
             Field(
@@ -243,7 +280,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         registry_type: Annotated[
             str | None,
             Field(
-                description="Use Home Assistant's native name search. Pass 'all' or one Core type such as 'entity', 'device', 'area', 'floor', 'label', 'automation', 'scene' or 'script'. For another page, use its type and next_offset. include_disabled includes disabled entities and devices."
+                description="Search names with Home Assistant's own name ranking instead: 'all' or one of Home Assistant's types ('entity', 'device', 'area', 'floor', 'label', 'automation', 'script', 'scene'). Results come grouped under registry_matches, a fixed number per type; for more of one type, pass that type and its next_offset as offset. With include_disabled, disabled entities and devices are included."
             ),
         ] = None,
         include_config: Annotated[
@@ -365,10 +402,16 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         Two surfaces run in parallel and return tagged results:
           - **entities**: entity-registry matches (entity_id, friendly name,
             area). Filter with `domain_filter`/`area_filter`/`state_filter`.
-          - **automations / scripts / scenes / helpers / dashboards**: matches
-            *inside* config definitions — triggers, actions, sequences, scene
-            entity-sets, helper bodies, dashboard cards. Driven by `query`;
-            narrow with `search_types`.
+          - **automations / scripts / scenes / helpers / config_entries /
+            dashboards**: matches *inside* config definitions — triggers,
+            actions, sequences, scene entity-sets, helper bodies, dashboard
+            cards — and the integration entries whose stored settings name a
+            queried entity ID. Driven by `query`; narrow with `search_types`.
+
+        `registry_type` switches to a third mode: Home Assistant's own name
+        ranking over entities, devices, areas, floors, labels, automations,
+        scripts and scenes, grouped by type. It takes only `query`, `offset`
+        and `include_disabled`.
 
         Use dedicated get/list tools first for a known resource type, including
         ha_config_get_scene for scene listing and content search. Use this for
@@ -415,6 +458,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
               "member_entity_ids"])
             - Which automations use an entity: ha_search("light.bed_light")
             - All unavailable entities: ha_search(state_filter="unavailable")
+            - Anything named "bedroom": ha_search("bedroom", registry_type="all")
         """
         if registry_type is not None:
             if not query or not query.strip():
@@ -436,7 +480,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 or not exact_match
                 or not include_hidden
                 or config_time_budget is not None
-                or limit != 10
+                or limit != _DEFAULT_LIMIT
             ):
                 raise_tool_error(
                     create_validation_error(
@@ -567,11 +611,14 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         )
         response.setdefault("warnings", []).extend(editor_body_notes + notes)
         _describe_entry_search(response, req, caps, component_answered)
+        _describe_helper_search(response, req, caps)
         if include_disabled and not (component_answered and req.include_disabled):
-            reason = "Disabled registry entries were not searched. A current ha_mcp_tools component is required."
-            response.setdefault("warnings", []).append(reason)
-            response["partial"] = True
-            _merge_partial_reason(response, reason)
+            _mark_unsearched(
+                response,
+                caps,
+                req.include_disabled,
+                "disabled registry entries were not searched",
+            )
         return _omit_empty_warnings(response)
 
     @tool(

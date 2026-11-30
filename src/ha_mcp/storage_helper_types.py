@@ -26,5 +26,3 @@ StorageHelperType = Literal[
     "tag",
 ]
 SIMPLE_HELPER_TYPES: frozenset[str] = frozenset(get_args(StorageHelperType))
-# Person, zone and tag have their own settings panels in the HA frontend.
-HELPER_PANEL_COLLECTIONS = SIMPLE_HELPER_TYPES.difference({"zone", "person", "tag"})

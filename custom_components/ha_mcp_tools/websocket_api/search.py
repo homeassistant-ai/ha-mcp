@@ -188,9 +188,11 @@ def do_search(  # noqa: PLR0915
             _project_entity(r, include_membership=membership_requested) for r in page
         ]
 
-    # --- Config surfaces (automations + scripts + scenes + helpers) ----------
+    # --- Config surfaces (automations, scripts, scenes, helpers, entries) ----
     # One combined pagination window, mirroring the server's config branch.
     combined: list[tuple[str, dict[str, Any]]] = []
+    # What Core's Related dialog lists for the entity. Skipped for a query that
+    # is a secret or names a hidden entity, which the text scan withholds too.
     related = (
         Searcher(hass, entity_sources(hass)).async_search(ItemType.ENTITY, query_lower)
         if valid_entity_id(query_lower)
@@ -246,11 +248,15 @@ def do_search(  # noqa: PLR0915
             "Integration settings were skipped because the secret scrub was unavailable."
         )
     elif entry_reference_search:
+        listed = {
+            rec.get("entry_id") for surface, rec in combined if surface == "helper"
+        }
         combined.extend(
             (SEARCH_TYPE_CONFIG_ENTRY, record)
             for record in entry_references(
                 hass, query_lower, secret_values, omit, partial_reasons
             )
+            if record["entry_id"] not in listed
         )
     # After every phase: the helper phase reads the entity registry too.
     add_registry_failures(location, view._access_failures, diagnostics, partial_reasons)
@@ -382,12 +388,13 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     for a helper search ask Core which domains are helper flows
     (:func:`_flow_helper_domains`).
 
-    The scrub only applies to config/helper surfaces, so an entity-only search
-    skips the ``secrets.yaml`` read entirely (perf gate). When a scrubbed surface
-    is requested, the blocking ``open()`` + ``yaml.safe_load`` runs in the
-    executor via :meth:`hass.async_add_executor_job` so the WS handler never
-    blocks the event loop. The loaded set, and for a helper search the degraded
-    flag and the :func:`_flow_helper_domains` keys, are handed to
+    The scrub only applies to config, helper and config-entry surfaces, so an
+    entity-only search skips the ``secrets.yaml`` read entirely (perf gate). When
+    a scrubbed surface is requested, the blocking ``open()`` + ``yaml.safe_load``
+    runs in the executor via :meth:`hass.async_add_executor_job` so the WS
+    handler never blocks the event loop. The loaded set, for a helper or
+    config-entry search the degraded flag (which skips the entry search), and
+    for a helper search the :func:`_flow_helper_domains` keys, are handed to
     :func:`do_search`.
     """
     search_types = msg.get("search_types") or ALL_SEARCH_TYPES
@@ -448,12 +455,14 @@ def search_entities(
     include_membership: bool = False,
     include_disabled: bool = False,
 ) -> list[dict[str, Any]]:
-    """Score every state against the query over the joined registry view."""
+    """Score every state, and with ``include_disabled`` every disabled registry
+    entry without a state, against the query over the joined registry view."""
     results: list[dict[str, Any]] = []
     # Lower the state filter once; the entity state is lowered per record so the
     # compare is case-insensitive (e.g. an input_select holding "Vacation"
     # matches state_filter="vacation").
     state_filter_lower = state_filter.lower() if state_filter is not None else None
+    # 2026.11 has no rank_name_match. Remove once the hacs.json minimum is 2026.12.
     rank_name_match = getattr(llm, "rank_name_match", None)
     query_folded = query_lower.casefold()
     for state in _entity_candidates(hass, view, include_disabled):
@@ -485,6 +494,7 @@ def search_entities(
             tier = _text_tier(query_lower, rec["_match_texts"], fuzzy=not exact)
             if tier is None and rank is None:
                 continue
+            # Core's ranks 0-1 are exact name/alias matches, 2-3 partial ones.
             score = _apply_hidden_penalty(
                 tier if tier is not None else (100 if rank in (0, 1) else 80),
                 rec["_hidden"],
@@ -498,6 +508,8 @@ def search_entities(
                 exact=exact,
             )
         rec["score"] = score
+        # Among equal scores: the queried entity ID first, then Core's name
+        # rank, then entities Core did not rank.
         rec["_name_rank"] = (
             -1 if rec["entity_id"] == query_lower else rank if rank is not None else 4
         )
@@ -633,21 +645,23 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
 def _entity_record(
     state: Any, view: _RegistryView, *, include_membership: bool = False
 ) -> dict[str, Any]:
-    """Join a state with the entity/device/area/floor/label registries."""
+    """Join a state, or a disabled registry entry without one, with the
+    entity/device/area/floor/label registries."""
     entity_id = getattr(state, "entity_id", "") or ""
     domain = entity_id.split(".")[0] if "." in entity_id else ""
     attrs = getattr(state, "attributes", None) or {}
-    friendly = (
-        attrs.get("friendly_name")
-        or getattr(state, "name", None)
-        or getattr(state, "original_name", None)
-        or entity_id
-    )
     members = _normalize_member_entity_ids(attrs) if include_membership else None
 
     join = _registry_enrichment(view, entity_id)
-    # An entity outside the registry has no composed name, only the legacy one.
-    name = _composed_entity_name(view, _reg_entity(view, entity_id)) or friendly
+    composed = _composed_entity_name(view, _reg_entity(view, entity_id))
+    # A registry entry has no friendly_name attribute; it is shown by its
+    # composed name. An entity outside the registry has only the legacy name.
+    friendly = (
+        composed or entity_id
+        if isinstance(state, er.RegistryEntry)
+        else attrs.get("friendly_name", entity_id)
+    )
+    name = composed or friendly
     area_name = join["area"]
     floor_name = join["floor"]
     label_names = join["labels"]

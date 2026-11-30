@@ -1,50 +1,48 @@
-"""Search registry names through Core's authenticated Home Assistant LLM API."""
+"""Search registry names with Core's own name search, in process.
+
+Core's search integration lists each type's items and ranks them with
+``llm.rank_name_match`` (``homeassistant/components/search/llm.py``). This
+command runs those functions directly, never through Core's LLM API.
+"""
 
 from typing import Any
 
-import probatio
 import voluptuous as vol
+from homeassistant.components.search import llm as core_search
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import llm
-
-_TOOL = "search__search"
 
 
-async def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    context = llm.LLMContext(
-        platform="ha_mcp_tools",
-        assistant="ha_mcp_tools",
-        context=msg["ha_mcp_context"],
-        language=hass.config.language,
-        device_id=None,
-    )
-    api = await llm.async_get_api(hass, llm.LLM_API_HOME_ASSISTANT, context)
-    if not any(tool.name == _TOOL for tool in api.tools):
-        return {"result": {"error": "Core's search tool is unavailable."}}
-    args = {
-        "query": msg["query"],
-        "offset": msg["offset"],
-    }
-    if msg["registry_type"] != "all":
-        args["type"] = msg["registry_type"]
-    if msg["include_disabled"]:
-        args["include_disabled"] = True
-    try:
-        result = await api.async_call_tool(
-            llm.ToolInput(tool_name=_TOOL, tool_args=args)
+def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    # The builders take include_disabled from 2026.12; 2026.11's typing lacks it.
+    items: dict[str, Any] = core_search._ITEMS
+    registry_type = msg["registry_type"]
+    if registry_type != "all" and registry_type not in items:
+        return {"invalid_type": registry_type, "types": ["all", *items]}
+    offset = msg["offset"]
+    matches: dict[str, Any] = {}
+    for type_ in items if registry_type == "all" else [registry_type]:
+        total, results = core_search._search(
+            items[type_](hass, msg["include_disabled"]), msg["query"].casefold(), offset
         )
-    except probatio.Invalid as exc:
-        return {"result": {"error": str(exc)}}
-    return {"result": result.data}
+        if not total:
+            continue
+        group: dict[str, Any] = {
+            "total": total,
+            "results": [{"id": key, "name": name} for key, name in results.items()],
+        }
+        if offset + len(results) < total:
+            group["next_offset"] = offset + len(results)
+        matches[type_] = group
+    return {"registry_matches": matches}
 
 
 def command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
-    """Leave type validation and pagination to the installed Core search tool."""
+    """Core's types are checked against its own item table, not a copy."""
     schema = {
         vol.Required("type"): "ha_mcp_tools/registry_name_search",
         vol.Required("registry_type"): str,
-        vol.Required("query"): str,
+        vol.Required("query"): vol.All(str, vol.Length(min=1)),
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
         vol.Optional("include_disabled", default=False): bool,
     }
-    return [(schema, lambda hass, msg, *, result: result, _search)]
+    return [(schema, _search, None)]

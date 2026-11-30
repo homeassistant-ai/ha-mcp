@@ -35,7 +35,6 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
-from ha_mcp.storage_helper_types import HELPER_PANEL_COLLECTIONS
 from ha_mcp.tools.smart_search import SmartSearchTools
 
 from ._command_faults import dropped_on, pooled_socket, received
@@ -47,6 +46,14 @@ from ._mock_flow_integration import options_only_config_flow
 from ._search_routing import DASHBOARDS
 from ._template_helper_core import create_template_sensor
 
+INPUT_HELPERS = (
+    "input_boolean",
+    "input_number",
+    "input_select",
+    "input_text",
+    "input_datetime",
+    "input_button",
+)
 CUSTOM = "my_custom_helper"
 NO_MATCH = "zzznomatch"
 EMPTY_VIEWS: dict[str, Any] = {"views": []}
@@ -124,15 +131,12 @@ async def test_a_helper_list_without_an_answer_is_counted_not_a_clean_zero(
     """The connection drops on a helper list: that backend was not scanned, so
     a caller cannot read the empty result as "no helper matches". An admin
     token is not blamed for it."""
-    await _load(hass, "config", *HELPER_PANEL_COLLECTIONS)
+    await _load(hass, "config", *INPUT_HELPERS)
 
     with dropped_on(hass, "input_boolean/list", await pooled_socket(core_client)):
         response = await _search(core_client, ["helper"])
 
-    _assert_gap(
-        response,
-        r"\b[1-9]\d* helper backend\(s\) not scanned",
-    )
+    _assert_gap(response, r"\b[1-6] helper backend\(s\) not scanned")
     assert NON_ADMIN_TOKEN_WARNING not in response.get("warnings", [])
 
 
@@ -141,7 +145,7 @@ async def test_unreadable_config_entries_are_a_helper_scan_gap(
 ) -> None:
     """Every ``input_*`` list answers, but without ``config`` Core has no
     config-entries endpoint: the flow helpers are one backend not scanned."""
-    await _load(hass, *HELPER_PANEL_COLLECTIONS)
+    await _load(hass, *INPUT_HELPERS)
 
     response = await _search(core_client, ["helper"])
 
@@ -155,7 +159,7 @@ async def test_custom_helper_body_is_not_opened_and_is_reported_unscanned(
     """A custom helper integration's options flow is its own code and may act
     when opened (#2987): the search does not open it, and says its entry was
     not scanned instead of reading the miss as a clean non-match."""
-    await _load(hass, "config", *HELPER_PANEL_COLLECTIONS)
+    await _load(hass, "config", *INPUT_HELPERS)
     MockConfigEntry(domain=CUSTOM, title="Gate Opener").add_to_hass(hass)
 
     with _probe_spy(core_client) as probe:
@@ -172,7 +176,7 @@ async def test_refused_admin_reads_name_the_token(
     token the flow helpers go unscanned and the search says the token is why."""
     await create_template_sensor(hass, "on")
     # ``auth`` answers whose token it is.
-    await _load(hass, "auth", *HELPER_PANEL_COLLECTIONS)
+    await _load(hass, "auth", *INPUT_HELPERS)
 
     response = await _search(read_only_client, ["helper"])
 
@@ -187,7 +191,7 @@ async def test_options_probe_without_answer_is_a_helper_scan_gap(
     when that read gets no answer the helper's body was never searched, which
     is one backend not scanned, not a "no match"."""
     await create_template_sensor(hass, "on")
-    await _load(hass, *HELPER_PANEL_COLLECTIONS)
+    await _load(hass, *INPUT_HELPERS)
 
     with patch.object(
         core_client,
@@ -209,7 +213,7 @@ async def test_an_ignored_flow_helper_is_not_probed(
     MockConfigEntry(
         domain="template", title="Ignored Template", source=SOURCE_IGNORE
     ).add_to_hass(hass)
-    await _load(hass, *HELPER_PANEL_COLLECTIONS)
+    await _load(hass, *INPUT_HELPERS)
 
     with _probe_spy(core_client) as probe:
         response = await _search(core_client, ["helper"])
@@ -223,7 +227,7 @@ async def test_helper_backends_that_all_answer_leave_the_result_complete(
 ) -> None:
     """Every helper list and the config entries answered with nothing to
     match: a true zero, not marked partial."""
-    await _load(hass, "config", *HELPER_PANEL_COLLECTIONS)
+    await _load(hass, "config", *INPUT_HELPERS)
 
     _assert_complete(await _search(core_client, ["helper"]))
 

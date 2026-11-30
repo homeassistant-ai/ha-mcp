@@ -26,13 +26,20 @@ from pytest_homeassistant.common import MockConfigEntry, mock_config_flow
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings
-from ha_mcp.storage_helper_types import HELPER_PANEL_COLLECTIONS
 from ha_mcp.tools.smart_search import SmartSearchTools
 
 from ._core_setup import install_custom_helper
 from ._template_helper_core import create_template_sensor
 
 CUSTOM = "my_custom_helper"
+_STORAGE_HELPERS = (
+    "input_boolean",
+    "input_number",
+    "input_select",
+    "input_text",
+    "input_datetime",
+    "input_button",
+)
 BACKEND_NOT_SCANNED = "1 helper backend(s) not scanned"
 CUSTOM_NOT_SCANNED = "1 custom helper integration entry not scanned"
 
@@ -41,7 +48,7 @@ CUSTOM_NOT_SCANNED = "1 custom helper integration entry not scanned"
 async def storage_helpers(hass: HomeAssistant) -> None:
     """The ``input_*`` lists answer, so only the flow helpers can make a
     search partial."""
-    for domain in HELPER_PANEL_COLLECTIONS:
+    for domain in _STORAGE_HELPERS:
         assert await async_setup_component(hass, domain, {})
 
 

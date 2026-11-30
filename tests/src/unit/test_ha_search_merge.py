@@ -46,9 +46,6 @@ MIRRORED = "incomplete results: "
 # Without these, each helper type's list is an unknown command and every
 # search would be incomplete.
 HELPER_DOMAINS = (
-    "counter",
-    "timer",
-    "schedule",
     "input_boolean",
     "input_number",
     "input_select",

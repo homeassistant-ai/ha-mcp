@@ -28,7 +28,9 @@ def entry_references(
     omit: Callable[[Any], bool] | None,
     partial_reasons: list[str],
 ) -> Iterator[dict[str, Any]]:
-    """Match a whole entity ID, including literal references inside a template."""
+    """Find every config entry, ignored and disabled ones included, whose stored
+    data or options name ``entity_id`` as a whole word: in a value, a mapping
+    key or a template. A stored value equal to a secret is skipped."""
     if not valid_entity_id(entity_id):
         partial_reasons.append(
             "Integration settings were not searched. Supply the full entity ID to find stored references, including references to a former ID."

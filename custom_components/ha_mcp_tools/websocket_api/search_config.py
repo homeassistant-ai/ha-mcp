@@ -20,6 +20,7 @@ from .registry import (
     _iter_config_entries,
     _iter_states,
     _plainify,
+    _reg_entity,
     _reg_entity_id,
     _RegistryView,
 )
@@ -44,6 +45,9 @@ def search_config_surface(
     omit: Callable[[Any], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Score one config domain's loaded entities (raw_config indexed, not emitted for YAML).
+
+    An entity in ``references`` (Core's Related set) is listed even when its
+    text does not match.
 
     ``omit`` is the enforcing search's test for a record that names a hidden
     entity (``hidden_reference._hidden_reference_test``); such a record is left out.
@@ -281,7 +285,10 @@ def _search_helpers(
     custom_domains: frozenset[str] = frozenset(),
     omit: Callable[[Any], bool] | None = None,
 ) -> list[dict[str, Any]]:
-    """Index collection helpers (states) + flow helpers (config-entry options).
+    """Index collection helpers (states) + flow helpers (config-entry options),
+    plus the YAML groups and persons in ``references`` (Core's Related set),
+    as ``kind: "reference"``. A group helper Core relates is already listed
+    by its config entry.
 
     An entry of a custom-only domain is matched on its title only and emitted with
     ``options: None`` and ``options_withheld`` (see
@@ -355,7 +362,13 @@ def _search_helpers(
             omit=omit,
         )
     )
+    listed = {
+        key for rec in results for key in (rec.get("entity_id"), rec.get("entry_id"))
+    } - {None}
     for entity_id in references:
+        reg = _reg_entity(view, entity_id)
+        if entity_id in listed or getattr(reg, "config_entry_id", None) in listed:
+            continue
         state = hass.states.get(entity_id)
         name = state.name if state else entity_id
         if omit and omit((entity_id, name, state.attributes if state else {})):

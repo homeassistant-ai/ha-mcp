@@ -38,7 +38,6 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.client.websocket_client import DEFAULT_COMMAND_WAIT_TIMEOUT
-from ha_mcp.storage_helper_types import HELPER_PANEL_COLLECTIONS
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
@@ -725,8 +724,8 @@ async def test_a_search_of_only_non_graph_surfaces_is_not_partial(
     exhaustive -- and to re-run it, paying the whole scan again.
     """
     await load_configuration(hass, {})
-    for domain in HELPER_PANEL_COLLECTIONS:
-        assert await async_setup_component(hass, domain, {})
+    for helper in ("boolean", "number", "select", "text", "datetime", "button"):
+        assert await async_setup_component(hass, f"input_{helper}", {})
 
     response = await deep_search(core_client, search_types=["helper"])
 
