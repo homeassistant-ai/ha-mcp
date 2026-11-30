@@ -385,7 +385,8 @@ jobs:
 
     - name: Run ast-grep
       if: success() || failure()
-      run: uv run ast-grep scan
+      # --error: a rule without `severity: error` would only print help and pass.
+      run: uv run ast-grep scan --error
 
     - name: Run mypy
       if: success() || failure()

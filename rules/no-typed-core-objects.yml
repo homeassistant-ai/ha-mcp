@@ -120,6 +120,8 @@ files:
 message: |
   Do not type a Home Assistant state, registry row or config entry into a test.
   Set Core up (`hass.states.async_set`, a registry fixture, `MockConfigEntry`)
-  and read the object back from Core, or let the tool read it. See
+  and read the object back from Core, or let the tool read it. Not refused: a
+  dict an assert compares, a user's automation, script or scene config, and a
+  registry file Core loads at startup (`hass_storage[key] = ...`). See
   tests/AGENTS.md, "Unit Tests Run on Real Home Assistant Core".
 severity: error

@@ -15,16 +15,24 @@ pytest_plugins = ["pytester"]
 _REPO = Path(__file__).resolve().parents[3]
 
 _JOBS = """
+import asyncio
 import threading
 
 
-def _busy(stop):
+def _busy(stop, started=None):
+    if started is not None:
+        started.set()
     while not stop.wait(0.01):
         pass
 
 
 async def test_leaves_a_job_running(hass):
-    hass.async_add_executor_job(_busy, threading.Event())
+    # Core cancels a job still in the executor's queue when ``hass`` stops,
+    # without a warning, so the job must be running first.
+    started = threading.Event()
+    hass.async_add_executor_job(_busy, threading.Event(), started)
+    while not started.is_set():
+        await asyncio.sleep(0.01)
 
 
 async def test_waits_for_its_job(hass):
