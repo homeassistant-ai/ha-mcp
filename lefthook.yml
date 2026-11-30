@@ -15,6 +15,12 @@ pre-commit:
             glob:
               - "src/ha_mcp/tools/*.py"
               - "src/ha_mcp/tools/**/*.py"
+              - "custom_components/ha_mcp_tools/*.py"
+              - "custom_components/ha_mcp_tools/**/*.py"
+              - "tests/src/unit/*.py"
+              - "tests/src/unit/**/*.py"
+              - "tests/addon/*.py"
+              - "tests/addon/**/*.py"
             run: uv run ast-grep scan --error {staged_files}
           - name: uv-lock
             glob:
