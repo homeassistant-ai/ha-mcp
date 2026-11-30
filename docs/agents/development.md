@@ -59,7 +59,7 @@ for targeted HAOS tests, use `haos-e2e-tests.yml` instead with
 (cd tests && uv run pytest src/e2e/workflows/automation/test_lifecycle.py -v)
 
 # Unit suite, parallel as in CI.
-(cd tests && uv run pytest src/unit/ -n auto --tb=short)
+(cd tests && uv run pytest src/unit/ -n auto --dist worksteal --tb=short)
 
 # Interactive isolated Home Assistant environment.
 uv run hamcp-test-env
