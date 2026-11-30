@@ -188,7 +188,8 @@ async def test_equal_scores_follow_cores_name_rank(
 ) -> None:
     """An exact name, then an exact alias, then an area match, whatever the IDs."""
     desk = area_registry.async_create("Desk")
-    _register(entity_registry, "sensor.a_area", "Lamp", area_id=desk.id)
+    in_area = _register(entity_registry, "sensor.a_area", "Lamp")
+    entity_registry.async_update_entity(in_area.entity_id, area_id=desk.id)
     alias = _register(entity_registry, "sensor.b_alias", "Reading")
     entity_registry.async_update_entity(alias.entity_id, aliases=["Desk"])
     _register(entity_registry, "sensor.c_name", "Desk")
