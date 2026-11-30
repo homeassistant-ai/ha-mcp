@@ -20,7 +20,6 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
-from .component_api import is_unknown_command
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
 
 logger = logging.getLogger(__name__)
@@ -276,9 +275,7 @@ async def add_database_usage(
     Without ``refresh`` Core answers the report it cached, ``null`` until it
     has analyzed the database. The entity and statistic rows are capped at
     ``DATABASE_USAGE_LIMIT`` each, largest first, with ``entity_count`` and
-    ``statistic_count`` giving the full sizes. A Core without the command
-    (before 2026.12) gets no section, and neither does a call without the
-    health WebSocket, whose sections are already stubbed.
+    ``statistic_count`` giving the full sizes.
     """
     if "database_usage" not in includes or ws_client is None:
         return
@@ -290,12 +287,6 @@ async def add_database_usage(
             **({"_wait_timeout": DATABASE_REFRESH_TIMEOUT_SECONDS} if refresh else {}),
         )
     except HomeAssistantCommandError as exc:
-        # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-        if is_unknown_command(exc):
-            result.setdefault("warnings", []).append(
-                "This Home Assistant has no database usage report (added in 2026.12)"
-            )
-            return
         result["database_usage"] = {"error": str(exc), "error_code": exc.code}
         return
     except HomeAssistantCommandTimeout as exc:

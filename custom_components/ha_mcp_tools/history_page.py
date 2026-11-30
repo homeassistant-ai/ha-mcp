@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from .core_contract import validate_request
 
@@ -85,18 +85,11 @@ def _read(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     if start > dt_util.utcnow():
         return {}
     page = partial(_page, msg=msg, start=start.timestamp())
-    if serialized := getattr(history, "get_significant_states_serialized", None):
-        return dict(serialized(hass, start, end, ids, **params, serialize=page))
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    pages: dict[str, Any] = {}
-    for entity_id in ids:
-        states = history.get_significant_states(
-            hass, start, end, [entity_id], compressed_state_format=True, **params
+    return dict(
+        history.get_significant_states_serialized(
+            hass, start, end, ids, **params, serialize=page
         )
-        if entity_id in states:
-            rows = cast(list[dict[str, Any]], states.pop(entity_id))
-            _, pages[entity_id] = page(entity_id, rows)
-    return pages
+    )
 
 
 async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:

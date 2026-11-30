@@ -89,14 +89,9 @@ async def async_flow_outline(
     for step_id, step in steps.items():
         out = _step(scf, step_id, step)
         if isinstance(step, scf.SchemaFlowFormStep) and out.get("data_schema"):
-            # Core's labels and help text; None on 2026.11, which keeps the
-            # bare fields. Remove once the hacs.json minimum is 2026.12: drop
-            # the None check and assign the formatted fields directly.
-            fields = await format_form(
+            out["data_schema"] = await format_form(
                 hass, domain, msg["flow"], out["step_id"], step.schema
             )
-            if fields is not None:
-                out["data_schema"] = fields
         described.append(out)
     return {"supported": True, "steps": described}
 

@@ -18,7 +18,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigSubentryDataWithId
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -49,8 +48,6 @@ from ._integration_flow_steps_core import annex as annex
 from ._integration_flow_steps_core import flow_tools as flow_tools
 from ._integration_flow_steps_core import hub as hub
 from ._tool_errors import rejected_call_body
-
-_RATES_HEALTH = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12)
 
 
 @pytest.fixture(autouse=True)
@@ -115,10 +112,6 @@ async def test_include_health_is_the_frontends_rating(
         entry_id=hub.entry_id, include_health=True
     )
 
-    if not _RATES_HEALTH:
-        assert "health" not in read
-        assert any("2026.12" in w for w in read["warnings"])
-        return
     health = read["health"]
     assert [e["entity_id"] for e in health["entities"]["unavailable"]] == [_relay(hass)]
     assert [f["flow_id"] for f in health["flows"]["flows"]] == [flow_id]
@@ -126,7 +119,6 @@ async def test_include_health_is_the_frontends_rating(
     assert health["status"] == "error"
 
 
-@pytest.mark.skipif(not _RATES_HEALTH, reason="the health dialog arrives with 2026.12")
 @pytest.mark.usefixtures("fresh_card_state")
 async def test_concurrent_health_reads_all_get_rated(
     component_core_client: HomeAssistantClient,
@@ -502,9 +494,6 @@ async def test_system_health_lists_the_flows_and_the_entries_needing_attention(
 
     flows = {flow["flow_id"] for flow in health["config_flows"]["flows"]}
     assert flows == {reauth, discovered}
-    if not _RATES_HEALTH:
-        assert "2026.12" in health["config_entry_health"]["error"]
-        return
     rated = {
         e["entry_id"]: e["health"] for e in health["config_entry_health"]["entries"]
     }

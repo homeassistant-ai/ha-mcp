@@ -22,7 +22,7 @@ import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from ipaddress import IPv4Address
 from pathlib import Path
@@ -322,14 +322,8 @@ class Supervisor:
 def app_info(slug: str = SLUG, **changes: Any) -> dict[str, Any]:
     """``GET /addons/<slug>/info`` as Supervisor answers it: a started app with
     ingress, built from aiohasupervisor's model; ``changes`` replace its fields."""
-    # The aiohasupervisor release Core 2026.12 pins requires log_format; the
-    # one 2026.11 pins has no such field. Drop this check once the stable Core
-    # pin moves off 2026.11.
-    log_fields: dict[str, Any] = {}
-    if any(spec.name == "log_format" for spec in fields(InstalledAddonComplete)):
-        log_fields["log_format"] = "plain"
     info = InstalledAddonComplete(
-        **log_fields,
+        log_format="plain",
         apparmor=AppArmor.DEFAULT,
         auth_api=False,
         docker_api=False,

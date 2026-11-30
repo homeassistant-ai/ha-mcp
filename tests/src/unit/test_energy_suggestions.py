@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 from homeassistant.components.frontend.storage import UserStore, async_user_store
 from homeassistant.components.recorder import Recorder
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockUser
@@ -27,10 +26,6 @@ from ha_mcp.tools.tools_energy import EnergyTools
 from ._card_definitions_core import cd
 from ._card_definitions_core import fresh_card_state as fresh_card_state
 
-_SUGGESTS = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12)
-_NEEDS_SUGGESTIONS = pytest.mark.skipif(
-    not _SUGGESTS, reason="Settings > Energy suggests meters from Core 2026.12"
-)
 _ENERGY = {
     "device_class": "energy",
     "state_class": "total_increasing",
@@ -96,10 +91,6 @@ async def test_suggestions_are_the_installed_frontends_own(
     )
 
     suggestions = result["energy_suggestions"]
-    if not _SUGGESTS:
-        assert suggestions["status"] == "unavailable"
-        assert suggestions["reason"] in result["warnings"]
-        return
     by_id = {s["statisticId"]: s for s in suggestions["suggestions"]}
     assert ("sensor.fridge_energy" in by_id) is not configured
     assert by_id["sensor.oven_energy"]["tab"] == "electricity"
@@ -127,7 +118,6 @@ async def test_suggestions_without_the_component_say_it_is_needed(
     assert any(COMPONENT_VIA_MARKETPLACE in w for w in result["warnings"])
 
 
-@_NEEDS_SUGGESTIONS
 @pytest.mark.usefixtures("fresh_card_state")
 @pytest.mark.parametrize(
     ("dismissed", "listed"),
@@ -164,7 +154,6 @@ async def test_meters_dismissed_in_settings_are_listed_apart_and_kept(
     assert stored == {"energy": {"dismissed_suggestions": dismissed}}
 
 
-@_NEEDS_SUGGESTIONS
 @pytest.mark.usefixtures("fresh_card_state")
 async def test_a_power_sensor_built_from_a_meter_does_not_hide_it(
     recorder_mock: Recorder,

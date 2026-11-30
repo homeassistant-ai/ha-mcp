@@ -78,9 +78,6 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.components.hassio import get_supervisor_client
 
     client = get_supervisor_client(hass)
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    if not hasattr(client.homeassistant, "logs"):
-        return {"unavailable": True}
     try:
         return await _read(client, msg)
     except ValueError as exc:

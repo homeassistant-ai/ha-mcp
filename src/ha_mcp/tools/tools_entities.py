@@ -891,7 +891,6 @@ class EntityTools:
             # cleanup path (label_operation="remove") must stay open.
             await validate_registry_write_ids(
                 self._client,
-                message.get("area_id"),  # normalized by build_name_visibility_fields
                 parsed_labels if label_operation in ("set", "add") else None,
                 parsed_categories,
             )
@@ -1360,7 +1359,6 @@ class EntityTools:
             if is_bulk:
                 await validate_registry_write_ids(
                     self._client,
-                    None,
                     parsed_labels if label_operation in ("set", "add") else None,
                     parsed_categories,
                 )

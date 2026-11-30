@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 from homeassistant.components import update as update_component
 from homeassistant.components.update import UpdateEntityFeature
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -25,8 +24,6 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.helpers import core_error_message
 
 from ._client_spies import sent_messages
-from ._command_faults import pooled_socket
-from ._component_frames import dropped
 from ._core_release_pages import (
     BLOG_202611,
     RELEASES,
@@ -110,8 +107,6 @@ class TestReleaseNotes:
     ) -> None:
         """Core 2026.12 answers an object: its notes must come back as text, and
         its translated warnings must survive the GitHub fallback for notes."""
-        if has_warning and (MAJOR_VERSION, MINOR_VERSION) < (2026, 12):
-            pytest.skip("Core added update messages in 2026.12")
 
         class FirmwareUpdate(SoftwareUpdate):
             @property
@@ -200,40 +195,7 @@ class TestReleaseNotes:
         ]
         assert requests[0]["language"] == "de"
         dropped = any("takes no language" in w for w in result.get("warnings", []))
-        if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12):
-            assert (len(requests), dropped) == (1, False)
-        else:
-            assert (len(requests), dropped) == (2, True)
-            assert "language" not in requests[1]
-
-    @pytest.mark.skipif(
-        (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12),
-        reason="Core takes the language since 2026.12",
-    )
-    async def test_a_refused_language_is_reported_when_the_second_read_is_lost(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
-    ) -> None:
-        """Core refused the language; losing the read without it must not
-        hide that from the caller."""
-        entity = SoftwareUpdate(
-            "update.firmware",
-            features=UpdateEntityFeature.RELEASE_NOTES,
-            notes="Faster startup",
-        )
-        await set_up_updates(hass, entity)
-
-        # Core refuses the first read by its schema; only the second reaches
-        # the handler, where the client loses its connection.
-        socket = await pooled_socket(core_client)
-        with dropped(hass, "update/release_notes", socket):
-            result = await manage_updates(
-                core_client,
-                action="get",
-                entity_ids=[entity.entity_id],
-                language="de",
-            )
-
-        assert any("takes no language" in w for w in result.get("warnings", []))
+        assert (len(requests), dropped) == (1, False)
 
     async def test_hint_links_the_release_when_no_changelog_file_exists(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web

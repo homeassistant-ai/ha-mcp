@@ -54,7 +54,7 @@ Only the current stable Home Assistant release is officially supported; a
 beta may be, with a fallback to stable, but that is not guaranteed. The floor
 below is a technical limit, not a supported version:
 
-- **The Marketplace installs the component only on Home Assistant 2026.11.0 or
+- **The Marketplace installs the component only on Home Assistant 2026.12.0 or
   newer** (`hacs.json`), the floor the config flow also enforces for the
   in-process server entry. A manual copy is held to the same floor: the
   component uses Core APIs that older releases do not have.

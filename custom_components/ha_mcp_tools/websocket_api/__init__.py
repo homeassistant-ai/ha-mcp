@@ -143,7 +143,7 @@ the info handshake carries no capability entry:
 * ``ha_mcp_tools/flow_format`` — a flow step as Home Assistant 2026.12's
   ``llm.flow.format_result`` formats it (titles, field labels and help, errors,
   menu labels, progress, create-entry and abort texts), with the translations
-  Core's own config and repairs tools use; ``supported: false`` before 2026.12.
+  Core's own config and repairs tools use.
   See ``flow_format.py``.
 * ``ha_mcp_tools/flow_record`` — what a config, options, subentry or Repairs
   fix flow in progress was started for (its handler, source, entry and issue

@@ -25,7 +25,6 @@ from homeassistant.config_entries import (
     OptionsFlow,
     SubentryFlowResult,
 )
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.translation import async_get_translations
@@ -51,8 +50,6 @@ _ABORTING = "flow_error_aborting"
 _UNIQUE_ID = "flow-error-device"
 # Home Assistant 2026.12 formats a flow step itself; the component reads its
 # translations in process, so the server reads no strings over WebSocket.
-# Remove once the hacs.json minimum is 2026.12: keep the True branch of each use.
-_CORE_FORMATS = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12)
 
 _STRINGS = {
     "config": {"abort": {"another_device": "Wrong device."}},
@@ -317,7 +314,7 @@ class TestFlowTextFromCore:
         assert "warnings" not in body
         common = await async_get_translations(hass, "en", "config", ["homeassistant"])
         key = "component.homeassistant.config.abort.no_devices_found"
-        assert body.get("reason_text") == (common[key] if _CORE_FORMATS else None)
+        assert body.get("reason_text") == (common[key])
 
     async def test_options_form_errors_carry_cores_text_with_placeholders(
         self, hass: HomeAssistant, client: HomeAssistantClient
@@ -349,9 +346,7 @@ class TestFlowTextFromCore:
         assert body["error_text"] == {"base": "Cannot reach 10.0.0.2."}
         assert [f["name"] for f in body["fields"]] == ["host", "api_key"]
         assert "data_schema" not in body
-        assert _translation_requests(sent) == (
-            [] if _CORE_FORMATS else [("options", [_DOMAIN])]
-        )
+        assert _translation_requests(sent) == ([])
         submitted.assert_awaited_once()
         assert open_flow_ids(hass) == [body["flow_id"]]
 
@@ -369,9 +364,7 @@ class TestFlowTextFromCore:
             await _set_subentry(client, entry, "conversation", {})
 
         assert error_body(exc_info)["reason_text"] == "The entry is not loaded."
-        assert _translation_requests(sent) == (
-            [] if _CORE_FORMATS else [("config_subentries", [_DOMAIN])]
-        )
+        assert _translation_requests(sent) == ([])
 
     async def test_abort_translation_domain_names_where_the_reason_lives(
         self, hass: HomeAssistant, client: HomeAssistantClient
@@ -393,9 +386,7 @@ class TestFlowTextFromCore:
             await _set_subentry(client, entry, "conversation", {})
 
         assert error_body(exc_info)["reason_text"] == "Log in first."
-        assert _translation_requests(sent) == (
-            [] if _CORE_FORMATS else [("config", [_SHARED])]
-        )
+        assert _translation_requests(sent) == ([])
 
     async def test_reconfigure_abort_carries_cores_reason_text(
         self, hass: HomeAssistant, client: HomeAssistantClient
@@ -514,4 +505,4 @@ async def test_a_form_error_whose_strings_cannot_be_read_is_still_reported(
     assert body["errors"] == {"base": "not_valid"}
     assert "error_text" not in body
     unread = any("could not be read" in w for w in body.get("warnings", []))
-    assert unread is not _CORE_FORMATS
+    assert not unread

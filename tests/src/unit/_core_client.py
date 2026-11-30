@@ -137,11 +137,8 @@ def formats_flow_texts(hass: HomeAssistant) -> bool:
     component's commands are registered and Core ships ``llm.flow``
     (Home Assistant 2026.12)."""
     from homeassistant.components import websocket_api
-    from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 
-    return (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12) and (
-        "ha_mcp_tools/flow_format" in hass.data[websocket_api.DOMAIN]
-    )
+    return "ha_mcp_tools/flow_format" in hass.data[websocket_api.DOMAIN]
 
 
 @pytest.fixture
