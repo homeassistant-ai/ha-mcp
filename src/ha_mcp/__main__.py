@@ -825,6 +825,9 @@ def main() -> None:
 
     setup_logging(settings.log_level)
     _log_startup_version()
+    from ha_mcp.tools.bug_report_templates import LOCAL_STDIO_WARNING
+
+    logger.warning(LOCAL_STDIO_WARNING)
 
     # Spawn the persistent settings UI sidecar (issue #863). The sidecar
     # is a detached subprocess so the settings page stays reachable even

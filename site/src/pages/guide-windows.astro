@@ -35,7 +35,7 @@ const withBase = (path: string) => {
     </header>
 
     <div class="bg-blue-900/20 border border-blue-700/50 rounded-xl p-4 mb-8">
-      <p>Already using the deprecated Local stdio installation? Follow the <a href={withBase('/setup/#migrate-local-stdio')} class="underline">Docker or uvx migration instructions</a>.</p>
+      <p>Already using the deprecated Local stdio installation? Follow the <a href={withBase('/setup/#migrate-local-stdio')} class="underline">migration instructions</a> to move to the HA-MCP integration (recommended) or a Docker or uvx server.</p>
     </div>
 
     <!-- Steps -->
@@ -59,6 +59,8 @@ const withBase = (path: string) => {
         </div>
         <div class="step-content">
           <p class="text-slate-300">Open the <a href={withBase('/setup/')} class="underline">Setup Wizard</a>, select <strong>uvx (Python)</strong> or <strong>Docker</strong>, and choose your client. Use <code>https://ha-mcp-demo-server.qc-h.net</code> as the Home Assistant URL and <code>demo</code> as the token. Start the HTTP server, then use the client configuration from the wizard.</p>
+          <p class="text-slate-400 text-sm mt-3 mb-2">Claude Desktop reads <code>%APPDATA%\Claude\claude_desktop_config.json</code>. If you installed it from the <strong>Microsoft Store</strong>, run this in PowerShell to find your config path:</p>
+          <pre class="code-block"><code>{`$pkg = Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue | Select-Object -First 1; if ($pkg) { "$env:LOCALAPPDATA\\Packages\\$($pkg.PackageFamilyName)\\LocalCache\\Roaming\\Claude\\claude_desktop_config.json" } else { "$env:APPDATA\\Claude\\claude_desktop_config.json" }`}</code></pre>
         </div>
       </section>
 

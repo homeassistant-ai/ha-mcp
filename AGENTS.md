@@ -144,7 +144,7 @@ Read the [workflow inventory and invariants](docs/agents/github-workflow.md#cicd
 
 ## Development Commands
 
-The minimal setup is `uv sync --group dev`; run stdio with `uv run ha-mcp` and HTTP/settings UI with `uv run ha-mcp-web`. Exact test, lint, Docker, and research commands are in the [development reference](docs/agents/development.md). Contributor setup is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+The minimal setup is `uv sync --group dev`; run the server and settings UI with `uv run ha-mcp-web`. Exact test, lint, Docker, and research commands are in the [development reference](docs/agents/development.md). Contributor setup is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Architecture
 

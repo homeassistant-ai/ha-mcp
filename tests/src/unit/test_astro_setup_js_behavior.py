@@ -10,7 +10,8 @@ Tests in this module:
 
 * Pin the state-machine progression for the reworked server-method-first
   flow: method -> client -> scope -> (platform) -> (remote-path) ->
-  config, including the branches where config is gated behind a remote-path choice (remote scope), and
+  config, including the branches where config is gated behind a
+  remote-path choice (remote scope), and
   where an HTTP method plus a stdio-only client forces the platform step
   for the stdio bridge.
 * Loop over every real client id and drive the happy path to config

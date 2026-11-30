@@ -26,13 +26,11 @@ runtime test rather than relying on memory.
 ```bash
 uv sync --group dev
 cp .env.example .env
-uv run ha-mcp
 uv run ha-mcp-web
 ```
 
-`ha-mcp` uses stdio and needs interactive stdin. `ha-mcp-web` runs HTTP mode
-and serves the settings UI at `http://localhost:8086/mcp/settings`. Settings UI
-details are in
+`ha-mcp-web` runs HTTP mode and serves the settings UI at
+`http://localhost:8086/mcp/settings`. Settings UI details are in
 [`src/ha_mcp/settings_ui/AGENTS.md`](../../src/ha_mcp/settings_ui/AGENTS.md).
 
 The repository-root checkout is where `master` is kept; feature work goes in
@@ -203,15 +201,8 @@ enough.
 
 ## Docker
 
-Stdio mode is local to the process and does not expose a network port:
-
-```bash
-docker run --rm -i \
-  -e HOMEASSISTANT_URL=... -e HOMEASSISTANT_TOKEN=... \
-  ghcr.io/homeassistant-ai/ha-mcp:latest
-```
-
-For a same-host HTTP client, bind only loopback:
+The image's default command is the deprecated Local stdio server; run
+`ha-mcp-web` instead. For a same-host client, bind only loopback:
 
 ```bash
 docker run -d -p 127.0.0.1:8086:8086 \

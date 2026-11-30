@@ -89,11 +89,13 @@ Prefer to run ha-mcp as a Home Assistant **app (add-on)**? On **Home Assistant O
 
 ### Other install methods
 
-These run the server outside Home Assistant — useful for **Container** / **Core** installs (which can't run apps) or a separate host. The [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates the exact client-specific config for each.
+Most installations should use the HA-MCP integration or the app above. These standalone servers run outside Home Assistant, for advanced setups such as a separate host or a server you manage yourself. The [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates the exact client-specific config for each.
+
+Running the server on the same machine as your AI client? Unless another machine needs to connect, bind it to that machine: `MCP_HOST=127.0.0.1` for uvx/pip, or `-p 127.0.0.1:8086:8086` for Docker. See [SECURITY.md](SECURITY.md#local-network-is-the-trusted-zone-for-standard-mode).
 
 - **Docker (HTTP server):** run `ghcr.io/homeassistant-ai/ha-mcp` in HTTP mode, pointed at your Home Assistant URL and a long-lived token (an administrator's is recommended; non-admin tokens work with limitations), and connect your client to its secret URL. See the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) for the full command and per-client config.
 - **PyPI / uvx (HTTP server):** run the published `ha-mcp` package with `uvx --python 3.14 --from ha-mcp@latest ha-mcp-web` (or run `ha-mcp-web` after installing with pip) as a streamable-HTTP server the same way. Details in the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/).
-- **Local stdio (deprecated and unsupported):** the AI client launches HA-MCP directly. Existing users can [migrate settings and client configuration](https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio).
+- **Local stdio (deprecated and unsupported):** the AI client launches HA-MCP directly. Existing users can [migrate their settings](https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio) to the integration (recommended) or to a standalone server.
 - **OIDC authentication:** gate remote access behind an external identity provider (Authentik, Keycloak, Auth0, etc.) instead of a secret URL — all authenticated users share the server's Home Assistant credentials. See [OIDC Mode](docs/oidc.md).
 
 <details>

@@ -74,23 +74,31 @@ async def test_llm_route_in_user_warning_and_filed_report(
 
 @pytest.mark.parametrize("transport", ["stdio", "streamable-http"])
 async def test_local_stdio_warning_follows_the_server_transport(
-    core_client: HomeAssistantClient, transport: TransportType
+    core_client: HomeAssistantClient, connection: Any, transport: TransportType
 ) -> None:
+    """Only a live stdio session tells the user to migrate; a guess never does.
+
+    The environment hint names the other transport, so a report that trusted
+    the guess over the live session would print the wrong transport and warn
+    the wrong users.
+    """
+    stdio = transport == "stdio"
+    connection("http" if stdio else "stdio")
     token = set_transport(transport)
     try:
         report = await report_issue(
             core_client,
             client_info=Implementation(name="Claude Desktop", version="1"),
-            fields="issue_body,issue_url",
+            fields="issue_body,issue_url,formatted_report",
         )
     finally:
         reset_transport(token)
-    expected = transport == "stdio"
-    warning = "Local stdio is deprecated and unsupported"
-    assert any(warning in text for text in report.get("warnings", [])) == expected
-    assert (warning in report["issue_body"]) == expected
+    assert report_line(report, "MCP Transport") == ("stdio" if stdio else "http")
+    migrate = "/setup/#migrate-local-stdio"
+    assert any(migrate in text for text in report.get("warnings", [])) == stdio
+    assert (migrate in report["issue_body"]) == stdio
     body = parse_qs(urlparse(report["issue_url"]).query)["body"][0]
-    assert (warning in body) == expected
+    assert (migrate in body) == stdio
 
 
 class TestConfigToggles:

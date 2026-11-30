@@ -12,6 +12,12 @@ Go to [claude.ai](https://claude.ai) and create a free account.
 
 Open the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/), choose **uvx (Python)** or **Docker**, and select Claude Desktop. Use `https://ha-mcp-demo-server.qc-h.net` for the Home Assistant URL and `demo` for the token. Start the HTTP server and copy the generated client configuration into Claude Desktop.
 
+Claude Desktop reads `%APPDATA%\Claude\claude_desktop_config.json`. If you installed it from the **Microsoft Store**, run this in PowerShell to find your config path:
+
+```powershell
+$pkg = Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue | Select-Object -First 1; if ($pkg) { "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\Claude\claude_desktop_config.json" } else { "$env:APPDATA\Claude\claude_desktop_config.json" }
+```
+
 ## Step 3: Install or Restart Claude Desktop
 
 Download and install **Claude Desktop** from [claude.ai/download](https://claude.ai/download).

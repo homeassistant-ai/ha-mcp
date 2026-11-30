@@ -29,7 +29,7 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
       <p class="text-slate-400 mb-6">Configure the Home Assistant MCP Server for your AI assistant</p>
 
       <!-- Quick Setup: HA Custom Component (recommended, works on every HA install type) -->
-      <div class="max-w-2xl mx-auto text-left mb-8 rounded-2xl border-2 border-green-700/50 bg-gradient-to-br from-green-900/20 to-slate-800/50 p-6">
+      <div id="quick-setup" class="max-w-2xl mx-auto text-left mb-8 rounded-2xl border-2 border-green-700/50 bg-gradient-to-br from-green-900/20 to-slate-800/50 p-6">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div class="flex items-center gap-2">
             <span class="inline-flex rounded-full h-2 w-2 bg-green-500"></span>
@@ -419,6 +419,7 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
     <section class="mt-12" aria-labelledby="demo-server-heading">
       <h2 id="demo-server-heading" class="text-xl font-semibold text-white">Try the demo Home Assistant</h2>
       <p>Choose Docker or uvx (Python) above. Use <code>https://ha-mcp-demo-server.qc-h.net</code> for the Home Assistant URL and <code>demo</code> for the token. For a walkthrough, choose your platform.</p>
+      <!-- easy-* ids kept for external #easy-<os> links -->
       <ul class="flex gap-4">
         <li id="easy-macos"><a href={withBase('/guide-macos')} class="underline">macOS</a></li>
         <li id="easy-linux"><a href={withBase('/guide-linux')} class="underline">Linux</a></li>
@@ -429,7 +430,9 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
     <section id="migrate-local-stdio" class="wizard-section mt-12" aria-labelledby="migration-heading">
       <h2 id="migration-heading" class="text-xl font-semibold mb-3">Migrate from Local stdio</h2>
       <p>Local stdio is deprecated and unsupported. Existing installs receive shared package updates. If your client launches <code>mcp-remote</code> to connect to a server URL, you already use a supported setup.</p>
-      <p class="mt-3"><strong>If your client launches Docker:</strong> The old settings page is inside the container. Remove its launcher from your client and fully quit the client to stop the container. Choose Docker above and start the HTTP server with the same settings volume (the wizard uses <code>ha-mcp-data</code>). Open the new server URL with <code>/settings</code> appended to access your saved settings. Connect your client using the wizard. To move to uvx or a different volume, download the settings JSON from this HTTP server and import it on the destination.</p>
+      <p class="mt-3">The recommended replacement is the <a href="#quick-setup" class="underline">HA-MCP integration</a>, which runs the server inside Home Assistant on every installation type, or the Home Assistant app (add-on) on Home Assistant OS. Export your settings as described below, then import the file under <strong>Server Settings</strong> in the integration's <strong>HA-MCP</strong> sidebar panel or the app's settings page. The Docker and uvx (Python) steps below are for running a standalone server instead.</p>
+      <p class="mt-3">Your AI client runs on the same machine as the new standalone server, so bind the server to that machine unless another one needs to connect: set <code>MCP_HOST=127.0.0.1</code> for uvx, or publish the port as <code>-p 127.0.0.1:8086:8086</code> for Docker.</p>
+      <p class="mt-3"><strong>If your client launches Docker:</strong> The old settings page is inside the container. Remove its launcher from your client and fully quit the client to stop the container. Choose Docker above and start the HTTP server with the same settings volume (the wizard uses <code>ha-mcp-data</code>). Open the new server URL with <code>/settings</code> appended to access your saved settings. Connect your client using the wizard. To move to uvx, a different volume or the integration, download the settings JSON from this HTTP server and import it on the destination.</p>
       <p class="mt-3"><strong>If your client launches the Python package directly:</strong></p>
       <ol class="list-decimal pl-6 mt-3 space-y-2">
         <li>If you disabled the settings page before exporting, delete the <code>settings_ui_disabled</code> file in your HA-MCP settings directory (normally <code>~/.ha-mcp</code>), unset <code>HA_MCP_DISABLE_SETTINGS_UI</code> in the old launcher if set, and fully restart the client. Ask your AI client to open the HA-MCP settings page. Under <strong>Server Settings</strong>, select <strong>Download settings JSON</strong> and keep the file private.</li>

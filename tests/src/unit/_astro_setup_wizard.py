@@ -3,7 +3,8 @@
 ``test_astro_setup_js_behavior.py`` and ``test_astro_setup_wizard_platforms.py``
 drive the same bundled wizard against the same minimal DOM; this module owns
 the bundle, the production data and the DOM builder so neither test module
-carries a copy.
+carries a copy. The frozen `tests/src/manual_stdio/` copies of both modules
+import it too.
 """
 
 from __future__ import annotations

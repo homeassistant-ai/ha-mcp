@@ -306,7 +306,12 @@ def _report_transport(ctx: Context | None) -> tuple[str, str | None]:
 
 
 def detect_mcp_transport() -> str:
-    """Estimate transport for diagnostics when no live MCP transport is available."""
+    """Estimate the transport when no live MCP transport is available.
+
+    Returns ``stdio`` / ``http`` / ``sse`` / ``unknown``. ha-mcp ships no SSE
+    entry point, so ``sse`` only appears when an operator drives fastmcp's own
+    deprecated SSE transport via ``FASTMCP_TRANSPORT``, an unsupported run shape.
+    """
     # Entry-point script name (e.g. ``ha-mcp-web`` for HTTP;
     # pyproject.toml's [project.scripts] is the source of truth).
     argv0 = (sys.argv[0] if sys.argv else "").lower()
@@ -331,7 +336,9 @@ def detect_mcp_transport() -> str:
     if is_embedded():
         return "http"
 
-    # Supervisor-launched HTTP servers also have piped stdin.
+    # The app (add-on) always serves HTTP. After the explicit hints so an
+    # operator override still wins; before the isatty fallback because
+    # Supervisor-launched containers have piped stdin.
     if is_running_in_addon():
         return "http"
 

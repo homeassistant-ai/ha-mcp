@@ -12,7 +12,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check demo environment is up
-        run: |
-          # Verify the demo Home Assistant server is responding
-          curl -fsS --max-time 30 "https://ha-mcp-demo-server.qc-h.net/" -o /dev/null
-          echo "Demo server is up and responding"
+        run: curl -fsS --max-time 30 "https://ha-mcp-demo-server.qc-h.net/" -o /dev/null

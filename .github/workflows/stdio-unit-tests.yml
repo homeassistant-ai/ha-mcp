@@ -28,9 +28,14 @@ jobs:
       - name: Prefer the project mirror for the Docker image check
         run: |
           pin=$(sed -n 's/^ARG PYTHON_BASE=//p' Dockerfile)
+          [ -n "$pin" ] || { echo "Dockerfile has no ARG PYTHON_BASE"; exit 1; }
           mirror="ghcr.io/homeassistant-ai/ha-mcp-python-base@${pin#*@}"
           if docker pull "$mirror"; then
             echo "PYTHON_BASE=$mirror" >> "$GITHUB_ENV"
+          else
+            echo "Mirror unavailable; building from the Dockerfile's own base"
           fi
       - run: uv run --no-sync mypy tests/src/manual_stdio/
-      - run: uv run --no-sync pytest tests/src/manual_stdio/
+      # Report the tests even when mypy fails, so one does not hide the other.
+      - if: success() || failure()
+        run: uv run --no-sync pytest tests/src/manual_stdio/

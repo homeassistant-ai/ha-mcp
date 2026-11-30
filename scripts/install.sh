@@ -8,14 +8,15 @@
 #   curl -LsSf https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/scripts/install.sh | sh -s -- --claude-code
 set -e
 
-printf '%s\n' 'Local stdio is deprecated and unsupported. Migrate to Docker or uvx (Python): https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio' >&2
-
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
+
+STDIO_NOTICE='Local stdio is deprecated and unsupported. Migrate to the HA-MCP integration (recommended) or a Docker or uvx (Python) server: https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio'
+printf "${YELLOW}%s${NC}\n" "$STDIO_NOTICE" >&2
 
 # Which client to configure: "desktop" (default) or "claude-code"
 CLIENT="desktop"
@@ -215,6 +216,7 @@ if [ "$CLIENT" = "claude-code" ]; then
     printf "${GREEN}   Installation Complete!${NC}\n"
     printf "${GREEN}============================================${NC}\n"
     printf "\n"
+    printf "${YELLOW}%s${NC}\n\n" "$STDIO_NOTICE"
     printf "${YELLOW}Next steps:${NC}\n"
     printf "\n"
     printf "  1. Start Claude Code:  ${BLUE}claude${NC}\n"
@@ -389,6 +391,7 @@ printf "${GREEN}============================================${NC}\n"
 printf "${GREEN}   Installation Complete!${NC}\n"
 printf "${GREEN}============================================${NC}\n"
 printf "\n"
+printf "${YELLOW}%s${NC}\n\n" "$STDIO_NOTICE"
 printf "${YELLOW}Next steps:${NC}\n"
 printf "\n"
 if [ "$CLAUDE_NOT_INSTALLED" = true ]; then

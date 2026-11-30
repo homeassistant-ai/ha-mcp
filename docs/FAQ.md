@@ -12,7 +12,7 @@ You can also use ha-mcp with other AI clients. See the [Setup Wizard](https://ho
 
 ### Do I need the Home Assistant app (add-on)?
 
-**No.** The HA app is just one installation method. Docker and the Python package can both run a standalone HTTP server. To run ha-mcp inside Home Assistant itself, you can install it as the app (Home Assistant OS / Supervised) or via the [HA-MCP custom component](#custom-component-ha_mcp_tools)'s in-process server, which works on every installation type.
+**No.** The app is one installation method. The recommended one is the [HA-MCP integration](#custom-component-ha_mcp_tools)'s in-process server, which runs inside Home Assistant on every installation type. The app also runs inside Home Assistant (Home Assistant OS / Supervised). For advanced setups, Docker and the Python package run a standalone HTTP server.
 
 If you *do* run the app, you don't also need `uvx` — that would be a second, separate instance. HTTP-native clients can connect directly to the server URL. If the client has trouble connecting, use the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) for its connection options.
 

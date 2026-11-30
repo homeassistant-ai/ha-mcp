@@ -125,6 +125,7 @@ function _applyRestartChrome(info) {
     }
     document.getElementById('sidecarStopRow').style.display = '';
     const warning = document.getElementById('localStdioWarning');
+    // Moving it into the live region makes screen readers announce it once.
     if (warning.hidden) {
       warning.hidden = false;
       document.getElementById('localStdioStatus').appendChild(warning);
@@ -198,6 +199,7 @@ function applyIntegrationSettings(isEmbedded) {
 async function applyInfoChrome() {
   try {
     const infoResp = await fetch('./api/settings/info');
+    if (!infoResp.ok) throw new Error(`settings info HTTP ${infoResp.status}`);
     const info = await infoResp.json();
     applyIntegrationSettings(info.deployment_mode === 'embedded');
     _applyRestartChrome(info);

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import html
 import re
+import shlex
 from typing import Any
+
+import pytest
 
 from ._astro_setup_wizard import (
     CAPTURE_WIZARD_OUTPUT,
@@ -38,6 +42,60 @@ def test_continue_http_config_is_a_standalone_block(
 
     # name and version are free-form (so not pinned); schema v1 is Continue's.
     assert re.match(r"name: \S.*\nversion: \S+\nschema: v1\n", config), config
+
+
+def _start_command(instructions: str, program: str) -> list[str]:
+    text = html.unescape(re.sub(r"<[^>]+>", "\n", instructions))
+    lines = [
+        line for line in text.splitlines() if line.strip().startswith(f"{program} ")
+    ]
+    assert len(lines) == 1, f"expected one {program} command: {text[:600]!r}"
+    return shlex.split(lines[0])
+
+
+@pytest.mark.parametrize(
+    ("method", "platform"), [("docker", None), ("uvx", "linux"), ("uvx", "windows")]
+)
+def test_standalone_start_command_runs_the_http_server(
+    setup_script: str,
+    wizard_vars: dict[str, Any],
+    method: str,
+    platform: str | None,
+) -> None:
+    """The start command migrating Local stdio users copy must serve HTTP.
+
+    The image's and the package's default command is the stdio server, which
+    exits at once without a client on stdin. Docker must also keep the
+    settings volume and pass the credentials into the container.
+    """
+    result = run_script(
+        setup_script,
+        initial_html=_build_wizard_dom(wizard_vars),
+        invoke=(
+            _click("server-method", method)
+            + _click("client", "cursor")
+            + _click("scope", "local")
+            + (_click("platform", platform) if platform else "")
+            + CAPTURE_WIZARD_OUTPUT
+        ),
+    )
+    _assert_clean_init(result)
+    match = re.search(r'data-instructions-html="([^"]*)"', result.dom)
+    assert match is not None, "instructions were not captured"
+    instructions = html.unescape(match.group(1))
+    if method == "docker":
+        argv = _start_command(instructions, "docker run")
+        image = next(i for i, arg in enumerate(argv) if arg.startswith("ghcr.io/"))
+        before = argv[:image]
+        assert argv[image + 1 :] == ["ha-mcp-web"]
+        assert "ha-mcp-data:/home/mcpuser/.ha-mcp" in before
+        for name in ("HOMEASSISTANT_URL", "HOMEASSISTANT_TOKEN"):
+            assert any(arg.startswith(f"{name}=") for arg in before), name
+    else:
+        argv = _start_command(instructions, "uvx")
+        package = argv[argv.index("--from") + 1]
+        assert package.split("@")[0] == "ha-mcp"
+        assert argv[-1] == "ha-mcp-web"
 
 
 def test_scope_hover_leaving_restores_the_selected_diagram(

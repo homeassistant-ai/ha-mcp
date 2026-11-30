@@ -41,7 +41,7 @@ def test_stop_signal_stops_the_server_and_releases_its_connections(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """SIGTERM (a client or Docker stopping it) and SIGINT (Ctrl-C) shut down cleanly.
+    """SIGTERM (Docker or systemd stopping it) and SIGINT (Ctrl-C) shut down cleanly.
 
     The server is cancelled, the WebSocket listener and connections and the
     server's own client are closed, and the process exits 0 with no error

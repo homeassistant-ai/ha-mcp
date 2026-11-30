@@ -22,7 +22,7 @@ from ha_mcp._vendor.fastmcp import FastMCP
 
 
 async def returns() -> None:
-    """A server that ends on its own, as one does when its client goes away."""
+    """A server whose serve loop returns by itself."""
 
 
 @dataclass

@@ -4,7 +4,8 @@
 
 $ErrorActionPreference = "Stop"
 
-Write-Warning "Local stdio is deprecated and unsupported. Migrate to Docker or uvx (Python): https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio"
+$StdioNotice = "Local stdio is deprecated and unsupported. Migrate to the HA-MCP integration (recommended) or a Docker or uvx (Python) server: https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio"
+Write-Host $StdioNotice -ForegroundColor Yellow
 
 # Configuration: detect which Claude Desktop variant is installed so the
 # config lands where Claude will actually read it. Get-AppxPackage queries
@@ -142,6 +143,8 @@ Write-Host ""
 Write-Host "============================================" -ForegroundColor Green
 Write-Host "   Installation Complete!" -ForegroundColor Green
 Write-Host "============================================" -ForegroundColor Green
+Write-Host ""
+Write-Host $StdioNotice -ForegroundColor Yellow
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Yellow
 Write-Host ""

@@ -171,6 +171,14 @@ Test code that drives Core lives in one of these two trees, the only ones the
 checks below scan. A new directory under `tests/` goes inside a tree CI runs in
 full (`src/unit`, `src/e2e`, `addon`, `uat`); anywhere else CI would ignore it,
 and `src/unit/test_tests_tree_layout.py` fails.
+
+The one exception is `src/manual_stdio/`: the deprecated Local stdio tests,
+frozen as they stood at the deprecation and kept for reference only. They are
+not meant to be run or modified. No pull-request job runs them and none of the
+checks below scan them, so they may go stale; `stdio-unit-tests.yml` can still
+run them on manual dispatch. `test_tests_tree_layout.py` fails when a file or a
+test is added there: a new test goes in `src/unit`.
+
 A test never writes its own Home Assistant. A hand-made one asserts against a
 guess of what Core does, and such guesses have shipped bugs (#2752):
 
@@ -292,8 +300,9 @@ swaps and computed names; it cannot see a swap the test has already undone,
 which is why the third rule exists.
 
 Every grandfather list is empty: the ast-grep rules, `sys.modules` guard,
-`SLF001` configurations and mypy check apply to every test. Violations fail
-Fast Checks. `src/unit/test_core_reply_rules.py` also keeps the empty
+`SLF001` configurations and mypy check apply to every test outside the
+frozen `src/manual_stdio/`. Violations fail Fast Checks.
+`src/unit/test_core_reply_rules.py` also keeps the empty
 private-access lists exact, so adding an unnecessary exemption fails too. The
 lists and the ratchet below stay so that no file can be put back on one.
 
@@ -396,8 +405,6 @@ makes pytest put the repository root back in front for the next module, and
 every copy of the root adds the repository's `custom_components` to that
 namespace package's path again. Core lists that folder and reads its manifests
 once per entry in every test that sets up `hass`.
-
-The deprecated Local stdio unit tests live in `tests/src/manual_stdio/`, outside default pytest discovery and the PR shards. Run them with `uv run pytest tests/src/manual_stdio/` from the repository root or dispatch `stdio-unit-tests.yml`. The suite needs the unit-test dependencies, the packages in `tests/js`, and Docker for its image check.
 
 ## Test Design Rules
 

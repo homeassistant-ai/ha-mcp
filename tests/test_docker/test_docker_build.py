@@ -39,6 +39,7 @@ class TestDockerBuild:
         )
 
     def test_http_entry_point_is_installed(self):
+        """The documented `docker run ... ha-mcp-web` command fails without it."""
         result = subprocess.run(
             ["docker", "run", "--rm", "ha-mcp-test", "which", "ha-mcp-web"],
             capture_output=True,

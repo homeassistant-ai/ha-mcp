@@ -45,8 +45,8 @@ def format_websockets_dependency_value(diagnostic_info: dict[str, Any]) -> str:
 
 
 LOCAL_STDIO_WARNING = (
-    "Local stdio is deprecated and unsupported. Export your settings and choose a "
-    "supported installation in the Setup Wizard: "
+    "Local stdio is deprecated and unsupported. Export your settings and move to "
+    "the HA-MCP integration (recommended) or another supported installation: "
     "https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio"
 )
 
