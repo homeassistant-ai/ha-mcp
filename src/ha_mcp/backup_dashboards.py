@@ -105,7 +105,9 @@ async def fetch_dashboard(client: Any, entity_id: str) -> Any:
         # Legacy read: YAML dashboards, no component, and not-found.
         try:
             config, _config_hash = await _get_dashboard_config_internal(
-                client, fetch_path
+                client,
+                fetch_path,
+                expected_error_codes=frozenset({CONFIG_NOT_FOUND_CODE}),
             )
         except (ToolError, HomeAssistantCommandError) as err:
             code = tool_error_ha_code(err) if isinstance(err, ToolError) else err.code

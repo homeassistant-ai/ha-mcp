@@ -252,7 +252,7 @@ async def test_a_write_finds_an_existing_dashboard_in_the_component_list(
 
     with received(hass, LIST, create) as seen:
         resp = await DashboardConfigTools(component).ha_config_set_dashboard(
-            url_path=url_path, config={"views": []}
+            url_path=url_path, config={"views": []}, force_replace=True
         )
 
     assert resp["dashboard_created"] is False

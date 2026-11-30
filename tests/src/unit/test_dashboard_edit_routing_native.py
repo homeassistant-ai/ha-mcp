@@ -119,7 +119,9 @@ async def test_a_save_core_cannot_read_back_keeps_its_warning_without_a_hash(
         failing(hass, "async_load", from_call=2),
         received(hass, READ, SAVE) as seen,
     ):
-        result = await set_dashboard(component_core_client, config={"views": []})
+        result = await set_dashboard(
+            component_core_client, config={"views": []}, config_hash=DOCUMENT_HASH
+        )
 
     assert (result["write_committed"], result["post_write_verified"]) == (True, False)
     assert result["config_hash"] is None
@@ -135,7 +137,11 @@ async def test_replacing_a_large_config_suggests_a_patch_instead(
     large = {"views": [{"title": "x" * 12000}]}
     await lovelace(hass, component_core_client, large)
 
-    result = await set_dashboard(component_core_client, config={"views": []})
+    result = await set_dashboard(
+        component_core_client,
+        config={"views": []},
+        config_hash=compute_config_hash(large),
+    )
 
     (warning,) = result["warnings"]
     assert warning.startswith("Replaced large config")
@@ -379,7 +385,7 @@ async def test_a_hash_guards_a_saved_config_but_not_a_new_dashboard(
     if exists:
         assert body["error"]["message"] == "Dashboard has no saved config"
         assert (body["reason"], body["write_committed"]) == ("conflict", False)
-        assert "omit config_hash" in advice(body)
+        assert "force_replace=true" in advice(body)
         assert await stored(core_client, url_path) is None
     else:
         assert result["dashboard_created"] is True
@@ -407,10 +413,10 @@ async def test_a_replacement_without_a_hash_is_not_told_to_omit_one(
             assert reply["success"], reply
 
     with after_load(hass, replace), received(hass, EDIT) as seen:
-        body = await refused(client, config={"views": []})
+        body = await refused(client, config={"views": []}, force_replace=True)
 
     assert (body["reason"], body["write_committed"]) == ("conflict", False)
-    assert "omit config_hash" not in advice(body)
+    assert "force_replace" not in advice(body)
     assert "expected_hash" not in seen[EDIT][0]
 
 

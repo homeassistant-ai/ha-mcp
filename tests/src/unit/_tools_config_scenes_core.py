@@ -96,7 +96,10 @@ async def config_hash(tools: ConfigSceneTools, scene_id: str) -> str:
 
 async def set_refused(tools: ConfigSceneTools, **kwargs: Any) -> dict[str, Any]:
     """The error body of a refused ``ha_config_set_scene`` on ``test_scene``
-    unless ``kwargs`` names another scene."""
+    unless ``kwargs`` names another scene; a config overwrites a stored scene
+    without a hash, so the refusal under test is not the missing hash."""
+    if "config" in kwargs:
+        kwargs = {"force_replace": True, **kwargs}
     with pytest.raises(ToolError) as exc:
         await tools.ha_config_set_scene(**{"scene_id": "test_scene", **kwargs})
     return error_body(exc)

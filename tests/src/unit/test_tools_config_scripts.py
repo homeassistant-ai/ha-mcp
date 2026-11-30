@@ -23,7 +23,7 @@ from homeassistant.util.yaml import dump
 
 from ha_mcp.backup_manager import BackupManager
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.tools import entity_registration, tools_config_scripts
+from ha_mcp.tools import entity_registration, script_write_finalize
 from ha_mcp.tools.entity_registration import post_write_entity
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
@@ -59,7 +59,7 @@ async def _rename(
 def _waits() -> Any:
     """Spy on the post-write state wait; it still waits on Core."""
     return patch.object(
-        tools_config_scripts,
+        script_write_finalize,
         "wait_for_entity_registered",
         wraps=wait_for_entity_registered,
     )
@@ -68,7 +68,7 @@ def _waits() -> Any:
 def _resolutions() -> Any:
     """Spy on the post-write registry resolution; it still reads Core."""
     return patch.object(
-        tools_config_scripts,
+        script_write_finalize,
         "post_write_entity",
         wraps=post_write_entity,
     )
@@ -103,7 +103,9 @@ async def test_a_write_by_a_renamed_scripts_entity_id_updates_it(
     renamed = await _rename(hass, entity_registry, "current_name")
 
     result = await tools.ha_config_set_script(
-        script_id=renamed, config={"alias": "Morning", "sequence": NEW_SEQUENCE}
+        script_id=renamed,
+        config={"alias": "Morning", "sequence": NEW_SEQUENCE},
+        force_replace=True,
     )
 
     assert result["operation"] == "updated"
@@ -168,13 +170,15 @@ async def test_unqueryable_script_is_saved_with_a_warning(
     )
     await hass.async_block_till_done()
     monkeypatch.setattr(
-        tools_config_scripts,
+        script_write_finalize,
         "wait_for_entity_registered",
         partial(wait_for_entity_registered, timeout=0),
     )
 
     result = await tools.ha_config_set_script(
-        script_id=KEY, config={"alias": "Morning", "sequence": NEW_SEQUENCE}
+        script_id=KEY,
+        config={"alias": "Morning", "sequence": NEW_SEQUENCE},
+        force_replace=True,
     )
 
     assert result["success"] is True
@@ -191,7 +195,9 @@ async def test_connection_lost_during_wait_keeps_the_write_successful(
         side_effect=HomeAssistantConnectionError("offline"),
     ):
         result = await tools.ha_config_set_script(
-            script_id=KEY, config={"alias": "Morning", "sequence": NEW_SEQUENCE}
+            script_id=KEY,
+            config={"alias": "Morning", "sequence": NEW_SEQUENCE},
+            force_replace=True,
         )
 
     assert result["success"] is True
@@ -442,9 +448,12 @@ async def test_unknown_category_is_refused_before_anything_is_written(
     config = {"alias": "Morning", "sequence": NEW_SEQUENCE}
     arguments: dict[str, Any] = {"category": "ghost_category"}
     if source == "config":
-        arguments = {"config": {**config, "category": "ghost_category"}}
+        arguments = {
+            "config": {**config, "category": "ghost_category"},
+            "force_replace": True,
+        }
     elif source == "parameter":
-        arguments["config"] = config
+        arguments.update(config=config, force_replace=True)
     else:
         arguments.update(await write_arguments(tools, "transform", KEY))
 
@@ -563,7 +572,10 @@ class TestCollidingIds:
         kept: str,
     ) -> None:
         await tools.ha_config_set_script(
-            script_id=script_id, config={**BODY, "alias": "New"}, wait=False
+            script_id=script_id,
+            config={**BODY, "alias": "New"},
+            wait=False,
+            force_replace=True,
         )
         stored = await stored_scripts(hass)
         assert {key: body["alias"] for key, body in stored.items()} == aliases
@@ -683,6 +695,7 @@ class TestCollidingIds:
             script_id="script.key_a",
             config={"alias": "Changed", "sequence": [{"event": "ran_b"}]},
             wait=False,
+            force_replace=True,
         )
 
         await backup_manager.restore_snapshot(path.name)

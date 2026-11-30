@@ -196,12 +196,36 @@ async def test_without_the_component_an_edit_of_a_renamed_scene_does_not_warn(
     result = await ConfigSceneTools(core_client).ha_config_set_scene(
         scene_id="key_a",
         config={"name": "First", "entities": _ON},
+        force_replace=True,
         wait=False,
         MandatoryBPS=False,
     )
 
     assert result["success"] is True
     assert not any("ha_mcp_tools component" in w for w in result.get("warnings", []))
+
+
+async def test_without_the_component_a_renamed_scene_needs_a_hash_to_replace(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Stored ``key_a`` holds ``scene.first``, so the entity lookup by key
+    misses; the stored config still makes a hashless set a replacement."""
+    await setup_scenes(hass, [{"id": "key_a", "name": "First", "entities": _ON}])
+    scenes_yaml = Path(hass.config.path("scenes.yaml"))
+    before = await hass.async_add_executor_job(scenes_yaml.read_text)
+
+    with pytest.raises(ToolError) as exc:
+        await ConfigSceneTools(core_client).ha_config_set_scene(
+            scene_id="key_a",
+            config={"name": "First", "entities": {}},
+            wait=False,
+            MandatoryBPS=False,
+        )
+
+    body = error_body(exc)
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert body["parameter"] == "config_hash"
+    assert await hass.async_add_executor_job(scenes_yaml.read_text) == before
 
 
 @pytest.mark.parametrize("call", ["set", "remove"])
@@ -512,7 +536,7 @@ async def test_without_the_component_a_failed_registry_read_is_no_create(
 
 _OWN_KEY_CALLS: dict[str, dict[str, Any]] = {
     "get": {},
-    "set": {"config": {"name": "Mykey", "entities": _ON}},
+    "set": {"config": {"name": "Mykey", "entities": _ON}, "force_replace": True},
     "hash": {"config": {"name": "Mykey", "entities": _ON}, "config_hash": True},
     "transform": {"python_transform": "config['name'] = 'Mykey'", "config_hash": True},
 }

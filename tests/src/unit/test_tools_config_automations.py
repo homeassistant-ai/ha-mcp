@@ -5,7 +5,7 @@ so these pin that the tools pass it through untouched: ``ha_config_get_automatio
 stored body verbatim and hashes it, ``python_transform`` edits that body, and
 writes reach Core as given. They also pin the `automation_id` typed-id key
 across get / set / remove (issues #1299, #1333, #1334) and the HA-MCP
-safeguards around a write (alias-replacement guard, category gate). The
+safeguards around a write (replace-needs-hash guard, category gate). The
 component routes are in ``test_ha_config_automation_component_routing.py``.
 
 Everything runs on a real ``hass`` through the server's own client, without
@@ -325,7 +325,9 @@ class TestFullConfigSetAutomationIdKey:
     async def test_an_update_reports_the_entity_id(
         self, tools: AutomationConfigTools
     ) -> None:
-        result = await _set(tools, entity_id=ENTITY_ID, config=_config())
+        result = await _set(
+            tools, entity_id=ENTITY_ID, config=_config(), force_replace=True
+        )
 
         assert result["automation_id"] == ENTITY_ID
         assert "identifier" not in result
@@ -380,7 +382,9 @@ class TestFullConfigSetAutomationIdKey:
         self, tools: AutomationConfigTools
     ) -> None:
         """The hash is of the body Core stored, so it matches the next read."""
-        result = await _set(tools, entity_id=CONFIG_ID, config=_config())
+        result = await _set(
+            tools, entity_id=CONFIG_ID, config=_config(), force_replace=True
+        )
         read = await tools.ha_config_get_automation(entity_id=CONFIG_ID)
 
         assert result["config_hash"] == read["config_hash"]
@@ -424,7 +428,9 @@ class TestAutomationUpsertResolvedThreading:
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
     ) -> None:
         with upserts(core_client) as upsert:
-            result = await _set(tools, entity_id=ENTITY_ID, config=_config())
+            result = await _set(
+                tools, entity_id=ENTITY_ID, config=_config(), force_replace=True
+            )
 
         args, kwargs = upsert.call_args
         assert args[1] == CONFIG_ID
@@ -512,51 +518,121 @@ class TestDeleteAutomation:
 
 
 class TestAutomationReplacementGuard:
-    """An alias change must not silently replace an unrelated automation (#2407)."""
+    """A config write over a stored automation needs its hash or force_replace (#3251)."""
 
     @pytest.mark.parametrize("entity_id", [CONFIG_ID, ENTITY_ID])
-    async def test_alias_change_without_hash_does_not_write(
+    async def test_replace_without_hash_does_not_write(
         self,
         tools: AutomationConfigTools,
         core_client: HomeAssistantClient,
         entity_id: str,
     ) -> None:
+        """A stale copy resent with the same alias used to overwrite what
+        another client changed since it read the automation."""
         with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
-            await _set(tools, entity_id=entity_id, config=REPLACEMENT)
+            await _set(tools, entity_id=entity_id, config=_config())
 
         error = error_body(exc)
         assert error["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert "Morning Routine" in str(exc.value)
-        assert "Bathroom lights" in str(exc.value)
         assert "config_hash" in str(exc.value)
-        assert "Omit entity_id" in str(exc.value)
         upsert.assert_not_awaited()
 
-    async def test_dropping_the_alias_counts_as_a_change(
+    @pytest.mark.parametrize("entity_id", [CONFIG_ID, ENTITY_ID])
+    @pytest.mark.parametrize("force_replace", [False, True])
+    async def test_an_empty_hash_is_checked_and_conflicts(
+        self,
+        tools: AutomationConfigTools,
+        core_client: HomeAssistantClient,
+        entity_id: str,
+        force_replace: bool,
+    ) -> None:
+        """An empty hash is a supplied hash, not a missing one: it skipped
+        both the hash check and the hash requirement."""
+        with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
+            await _set(
+                tools,
+                entity_id=entity_id,
+                config=_config(alias="Renamed"),
+                config_hash="",
+                force_replace=force_replace,
+            )
+
+        assert "conflict" in error_body(exc)["error"]["message"]
+        upsert.assert_not_awaited()
+
+    async def test_a_reused_id_is_shown_with_how_to_create_separately(
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
     ) -> None:
-        """Core accepts an automation without an alias, renaming it; that is a
-        replacement like any other alias change."""
-        config = _config()
-        del config["alias"]
+        """An agent that reused an id to create a second automation (#2407)
+        learns which automation it hit and how to create its own instead."""
+        with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
+            await _set(
+                tools, entity_id=CONFIG_ID, config=_config(alias="Bathroom lights")
+            )
 
-        with upserts(core_client) as upsert, pytest.raises(ToolError):
-            await _set(tools, entity_id=CONFIG_ID, config=config)
+        error = error_body(exc)["error"]
+        assert "'Morning Routine'" in error["message"]
+        assert "'Bathroom lights'" in error["message"]
+        assert "omit entity_id and remove config['id']" in error["suggestions"][0]
         upsert.assert_not_awaited()
 
-    async def test_intentional_rename_with_fresh_hash_succeeds(
+    async def test_replace_with_fresh_hash_succeeds(
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
     ) -> None:
         before = await tools.ha_config_get_automation(entity_id=CONFIG_ID)
         await _set(
             tools,
             entity_id=CONFIG_ID,
-            config=REPLACEMENT,
+            config=_config(),
             config_hash=before["config_hash"],
         )
 
         written = await core_client.get_automation_config(CONFIG_ID)
+        assert written["alias"] == "Morning Routine"
+
+    async def test_force_replace_overwrites_without_hash(
+        self, tools: AutomationConfigTools, core_client: HomeAssistantClient
+    ) -> None:
+        await _set(tools, entity_id=CONFIG_ID, config=REPLACEMENT, force_replace=True)
+
+        written = await core_client.get_automation_config(CONFIG_ID)
         assert written["alias"] == "Bathroom lights"
+
+    async def test_force_replace_still_checks_a_given_hash(
+        self, tools: AutomationConfigTools, core_client: HomeAssistantClient
+    ) -> None:
+        with upserts(core_client) as upsert, pytest.raises(ToolError):
+            await _set(
+                tools,
+                entity_id=CONFIG_ID,
+                config=REPLACEMENT,
+                config_hash="0123456789abcdef",
+                force_replace=True,
+            )
+        upsert.assert_not_awaited()
+
+    async def test_creating_with_an_unused_config_id_needs_no_hash(
+        self, tools: AutomationConfigTools, core_client: HomeAssistantClient
+    ) -> None:
+        await _set(tools, entity_id="brand_new_id", config=REPLACEMENT)
+
+        written = await core_client.get_automation_config("brand_new_id")
+        assert written["alias"] == "Bathroom lights"
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"python_transform": TRANSFORM}, {"enabled": False}],
+        ids=["python-transform", "enabled-only"],
+    )
+    async def test_force_replace_without_config_is_refused(
+        self, tools: AutomationConfigTools, kwargs: dict[str, Any]
+    ) -> None:
+        with pytest.raises(ToolError) as exc:
+            await tools.ha_config_set_automation(
+                entity_id=CONFIG_ID, force_replace=True, wait=False, **kwargs
+            )
+
+        assert error_body(exc)["parameter"] == "force_replace"
 
     async def test_a_failed_lookup_does_not_allow_an_overwrite(
         self,

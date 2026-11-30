@@ -189,7 +189,7 @@ async def test_a_stale_hash_is_a_conflict_and_only_a_replacement_may_drop_it(
     assert body["action"] == ("set" if mode == "config" else mode)
     assert (body["write_committed"], body["post_write_verified"]) == (False, False)
     assert "fresh config_hash" in advice(body)
-    assert ("omit config_hash" in advice(body)) is (mode == "config")
+    assert ("force_replace=true" in advice(body)) is (mode == "config")
     assert await stored(core_client) == DOCUMENT
     assert seen[SAVE] == []
 
@@ -200,7 +200,11 @@ async def test_the_component_refuses_to_replace_a_strategy_dashboard(
     await lovelace(hass, component_core_client, STRATEGY)
 
     with received(hass, EDIT, SAVE) as seen:
-        body = await refused(component_core_client, config={"views": []})
+        body = await refused(
+            component_core_client,
+            config={"views": []},
+            config_hash=compute_config_hash(STRATEGY),
+        )
 
     assert body["error"]["code"] == "VALIDATION_FAILED"
     assert (body["action"], body["write_committed"]) == ("set", False)

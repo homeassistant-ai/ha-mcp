@@ -31,8 +31,10 @@ literal. `move` and `copy` are not supported.
 Use patches for known locations and Python transforms for loops or pattern-based
 changes. Supply at most one of `patch`, `python_transform`, or `config`: choose
 one for dashboard-content changes, and omit all three for metadata-only calls.
-Patches and Python transforms require a hash; full replacements retain their optional
-hash check for an existing dashboard. When creating a new dashboard, a supplied
+Patches, Python transforms and full replacements of an existing dashboard with a
+saved config require a hash; a full replacement may instead set
+`force_replace=true` to overwrite deliberately (a supplied hash is still checked).
+When creating a new dashboard, a supplied
 hash is ignored because no prior config exists; this matches legacy behavior.
 An existing dashboard with no saved config still rejects a supplied hash.
 A stale hash rejects the configuration change. Read again before

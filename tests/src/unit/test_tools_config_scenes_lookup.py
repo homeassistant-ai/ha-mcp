@@ -146,7 +146,7 @@ class TestEntityResolution:
         """The debug line a get's guessed entity traces back to."""
         if not registered:
             entity_registry.async_update_entity("scene.test_scene", new_unique_id="x")
-        caplog.set_level(logging.DEBUG, logger="ha_mcp.tools.tools_config_scenes")
+        caplog.set_level(logging.DEBUG, logger="ha_mcp.tools.scene_entity_resolution")
 
         await tools.ha_config_get_scene(scene_id="test_scene")
 
@@ -518,7 +518,10 @@ class TestVerificationWithoutAnAnswer:
                 "config_hash": await config_hash(tools, "test_scene"),
             }
             if transform
-            else {"config": {"name": "Late Show", "entities": TV_ON}}
+            else {
+                "config": {"name": "Late Show", "entities": TV_ON},
+                "force_replace": True,
+            }
         )
 
         with patch.object(
@@ -687,6 +690,7 @@ class TestStorageKeyPrecedence:
             scene_id="key_a",
             config={"name": "First", "entities": TV_ON, "icon": "mdi:one"},
             config_hash=await config_hash(collided, "key_a") if hashed else None,
+            force_replace=not hashed,
             wait=False,
         )
 
@@ -742,7 +746,10 @@ class TestStorageKeyPrecedence:
                 "config_hash": await config_hash(collided, "key_a"),
             }
             if mode == "transform"
-            else {"config": {"name": "First", "entities": TV_ON}}
+            else {
+                "config": {"name": "First", "entities": TV_ON},
+                "force_replace": True,
+            }
         )
         with registry_lookup_failing(hass, "config/entity_registry/list"):
             result = await collided.ha_config_set_scene(

@@ -53,8 +53,12 @@ async def stored_scripts(hass: HomeAssistant) -> dict[str, Any]:
 async def write_arguments(
     tools: ConfigScriptTools, mode: str, script_id: str
 ) -> dict[str, Any]:
-    """A full config, or a transform with the hash of a fresh read."""
+    """A full config overwriting the stored script, or a transform with the
+    hash of a fresh read."""
     if mode == "transform":
         current = await tools.ha_config_get_script(script_id=script_id)
         return {"python_transform": TRANSFORM, "config_hash": current["config_hash"]}
-    return {"config": {"alias": "Morning", "sequence": NEW_SEQUENCE}}
+    return {
+        "config": {"alias": "Morning", "sequence": NEW_SEQUENCE},
+        "force_replace": True,
+    }

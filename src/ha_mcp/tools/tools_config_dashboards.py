@@ -18,7 +18,6 @@ from ha_mcp._vendor.fastmcp.tools import ToolResult, tool
 
 from ..client.rest_client import (
     HomeAssistantCommandError,
-    HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
 )
 from ..client.websocket_client import get_websocket_client
@@ -63,6 +62,11 @@ from .component_api import (
     is_unknown_command,
 )
 from .component_dashboard_edit import edit_dashboard_via_component
+from .config_replace_guard import (
+    ForceReplaceParam,
+    reject_force_without_config,
+    require_replace_hash,
+)
 from .config_write_helpers import (
     attach_skill_content,
     augment_error_dict_with_skill_content,
@@ -72,9 +76,9 @@ from .dashboard_card_describe import describe_card_response
 from .dashboard_edit_errors import (
     raise_dashboard_edit_error,
     raise_dashboard_edit_fetch_error,
-    raise_dashboard_edit_unsent,
-    raise_known_dashboard_save_rejection,
+    raise_unverified_replacement,
 )
+from .dashboard_legacy_save import save_dashboard_config
 from .dashboard_list_checks import (
     patch_writes_inside_card,
     reject_malformed_dashboard_config,
@@ -82,6 +86,7 @@ from .dashboard_list_checks import (
     reject_malformed_dashboard_patch,
 )
 from .dashboard_read_errors import (
+    CONFIG_NOT_FOUND_CODE,
     DASHBOARD_FETCH_FAILED_PREFIX,
     DASHBOARD_LIST_SUGGESTION,
     NO_STORED_CONFIG_NOTE,
@@ -167,7 +172,10 @@ async def _attach_dashboard_skill(
 
 
 async def _get_dashboard_config_internal(
-    client: Any, url_path: str | None
+    client: Any,
+    url_path: str | None,
+    *,
+    expected_error_codes: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any], str]:
     """Fetch dashboard config from HA and compute its hash.
 
@@ -192,7 +200,9 @@ async def _get_dashboard_config_internal(
     if url_path and url_path != "lovelace":
         get_data["url_path"] = url_path
 
-    response = await client.send_websocket_message(get_data)
+    response = await client.send_websocket_message(
+        get_data, expected_error_codes=expected_error_codes
+    )
 
     if isinstance(response, dict) and not response.get("success", True):
         error_msg = get_error_message(response)
@@ -863,6 +873,8 @@ WS_DASHBOARDS = "ha_mcp_tools/dashboards"
 # reading a body it can't prove is storage. ``list`` still surfaces YAML rows,
 # since listing metadata is safe.
 _DASHBOARD_STORAGE_MODE = "storage"
+# A dashboard with no saved config: an answer a replacement pre-read expects.
+_NO_CONFIG_CODES = frozenset({CONFIG_NOT_FOUND_CODE})
 
 # Card search match cap, so one response stays bounded.
 _SEARCH_MATCH_CAP = 200
@@ -1213,7 +1225,7 @@ async def attach_dashboard_render_paths_after_write(
     result.update(config_hash=None, write_committed=True, post_write_verified=False)
     try:
         authoritative_config, config_hash = await _get_dashboard_config_internal(
-            client, url_path
+            client, url_path, expected_error_codes=_NO_CONFIG_CODES
         )
     except ToolError as exc:
         result.setdefault("warnings", []).append(
@@ -2464,10 +2476,12 @@ class DashboardConfigTools:
             str | None,
             Field(
                 description="Config hash from ha_config_get_dashboard for optimistic locking. "
-                "REQUIRED for python_transform and patch (validates dashboard unchanged). "
-                "Optional for config (validates before full replacement if provided)."
+                "REQUIRED for python_transform and patch, and for config "
+                "replacing an existing dashboard's saved config unless "
+                "force_replace (validates dashboard unchanged)."
             ),
         ] = None,
+        force_replace: ForceReplaceParam = False,
         title: Annotated[
             str | None,
             Field(description="Sidebar name; required when creating a dashboard"),
@@ -2614,6 +2628,10 @@ class DashboardConfigTools:
                     )
                 )
 
+            reject_force_without_config(
+                force_replace=force_replace, has_config=config is not None
+            )
+
             if patch is not None and any(
                 value is not None
                 for value in (title, icon, require_admin, show_in_sidebar)
@@ -2661,6 +2679,7 @@ class DashboardConfigTools:
                 url_path,
                 config,
                 config_hash,
+                force_replace,
                 title=title,
                 icon=icon,
                 require_admin=require_admin,
@@ -2818,7 +2837,9 @@ class DashboardConfigTools:
         action: str = "python_transform",
     ) -> tuple[dict[str, Any], str | None, str | None]:
         """Save transformed config and best-effort reload its authoritative form."""
-        await self._save_dashboard_config(url_path, transformed_config, action=action)
+        await save_dashboard_config(
+            self._client, url_path, transformed_config, action=action
+        )
 
         # HA may normalize after save, so prefer an authoritative re-fetch. The
         # mutation has already committed at this point: a follow-up read failure
@@ -3199,6 +3220,44 @@ class DashboardConfigTools:
             return dashboard_id, False, warning
         return dashboard_id, False, None
 
+    async def _require_hash_to_replace(
+        self, url_path: str, pre_fetched_dashboards: list[dict[str, Any]] | None
+    ) -> list[dict[str, Any]]:
+        """Refuse a hashless replacement of a saved config before any write.
+
+        Returns the dashboard list it read so the caller does not fetch it twice.
+        """
+        exists, dashboards = await self._lookup_existing_dashboards(
+            url_path, pre_fetched_dashboards
+        )
+        # A YAML dashboard is refused by the write itself; a hash would not help.
+        yaml_mode = any(
+            d.get("url_path") == url_path and d.get("mode") != _DASHBOARD_STORAGE_MODE
+            for d in dashboards
+        )
+        if not exists or yaml_mode:
+            return dashboards
+        try:
+            await _get_dashboard_config_internal(
+                self._client, url_path, expected_error_codes=_NO_CONFIG_CODES
+            )
+        except ToolError as exc:
+            # No saved config needs no hash. Any other read failure stops the
+            # write: an unverified dashboard is not overwritten.
+            if is_no_stored_config_error(exc):
+                return dashboards
+            raise_unverified_replacement(url_path, exc)
+        require_replace_hash(
+            "dashboard",
+            "url_path",
+            url_path,
+            read="ha_config_get_dashboard without view_path",
+            edit_modes="patch or python_transform",
+            force_replace=False,
+        )
+        # CodeQL does not infer the shared helper's NoReturn contract.
+        raise AssertionError("unreachable: raise_tool_error always raises")
+
     async def _ensure_dashboard_exists(
         self,
         url_path: str,
@@ -3247,16 +3306,17 @@ class DashboardConfigTools:
     ) -> str | None:
         """Validate replacement safety/hash and warn on large full-config replacement.
 
-        Omitting ``config_hash`` remains the force-replace path, but the current
-        config must still be readable so strategy-dashboard protection can be
-        evaluated before any replacement write. The one exception is an existing
-        storage dashboard with no config yet and no supplied ``config_hash``:
-        there is no strategy state to protect, so its first full config may be
-        written. A supplied hash still conflicts with the now-absent config.
+        A replacement without ``config_hash`` (forced, or the first config of a
+        dashboard with none saved) still needs the current config to be readable so strategy-dashboard protection can
+        be evaluated before any replacement write. The one exception is an
+        existing storage dashboard with no config yet and no supplied
+        ``config_hash``: there is no strategy state to protect, so its first
+        full config may be written. A supplied hash still conflicts with the
+        now-absent config.
         """
         try:
             existing_config, existing_hash = await _get_dashboard_config_internal(
-                self._client, url_path
+                self._client, url_path, expected_error_codes=_NO_CONFIG_CODES
             )
         except ToolError as exc:
             if is_no_stored_config_error(exc):
@@ -3265,24 +3325,7 @@ class DashboardConfigTools:
                 self._raise_dashboard_hash_conflict(
                     url_path, message="Dashboard has no saved config"
                 )
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    "Cannot verify the current dashboard config before full replacement",
-                    details=extract_tool_error_message(exc),
-                    suggestions=[
-                        "Retry the operation",
-                        "Read the dashboard with ha_config_get_dashboard first",
-                    ],
-                    context={
-                        "action": "set",
-                        "url_path": url_path,
-                        "reason": "load_failed",
-                        "write_committed": False,
-                        "post_write_verified": False,
-                    },
-                )
-            )
+            raise_unverified_replacement(url_path, exc)
 
         existing_config_size = len(json.dumps(existing_config))
         if config_hash is not None and existing_hash != config_hash:
@@ -3329,73 +3372,6 @@ class DashboardConfigTools:
             False,
             action,
         )
-
-    async def _save_dashboard_config(
-        self,
-        url_path: str,
-        config_dict: dict[str, Any],
-        *,
-        action: str = "set",
-    ) -> None:
-        """Save through the legacy API with a consistent outcome for every edit mode."""
-        config_save_data: dict[str, Any] = {
-            "type": "lovelace/config/save",
-            "config": config_dict,
-        }
-        if url_path and url_path != "lovelace":  # as _get_dashboard_config_internal
-            config_save_data["url_path"] = url_path
-        try:
-            save_result = await self._client.send_websocket_message(config_save_data)
-        except ToolError:
-            raise
-        except asyncio.CancelledError:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    "Dashboard write outcome unknown: save request was cancelled",
-                    suggestions=[
-                        "Read the dashboard before retrying to check whether the save applied"
-                    ],
-                    context={
-                        "action": action,
-                        "url_path": url_path,
-                        "reason": "write_outcome_unknown",
-                        "write_committed": None,
-                        "post_write_verified": False,
-                    },
-                )
-            )
-        except HomeAssistantCommandNotSent as exc:
-            raise_dashboard_edit_unsent(exc, url_path, action, "write_not_sent")
-        except Exception as exc:  # noqa: BLE001
-            exception_to_structured_error(
-                exc,
-                context={
-                    "action": action,
-                    "url_path": url_path,
-                    "write_committed": None,
-                    "reason": "write_outcome_unknown",
-                    "post_write_verified": False,
-                },
-                suggestions=[
-                    "Read the dashboard before retrying to check whether the save applied",
-                ],
-            )
-
-        if isinstance(save_result, dict) and not save_result.get("success", True):
-            raise_known_dashboard_save_rejection(save_result, url_path, action)
-            error_msg = save_result.get("error", {})
-            if isinstance(error_msg, dict):
-                error_msg = error_msg.get("message", str(error_msg))
-            # Core may update the live config before persistence raises. An
-            # unrecognized error response cannot establish an unwritten edit.
-            raise_dashboard_edit_error(
-                url_path,
-                "write_outcome_unknown",
-                f"Failed to save {'transformed' if action == 'python_transform' else 'dashboard'} config: {error_msg}",
-                None,
-                action,
-            )
 
     async def _apply_dashboard_config(
         self,
@@ -3490,7 +3466,7 @@ class DashboardConfigTools:
                 url_path, config_hash, config_dict
             )
 
-        await self._save_dashboard_config(url_path, config_dict)
+        await save_dashboard_config(self._client, url_path, config_dict)
         return True, warning, config_dict, None
 
     async def _attach_dashboard_write_result(
@@ -3518,6 +3494,7 @@ class DashboardConfigTools:
         url_path: str,
         config: dict[str, Any] | str | None,
         config_hash: str | None,
+        force_replace: bool,
         *,
         title: str | None,
         icon: str | None,
@@ -3531,6 +3508,10 @@ class DashboardConfigTools:
     ) -> dict[str, Any] | ToolResult:
         """Execute config-replacement mode (create-or-update) and return the tool response."""
         reject_malformed_dashboard_config(config, url_path)
+        if config is not None and config_hash is None and not force_replace:
+            pre_fetched_dashboards = await self._require_hash_to_replace(
+                url_path, pre_fetched_dashboards
+            )
         (
             dashboard_exists,
             dashboard_id,

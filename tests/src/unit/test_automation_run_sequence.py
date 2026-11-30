@@ -114,6 +114,11 @@ async def test_run_sequence_carries_the_skill_content_like_every_other_call(
             "run_actions",
             id="run_actions",
         ),
+        pytest.param(
+            {"run_sequence": _STEP, "force_replace": True},
+            "force_replace",
+            id="force_replace",
+        ),
     ],
 )
 async def test_run_sequence_refuses_variables_alone_or_another_mode(

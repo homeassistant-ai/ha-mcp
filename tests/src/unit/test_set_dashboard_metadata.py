@@ -29,6 +29,9 @@ from ._tool_errors import rejected_call_body
 
 _LOGGER_NAME = "ha_mcp.tools.tools_config_dashboards"
 _STRATEGY = {"strategy": {"type": "map"}}
+_SAVED = {"views": [{"title": "Saved"}]}
+_REPLACEMENT = {"views": [{"title": "Replacement"}]}
+_WRITES = {"lovelace/dashboards/update", "lovelace/config/save"}
 
 
 @pytest.fixture
@@ -275,7 +278,9 @@ class TestSetDashboardMetadataUpdate:
         unsubscribe = hass.bus.async_listen(EVENT_LOVELACE_UPDATED, edit_elsewhere)
         try:
             result = await _set_tool(core_client)(
-                url_path="my-dashboard", config=submitted
+                url_path="my-dashboard",
+                config=submitted,
+                config_hash=compute_config_hash({"views": []}),
             )
         finally:
             unsubscribe()
@@ -502,7 +507,11 @@ class TestSetDashboardUrlPathCreationContract:
     ) -> None:
         replacement = {"views": [{"title": "Updated"}]}
 
-        result = await _set_tool(core_client)(url_path="floorplan", config=replacement)
+        result = await _set_tool(core_client)(
+            url_path="floorplan",
+            config=replacement,
+            config_hash=compute_config_hash({"views": []}),
+        )
 
         assert result["action"] == "update"
         assert result["config_updated"] is True
@@ -574,7 +583,11 @@ class TestSetDashboardUrlPathCreationContract:
         self, core_client: HomeAssistantClient
     ) -> None:
         body = await rejected_call_body(
-            _set_tool(core_client)(url_path="map", config={"views": []})
+            _set_tool(core_client)(
+                url_path="map",
+                config={"views": []},
+                config_hash=compute_config_hash(_STRATEGY),
+            )
         )
 
         assert body["error"]["code"] == "VALIDATION_FAILED"
@@ -635,3 +648,181 @@ class TestSetDashboardUrlPathCreationContract:
         assert "cannot be converted" in body["error"]["message"]
         assert body["action"] == "python_transform"
         assert (await _stored(core_client, "map"))["result"] == _STRATEGY
+
+
+class TestSetDashboardRequiresHashToReplace:
+    """A full config never silently overwrites a saved dashboard config."""
+
+    @pytest.fixture
+    async def saved(self, lovelace: None, core_client: HomeAssistantClient) -> None:
+        await _create(core_client, "my-dashboard")
+        await _save(core_client, "my-dashboard", _SAVED)
+
+    @pytest.mark.usefixtures("saved")
+    async def test_hashless_replace_of_a_saved_dashboard_writes_nothing(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        """A client resending a stale copy would otherwise undo later edits,
+        and its sidebar title would change before the refusal."""
+        with sent_messages(core_client) as spy:
+            body = await rejected_call_body(
+                _set_tool(core_client)(
+                    url_path="my-dashboard", title="Renamed", config=_REPLACEMENT
+                )
+            )
+
+        assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+        assert body["parameter"] == "config_hash"
+        assert body["write_committed"] is False
+        assert "force_replace" in str(body["error"])
+        assert not _WRITES & set(sent_types(spy))
+        assert (await _row(core_client, "my-dashboard"))["title"] == "Original"
+        assert (await _stored(core_client, "my-dashboard"))["result"] == _SAVED
+
+    @pytest.mark.usefixtures("saved")
+    async def test_hashless_replace_through_the_component_writes_nothing(
+        self, component_core_client: HomeAssistantClient
+    ) -> None:
+        with sent_messages(component_core_client) as spy:
+            body = await rejected_call_body(
+                _set_tool(component_core_client)(
+                    url_path="my-dashboard", title="Renamed", config=_REPLACEMENT
+                )
+            )
+
+        assert body["parameter"] == "config_hash"
+        assert not _WRITES & set(sent_types(spy))
+        row = await _row(component_core_client, "my-dashboard")
+        assert row["title"] == "Original"
+        stored = await _stored(component_core_client, "my-dashboard")
+        assert stored["result"] == _SAVED
+
+    @pytest.mark.usefixtures("saved")
+    async def test_replace_with_the_current_hash_is_written(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        result = await _set_tool(core_client)(
+            url_path="my-dashboard",
+            config=_REPLACEMENT,
+            config_hash=compute_config_hash(_SAVED),
+        )
+
+        assert result["config_updated"] is True
+        stored = await _stored(core_client, "my-dashboard")
+        assert stored["result"] == _REPLACEMENT
+
+    @pytest.mark.usefixtures("saved")
+    async def test_force_replace_overwrites_without_a_hash(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        result = await _set_tool(core_client)(
+            url_path="my-dashboard",
+            title="Renamed",
+            config=_REPLACEMENT,
+            force_replace=True,
+        )
+
+        assert result["config_updated"] is True
+        assert (await _row(core_client, "my-dashboard"))["title"] == "Renamed"
+        stored = await _stored(core_client, "my-dashboard")
+        assert stored["result"] == _REPLACEMENT
+
+    @pytest.mark.usefixtures("saved")
+    async def test_force_replace_still_checks_a_supplied_hash(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        body = await rejected_call_body(
+            _set_tool(core_client)(
+                url_path="my-dashboard",
+                config=_REPLACEMENT,
+                config_hash="stale",
+                force_replace=True,
+            )
+        )
+
+        assert body["reason"] == "conflict"
+        stored = await _stored(core_client, "my-dashboard")
+        assert stored["result"] == _SAVED
+
+    @pytest.mark.usefixtures("lovelace")
+    async def test_the_first_config_of_an_empty_dashboard_logs_no_error(
+        self, core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Its missing config is the expected answer to every read around
+        the write, not a failure for the user's log."""
+        await _create(core_client, "empty-dash")
+
+        with caplog.at_level(logging.DEBUG):
+            result = await _set_tool(core_client)(
+                url_path="empty-dash", config=_REPLACEMENT
+            )
+
+        assert result["config_updated"] is True
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+    async def test_a_yaml_dashboard_gets_its_own_refusal_not_a_hash_demand(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A hash would not make a YAML dashboard writable here, so asking for
+        one only costs the caller a round trip before the real refusal."""
+        await write_config_files(hass, {"yamldash.yaml": "views:\n  - title: Y\n"})
+        assert await async_setup_component(
+            hass,
+            "lovelace",
+            {
+                "lovelace": {
+                    "dashboards": {
+                        "yaml-dash": {
+                            "mode": "yaml",
+                            "filename": "yamldash.yaml",
+                            "title": "Y",
+                        }
+                    }
+                }
+            },
+        )
+
+        body = await rejected_call_body(
+            _set_tool(core_client)(url_path="yaml-dash", config=_REPLACEMENT)
+        )
+
+        assert body.get("parameter") != "config_hash"
+        assert "config_hash" not in body["error"]["message"]
+
+    @pytest.mark.usefixtures("lovelace")
+    async def test_new_dashboard_is_created_with_config_and_no_hash(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        result = await _set_tool(core_client)(
+            url_path="fresh-dash", title="Fresh", config=_REPLACEMENT
+        )
+
+        assert result["action"] == "create"
+        stored = await _stored(core_client, "fresh-dash")
+        assert stored["result"] == _REPLACEMENT
+
+    @pytest.mark.usefixtures("saved")
+    @pytest.mark.parametrize(
+        "mode",
+        [
+            {"title": "Renamed"},
+            {"patch": [{"op": "add", "path": "/views/-", "value": {"title": "B"}}]},
+            {"python_transform": "config['views'] = []"},
+        ],
+        ids=["metadata_only", "patch", "python_transform"],
+    )
+    async def test_force_replace_without_config_is_refused(
+        self, core_client: HomeAssistantClient, mode: dict[str, Any]
+    ) -> None:
+        with sent_messages(core_client) as spy:
+            body = await rejected_call_body(
+                _set_tool(core_client)(
+                    url_path="my-dashboard",
+                    force_replace=True,
+                    config_hash=compute_config_hash(_SAVED),
+                    **mode,
+                )
+            )
+
+        assert body["parameter"] == "force_replace"
+        assert not _WRITES & set(sent_types(spy))
