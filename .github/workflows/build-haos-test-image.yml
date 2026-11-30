@@ -35,6 +35,7 @@ on:
       - 'custom_components/ha_mcp_tools/**'
       - 'homeassistant-addon-webhook-proxy/**'
       - 'homeassistant-addon-dev/**'
+      - 'homeassistant-addon/app_options.json'
       # Markdown under those paths is not baked and is filtered out of the
       # lanes' cache-key hash, so a doc-only commit leaves the key unchanged.
       # Without this exclusion the prime would rebuild and then fail to save
@@ -274,6 +275,7 @@ jobs:
             tests/initial_test_state \
             custom_components/ha_mcp_tools \
             homeassistant-addon-webhook-proxy \
+            homeassistant-addon/app_options.json \
             | grep -v '\.md$' | sha256sum | cut -d' ' -f1 | head -c16)
           echo "cache-key=haos-image-$hash" >> "$GITHUB_OUTPUT"
 
