@@ -139,6 +139,7 @@ async def test_python_transform_hash_conflict(mcp_client, ha_client):
         "ha_config_set_script",
         {
             "script_id": "test_py_conflict",
+            "force_replace": True,
             "config": {
                 "alias": "Test Conflict Modified",
                 "sequence": [
@@ -417,6 +418,7 @@ async def test_full_config_update_with_stale_hash(mcp_client, ha_client):
         "ha_config_set_script",
         {
             "script_id": "test_full_stale",
+            "force_replace": True,
             "config": {
                 "alias": "Modified",
                 "sequence": [{"delay": {"seconds": 1}}],

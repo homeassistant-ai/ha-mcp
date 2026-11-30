@@ -234,7 +234,7 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "to convert a blueprint-backed automation into an editable "
         "standalone one (the UI's Take control action). Omit "
         "`entity_id` to create a new automation. Reusing an entity_id targets "
-        "the same automation; changing its alias requires config_hash from a prior read. "
+        "the same automation. "
         "`enabled` turns it on or off and `run_actions` runs it now, with a "
         "write or alone with `entity_id`. `run_sequence` runs actions now "
         "without storing them (the editor's Run on one action), in a call "

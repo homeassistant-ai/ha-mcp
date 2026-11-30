@@ -122,26 +122,53 @@ class TestDashboardLifecycle:
         assert "config" in get_data
         assert "views" in get_data["config"]
 
-        # 4. Update config (add another card)
+        # 4. Replacing a saved config needs its hash: refused without one,
+        # leaving the config unchanged
         logger.info("Updating dashboard config...")
+        replacement = {
+            "views": [
+                {
+                    "title": "Updated View",
+                    "cards": [
+                        {"type": "markdown", "content": "Updated content"},
+                        {"type": "markdown", "content": "Second card"},
+                    ],
+                }
+            ]
+        }
+        await mcp.call_tool_failure(
+            "ha_config_set_dashboard",
+            {
+                "url_path": "test-e2e-dashboard",
+                "title": "Must not apply",
+                "config": replacement,
+            },
+            expected_error="requires its current config_hash",
+        )
+        unchanged = await mcp.call_tool_success(
+            "ha_config_get_dashboard", {"url_path": "test-e2e-dashboard"}
+        )
+        assert unchanged["config_hash"] == get_data["config_hash"]
         update_data = await mcp.call_tool_success(
             "ha_config_set_dashboard",
             {
                 "url_path": "test-e2e-dashboard",
-                "config": {
-                    "views": [
-                        {
-                            "title": "Updated View",
-                            "cards": [
-                                {"type": "markdown", "content": "Updated content"},
-                                {"type": "markdown", "content": "Second card"},
-                            ],
-                        }
-                    ]
-                },
+                "config": replacement,
+                "config_hash": get_data["config_hash"],
             },
         )
         assert update_data["success"] is True
+
+        # force_replace overwrites deliberately without a hash
+        forced = await mcp.call_tool_success(
+            "ha_config_set_dashboard",
+            {
+                "url_path": "test-e2e-dashboard",
+                "config": {"views": [{"title": "Forced", "cards": []}]},
+                "force_replace": True,
+            },
+        )
+        assert forced["config_updated"] is True
 
         # 5. Update metadata (change title) via ha_config_set_dashboard
         logger.info("Updating dashboard metadata...")
@@ -527,6 +554,7 @@ class TestDashboardIdentifierResolution:
                     "config": {
                         "views": [{"cards": [{"type": "markdown", "content": "v2"}]}]
                     },
+                    "config_hash": create_data["config_hash"],
                 },
             )
             assert update_data["success"] is True

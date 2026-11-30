@@ -96,7 +96,7 @@ def raise_dashboard_edit_error(
     if code == "conflict" and action == "set" and hash_supplied:
         suggestions = [
             *suggestions,
-            "For a full replacement, omit config_hash to force replace",
+            "To overwrite deliberately, omit config_hash and pass force_replace=true",
         ]
     if code == "write_outcome_unknown":
         message = f"Dashboard write outcome unknown: {message}"
@@ -180,3 +180,25 @@ def raise_known_dashboard_save_rejection(
     if code == "error" and dashboard_save_in_recovery_mode(core_error_message(message)):
         # LovelaceStorage checks recovery mode before changing its live config.
         raise_dashboard_edit_error(url_path, "recovery_mode", message, False, action)
+
+
+def raise_unverified_replacement(url_path: str, exc: ToolError) -> NoReturn:
+    """Refuse a replacement whose current config cannot be read."""
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.SERVICE_CALL_FAILED,
+            "Cannot verify the current dashboard config before full replacement",
+            details=extract_tool_error_message(exc),
+            suggestions=[
+                "Retry the operation",
+                "Read the dashboard with ha_config_get_dashboard first",
+            ],
+            context={
+                "action": "set",
+                "url_path": url_path,
+                "reason": "load_failed",
+                "write_committed": False,
+                "post_write_verified": False,
+            },
+        )
+    )

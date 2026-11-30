@@ -62,6 +62,11 @@ from .blueprint_substitute import (
 from .coercion import JSON_STRING_COERCION, coerce_to_list, parse_json_param
 from .component_automation import automation_lookup, automation_validate
 from .config_helpers.registry import validate_registry_ids
+from .config_replace_guard import (
+    ForceReplaceParam,
+    reject_force_without_config,
+    require_replace_hash,
+)
 from .config_write_errors import (
     reject_enabled_in_config,
     reject_sequence_misroute,
@@ -448,11 +453,12 @@ class AutomationConfigTools:
             str | None,
             Field(
                 description="Config hash from ha_config_get_automation for optimistic locking. "
-                "Required for python_transform and when a config update changes an "
-                "existing automation's alias; otherwise optional for config updates "
-                "(validates before full replacement if provided).",
+                "Required for python_transform and for replacing an existing "
+                "automation with config (unless force_replace). Omit it when "
+                "creating: a hash for an unused id is refused as not found.",
             ),
         ] = None,
+        force_replace: ForceReplaceParam = False,
         take_control_of_blueprint: Annotated[
             bool,
             Field(
@@ -576,9 +582,7 @@ class AutomationConfigTools:
 
         IDENTITY: omit entity_id and config['id'] to create with a generated ID.
         Reusing an entity_id targets the same automation even if the alias
-        changes; to rename or replace it, read it first and pass its
-        config_hash — a changed alias without that hash is rejected before
-        writing. `operation` says whether the write created or updated it.
+        changes. `operation` says whether the write created or updated it.
 
         EXAMPLES:
         - Create: ha_config_set_automation(config={"alias": "Morning Lights", "triggers": [{"trigger": "time", "at": "07:00:00"}], "actions": [{"action": "light.turn_on", "target": {"area_id": "bedroom"}}]})
@@ -616,6 +620,7 @@ class AutomationConfigTools:
                     category=category,
                     enabled=enabled,
                     run_actions=run_actions or None,
+                    force_replace=force_replace or None,
                 )
                 attach_skill_content(
                     ran,
@@ -627,6 +632,9 @@ class AutomationConfigTools:
             # Reject an empty/whitespace entity_id up-front: the lookup would
             # otherwise answer with a misleading RESOURCE_NOT_FOUND.
             _validate_automation_entity_id(entity_id)
+            reject_force_without_config(
+                force_replace=force_replace, has_config=config is not None
+            )
             validate_write_modes(
                 "automation",
                 "entity_id",
@@ -646,7 +654,7 @@ class AutomationConfigTools:
                 # without this, an edit landing between that read and this
                 # write is silently overwritten. An explicit caller hash still
                 # wins, so it can still lock against a config it read itself.
-                config_hash = config_hash or taken.config_hash
+                config_hash = taken.config_hash if config_hash is None else config_hash
 
             runtime_only_response = await self._maybe_set_runtime_only(
                 entity_id,
@@ -709,7 +717,7 @@ class AutomationConfigTools:
             operation = "created"
             if entity_id:
                 target, stored = await self._read_write_target(
-                    entity_id, config_hash, config_dict
+                    entity_id, config_hash, force_replace, config_dict
                 )
                 operation = "created" if stored is None else "updated"
 
@@ -1196,54 +1204,44 @@ class AutomationConfigTools:
         return response
 
     async def _read_write_target(
-        self, entity_id: str, config_hash: str | None, config: dict[str, Any]
+        self,
+        entity_id: str,
+        config_hash: str | None,
+        force_replace: bool,
+        config: dict[str, Any],
     ) -> tuple[_Target, dict[str, Any] | None]:
         """Read a write's target: its stored body, or None for an unused config id.
 
-        The hash check and the alias-replacement guard both run on the stored
-        body. A hash naming nothing stored is RESOURCE_NOT_FOUND, an entity_id
-        with no stored body CONFIG_NOT_FOUND: only an unused config id creates.
+        The hash check, or the requirement of one before replacing, runs on the
+        stored body. A hash naming nothing stored is RESOURCE_NOT_FOUND, an
+        entity_id with no stored body CONFIG_NOT_FOUND: only an unused config id
+        creates.
         """
         target = await self._resolve_target(entity_id, with_entity=False)
         stored = await self._read_stored(target.config_id)
         if stored is None:
-            if config_hash or entity_id.startswith("automation."):
+            if config_hash is not None or entity_id.startswith("automation."):
                 await self._raise_automation_not_found(entity_id, target)
             return target, None
-        if config_hash:
+        if config_hash is not None:
             self._verify_hash(
                 compute_config_hash(stored), config_hash, entity_id, "set"
             )
         else:
-            self._guard_alias_replacement(entity_id, stored, config)
-        return target, stored
-
-    @staticmethod
-    def _guard_alias_replacement(
-        entity_id: str, current: dict[str, Any], config: dict[str, Any]
-    ) -> None:
-        """Require a prior read before replacing a differently named automation.
-
-        This catches sequential ID reuse. The REST read and write are separate
-        requests, so it does not provide atomic protection against other writers.
-        """
-        if current.get("alias") == config.get("alias"):
-            return
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Automation {entity_id!r} already exists as {current.get('alias')!r}. "
-                f"This write would replace it with {config.get('alias')!r}. Nothing was written.",
-                context={"entity_id": entity_id, "parameter": "config_hash"},
-                suggestions=[
-                    "Omit entity_id and remove config['id'] to create a separate automation.",
-                    (
-                        "For an intentional rename or replacement, call ha_config_get_automation "
-                        "for this entity_id with hash_only=False, inspect its full config, and resubmit with its config_hash."
-                    ),
-                ],
+            # Naming both aliases shows a reused id (#2407) for what it is.
+            require_replace_hash(
+                "automation",
+                "entity_id",
+                entity_id,
+                read="ha_config_get_automation(hash_only=False)",
+                edit_modes="python_transform",
+                force_replace=force_replace,
+                detail=f"It is stored as {stored.get('alias')!r}; this write "
+                f"would replace it with {config.get('alias')!r}. ",
+                create_instead="To create a separate automation, omit entity_id "
+                "and remove config['id']",
             )
-        )
+        return target, stored
 
     @staticmethod
     def _verify_hash(

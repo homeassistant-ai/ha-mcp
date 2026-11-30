@@ -31,7 +31,9 @@ async def test_config_without_sequence_or_blueprint_gets_cores_refusal(
 ) -> None:
     """Core's config API judges the script; the tool passes its reason on."""
     body = await rejected_call_body(
-        tools.ha_config_set_script(script_id=KEY, config={"alias": "Test Script"})
+        tools.ha_config_set_script(
+            script_id=KEY, config={"alias": "Test Script"}, force_replace=True
+        )
     )
 
     assert body["error"]["code"] == "VALIDATION_FAILED"
@@ -50,7 +52,10 @@ async def test_a_refused_action_names_the_sequence_as_what_failed(
     the sequence supplies it, in both write modes."""
     arguments: dict[str, Any]
     if mode == "full_config":
-        arguments = {"config": {"alias": "Morning", "sequence": [{"foo": 1}]}}
+        arguments = {
+            "config": {"alias": "Morning", "sequence": [{"foo": 1}]},
+            "force_replace": True,
+        }
     else:
         current = await tools.ha_config_get_script(script_id=KEY)
         arguments = {
@@ -74,7 +79,7 @@ async def test_a_valid_sequence_in_a_refused_script_names_the_schema(
     config = {"alias": "Morning", "mode": "bogus", "sequence": NEW_SEQUENCE}
 
     body = await rejected_call_body(
-        tools.ha_config_set_script(script_id=KEY, config=config)
+        tools.ha_config_set_script(script_id=KEY, config=config, force_replace=True)
     )
 
     assert body["failed_section"] == "schema"
@@ -158,6 +163,7 @@ async def test_a_write_says_whether_it_created_or_updated_the_script(
     arguments = await write_arguments(tools, mode, script_id)
     if mode == "hash_checked":
         current = await tools.ha_config_get_script(script_id=script_id)
+        arguments.pop("force_replace")
         arguments["config_hash"] = current["config_hash"]
 
     result = await tools.ha_config_set_script(script_id=script_id, **arguments)

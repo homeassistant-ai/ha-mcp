@@ -18,7 +18,6 @@ from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantConnectionError,
-    HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
@@ -46,8 +45,12 @@ from .blueprint_substitute import (
 from .coercion import JSON_STRING_COERCION, parse_json_param
 from .component_automation import automation_lookup
 from .config_helpers.registry import validate_registry_ids
+from .config_replace_guard import (
+    ForceReplaceParam,
+    reject_force_without_config,
+    require_replace_hash,
+)
 from .config_write_helpers import (
-    apply_entity_category,
     attach_skill_content,
     augment_error_dict_with_skill_content,
     augment_tool_error_with_skill_content,
@@ -57,7 +60,6 @@ from .config_write_helpers import (
 )
 from .entity_registration import (
     LOOKUP_ERRORS,
-    post_write_entity,
     script_entity_id,
     script_entity_or_warning,
 )
@@ -78,9 +80,10 @@ from .loaded_config import (
 )
 from .reference_validator import validate_config_references as ref_check
 from .script_sequence_run import refuse_misused_run_control, run_script_sequence
+from .script_write_finalize import finalize_script_write
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import list_visible_registry_ids
-from .ws_waiters import verify_entity_removed, wait_for_entity_registered
+from .ws_waiters import verify_entity_removed
 
 logger = logging.getLogger(__name__)
 
@@ -496,10 +499,11 @@ class ConfigScriptTools:
             str | None,
             Field(
                 description="Config hash from ha_config_get_script for optimistic locking. Required"
-                " for python_transform; optional for config updates (validates before "
-                "full replacement if provided).",
+                " for python_transform and for replacing an existing script with config, "
+                "unless force_replace is set; checked whenever provided.",
             ),
         ] = None,
+        force_replace: ForceReplaceParam = False,
         take_control_of_blueprint: Annotated[
             bool,
             Field(
@@ -631,6 +635,9 @@ class ConfigScriptTools:
                 ],
                 context={"action": "set"},
             )
+            reject_force_without_config(
+                force_replace=force_replace, has_config=config is not None
+            )
             if run is not None or run_sequence is not None or variables is not None:
                 return await self._run_script_control(
                     script_id,
@@ -661,7 +668,7 @@ class ConfigScriptTools:
                 # owns the consistency guarantee the caller could not supply:
                 # without this, an edit landing between that read and this
                 # write is silently overwritten. An explicit caller hash wins.
-                config_hash = config_hash or taken.config_hash
+                config_hash = taken.config_hash if config_hash is None else config_hash
 
             # Handle python_transform mode
             if python_transform is not None:
@@ -716,19 +723,14 @@ class ConfigScriptTools:
 
             # The storage key is resolved here, by the hash check when it runs,
             # and threaded through so the upsert doesn't resolve it again.
-            if config_hash:
+            if config_hash is not None:
                 _, resolved_key = await self._fetch_and_verify_hash(
                     script_id, config_hash, "set"
                 )
                 stored = True
             else:
-                resolved_key = await self._client._resolve_script_id(script_id)
-                refuse_write_by_bare_id_of_another_key(
-                    "script", script_id, resolved_key
-                )
-                stored = await self._client._config_exists("script", resolved_key)
-                await raise_if_script_in_yaml(
-                    self._client, script_id, resolved_key, stored=stored
+                resolved_key, stored = await self._resolve_unhashed_write(
+                    script_id, force_replace
                 )
 
             # Pre-check for best-practice issues.
@@ -778,6 +780,31 @@ class ConfigScriptTools:
             )
             augment_error_dict_with_skill_content(error, bp_warnings)
             raise_tool_error(error)
+
+    async def _resolve_unhashed_write(
+        self, script_id: str, force_replace: bool
+    ) -> tuple[str, bool]:
+        """``(storage_key, stored)`` for a config write with no config_hash.
+
+        A stored script is refused unless ``force_replace`` is set; a
+        YAML-defined one keeps its own error first.
+        """
+        resolved_key = await self._client._resolve_script_id(script_id)
+        refuse_write_by_bare_id_of_another_key("script", script_id, resolved_key)
+        stored = await self._client._config_exists("script", resolved_key)
+        await raise_if_script_in_yaml(
+            self._client, script_id, resolved_key, stored=stored
+        )
+        if stored:
+            require_replace_hash(
+                "script",
+                "script_id",
+                script_id,
+                read="ha_config_get_script",
+                edit_modes="python_transform",
+                force_replace=force_replace,
+            )
+        return resolved_key, stored
 
     async def _run_target(self, script_id: str, run: str | None) -> str:
         """The entity a run calls: one registry lookup, not a registration poll."""
@@ -909,56 +936,6 @@ class ConfigScriptTools:
         )
         return transformed_config, resolved_id
 
-    async def _finalize_script_write(
-        self,
-        result: dict[str, Any],
-        script_id: str,
-        resolved_key: str | None,
-        wait: bool,
-        category: str | None,
-    ) -> None:
-        """Hash the config Core stored (read by key: no registry read), then
-        resolve, wait, and apply a category; a failed read only adds a warning."""
-        try:
-            readback = await self._client.get_script_config(
-                script_id, result["script_id"]
-            )
-            result["config_hash"] = compute_config_hash(readback["config"])
-        except HomeAssistantError as e:
-            result.setdefault("warnings", []).append(
-                f"Saved; reading it back failed ({e}), re-read it for a config_hash"
-            )
-        if not wait and not category:
-            return
-        storage_key = result.get("script_id") or resolved_key or script_id
-        entity_id = await post_write_entity(
-            self._client,
-            storage_key,
-            "script",
-            result,
-            wait=wait,
-            category=category,
-            caller_id=script_id,
-        )
-        if entity_id:
-            result["entity_id"] = entity_id
-        if wait and entity_id:
-            try:
-                registered = await wait_for_entity_registered(self._client, entity_id)
-                if not registered:
-                    result.setdefault("warnings", []).append(
-                        f"Script saved but {entity_id} not yet queryable. "
-                        "It may take a moment to become available."
-                    )
-            except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
-                result.setdefault("warnings", []).append(
-                    f"Script saved but verification failed: {e}"
-                )
-        if category and entity_id:
-            await apply_entity_category(
-                self._client, entity_id, category, "script", result, "script"
-            )
-
     async def _commit_script_transform(
         self,
         script_id: str,
@@ -981,8 +958,8 @@ class ConfigScriptTools:
         result = await self._upsert_script(
             transformed_config, script_id, resolved_id, bp_warnings
         )
-        await self._finalize_script_write(
-            result, script_id, resolved_id, wait, effective_category
+        await finalize_script_write(
+            self._client, result, script_id, resolved_id, wait, effective_category
         )
 
         response: dict[str, Any] = {
@@ -1042,8 +1019,8 @@ class ConfigScriptTools:
             config_dict, script_id, resolved_key, bp_warnings
         )
 
-        await self._finalize_script_write(
-            result, script_id, resolved_key, wait, effective_category
+        await finalize_script_write(
+            self._client, result, script_id, resolved_key, wait, effective_category
         )
 
         if bp_warnings:

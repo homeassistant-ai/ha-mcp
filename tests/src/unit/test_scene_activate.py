@@ -76,6 +76,7 @@ async def _write_and_activate(
         return await tools.ha_config_set_scene(
             scene_id="movie_night",
             config={"name": "Film Night", "entities": entities},
+            force_replace=True,
             activate=True,
             wait=False,
             MandatoryBPS=False,
@@ -551,6 +552,7 @@ async def _write_losing_the_state(
             return await ConfigSceneTools(core_client).ha_config_set_scene(
                 scene_id="movie_night",
                 config={"name": "Film Night", "entities": {"input_boolean.tv": "on"}},
+                force_replace=True,
                 MandatoryBPS=False,
             )
     finally:
@@ -652,6 +654,7 @@ async def test_only_a_write_takes_a_scene_backup(
     await tools.ha_config_set_scene(
         scene_id="movie_night",
         config={"name": "Film Night", "entities": {"input_boolean.tv": "off"}},
+        force_replace=True,
         activate=True,
         wait=False,
     )

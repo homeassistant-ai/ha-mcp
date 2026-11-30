@@ -212,6 +212,8 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                 "url_path": path,
                 "title": "E2E Dashboard",
                 "config": {"views": [{"title": "Custom", "cards": cards}]},
+                # A retry replaces the config the first attempt saved.
+                "force_replace": True,
                 "MandatoryBPS": False,
             },
             lambda data: (
@@ -273,6 +275,7 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                 {
                     "url_path": path,
                     "config": config,
+                    "force_replace": True,
                     "MandatoryBPS": False,
                 },
             )
@@ -314,6 +317,7 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                             }
                         ]
                     },
+                    "force_replace": True,
                     "MandatoryBPS": False,
                 },
             )

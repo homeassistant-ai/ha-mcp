@@ -827,14 +827,14 @@ class TestDashboardCaptureRestore:
             # Let HA settle the new lovelace config before the edit fires.
             await asyncio.sleep(_HA_PROPAGATION_SETTLE_SECONDS)
             # Edit so the decorator captures the pre-edit state.
-            async with MCPAssertions(mcp_client) as mcp:
-                await mcp.call_tool_success(
-                    "ha_config_set_dashboard",
-                    {
-                        "url_path": url_path,
-                        "config": {"views": [{"title": "Updated"}]},
-                    },
-                )
+            await MCPAssertions(mcp_client).call_tool_success(
+                "ha_config_set_dashboard",
+                {
+                    "url_path": url_path,
+                    "config": {"views": [{"title": "Updated"}]},
+                    "config_hash": create["config_hash"],
+                },
+            )
             backup_name = await _wait_for_backup(
                 mcp_client, domain="dashboard", entity_id=url_path
             )

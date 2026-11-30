@@ -229,7 +229,15 @@ async def test_standalone_enabled_is_refused_without_a_usable_target(
         ({"entity_id": ENTITY_ID, "enabled": False}, False),
         ({"entity_id": ENTITY_ID, "run_actions": True}, False),
         ({"entity_id": ENTITY_ID, "run_sequence": [{"event": "x"}]}, False),
-        ({"entity_id": ENTITY_ID, "enabled": False, "config": morning(2)}, True),
+        (
+            {
+                "entity_id": ENTITY_ID,
+                "enabled": False,
+                "config": morning(2),
+                "force_replace": True,
+            },
+            True,
+        ),
         (
             {
                 "entity_id": ENTITY_ID,

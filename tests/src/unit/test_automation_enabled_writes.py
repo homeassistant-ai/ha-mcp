@@ -46,7 +46,11 @@ async def write_version_2(
     """Change the automation's actions to version 2 through ``mode``."""
     if mode == "config":
         return await set_automation(
-            tools, entity_id=entity_id, config=morning(version=2), **runtime
+            tools,
+            entity_id=entity_id,
+            config=morning(version=2),
+            config_hash=await config_hash(tools, entity_id),
+            **runtime,
         )
     return await set_automation(
         tools,

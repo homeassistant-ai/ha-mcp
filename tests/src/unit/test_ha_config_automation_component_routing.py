@@ -246,6 +246,7 @@ class TestOperationFromExistence:
             tools,
             entity_id=unique_id,
             config={"alias": "Lights", "triggers": [], "actions": [_PORCH]},
+            force_replace=True,
         )
 
         assert result["operation"] == "updated"
