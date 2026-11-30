@@ -546,7 +546,7 @@ jobs:
       # `logical` uses all 4 CPUs.
       env:
         UNIT_TEST_SHARD: ${{ matrix.shard }}
-      run: uv run pytest tests/src/unit/ -n logical --tb=short -v
+      run: uv run pytest tests/src/unit/ -n logical --dist worksteal --tb=short -v
 
     - name: Run BAT runner tests
       if: matrix.shard == '1/2'
@@ -588,7 +588,7 @@ jobs:
       # nowhere in CI. Excludes test_addon_startup.py, which spins up real
       # Docker containers (testcontainers) this lint/unit runner doesn't have.
       run: >-
-        uv run pytest tests/addon/ -n logical --tb=short -v
+        uv run pytest tests/addon/ -n logical --dist worksteal --tb=short -v
         --ignore=tests/addon/test_addon_startup.py
 
     - name: Check app tests left no local state
@@ -735,12 +735,12 @@ jobs:
         # Tells the pin-sync tests that the Core differs from the pin on purpose.
         BETA_CORE: ${{ steps.beta.outputs.version }}
         UNIT_TEST_SHARD: ${{ matrix.shard }}
-      run: uv run --no-sync pytest tests/src/unit/ -n logical --tb=short -q -rf
+      run: uv run --no-sync pytest tests/src/unit/ -n logical --dist worksteal --tb=short -q -rf
 
     - name: Run app tests on the beta Core
       if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == '1/2' }}
       run: >-
-        uv run --no-sync pytest tests/addon/ -n logical --tb=short -q -rf
+        uv run --no-sync pytest tests/addon/ -n logical --dist worksteal --tb=short -q -rf
         --ignore=tests/addon/test_addon_startup.py
 
   # The external Docker E2E job against the current beta Core, while one is
