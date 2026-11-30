@@ -52,6 +52,281 @@ def _kind(result: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     return [hit for hit in result["helpers"] if hit["kind"] == kind]
 
 
+async def test_dependency_search_identifies_entries_without_returning_their_settings(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    entity_id = "input_number.surcharge"
+    hass.states.async_set(entity_id, "0.5")
+    template_entry = MockConfigEntry(
+        domain="test",
+        data={"template": "{{ states('input_number.surcharge') }}", "token": _SECRET},
+    )
+    options_entry = MockConfigEntry(domain="other", options={"sources": [entity_id]})
+    for entry in (template_entry, options_entry):
+        entry.add_to_hass(hass)
+
+    result = await _search(component_ws, query=entity_id, include_config=True)
+
+    assert {row["entry_id"] for row in result["config_entries"]} == {
+        template_entry.entry_id,
+        options_entry.entry_id,
+    }
+    assert _SECRET not in json.dumps(result)
+    assert all(
+        "data" not in row and "options" not in row for row in result["config_entries"]
+    )
+
+
+async def test_component_reports_the_reference_core_found_in_a_script_target(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    await _set_up(
+        hass,
+        "script",
+        {
+            "kitchen": {
+                "sequence": [
+                    {
+                        "action": "light.turn_on",
+                        "target": {"entity_id": "light.kitchen"},
+                    }
+                ]
+            }
+        },
+    )
+    result = await _search(component_ws, query="light.kitchen", search_types=["script"])
+    (script,) = result["scripts"]
+    assert script["match_in_references"]
+
+    write_secrets(hass, "private_target: light.kitchen\n")
+    redacted = await _search(
+        component_ws, query="light.kitchen", search_types=["script"]
+    )
+    assert redacted["scripts"] == []
+
+
+@pytest.mark.parametrize(
+    "stored", ["sensor.kitchenette", "binary_sensor.kitchen"], ids=["after", "before"]
+)
+async def test_an_entity_id_inside_a_longer_one_is_not_a_reference(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, stored: str
+) -> None:
+    hass.states.async_set("sensor.kitchen", "1")
+    MockConfigEntry(domain="test", data={"sensor": stored}).add_to_hass(hass)
+
+    result = await _search(
+        component_ws, query="sensor.kitchen", search_types=["config_entry"], exact=False
+    )
+
+    assert result["config_entries"] == []
+
+
+async def test_free_text_does_not_search_integration_settings_and_says_so(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    MockConfigEntry(domain="test", data={"notes": "ordinary text"}).add_to_hass(hass)
+
+    result = await _search(
+        component_ws, query="ordinary text", search_types=["config_entry"]
+    )
+
+    assert result["config_entries"] == []
+    assert result["partial"]
+    assert "Integration settings were not searched" in result["partial_reason"]
+
+
+async def test_an_entry_naming_an_entity_without_a_state_is_found(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """A consumer still names an entity that was renamed away or removed."""
+    entry = MockConfigEntry(domain="test", data={"sensor": "sensor.kitchenette"})
+    entry.add_to_hass(hass)
+
+    result = await _search(
+        component_ws, query="sensor.kitchenette", search_types=["config_entry"]
+    )
+
+    assert [row["entry_id"] for row in result["config_entries"]] == [entry.entry_id]
+    assert not result["partial"]
+
+
+async def test_an_entity_id_used_as_a_settings_key_is_a_reference(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """HomeKit keeps per-entity settings under the entity ID."""
+    entry = MockConfigEntry(
+        domain="test", options={"entity_config": {"camera.door": {"support_audio": 1}}}
+    )
+    entry.add_to_hass(hass)
+
+    result = await _search(
+        component_ws, query="camera.door", search_types=["config_entry"]
+    )
+
+    assert [row["entry_id"] for row in result["config_entries"]] == [entry.entry_id]
+
+
+async def test_a_query_that_is_a_secret_searches_no_integration_settings(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    write_secrets(hass, "private_target: sensor.vault\n")
+    MockConfigEntry(
+        domain="test", data={"template": "{{ states('sensor.vault') }}"}
+    ).add_to_hass(hass)
+
+    result = await _search(component_ws, query="sensor.vault")
+
+    assert result["config_entries"] == []
+
+
+async def test_a_stored_value_equal_to_a_secret_is_not_a_reference(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    secret = "https://feed.example/?entity=sensor.kitchen"
+    write_secrets(hass, f"feed_url: '{secret}'\n")
+    MockConfigEntry(domain="test", data={"url": secret}).add_to_hass(hass)
+
+    result = await _search(
+        component_ws, query="sensor.kitchen", search_types=["config_entry"]
+    )
+
+    assert result["config_entries"] == []
+
+
+async def test_integration_settings_are_not_searched_without_the_secret_scrub(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    write_secrets(hass, "plane: [\n")
+    MockConfigEntry(domain="test", data={"source": "sensor.kitchen"}).add_to_hass(hass)
+
+    result = await _search(component_ws, query="sensor.kitchen")
+
+    assert result["config_entries"] == []
+    assert result["partial"]
+    assert "secret scrub was unavailable" in result["partial_reason"]
+
+
+async def test_an_enforcing_search_omits_integration_settings_naming_a_hidden_entity(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("sensor.hidden", "1")
+    hass.states.async_set("sensor.visible", "1")
+    MockConfigEntry(
+        domain="test", options={"sources": ["sensor.visible", "sensor.hidden"]}
+    ).add_to_hass(hass)
+    enforcing = {**_HIDING, "enforce": True}
+
+    for query in ("sensor.visible", "sensor.hidden"):
+        result = await _search(component_ws, query=query, visibility=enforcing)
+        assert result["config_entries"] == []
+
+
+async def test_an_enforcing_search_omits_the_references_core_finds_for_a_hidden_entity(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("light.hidden", "on")
+    await _set_up(
+        hass,
+        "script",
+        {
+            "probe": {
+                "sequence": [
+                    {"action": "light.turn_on", "target": {"entity_id": "light.hidden"}}
+                ]
+            }
+        },
+    )
+
+    result = await _search(
+        component_ws,
+        query="light.hidden",
+        search_types=["script"],
+        visibility={"deny_entity_ids": ["light.hidden"], "enforce": True},
+    )
+
+    assert result["scripts"] == []
+
+
+async def test_a_yaml_group_core_relates_is_listed_as_a_reference(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("light.lamp", "on")
+    await _set_up(hass, "group", {"family": {"entities": ["light.lamp"]}})
+
+    result = await _search(component_ws, query="light.lamp", search_types=["helper"])
+
+    assert [
+        (hit["entity_id"], hit["helper_type"]) for hit in _kind(result, "reference")
+    ] == [("group.family", "group")]
+
+
+async def test_a_person_core_relates_is_listed_as_a_reference(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("device_tracker.phone", "home")
+    await _set_up(
+        hass,
+        "person",
+        [{"id": "pat", "name": "Pat", "device_trackers": ["device_tracker.phone"]}],
+    )
+
+    result = await _search(
+        component_ws, query="device_tracker.phone", search_types=["helper"]
+    )
+
+    assert [
+        (hit["entity_id"], hit["helper_type"]) for hit in _kind(result, "reference")
+    ] == [("person.pat", "person")]
+
+
+async def test_an_enforcing_search_omits_a_group_with_a_hidden_member(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("light.visible", "on")
+    hass.states.async_set("sensor.hidden", "on")
+    await _set_up(
+        hass, "group", {"mixed": {"entities": ["light.visible", "sensor.hidden"]}}
+    )
+
+    result = await _search(
+        component_ws,
+        query="light.visible",
+        search_types=["helper"],
+        visibility={**_HIDING, "enforce": True},
+    )
+
+    assert _kind(result, "reference") == []
+
+
+async def test_a_group_helper_is_listed_once(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Its options, Core's Related set and the settings scan all name the member."""
+    hass.states.async_set("light.kitchen", "on")
+    entry = MockConfigEntry(
+        domain="group",
+        title="Kitchen group",
+        options={
+            "group_type": "light",
+            "name": "Kitchen group",
+            "entities": ["light.kitchen"],
+            "hide_members": False,
+            "all": False,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await _search(component_ws, query="light.kitchen")
+
+    assert [(hit["kind"], hit["entry_id"]) for hit in result["helpers"]] == [
+        ("flow", entry.entry_id)
+    ]
+    assert result["config_entries"] == []
+    assert result["config_total_matches"] == 1
+
+
 @pytest.fixture
 async def yaml_and_storage_automations(hass: HomeAssistant) -> None:
     """Both automations have IDs. Only the editor owns UI Auto."""

@@ -18,9 +18,7 @@ from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_api import (
     DEVICE_REGISTRY_CHILD_SEMANTICS,
     ENTITY_COMPOSED_NAME,
-    ComponentCaps,
     component_supports,
-    component_unusable_warning,
     get_component_caps,
 )
 from .helpers import (
@@ -31,7 +29,6 @@ from .helpers import (
 from .response_helpers import project_fields
 from .search.component import (
     ComponentSearchMixin,
-    _component_body_search_types,
     _component_serves_search_types,
 )
 from .search.entities import (
@@ -41,6 +38,12 @@ from .search.entities import (
     _requested_membership,
     _validate_result_field_names,
 )
+from .search.notes import (
+    _check_editor_body_support,
+    _describe_entry_search,
+    _describe_helper_search,
+    _mark_unsearched,
+)
 from .search.overview import (
     OVERVIEW_AVAILABLE_FIELDS,
     OVERVIEW_ENTITY_FIELDS,
@@ -48,6 +51,7 @@ from .search.overview import (
     OverviewMixin,
     _OverviewInputs,
 )
+from .search.registry_names import search_registry_names
 from .search.response import (
     _compute_eligibility,
     _omit_empty_warnings,
@@ -57,35 +61,19 @@ from .search.response import (
 from .search.state import StateMixin
 from .tool_hints import read_only_hints
 
+_DEFAULT_LIMIT = 10
 
-def _check_editor_body_support(
-    req: _ResolvedSearch, caps: ComponentCaps | None
-) -> list[str]:
-    """Require an update before a body search can downgrade other requested surfaces."""
-    if (
-        not req.include_config
-        or not req.body_eligible
-        or component_supports(caps, "search_editor_bodies")
-        or not {"automation", "script"}.intersection(_component_body_search_types(req))
-    ):
-        return []
-    if caps is not None:
-        raise_tool_error(
-            create_validation_error(
-                component_unusable_warning(
-                    caps, "it cannot safely return automation or script definitions"
-                ),
-                parameter="include_config",
-                suggestions=[
-                    "Retry after updating, or omit include_config for metadata."
-                ],
-            )
+
+def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | None:
+    """Parse a list parameter (CSV accepted except for ``search_types``) and
+    attach validation errors to it."""
+    try:
+        parsed = parse_string_list_param(
+            value, parameter, allow_csv=parameter != "search_types"
         )
-    return [
-        component_unusable_warning(
-            None, "automation and script definition searches may be incomplete"
-        )
-    ]
+    except ValueError as exc:
+        raise_tool_error(create_validation_error(str(exc), parameter=parameter))
+    return parsed
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -112,8 +100,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "config term, entity_id). "
                     "Pass the exact entity_id, not a name fragment, when "
                     "checking what a rename or delete would break: that form "
-                    "reports automations, scripts and scenes referencing it "
-                    "even when their configuration could not be read. "
+                    "reports the automations, scripts, scenes, groups and "
+                    "persons Home Assistant names as referencing it, even when "
+                    "their configuration could not be read, and the "
+                    "integration entries whose stored settings name it. "
                     "Omit `query` to enumerate by `domain_filter`, "
                     "`area_filter`, and/or `state_filter` alone "
                     "(registry-listing mode); configuration-body search is "
@@ -151,20 +141,23 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Configuration types to include in body search: 'automation', 'script',"
-                    " 'scene', 'helper', 'dashboard'. Explicitly providing this selects "
+                    " 'scene', 'helper', 'config_entry', 'dashboard'. Explicitly providing this selects "
                     "configuration-only search and skips entities. Omit it for entity "
-                    "discovery. Default = automation+script+scene+helper."
+                    "discovery. Default = automation+script+scene+helper, plus "
+                    "config_entry when query is a full entity ID. A config_entry "
+                    "result holds the entry's domain, entry ID and title, never its "
+                    "settings."
                 ),
             ),
         ] = None,
         limit: Annotated[
             int,
             Field(
-                default=10,
+                default=_DEFAULT_LIMIT,
                 ge=1,
                 description=("Maximum results per surface (entities, configs)."),
             ),
-        ] = 10,
+        ] = _DEFAULT_LIMIT,
         offset: Annotated[
             int,
             Field(
@@ -194,6 +187,18 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 ),
             ),
         ] = True,
+        include_disabled: Annotated[
+            bool,
+            Field(
+                description="Include disabled entity registry entries, even when they have no state. Requires the component."
+            ),
+        ] = False,
+        registry_type: Annotated[
+            str | None,
+            Field(
+                description="Search names with Home Assistant's own name ranking instead: 'all' or one of Home Assistant's types ('entity', 'device', 'area', 'floor', 'label', 'automation', 'script', 'scene'). Results come grouped under registry_matches, a fixed number per type; for more of one type, pass that type and its next_offset as offset. With include_disabled, disabled entities and devices are included."
+            ),
+        ] = None,
         include_config: Annotated[
             bool,
             Field(
@@ -274,7 +279,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "state. Distinct from `result_fields` (which projects "
                     "each entity record's keys). Available keys: success, "
                     "query, entities, automations, scripts, scenes, "
-                    "helpers, dashboards, search_types, search_type, "
+                    "helpers, config_entries, dashboards, search_types, search_type, "
                     "entity_total_matches, config_total_matches, count, "
                     "offset, limit, has_more, next_offset, "
                     "entity_has_more, entity_next_offset, "
@@ -313,10 +318,16 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         Two surfaces run in parallel and return tagged results:
           - **entities**: entity-registry matches (entity_id, friendly name,
             area). Filter with `domain_filter`/`area_filter`/`state_filter`.
-          - **automations / scripts / scenes / helpers / dashboards**: matches
-            *inside* config definitions — triggers, actions, sequences, scene
-            entity-sets, helper bodies, dashboard cards. Driven by `query`;
-            narrow with `search_types`.
+          - **automations / scripts / scenes / helpers / config_entries /
+            dashboards**: matches *inside* config definitions — triggers,
+            actions, sequences, scene entity-sets, helper bodies, dashboard
+            cards — and the integration entries whose stored settings name a
+            queried entity ID. Driven by `query`; narrow with `search_types`.
+
+        `registry_type` switches to a third mode: Home Assistant's own name
+        ranking over entities, devices, areas, floors, labels, automations,
+        scripts and scenes, grouped by type. It takes only `query`, `offset`
+        and `include_disabled`.
 
         Use dedicated get/list tools first for a known resource type, including
         ha_config_get_scene for scene listing and content search. Use this for
@@ -363,30 +374,47 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
               "member_entity_ids"])
             - Which automations use an entity: ha_search("light.bed_light")
             - All unavailable entities: ha_search(state_filter="unavailable")
+            - Anything named "bedroom": ha_search("bedroom", registry_type="all")
         """
-        try:
-            parsed_search_types = parse_string_list_param(search_types, "search_types")
-        except ValueError as exc:
-            raise_tool_error(
-                create_validation_error(str(exc), parameter="search_types")
+        if registry_type is not None:
+            if not query or not query.strip():
+                raise_tool_error(
+                    create_validation_error(
+                        "Registry name search requires a query.", parameter="query"
+                    )
+                )
+            if (
+                domain_filter
+                or area_filter
+                or state_filter
+                or search_types is not None
+                or fields is not None
+                or result_fields is not None
+                or include_config
+                or group_by_domain
+                or per_domain_limit is not None
+                or not exact_match
+                or not include_hidden
+                or config_time_budget is not None
+                or limit != _DEFAULT_LIMIT
+            ):
+                raise_tool_error(
+                    create_validation_error(
+                        "Registry name search accepts query, offset and include_disabled.",
+                        parameter="registry_type",
+                    )
+                )
+            return await search_registry_names(
+                self._client, query.strip(), registry_type, offset, include_disabled
             )
+        parsed_search_types = _search_list(search_types, "search_types")
         _validate_search_types(parsed_search_types)
-        try:
-            parsed_fields = parse_string_list_param(fields, "fields", allow_csv=True)
-        except ValueError as exc:
-            raise_tool_error(create_validation_error(str(exc), parameter="fields"))
+        parsed_fields = _search_list(fields, "fields")
 
         # Validate result_fields once up front so BOTH serving paths reject an
         # unknown enrichment key identically (the sub-paths re-parse the same raw
         # value for their own projection).
-        try:
-            parsed_result_fields = parse_string_list_param(
-                result_fields, "result_fields", allow_csv=True
-            )
-        except ValueError as exc:
-            raise_tool_error(
-                create_validation_error(str(exc), parameter="result_fields")
-            )
+        parsed_result_fields = _search_list(result_fields, "result_fields")
         _validate_result_field_names(parsed_result_fields)
 
         # Normalise the caller-input strings once; the eligibility helper
@@ -416,6 +444,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 )
             )
 
+        caps = await get_component_caps(self._client)
+        supports_references = component_supports(caps, "search_entry_references")
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,
@@ -436,12 +466,14 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             registry_eligible=registry_eligible,
             body_eligible=body_eligible,
             body_skipped_by_intent_gate=body_skipped_by_intent_gate,
+            entry_references=supports_references,
+            include_disabled=include_disabled
+            and component_supports(caps, "search_disabled_entities"),
         )
 
         if not _component_serves_search_types(req):
             return _omit_empty_warnings(await self._legacy_ha_search(req, ctx))
 
-        caps = await get_component_caps(self._client)
         naming: ComponentNaming = "absent"
         if caps is not None:
             naming = (
@@ -457,6 +489,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         editor_body_notes = _check_editor_body_support(req, caps)
         if (
             mode_supported
+            and (
+                supports_references or "config_entry" not in (parsed_search_types or ())
+            )
             and component_supports(caps, "search")
             and component_supports(caps, DEVICE_REGISTRY_CHILD_SEMANTICS)
             and (
@@ -491,6 +526,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             and not response.get("config_total_matches"),
         )
         response.setdefault("warnings", []).extend(editor_body_notes + notes)
+        _describe_entry_search(response, req, caps, component_answered)
+        _describe_helper_search(response, req, caps, component_answered)
+        if include_disabled and not (component_answered and req.include_disabled):
+            _mark_unsearched(
+                response, caps, "disabled registry entries were not searched"
+            )
         return _omit_empty_warnings(response)
 
     @tool(

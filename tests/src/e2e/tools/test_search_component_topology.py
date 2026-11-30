@@ -12,6 +12,10 @@ logger = logging.getLogger(__name__)
 
 
 _YAML_ITEM_GAP = "not scanned (per-id config endpoint returned 404"
+# Without the component only input_* helpers' and helper entries' settings are
+# searched; the search says so and points at the component.
+_HELPER_HINT = "only input_* helpers and helper config entries were searched"
+_SETTINGS_UNSEARCHED = "integration settings were not searched"
 
 
 def _assert_only_yaml_scene_degradation(data: dict) -> None:
@@ -43,7 +47,9 @@ def _assert_only_yaml_scene_degradation(data: dict) -> None:
     offenders = [
         text
         for text in fragments
-        if text not in yaml_item_gaps and not is_structural_scene_fragment(text)
+        if text not in yaml_item_gaps
+        and not is_structural_scene_fragment(text)
+        and _HELPER_HINT not in text
     ]
     assert not offenders, (
         "Only the structural YAML fragments are acceptable without a "
@@ -86,3 +92,23 @@ async def test_search_entities_successful_fuzzy_search_no_warning(mcp_client):
     assert "suggestions" not in data, "Strong matches should not include suggestions"
 
     logger.info("Fuzzy search succeeded without fallback indicators")
+
+
+@pytest.mark.component_topology
+@pytest.mark.asyncio
+async def test_an_entity_id_search_covers_integration_settings_or_says_it_did_not(
+    mcp_client,
+):
+    """With the component, integration settings are searched for the entity ID;
+    without it, the result is partial and says to install the component."""
+    async with MCPAssertions(mcp_client) as mcp:
+        data = await mcp.call_tool_success("ha_search", {"query": "zone.home"})
+
+    unsearched = [w for w in data.get("warnings") or [] if _SETTINGS_UNSEARCHED in w]
+    if component_surface_available():
+        assert "config_entry" in data["search_types"], data
+        assert not unsearched, data
+    else:
+        assert data["partial"] is True, data
+        assert unsearched and "Install it" in unsearched[0], data
+        assert any(_HELPER_HINT in w for w in data["warnings"]), data

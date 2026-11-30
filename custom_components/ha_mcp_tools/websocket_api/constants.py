@@ -142,6 +142,9 @@ CAPABILITIES: list[str] = [
     # Location/state filters precede pagination; search accepts any result window.
     "search_unified",
     "search_editor_bodies",
+    "search_entry_references",
+    "search_disabled_entities",
+    "registry_name_search",
     # A flag on search: gates its additive result_fields request and generic
     # is_group/member_entity_ids response fields.
     "search_entity_membership",
@@ -337,12 +340,14 @@ SEARCH_TYPE_AUTOMATION = "automation"
 SEARCH_TYPE_SCRIPT = "script"
 SEARCH_TYPE_SCENE = "scene"
 SEARCH_TYPE_HELPER = "helper"
+SEARCH_TYPE_CONFIG_ENTRY = "config_entry"
 ALL_SEARCH_TYPES = [
     SEARCH_TYPE_ENTITY,
     SEARCH_TYPE_AUTOMATION,
     SEARCH_TYPE_SCRIPT,
     SEARCH_TYPE_SCENE,
     SEARCH_TYPE_HELPER,
+    SEARCH_TYPE_CONFIG_ENTRY,
 ]
 # raw_config surfaces reached via each domain's EntityComponent in hass.data.
 CONFIG_SEARCH_TYPES = (

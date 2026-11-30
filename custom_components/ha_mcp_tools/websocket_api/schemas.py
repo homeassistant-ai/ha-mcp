@@ -136,6 +136,7 @@ def _search_schema() -> dict[Any, Any]:
         vol.Optional("result_fields"): [vol.In(("is_group", "member_entity_ids"))],
         vol.Optional("exact", default=True): bool,
         vol.Optional("include_hidden", default=True): bool,
+        vol.Optional("include_disabled", default=False): bool,
         vol.Optional("include_config", default=False): bool,
         vol.Optional("limit", default=DEFAULT_LIMIT): vol.All(int, vol.Range(min=1)),
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
