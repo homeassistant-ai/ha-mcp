@@ -52,7 +52,7 @@ TOOLS_ENTRY_TITLE = "HA-MCP File & YAML Tools"
 TOOLS_ENTRY_LEGACY_TITLE = "HA MCP Tools"
 SERVER_ENTRY_TITLE = "HA-MCP Server"
 # Keep the embedded server and Marketplace installation floors in sync.
-MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.0b3"
+MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.0.dev0"
 
 # Allowed directories for file operations (relative to config dir).
 # "blueprints" is read-only BY DEFAULT — in ALLOWED_READ_DIRS but not

@@ -50,11 +50,10 @@ The bring-up runs in the background, so it never delays Home Assistant startup.
 
 ## Requirements
 
-Only the current stable Home Assistant release is officially supported; a
-beta may be, with a fallback to stable, but that is not guaranteed. The floor
-below is a technical limit, not a supported version:
+December prereleases meet the 2026.12 minimum. For Core versions that meet
+this minimum, official support follows the current stable release.
 
-- **The Marketplace installs the component only on Home Assistant 2026.12.0b3 or
+- **The Marketplace installs the component only on Home Assistant 2026.12 or
   newer** (`hacs.json`), the floor the config flow also enforces for the
   in-process server entry. A manual copy is held to the same floor: the
   component uses Core APIs that older releases do not have.

@@ -319,7 +319,10 @@ jobs:
       # forever while it checked nothing.
       run: |
         minimum=$(python3 -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')
-        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+(b[0-9]+)?$ ]]
+        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+(b[0-9]+|\.dev0)?$ ]]
+        # A release-family floor includes prereleases. Core publishes constraints
+        # under release tags, starting with b0 for that series.
+        if [[ "$minimum" == *.dev0 ]]; then minimum="${minimum%.dev0}b0"; fi
         failed=0
         image="${HA_IMAGE_GHCR##*:}"
         for ha_version in "$image" "$minimum"; do
