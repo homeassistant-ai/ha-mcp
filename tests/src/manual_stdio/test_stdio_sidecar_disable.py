@@ -20,8 +20,7 @@ from ha_mcp import stdio_settings_sidecar as sidecar
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
-
-from ._search_tool import _setup_visibility_disabled
+from tests.src.unit._search_tool import _setup_visibility_disabled
 
 URL = "http://127.0.0.1:54321/private_secret/settings"
 

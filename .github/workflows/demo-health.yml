@@ -1,0 +1,15 @@
+name: Demo Home Assistant health check
+
+on:
+  schedule:
+    - cron: "0 21 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check-demo-env:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check demo environment is up
+        run: curl -fsS --max-time 30 "https://ha-mcp-demo-server.qc-h.net/" -o /dev/null

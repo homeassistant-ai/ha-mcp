@@ -70,9 +70,9 @@ const withBase = (path: string) => {
         </div>
 
         <div class="faq-item" id="app-vs-stdio">
-          <h3 class="text-lg font-medium text-white mb-2">Do I need the Home Assistant App?</h3>
-          <p class="text-slate-300"><strong class="text-green-400">No.</strong> The HA app is just one installation method. Most users run ha-mcp directly on their computer using <code class="bg-slate-800 px-1 rounded">uvx</code> (recommended for Claude Desktop). To run ha-mcp inside Home Assistant itself, you can install it as the app (Home Assistant OS / Supervised) or via the <a href="#custom-component" class="text-blue-400 hover:underline">HA-MCP custom component</a>'s in-process server, which works on every installation type.</p>
-          <p class="text-slate-400 text-sm mt-2">If you <em>do</em> run the app, you don't also need <code class="bg-slate-800 px-1 rounded">uvx</code> — that would be a second, separate instance. HTTP-native clients (Codex, Cursor, Windsurf, Claude Code) connect straight to the app's URL, no proxy needed. One caveat: as of early 2026, Codex's HTTP MCP support has a <a href="https://github.com/openai/codex/issues/11284" class="text-blue-400 hover:underline">known initialization bug</a> where it loads no tools; if you hit that, run ha-mcp locally over stdio with <code class="bg-slate-800 px-1 rounded">uvx</code> instead.</p>
+          <h3 class="text-lg font-medium text-white mb-2">Do I need the Home Assistant app (add-on)?</h3>
+          <p class="text-slate-300"><strong class="text-green-400">No.</strong> The app is one installation method. The recommended one is the <a href="#custom-component" class="text-blue-400 hover:underline">HA-MCP integration</a>'s in-process server, which runs inside Home Assistant on every installation type. The app also runs inside Home Assistant (Home Assistant OS / Supervised). For advanced setups, Docker and the Python package run a standalone HTTP server.</p>
+          <p class="text-slate-400 text-sm mt-2">If you <em>do</em> run the app, you don't also need <code class="bg-slate-800 px-1 rounded">uvx</code> — that would be a second, separate instance. HTTP-native clients can connect directly to the server URL. If the client has trouble connecting, use the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> for its connection options.</p>
           <p class="text-slate-400 text-sm mt-2"><strong class="text-amber-300">Don't run both for the same client.</strong> If you switch to the app, remove any local/stdio entry from your client config — a Claude Desktop server running <code class="bg-slate-800 px-1 rounded">uvx --python 3.14 ha-mcp@latest</code> with <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_URL</code> / <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_TOKEN</code> is the local version and bypasses the app entirely. Pointing both at the same Home Assistant can leave the connection wedged until you restart. The app's Claude Desktop config uses <code class="bg-slate-800 px-1 rounded">npx mcp-remote</code> with the app's URL and <strong>no</strong> token.</p>
         </div>
 
@@ -124,7 +124,7 @@ const withBase = (path: string) => {
           <h3 class="text-lg font-medium text-white mb-2">How do I open the ha-mcp settings page?</h3>
           <p class="text-slate-300">ha-mcp ships a web settings page where you can enable, disable, and pin individual MCP tools, toggle feature flags and advanced (beta) settings, manage automatic backups, and review tool-approval requests. How you reach it depends on how ha-mcp is running:</p>
           <ul class="list-disc pl-6 text-slate-300 mt-3 space-y-2">
-            <li><strong>Claude Desktop / Claude Code / any stdio install (<code class="bg-slate-800 px-1 rounded">uvx ha-mcp</code>):</strong> a localhost settings server spawns automatically alongside the MCP process. The easiest way to find the URL is to <strong>ask the AI</strong> something like <em>"how do I open the ha-mcp settings page?"</em> — the URL is included in <code class="bg-slate-800 px-1 rounded">ha_get_overview</code>'s response. You can also read it directly from <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code> (Windows: <code class="bg-slate-800 px-1 rounded">%USERPROFILE%\.ha-mcp\ui.url</code>). The URL is bound to <code class="bg-slate-800 px-1 rounded">127.0.0.1</code> only and gated by a random secret path generated on first launch and reused afterwards, so the URL stays stable. To rotate it, stop the sidecar with the <strong>Permanently disable settings server</strong> button at the bottom of the settings page's Server tab, then delete <strong>both</strong> <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.state</code> and <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code>, and remove the <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/settings_ui_disabled</code> sentinel that button writes so the next launch spawns again. Deleting <code class="bg-slate-800 px-1 rounded">ui.state</code> alone is not enough: the next startup re-seeds it from a surviving <code class="bg-slate-800 px-1 rounded">ui.url</code> and serves the same secret path, and since the sidecar outlives the client that spawned it, quitting your client does not stop it.</li>
+            <li><strong>Existing deprecated Python Local stdio install (<code class="bg-slate-800 px-1 rounded">uvx ha-mcp</code>):</strong> a localhost settings server spawns automatically alongside the MCP process. The easiest way to find the URL is to <strong>ask the AI</strong> something like <em>"how do I open the ha-mcp settings page?"</em> — the URL is included in <code class="bg-slate-800 px-1 rounded">ha_get_overview</code>'s response. You can also read it directly from <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code> (Windows: <code class="bg-slate-800 px-1 rounded">%USERPROFILE%\.ha-mcp\ui.url</code>). The URL is bound to <code class="bg-slate-800 px-1 rounded">127.0.0.1</code> only and gated by a random secret path generated on first launch and reused afterwards, so the URL stays stable. To rotate it, stop the sidecar with the <strong>Permanently disable settings server</strong> button at the bottom of the settings page's Server tab, then delete <strong>both</strong> <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.state</code> and <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code>, and remove the <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/settings_ui_disabled</code> sentinel that button writes so the next launch spawns again. Deleting <code class="bg-slate-800 px-1 rounded">ui.state</code> alone is not enough: the next startup re-seeds it from a surviving <code class="bg-slate-800 px-1 rounded">ui.url</code> and serves the same secret path, and since the sidecar outlives the client that spawned it, quitting your client does not stop it.</li>
             <li><strong>Docker as a stdio server (<code class="bg-slate-800 px-1 rounded">docker run --rm -i …</code> in a client config):</strong> the settings server starts inside the container, bound to the container's own <code class="bg-slate-800 px-1 rounded">127.0.0.1</code>, and writes its URL into the <code class="bg-slate-800 px-1 rounded">ha-mcp-data</code> volume, so it is not reachable from your machine. Run ha-mcp as an HTTP server instead (the <code class="bg-slate-800 px-1 rounded">ha-mcp-web</code> / Docker bullet below) to use the settings page.</li>
             <li><strong>HA Custom Component (in-process server):</strong> open the admin-only <strong>HA-MCP</strong> panel in the Home Assistant sidebar &mdash; it serves the settings page through Home Assistant itself, no URL or secret needed.</li>
             <li><strong>HA App:</strong> easiest is the <strong>"Open Web UI"</strong> button on the app page (served over Home Assistant ingress — no secret needed). For direct access outside the HA UI <strong>on your trusted LAN</strong>, the page lives behind the app's secret path: <code class="bg-slate-800 px-1 rounded">http://&lt;home-assistant-ip&gt;:9583/&lt;secret-path&gt;/settings</code>. That URL is plain HTTP, so it carries the secret path in cleartext &mdash; don't use it across an untrusted network. Reach it remotely through ingress or an HTTPS reverse proxy instead (see the Remote bullet below). Find <code class="bg-slate-800 px-1 rounded">&lt;secret-path&gt;</code> in the app's <strong>Configuration</strong> tab ("Secret path override") or in <code class="bg-slate-800 px-1 rounded">/data/secret_path.txt</code>. The bare <code class="bg-slate-800 px-1 rounded">:9583/settings</code> without the secret path is rejected for non-ingress callers.</li>
@@ -180,7 +180,7 @@ volumes:
             <span class="text-slate-300">Login with <code class="bg-slate-900 px-1 rounded">mcp</code> / <code class="bg-slate-900 px-1 rounded">mcp</code></span>
           </div>
         </div>
-        <p class="text-slate-500 text-sm mt-4">The demo environment resets weekly. Your changes won't persist.</p>
+        <p class="text-slate-500 text-sm mt-4">Choose Docker or uvx (Python) in the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> and enter the demo URL and token above. The demo environment resets weekly. Your changes won't persist.</p>
       </div>
     </section>
 
@@ -236,9 +236,7 @@ uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth</code></pre>
           <p class="text-slate-300 mb-3">ha-mcp requires Python 3.14+. If you are on Python 3.13 or older, <code class="bg-slate-800 px-1 rounded">uvx</code> installs an outdated version with known bugs (including read-only filesystem errors). Upgrade Python:</p>
           <pre class="code-block mb-2"><code>brew install python@3.14</code></pre>
           <p class="text-slate-400 text-sm mb-1">Then force a refresh:</p>
-          <pre class="code-block"><code>uvx --python 3.14 --refresh ha-mcp@latest</code></pre>
-          <p class="text-slate-400 text-sm mt-3">If <code class="bg-slate-800 px-1 rounded">uvx</code> still uses the old Python after installing 3.14, explicitly pin it by adding <code class="bg-slate-800 px-1 rounded">--python 3.14</code> to your config args:</p>
-          <pre class="code-block mt-2"><code>"args": ["--python", "3.14", "ha-mcp@latest"]</code></pre>
+          <pre class="code-block"><code>uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web</code></pre>
         </div>
 
         <div class="faq-item" id="ssl-certificates">
@@ -249,22 +247,7 @@ uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth</code></pre>
             <li>Create a combined CA bundle:
               <pre class="code-block mt-2"><code>cat $(python3 -m certifi) /path/to/your-ca.crt &gt; combined-ca-bundle.crt</code></pre>
             </li>
-            <li>Mount it and set <code class="bg-slate-800 px-1 rounded">SSL_CERT_FILE</code> in your client config. The bind source must be an <strong>absolute</strong> host path &mdash; your MCP client spawns <code class="bg-slate-800 px-1 rounded">docker</code> from its own working directory, not the one you built the bundle in, so a <code class="bg-slate-800 px-1 rounded">./</code> relative source resolves somewhere else:
-              <pre class="code-block mt-2"><code>{`{
-  "mcpServers": {
-    "home-assistant": {
-      "command": "docker",
-      "args": [
-        "run", "--rm", "-i",
-        "-e", "HOMEASSISTANT_URL=https://your-ha:8123",
-        "-e", "HOMEASSISTANT_TOKEN=your_token",
-        "-e", "SSL_CERT_FILE=/certs/ca-bundle.crt",
-        "-v", "/absolute/path/to/combined-ca-bundle.crt:/certs/ca-bundle.crt:ro",
-        "ghcr.io/homeassistant-ai/ha-mcp:latest"
-      ]
-    }
-  }
-}`}</code></pre>
+            <li>In the standalone Docker command from the <a href={withBase('/setup/')} class="underline">Setup Wizard</a>, add <code>-v /absolute/path/to/combined-ca-bundle.crt:/certs/ca-bundle.crt:ro</code> and <code>-e SSL_CERT_FILE=/certs/ca-bundle.crt</code> before the image name.
             </li>
           </ol>
         </div>
@@ -282,21 +265,7 @@ uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth</code></pre>
   invalid peer certificate: UnknownIssuer</code></pre>
           <p class="text-slate-300 mb-3">In Claude Desktop this often shows up as the server briefly connecting, then "transport closed unexpectedly" — <code class="bg-slate-800 px-1 rounded">uvx</code> exits when it can't fetch the package.</p>
           <p class="text-slate-300 mb-3"><strong class="text-white">Cause:</strong> <code class="bg-slate-800 px-1 rounded">uv</code> (which backs <code class="bg-slate-800 px-1 rounded">uvx</code>) ships its own bundled root-certificate store and ignores the operating-system certificate store by default. If anything on your machine intercepts HTTPS — a corporate proxy, Zscaler, or antivirus with HTTPS/SSL scanning (Kaspersky, ESET, Bitdefender, etc.) — it presents a certificate chained to a root your OS trusts but <code class="bg-slate-800 px-1 rounded">uv</code>'s bundled store does not, producing <code class="bg-slate-800 px-1 rounded">UnknownIssuer</code>. This is most common on Windows.</p>
-          <p class="text-slate-300 mb-2"><strong class="text-white">Fix:</strong> point <code class="bg-slate-800 px-1 rounded">uv</code> at the OS native certificate store by adding <code class="bg-slate-800 px-1 rounded">UV_NATIVE_TLS=1</code> to the server's <code class="bg-slate-800 px-1 rounded">env</code> block:</p>
-          <pre class="code-block"><code>{`{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "uvx",
-      "args": ["--python", "3.14", "ha-mcp@latest"],
-      "env": {
-        "HOMEASSISTANT_URL": "http://homeassistant.local:8123",
-        "HOMEASSISTANT_TOKEN": "your_long_lived_token",
-        "UV_NATIVE_TLS": "1"
-      }
-    }
-  }
-}`}</code></pre>
-          <p class="text-slate-400 text-sm mt-3">The equivalent <code class="bg-slate-800 px-1 rounded">--native-tls</code> flag also works, but it is a global <code class="bg-slate-800 px-1 rounded">uv</code> option, so it must come before the package name. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/1506" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#1506</a>.</p>
+          <p class="text-slate-300 mb-2"><strong class="text-white">Fix:</strong> follow the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> steps for uvx (Python). Set the Home Assistant URL and token in the same terminal, then start the server with <code>uvx --native-tls --python 3.14 --from ha-mcp@latest ha-mcp-web</code>.</p>
           <p class="text-slate-400 text-sm mt-3">Connecting to the HA app through <code class="bg-slate-800 px-1 rounded">npx mcp-remote</code> instead? Node.js also ignores the operating-system certificate store by default. Set <code class="bg-slate-800 px-1 rounded">NODE_EXTRA_CA_CERTS</code> in that config's <code class="bg-slate-800 px-1 rounded">env</code> block to the path of the intercepting proxy's root certificate (a <code class="bg-slate-800 px-1 rounded">.pem</code> file), as described in <a href="https://github.com/punkpeye/mcp-remote#vpn-certs" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">mcp-remote's VPN certificate notes</a>.</p>
         </div>
 
@@ -307,21 +276,7 @@ uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth</code></pre>
             <li>The MCP Python SDK requires <code class="bg-slate-800 px-1 rounded">pywin32</code> on Windows even though server-only users don't need it (<a href="https://github.com/modelcontextprotocol/python-sdk/issues/2233" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">python-sdk#2233</a>)</li>
             <li><code class="bg-slate-800 px-1 rounded">uv</code> has a known issue installing <code class="bg-slate-800 px-1 rounded">pywin32</code> on Windows (<a href="https://github.com/astral-sh/uv/issues/17679" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">uv#17679</a>)</li>
           </ol>
-          <p class="text-slate-300 mb-2"><strong class="text-white">Workaround &mdash; use Docker:</strong></p>
-          <pre class="code-block"><code>{`{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "docker",
-      "args": [
-        "run", "--rm", "-i",
-        "-v", "ha-mcp-data:/home/mcpuser/.ha-mcp",
-        "-e", "HOMEASSISTANT_URL=http://host.docker.internal:8123",
-        "-e", "HOMEASSISTANT_TOKEN=your_token",
-        "ghcr.io/homeassistant-ai/ha-mcp:latest"
-      ]
-    }
-  }
-}`}</code></pre>
+          <p class="text-slate-300 mb-2"><strong class="text-white">Workaround:</strong> Choose Docker in the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> and connect your client to its HTTP URL.</p>
           <p class="text-slate-400 text-sm mt-3">See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/672" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#672</a> for details.</p>
         </div>
 
@@ -510,7 +465,7 @@ source ~/.zshrc
 uv cache clean
 
 # Force refresh to latest version
-uvx --python 3.14 --refresh ha-mcp@latest</code></pre>
+uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web</code></pre>
           <p class="text-slate-400 mt-3 mb-2">Verify the version:</p>
           <pre class="code-block"><code>uvx --python 3.14 ha-mcp@latest --version</code></pre>
           <p class="text-slate-400 text-sm mt-3">The version should match the <a href="https://github.com/homeassistant-ai/ha-mcp/releases/latest" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">latest release</a>. If you see a much older version, the cache needs clearing.</p>
@@ -535,19 +490,10 @@ uvx --python 3.14 --refresh ha-mcp@latest</code></pre>
           <h3 class="text-lg font-medium text-white mb-2">Antigravity client troubleshooting</h3>
           <ul class="text-slate-300 space-y-3 list-disc list-inside">
             <li>
-              <strong>"Unexpected server output" error:</strong> Add <code class="bg-slate-800 px-1 rounded">FASTMCP_SHOW_SERVER_BANNER=false</code> to your stdio env config. This disables the startup banner that Antigravity misinterprets as unexpected output.
-            </li>
-            <li>
               <strong>"EOF" errors:</strong> Use absolute paths for the command, not relative paths.
             </li>
             <li>
-              <strong>First run timeout:</strong> Run <code class="bg-slate-800 px-1 rounded">uvx --python 3.14 ha-mcp@latest --version</code> in your terminal first to download and cache the package before Antigravity tries to start it.
-            </li>
-            <li>
               <strong><code class="bg-slate-800 px-1 rounded">sending "subscriptions/listen": failed to connect (session ID: ): session not found</code>:</strong> A bug in Antigravity's built-in MCP client, not a server or config problem: it opens a <code class="bg-slate-800 px-1 rounded">subscriptions/listen</code> stream the server never offered, then misreads the spec-mandated <code class="bg-slate-800 px-1 rounded">404 Method not found</code> reply as a lost session (request sequence in <a href="https://github.com/homeassistant-ai/ha-mcp/issues/2545" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#2545</a>; fixed in Go MCP SDK v1.8.0 by <a href="https://github.com/modelcontextprotocol/go-sdk/pull/1193" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">modelcontextprotocol/go-sdk#1193</a>, which Antigravity has not shipped yet; the same error is reported in <a href="https://github.com/google-antigravity/antigravity-cli/issues/877" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">google-antigravity/antigravity-cli#877</a>). Until Antigravity ships a fix, connect through the <code class="bg-slate-800 px-1 rounded">mcp-remote</code> stdio bridge: <code class="bg-slate-800 px-1 rounded">"command": "npx", "args": ["-y", "mcp-remote", "&lt;your MCP server URL&gt;"]</code> (append <code class="bg-slate-800 px-1 rounded">"--allow-http"</code> for a LAN <code class="bg-slate-800 px-1 rounded">http://</code> URL).
-            </li>
-            <li>
-              <strong>Tools load but fail when called:</strong> Try switching to stdio mode instead of HTTP. HTTP mode can experience "connection closed" or reconnection errors with this client.
             </li>
             <li>
               <strong>Connection issues after config changes:</strong> Restart the Agent session in Antigravity after saving any config changes.
@@ -625,8 +571,8 @@ uvx --python 3.14 --refresh ha-mcp@latest</code></pre>
         <div class="faq-item" id="quick-test">
           <h3 class="text-lg font-medium text-white mb-2">Test ha-mcp without configuring a client</h3>
           <p class="text-slate-300 mb-3">Before setting up a client, you can run a quick smoke test against the public demo server to confirm <code class="bg-slate-800 px-1 rounded">uvx</code> is installed and ha-mcp launches correctly:</p>
-          <pre class="code-block"><code>HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 ha-mcp@latest</code></pre>
-          <p class="text-slate-400 text-sm mt-3">This starts ha-mcp in stdio mode connected to the public demo Home Assistant instance. Press <strong>Ctrl+C</strong> to stop. If it launches without errors, your environment is ready — replace the URL and token with your own values to connect to your Home Assistant.</p>
+          <pre class="code-block"><code>MCP_HOST=127.0.0.1 HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 --from ha-mcp@latest ha-mcp-web</code></pre>
+          <p class="text-slate-400 text-sm mt-3">Leave the terminal open. Connect your client to http://127.0.0.1:8086/mcp and ask it to list the demo lights. Press Ctrl+C in the terminal to stop the server.</p>
         </div>
 
         <div class="faq-item" id="uvx-background">

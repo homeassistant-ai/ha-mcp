@@ -44,13 +44,23 @@ def format_websockets_dependency_value(diagnostic_info: dict[str, Any]) -> str:
     return f"{value} | shared env copy: {shared}"
 
 
+LOCAL_STDIO_WARNING = (
+    "Local stdio is deprecated and unsupported. Export your settings and move to "
+    "the HA-MCP integration (recommended) or another supported installation: "
+    "https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio"
+)
+
+
 def _report_route_note(info: dict[str, Any]) -> str:
+    notes = []
     if route := info.get("mcp_connection_route"):
         message = f"**Connection route:** {route}."
         if warning := info.get("mcp_connection_warning"):
             message += f" {warning}"
-        return f"\n> {message}\n"
-    return ""
+        notes.append(f"\n> {message}\n")
+    if warning := info.get("local_stdio_warning"):
+        notes.append(f"\n> {warning}\n")
+    return "".join(notes)
 
 
 def _format_version_value(diagnostic_info: dict[str, Any]) -> str:

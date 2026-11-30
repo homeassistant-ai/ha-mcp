@@ -14,9 +14,8 @@ import httpx
 
 from ha_mcp.policy.model import Policy, Rule
 from ha_mcp.policy.persistence import load_policy, save_policy
-
-from ._settings_ui_app import settings_http
-from ._settings_ui_app import settings_world as settings_world
+from tests.src.unit._settings_ui_app import settings_http
+from tests.src.unit._settings_ui_app import settings_world as settings_world
 
 POLICY = "/api/policy/config"
 

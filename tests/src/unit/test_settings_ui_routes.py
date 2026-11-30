@@ -23,7 +23,8 @@ from ha_mcp.settings_ui import (
     register_settings_routes,
 )
 
-from ._settings_ui_app import app_server, mounted_http, settings_http
+from ._settings_http_cases import _is_stdio
+from ._settings_ui_app import app_server, mounted_http
 from ._settings_ui_app import settings_world as settings_world
 
 TOOLS = "/api/settings/tools"
@@ -171,25 +172,16 @@ class TestMounts:
 class TestStdioSection:
     """The sidecar-port settings show only where the page is the stdio sidecar."""
 
-    async def _is_stdio(self) -> bool:
-        async with settings_http() as http:
-            response = await http.get("/api/settings/advanced")
-        result: bool = response.json()["is_stdio"]
-        return result
-
-    async def test_the_sidecar_is_stdio(self) -> None:
-        assert await self._is_stdio() is True
-
     async def test_an_http_mount_is_not_stdio(self, mount: Mount) -> None:
         mount("/private_x")
 
-        assert await self._is_stdio() is False
+        assert await _is_stdio() is False
 
     async def test_an_unadvertised_http_mount_is_not_stdio(self, mount: Mount) -> None:
         """GHSA-mx64-982r-65vg left the prefix unset on a real HTTP mount."""
         mount("/private_x", advertise_prefix=False)
 
-        assert await self._is_stdio() is False
+        assert await _is_stdio() is False
 
 
 @pytest.mark.usefixtures("in_the_app")

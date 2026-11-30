@@ -34,9 +34,8 @@ const withBase = (path: string) => {
       </div>
     </header>
 
-    <!-- Not the app (add-on) -->
     <div class="bg-blue-900/20 border border-blue-700/50 rounded-xl p-4 mb-8">
-      <p class="text-blue-200/90 text-sm"><strong class="text-blue-300">This is the local (stdio) setup.</strong> ha-mcp runs on this computer and talks to Claude Desktop directly. You do <strong>not</strong> need the Home Assistant App (add-on) for this, and this config does not use it &mdash; don't set up both. Running Home Assistant OS and prefer to run ha-mcp inside HA with no access token to manage? Use the <a href={withBase('/guide-addon')} class="underline hover:text-white">App (add-on) guide</a> instead.</p>
+      <p>Already using the deprecated Local stdio installation? Follow the <a href={withBase('/setup/#migrate-local-stdio')} class="underline">migration instructions</a> to move to the HA-MCP integration (recommended) or a Docker or uvx server.</p>
     </div>
 
     <!-- Steps -->
@@ -56,56 +55,13 @@ const withBase = (path: string) => {
       <section class="guide-step">
         <div class="step-header">
           <span class="step-number">2</span>
-          <h2 class="text-xl font-semibold text-white">Run the Installer</h2>
+          <h2 class="text-xl font-semibold text-white">Connect to the demo Home Assistant</h2>
         </div>
         <div class="step-content">
-          <p class="text-slate-300 mb-4">Open <strong>Terminal</strong> and paste:</p>
-          <pre class="code-block"><code>curl -LsSf https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/scripts/install-macos.sh | sh</code></pre>
-          <p class="text-slate-400 text-sm mt-3">This installs the required tools and configures Claude Desktop for the demo environment.</p>
-
-          <details class="mt-4">
-            <summary class="text-slate-400 hover:text-white cursor-pointer font-medium">Manual Installation (if the installer doesn't work)</summary>
-            <div class="mt-4 pl-4 border-l-2 border-slate-700">
-              <h3 class="font-medium text-white mb-2">Install uv</h3>
-              <pre class="code-block mb-4"><code>brew install uv</code></pre>
-              <p class="text-slate-400 text-sm mb-4">Or without Homebrew: <code class="bg-slate-800 px-1 rounded">curl -LsSf https://astral.sh/uv/install.sh | sh</code></p>
-
-              <h3 class="font-medium text-white mb-2">Configure Claude Desktop</h3>
-              <ol class="text-slate-300 space-y-2 mb-4">
-                <li>1. Open Claude Desktop</li>
-                <li>2. Menu bar → <strong>Claude</strong> → <strong>Settings...</strong> → <strong>Developer</strong> → <strong>Edit Config</strong></li>
-                <li>3. Paste the following configuration:</li>
-              </ol>
-              <pre class="code-block"><code>{`{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "uvx",
-      "args": ["--python", "3.14", "ha-mcp@latest"],
-      "env": {
-        "HOMEASSISTANT_URL": "https://ha-mcp-demo-server.qc-h.net",
-        "HOMEASSISTANT_TOKEN": "demo"
-      }
-    }
-  }
-}`}</code></pre>
-              <p class="text-slate-400 text-sm mt-3">4. Save and restart Claude: <strong>Claude menu → Quit Claude</strong>, then reopen.</p>
-            </div>
-          </details>
+          <p class="text-slate-300">Open the <a href={withBase('/setup/')} class="underline">Setup Wizard</a>, select <strong>uvx (Python)</strong> or <strong>Docker</strong>, and choose your client. Use <code>https://ha-mcp-demo-server.qc-h.net</code> as the Home Assistant URL and <code>demo</code> as the token. Start the HTTP server, then use the client configuration from the wizard.</p>
         </div>
       </section>
 
-      <!-- Optional: Quick Test -->
-      <section class="guide-step">
-        <div class="step-header">
-          <span class="step-number optional-badge">&#x2713;</span>
-          <h2 class="text-xl font-semibold text-white">Optional: Quick Test</h2>
-        </div>
-        <div class="step-content">
-          <p class="text-slate-300 mb-4">Before setting up Claude Desktop, you can smoke-test that <code class="bg-slate-800 px-1 rounded">uvx</code> and <code class="bg-slate-800 px-1 rounded">ha-mcp</code> work from a bare terminal using the public demo server:</p>
-          <pre class="code-block"><code>HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 ha-mcp@latest</code></pre>
-          <p class="text-slate-400 text-sm mt-3">If it starts without errors and waits for input, everything is working. Press <kbd class="bg-slate-700 border border-slate-600 px-1 rounded text-xs">Ctrl+C</kbd> to exit and continue with the steps below.</p>
-        </div>
-      </section>
 
       <!-- Step 3 -->
       <section class="guide-step">
@@ -161,34 +117,7 @@ const withBase = (path: string) => {
           <h2 class="text-xl font-semibold text-white">Connect Your Home Assistant</h2>
         </div>
         <div class="step-content">
-          <p class="text-slate-300 mb-4">Ready to use your own Home Assistant? Edit the config file:</p>
-          <pre class="code-block"><code>open "$HOME/Library/Application Support/Claude/claude_desktop_config.json"</code></pre>
-
-          <p class="text-slate-300 mt-4 mb-4">Replace the demo values:</p>
-          <pre class="code-block"><code>{`{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "uvx",
-      "args": ["--python", "3.14", "ha-mcp@latest"],
-      "env": {
-        "HOMEASSISTANT_URL": "http://homeassistant.local:8123",
-        "HOMEASSISTANT_TOKEN": "your_long_lived_token"
-      }
-    }
-  }
-}`}</code></pre>
-
-          <div class="bg-amber-900/20 border border-amber-700/50 rounded-xl p-4 mt-4">
-            <h3 class="font-medium text-amber-300 mb-2">To get your token:</h3>
-            <ol class="text-amber-200/80 space-y-1 text-sm">
-              <li>1. Open Home Assistant in your browser, signed in as an administrator (recommended)</li>
-              <li>2. Click your username (bottom left)</li>
-              <li>3. <strong>Security</strong> tab → <strong>Long-lived access tokens</strong></li>
-              <li>4. Create token → Copy immediately (shown only once)</li>
-            </ol>
-          </div>
-
-          <p class="text-slate-400 mt-4">Then restart Claude: <strong>Claude menu → Quit Claude</strong>, then reopen.</p>
+          <p class="text-slate-300">For uvx, stop the demo process. For <code>docker run</code>, run <code>docker stop ha-mcp</code> and <code>docker rm ha-mcp</code> to free the container name. Keep the settings volume. For Compose, update the credentials and run <code>docker compose up -d</code>. Follow the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> instructions with your own Home Assistant URL and a long-lived access token from your Home Assistant profile. Reconnect your client to the running server.</p>
         </div>
       </section>
 
@@ -204,7 +133,7 @@ const withBase = (path: string) => {
           <div class="space-y-4">
             <div>
               <p class="text-white font-medium mb-2">1. macOS Local Network Privacy (Sequoia 15+)</p>
-              <p class="text-slate-300 mb-2">macOS may silently block Claude Desktop subprocesses from accessing local network IPs (<code class="bg-slate-800 px-1 rounded">192.168.x.x</code>, <code class="bg-slate-800 px-1 rounded">10.x.x.x</code>). Check <strong>System Settings &rarr; Privacy &amp; Security &rarr; Local Network</strong> for Claude Desktop.</p>
+              <p class="text-slate-300 mb-2">macOS may silently block the terminal running HA-MCP from accessing local network IPs (<code class="bg-slate-800 px-1 rounded">192.168.x.x</code>, <code class="bg-slate-800 px-1 rounded">10.x.x.x</code>). Check <strong>System Settings &rarr; Privacy &amp; Security &rarr; Local Network</strong> for your terminal.</p>
               <p class="text-slate-400 mb-2">Workaround &mdash; SSH tunnel to localhost:</p>
               <pre class="code-block"><code>ssh -N -L 8123:localhost:8123 user@your-ha-server-ip</code></pre>
               <p class="text-slate-400 text-sm mt-2">Then set <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_URL</code> to <code class="bg-slate-800 px-1 rounded">http://localhost:8123</code>.</p>
@@ -212,7 +141,7 @@ const withBase = (path: string) => {
 
             <div>
               <p class="text-white font-medium mb-2">2. Firewall software</p>
-              <p class="text-slate-300">Little Snitch, Lulu, or similar tools may block <code class="bg-slate-800 px-1 rounded">python</code>/<code class="bg-slate-800 px-1 rounded">node</code> connections from Claude Desktop. Add firewall rules to allow them. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/780" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#780</a>.</p>
+              <p class="text-slate-300">Little Snitch, Lulu, or similar tools may block <code class="bg-slate-800 px-1 rounded">python</code>/<code class="bg-slate-800 px-1 rounded">node</code> connections from your HA-MCP process. Add firewall rules to allow them. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/780" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#780</a>.</p>
             </div>
 
             <div>
@@ -223,9 +152,8 @@ const withBase = (path: string) => {
             <div>
               <p class="text-white font-medium mb-2">4. Python 3.14 required</p>
               <p class="text-slate-300 mb-2">ha-mcp requires Python 3.14+. Older versions get outdated ha-mcp with known bugs.</p>
-              <pre class="code-block"><code>brew install python@3.14
-uvx --python 3.14 --refresh ha-mcp@latest</code></pre>
-              <p class="text-slate-400 text-sm mt-2">If uvx still picks the old Python, add <code class="bg-slate-800 px-1 rounded">"--python", "3.14"</code> to your config args.</p>
+              <pre class="code-block"><code>brew install python@3.14</code></pre>
+              <p class="text-slate-400 text-sm mt-2">To restart the server, repeat the complete uvx startup steps from the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> with your existing Home Assistant credentials and any custom host, port and secret path. In a new terminal, set those environment variables again before starting the server.</p>
             </div>
           </div>
 
@@ -237,12 +165,10 @@ uvx --python 3.14 --refresh ha-mcp@latest</code></pre>
       <section class="guide-step">
         <div class="step-header">
           <span class="step-number">💡</span>
-          <h2 class="text-xl font-semibold text-white">Tip: The ha-mcp Settings Page</h2>
+          <h2 class="text-xl font-semibold text-white">Open HA-MCP settings</h2>
         </div>
         <div class="step-content">
-          <p class="text-slate-300 mb-2">ha-mcp ships a local web settings page where you can enable, disable, and pin individual MCP tools, toggle feature flags and advanced (beta) settings, manage automatic backups, and review tool-approval requests (handy if you find Claude reaching for tools you'd rather it didn't, or want to surface a niche tool you use often).</p>
-          <p class="text-slate-300 mb-2">The easiest way to find the URL: ask Claude something like <em>"how do I open the ha-mcp settings page?"</em> — the URL is included in <code class="bg-slate-800 px-1 rounded">ha_get_overview</code>'s response. You can also read it directly from <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code>.</p>
-          <p class="text-slate-400 text-sm">The page is bound to <code class="bg-slate-800 px-1 rounded">127.0.0.1</code> only and gated by a random secret path. See the <a href={withBase('/faq#tool-settings-page')} class="text-blue-400 hover:underline">FAQ</a> for every way to reach it (Docker, app, remote) and how to disable the settings server if you don't want it.</p>
+          <p class="text-slate-300">Open the settings URL printed by the HTTP server at startup. See the <a href={withBase('/faq#tool-settings-page')} class="underline">settings FAQ</a> for details.</p>
         </div>
       </section>
 

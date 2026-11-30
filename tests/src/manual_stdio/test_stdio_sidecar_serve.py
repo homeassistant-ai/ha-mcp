@@ -30,8 +30,8 @@ from ha_mcp import stdio_settings_sidecar as sidecar
 from ha_mcp._vendor.fastmcp import FastMCP
 from ha_mcp.config import reset_global_settings
 from ha_mcp.settings_ui import register_settings_routes, reset_http_settings_state
+from tests.src.unit._core_client import free_port
 
-from ._core_client import free_port
 from ._stdio_sidecar_core import (
     SENTINEL,
     Serving,

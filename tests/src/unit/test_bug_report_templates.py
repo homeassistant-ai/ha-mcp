@@ -14,30 +14,18 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from ha_mcp._vendor.fastmcp.server.context import (
+    TransportType,
+    reset_transport,
+    set_transport,
+)
 from ha_mcp._vendor.mcp.types import Implementation
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
 from ha_mcp.tools import tools_bug_report
 
-from ._report_issue import fail_a_tool_call, report_issue, report_line
-
-
-@pytest.fixture
-def connection(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Set the transport, the launching host app and the request's User-Agent."""
-
-    def _set(
-        transport: str, host: dict[str, str] | None = None, user_agent: str = ""
-    ) -> None:
-        monkeypatch.setenv("FASTMCP_TRANSPORT", transport)
-        monkeypatch.setattr(tools_bug_report, "detect_client_host", lambda: host or {})
-        monkeypatch.setattr(
-            tools_bug_report,
-            "get_http_headers",
-            lambda include=None: {"user-agent": user_agent} if user_agent else {},
-        )
-
-    return _set
+from ._report_issue import _host, fail_a_tool_call, report_issue, report_line
+from ._report_issue import connection as connection
 
 
 @pytest.mark.parametrize(
@@ -82,6 +70,35 @@ async def test_llm_route_in_user_warning_and_filed_report(
     assert (
         any("Setup Wizard" in warning for warning in report.get("warnings", [])) == warn
     )
+
+
+@pytest.mark.parametrize("transport", ["stdio", "streamable-http"])
+async def test_local_stdio_warning_follows_the_server_transport(
+    core_client: HomeAssistantClient, connection: Any, transport: TransportType
+) -> None:
+    """Only a live stdio session tells the user to migrate; a guess never does.
+
+    The environment hint names the other transport, so a report that trusted
+    the guess over the live session would print the wrong transport and warn
+    the wrong users.
+    """
+    stdio = transport == "stdio"
+    connection("http" if stdio else "stdio")
+    token = set_transport(transport)
+    try:
+        report = await report_issue(
+            core_client,
+            client_info=Implementation(name="Claude Desktop", version="1"),
+            fields="issue_body,issue_url,formatted_report",
+        )
+    finally:
+        reset_transport(token)
+    assert report_line(report, "MCP Transport") == ("stdio" if stdio else "http")
+    migrate = "/setup/#migrate-local-stdio"
+    assert any(migrate in text for text in report.get("warnings", [])) == stdio
+    assert (migrate in report["issue_body"]) == stdio
+    body = parse_qs(urlparse(report["issue_url"]).query)["body"][0]
+    assert (migrate in body) == stdio
 
 
 class TestConfigToggles:
@@ -165,38 +182,11 @@ class TestClientInfo:
 class TestClientHost:
     """The `MCP Client Host:` row — what the server learned beyond clientInfo."""
 
-    @staticmethod
-    async def _host(client: HomeAssistantClient, client_info: Implementation) -> str:
-        report = await report_issue(client, client_info=client_info)
-        return report_line(report, "MCP Client Host")
-
-    async def test_stdio_host_detected_renders_name_and_version(
-        self, core_client: HomeAssistantClient, connection: Any
-    ) -> None:
-        connection("stdio", {"name": "Claude Desktop", "version": "2.110.0"})
-        line = await self._host(
-            core_client,
-            Implementation(name="local-agent-mode-Home Assistant", version="1.0"),
-        )
-        assert line == (
-            "Claude Desktop (local agent mode); "
-            "Claude Desktop 2.110.0 _(from the parent process)_"
-        )
-
-    async def test_stdio_without_host_says_not_detected(
-        self, core_client: HomeAssistantClient, connection: Any
-    ) -> None:
-        connection("stdio")
-        line = await self._host(
-            core_client, Implementation(name="cursor-vscode", version="1.0")
-        )
-        assert line == "not detected"
-
     async def test_local_agent_mode_prefix_is_labelled_even_when_host_unknown(
         self, core_client: HomeAssistantClient, connection: Any
     ) -> None:
         connection("stdio")
-        line = await self._host(
+        line = await _host(
             core_client,
             Implementation(name="local-agent-mode-home-assistant", version="1.0"),
         )
@@ -209,9 +199,7 @@ class TestClientHost:
             "http",
             user_agent="Claude-User (+https://docs.anthropic.com/claude-code)",
         )
-        line = await self._host(
-            core_client, Implementation(name="claude-ai", version="1.0")
-        )
+        line = await _host(core_client, Implementation(name="claude-ai", version="1.0"))
         assert (
             line == "User-Agent `Claude-User (+https://docs.anthropic.com/claude-code)`"
         )
@@ -221,7 +209,7 @@ class TestClientHost:
     ) -> None:
         # The clientInfo fallback already parsed User-Agent into name/version.
         connection("http", user_agent="python-httpx/0.28.1")
-        line = await self._host(
+        line = await _host(
             core_client,
             Implementation(
                 name="python-httpx", version="0.28.1", title="from HTTP User-Agent"
@@ -235,9 +223,7 @@ class TestClientHost:
         # Observed live: Claude Desktop -> fastmcp-remote -> component shows
         # up as the Python MCP SDK's default clientInfo, hiding Desktop.
         connection("http", user_agent="python-httpx/0.28.1")
-        line = await self._host(
-            core_client, Implementation(name="mcp", version="0.1.0")
-        )
+        line = await _host(core_client, Implementation(name="mcp", version="0.1.0"))
         assert line.startswith("stdio bridge (Python MCP SDK default identity")
         assert "ask the user which app and version launched the bridge" in line
         assert "User-Agent `python-httpx/0.28.1`" in line
@@ -248,9 +234,7 @@ class TestClientHost:
         # Only the SDK's literal default (mcp 0.1.0) marks a bridge; a client
         # that calls itself "mcp" with its own version is reported as-is.
         connection("http")
-        line = await self._host(
-            core_client, Implementation(name="mcp", version="2.3.0")
-        )
+        line = await _host(core_client, Implementation(name="mcp", version="2.3.0"))
         assert "stdio bridge" not in line
         assert line == "not detected"
 
@@ -258,7 +242,7 @@ class TestClientHost:
         self, core_client: HomeAssistantClient, connection: Any
     ) -> None:
         connection("http")
-        line = await self._host(
+        line = await _host(
             core_client, Implementation(name="mcp-remote", version="1.0")
         )
         assert "stdio bridge (mcp-remote bridge)" in line

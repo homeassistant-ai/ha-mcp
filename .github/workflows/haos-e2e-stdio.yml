@@ -1,9 +1,8 @@
-name: HAOS E2E Tests (stdio)
+name: HAOS E2E Tests (deprecated Local stdio)
 
 # Manual only: the installed `ha-mcp` command over a real stdio subprocess
-# against HAOS. Pull requests do not allocate a runner for it. It restores the
-# HAOS image that haos-e2e-tests.yml's external lane saves, and builds locally
-# on a cache miss without saving.
+# against HAOS. It restores the HAOS image that haos-e2e-tests.yml's external
+# lane saves, and builds locally on a cache miss without saving.
 
 on:
   workflow_dispatch:
@@ -36,7 +35,7 @@ env:
 
 jobs:
   haos-e2e-stdio:
-    name: HAOS E2E Tests (stdio)
+    name: HAOS E2E Tests (deprecated Local stdio)
     runs-on: ubuntu-22.04
     timeout-minutes: 45
 

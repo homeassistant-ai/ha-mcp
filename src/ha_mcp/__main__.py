@@ -125,27 +125,15 @@ _STDIN_ERROR_MESSAGE = """
                     Home Assistant MCP Server - Stdin Not Available
 ==============================================================================
 
-The MCP server requires an interactive stdin for stdio transport mode.
+The default command runs the deprecated Local stdio server, which needs an
+interactive stdin; Docker without the -i flag closes it. Run the HTTP server:
 
-This typically happens when running Docker without the -i flag:
-  docker run ghcr.io/homeassistant-ai/ha-mcp:latest  # stdin is closed
-
-To fix this, use one of the following options:
-
-  1. Add the -i flag to enable interactive stdin:
-     docker run -i -v ha-mcp-data:/home/mcpuser/.ha-mcp \\
-       -e HOMEASSISTANT_URL=... -e HOMEASSISTANT_TOKEN=... \\
-       ghcr.io/homeassistant-ai/ha-mcp:latest
-
-  2. Use HTTP mode instead (recommended for servers/automation):
-     docker run -d -p 8086:8086 -v ha-mcp-data:/home/mcpuser/.ha-mcp \\
-       -e HOMEASSISTANT_URL=... -e HOMEASSISTANT_TOKEN=... \\
-       ghcr.io/homeassistant-ai/ha-mcp:latest ha-mcp-web
+  docker run -d -p 8086:8086 -v ha-mcp-data:/home/mcpuser/.ha-mcp \\
+    -e HOMEASSISTANT_URL=... -e HOMEASSISTANT_TOKEN=... \\
+    ghcr.io/homeassistant-ai/ha-mcp:latest ha-mcp-web
 
 The -v flag keeps your settings when the container is re-created.
-
-For more information, see:
-  https://github.com/homeassistant-ai/ha-mcp#-docker
+Setup Wizard: https://homeassistant-ai.github.io/ha-mcp/setup/
 
 ==============================================================================
 """
@@ -825,6 +813,9 @@ def main() -> None:
 
     setup_logging(settings.log_level)
     _log_startup_version()
+    from ha_mcp.tools.bug_report_templates import LOCAL_STDIO_WARNING
+
+    logger.warning(LOCAL_STDIO_WARNING)
 
     # Spawn the persistent settings UI sidecar (issue #863). The sidecar
     # is a detached subprocess so the settings page stays reachable even

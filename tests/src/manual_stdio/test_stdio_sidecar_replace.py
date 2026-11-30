@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from ha_mcp import stdio_settings_sidecar as sidecar
+from tests.src.unit._core_client import free_port
 
-from ._core_client import free_port
 from ._stdio_sidecar_core import (
     SENTINEL,
     OldSidecar,

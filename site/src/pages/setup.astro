@@ -29,7 +29,7 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
       <p class="text-slate-400 mb-6">Configure the Home Assistant MCP Server for your AI assistant</p>
 
       <!-- Quick Setup: HA Custom Component (recommended, works on every HA install type) -->
-      <div class="max-w-2xl mx-auto text-left mb-8 rounded-2xl border-2 border-green-700/50 bg-gradient-to-br from-green-900/20 to-slate-800/50 p-6">
+      <div id="quick-setup" class="max-w-2xl mx-auto text-left mb-8 rounded-2xl border-2 border-green-700/50 bg-gradient-to-br from-green-900/20 to-slate-800/50 p-6">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div class="flex items-center gap-2">
             <span class="inline-flex rounded-full h-2 w-2 bg-green-500"></span>
@@ -48,7 +48,7 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
           <li>Copy the connect URL from the entry's <strong>Configure</strong> screen (a notification points you there).</li>
           <li>Paste it into your AI client — pick the client below for its exact config.</li>
         </ol>
-        <p class="text-slate-500 text-sm mt-4">Need client-specific config, or a different install method (App (add-on), Docker, uvx, or local stdio)? Use the setup wizard below.</p>
+        <p class="text-slate-500 text-sm mt-4">Need client-specific config, or a different install method (App (add-on), Docker, or uvx)? Use the setup wizard below.</p>
       </div>
 
     </header>
@@ -102,10 +102,10 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
           <button data-server-method="stdio-local" class="option-card-large">
             <div class="flex items-center gap-2 mb-2">
               <PlatformIcon icon="computer" size={22} class="text-[var(--text-secondary)]" />
-              <span class="complexity-badge" data-complexity="advanced">Not recommended</span>
+              <span class="complexity-badge" data-complexity="advanced">Deprecated</span>
             </div>
             <h3 class="font-semibold text-white">Local stdio</h3>
-            <p class="text-sm text-slate-400">Legacy — known transport issues; fine for the demo server</p>
+            <p class="text-sm text-slate-400">Unsupported client-launched server</p>
           </button>
         </div>
       </section>
@@ -416,84 +416,31 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
       <div class="scroll-spacer" aria-hidden="true"></div>
     </div>
 
-    <!-- Demo server (local stdio) — relocated OS quick-install cards; ids preserved for external anchors -->
     <section class="mt-12" aria-labelledby="demo-server-heading">
-      <h2 id="demo-server-heading" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 text-slate-300 text-sm mb-4">
-        <span class="inline-flex rounded-full h-2 w-2 bg-slate-500"></span>
-        Demo server (local stdio)
-      </h2>
-      <p class="text-slate-500 text-sm mb-4">Prefer to run ha-mcp locally over stdio, or just try the public demo Home Assistant? These per-OS walkthroughs cover it. stdio has known transport issues; not recommended for a permanent setup.</p>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-3xl items-start">
-        <details id="easy-macos" class="qs-details group">
-          <summary class="quick-start-card">
-            <div class="flex items-center gap-4">
-              <PlatformIcon icon="apple" size={40} class="text-[var(--text-secondary)]" />
-              <div class="text-left">
-                <h3 class="text-lg font-semibold text-white group-hover:text-blue-400">macOS</h3>
-                <p class="text-slate-400">Local or the Home Assistant App</p>
-              </div>
-            </div>
-            <span class="quick-start-badge">Demo server</span>
-          </summary>
-          <div class="qs-branch">
-            <a href={withBase('/guide-addon')} class="qs-option qs-option-rec">
-              <span class="inline-block mb-1 px-2 py-0.5 text-xs rounded-full bg-green-900/30 text-green-400 font-medium">Recommended</span>
-              <span class="block font-semibold text-white">Home Assistant app (add-on)</span>
-              <span class="block text-sm text-slate-400">Local or remote &middot; no access token</span>
-            </a>
-            <a href={withBase('/guide-macos')} class="qs-option">
-              <span class="block font-semibold text-white">Local install (stdio)</span>
-              <span class="block text-sm text-slate-400">Local machine only &middot; needs a long-lived token</span>
-            </a>
-          </div>
-        </details>
-        <details id="easy-linux" class="qs-details group">
-          <summary class="quick-start-card">
-            <div class="flex items-center gap-4">
-              <PlatformIcon icon="linux" size={40} class="text-[var(--text-secondary)]" />
-              <div class="text-left">
-                <h3 class="text-lg font-semibold text-white group-hover:text-blue-400">Linux</h3>
-                <p class="text-slate-400">Local or the Home Assistant App</p>
-              </div>
-            </div>
-            <span class="quick-start-badge">Demo server</span>
-          </summary>
-          <div class="qs-branch">
-            <a href={withBase('/guide-addon')} class="qs-option qs-option-rec">
-              <span class="inline-block mb-1 px-2 py-0.5 text-xs rounded-full bg-green-900/30 text-green-400 font-medium">Recommended</span>
-              <span class="block font-semibold text-white">Home Assistant app (add-on)</span>
-              <span class="block text-sm text-slate-400">Local or remote &middot; no access token</span>
-            </a>
-            <a href={withBase('/guide-linux')} class="qs-option">
-              <span class="block font-semibold text-white">Local install (stdio)</span>
-              <span class="block text-sm text-slate-400">Claude Desktop or Claude Code &middot; needs a long-lived token</span>
-            </a>
-          </div>
-        </details>
-        <details id="easy-windows" class="qs-details group">
-          <summary class="quick-start-card">
-            <div class="flex items-center gap-4">
-              <PlatformIcon icon="windows" size={40} class="text-[var(--text-secondary)]" />
-              <div class="text-left">
-                <h3 class="text-lg font-semibold text-white group-hover:text-blue-400">Windows</h3>
-                <p class="text-slate-400">Local or the Home Assistant App</p>
-              </div>
-            </div>
-            <span class="quick-start-badge">Demo server</span>
-          </summary>
-          <div class="qs-branch">
-            <a href={withBase('/guide-addon')} class="qs-option qs-option-rec">
-              <span class="inline-block mb-1 px-2 py-0.5 text-xs rounded-full bg-green-900/30 text-green-400 font-medium">Recommended</span>
-              <span class="block font-semibold text-white">Home Assistant app (add-on)</span>
-              <span class="block text-sm text-slate-400">Local or remote &middot; no access token</span>
-            </a>
-            <a href={withBase('/guide-windows')} class="qs-option">
-              <span class="block font-semibold text-white">Local install (stdio)</span>
-              <span class="block text-sm text-slate-400">Local machine only &middot; needs a long-lived token</span>
-            </a>
-          </div>
-        </details>
-      </div>
+      <h2 id="demo-server-heading" class="text-xl font-semibold text-white">Try the demo Home Assistant</h2>
+      <p>Choose Docker or uvx (Python) above. Use <code>https://ha-mcp-demo-server.qc-h.net</code> for the Home Assistant URL and <code>demo</code> for the token. For a walkthrough, choose your platform.</p>
+      <!-- easy-* ids kept for external #easy-<os> links -->
+      <ul class="flex gap-4">
+        <li id="easy-macos"><a href={withBase('/guide-macos')} class="underline">macOS</a></li>
+        <li id="easy-linux"><a href={withBase('/guide-linux')} class="underline">Linux</a></li>
+        <li id="easy-windows"><a href={withBase('/guide-windows')} class="underline">Windows</a></li>
+      </ul>
+    </section>
+
+    <section id="migrate-local-stdio" class="wizard-section mt-12" aria-labelledby="migration-heading">
+      <h2 id="migration-heading" class="text-xl font-semibold mb-3">Migrate from Local stdio</h2>
+      <p>Local stdio is deprecated and unsupported. Existing installs receive shared package updates. If your client launches <code>mcp-remote</code> to connect to a server URL, you already use a supported setup.</p>
+      <p class="mt-3">The recommended replacement is the <a href="#quick-setup" class="underline">HA-MCP integration</a>, which runs the server inside Home Assistant on every installation type, or the Home Assistant app (add-on) on Home Assistant OS. Export your settings as described below, then import the file under <strong>Server Settings</strong> in the integration's <strong>HA-MCP</strong> sidebar panel or the app's settings page. The Docker and uvx (Python) steps below are for running a standalone server instead.</p>
+      <p class="mt-3">Your AI client runs on the same machine as the new standalone server, so bind the server to that machine unless another one needs to connect: set <code>MCP_HOST=127.0.0.1</code> for uvx, or publish the port as <code>-p 127.0.0.1:8086:8086</code> for Docker.</p>
+      <p class="mt-3"><strong>If your client launches Docker:</strong> The old settings page is inside the container. Remove its launcher from your client and fully quit the client to stop the container. Choose Docker above and start the HTTP server with the same settings volume (the wizard uses <code>ha-mcp-data</code>). Open the new server URL with <code>/settings</code> appended to access your saved settings. Connect your client using the wizard. To move to uvx, a different volume or the integration, download the settings JSON from this HTTP server and import it on the destination.</p>
+      <p class="mt-3"><strong>If your client launches the Python package directly:</strong></p>
+      <ol class="list-decimal pl-6 mt-3 space-y-2">
+        <li>If you disabled the settings page before exporting, delete the <code>settings_ui_disabled</code> file in your HA-MCP settings directory (normally <code>~/.ha-mcp</code>), unset <code>HA_MCP_DISABLE_SETTINGS_UI</code> in the old launcher if set, and fully restart the client. Ask your AI client to open the HA-MCP settings page. Under <strong>Server Settings</strong>, select <strong>Download settings JSON</strong> and keep the file private.</li>
+        <li>After exporting, select <strong>Permanently disable settings server</strong> on the old settings page and confirm. This stops the detached sidecar and prevents it from restarting.</li>
+        <li>Choose <a href="#section-method" class="underline">Docker or uvx (Python)</a> above for a standalone server. Start it with your Home Assistant URL and token using the wizard’s instructions.</li>
+        <li>Open the new server’s settings page, select the saved file under <strong>Server Settings</strong>, and choose <strong>Import settings</strong>. Apply any requested restart.</li>
+        <li>Replace the old HA-MCP entry in your AI client with the wizard’s configuration. Restart or reconnect the client and refresh its tools.</li>
+      </ol>
     </section>
 
     <!-- Footer -->
@@ -524,36 +471,6 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
     height: 60vh;
     pointer-events: none;
   }
-
-  /* Quick Start Cards */
-  .quick-start-card {
-    @apply relative pt-10 pb-6 px-6 rounded-2xl border-2 border-green-700/50 bg-gradient-to-br from-green-900/20 to-slate-800/50 hover:border-green-500 hover:from-green-900/30 transition-all text-left cursor-pointer block no-underline;
-  }
-  .quick-start-card:hover {
-    @apply shadow-xl shadow-green-900/30 scale-[1.02];
-  }
-  .quick-start-card:hover h3 {
-    @apply text-blue-400;
-  }
-  .quick-start-badge {
-    @apply absolute top-2 right-2 px-3 py-1 text-xs rounded-full bg-green-700 text-white font-medium;
-  }
-  /* Easy-Setup cards expand (native <details>) into a Local-vs-App choice. */
-  .qs-details > summary {
-    @apply list-none cursor-pointer;
-  }
-  .qs-details > summary::-webkit-details-marker { display: none; }
-  .qs-branch {
-    @apply mt-3 grid gap-2;
-  }
-  .qs-option {
-    @apply block rounded-xl border-2 border-slate-700 bg-slate-800/40 px-4 py-3 no-underline transition-colors;
-  }
-  .qs-option:hover { @apply border-slate-500; }
-  .qs-option-rec {
-    @apply border-green-700/50 bg-green-900/20;
-  }
-  .qs-option-rec:hover { @apply border-green-500; }
 
   .section-header {
     @apply text-lg font-semibold text-white mb-4 flex items-center gap-3 flex-wrap;

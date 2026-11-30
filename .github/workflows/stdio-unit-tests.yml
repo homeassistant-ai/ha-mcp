@@ -1,0 +1,41 @@
+name: Local stdio unit tests (deprecated)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stdio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.9"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+      - run: uv sync --frozen --all-extras --dev --python 3.14
+      - run: corepack npm ci
+        working-directory: tests/js
+      - name: Prefer the project mirror for the Docker image check
+        run: |
+          pin=$(sed -n 's/^ARG PYTHON_BASE=//p' Dockerfile)
+          [ -n "$pin" ] || { echo "Dockerfile has no ARG PYTHON_BASE"; exit 1; }
+          mirror="ghcr.io/homeassistant-ai/ha-mcp-python-base@${pin#*@}"
+          if docker pull "$mirror"; then
+            echo "PYTHON_BASE=$mirror" >> "$GITHUB_ENV"
+          else
+            echo "Mirror unavailable; building from the Dockerfile's own base"
+          fi
+      - run: uv run --no-sync mypy tests/src/manual_stdio/
+      # Report the tests even when mypy fails, so one does not hide the other.
+      - if: success() || failure()
+        run: uv run --no-sync pytest tests/src/manual_stdio/

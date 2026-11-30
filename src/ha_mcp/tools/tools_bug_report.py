@@ -51,6 +51,7 @@ from .bug_report_sources import (
     llm_connection_route,
 )
 from .bug_report_templates import (
+    LOCAL_STDIO_WARNING,
     REPORT_END_MARKER,
     _build_issue_url,
     _format_client_host_for_template,
@@ -295,18 +296,17 @@ def _tool_policy_summary() -> str:
     return f"{rules}, rule_effect={policy.rule_effect}"
 
 
+def _report_transport(ctx: Context | None) -> tuple[str, str | None]:
+    """Only warn when the live server confirms the deprecated transport."""
+    if ctx is None or ctx.transport is None:
+        return detect_mcp_transport(), None
+    if ctx.transport == "stdio":
+        return "stdio", LOCAL_STDIO_WARNING
+    return ("http" if ctx.transport == "streamable-http" else ctx.transport), None
+
+
 def detect_mcp_transport() -> str:
-    """Best-effort MCP transport detection.
-
-    Returns ``stdio`` / ``http`` / ``sse`` / ``unknown``. We can't observe the
-    transport perfectly from a tool call, so we look at the entrypoint name
-    and well-known env hints. The result is informational — the bug template
-    surfaces it as an auto-detect that the agent or user can override.
-
-    ha-mcp ships no SSE entry point, so ``sse`` only appears when an operator
-    drives fastmcp's own deprecated SSE transport via ``FASTMCP_TRANSPORT`` —
-    worth surfacing in a report, since that run shape is unsupported.
-    """
+    """Estimate ``stdio``/``http``/``sse``/``unknown`` without a live session."""
     # Entry-point script name (e.g. ``ha-mcp-web`` for HTTP;
     # pyproject.toml's [project.scripts] is the source of truth).
     argv0 = (sys.argv[0] if sys.argv else "").lower()
@@ -314,9 +314,9 @@ def detect_mcp_transport() -> str:
     if basename.endswith("-web"):
         return "http"
 
-    # Env hints set by HTTP wrappers / supervisors. ``streamable-http`` is the
-    # documented FastMCP variant; collapse it to ``http`` since the
-    # distinction doesn't change triage decisions.
+    # Env hints set by HTTP wrappers / supervisors; ``streamable-http`` collapses
+    # to ``http``. ``sse`` is fastmcp's deprecated SSE transport, which ha-mcp
+    # ships no entry point for: an unsupported run shape worth reporting.
     transport_env = os.environ.get("FASTMCP_TRANSPORT", "").strip().lower()
     if transport_env in {"http", "stdio", "sse"}:
         return transport_env
@@ -331,11 +331,8 @@ def detect_mcp_transport() -> str:
     if is_embedded():
         return "http"
 
-    # Home Assistant add-on always runs HTTP via homeassistant-addon/start.py.
-    # Placed after the explicit hints (argv0 / env) so an operator override
-    # still wins, but before the stdin-isatty fallback because Supervisor-
-    # launched containers have no TTY on stdin and would otherwise be
-    # mislabeled stdio.
+    # The app always serves HTTP: after the explicit hints so an override wins,
+    # before the isatty fallback because Supervisor pipes stdin.
     if is_running_in_addon():
         return "http"
 
@@ -784,7 +781,7 @@ class BugReportTools:
         platform_info = detect_platform()
         config_toggles = _get_config_toggles()
         tool_policy = await asyncio.to_thread(_tool_policy_summary)
-        mcp_transport = detect_mcp_transport()
+        mcp_transport, stdio_warning = _report_transport(ctx)
         client_info = extract_client_info(ctx)
         (known_identifiers, identifier_warning), ha_install = await asyncio.gather(
             collect_known_identifiers(self._client), fetch_ha_install(self._client)
@@ -828,6 +825,7 @@ class BugReportTools:
             "http_user_agent": user_agent,
             "mcp_connection_route": route,
             "mcp_connection_warning": route_warning,
+            "local_stdio_warning": stdio_warning,
             "config_toggles": config_toggles,
             "ignored_disabled_tools": config_toggles.get("ignored_disabled_tools"),
             "tool_config_warnings": config_toggles.get("tool_config_warnings"),
@@ -958,7 +956,7 @@ class BugReportTools:
                 "missing_tool_hint": MISSING_TOOL_HINT,
                 "known_client_issues_hint": KNOWN_CLIENT_ISSUES_HINT,
                 "instructions": (
-                    "Show any connection warning to the user before filing.\n\n"
+                    "Show any warnings to the user before filing.\n\n"
                     "WORKFLOW FOR FILING A REPORT:\n\n"
                     "0. **PRE-CHECK — missing tool or unknown parameter?** If the "
                     "user's issue is that a tool they expected is missing, cannot be "
@@ -1056,7 +1054,9 @@ class BugReportTools:
                 ),
             }
             if warnings := [
-                warning for warning in (route_warning, identifier_warning) if warning
+                warning
+                for warning in (route_warning, identifier_warning, stdio_warning)
+                if warning
             ]:
                 result["warnings"] = warnings
             return project_fields(result, parsed_fields)

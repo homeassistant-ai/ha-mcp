@@ -338,28 +338,17 @@ async def test_slow_supervisor_does_not_hold_up_the_report(
     assert report_line(report, "Supervisor") == "probe failed (TimeoutError)"
 
 
-@pytest.mark.parametrize(
-    ("isatty", "transport"),
-    [
-        # Claude Desktop launching the server over a pipe.
-        pytest.param(lambda: False, "stdio", id="stdio"),
-        pytest.param(lambda: True, "http", id="http"),
-    ],
-)
-async def test_transport_reaches_the_report_and_decides_the_process_tree_walk(
+async def test_http_report_skips_parent_process_detection(
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
-    isatty: Callable[[], bool],
-    transport: str,
 ) -> None:
     """Only a stdio server has its host app as the parent process: walking
     the tree over HTTP would name an unrelated process."""
     for name in ("FASTMCP_TRANSPORT", "MCP_HTTP_PORT", "FASTMCP_PORT"):
         monkeypatch.delenv(name, raising=False)
-    if transport == "http":
-        monkeypatch.setenv("FASTMCP_TRANSPORT", "http")
+    monkeypatch.setenv("FASTMCP_TRANSPORT", "http")
     monkeypatch.setattr(sys, "argv", ["/usr/bin/ha-mcp"])
-    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=isatty))
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
     walks: list[None] = []
 
     def walk() -> dict[str, str]:
@@ -370,5 +359,5 @@ async def test_transport_reaches_the_report_and_decides_the_process_tree_walk(
 
     report = await report_issue(core_client)
 
-    assert report_line(report, "MCP Transport") == transport
-    assert bool(walks) is (transport == "stdio")
+    assert report_line(report, "MCP Transport") == "http"
+    assert not walks

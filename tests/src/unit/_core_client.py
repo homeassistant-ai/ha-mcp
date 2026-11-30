@@ -76,6 +76,9 @@ async def core_client(
     )
     try:
         yield client
+        # Core's config views reload in a task after replying; one still running
+        # at teardown schedules a registry save after the final write.
+        await hass.async_block_till_done()
     finally:
         # Nested, so a failed disconnect cannot leave the HTTP client open.
         try:

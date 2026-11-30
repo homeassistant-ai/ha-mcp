@@ -160,6 +160,18 @@
   </div>
 </div>
 <main id="main-content" tabindex="-1" style="outline:none">
+<div id="localStdioStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="localStdioWarning" hidden>
+  <div class="ha-alert ha-alert-warning">
+    <svg class="ha-alert-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/>
+    </svg>
+    <div class="ha-alert-body">
+      <span data-i18n="notice.stdio.deprecated">Local stdio is deprecated and unsupported. Export your settings, then move to the HA-MCP integration (recommended) or another supported installation.</span>
+      <a href="https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio" data-i18n="notice.stdio.migrate">Migration guide</a>
+    </div>
+  </div>
+</div>
 <div class="tabs" role="tablist" aria-label="Settings sections" data-i18n-aria-label="tabs.aria">
   <button class="tab active" data-panel="tools" role="tab" id="tab-tools" aria-controls="panel-tools" aria-selected="true" data-i18n="tabs.tools">Tools</button>
   <button class="tab" data-panel="server" role="tab" id="tab-server" aria-controls="panel-server" aria-selected="false" tabindex="-1" data-i18n="tabs.server">Server Settings</button>

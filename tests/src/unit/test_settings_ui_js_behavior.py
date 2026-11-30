@@ -32,6 +32,7 @@ from ._settings_ui_dom import (
     DEFAULT_FETCHES,
     MIN_DOM,
 )
+from ._settings_ui_js_helpers import _footer_text
 from ._settings_ui_js_helpers import localized_policy_dom as _localized_policy_dom
 from ._settings_ui_js_helpers import policy_panel_dom as _policy_panel_dom
 from ._settings_ui_js_helpers import probe as _probe
@@ -474,14 +475,6 @@ class TestVersionFooter:
     method so an operator can identify the active build without leaving the UI.
     """
 
-    @staticmethod
-    def _footer_text(result: HarnessResult) -> str:
-        match = re.search(r'id="versionFooterText">([^<]*)</div>', result.dom)
-        assert match is not None, (
-            f"version footer missing; dom tail: {result.dom[-1500:]}"
-        )
-        return match.group(1)
-
     def test_version_rendered_from_settings_info(self, settings_script: str) -> None:
         fetches = {
             **DEFAULT_FETCHES,
@@ -503,13 +496,12 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == "ha-mcp 7.5.0.dev400"
+        assert _footer_text(result) == "ha-mcp 7.5.0.dev400"
 
     @pytest.mark.parametrize(
         ("deployment_mode", "expected_label"),
         [
             ("embedded", "embedded"),
-            ("sidecar", "sidecar"),
             ("addon", "app/add-on"),
             ("docker", "container/docker"),
             ("git", "source checkout"),
@@ -531,7 +523,7 @@ class TestVersionFooter:
                 "status": 200,
                 "json": {
                     "is_addon": deployment_mode == "addon",
-                    "is_sidecar": deployment_mode == "sidecar",
+                    "is_sidecar": False,
                     "deployment_mode": deployment_mode,
                     "instance_id": "test-id",
                     "started_at": 0,
@@ -546,20 +538,10 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert (
-            self._footer_text(result)
-            == f"ha-mcp 8.2.0 · installation: {expected_label}"
-        )
+        assert _footer_text(result) == f"ha-mcp 8.2.0 · installation: {expected_label}"
 
-    @pytest.mark.parametrize(
-        ("deployment_mode", "translated_label"),
-        [("embedded", "intégré"), ("sidecar", "accompagnement")],
-    )
     def test_server_mode_labels_stay_raw_when_footer_phrase_is_localized(
-        self,
-        settings_script: str,
-        deployment_mode: str,
-        translated_label: str,
+        self, settings_script: str
     ) -> None:
         from ha_mcp.settings_ui import build_payload, serialize_payload
 
@@ -567,7 +549,7 @@ class TestVersionFooter:
         catalog["messages"].update(
             {
                 "footer.installation": "mode d’installation : {method}",
-                f"footer.deployment.{deployment_mode}": translated_label,
+                "footer.deployment.embedded": "intégré",
             }
         )
         payload = serialize_payload(catalog)
@@ -582,8 +564,8 @@ class TestVersionFooter:
                 "status": 200,
                 "json": {
                     "is_addon": False,
-                    "is_sidecar": deployment_mode == "sidecar",
-                    "deployment_mode": deployment_mode,
+                    "is_sidecar": False,
+                    "deployment_mode": "embedded",
                     "instance_id": "test-id",
                     "started_at": 0,
                     "version": "8.2.0",
@@ -597,9 +579,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == (
-            f"ha-mcp 8.2.0 · mode d’installation : {deployment_mode}"
-        )
+        assert _footer_text(result) == ("ha-mcp 8.2.0 · mode d’installation : embedded")
 
     def test_version_omitted_when_info_response_lacks_version(
         self, settings_script: str
@@ -627,7 +607,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == ""
+        assert _footer_text(result) == ""
 
 
 class TestXssGuard:

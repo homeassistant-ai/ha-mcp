@@ -124,6 +124,12 @@ function _applyRestartChrome(info) {
       );
     }
     document.getElementById('sidecarStopRow').style.display = '';
+    const warning = document.getElementById('localStdioWarning');
+    // Moving it into the live region makes screen readers announce it once.
+    if (warning.hidden) {
+      warning.hidden = false;
+      document.getElementById('localStdioStatus').appendChild(warning);
+    }
   } else if (noticeEl) {
     // HTTP / Docker / standalone — no button we can wire to a restart,
     // so describe the action in process terms, then the client-refresh
@@ -193,6 +199,7 @@ function applyIntegrationSettings(isEmbedded) {
 async function applyInfoChrome() {
   try {
     const infoResp = await fetch('./api/settings/info');
+    if (!infoResp.ok) throw new Error(`settings info HTTP ${infoResp.status}`);
     const info = await infoResp.json();
     applyIntegrationSettings(info.deployment_mode === 'embedded');
     _applyRestartChrome(info);

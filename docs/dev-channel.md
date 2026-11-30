@@ -26,13 +26,20 @@ Want to test the latest changes before the biweekly stable release? The dev chan
 
 ## Installation Methods
 
+The commands below start the HTTP server on every network interface at
+`/mcp`. For a client on the same machine, bind it to that machine: set
+`MCP_HOST=127.0.0.1` for uvx, pip and uv, or publish the port as
+`-p 127.0.0.1:8086:8086` for Docker. For clients on other machines, set a
+high-entropy `MCP_SECRET_PATH`; the
+[Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates one.
+
 ### uvx (Recommended)
 
 The simplest method - no installation required, no virtual environments, just run:
 
 ```bash
-# Run dev version directly
-uvx --python 3.14 ha-mcp-dev
+# Run the dev version as an HTTP server
+uvx --python 3.14 --from ha-mcp-dev ha-mcp-web
 ```
 
 **Check version:**
@@ -43,7 +50,7 @@ uvx --python 3.14 ha-mcp-dev --version
 
 **Switch back to stable:**
 ```bash
-uvx --python 3.14 ha-mcp
+uvx --python 3.14 --from ha-mcp@latest ha-mcp-web
 ```
 
 **Config changes required:** None. Uses the same `HOMEASSISTANT_URL` and `HOMEASSISTANT_TOKEN` environment variables.
@@ -56,8 +63,8 @@ If you prefer installing the package:
 # Install system-wide (requires sudo/admin on some systems)
 pip install --user ha-mcp-dev
 
-# Run the installed package
-ha-mcp-dev
+# Run the installed HTTP server
+ha-mcp-web
 ```
 
 **Check version:**
@@ -83,8 +90,8 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 # Install dev version
 uv pip install ha-mcp-dev
 
-# Run
-ha-mcp-dev
+# Run the HTTP server
+ha-mcp-web
 ```
 
 **Check version:**
@@ -119,16 +126,7 @@ stable recipes use, so trying a dev build never writes to the settings your
 stable install depends on — a dev build can persist data a released version
 doesn't expect to read back.
 
-**Run in stdio mode (Claude Desktop):**
-```bash
-docker run --rm -i \
-  -v ha-mcp-dev-data:/home/mcpuser/.ha-mcp \
-  -e HOMEASSISTANT_URL=http://your-ha-instance:8123 \
-  -e HOMEASSISTANT_TOKEN=your_token \
-  ghcr.io/homeassistant-ai/ha-mcp:dev
-```
-
-**Run in HTTP mode (web clients):**
+**Run the HTTP server:**
 ```bash
 docker run -d -p 8086:8086 \
   -v ha-mcp-dev-data:/home/mcpuser/.ha-mcp \
@@ -184,25 +182,7 @@ If you're using Claude Desktop, update your `claude_desktop_config.json`:
 - **Windows (traditional installer):** `%APPDATA%\Claude\claude_desktop_config.json`
 - **Windows (Microsoft Store):** path varies by package — see the [Windows setup guide](https://homeassistant-ai.github.io/ha-mcp/guide-windows) for a detection snippet
 
-**For uvx (dev channel):**
-```json
-{
-  "mcpServers": {
-    "ha-mcp": {
-      "command": "uvx",
-      "args": ["--python", "3.14", "ha-mcp-dev"],
-      "env": {
-        "HOMEASSISTANT_URL": "http://your-ha-instance:8123",
-        "HOMEASSISTANT_TOKEN": "your_token"
-      }
-    }
-  }
-}
-```
-
-**Config changes required:** Change `"ha-mcp"` to `"ha-mcp-dev"` in the args array.
-
-**Switch back to stable:** Change `"ha-mcp-dev"` back to `"ha-mcp"` in the args array, then restart Claude Desktop.
+Claude Desktop connects to the HTTP server above through `mcp-remote`; the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates that entry. Moving between dev and stable changes only the server command, not this config.
 
 ## Checking Your Version
 

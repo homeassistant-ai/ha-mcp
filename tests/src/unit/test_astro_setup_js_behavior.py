@@ -10,8 +10,8 @@ Tests in this module:
 
 * Pin the state-machine progression for the reworked server-method-first
   flow: method -> client -> scope -> (platform) -> (remote-path) ->
-  config, including the branches where scope is skipped (stdio-local),
-  where config is gated behind a remote-path choice (remote scope), and
+  config, including the branches where config is gated behind a
+  remote-path choice (remote scope), and
   where an HTTP method plus a stdio-only client forces the platform step
   for the stdio bridge.
 * Loop over every real client id and drive the happy path to config
@@ -39,24 +39,14 @@ import pytest
 
 from ._astro_setup_wizard import (
     WIZARD_DATA,
+    YAML_DIALECTS,
     _build_wizard_dom,
     _click,
     _section_has_hidden_class,
-    bundle_setup_script,
-    load_wizard_vars,
 )
+from ._astro_setup_wizard import setup_script as setup_script
+from ._astro_setup_wizard import wizard_vars as wizard_vars
 from ._js_harness import _assert_clean_init, module_exports, run_script
-
-
-@pytest.fixture(scope="module")
-def setup_script() -> str:
-    return bundle_setup_script()
-
-
-@pytest.fixture(scope="module")
-def wizard_vars() -> dict[str, Any]:
-    return load_wizard_vars()
-
 
 # ---------------------------------------------------------------------------
 # State-machine shape
@@ -115,30 +105,6 @@ class TestWizardStateMachine:
         )
         assert _section_has_hidden_class(result.dom, "section-platform"), (
             "platform step should stay hidden for the ha-component local flow"
-        )
-
-    def test_stdio_flow_skips_scope_and_reaches_config(
-        self, setup_script: str, wizard_vars: dict[str, Any]
-    ) -> None:
-        """stdio-local forces scope=local and has no scope step:
-        stdio-local -> claude-desktop -> macos reaches config while
-        section-scope stays hidden the whole time."""
-        result = run_script(
-            setup_script,
-            initial_html=_build_wizard_dom(wizard_vars),
-            invoke=(
-                _click("server-method", "stdio-local")
-                + _click("client", "claude-desktop")
-                + _click("platform", "macos")
-            ),
-        )
-        _assert_clean_init(result)
-        assert _section_has_hidden_class(result.dom, "section-scope"), (
-            "section-scope must stay hidden for the stdio-local flow "
-            "(scope is forced to 'local')"
-        )
-        assert not _section_has_hidden_class(result.dom, "section-config"), (
-            "section-config should be visible after stdio-local + platform"
         )
 
     def test_remote_flow_requires_remote_path_before_config(
@@ -299,38 +265,23 @@ def _load_bridge_client_ids() -> list[str]:
 BRIDGE_CLIENT_IDS = _load_bridge_client_ids()
 
 
-def _flow_for_client(
-    client_id: str, transports: list[str], remote_only: set[str]
-) -> str:
-    """Shortest click sequence that drives ``client_id`` to config.
-
-    One flow per transport shape, each reaching ``generateConfig``:
-
-    * remote-only (ChatGPT, Claude.ai): ha-component -> remote ->
-      built-in webhook (they can't use local scope).
-    * no stdio transport (Open WebUI): ha-addon -> local — an HTTP
-      server serving an HTTP-only client, no platform step.
-    * everything else (has stdio, whether or not it's stdio-only):
-      stdio-local -> macOS platform — the simplest happy path.
-    """
-    if client_id in remote_only:
+def _flow_for_client(client_id: str, wizard_vars: dict[str, Any]) -> str:
+    """Reach each client's config using a supported server installation."""
+    if client_id in wizard_vars["remoteOnlyClients"]:
         return (
             _click("server-method", "ha-component")
             + _click("client", client_id)
             + _click("scope", "remote")
             + _click("remote-path", "builtin-webhook")
         )
-    if "stdio" not in transports:
-        return (
-            _click("server-method", "ha-addon")
-            + _click("client", client_id)
-            + _click("scope", "local")
-        )
-    return (
-        _click("server-method", "stdio-local")
+    flow = (
+        _click("server-method", "ha-addon")
         + _click("client", client_id)
-        + _click("platform", "macos")
+        + _click("scope", "local")
     )
+    if client_id in wizard_vars["stdioOnlyClients"]:
+        flow += _click("platform", "macos")
+    return flow
 
 
 class TestPerClientInstructionTemplate:
@@ -355,12 +306,7 @@ class TestPerClientInstructionTemplate:
         setup_script: str,
         wizard_vars: dict[str, Any],
     ) -> None:
-        # Transports come from the real clientsData, not a hardcoded list,
-        # so a client whose transports change gets the right flow next run.
-        clients = {c["id"]: c for c in wizard_vars["clientsData"]}
-        transports = clients[client_id].get("transports", [])
-        remote_only = set(wizard_vars["remoteOnlyClients"])
-        flow = _flow_for_client(client_id, transports, remote_only)
+        flow = _flow_for_client(client_id, wizard_vars)
 
         # After the flow, snapshot the emitted content into body dataset
         # attrs the assertion can read. Two captures: the <code> body
@@ -417,14 +363,6 @@ class TestPerClientInstructionTemplate:
 # ---------------------------------------------------------------------------
 
 
-# client id -> (marker its own config must carry, marker that belongs to the
-# other YAML client and must therefore not appear).
-YAML_DIALECTS = {
-    "continue": ("mcpServers:", "mcp_servers:"),
-    "hermes": ("mcp_servers:", "mcpServers:"),
-}
-
-
 class TestYamlDialects:
     """``configFormat: "yaml"`` covers two incompatible schemas.
 
@@ -437,14 +375,12 @@ class TestYamlDialects:
     client ignores. These assertions pin the dialect itself.
     """
 
-    @pytest.mark.parametrize("stdio", [True, False], ids=["stdio", "http"])
     @pytest.mark.parametrize(
         "client_id", sorted(YAML_DIALECTS), ids=sorted(YAML_DIALECTS)
     )
     def test_yaml_client_gets_its_own_schema(
         self,
         client_id: str,
-        stdio: bool,
         setup_script: str,
         wizard_vars: dict[str, Any],
     ) -> None:
@@ -454,17 +390,7 @@ class TestYamlDialects:
         )
         own_marker, foreign_marker = YAML_DIALECTS[client_id]
 
-        # stdio-local always asks for the platform; an HTTP method serving a
-        # client with native HTTP support reaches config after scope alone.
-        flow = (
-            _click("server-method", "stdio-local")
-            + _click("client", client_id)
-            + _click("platform", "macos")
-            if stdio
-            else _click("server-method", "ha-addon")
-            + _click("client", client_id)
-            + _click("scope", "local")
-        )
+        flow = _flow_for_client(client_id, wizard_vars)
         result = run_script(
             setup_script,
             initial_html=_build_wizard_dom(wizard_vars),
@@ -479,11 +405,11 @@ class TestYamlDialects:
         config = match.group(1)
 
         assert own_marker in config, (
-            f"{client_id} ({'stdio' if stdio else 'http'}): emitted config is "
+            f"{client_id} (http): emitted config is "
             f"missing its own root key {own_marker!r}; config={config!r}"
         )
         assert foreign_marker not in config, (
-            f"{client_id} ({'stdio' if stdio else 'http'}): emitted config "
+            f"{client_id} (http): emitted config "
             f"carries {foreign_marker!r}, which belongs to the other YAML "
             f"client — the branch fell through to the wrong schema; "
             f"config={config!r}"
@@ -769,23 +695,6 @@ class TestTileDisableGuards:
     """Picking a method or client disables the tiles that can't work with it,
     so the user can't step into an unbuildable combination.
     """
-
-    def test_stdio_local_disables_transportless_client(
-        self, setup_script: str, wizard_vars: dict[str, Any]
-    ) -> None:
-        # ChatGPT has no stdio transport (sse/streamable-http only); the local
-        # stdio server can't serve it, so its client tile is disabled.
-        result = run_script(
-            setup_script,
-            initial_html=_build_wizard_dom(wizard_vars),
-            invoke=(
-                _click("server-method", "stdio-local")
-                + "document.body.dataset.chatgptDisabled = String("
-                "document.querySelector('[data-client=\"chatgpt\"]').disabled);\n"
-            ),
-        )
-        _assert_clean_init(result)
-        assert 'data-chatgpt-disabled="true"' in result.dom
 
     def test_remote_only_client_disables_local_scope(
         self, setup_script: str, wizard_vars: dict[str, Any]
