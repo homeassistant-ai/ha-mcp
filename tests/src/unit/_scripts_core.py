@@ -3,7 +3,6 @@ shared by the script tool tests."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -28,7 +27,7 @@ async def tools(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
-) -> AsyncIterator[ConfigScriptTools]:
+) -> ConfigScriptTools:
     """The script tools on a ``hass`` whose scripts.yaml holds ``storage_key``."""
     # A zero resolve budget is one registry read; storage_key is registered up
     # front, so that read finds it.
@@ -41,10 +40,7 @@ async def tools(
         },
     )
     await setup_from_configuration(hass, "script")
-    yield ConfigScriptTools(core_client)
-    # Core's config view reloads scripts in a task after replying; a reload still
-    # running at teardown schedules a registry save after the final write.
-    await hass.async_block_till_done()
+    return ConfigScriptTools(core_client)
 
 
 async def stored_scripts(hass: HomeAssistant) -> dict[str, Any]:
