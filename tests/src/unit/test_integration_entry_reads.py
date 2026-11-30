@@ -102,8 +102,7 @@ async def test_include_health_is_the_frontends_rating(
     hub: MockConfigEntry,
 ) -> None:
     """The hub's relay has no state, Core asks for the hub's credentials and
-    its integration logged an error; a frontend without the health dialog
-    (2026.11) says so."""
+    its integration logged an error."""
     flow_id = await start_reauth(hass, hub)
     logging.getLogger(f"homeassistant.components.{STEPS}").error("Lost the hub")
     await hass.async_block_till_done()

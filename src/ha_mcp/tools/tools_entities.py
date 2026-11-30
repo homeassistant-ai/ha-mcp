@@ -884,7 +884,7 @@ class EntityTools:
             )
             # Issue #2159: validate cross-registry references immediately before
             # the write — the narrowest window against a concurrent registry
-            # deletion (#2160 placed the area check here for the same reason).
+            # deletion.
             # Bulk calls also revalidate here after waiting for the entity lock.
             # For label add, only the added IDs are checked: the merged
             # set may legitimately carry pre-existing dangling labels, whose

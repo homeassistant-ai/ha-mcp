@@ -2,7 +2,6 @@
 
 import re
 from contextlib import aclosing
-from importlib import import_module
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -32,7 +31,7 @@ async def _open(client: Any, source: str, options: Any, msg: dict[str, Any]) -> 
 
 
 async def _read(client: Any, msg: dict[str, Any]) -> dict[str, Any]:
-    models = import_module("aiohasupervisor.models")
+    from aiohasupervisor import models
 
     if msg.get("listing") == "boots":
         return {"boots": await client.host.log_boots()}

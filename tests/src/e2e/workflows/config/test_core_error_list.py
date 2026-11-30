@@ -5,12 +5,11 @@ through as ``errors``."""
 import pytest
 
 from ...utilities.assertions import MCPAssertions
-from ...utilities.core_version import core_at_least
 
 
 @pytest.mark.asyncio
 async def test_a_refused_script_lists_the_errors_core_found(
-    mcp_client, ha_client
+    mcp_client,
 ) -> None:
     async with MCPAssertions(mcp_client) as mcp:
         refused = await mcp.call_tool_failure(
@@ -20,16 +19,13 @@ async def test_a_refused_script_lists_the_errors_core_found(
                 "config": {"alias": "Bad delay", "sequence": [{"delay": "nope"}]},
             },
         )
-    if await core_at_least(ha_client, (2026, 12)):
-        assert [e["path"][0] for e in refused["errors"]] == ["sequence"], refused
-    else:
-        assert "errors" not in refused, refused
+    assert [e["path"][0] for e in refused["errors"]] == ["sequence"], refused
 
 
 @pytest.mark.asyncio
 @pytest.mark.component_topology
 async def test_a_refused_automation_lists_the_errors_core_found(
-    mcp_client, ha_client
+    mcp_client,
 ) -> None:
     """Without the component Core's config view refuses the write; with it
     the component's validator refuses it first, with the same list."""
@@ -45,7 +41,4 @@ async def test_a_refused_automation_lists_the_errors_core_found(
             },
         )
     assert refused["error"]["code"] == "VALIDATION_FAILED", refused
-    if await core_at_least(ha_client, (2026, 12)):
-        assert refused["errors"][0]["path"][:2] == ["triggers", 0], refused
-    else:
-        assert "errors" not in refused, refused
+    assert refused["errors"][0]["path"][:2] == ["triggers", 0], refused

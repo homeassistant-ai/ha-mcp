@@ -36,7 +36,7 @@ PAGE_BYTES = 512 * 1024
 type RowKey = tuple[float, int, int]
 
 
-def _key(row: Row[Any]) -> RowKey:
+def _key(row: Row[*tuple[Any, ...]]) -> RowKey:
     # Core orders by time only. HA-MCP breaks ties by kind and primary key.
     return (row[TIME_FIRED_TS_POS], int(row[EVENT_TYPE_POS] is None), row[ROW_ID_POS])
 
@@ -82,9 +82,9 @@ def _branches(source: Subquery) -> Sequence[Select[Any]]:
 def _context_origins(
     session: Session,
     source: Subquery,
-    rows: list[Row[Any]],
+    rows: list[Row[*tuple[Any, ...]]],
     before: RowKey,
-) -> dict[bytes, Row[Any]]:
+) -> dict[bytes, Row[*tuple[Any, ...]]]:
     """Give Core the first earlier row for each context its page can reference."""
     ids = {
         row[pos]
@@ -96,7 +96,7 @@ def _context_origins(
         return {}
     # Rank only the requested context IDs in each native event/state branch.
     # Ranking the combined UNION makes SQLite scan unrelated Recorder events.
-    origins: dict[bytes, Row[Any]] = {}
+    origins: dict[bytes, Row[*tuple[Any, ...]]] = {}
     for branch in _branches(source):
         c = branch.selected_columns
         kind = int(c.row_id.shares_lineage(States.__table__.c.state_id))
@@ -141,7 +141,7 @@ def _read_rows(
     source: Subquery,
     page: dict[str, Any],
     event_types: tuple[int, ...],
-) -> tuple[list[Row[Any]], bool]:
+) -> tuple[list[Row[*tuple[Any, ...]]], bool]:
     """Choose a bounded set by indexed identity, before hydrating wide records."""
     newest = page["order"] == "newest"
     candidates: list[RowKey] = []
@@ -185,7 +185,7 @@ def _read_rows(
 
 def _hydrate_rows(
     session: Session, source: Subquery, candidates: list[RowKey]
-) -> tuple[list[Row[Any]], bool]:
+) -> tuple[list[Row[*tuple[Any, ...]]], bool]:
     cols = _columns(source)
     keys = tuple_(*cols)
     if not candidates:
@@ -344,7 +344,7 @@ def _matches(entry: dict[str, Any], search: str) -> bool:
 
 
 def _select_page(
-    rendered: list[tuple[Row[Any], list[dict[str, Any]]]],
+    rendered: list[tuple[Row[*tuple[Any, ...]], list[dict[str, Any]]]],
     page: dict[str, Any],
     more: bool,
 ) -> dict[str, Any]:

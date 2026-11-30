@@ -3,8 +3,6 @@
 Core's recorder lists the sum statistics of the sensors set up here, Core's
 energy integration holds the preferences, and the installed frontend's own
 ``computeEnergySuggestions`` decides; nothing of the frontend is written here.
-Settings > Energy suggests meters from Home Assistant 2026.12; the stable lane
-runs Core 2026.11, whose frontend has no suggestions.
 """
 
 from __future__ import annotations
@@ -83,7 +81,7 @@ async def test_suggestions_are_the_installed_frontends_own(
 ) -> None:
     """A meter not yet in the dashboard is suggested with the slots the
     frontend offers, also before anything was saved, and the read names whose
-    dismissals it reflects; a frontend without suggestions (2026.11) says so."""
+    dismissals it reflects."""
     await _meters(hass, hass_storage, configured=configured)
 
     result = await EnergyTools(component_core_client).ha_manage_energy_prefs(

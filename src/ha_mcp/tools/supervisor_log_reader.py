@@ -1,8 +1,7 @@
 """Journal reads through the component's Supervisor client, and their fallback.
 
 The component reads Supervisor's journals over Core's own Supervisor client,
-whose log reads Core has from 2026.12. Before that, and without the component,
-the reads go to Supervisor's API directly or through Core's proxy.
+with direct Supervisor and Core proxy reads when the component is unavailable.
 """
 
 import re

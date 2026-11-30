@@ -46,12 +46,8 @@ def http_problem(what: str, response: httpx.Response) -> str:
     return problem
 
 
-def entity_release_notes(result: Any) -> dict[str, Any]:
-    """``update/release_notes``'s answer as ``release_notes`` plus its other
-    non-empty fields under a ``release_notes_`` prefix. Core 2026.12+ answers an
-    object (translated ``messages`` beside the notes), earlier Core the notes alone."""
-    if not isinstance(result, dict):
-        return {"release_notes": result}
+def entity_release_notes(result: dict[str, Any]) -> dict[str, Any]:
+    """Keep Core's notes and translated messages together in the tool response."""
     return {
         "release_notes": result.get("release_notes"),
         **{
@@ -77,7 +73,7 @@ async def release_notes_fields(
     reply = await _core_release_notes(client, entity_id, language)
     fields: dict[str, Any] = {}
     if reply and reply.get("success"):
-        fields.update(entity_release_notes(reply.get("result")))
+        fields.update(entity_release_notes(reply["result"]))
         notes = fields.pop("release_notes")
         if notes:
             return {

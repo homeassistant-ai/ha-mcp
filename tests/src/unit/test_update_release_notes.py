@@ -113,11 +113,7 @@ class TestReleaseNotes:
             def release_notes_messages(self) -> tuple[Any, ...]:
                 if not has_warning:
                     return ()
-                warning = getattr(
-                    update_component, "RELEASE_NOTES_MESSAGE_DO_NOT_INTERRUPT", None
-                )
-                assert warning is not None
-                return (warning,)
+                return (update_component.RELEASE_NOTES_MESSAGE_DO_NOT_INTERRUPT,)
 
         github = "https://api.github.com/repos/owner/repo/releases/tags/v1.0.0"
         web.serve(github, json={"body": "Published changelog"})
@@ -166,12 +162,10 @@ class TestReleaseNotes:
             "github_api",
         )
 
-    async def test_a_language_reaches_core_or_is_dropped_with_a_warning(
+    async def test_release_notes_forward_the_requested_language(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
-        """Core 2026.12 takes ``language`` for its messages; an older Core
-        refuses the field, so the notes are read again without it and the
-        caller is told the language was not used."""
+        """The release notes request forwards the caller's language to Core."""
         entity = SoftwareUpdate(
             "update.firmware",
             features=UpdateEntityFeature.RELEASE_NOTES,
@@ -193,9 +187,7 @@ class TestReleaseNotes:
             for c in sent.call_args_list
             if c.args[0]["type"] == "update/release_notes"
         ]
-        assert requests[0]["language"] == "de"
-        dropped = any("takes no language" in w for w in result.get("warnings", []))
-        assert (len(requests), dropped) == (1, False)
+        assert [request["language"] for request in requests] == ["de"]
 
     async def test_hint_links_the_release_when_no_changelog_file_exists(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web

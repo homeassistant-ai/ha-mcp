@@ -13,7 +13,7 @@ API to be enabled.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.llm.flow import format_result
 
@@ -61,14 +61,14 @@ async def format_form(
         {
             "type": FlowResultType.FORM,
             "flow_id": "",
+            "handler": domain,
             "step_id": step_id,
             "data_schema": schema,
         },
         await translations(hass, category, {domain}),
         f"component.{domain}.{category}",
     )
-    fields: list[dict[str, Any]] = formatted["fields"]
-    return fields
+    return cast(list[dict[str, Any]], formatted["fields"])
 
 
 def _live_step(manager: Any, step: dict[str, Any], step_type: Any) -> Any:

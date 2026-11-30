@@ -79,8 +79,7 @@ def _suggest(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
     if located is None:
         return {
             "status": "unavailable",
-            "reason": "The installed frontend suggests no energy meters "
-            "(Settings > Energy does from Home Assistant 2026.12).",
+            "reason": _NOT_FOUND,
         }
     module_id, compute, editors = located
     data = {**data, "states": _panel_states(build, data)}
