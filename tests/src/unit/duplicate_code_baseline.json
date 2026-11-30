@@ -236,10 +236,6 @@
     "custom_components/ha_mcp_tools/oauth_dcr.py::_refresh_identity_is_reproducible",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_dcr.py::_refresh_identity_is_reproducible"
   ],
-  "b7d73f4d4dd0": [
-    "custom_components/ha_mcp_tools/websocket_api/search.py::_is_entity_id",
-    "src/ha_mcp/utils/entity_membership.py::_is_entity_id"
-  ],
   "b941eb05b141": [
     "homeassistant-addon-webhook-proxy-dev/start.py::_log",
     "homeassistant-addon/start.py::_log_with_timestamp"
@@ -265,10 +261,6 @@
   "d29ab431ea8a": [
     "tests/src/e2e/tools/test_dev_mode_tools.py::_reset_settings_state",
     "tests/src/e2e/tools/test_security_policy_tool.py::_reset_settings_state"
-  ],
-  "d41845b97bca": [
-    "custom_components/ha_mcp_tools/websocket_api/search.py::_normalize_member_entity_ids",
-    "src/ha_mcp/utils/entity_membership.py::normalize_member_entity_ids"
   ],
   "d4dfcdf48d4e": [
     "tests/uat/mcp_config.py::mcp_server_command",
