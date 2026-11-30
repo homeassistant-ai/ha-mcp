@@ -241,7 +241,28 @@ guess of what Core does, and such guesses have shipped bugs (#2752):
 
 The ast-grep rules in `rules/` that scan `tests/src/unit/**` and
 `tests/addon/**` refuse these in the source. Each rule's `message` says what to
-use instead; the rule file shows what it matches and leaves alone.
+use instead; the rule file shows what it matches and leaves alone:
+
+- `no-hand-made-hass`: a hand-made `hass`; use the plugin's `hass` fixture.
+- `no-fake-core-objects`: a fake Core object class; build the real one.
+- `no-core-module-stand-ins`: a stand-in module in `sys.modules`; patch one
+  function on the real module.
+- `no-hand-made-core-replies`: a replaced client method, client or HTTP
+  transport, or a hand-written client; take `core_client`.
+- `no-shared-fake-clients`: an import from another test module or the
+  `mock_client` fixture; take `core_client`.
+- `no-stand-in-suppressions`: a comment that switches a check off.
+- `no-untyped-core-fixtures`: a Core fixture with no type or `Any`; annotate
+  its real type.
+- `no-test-websocket-replies`: a WebSocket command or reply the test writes;
+  set up the integration that owns it.
+- `no-test-registry-store-writes`: a write into a registry's store; go through
+  Core.
+- `no-typed-in-server-answers`: a server function replaced with a typed-in
+  answer; set up what answers it.
+- `no-typed-core-objects`, `no-typed-core-frames`: a dict shaped like a Core
+  state, registry row, config entry or WebSocket frame; get it from Core.
+
 `tests/core_stand_in_guard.py` also checks `sys.modules` after every test body
 and fails a test whose stand-in module is still there, which covers
 `monkeypatch` swaps and computed names. It cannot see a swap the test has
