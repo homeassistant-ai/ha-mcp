@@ -45,14 +45,13 @@ def _check_editor_body_support(
 
 
 def _mark_unsearched(
-    response: dict[str, Any], caps: ComponentCaps | None, advertised: bool, what: str
+    response: dict[str, Any], caps: ComponentCaps | None, what: str
 ) -> None:
-    """Mark the result partial because the component did not search ``what``."""
-    reason = (
-        f"The ha_mcp_tools component did not answer this search, so {what}."
-        if advertised
-        else component_unusable_warning(caps, what)
-    )
+    """Mark the result partial because the component did not search ``what``.
+
+    A component that advertises the search and fails it counts as missing.
+    """
+    reason = component_unusable_warning(caps, what)
     response.setdefault("warnings", []).append(reason)
     response["partial"] = True
     _merge_partial_reason(response, reason)
@@ -79,16 +78,18 @@ def _describe_entry_search(
         _mark_unsearched(
             response,
             caps,
-            req.entry_references,
             "integration settings were not searched for entity references",
         )
 
 
 def _describe_helper_search(
-    response: dict[str, Any], req: _ResolvedSearch, caps: ComponentCaps | None
+    response: dict[str, Any],
+    req: _ResolvedSearch,
+    caps: ComponentCaps | None,
+    component_answered: bool,
 ) -> None:
-    """Point a helper search without the component at what it would add."""
-    if caps is None and (
+    """Point a helper search the component did not serve at what it would add."""
+    if not component_answered and (
         req.body_eligible
         and (req.parsed_search_types is None or "helper" in req.parsed_search_types)
     ):

@@ -240,6 +240,28 @@ class TestFallbacks:
         spies.states.assert_awaited_once()
         assert fell_back(resp)
 
+    async def test_a_failed_component_search_says_what_the_fallback_missed(
+        self,
+        hass: HomeAssistant,
+        client: HomeAssistantClient,
+        socket: HomeAssistantWebSocketClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A component that fails its search counts as missing: the fallback
+        names the helpers and integration settings it could not search."""
+        async with held(hass, SEARCH, monkeypatch, client=client):
+            with routes(client, socket):
+                resp = await _search(client, query="light.kitchen")
+
+        for missed in (
+            "only input_* helpers and helper config entries were searched",
+            "integration settings were not searched",
+        ):
+            assert any(
+                missed in warning and "Update it" in warning
+                for warning in resp["warnings"]
+            ), resp["warnings"]
+
     async def test_connection_drop_falls_back_with_warning(
         self,
         hass: HomeAssistant,
