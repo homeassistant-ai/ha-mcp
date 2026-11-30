@@ -198,21 +198,21 @@ configuration:
       odvojeni zarezom.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Za Cloudflare tunel do porta ove aplikacije (dodatka) iza Cloudflare
+      Access aplikacije, kao što je ona sa Managed OAuth. Kada su oba polja podešena,
+      zahtev koji dolazi kroz Cloudflare zahteva važeći Access token za tu aplikaciju,
+      inače dobija 403. Klijentima na vašoj lokalnoj mreži i u Home Assistant ingress-u
+      on nije potreban. Pozivi aplikacije Webhook Proxy koji stižu u Home Assistant
+      preko Cloudflare-a se odbijaju. Zahteva ponovno pokretanje.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Domen tima
+        description: Naziv ili domen vašeg Cloudflare Zero Trust tima, na primer myteam
+          ili myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Oznaka publike aplikacije (AUD)
+        description: Oznaka publike aplikacije (AUD) Access aplikacije, iz njenih
+          dodatnih podešavanja (Additional settings) u Cloudflare Zero Trust.
   secret_path:
     name: Zamena bezbednosne putanje
     description: 'Opciona prilagođena HTTP putanja za MCP server. Ostavite prazno

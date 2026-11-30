@@ -338,21 +338,22 @@ configuration:
       Vesszővel elválasztott eszköznevek.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Cloudflare alagút (Tunnel) használatához az alkalmazás (bővítmény)
+      portjához egy Cloudflare Access alkalmazás mögött, például felügyelt OAuth esetén.
+      Ha mindkét mező ki van töltve, a Cloudflare-en keresztül érkező kérésekhez érvényes
+      Access-jogkivonat szükséges az adott alkalmazáshoz, különben 403-as hiba lép
+      fel. A helyi hálózaton lévő klienseknek és a Home Assistant ingressnek nincs
+      erre szüksége. A Home Assistantot a Cloudflare-en keresztül elérő Webhook Proxy
+      alkalmazáshívások elutasításra kerülnek. Újraindítást igényel.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Csapat tartományneve
+        description: Az Ön Cloudflare Zero Trust csapatneve vagy tartományneve, például
+          myteam vagy myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Alkalmazás közönség (AUD) címke
+        description: Az Access alkalmazás alkalmazásközönség (AUD) címkéje a Cloudflare
+          Zero Trust További beállítások (Additional settings) menüpontjából.
   secret_path:
     name: Titkos útvonal felülbírálása
     description: 'Opcionális egyéni HTTP-útvonal az MCP-szerverhez. Hagyja üresen

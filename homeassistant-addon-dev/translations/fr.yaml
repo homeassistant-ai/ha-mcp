@@ -334,21 +334,22 @@ configuration:
       la recherche d'outils. Noms d'outils séparés par des virgules.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Pour un tunnel Cloudflare vers le port de cette application (add-on)
+      derrière une application Cloudflare Access, telle qu'une application avec OAuth
+      géré. Une fois les deux champs renseignés, une requête transitant par Cloudflare
+      requiert un jeton d'accès valide pour cette application, sous peine de renvoyer
+      une erreur 403. Les clients de votre réseau local et l'interface Ingress de
+      Home Assistant n'en ont pas besoin. Les appels de l'application Webhook Proxy
+      atteignant Home Assistant via Cloudflare sont refusés. Redémarrage requis.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Domaine de l'équipe
+        description: Votre nom d'équipe ou domaine Cloudflare Zero Trust, par exemple
+          myteam ou myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Balise d'audience de l'application (AUD)
+        description: La balise d'audience (AUD) de l'application Access, disponible
+          dans ses paramètres additionnels sur Cloudflare Zero Trust.
   secret_path:
     name: Remplacement du chemin secret
     description: 'Chemin HTTP personnalisé optionnel pour le serveur MCP. Laissez

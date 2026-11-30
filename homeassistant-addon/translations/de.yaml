@@ -206,21 +206,22 @@ configuration:
       Tool-Namen.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Für einen Cloudflare Tunnel zum Port dieser App (Add-on) hinter einer
+      Cloudflare Access-Anwendung, wie einer mit Managed OAuth. Sobald beide Felder
+      gesetzt sind, benötigt eine Anfrage, die über Cloudflare kommt, ein gültiges
+      Access-Token für diese Anwendung, andernfalls wird sie mit 403 abgelehnt. Clients
+      in deinem lokalen Netzwerk und Home Assistant Ingress benötigen keines. Webhook
+      Proxy-App-Anrufe, die Home Assistant über Cloudflare erreichen, werden abgelehnt.
+      Erfordert einen Neustart.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Team-Domain
+        description: Dein Cloudflare Zero Trust-Teamname oder deine Domain, zum Beispiel
+          myteam oder myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Anwendungs-Audience-Tag (AUD)
+        description: Das Application Audience-Tag (AUD) der Access-Anwendung aus deren
+          zusätzlichen Einstellungen in Cloudflare Zero Trust.
   secret_path:
     name: Secret-Pfad Override
     description: 'Optionaler benutzerdefinierter HTTP-Pfad für den MCP-Server. Leer

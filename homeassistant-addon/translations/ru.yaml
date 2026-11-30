@@ -206,21 +206,21 @@ configuration:
       поиском инструментов. Укажите имена инструментов через запятую.'
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Для Cloudflare Tunnel к порту этого приложения (аддона) за приложением
+      Cloudflare Access, например с Managed OAuth. Когда оба поля заполнены, запрос
+      через Cloudflare требует действительный токен Access для этого приложения, иначе
+      возвращается 403. Клиентам в вашей локальной сети и через Home Assistant ingress
+      он не требуется. Вызовы Webhook Proxy, поступающие в Home Assistant через Cloudflare,
+      отклоняются. Требуется перезапуск.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Домен команды
+        description: Имя или домен вашей команды Cloudflare Zero Trust, например myteam
+          или myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Тег аудитории приложения (AUD)
+        description: Тег Application Audience (AUD) приложения Access из раздела дополнительных
+          настроек в Cloudflare Zero Trust.
   secret_path:
     name: Переопределение секретного пути
     description: 'Необязательный пользовательский HTTP-путь к MCP-серверу. Оставьте

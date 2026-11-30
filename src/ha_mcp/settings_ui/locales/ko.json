@@ -578,6 +578,12 @@
     "addon.disabled_tools.description": "여기에 나열한 도구는 강제로 꺼지고 웹 설정 UI(도구 탭)에서 잠깁니다. 이 옵션을 먼저 해제하지 않으면 거기서 다시 켤 수 없습니다. 소수의 필수 도구(ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup)는 비활성화할 수 없으며 여기에 적어도 계속 동작합니다. ha_get_skill_guide는 엄격 모범 사례 모드(enable_strict_mandatory_bps)가 꺼져 있을 때만 비활성화할 수 있습니다. 도구 이름을 쉼표로 구분해 입력하세요(예: ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "고정할 도구(쉼표로 구분)",
     "addon.pinned_tools.description": "여기에 나열한 도구는 고정 상태로 잠깁니다. 도구 탭 맨 위에 표시되며, 이 옵션을 먼저 해제하지 않으면 웹 설정 UI에서 고정을 해제할 수 없습니다. 도구 검색과 함께 쓰면 유용합니다. 도구 이름을 쉼표로 구분해 입력하세요.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Managed OAuth와 같은 Cloudflare Access 애플리케이션 뒤에서 이 앱(애드온)의 포트로 연결되는 Cloudflare Tunnel을 위한 설정입니다. 두 필드가 모두 설정되면 Cloudflare를 통해 들어오는 요청에는 해당 애플리케이션에 대한 유효한 Access 토큰이 필요하며, 그렇지 않으면 403 오류가 발생합니다. 로컬 네트워크의 클라이언트와 Home Assistant 인그레스에는 토큰이 필요하지 않습니다. Cloudflare를 통해 Home Assistant에 도달하는 Webhook Proxy 앱 호출은 거부됩니다. 재시작이 필요합니다.",
+    "addon.cloudflare_access.team_domain.name": "팀 도메인",
+    "addon.cloudflare_access.team_domain.description": "Cloudflare Zero Trust 팀 이름 또는 도메인입니다(예: myteam 또는 myteam.cloudflareaccess.com).",
+    "addon.cloudflare_access.audience.name": "애플리케이션 수신자(AUD) 태그",
+    "addon.cloudflare_access.audience.description": "Cloudflare Zero Trust의 추가 설정에서 가져온 Access 애플리케이션의 애플리케이션 수신자(AUD) 태그입니다.",
     "addon_stable.enable_tool_search.description": "전체 도구 카탈로그 대신 검색 기반 탐색을 사용합니다. 대기 상태 컨텍스트를 약 90% 줄여 약 5K 토큰 수준으로 낮춥니다. ⚠️ 자체 도구 검색이나 지연 로딩 도구 기능을 갖춘 클라이언트(claude.ai, Claude Desktop, Claude Code)에서는 켜지 마세요. 두 검색 계층이 충돌하며, 그런 환경에서는 클라이언트 내장 도구 검색이 더 낫습니다. 도구가 지연 로딩되는지는 클라이언트와 모델 조합에 따라 다릅니다. 전체 카탈로그를 처음부터 모두 불러오는 환경(네이티브 지연 로딩 도구가 없는 모델(예: Gemini, OpenAI 호환 로컬 모델, Claude Haiku), 모델과 무관하게 모든 도구 스키마를 인라인으로 넣는 클라이언트(예: GitHub Copilot CLI), 컨텍스트 창이 작은 경우)에서 사용하세요. 일부 Codex 모델과 ChatGPT도 지연 로딩 도구를 지원하므로, 불필요하게 켜 두지 않도록 사용 중인 클라이언트/모델의 기능을 직접 확인하세요. 도구는 ha_search_tools로 찾고 범주별 프록시(읽기/쓰기/삭제)를 통해 실행됩니다. 적용하려면 앱(애드온)을 다시 시작한 뒤, AI 클라이언트에서 MCP 서버에 다시 연결하거나 새로 고쳐 도구 목록을 다시 불러오게 하세요. 앱(애드온)만 다시 시작해서는 클라이언트에 캐시된 도구 목록이 갱신되지 않으며, 이는 여기의 어떤 설정을 바꾸든 마찬가지입니다.",
     "policies.global.event_decisions.label": "Home Assistant 이벤트에서 승인/거부 허용",
     "policies.global.event_decisions.help": "기본적으로 꺼져 있습니다. 켜져 있는 동안에는 대기 중인 요청의 토큰, 결정 및 아래의 PIN이 포함된 <code>ha_mcp_approval_response</code> 이벤트가 해당 요청을 처리하므로, 휴대폰의 알림 자동화를 통해 이를 승인할 수 있습니다. 켜기 전에 PIN을 설정해야 합니다.",
@@ -781,7 +787,7 @@
     },
     "ha_eval_template": {
       "title": "템플릿 평가",
-      "description": "Home Assistant에서 Jinja2 템플릿 렌더링 또는 자동화 조건 검사를 실행합니다."
+      "description": "Home Assistant에서 Jinja2 템플릿 렌더링, 자동화 조건 확인 또는 트리거 대기를 실행합니다."
     },
     "ha_get_app": {
       "title": "앱(애드온) 조회",

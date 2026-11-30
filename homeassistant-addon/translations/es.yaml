@@ -222,21 +222,22 @@ configuration:
       por comas.'
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Para un Cloudflare Tunnel al puerto de esta aplicación (complemento)
+      detrás de una aplicación de Cloudflare Access, como una con Managed OAuth. Una
+      vez que ambos campos están configurados, una solicitud que llega a través de
+      Cloudflare necesita un token de Access válido para esa aplicación, o recibirá
+      un error 403. Los clientes en tu red local y en Home Assistant ingress no necesitan
+      uno. Las llamadas de la aplicación Webhook Proxy que llegan a Home Assistant
+      a través de Cloudflare son rechazadas. Requiere reinicio.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Dominio de equipo
+        description: Tu nombre de equipo o dominio de Cloudflare Zero Trust, por ejemplo
+          myteam o myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Etiqueta de audiencia de la aplicación (AUD)
+        description: La etiqueta de audiencia de la aplicación (AUD) de Cloudflare
+          Access, desde su configuración adicional en Cloudflare Zero Trust.
   secret_path:
     name: Ruta secreta personalizada
     description: 'Ruta HTTP personalizada opcional para el servidor MCP. Déjala vacía

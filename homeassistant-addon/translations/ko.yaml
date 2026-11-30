@@ -135,21 +135,19 @@ configuration:
       고정을 해제할 수 없습니다. 도구 검색과 함께 쓰면 유용합니다. 도구 이름을 쉼표로 구분해 입력하세요.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Managed OAuth와 같은 Cloudflare Access 애플리케이션 뒤에서 이 앱(애드온)의 포트로 연결되는
+      Cloudflare Tunnel을 위한 설정입니다. 두 필드가 모두 설정되면 Cloudflare를 통해 들어오는 요청에는 해당 애플리케이션에
+      대한 유효한 Access 토큰이 필요하며, 그렇지 않으면 403 오류가 발생합니다. 로컬 네트워크의 클라이언트와 Home Assistant
+      인그레스에는 토큰이 필요하지 않습니다. Cloudflare를 통해 Home Assistant에 도달하는 Webhook Proxy 앱 호출은
+      거부됩니다. 재시작이 필요합니다.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: 팀 도메인
+        description: 'Cloudflare Zero Trust 팀 이름 또는 도메인입니다(예: myteam 또는 myteam.cloudflareaccess.com).'
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: 애플리케이션 수신자(AUD) 태그
+        description: Cloudflare Zero Trust의 추가 설정에서 가져온 Access 애플리케이션의 애플리케이션 수신자(AUD)
+          태그입니다.
   secret_path:
     name: 비밀 경로 재정의
     description: 'MCP 서버에 사용할 사용자 지정 HTTP 경로입니다(선택). 자동 생성된 안전한 경로를 쓰려면 비워 두세요.

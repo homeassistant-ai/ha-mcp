@@ -208,21 +208,22 @@ configuration:
       Nomes de ferramentas separados por vírgulas.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Para um Cloudflare Tunnel para a porta deste aplicativo (add-on)
+      atrás de um aplicativo Cloudflare Access, como um com Managed OAuth. Uma vez
+      que ambos os campos estejam definidos, uma solicitação que passa pelo Cloudflare
+      precisa de um token de Access válido para esse aplicativo, caso contrário, receberá
+      403. Clientes em sua rede local e Home Assistant ingress não precisam de um.
+      Chamadas do aplicativo Webhook Proxy que chegam ao Home Assistant através do
+      Cloudflare são recusadas. Requer reinicialização.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Domínio da equipe
+        description: O nome ou domínio da sua equipe Cloudflare Zero Trust, por exemplo,
+          myteam ou myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Tag de público do aplicativo (AUD)
+        description: A tag de público do aplicativo (AUD) do aplicativo Access, a
+          partir de suas configurações adicionais no Cloudflare Zero Trust.
   secret_path:
     name: Substituição do caminho secreto
     description: Caminho HTTP personalizado opcional para o servidor MCP. Deixe vazio

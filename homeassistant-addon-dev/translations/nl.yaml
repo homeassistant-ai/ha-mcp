@@ -316,21 +316,21 @@ configuration:
       Door komma's gescheiden toolnamen.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Voor een Cloudflare Tunnel naar de poort van deze app (add-on) achter
+      een Cloudflare Access-applicatie, zoals een met Managed OAuth. Zodra beide velden
+      zijn ingesteld, heeft een verzoek dat via Cloudflare binnenkomt een geldig Access-token
+      voor die applicatie nodig, anders krijgt het een 403. Clients op je lokale netwerk
+      en Home Assistant ingress hebben dit niet nodig. Webhook Proxy-appaanroepen
+      die Home Assistant bereiken via Cloudflare worden geweigerd. Vereist een herstart.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Teamdomein
+        description: Je Cloudflare Zero Trust-teamnaam of -domein, bijvoorbeeld myteam
+          of myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Applicatie-audience (AUD)-tag
+        description: De Application Audience (AUD)-tag van de Access-applicatie, te
+          vinden bij de aanvullende instellingen in Cloudflare Zero Trust.
   secret_path:
     name: Overschrijving van geheim pad
     description: 'Optioneel aangepast HTTP-pad voor de MCP-server. Laat leeg om het

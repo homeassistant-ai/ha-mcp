@@ -578,6 +578,12 @@
     "addon.disabled_tools.description": "Nástroje zde uvedené jsou vynuceně vypnuty a uzamčeny ve webovém uživatelském rozhraní Nastavení (karta Nástroje) — nelze je tam znovu povolit, aniž byste nejprve zrušili toto nastavení. Malá sada povinných nástrojů (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) nelze zakázat a zůstávají spuštěny, i když jsou zde uvedeny. ha_get_skill_guide lze zakázat pouze, když je vypnut režim přísných osvědčených postupů (enable_strict_mandatory_bps). Názvy nástrojů oddělené čárkami (např. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Připnuté nástroje (oddělené čárkami)",
     "addon.pinned_tools.description": "Nástroje zde uvedené jsou uzamčeny jako připnuté — zobrazují se v horní části karty Nástroje a nelze je odepnout z webového uživatelského rozhraní Nastavení, aniž byste nejprve zrušili toto nastavení. Užitečné v kombinaci s vyhledáváním nástrojů. Názvy nástrojů oddělené čárkami.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Pro Cloudflare Tunnel směřující na port této aplikace (doplňku) za aplikací Cloudflare Access, jako je například ta s Managed OAuth. Jakmile jsou vyplněna obě pole, požadavek přicházející přes Cloudflare vyžaduje platný přístupový token pro tuto aplikaci, jinak obdrží chybu 403. Klienti v rámci vaší místní sítě a Home Assistant Ingress jej nepotřebují. Volání aplikace Webhook Proxy, která se do Home Assistant dostávají přes Cloudflare, jsou odmítnuta. Vyžaduje restart.",
+    "addon.cloudflare_access.team_domain.name": "Doména týmu",
+    "addon.cloudflare_access.team_domain.description": "Název nebo doména vašeho týmu v Cloudflare Zero Trust, například myteam nebo myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Značka publika aplikace (AUD)",
+    "addon.cloudflare_access.audience.description": "Značka publika aplikace (AUD) pro aplikaci Access, kterou najdete v jejích Dalších nastaveních v Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Nahradit úplný katalog nástrojů vyhledáváním. Snižuje klidový kontext přibližně o 90 %, na asi 5 tisíc tokenů. ⚠️ NEZAPÍNEJTE toto v klientech s vlastním vestavěným vyhledáváním nástrojů / odloženými nástroji (claude.ai, Claude Desktop, Claude Code) – obě vrstvy vyhledávání se střetávají a vestavěné vyhledávání nástrojů v klientovi je zde lepší volbou; nechte to vypnuté. Zda jsou nástroje odloženy, závisí na kombinaci vašeho klienta a modelu: použijte toto, když vaše nastavení načítá celý katalog předem – modely bez nativních odložených nástrojů (např. Gemini, lokální modely kompatibilní s OpenAI, Claude Haiku), klienti, kteří vkládají všechna schémata nástrojů bez ohledu na model (např. GitHub Copilot CLI), nebo menší kontextová okna. Některé modely Codex a ChatGPT také obsahují odložené nástroje – ověřte si funkce přímo u svého klienta/modelu, abyste to nenechávali zbytečně zapnuté. Nástroje se vyhledávají přes ha_search_tools a spouštějí se přes kategorizované proxy (read/write/delete). Vyžaduje restart aplikace (doplněku), aby se projevila změna – poté znovu připojte nebo obnovte MCP server ve svém AI klientovi, aby se znovu načetl seznam nástrojů. Samotný restart aplikace (doplněku) NEAKTUALIZUJE mezipaměť seznamu nástrojů klienta; toto platí po změně jakéhokoli nastavení zde.",
     "policies.global.event_decisions.label": "Povolit schválení/zamítnutí z událostí Home Assistant",
     "policies.global.event_decisions.help": "Ve výchozím nastavení vypnuto. Pokud je zapnuto, událost <code>ha_mcp_approval_response</code> obsahující token čekajícího požadavku, rozhodnutí a níže uvedený PIN o tomto požadavku rozhodne — takže vaše vlastní automatizace oznámení jej může schválit z telefonu. Před zapnutím je vyžadován PIN.",
@@ -750,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Vyhodnotit šablonu",
-      "description": "Provede vykreslení šablony Jinja2 nebo kontrolu podmínki automatizace v Home Assistant."
+      "description": "Provede vykreslení šablony Jinja2, kontrolu podmínky automatizace nebo čekání na spouštěč v Home Assistant."
     },
     "ha_get_app": {
       "title": "Získat aplikace (doplňky)",

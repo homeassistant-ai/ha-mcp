@@ -578,6 +578,12 @@
     "addon.disabled_tools.description": "Alati navedeni ovde su prisilno isključeni i zaključani u veb interfejsu podešavanja (kartica Alati) — ne mogu se ponovo omogućiti tamo bez prethodnog poništavanja ove opcije. Mali skup obaveznih alata (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) ne može biti onemogućen i nastavlja da radi čak i ako je ovde naveden. ha_get_skill_guide se može onemogućiti samo dok je režim strogih najboljih praksi (enable_strict_mandatory_bps) isključen. Nazivi alata odvojeni zarezom (npr. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Zakačeni alati (odvojeni zarezom)",
     "addon.pinned_tools.description": "Alati navedeni ovde su zaključani i zakačeni — pojavljuju se na vrhu kartice Alati i ne mogu se otkačiti sa veb interfejsa podešavanja bez prethodnog poništavanja ove opcije. Korisno u kombinaciji sa pretragom alata. Nazivi alata odvojeni zarezom.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Za Cloudflare tunel do porta ove aplikacije (dodatka) iza Cloudflare Access aplikacije, kao što je ona sa Managed OAuth. Kada su oba polja podešena, zahtev koji dolazi kroz Cloudflare zahteva važeći Access token za tu aplikaciju, inače dobija 403. Klijentima na vašoj lokalnoj mreži i u Home Assistant ingress-u on nije potreban. Pozivi aplikacije Webhook Proxy koji stižu u Home Assistant preko Cloudflare-a se odbijaju. Zahteva ponovno pokretanje.",
+    "addon.cloudflare_access.team_domain.name": "Domen tima",
+    "addon.cloudflare_access.team_domain.description": "Naziv ili domen vašeg Cloudflare Zero Trust tima, na primer myteam ili myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Oznaka publike aplikacije (AUD)",
+    "addon.cloudflare_access.audience.description": "Oznaka publike aplikacije (AUD) Access aplikacije, iz njenih dodatnih podešavanja (Additional settings) u Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Zamenite kompletan katalog alata otkrivanjem zasnovanim na pretrazi. Smanjuje neaktivni kontekst za otprilike 90%, na oko 5K tokena. ⚠️ NE omogućavajte ovo u klijentima sa sopstvenom ugrađenom pretragom alata / odloženim alatima (claude.ai, Claude Desktop, Claude Code) — dva sloja pretrage se sukobljavaju, a ugrađena pretraga alata klijenta je bolji izbor tu; ostavite ovo isključeno. Da li su alati odloženi zavisi od vaše kombinacije klijenta i modela: koristite ovo kada vaše podešavanje učitava kompletan katalog unapred — modeli bez nativnih odloženih alata (npr. Gemini, lokalni modeli kompatibilni sa OpenAI-jem, Claude Haiku), klijenti koji umeću sve šeme alata bez obzira na model (npr. GitHub Copilot CLI), ili manji prozori konteksta. Neki Codex modeli i ChatGPT takođe uključuju odložene alate — proverite direktno svog klijenta/model da potvrdite njegove funkcije kako ne biste ostavili ovo omogućeno bespotrebno. Alati se nalaze preko ha_search_tools i izvršavaju se preko kategorizovanih proksi servera (čitanje/pisanje/brisanje). Zahteva ponovno pokretanje aplikacije (add-on) da bi stupilo na snagu — zatim ponovo povežite ili osvežite MCP server u svom AI klijentu kako bi ponovo učitao listu alata. Samo ponovno pokretanje aplikacije (add-on) NE osvežava keširanu listu alata klijenta; ovo se primenjuje nakon promene bilo kog podešavanja ovde.",
     "policies.global.event_decisions.label": "Dozvoli odobrenje/odbijanje iz Home Assistant događaja",
     "policies.global.event_decisions.help": "Isključeno podrazumevano. Dok je uključeno, događaj <code>ha_mcp_approval_response</code> koji nosi token zahteva na čekanju, odluku i PIN ispod odlučuje o tom zahtevu — tako da vaša sopstvena automatizacija obaveštenja može da ga odobri sa telefona. Potreban je PIN pre nego što se može uključiti.",
@@ -750,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Izvrši šablon",
-      "description": "Izvršite renderovanje Jinja2 šablona ili proveru uslova automatizacije u Home Assistant-u."
+      "description": "Izvršite iscrtavanje Jinja2 šablona, proveru uslova automatizacije ili čekanje okidača (trigger) u sistemu Home Assistant."
     },
     "ha_get_app": {
       "title": "Preuzmi aplikacije (add-on-ove)",

@@ -323,21 +323,22 @@ configuration:
       wyszukiwaniem narzędzi. Nazwy narzędzi oddzielone przecinkami.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Dla tunelu Cloudflare do portu tej aplikacji (dodatku) za aplikacją
+      Cloudflare Access, taką jak ta z zarządzanym OAuth. Po skonfigurowaniu obu pól
+      każde żądanie przechodzące przez Cloudflare będzie wymagało ważnego tokenu dostępu
+      dla tej aplikacji, w przeciwnym razie otrzyma błąd 403. Klienci w Twojej sieci
+      lokalnej i usłudze Home Assistant ingress go nie potrzebują. Wywołania aplikacji
+      Webhook Proxy docierające do Home Assistant przez Cloudflare są odrzucane. Wymaga
+      ponownego uruchomienia.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Domena zespołu
+        description: Nazwa lub domena zespołu Cloudflare Zero Trust, na przykład myteam
+          lub myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Znacznik odbiorców aplikacji (AUD)
+        description: Znacznik odbiorców aplikacji (AUD) aplikacji Access z jej ustawień
+          dodatkowych w Cloudflare Zero Trust.
   secret_path:
     name: Nadpisanie tajnej ścieżki
     description: 'Opcjonalna niestandardowa ścieżka HTTP dla serwera MCP. Pozostaw

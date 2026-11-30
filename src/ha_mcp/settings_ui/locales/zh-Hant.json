@@ -578,6 +578,12 @@
     "addon.disabled_tools.description": "此處列出的工具會被強制關閉並在網頁設定 UI（「工具」分頁）中鎖定 — 若不先取消此選項，將無法在該處重新啟用。一小組強制性工具（ha_search、ha_get_overview、ha_get_state、ha_report_issue、ha_manage_backup）無法停用，即使列在此處也會繼續執行。ha_get_skill_guide 僅能在嚴格最佳實務模式（enable_strict_mandatory_bps）關閉時停用。以逗號分隔的工具名稱（例如 ha_call_event,ha_eval_template）。",
     "addon.pinned_tools.name": "固定的工具（以逗號分隔）",
     "addon.pinned_tools.description": "此處列出的工具會被鎖定固定 — 牠們會顯示在「工具」分頁的最上方，若不先取消此選項，將無法從網頁設定 UI 取消固定。結合「工具搜尋」使用非常實用。以逗號分隔的工具名稱。",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "用於透過 Cloudflare Tunnel 連線至此應用程式（附加元件）連接埠，並置於 Cloudflare Access 應用程式（例如具備託管 OAuth 的應用程式）後方。一旦填寫這兩個欄位，透過 Cloudflare 傳入的請求就需要該應用程式的有效 Access 權杖，否則會收到 403 錯誤。您本機網路上的用戶端和 Home Assistant ingress 不需要此權杖。透過 Cloudflare 到達 Home Assistant 的 Webhook Proxy 應用程式呼叫將被拒絕。需要重新啟動。",
+    "addon.cloudflare_access.team_domain.name": "團隊網域",
+    "addon.cloudflare_access.team_domain.description": "您的 Cloudflare Zero Trust 團隊名稱或網域，例如 myteam 或 myteam.cloudflareaccess.com。",
+    "addon.cloudflare_access.audience.name": "應用程式對象 (AUD) 標籤",
+    "addon.cloudflare_access.audience.description": "Access 應用程式的應用程式對象 (AUD) 標籤，來自 Cloudflare Zero Trust 中的「額外設定」(Additional settings)。",
     "addon_stable.enable_tool_search.description": "使用基於搜尋的探索來取代完整的工具目錄。可將閒置上下文減少約 90%，降至約 5K 個 Token。⚠️ 如果用戶端本身具有內建工具搜尋／延遲工具功能（claude.ai、Claude Desktop、Claude Code），請勿啟用此功能——這兩個搜尋層會發生衝突，而用戶端內建的工具搜尋在此處是更好的選擇；請保持關閉。工具是否被延遲取決於您的用戶端與模型組合：當您的設定會預先載入完整目錄時請使用此功能——適用於沒有原生延遲工具的模型（例如 Gemini、相容 OpenAI 的本地模型、Claude Haiku）、無論模型為何都內嵌所有工具結構描述的用戶端（例如 GitHub Copilot CLI），或是較小的上下文視窗。部分 Codex 模型和 ChatGPT 也包含延遲工具——請直接檢查您的用戶端／模型以確認其功能，以免不必要地保持啟用。工具是透過 ha_search_tools 尋找，並透過分類代理（讀取／寫入／刪除）執行。需要重新啟動應用程式（附加元件）才會生效——然後請在您的 AI 用戶端中重新連線或重新整理 MCP 伺服器，以便重新載入工具列表。單獨重新啟動應用程式（附加元件）並不會重新整理用戶端快取的工具列表；這適用於變更此處的任何設定之後。",
     "policies.global.event_decisions.label": "允許從 Home Assistant 事件進行批准／拒絕",
     "policies.global.event_decisions.help": "預設為關閉。開啟時，攜帶待處理請求權杖、決定及下方 PIN 碼的 <code>ha_mcp_approval_response</code> 事件將決定該請求 — 讓您自己的通知自動化能夠從手機上進行批准。啟用前需要設定 PIN 碼。",
@@ -750,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "評估範本",
-      "description": "在 Home Assistant 中執行 Jinja2 範本渲染或自動化條件檢查。"
+      "description": "在 Home Assistant 中執行 Jinja2 範本算繪、自動化條件檢查或觸發等待。"
     },
     "ha_get_app": {
       "title": "取得應用程式 (add-ons)",

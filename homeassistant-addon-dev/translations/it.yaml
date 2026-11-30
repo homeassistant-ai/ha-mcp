@@ -332,21 +332,22 @@ configuration:
       con la ricerca degli strumenti. Nomi degli strumenti separati da virgole.'
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Per un Cloudflare Tunnel verso la porta di questa applicazione (add-on)
+      dietro un'applicazione Cloudflare Access, come una con OAuth gestito. Una volta
+      impostati entrambi i campi, una richiesta che arriva tramite Cloudflare necessita
+      di un token Access valido per quell'applicazione, altrimenti riceve 403. I client
+      sulla rete locale e l'ingress di Home Assistant non ne hanno bisogno. Le chiamate
+      dell'app Webhook Proxy che raggiungono Home Assistant tramite Cloudflare vengono
+      rifiutate. Richiede il riavvio.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Dominio del team
+        description: Il nome o il dominio del team Cloudflare Zero Trust, ad esempio
+          myteam o myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Tag dell'audience dell'applicazione (AUD)
+        description: Il tag Application Audience (AUD) dell'applicazione Access, dalle
+          sue impostazioni aggiuntive in Cloudflare Zero Trust.
   secret_path:
     name: Percorso segreto personalizzato
     description: 'Percorso HTTP personalizzato facoltativo per il server MCP. Lascialo

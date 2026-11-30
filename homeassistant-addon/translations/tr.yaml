@@ -202,21 +202,22 @@ configuration:
       adları.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Managed OAuth gibi Cloudflare Access uygulaması arkasındaki bu uygulamanın
+      (eklentinin) bağlantı noktasına yönelen bir Cloudflare Tüneli için. Her iki
+      alan da ayarlandığında, Cloudflare üzerinden gelen bir istek o uygulama için
+      geçerli bir Access token gerektirir, aksi takdirde 403 hatası alır. Yerel ağınızdaki
+      istemciler ve Home Assistant ingress bunlara ihtiyaç duymaz. Cloudflare üzerinden
+      Home Assistant'a ulaşan Webhook Proxy uygulama çağrıları reddedilir. Yeniden
+      başlatma gerektirir.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Takım alanı
+        description: Cloudflare Zero Trust takım adınız veya alanınız, örneğin myteam
+          veya myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Uygulama hedef kitlesi (AUD) etiketi
+        description: Cloudflare Zero Trust içindeki Additional settings kısmından
+          alınan, Access uygulamasının Application Audience (AUD) etiketi.
   secret_path:
     name: Özel gizli yol
     description: 'MCP sunucusu için isteğe bağlı özel HTTP yolu. Otomatik oluşturulan

@@ -299,21 +299,21 @@ configuration:
       disigitaj per komoj.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Por Cloudflare Tunnel al la pordo de ĉi tiu aplikaĵo (aldonaĵo) malantaŭ
+      Cloudflare Access-aplikaĵo, kiel unu kun Administrata OAuth. Kiam ambaŭ kampoj
+      estas agorditaj, peto trapasanta Cloudflare bezonas validan Access-ĵetonon por
+      tiu aplikaĵo, aŭ ĝi ricevas 403. Klientoj en via loka reto kaj Home Assistant
+      ingress ne bezonas ĝin. Retmesaĝaj prokuraj aplikaĵvokoj (Webhook Proxy), kiuj
+      atingas Home Assistant tra Cloudflare, estas rifuzitaj. Postulas restartigon.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Teama domajno
+        description: Via Cloudflare Zero Trust-teamnomo aŭ domajno, ekzemple myteam
+          aŭ myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Aplikada spektantaro (AUD)-etikedo
+        description: La aplikaĵa spektantara (AUD)-etikedo de la Access-aplikaĵo,
+          el ĝiaj aldonaj agordoj en Cloudflare Zero Trust.
   secret_path:
     name: Anstataŭigo de sekreta vojo
     description: 'Laŭvola kutima HTTP-vojo por la MCP-servilo. Lasu malplena por uzi

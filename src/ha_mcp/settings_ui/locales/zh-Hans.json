@@ -578,6 +578,12 @@
     "addon.disabled_tools.description": "此处列出的工具会被强制关闭，并在网页设置界面（“工具”选项卡）中锁定——在取消此选项之前无法在那里重新启用。少数必备工具（ha_search、ha_get_overview、ha_get_state、ha_report_issue、ha_manage_backup）无法禁用，即使列在此处也会继续运行。ha_get_skill_guide 仅在严格最佳实践模式（enable_strict_mandatory_bps）关闭时才能禁用。以逗号分隔的工具名称（例如 ha_call_event,ha_eval_template）。",
     "addon.pinned_tools.name": "已固定的工具（以逗号分隔）",
     "addon.pinned_tools.description": "此处列出的工具会被锁定为固定——它们显示在“工具”选项卡顶部，且在取消此选项之前无法从网页设置界面取消固定。与工具搜索搭配使用时很有用。以逗号分隔的工具名称。",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "用于通过受 Cloudflare Access 应用程序（例如启用了 Managed OAuth 的应用程序）保护的 Cloudflare 隧道连接到此应用（加载项）的端口。一旦两个字段均已设置，通过 Cloudflare 传入的请求必须包含该应用程序的有效 Access 令牌，否则将收到 403 错误。您的本地网络上的客户端和 Home Assistant Ingress 不需要此令牌。通过 Cloudflare 到达 Home Assistant 的 Webhook 代理应用调用将被拒绝。更改后需要重启。",
+    "addon.cloudflare_access.team_domain.name": "团队域",
+    "addon.cloudflare_access.team_domain.description": "您的 Cloudflare Zero Trust 团队名称或域，例如 myteam 或 myteam.cloudflareaccess.com。",
+    "addon.cloudflare_access.audience.name": "应用程序受众 (AUD) 标签",
+    "addon.cloudflare_access.audience.description": "Access 应用程序的应用程序受众 (AUD) 标签，可在 Cloudflare Zero Trust 的“附加设置 (Additional settings)”中找到。",
     "addon_stable.enable_tool_search.description": "将完整的工具目录替换为基于搜索的发现。可将空闲上下文减少约 90%，至大约 5K 个 token。⚠️ 请勿在具有内置工具搜索/延迟工具功能的客户端（claude.ai、Claude Desktop、Claude Code）中启用此功能 — 两个搜索层会发生冲突，而客户端的内置工具搜索在此类情况下是更好的选择；请将其关闭。工具是否延迟加载取决于您的客户端和模型组合：在您的设置会预先加载完整目录时使用此功能 — 不支持原生延迟工具的模型（例如 Gemini、OpenAI 兼容的本地模型、Claude Haiku）、无论模型如何都内联所有工具架构的客户端（例如 GitHub Copilot CLI），或较小的上下文窗口。某些 Codex 模型和 ChatGPT 也包含延迟工具 — 请直接检查您的客户端/模型以确认其功能，以免不必要地启用此功能。通过 ha_search_tools 查找工具，并通过分类代理（读/写/删除）执行。需要重启应用（add-on）才能生效 — 然后在您的 AI 客户端中重新连接或刷新 MCP 服务器以重新加载工具列表。仅重启应用（add-on）并不会刷新客户端缓存的工具列表；这在更改此处的任何设置后适用。",
     "policies.global.event_decisions.label": "允许从 Home Assistant 事件中进行批准/拒绝",
     "policies.global.event_decisions.help": "默认关闭。开启后，携带待处理请求令牌、决定以及下方 PIN 码的 <code>ha_mcp_approval_response</code> 事件将决定该请求——因此您的通知自动化可以通过手机批准它。启用前需要设置 PIN 码。",
@@ -781,7 +787,7 @@
     },
     "ha_eval_template": {
       "title": "评估模板",
-      "description": "在 Home Assistant 中执行 Jinja2 模板渲染或自动化条件检查。"
+      "description": "在 Home Assistant 中执行 Jinja2 模板渲染、自动化条件检查或触发器等待。"
     },
     "ha_get_app": {
       "title": "获取应用（add-on）",

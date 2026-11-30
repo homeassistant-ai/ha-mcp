@@ -578,6 +578,12 @@
     "addon.disabled_tools.description": "Verktyg som listas här är tvingade att vara avstängda och låsta i webbinställningsgränssnittet (fliken Verktyg) – de kan inte återaktiveras där utan att först avmarkera detta alternativ. En liten uppsättning obligatoriska verktyg (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) kan inte inaktiveras och fortsätter att köras även om de listas här. ha_get_skill_guide kan endast inaktiveras när strikt bästa praxis-läge (enable_strict_mandatory_bps) är avstängt. Kommaseparerade verktygsnamn (t.ex. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Fästa verktyg (kommaseparerade)",
     "addon.pinned_tools.description": "Verktyg som listas här är låsta som fästa – de visas överst på fliken Verktyg och kan inte lossas från webbinställningsgränssnittet utan att först avmarkera detta alternativ. Användbart i kombination med Verktygssökning. Kommaseparerade verktygsnamn.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "För en Cloudflare Tunnel till porten för denna app (tillägg) bakom en Cloudflare Access-applikation, som en med Managed OAuth. När båda fälten har angetts behöver en förfrågan som kommer via Cloudflare en giltig Access-token för den applikation som avses, annars ges 403. Klienter i ditt lokala nätverk och Home Assistant Ingress behöver ingen. Webhook Proxy-approp som når Home Assistant via Cloudflare avvisas. Kräver omstart.",
+    "addon.cloudflare_access.team_domain.name": "Teamdomän",
+    "addon.cloudflare_access.team_domain.description": "Ditt Cloudflare Zero Trust-teamnamn eller domän, till exempel myteam eller myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Applikationens audience-tagg (AUD)",
+    "addon.cloudflare_access.audience.description": "Access-applikationens Application Audience-tagg (AUD), från dess ytterligare inställningar i Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Ersätt hela verktygskatalogen med sökbaserad upptäckt. Minskar inaktiv kontext med ungefär 90 %, till cirka 5K tokens. ⚠️ Aktivera INTE detta i klienter med inbyggd verktygssökning / uppskjutna verktyg (claude.ai, Claude Desktop, Claude Code) – de två söklagren krockar, och klientens inbyggda verktygssökning är det bättre valet där; lämna denna avstängd. Huruvida verktyg skjuts upp beror på din klient- och modellkombination: använd detta när din konfiguration läser in hela katalogen i förväg – modeller utan inbyggda uppskjutna verktyg (t.ex. Gemini, OpenAI-kompatibla lokala modeller, Claude Haiku), klienter som infogar alla verktygsscheman oavsett modell (t.ex. GitHub Copilot CLI), eller mindre kontextfönster. Vissa Codex-modeller och ChatGPT inkluderar också uppskjutna verktyg – kontrollera din klient/modell direkt för att bekräfta dess funktioner så att du inte lämnar detta aktiverat i onödan. Verktyg hittas via ha_search_tools och exekveras via kategoriserade proxyservrar (läs/skriv/ta bort). Kräver omstart av appen (tillägget) för att träda i kraft – återanslut eller uppdatera sedan MCP-servern i din AI-klient så att den läser om verktygslistan. Enbart omstart av appen (tillägget) uppdaterar INTE en klients cachade verktygslista; detta gäller efter att du har ändrat någon inställning här.",
     "policies.global.event_decisions.label": "Tillåt godkännande/nekande från Home Assistant-händelser",
     "policies.global.event_decisions.help": "Av som standard. När funktionen är aktiverad avgör en <code>ha_mcp_approval_response</code>-händelse som innehåller en väntande begärans token, ett beslut och PIN-koden nedan den begäran – så att din egen notifieringsautomatisering kan godkänna den från en telefon. Kräver en PIN-kod innan den kan slås på.",
@@ -750,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Utvärdera Mall",
-      "description": "Kör en Jinja2-mallrendering eller en automationsvillkorskontroll i Home Assistant."
+      "description": "Utför en Jinja2-mallrendering, en kontroll av automatiseringsvillkor eller en utlösarväntan i Home Assistant."
     },
     "ha_get_app": {
       "title": "Hämta appar (tillägg)",

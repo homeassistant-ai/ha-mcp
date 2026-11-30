@@ -305,21 +305,22 @@ configuration:
       vyhledáváním nástrojů. Názvy nástrojů oddělené čárkami.
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: Pro Cloudflare Tunnel směřující na port této aplikace (doplňku) za
+      aplikací Cloudflare Access, jako je například ta s Managed OAuth. Jakmile jsou
+      vyplněna obě pole, požadavek přicházející přes Cloudflare vyžaduje platný přístupový
+      token pro tuto aplikaci, jinak obdrží chybu 403. Klienti v rámci vaší místní
+      sítě a Home Assistant Ingress jej nepotřebují. Volání aplikace Webhook Proxy,
+      která se do Home Assistant dostávají přes Cloudflare, jsou odmítnuta. Vyžaduje
+      restart.
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: Doména týmu
+        description: Název nebo doména vašeho týmu v Cloudflare Zero Trust, například
+          myteam nebo myteam.cloudflareaccess.com.
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: Značka publika aplikace (AUD)
+        description: Značka publika aplikace (AUD) pro aplikaci Access, kterou najdete
+          v jejích Dalších nastaveních v Cloudflare Zero Trust.
   secret_path:
     name: Přepsání tajné cesty
     description: 'Volitelná vlastní HTTP cesta pro server MCP. Ponechte prázdné pro

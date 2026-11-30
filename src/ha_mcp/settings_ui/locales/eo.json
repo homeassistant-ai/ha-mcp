@@ -578,6 +578,12 @@
     "addon.disabled_tools.description": "Iloj listigitaj ĉi tie estas devige malŝaltitaj kaj ŝlositaj en la reta Agorda UI (langeto 'Iloj') — ili ne povas esti re-ebligitaj tie sen unue malaktivigi ĉi tiun opcion. Malgranda aro de devigaj iloj (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) ne povas esti malaktivigitaj kaj daŭre funkcias eĉ se listigitaj ĉi tie. ha_get_skill_guide povas esti malaktivigita nur dum la strikta plejbonaj praktikoj reĝimo (enable_strict_mandatory_bps) estas malŝaltita. Ilnomoj disigitaj per komoj (ekz. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Fiksitaj iloj (disigitaj per komoj)",
     "addon.pinned_tools.description": "Iloj listigitaj ĉi tie estas ŝlositaj fiksitaj — ili aperas ĉe la supro de la langeto 'Iloj' kaj ne povas esti malfiksitaj de la reta Agorda UI sen unue malaktivigi ĉi tiun opcion. Utila kombine kun 'Ilo-Serĉo'. Ilnomoj disigitaj per komoj.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Por Cloudflare Tunnel al la pordo de ĉi tiu aplikaĵo (aldonaĵo) malantaŭ Cloudflare Access-aplikaĵo, kiel unu kun Administrata OAuth. Kiam ambaŭ kampoj estas agorditaj, peto trapasanta Cloudflare bezonas validan Access-ĵetonon por tiu aplikaĵo, aŭ ĝi ricevas 403. Klientoj en via loka reto kaj Home Assistant ingress ne bezonas ĝin. Retmesaĝaj prokuraj aplikaĵvokoj (Webhook Proxy), kiuj atingas Home Assistant tra Cloudflare, estas rifuzitaj. Postulas restartigon.",
+    "addon.cloudflare_access.team_domain.name": "Teama domajno",
+    "addon.cloudflare_access.team_domain.description": "Via Cloudflare Zero Trust-teamnomo aŭ domajno, ekzemple myteam aŭ myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Aplikada spektantaro (AUD)-etikedo",
+    "addon.cloudflare_access.audience.description": "La aplikaĵa spektantara (AUD)-etikedo de la Access-aplikaĵo, el ĝiaj aldonaj agordoj en Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Anstataŭigu la plenan il-katalogon per serĉ-bazita malkovro. Reduktas senchovan kuntekston je ĉirkaŭ 90%, ĝis proksimume 5K tokenoj. ⚠️ NE ebligu ĉi tion en klientoj kun propra enkonstruita il-serĉo / prokrastitaj iloj (claude.ai, Claude Desktop, Claude Code) — la du serĉ-tavoloj konfliktas, kaj la enkonstruita il-serĉo de la kliento estas la pli bona elekto tie; lasu ĉi tion malŝaltita. Ĉu iloj estas prokrastitaj dependas de via kliento kaj modelo-kombinaĵo: uzu ĉi tion kiam via agordo ŝarĝas la plenan katalogon frue — modeloj sen denaskaj prokrastitaj iloj (ekz. Gemini, OpenAI-kongruaj lokaj modeloj, Claude Haiku), klientoj kiuj enlinias ĉiujn il-skemojn sendepende de modelo (ekz. GitHub Copilot CLI), aŭ pli malgrandaj kuntekstaj fenestroj. Kelkaj Codex-modeloj kaj ChatGPT ankaŭ inkluzivas prokrastitajn ilojn — kontrolu rekte vian klienton/modelon por konfirmi ties funkciojn, por ke vi ne lasu ĉi tion ebligita senbezone. Iloj estas trovitaj per ha_search_tools kaj ekzekutitaj per kategoriigitaj prokurserviloj (legado/skribado/forigo). Postulas restartigon de la programo (aldonaĵo) por ekvalidi — tiam reKonekti aŭ aktualigi la MCP-servilon en via AI-kliento por ke ĝi reŝarĝu la il-liston. Restartigi la programon (aldonaĵo) sole NE aktualigas la kaŝmemoritan il-liston de kliento; ĉi tio aplikiĝas post ŝanĝo de iu ajn agordo ĉi tie.",
     "policies.global.event_decisions.label": "Permesi aprobon/malaprobon per Home Assistant eventoj",
     "policies.global.event_decisions.help": "Malŝaltite defaŭlte. Dum ĝi estas ŝaltita, evento <code>ha_mcp_approval_response</code> enhavanta la signon de pritraktata peto, decidon kaj la suban PIN-kodon decidas pri tiu peto — do via propra sciiga aŭtomatigo povas aprobi ĝin de telefono. Postulas PIN-kodon antaŭ ol ĝi povas esti ŝaltita.",
@@ -750,7 +756,7 @@
     },
     "ha_eval_template": {
       "title": "Taksi Ŝablonon",
-      "description": "Plenumi Jinja2-ŝablonan rendorigon, aŭ aŭtomatigan kondiĉan kontrolon, en Home Assistant."
+      "description": "Plenumi Jinja2-ŝablonan renderadon, aŭtomatigan kondiĉan kontrolon, aŭ ekigilan atendon en Home Assistant."
     },
     "ha_get_app": {
       "title": "Akiri programojn (aldonaĵojn)",

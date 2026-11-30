@@ -100,21 +100,18 @@ configuration:
     description: 此处列出的工具会被锁定为固定——它们显示在“工具”选项卡顶部，且在取消此选项之前无法从网页设置界面取消固定。与工具搜索搭配使用时很有用。以逗号分隔的工具名称。
   cloudflare_access:
     name: Cloudflare Access
-    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
-      Cloudflare Access application, such as one with Managed OAuth. Once both fields
-      are set, a request that comes through Cloudflare needs a valid Access token
-      for that application, or it gets 403. Clients on your local network and Home
-      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
-      through Cloudflare are refused. Requires restart.
+    description: 用于通过受 Cloudflare Access 应用程序（例如启用了 Managed OAuth 的应用程序）保护的 Cloudflare
+      隧道连接到此应用（加载项）的端口。一旦两个字段均已设置，通过 Cloudflare 传入的请求必须包含该应用程序的有效 Access 令牌，否则将收到
+      403 错误。您的本地网络上的客户端和 Home Assistant Ingress 不需要此令牌。通过 Cloudflare 到达 Home Assistant
+      的 Webhook 代理应用调用将被拒绝。更改后需要重启。
     fields:
       team_domain:
-        name: Team domain
-        description: Your Cloudflare Zero Trust team name or domain, for example myteam
-          or myteam.cloudflareaccess.com.
+        name: 团队域
+        description: 您的 Cloudflare Zero Trust 团队名称或域，例如 myteam 或 myteam.cloudflareaccess.com。
       audience:
-        name: Application audience (AUD) tag
-        description: The Access application's Application Audience (AUD) tag, from
-          its Additional settings in Cloudflare Zero Trust.
+        name: 应用程序受众 (AUD) 标签
+        description: Access 应用程序的应用程序受众 (AUD) 标签，可在 Cloudflare Zero Trust 的“附加设置 (Additional
+          settings)”中找到。
   secret_path:
     name: 密钥路径覆盖
     description: 'MCP 服务器的可选自定义 HTTP 路径。留空则使用自动生成的安全路径。
