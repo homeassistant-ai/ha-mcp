@@ -6,6 +6,7 @@ $ErrorActionPreference = "Stop"
 
 $StdioNotice = "Local stdio is deprecated and unsupported. Migrate to the HA-MCP integration (recommended) or a Docker or uvx (Python) server: https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio"
 Write-Host $StdioNotice -ForegroundColor Yellow
+Write-Host "This installer replaces an existing Claude Desktop config; other MCP servers in it are kept only in a backup copy." -ForegroundColor Yellow
 
 # Configuration: detect which Claude Desktop variant is installed so the
 # config lands where Claude will actually read it. Get-AppxPackage queries
@@ -129,6 +130,7 @@ if (Test-Path $ConfigFile) {
     # Use .NET to write UTF-8 without BOM (PowerShell's -Encoding UTF8 adds BOM which breaks JSON parsers)
     [System.IO.File]::WriteAllText($ConfigFile, $JsonConfig)
     Write-Host "  Configuration updated successfully" -ForegroundColor White
+    Write-Host "  Warning: the config was replaced. Any other MCP servers and settings it held are only in the backup above; copy them back if you need them." -ForegroundColor Yellow
 } else {
     # Create new config file
     # Use .NET to write UTF-8 without BOM (PowerShell's -Encoding UTF8 adds BOM which breaks JSON parsers)
