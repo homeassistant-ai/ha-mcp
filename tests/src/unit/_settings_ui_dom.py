@@ -136,6 +136,8 @@ def _min_dom_row_tail(el_id: str) -> str | None:
         "policy-clear-pin-btn",
     ):
         return f'<button id="{el_id}"></button>'
+    if el_id == "localStdioWarning":
+        return f'<div id="{el_id}" hidden></div>'
     return f'<div id="{el_id}"></div>'
 
 
