@@ -26,6 +26,13 @@ Want to test the latest changes before the biweekly stable release? The dev chan
 
 ## Installation Methods
 
+The commands below start the HTTP server on every network interface at
+`/mcp`. For a client on the same machine, bind it to that machine: set
+`MCP_HOST=127.0.0.1` for uvx, pip and uv, or publish the port as
+`-p 127.0.0.1:8086:8086` for Docker. For clients on other machines, set a
+high-entropy `MCP_SECRET_PATH`; the
+[Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates one.
+
 ### uvx (Recommended)
 
 The simplest method - no installation required, no virtual environments, just run:

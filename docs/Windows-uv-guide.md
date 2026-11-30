@@ -12,10 +12,14 @@ Go to [claude.ai](https://claude.ai) and create a free account.
 
 Open the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/), choose **uvx (Python)** or **Docker**, and select Claude Desktop. Use `https://ha-mcp-demo-server.qc-h.net` for the Home Assistant URL and `demo` for the token. Start the HTTP server and copy the generated client configuration into Claude Desktop.
 
-Claude Desktop reads `%APPDATA%\Claude\claude_desktop_config.json`. If you installed it from the **Microsoft Store**, run this in PowerShell to find your config path:
+Claude Desktop reads `%APPDATA%\Claude\claude_desktop_config.json`. If you installed it from the **Microsoft Store**, run this in PowerShell to find your config path (current Store builds use `%LOCALAPPDATA%\Claude-Data`, older ones the package's `LocalCache`):
 
 ```powershell
-$pkg = Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue | Select-Object -First 1; if ($pkg) { "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\Claude\claude_desktop_config.json" } else { "$env:APPDATA\Claude\claude_desktop_config.json" }
+$pkg = Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue | Select-Object -First 1
+$dirs = @("$env:APPDATA\Claude")
+if ($pkg) { $dirs = @("$env:LOCALAPPDATA\Claude-Data\$($pkg.PackageFamilyName)", "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\Claude") }
+$dir = @($dirs | Where-Object { Test-Path $_ })[0]; if (-not $dir) { $dir = $dirs[0] }
+"$dir\claude_desktop_config.json"
 ```
 
 ## Step 3: Install or Restart Claude Desktop

@@ -18,7 +18,14 @@ try {
 }
 
 if ($ClaudeAppx) {
-    $ConfigDir = "$env:LOCALAPPDATA\Packages\$($ClaudeAppx.PackageFamilyName)\LocalCache\Roaming\Claude"
+    # Current Store builds keep their data in Claude-Data; older ones in the
+    # package's LocalCache. Use whichever exists, newest layout first.
+    $StoreDirs = @(
+        "$env:LOCALAPPDATA\Claude-Data\$($ClaudeAppx.PackageFamilyName)",
+        "$env:LOCALAPPDATA\Packages\$($ClaudeAppx.PackageFamilyName)\LocalCache\Roaming\Claude"
+    )
+    $ConfigDir = @($StoreDirs | Where-Object { Test-Path $_ })[0]
+    if (-not $ConfigDir) { $ConfigDir = $StoreDirs[0] }
     $DetectedVariant = "Microsoft Store install"
 } else {
     # Fallback for environments where Get-AppxPackage isn't usable (e.g.,
@@ -27,7 +34,10 @@ if ($ClaudeAppx) {
     # SKU, and require LocalCache\Roaming\Claude to exist so we don't write
     # into a "zombie" folder left behind after an MSIX uninstall.
     $MsixPackage = Get-ChildItem "$env:LOCALAPPDATA\Packages" -Filter "Claude_pzs8sxrjxfjjc" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($MsixPackage -and (Test-Path "$($MsixPackage.FullName)\LocalCache\Roaming\Claude")) {
+    if ($MsixPackage -and (Test-Path "$env:LOCALAPPDATA\Claude-Data\Claude_pzs8sxrjxfjjc")) {
+        $ConfigDir = "$env:LOCALAPPDATA\Claude-Data\Claude_pzs8sxrjxfjjc"
+        $DetectedVariant = "Microsoft Store install"
+    } elseif ($MsixPackage -and (Test-Path "$($MsixPackage.FullName)\LocalCache\Roaming\Claude")) {
         $ConfigDir = "$($MsixPackage.FullName)\LocalCache\Roaming\Claude"
         $DetectedVariant = "Microsoft Store install"
     } else {
