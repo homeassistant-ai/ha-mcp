@@ -191,27 +191,28 @@ def flows(
 
 
 @pytest.fixture
-async def client(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, flows: None
-) -> AsyncIterator[HomeAssistantClient]:
-    """The server's client on a ``hass`` that serves flows and their strings."""
+async def serving(hass: HomeAssistant, flows: None) -> AsyncIterator[None]:
+    """A ``hass`` that serves the flows and their strings."""
     assert await async_setup_component(hass, "config", {})
     answer_translations(hass)
-    yield component_core_client
+    yield
     await hass.async_block_till_done()
 
 
 @pytest.fixture
-async def text_client(
-    hass: HomeAssistant, flow_client: HomeAssistantClient, flows: None
-) -> AsyncIterator[HomeAssistantClient]:
+def client(
+    component_core_client: HomeAssistantClient, serving: None
+) -> HomeAssistantClient:
+    """The server's client, with the component, on the serving ``hass``."""
+    return component_core_client
+
+
+@pytest.fixture
+def text_client(flow_client: HomeAssistantClient, serving: None) -> HomeAssistantClient:
     """``client`` with and without the component. With it, Core's formatter
     reads the strings in process, so the server reads none over WebSocket;
     without it, the server looks them up."""
-    assert await async_setup_component(hass, "config", {})
-    answer_translations(hass)
-    yield flow_client
-    await hass.async_block_till_done()
+    return flow_client
 
 
 def _entry(hass: HomeAssistant, **data: Any) -> MockConfigEntry:
