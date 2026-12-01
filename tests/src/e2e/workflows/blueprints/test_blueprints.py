@@ -165,28 +165,6 @@ class TestBlueprintManagement:
 
             logger.info("ha_manage_blueprints (list) for script domain succeeded")
 
-    async def test_list_blueprints_invalid_domain(self, mcp_client):
-        """
-        Test: List blueprints with invalid domain
-
-        Validates proper error handling for invalid domain parameter.
-        """
-        logger.info("Testing ha_manage_blueprints with invalid domain...")
-
-        async with MCPAssertions(mcp_client) as mcp:
-            # Try to list blueprints with invalid domain
-            result = await mcp.call_tool_failure(
-                "ha_manage_blueprints",
-                {"action": "list", "domain": "invalid_domain"},
-                expected_error="Invalid domain",
-            )
-
-            # Verify error response includes valid domains
-            assert "valid_domains" in result, (
-                "Error response should include valid domains"
-            )
-            logger.info("ha_manage_blueprints properly rejects invalid domain")
-
     async def test_get_blueprint_details(self, mcp_client):
         """
         Test: Get blueprint details
@@ -277,27 +255,6 @@ class TestBlueprintManagement:
                 "Error response should include a suggestion"
             )
             logger.info("ha_manage_blueprints properly handles non-existent blueprint")
-
-    async def test_get_blueprint_invalid_domain(self, mcp_client):
-        """
-        Test: Get blueprint with invalid domain
-
-        Validates proper error handling for invalid domain parameter.
-        """
-        logger.info("Testing ha_manage_blueprints with invalid domain...")
-
-        async with MCPAssertions(mcp_client) as mcp:
-            # Try with invalid domain
-            result = await mcp.call_tool_failure(
-                "ha_manage_blueprints",
-                {"action": "get", "path": "some/path.yaml", "domain": "invalid_domain"},
-                expected_error="Invalid domain",
-            )
-
-            assert "valid_domains" in result, (
-                "Error response should include valid domains"
-            )
-            logger.info("ha_manage_blueprints properly rejects invalid domain")
 
     async def test_import_blueprint_invalid_url(self, mcp_client):
         """

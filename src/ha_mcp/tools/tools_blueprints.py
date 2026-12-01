@@ -3,8 +3,9 @@ Blueprint management tools for Home Assistant.
 
 This module provides a single tool for the blueprint lifecycle: listing,
 reading, importing, saving, deleting, and rendering a standalone config from an
-installed automation or script blueprint. The import and save write paths
-live in ``blueprint_write``; the YAML-text tier ladder in ``blueprint_sources``.
+installed blueprint, in every domain Core keeps blueprints for. The import and
+save write paths live in ``blueprint_write``; the YAML-text tier ladder in
+``blueprint_sources``.
 """
 
 import logging
@@ -28,6 +29,7 @@ from .blueprint_write import (
     write_blueprint,
 )
 from .coercion import JSON_STRING_COERCION
+from .component_api import COMPONENT_INSTALL_HINT, ask_component
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -65,14 +67,17 @@ class BlueprintConsumers(NamedTuple):
     answered: bool
 
 
-_VALID_DOMAINS = ("automation", "script")
+# HA-MCP's own config tools for a blueprint's consumers, and the parameter
+# each set tool keys its target on. Consumers in another domain (template
+# entities) are configured in YAML.
+_CONSUMER_ID_PARAMS = {"automation": "entity_id", "script": "script_id"}
 
-# The reference lookup is always secondary to the action the caller asked
-# for -- it enriches a refused delete, or adds ``used_by`` to a get -- so
-# inheriting send_command's 30s default would make either hang far longer
-# than the operation itself. Same reasoning and same leash as
-# ``smart_search/graph.py``'s ``_GRAPH_TIMEOUT_S``. Popped by the client;
-# never reaches Home Assistant.
+# The consumer lookup (the component's, then ``search/related``) is always
+# secondary to the action the caller asked for -- it enriches a refused
+# delete, or adds ``used_by`` to a get -- so inheriting send_command's 30s
+# default would make either hang far longer than the operation itself. Same
+# reasoning and same leash as ``smart_search/graph.py``'s
+# ``_GRAPH_TIMEOUT_S``. Popped by the client; never reaches Home Assistant.
 _RELATED_TIMEOUT_S = 5.0
 
 
@@ -86,40 +91,28 @@ class BlueprintTools:
     def _format_blueprint_list(
         blueprints_data: dict[str, Any], domain: str
     ) -> dict[str, Any]:
-        """Format blueprint data into list response structure.
+        """The ``{"success": True, "data": {...}}`` envelope of one domain's list.
 
-        Args:
-            blueprints_data: Raw blueprint data from WebSocket API
-            domain: Blueprint domain (automation or script)
-
-        Returns:
-            The canonical ``{"success": True, "data": {...}}`` envelope
-            carrying the blueprints list, count, and domain.
+        Each row carries what Core lists: a loaded blueprint's name,
+        description, author and source URL, or the error of one Core could not
+        load, so a broken file still shows up to be repaired.
         """
         blueprints = []
-        for bp_path, metadata in blueprints_data.items():
-            blueprint_info = {
-                "path": bp_path,
-                "domain": domain,
-                "name": metadata.get(
-                    "name", bp_path.split("/")[-1].replace(".yaml", "")
-                ),
-            }
-
-            # Add optional metadata if available
-            if "metadata" in metadata:
-                meta = metadata["metadata"]
+        for bp_path, row in blueprints_data.items():
+            blueprint_info: dict[str, Any] = {"path": bp_path, "domain": domain}
+            if "metadata" in row:
+                meta = row["metadata"]
                 blueprint_info.update(
                     {
-                        "description": meta.get("description"),
-                        "source_url": meta.get("source_url"),
-                        "author": meta.get("author"),
+                        key: meta.get(key)
+                        for key in ("name", "description", "source_url", "author")
                     }
                 )
-
+            else:
+                blueprint_info["error"] = row.get("error")
             blueprints.append(blueprint_info)
 
-        return {
+        result: dict[str, Any] = {
             "success": True,
             "data": {
                 "domain": domain,
@@ -127,6 +120,13 @@ class BlueprintTools:
                 "blueprints": blueprints,
             },
         }
+        if not blueprints:
+            result["warnings"] = [
+                f"Home Assistant lists no blueprints for domain '{domain}'. It "
+                "answers the same for a domain it keeps no blueprints for, such "
+                "as a misspelt one."
+            ]
+        return result
 
     @tool(
         name="ha_manage_blueprints",
@@ -180,8 +180,9 @@ class BlueprintTools:
             str,
             Field(
                 description=(
-                    "Blueprint domain: 'automation' or 'script'. Ignored by "
-                    "action='import' — the blueprint file declares its own domain."
+                    "Blueprint domain: 'automation', 'script' or 'template'. "
+                    "Ignored by action='import' — the blueprint file declares "
+                    "its own domain."
                 ),
                 default="automation",
             ),
@@ -229,8 +230,8 @@ class BlueprintTools:
             Field(
                 description=(
                     "Write over an already-installed blueprint "
-                    "(action='import' / 'save'). Home Assistant reloads every "
-                    "automation/script using it."
+                    "(action='import' / 'save'). Home Assistant reloads "
+                    "everything built on it."
                 ),
                 default=False,
             ),
@@ -256,23 +257,23 @@ class BlueprintTools:
     ) -> dict[str, Any]:
         """Manage Home Assistant blueprints — list, read, import, save, delete, or render a standalone config.
 
-        One interface for the whole blueprint lifecycle in the ``automation``
-        and ``script`` domains.
+        One interface for the whole blueprint lifecycle.
 
         DO NOT use this to create an automation or script FROM a blueprint —
         that is ``ha_config_set_automation`` / ``ha_config_set_script`` with a
-        ``use_blueprint`` config.
+        ``use_blueprint`` config. Template entities built on a blueprint are
+        configured in YAML.
 
         To duplicate a blueprint, ``get`` it and ``save`` its ``yaml`` under a
         new ``path``; to edit one in place, ``get`` it, change the text, and
         ``save`` it back to the same ``path`` with ``overwrite=True``.
 
-        ``get`` also reports ``used_by``: the automations or scripts built on
-        the blueprint, which is the UI's "Show automations using this
-        blueprint". Check it before deleting — Home Assistant refuses to delete a
-        blueprint anything still uses (the error lists the consumers), and it
-        goes on counting a consumer that has since taken control of its own
-        config until that consumer is removed.
+        ``get`` also reports ``used_by``: the entities built on the blueprint,
+        which is the UI's "Show automations using this blueprint". Check it
+        before deleting — Home Assistant refuses to delete a blueprint anything
+        still uses (the error lists the consumers), and it goes on counting a
+        consumer that has since taken control of its own config until that
+        consumer is removed.
 
         CAVEATS: ``get`` returns the on-disk YAML only when something can read
         it — an in-process server, the ha_mcp_tools component, the File & YAML
@@ -300,11 +301,6 @@ class BlueprintTools:
         to clear consumers blocking a delete, ``ha_search`` to find them.
         """
         try:
-            # import takes its domain from the blueprint file, so a stray
-            # value must not refuse an otherwise valid call.
-            if action != "import":
-                self._validate_domain(domain)
-
             if action == "list":
                 return await self._list_blueprints(domain)
             if action == "get":
@@ -347,18 +343,6 @@ class BlueprintTools:
             return None  # unreachable: exception_to_structured_error always raises
 
     # --- Shared validation / lookups --------------------------------------
-
-    @staticmethod
-    def _validate_domain(domain: str) -> None:
-        """Reject a domain Home Assistant has no blueprint store for."""
-        if domain not in _VALID_DOMAINS:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"Invalid domain '{domain}'. Must be one of: {', '.join(_VALID_DOMAINS)}",
-                    context={"domain": domain, "valid_domains": list(_VALID_DOMAINS)},
-                )
-            )
 
     @staticmethod
     def _require(value: str | None, name: str, action: str) -> str:
@@ -439,26 +423,21 @@ class BlueprintTools:
 
         ``used_by`` answers the UI's "Show automations using this blueprint"
         without having to attempt a delete and read the refusal. It comes from
-        the same ``search/related`` lookup that refusal uses, so the two cannot
-        disagree; when Home Assistant does not answer it, the key is omitted
-        and a warning says so rather than letting an absent key read as "no
-        automation uses this".
+        ``_blueprint_consumers``, the lookup a refused delete uses, so the two
+        cannot disagree; when nothing answers it, the key is omitted and a
+        warning says so rather than letting an absent key read as "nothing
+        uses this".
         """
         blueprints_data = await self._require_installed(domain, path)
 
         blueprint_data = blueprints_data[path]
-        data: dict[str, Any] = {
-            "path": path,
-            "domain": domain,
-            "name": blueprint_data.get(
-                "name", path.rsplit("/", maxsplit=1)[-1].replace(".yaml", "")
-            ),
-        }
+        data: dict[str, Any] = {"path": path, "domain": domain}
         result: dict[str, Any] = {"success": True, "data": data}
 
         source_url: str | None = None
         if "metadata" in blueprint_data:
             meta = blueprint_data["metadata"]
+            data["name"] = meta.get("name")
             data["metadata"] = {
                 "name": meta.get("name"),
                 "description": meta.get("description"),
@@ -471,6 +450,9 @@ class BlueprintTools:
                 data["inputs"] = meta["input"]
             raw_source_url = meta.get("source_url")
             source_url = raw_source_url if isinstance(raw_source_url, str) else None
+        else:
+            # Core could not load it; the text below is what to repair.
+            data["error"] = blueprint_data.get("error")
 
         # Core's blueprint/list returns metadata only (never a body or the file
         # text), so both come from the tier ladder in ``blueprint_sources``.
@@ -483,9 +465,10 @@ class BlueprintTools:
             data["used_by"] = consumers.entity_ids
         else:
             result.setdefault("warnings", []).append(
-                "Home Assistant did not answer the reference lookup, so the "
-                f"{domain}s using this blueprint are unknown — 'used_by' is "
-                "omitted rather than reported as empty."
+                "Neither the ha_mcp_tools component nor Home Assistant's "
+                "reference lookup answered, so what uses this blueprint is "
+                "unknown — 'used_by' is omitted rather than reported as empty. "
+                f"{COMPONENT_INSTALL_HINT}"
             )
         return result
 
@@ -543,10 +526,10 @@ class BlueprintTools:
     ) -> NoReturn:
         """Map a failed blueprint/delete onto a structured error.
 
-        Core raises ``BlueprintInUse`` ("Blueprint in use") while any
-        automation/script still references the blueprint. That is a lock, not
-        a service fault, so it becomes ``RESOURCE_LOCKED`` carrying the
-        consumers the caller has to clear first.
+        Core raises ``BlueprintInUse`` ("Blueprint in use") while anything
+        still references the blueprint. That is a lock, not a service fault,
+        so it becomes ``RESOURCE_LOCKED`` carrying the consumers the caller
+        has to clear first.
         """
         message = error_text(response, "Failed to delete blueprint")
         # ws_delete_blueprint answers a file failure itself (unknown_error);
@@ -565,24 +548,8 @@ class BlueprintTools:
             )
 
         consumers = await self._blueprint_consumers(domain, path)
-        remove_tool = f"ha_config_remove_{domain}"
-        set_tool = f"ha_config_set_{domain}"
-        # The two set tools key their target differently; name the real
-        # parameter so the call shape shown is one that validates.
-        id_param = "entity_id" if domain == "automation" else "script_id"
         suggestions = [
-            (
-                f"Delete the {domain}s that use it with {remove_tool}, or re-point "
-                f"them at another blueprint with {set_tool}"
-            ),
-            (
-                f"Removing the {domain}s is what frees the blueprint. Taking "
-                f"control of them ({set_tool}({id_param}=<{domain} id>, "
-                "take_control_of_blueprint=True)) "
-                "converts them to standalone configs but does NOT release the "
-                f"blueprint: Home Assistant keeps counting a converted {domain} "
-                "as a user until it is removed"
-            ),
+            *self._consumer_remedies(domain),
             (
                 f'Then retry: ha_manage_blueprints(action="delete", domain="{domain}", '
                 f'path="{path}", confirm=True)'
@@ -598,8 +565,9 @@ class BlueprintTools:
             detail = "reported as in use by Home Assistant"
             suggestions.insert(
                 0,
-                f"Home Assistant did not answer the reference lookup — use "
-                f'ha_search(query="{path}") to find the {domain}s using it',
+                "What uses it could not be looked up: neither the ha_mcp_tools "
+                "component nor Home Assistant's reference lookup answered. Try "
+                f'ha_search(query="{path}"). {COMPONENT_INSTALL_HINT}',
             )
         raise_tool_error(
             create_error_response(
@@ -614,7 +582,57 @@ class BlueprintTools:
             )
         )
 
+    @staticmethod
+    def _consumer_remedies(domain: str) -> list[str]:
+        """How to free a blueprint its consumers hold: with HA-MCP's tools
+        where it has them, otherwise in YAML."""
+        id_param = _CONSUMER_ID_PARAMS.get(domain)
+        if id_param is None:
+            return [
+                f"Edit the YAML configuration of the {domain} entities that use "
+                "it: remove them, or re-point them at another blueprint"
+            ]
+        remove_tool = f"ha_config_remove_{domain}"
+        set_tool = f"ha_config_set_{domain}"
+        return [
+            (
+                f"Delete the {domain}s that use it with {remove_tool}, or re-point "
+                f"them at another blueprint with {set_tool}"
+            ),
+            (
+                f"Removing the {domain}s is what frees the blueprint. Taking "
+                f"control of them ({set_tool}({id_param}=<{domain} id>, "
+                "take_control_of_blueprint=True)) "
+                "converts them to standalone configs but does NOT release the "
+                f"blueprint: Home Assistant keeps counting a converted {domain} "
+                "as a user until it is removed"
+            ),
+        ]
+
     async def _blueprint_consumers(self, domain: str, path: str) -> BlueprintConsumers:
+        """Ask Home Assistant which entities use ``path``.
+
+        The component answers with the lookup the owning integration uses
+        itself, for every domain that has one; ``search/related`` has
+        automation and script blueprints only, so without the component the
+        consumers of a template blueprint are unknown.
+        """
+        try:
+            answer = await ask_component(
+                self._client,
+                "blueprint_consumers",
+                domain=domain,
+                path=path,
+                _wait_timeout=_RELATED_TIMEOUT_S,
+            )
+        except HomeAssistantConnectionError:
+            answer = None
+        entity_ids = answer.get("entity_ids") if answer else None
+        if isinstance(entity_ids, list):
+            return BlueprintConsumers(entity_ids, True)
+        return await self._related_consumers(domain, path)
+
+    async def _related_consumers(self, domain: str, path: str) -> BlueprintConsumers:
         """Ask HA's reference graph which entities use ``path``.
 
         Only the bucket named by the blueprint's own domain is read. Core's
@@ -634,7 +652,10 @@ class BlueprintTools:
                     "item_type": f"{domain}_blueprint",
                     "item_id": path,
                     "_wait_timeout": _RELATED_TIMEOUT_S,
-                }
+                },
+                # Core's search has no item type for some blueprint domains
+                # (template); that refusal is an expected "unknown".
+                expected_error_codes=frozenset({"invalid_format"}),
             )
         except HomeAssistantConnectionError as exc:
             # The only class that escapes ``send_websocket_message``: it turns

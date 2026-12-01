@@ -19,6 +19,7 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools import (
     automation_config,
+    blueprint_checks,
     card_definitions,
     config_entry_health,
     config_file_items,
@@ -143,6 +144,8 @@ async def test_every_command_is_registered_and_config_get_is_not(
         todo_items.WS_TODO_ITEM,
         update_entities.WS_UPDATE_ENTITIES,
         automation_config.WS_AUTOMATION_CONFIG,
+        blueprint_checks.WS_BLUEPRINT_VALIDATE,
+        blueprint_checks.WS_BLUEPRINT_CONSUMERS,
         config_references.WS_CONFIG_REFERENCES,
         config_file_items.WS_CONFIG_FILE_ITEMS,
         loaded_config.WS_LOADED_CONFIG,
@@ -308,7 +311,6 @@ async def test_well_formed_parameters_are_accepted(
         (c.WS_STATES, {"entity_ids": [1, 2]}),
         (c.WS_BLUEPRINT_GET, {"path": "x.yaml"}),
         (c.WS_BLUEPRINT_GET, {"domain": "automation"}),
-        (c.WS_BLUEPRINT_GET, {"domain": "scene", "path": "x.yaml"}),
         (c.WS_DEVICE_GET, {}),
         (c.WS_DEVICE_GET, {"device_id": 5}),
         (c.WS_DEVICE_GET, {"device_id": "d1", "include_entities": "yes"}),

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import yaml  # type: ignore[import-untyped]
-from homeassistant.components.blueprint.const import BLUEPRINT_FOLDER
+from homeassistant.components.blueprint.const import DOMAIN as BLUEPRINT_DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -112,7 +112,8 @@ _UNREADABLE_BLUEPRINT = _BlueprintFile(None, None)
 def _read_blueprint_file(hass: HomeAssistant, domain: str, path: str) -> _BlueprintFile:
     """Resolve + jail + read + parse one blueprint YAML file, reading it once.
 
-    Blueprint files live under ``<config>/blueprints/<domain>/``. The requested
+    Blueprint files live in the folder of Core's blueprint store for
+    ``domain``. The requested
     ``path`` is joined under that root and resolved symlink-safe (mirrors the
     file-tool jail's ``_resolves_within`` — resolve the RAW input, following
     symlinks, THEN check containment, so ``<root>/<symlink>/..`` cannot escape). A
@@ -127,12 +128,13 @@ def _read_blueprint_file(hass: HomeAssistant, domain: str, path: str) -> _Bluepr
     ``None``, so no resolved secret plaintext can ever enter the returned body
     (defense in depth — blueprints use ``!input``, not ``!secret``).
     """
-    config = getattr(hass, "config", None)
-    path_fn = getattr(config, "path", None)
-    if not callable(path_fn):
+    # The jail root comes from Core's store, never from the caller's string,
+    # so a domain such as ``..`` finds no store and reads nothing.
+    blueprints = (hass.data.get(BLUEPRINT_DOMAIN) or {}).get(domain)
+    if blueprints is None:
         return _UNREADABLE_BLUEPRINT
     try:
-        base = Path(path_fn(BLUEPRINT_FOLDER, domain))
+        base = blueprints.blueprint_folder
         candidate = Path(path) if path.startswith("/") else base / path
         real = candidate.resolve()
         base_real = base.resolve()

@@ -18,6 +18,7 @@
         "recorder",
         "search",
         "system_log",
+        "template",
         "trace"
     ],
     "categories": [

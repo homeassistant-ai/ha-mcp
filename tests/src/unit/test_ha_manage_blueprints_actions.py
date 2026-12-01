@@ -26,6 +26,7 @@ from ha_mcp.tools.tools_blueprints import BlueprintTools
 
 from ._blueprint_actions_core import (
     BEDTIME,
+    BEDTIME_SCRIPTS,
     MOTION,
     NO_INPUTS,
     PATH,
@@ -297,14 +298,7 @@ async def test_get_used_by_follows_the_script_domain(
     await set_up_core(
         hass,
         {f"script/{SCRIPT_PATH}": BEDTIME},
-        scripts={
-            "bedtime": {
-                "use_blueprint": {
-                    "path": SCRIPT_PATH,
-                    "input": {"light": "light.hall"},
-                }
-            }
-        },
+        scripts=BEDTIME_SCRIPTS,
         search=True,
     )
 
@@ -314,6 +308,23 @@ async def test_get_used_by_follows_the_script_domain(
 
     assert result["data"]["used_by"] == ["script.bedtime"]
     assert frames(sent, "search/related")[0]["item_type"] == "script_blueprint"
+
+
+async def test_the_component_names_a_script_blueprints_consumers(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, sent: AsyncMock
+) -> None:
+    """Core's script lookup answers through the component; search/related is
+    not asked."""
+    await set_up_core(
+        hass,
+        {f"script/{SCRIPT_PATH}": BEDTIME},
+        scripts=BEDTIME_SCRIPTS,
+    )
+
+    result = await _get(component_core_client, SCRIPT_PATH, domain="script")
+
+    assert result["data"]["used_by"] == ["script.bedtime"]
+    assert frames(sent, "search/related") == []
 
 
 # ------------------------------------------------------- parameters and delete
@@ -338,18 +349,6 @@ async def test_required_parameter_missing(
 
     assert body["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
     assert f"'{missing}' is required for action='{action}'" in body["error"]["message"]
-    sent.assert_not_called()
-
-
-async def test_invalid_domain_rejected(
-    core_client: HomeAssistantClient, sent: AsyncMock
-) -> None:
-    body = await rejected_call_body(
-        BlueprintTools(core_client).ha_manage_blueprints(action="list", domain="light")
-    )
-
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "Invalid domain 'light'" in body["error"]["message"]
     sent.assert_not_called()
 
 
@@ -511,14 +510,7 @@ async def test_delete_in_use_script_blueprint_names_script_tools(
     await set_up_core(
         hass,
         {f"script/{SCRIPT_PATH}": BEDTIME},
-        scripts={
-            "bedtime": {
-                "use_blueprint": {
-                    "path": SCRIPT_PATH,
-                    "input": {"light": "light.hall"},
-                }
-            }
-        },
+        scripts=BEDTIME_SCRIPTS,
         search=True,
     )
 

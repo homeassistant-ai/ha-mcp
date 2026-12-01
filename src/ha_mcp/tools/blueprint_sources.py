@@ -127,9 +127,12 @@ def parse_blueprint_body(text: str) -> dict[str, Any] | None:
 def _read_jailed_blueprint(config_dir: str, domain: str, path: str) -> str | None:
     """Read ``<config_dir>/blueprints/<domain>/<path>``, or ``None``.
 
-    The jail mirrors the component's ``_read_blueprint_file``: resolve the RAW
-    candidate (following symlinks) and the base, then require containment, so a
-    symlink inside the blueprints directory cannot point out of it. An absolute
+    The containment check mirrors the component's ``_read_blueprint_file``:
+    resolve the RAW candidate (following symlinks) and the base, then require
+    containment, so a symlink inside the blueprints directory cannot point out
+    of it. Unlike the component's, the base is built from ``domain``: callers
+    pass only a domain Core keeps blueprints for (one ``get`` found the
+    blueprint listed under, or a backup handler's own). An absolute
     ``path`` is rejected before any resolution. A missing file, a non-file
     target, or an unreadable one yields ``None`` — the caller falls to the next
     tier rather than raising.

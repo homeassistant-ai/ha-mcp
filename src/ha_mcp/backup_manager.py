@@ -408,17 +408,14 @@ _MAX_SAME_SECOND = 100
 # write_file rejects config files. It backs the pre-restore safety snapshot and
 # the legacy-store restore (#1579).
 #
-# ``blueprint_automation`` / ``blueprint_script`` snapshot the blueprint's raw
-# YAML text (#2329): core stores blueprints as files, and ``blueprint/save``
-# takes the same YAML string back, so the round trip is text on both ends.
+# ``blueprint_<domain>`` snapshots the blueprint's raw YAML text (#2329): core
+# stores blueprints as files, and ``blueprint/save`` takes the same YAML string
+# back, so the round trip is text on both ends. ``_TEXT_DOMAINS`` is built at
+# import and handler registration does not ask Core, so the domains are a fixed
+# list of Core's three blueprint stores.
+_BLUEPRINT_DOMAINS = ("automation", "script", "template")
 _TEXT_DOMAINS = frozenset(
-    {
-        "file",
-        "yaml",
-        "yaml_file",
-        "blueprint_automation",
-        "blueprint_script",
-    }
+    {"file", "yaml", "yaml_file", *(f"blueprint_{d}" for d in _BLUEPRINT_DOMAINS)}
 )
 
 # Pre-#1579 backups (``.ha_mcp_tools_backups/*.bak``) are surfaced through the
@@ -3338,7 +3335,7 @@ def register_default_handlers(mgr: BackupManager, _client: Any) -> None:
     mgr.register(DomainHandler("yaml_file", _fetch_file_as_stored, _restore_yaml_file))
     # Blueprint files (#2329): the pre-write snapshot for
     # ha_manage_blueprints(action="delete" / "save").
-    for blueprint_domain in ("automation", "script"):
+    for blueprint_domain in _BLUEPRINT_DOMAINS:
         mgr.register(
             DomainHandler(
                 f"blueprint_{blueprint_domain}",
