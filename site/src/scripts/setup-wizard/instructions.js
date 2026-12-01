@@ -189,9 +189,7 @@ volumes:
           </a>
           <p class="text-xs text-slate-500 mb-3">If that opens the App store without an add-repository dialog (a <a href="https://github.com/home-assistant/my.home-assistant.io/issues/698" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">known HA issue</a>), add it manually: <strong>Settings → Apps → Install app → ⋮ → Repositories</strong>, then paste <code>https://github.com/homeassistant-ai/ha-mcp</code>.</p>
           <p class="text-slate-300 mb-2">2. Install "Home Assistant MCP Server" from <strong>Settings → Apps → Install app</strong></p>
-          <p class="text-slate-300 mb-2">3. Start the app, then open <strong>Settings → Apps → Home Assistant MCP Server → Logs</strong> tab (these are the app logs, not the main HA logs)</p>
-          <p class="text-xs text-slate-500 mb-2">Home Assistant 2026.2 renamed "Add-ons" to "Apps" — on older versions this is <strong>Settings → Add-ons → Add-on store</strong>.</p>
-          <p class="text-slate-300 mb-2">4. Copy the MCP server URL from the log line — it looks like:</p>
+          <p class="text-slate-300 mb-2">3. Start the app, then open <strong>Settings → Apps → Home Assistant MCP Server → Logs</strong> tab (these are the app logs, not the main HA logs)</p>          <p class="text-slate-300 mb-2">4. Copy the MCP server URL from the log line — it looks like:</p>
           <pre class="code-block text-xs"><code>MCP Server URL: http://192.168.1.100:9583/private_zctpwlX7ZkIAr7oqdfLPxw</code></pre>
           <p class="text-xs text-slate-500 mt-2">Defaults: port <code>9583</code>, 128-bit random secret path, persisted across restarts.</p>
           <div class="bg-amber-900/20 border border-amber-700/50 rounded-lg p-3 mt-3">

@@ -19,9 +19,7 @@ from ..client.journal_window import fetch_range
 from ..client.rest_client import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
-    COMPONENT_VIA_MARKETPLACE,
     ask_component,
-    component_supports,
     component_unusable_warning,
     get_component_caps,
 )
@@ -48,13 +46,7 @@ def _journal_path(name: str) -> str:
 
 
 async def journal_fallback_warning(client: Any, action: str) -> str:
-    caps = await get_component_caps(client)
-    if component_supports(caps, "supervisor_log"):
-        return (
-            f"The native journal read was unavailable, so {action}. It needs "
-            f"a working component journal reader. Check component updates {COMPONENT_VIA_MARKETPLACE}"
-        )
-    return component_unusable_warning(caps, action)
+    return component_unusable_warning(await get_component_caps(client), action)
 
 
 async def proxy_refused_path(client: Any) -> bool:
@@ -324,8 +316,7 @@ async def _proxy_selection(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
                 "A boot ID, a host identifier and the latest start of an app or of "
-                "a service other than Core need Home Assistant 2026.12 or newer with "
-                "the HA-MCP component.",
+                "a service other than Core need the HA-MCP component.",
                 suggestions=[
                     warning,
                     "A boot can be chosen by its offset: 0 is the current boot, -1 the one before.",

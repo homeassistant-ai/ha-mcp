@@ -24,8 +24,7 @@ Full features and documentation: https://github.com/homeassistant-ai/ha-mcp
 
    [![Add Repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhomeassistant-ai%2Fha-mcp)
 
-   Or manually add this repository URL in Settings → Apps → Install app → ⋮ → Repositories
-   (Settings → Add-ons → Add-on store before Home Assistant 2026.2):
+   Or manually add this repository URL in Settings → Apps → Install app → ⋮ → Repositories:
    ```text
    https://github.com/homeassistant-ai/ha-mcp
    ```
@@ -240,9 +239,9 @@ See [Cloudflared app documentation](https://github.com/homeassistant-apps/app-cl
 
 ---
 
-## Use from Home Assistant's own AI (Home Assistant 2026.10+)
+## Use from Home Assistant's own AI
 
-On Home Assistant 2026.10 or newer, the app announces itself to the
+The app announces itself to the
 **Model Context Protocol** integration. **Settings → Devices & services**
 shows it as discovered; select **Add** and confirm. Its tools then become an
 API that Home Assistant conversation agents can select under

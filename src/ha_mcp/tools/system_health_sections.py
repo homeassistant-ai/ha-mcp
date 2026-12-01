@@ -275,7 +275,8 @@ async def add_database_usage(
     Without ``refresh`` Core answers the report it cached, ``null`` until it
     has analyzed the database. The entity and statistic rows are capped at
     ``DATABASE_USAGE_LIMIT`` each, largest first, with ``entity_count`` and
-    ``statistic_count`` giving the full sizes.
+    ``statistic_count`` giving the full sizes. A call without the health
+    WebSocket, whose sections are already stubbed, gets no section.
     """
     if "database_usage" not in includes or ws_client is None:
         return

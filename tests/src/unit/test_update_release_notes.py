@@ -105,8 +105,8 @@ class TestReleaseNotes:
         notes: str | None,
         has_warning: bool,
     ) -> None:
-        """Core 2026.12 answers an object: its notes must come back as text, and
-        its translated warnings must survive the GitHub fallback for notes."""
+        """Core answers an object: its notes must come back as text, and its
+        translated warnings must survive the GitHub fallback for notes."""
 
         class FirmwareUpdate(SoftwareUpdate):
             @property

@@ -123,8 +123,8 @@ async def _located_errors(
     hass: HomeAssistant, core: SimpleNamespace, config: Any
 ) -> dict[str, Any]:
     """``{"errors": [...]}``: every error of a failed config with its path, as
-    Core's config view answers them (2026.12, ``validation_errors_as_dicts`` of
-    what the public validator raises); empty on a Core without them."""
+    Core's config view answers them (``validation_errors_as_dicts`` of what
+    the public validator raises); empty when the config passes."""
     if core.validate_or_raise is None:
         return {}
     try:

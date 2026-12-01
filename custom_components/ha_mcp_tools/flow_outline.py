@@ -41,9 +41,10 @@ async def _step(
             out["menu_options"] = [str(option) for option in step.options]
         return out
     out["type"] = "form"
-    # A schema object is callable too; only it has the ``schema`` it wraps.
     if step.schema is None:
+        # Core shows no form at this step and moves on.
         out["data_schema"] = None
+    # A schema object is callable too; only it has the ``schema`` it wraps.
     elif hasattr(step.schema, "schema"):
         out["data_schema"] = await format_form(
             hass, domain, category, str(step_id), step.schema

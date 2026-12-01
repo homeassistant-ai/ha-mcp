@@ -2,11 +2,11 @@
 
 ``config/device_registry/update`` stores whatever ``area_id`` / ``labels`` it is
 handed, so a typo or a since-deleted ID left the device pointing at registry
-entries that do not exist while the tool reported success. The write now
-preflights both against their registries, and fails closed when a registry
-cannot be read — a degraded lookup must not let a dangling reference through.
-From 2026.12 Core refuses an unknown area itself, and its refusal reaches the
-caller; it still drops an unknown label, so labels stay checked here.
+entries that do not exist while the tool reported success. Core refuses an
+unknown area itself, and its refusal reaches the caller; it still drops an
+unknown label, so the write preflights labels against their registry and fails
+closed when it cannot be read — a degraded lookup must not let a dangling
+reference through.
 """
 
 from __future__ import annotations
@@ -47,7 +47,8 @@ def tools(core_client: HomeAssistantClient) -> RegistryTools:
 
 
 class TestSetDeviceRegistryReferences:
-    """Unknown area/label IDs must be rejected before the registry write."""
+    """Unknown label IDs are rejected before the registry write; Core refuses
+    an unknown area."""
 
     async def test_unknown_label_rejected(
         self,

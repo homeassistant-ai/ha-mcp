@@ -7,8 +7,7 @@ and without touching your own instance. It boots HA with the E2E suite's own
 bring-up and config (user `mcp` / `mcp`, token `TEST_TOKEN` in
 `tests/test_constants.py`). The E2E seed gives `mcp` a French interface; after
 logging in, change it under your profile (your name at the bottom of the
-sidebar) → **Localisation** → **Language** on Home Assistant 2026.11
-(**General → Language** on older versions). It is separate from the test suite:
+sidebar) → **Localisation** → **Language**. It is separate from the test suite:
 nothing in CI runs it, and its runner script (`.github/dev-ha-env/hold.py`) is
 copied into the tracked branch's E2E directory only for the run.
 
@@ -187,7 +186,7 @@ Run it **from your fork only**. The job refuses to run in
 
    The instance is a normal HA you can change. On HAOS, change the Core
    version from Settings → System → Updates, or run
-   `ha core update --version 2026.11.0` in the Advanced SSH app's terminal;
+   `ha core update --version 2026.12.0` in the Advanced SSH app's terminal;
    apps, integrations and the component install and uninstall as usual. IPv6
    is under Settings → System → Network; the HAOS VM's LAN address is in
    `fec0::/64`. Docker

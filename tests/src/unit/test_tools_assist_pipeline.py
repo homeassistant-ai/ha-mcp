@@ -254,8 +254,6 @@ async def test_process_runs_the_sentence_and_flattens_the_answer(
         "language": seen.language,
         "conversation_id": "01JABCDEF",
         "continue_conversation": True,
-        # Core dropped "targets" in 2026.4; the split lists carry the targets.
-        "targets": [],
         "service_calls": {"success": [kitchen], "failed": []},
         "error_code": None,
         "message": "Turned on the light",

@@ -154,7 +154,7 @@ The dev channel is available as a **separate app (add-on)** in the Home Assistan
 **To use the dev channel:**
 
 1. Open Home Assistant
-2. Go to **Settings** → **Apps** → **Install app** (**Settings** → **Add-ons** → **Add-on store** before Home Assistant 2026.2)
+2. Go to **Settings** → **Apps** → **Install app**
 3. Search for **"Home Assistant MCP Server (Dev)"**
 4. Click **Install**
 5. Configure with your token (if not using auto-discovery)

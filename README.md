@@ -41,7 +41,7 @@ The recommended way to run ha-mcp is the **HA-MCP integration**. It installs int
 
 **Quick start:**
 
-> HA-MCP requires Home Assistant Core 2026.12 or newer, including December prereleases. For Core versions that meet this minimum, official support follows the current stable release.
+> HA-MCP requires Home Assistant Core 2026.12 or newer, including December prereleases. Of the versions that meet it, the current stable release is supported, and the next beta while one is out.
 
 1. Install the **HA-MCP integration** (requires **Home Assistant 2026.12 or newer**; see [compatibility details](docs/in-process-server.md#requirements)).
    Open **Settings → Marketplace**, accept its first-run warning, and search for **HA-MCP**, then **Install**. HA-MCP is in the default catalog, so installing it and receiving its updates do not require connecting GitHub or adding a custom repository. The badge above also opens its catalog page.
@@ -75,7 +75,7 @@ Prefer to run ha-mcp as a Home Assistant **app (add-on)**? On **Home Assistant O
 
    If that opens the App store without an add-repository dialog (a [known Home Assistant issue](https://github.com/home-assistant/my.home-assistant.io/issues/698)), add it manually: **Settings → Apps → Install app → ⋮ → Repositories**, then paste `https://github.com/homeassistant-ai/ha-mcp`.
 
-2. Install **"Home Assistant MCP Server"** from **Settings → Apps → Install app** and click **Start**. *(Home Assistant 2026.2 renamed "Add-ons" to "Apps"; on older versions this is the Add-on store.)*
+2. Install **"Home Assistant MCP Server"** from **Settings → Apps → Install app** and click **Start**.
 3. Open the **Logs** tab to find your unique MCP URL.
 4. Connect your AI client to that URL — **no token or credential setup needed**.
 

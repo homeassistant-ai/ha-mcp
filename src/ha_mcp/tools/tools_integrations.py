@@ -607,7 +607,7 @@ class IntegrationTools:
             Field(
                 description=(
                     "When entry_id is set, add health: the entry's rating from "
-                    "the integration health dialog (Home Assistant 2026.12+): "
+                    "the integration health dialog: "
                     "its state, enabled entities that are unavailable, Repairs "
                     "issues, log errors and warnings, flows needing attention "
                     "and setup time. Rated by the installed frontend's own code, "

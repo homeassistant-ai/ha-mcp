@@ -25,8 +25,6 @@ from ha_mcp.visibility.model import VisibilityConfig
 
 from ._search_tool import _visibility, search_tools_on
 
-# Core's name search takes include_disabled and covers floors from 2026.12.
-
 
 async def _search(
     client: HomeAssistantClient,

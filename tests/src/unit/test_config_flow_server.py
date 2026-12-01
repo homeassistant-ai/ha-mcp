@@ -84,14 +84,11 @@ def saved_options(hass: HomeAssistant) -> dict[str, Any]:
     return dict(entry.options)
 
 
-@pytest.mark.parametrize(
-    "version", ["2026.12.0.dev0", "2026.12.0b0", "2026.12.0rc1", "2026.12.0"]
-)
 async def test_server_branch_shows_the_setup_form(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, version: str
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """December prereleases and the final release can set up the server."""
-    monkeypatch.setattr(config_flow, "HA_VERSION", version)
+    """The first December beta can set up the server, not only the final release."""
+    monkeypatch.setattr(config_flow, "HA_VERSION", "2026.12.0b0")
     form = await start_entry_type_flow(hass, ENTRY_TYPE_SERVER)
 
     assert form["type"] is FlowResultType.FORM

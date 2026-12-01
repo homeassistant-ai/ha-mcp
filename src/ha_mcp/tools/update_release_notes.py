@@ -47,7 +47,8 @@ def http_problem(what: str, response: httpx.Response) -> str:
 
 
 def entity_release_notes(result: dict[str, Any]) -> dict[str, Any]:
-    """Keep Core's notes and translated messages together in the tool response."""
+    """Core's answer as ``release_notes`` plus each other non-empty field
+    (the translated ``messages``) under a ``release_notes_`` prefix."""
     return {
         "release_notes": result.get("release_notes"),
         **{
@@ -110,7 +111,7 @@ async def _core_release_notes(
     try:
         reply: dict[str, Any] = await client.send_websocket_message(
             message if language is None else {**message, "language": language},
-            expected_error_codes=_ANSWERED_CODES | {"invalid_format"},
+            expected_error_codes=_ANSWERED_CODES,
         )
     except HomeAssistantConnectionError as e:
         logger.debug(f"update/release_notes unanswered for {entity_id}: {e}")

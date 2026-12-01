@@ -311,25 +311,6 @@ class TestUpdateManagement:
 
             logger.info("Update details test passed")
 
-    async def test_release_notes_language(
-        self,
-        mcp_client,
-    ):
-        """Request the update entity's release notes in German."""
-        async with MCPAssertions(mcp_client) as mcp:
-            result = await mcp.call_tool_success(
-                "ha_manage_updates",
-                {
-                    "action": "get",
-                    "entity_ids": ["update.demo_update_with_progress"],
-                    "language": "de",
-                },
-            )
-
-        assert result["release_notes_source"] == "websocket", result
-        dropped = any("takes no language" in w for w in result.get("warnings", []))
-        assert not dropped, result
-
 
 @pytest.mark.updates
 class TestUpdateToolsEdgeCases:

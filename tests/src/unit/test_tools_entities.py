@@ -41,9 +41,6 @@ _UPDATE = "config/entity_registry/update"
 _GET = "config/entity_registry/get"
 _LABELS = "config/label_registry/list"
 
-# Core refuses an unknown area itself from 2026.12, and the tool then leaves
-# the area check to it (test_tools_entities_core_checks.py).
-
 
 def _aliases(registry: er.EntityRegistry, entity_id: str) -> list[str | None]:
     """The stored aliases, with ``None`` for the entity's own name."""
@@ -259,7 +256,7 @@ class TestStoredLabels:
 
 
 class TestRegistryReferences:
-    async def test_an_area_is_checked_once_then_written(
+    async def test_an_area_goes_straight_to_cores_write(
         self,
         tools: EntityTools,
         entity_registry: er.EntityRegistry,
@@ -271,7 +268,8 @@ class TestRegistryReferences:
 
         await tools.ha_set_entity(entity_id="light.test", area_id=area.id)
 
-        assert sent_types(sent) == ([]) + [_UPDATE]
+        # Core refuses an unknown area itself (test_tools_entities_core_checks.py).
+        assert sent_types(sent) == [_UPDATE]
         assert stored_entry(entity_registry, "light.test").area_id == area.id
 
     async def test_an_unknown_category_is_refused_in_its_own_scope(
