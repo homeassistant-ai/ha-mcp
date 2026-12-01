@@ -54,9 +54,9 @@ December prereleases meet the 2026.12 minimum. Of the versions that meet it,
 the current stable release is supported, and the next beta while one is out.
 
 - **The Marketplace installs the component only on Home Assistant 2026.12 or
-  newer** (`hacs.json`), the floor the config flow also enforces for the
-  in-process server entry. A manual copy is held to the same floor: the
-  component uses Core APIs that older releases do not have.
+  newer** (`hacs.json`), and Supervisor installs and updates the app only
+  there. A manual copy on an older release fails to load: the component
+  imports Core APIs that arrive in 2026.12.
 
 Older Core releases also constrain other dependencies to versions that cannot
 run current `ha-mcp` servers.
