@@ -45,10 +45,10 @@ from .helpers import (
 from .system_health_entries import add_config_entry_health, add_config_flows
 from .system_health_sections import (
     add_database_usage,
-    add_ha_mcp_update,
     add_health_labels,
     add_repair_data,
     add_repair_texts,
+    add_version_notices,
     parse_includes,
     read_integration_startup,
     read_matter_network,
@@ -678,7 +678,7 @@ class SystemTools:
 
             await self._run_registry_sections(result, snapshot, includes)
 
-            await add_ha_mcp_update(result)
+            await add_version_notices(self._client, result)
             return result
 
         except ToolError:

@@ -484,13 +484,17 @@ def stub_ws_unavailable(
         )
 
 
-async def add_ha_mcp_update(result: dict[str, Any]) -> None:
-    """Surface the MCP server's own update status so the model can relay it in
-    chat. ``get_update_field`` is best-effort, thread-offloaded, and never
-    raises (omits the field on any hiccup); see ha_mcp.update_check for
+async def add_version_notices(client: Any, result: dict[str, Any]) -> None:
+    """Surface the MCP server's own update status, and a Home Assistant older
+    than this release needs, so the model can relay them in chat.
+    ``get_update_field`` is best-effort, thread-offloaded, and never raises
+    (omits the field on any hiccup); see ha_mcp.update_check for
     gating/throttle details."""
+    from ..core_floor import core_floor_warning_for
     from ..update_check import get_update_field
 
     mcp_update = await get_update_field()
     if mcp_update is not None:
         result["ha_mcp_update"] = mcp_update
+    if warning := await core_floor_warning_for(client):
+        result.setdefault("warnings", []).append(warning)
