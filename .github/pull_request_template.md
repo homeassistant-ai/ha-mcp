@@ -12,10 +12,10 @@
 
 ## Testing
 
-<!-- Describe what was exercised: the tests added or changed and what they
+<!-- BRIEFLY describe what was exercised: the tests added or changed and what they
      cover, plus any manual or agent checks. For live-testing applicability,
      follow AGENTS.md#testing-and-verification and
-     docs/agents/github-workflow.md#live-testing-in-pr-reviews. Record the tester
+     docs/agents/github-workflow.md#live-testing-in-pr-reviews. ALL users are capable of running the dev env on their fork to test live, and ALL users are capable of running ALL CI in the fork prior to pushing to a PR, and should do so to reduce ci churn. It is recommended to get fast checks and unit tests green before attempting to run e2e. Record the tester
      (author or reviewer), tested commit, user-chosen environment and versions,
      scenarios, expected and observed behavior, and remaining gaps. Where live
      HA testing does not apply, explain why and describe the relevant checks.
