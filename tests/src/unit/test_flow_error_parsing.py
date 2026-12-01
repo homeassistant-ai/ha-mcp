@@ -192,11 +192,22 @@ def flows(
 
 @pytest.fixture
 async def client(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, flows: None
+) -> AsyncIterator[HomeAssistantClient]:
+    """The server's client on a ``hass`` that serves flows and their strings."""
+    assert await async_setup_component(hass, "config", {})
+    answer_translations(hass)
+    yield component_core_client
+    await hass.async_block_till_done()
+
+
+@pytest.fixture
+async def text_client(
     hass: HomeAssistant, flow_client: HomeAssistantClient, flows: None
 ) -> AsyncIterator[HomeAssistantClient]:
-    """The server's client on a ``hass`` that serves flows and their strings.
-    With the component, Core's formatter reads the strings in process, so the
-    server reads none over WebSocket; without it, the server looks them up."""
+    """``client`` with and without the component. With it, Core's formatter
+    reads the strings in process, so the server reads none over WebSocket;
+    without it, the server looks them up."""
     assert await async_setup_component(hass, "config", {})
     answer_translations(hass)
     yield flow_client
@@ -303,12 +314,12 @@ class TestFlowTextFromCore:
     """The tool error carries Core's string for an abort reason or form error."""
 
     async def test_an_abort_its_integration_has_no_string_for(
-        self, hass: HomeAssistant, client: HomeAssistantClient
+        self, hass: HomeAssistant, text_client: HomeAssistantClient
     ) -> None:
         """The reason stays. Core's formatter adds Home Assistant's common
         text for it; the strings lookup without the component has none."""
         with pytest.raises(ToolError) as exc_info:
-            await IntegrationTools(client).ha_set_integration(domain=_ABORTING)
+            await IntegrationTools(text_client).ha_set_integration(domain=_ABORTING)
 
         body = error_body(exc_info)
         assert "no_devices_found" in body["error"]["message"]
@@ -320,22 +331,24 @@ class TestFlowTextFromCore:
         )
 
     async def test_options_form_errors_carry_cores_text_with_placeholders(
-        self, hass: HomeAssistant, client: HomeAssistantClient
+        self, hass: HomeAssistant, text_client: HomeAssistantClient
     ) -> None:
         entry = _entry(hass)
 
         with (
             patch.object(
-                client, "send_websocket_message", wraps=client.send_websocket_message
+                text_client,
+                "send_websocket_message",
+                wraps=text_client.send_websocket_message,
             ) as sent,
             patch.object(
-                client,
+                text_client,
                 "submit_options_flow_step",
-                wraps=client.submit_options_flow_step,
+                wraps=text_client.submit_options_flow_step,
             ) as submitted,
             pytest.raises(ToolError) as exc_info,
         ):
-            await IntegrationTools(client).ha_set_integration(
+            await IntegrationTools(text_client).ha_set_integration(
                 entry_id=entry.entry_id, config={"host": "10.0.0.2"}
             )
 
@@ -356,17 +369,19 @@ class TestFlowTextFromCore:
         assert open_flow_ids(hass) == [body["flow_id"]]
 
     async def test_subentry_abort_reads_its_type_under_the_parent_domain(
-        self, hass: HomeAssistant, client: HomeAssistantClient
+        self, hass: HomeAssistant, text_client: HomeAssistantClient
     ) -> None:
         entry = _entry(hass, abort={"reason": "entry_not_loaded"})
 
         with (
             patch.object(
-                client, "send_websocket_message", wraps=client.send_websocket_message
+                text_client,
+                "send_websocket_message",
+                wraps=text_client.send_websocket_message,
             ) as sent,
             pytest.raises(ToolError) as exc_info,
         ):
-            await _set_subentry(client, entry, "conversation", {})
+            await _set_subentry(text_client, entry, "conversation", {})
 
         assert error_body(exc_info)["reason_text"] == "The entry is not loaded."
         assert _translation_requests(sent) == (
@@ -374,7 +389,7 @@ class TestFlowTextFromCore:
         )
 
     async def test_abort_translation_domain_names_where_the_reason_lives(
-        self, hass: HomeAssistant, client: HomeAssistantClient
+        self, hass: HomeAssistant, text_client: HomeAssistantClient
     ) -> None:
         # translation_domain names the integration that owns the reason; a
         # subentry flow then reads it under that domain's config strings, as
@@ -386,11 +401,13 @@ class TestFlowTextFromCore:
 
         with (
             patch.object(
-                client, "send_websocket_message", wraps=client.send_websocket_message
+                text_client,
+                "send_websocket_message",
+                wraps=text_client.send_websocket_message,
             ) as sent,
             pytest.raises(ToolError) as exc_info,
         ):
-            await _set_subentry(client, entry, "conversation", {})
+            await _set_subentry(text_client, entry, "conversation", {})
 
         assert error_body(exc_info)["reason_text"] == "Log in first."
         assert _translation_requests(sent) == (
@@ -500,18 +517,19 @@ def test_a_flow_ref_refuses_a_path_core_has_no_flow_for(path: str) -> None:
 async def test_a_form_error_whose_strings_cannot_be_read_is_still_reported(
     hass: HomeAssistant, flow_client: HomeAssistantClient, flows: None
 ) -> None:
-    """Nothing registered ``frontend/get_translations``: the strings lookup
-    is refused and the error says its texts are missing. Core's own formatter
-    reads the strings in process, so nothing is missing there; this error
-    code has no string either way."""
+    """Nothing registered ``frontend/get_translations``: without the component
+    the strings lookup is refused, and the error keeps its keys and says its
+    texts are missing. Core's own formatter reads the strings in process, so
+    nothing is missing there."""
     assert await async_setup_component(hass, "config", {})
     entry = _entry(hass)
 
     with pytest.raises(ToolError) as exc_info:
-        await _reconfigure(flow_client, entry, {"host": "10.0.0.9"})
+        await IntegrationTools(flow_client).ha_set_integration(
+            entry_id=entry.entry_id, config={"host": "10.0.0.2"}
+        )
 
     body = error_body(exc_info)
-    assert body["errors"] == {"base": "not_valid"}
-    assert "error_text" not in body
+    assert body["errors"] == {"base": "cannot_connect", "host": "no_string_for_this"}
     unread = any("could not be read" in w for w in body.get("warnings", []))
     assert unread is not formats_flow_texts(hass)

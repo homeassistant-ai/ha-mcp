@@ -103,11 +103,11 @@ async def test_a_flow_action_without_a_marketplace_entry_is_a_missing_component(
     hass: HomeAssistant, tools: HacsTools, tool: str, arguments: dict[str, Any]
 ) -> None:
     """The flows are the Marketplace entry's; with no entry there is none to
-    open, and the answer says how the Marketplace comes."""
+    open, and the answer says where to look for why."""
     body = await rejected_call_body(getattr(tools, tool)(**arguments))
 
     assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-    assert any("2026.11" in s for s in suggestions(body))
+    assert any("why the Marketplace is not loaded" in s for s in suggestions(body))
     assert hass.config_entries.async_entries(MARKETPLACE) == []
 
 
