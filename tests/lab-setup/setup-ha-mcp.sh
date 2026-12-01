@@ -93,6 +93,11 @@ if [[ ! -f "$UV_PATH" ]]; then
 else
     info "uv already installed"
 fi
+PYTHON_RANGE='>=3.14.2,<3.15'
+if ! sudo -u "$SETUP_USER" "$UV_PATH" python install "$PYTHON_RANGE"; then
+    sudo -u "$SETUP_USER" "$UV_PATH" self update
+    sudo -u "$SETUP_USER" "$UV_PATH" python install "$PYTHON_RANGE"
+fi
 
 #=============================================================================
 # 5. HA-MCP REPO
@@ -101,6 +106,9 @@ if [[ ( -e "$SETUP_HOME/ha-mcp" || -L "$SETUP_HOME/ha-mcp" ) && ! -d "$SETUP_HOM
     warn "$SETUP_HOME/ha-mcp is not a git checkout; moving it to $BROKEN_REPO"
     mv "$SETUP_HOME/ha-mcp" "$BROKEN_REPO"
 fi
+
+DEMO_ROOT="$SETUP_HOME/ha-mcp-demo"
+sudo -u "$SETUP_USER" bash "$SETUP_HOME/ha-mcp/tests/lab-setup/deploy-demo-release.sh" "$DEMO_ROOT"
 
 if [[ ! -d "$SETUP_HOME/ha-mcp/.git" ]]; then
     info "Cloning ha-mcp..."
@@ -130,9 +138,10 @@ Requires=docker.service
 Type=simple
 User=${SETUP_USER}
 Group=${SETUP_USER}
-WorkingDirectory=${SETUP_HOME}/ha-mcp
+WorkingDirectory=${DEMO_ROOT}/current
 Environment=HA_TEST_PORT=${HA_PORT}
-ExecStart=${UV_PATH} run hamcp-test-env --no-interactive
+Environment="UV_PYTHON=${PYTHON_RANGE}"
+ExecStart=${UV_PATH} run --no-project --with docker==7.2.0 --with requests==2.34.2 --with testcontainers==4.15.0 -- python tests/test_env_manager.py --no-interactive --demo-component custom_components/ha_mcp_tools
 Restart=on-failure
 RestartSec=30s
 KillSignal=SIGINT
@@ -144,20 +153,20 @@ SVCEOF
 
 cat > /etc/systemd/system/hamcp-demo-update.service << SVCEOF
 [Unit]
-Description=HA-MCP Demo Weekly Update
+Description=HA-MCP Demo Stable Release Update
 After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sudo -i -u ${SETUP_USER} /usr/bin/git -C ${SETUP_HOME}/ha-mcp pull --ff-only
-ExecStart=/usr/bin/docker image prune -af
-ExecStartPost=/usr/bin/systemctl restart hamcp-demo
+User=${SETUP_USER}
+ExecStart=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/deploy-demo-release.sh ${DEMO_ROOT}
+ExecStartPost=+/usr/bin/systemctl restart hamcp-demo
 SVCEOF
 
 cat > /etc/systemd/system/hamcp-demo-update.timer << SVCEOF
 [Unit]
-Description=HA-MCP Demo Daily Update Timer
+Description=HA-MCP Demo Stable Release Fallback Timer
 
 [Timer]
 OnCalendar=*-*-* 03:00:00 UTC

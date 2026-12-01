@@ -1,0 +1,55 @@
+name: Deploy public Home Assistant demo
+
+on:
+  workflow_run:
+    workflows: ["SemVer Release"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: public-demo-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'homeassistant-ai/ha-mcp' &&
+      vars.DEMO_SSH_KNOWN_HOSTS != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    environment: demo-production
+    timeout-minutes: 12
+    steps:
+      - name: Redeploy the latest stable release over restricted SSH
+        env:
+          DEMO_KEY: ${{ secrets.DEMO_SSH_KEY }}
+          DEMO_HOST_KEY: ${{ vars.DEMO_SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          host_key=$(mktemp)
+          trap 'rm -f "$key" "$host_key"' EXIT
+          printf '%s\n' "$DEMO_KEY" > "$key"
+          printf '%s\n' "$DEMO_HOST_KEY" > "$host_key"
+          ssh -T -p 2222 -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o ConnectTimeout=15 -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$host_key" demo-deploy@ha-mcp-demo-server.qc-h.net
+      - name: Verify the public MCP handshake
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 10 \
+              -H 'Content-Type: application/json' \
+              -H 'Accept: application/json, text/event-stream' \
+              --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo-health","version":"1"}}}' \
+              https://ha-mcp-demo-server.qc-h.net/api/webhook/mcp_public_demo |
+              grep -q '"serverInfo"'; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

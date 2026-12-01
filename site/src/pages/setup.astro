@@ -418,7 +418,8 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
 
     <section class="mt-12" aria-labelledby="demo-server-heading">
       <h2 id="demo-server-heading" class="text-xl font-semibold text-white">Try the demo Home Assistant</h2>
-      <p>Choose Docker or uvx (Python) above. Use <code>https://ha-mcp-demo-server.qc-h.net</code> for the Home Assistant URL and <code>demo</code> for the token. For a walkthrough, choose your platform.</p>
+      <p>The HA-MCP integration is already installed and configured. Follow the client connection step above using <code>https://ha-mcp-demo-server.qc-h.net/api/webhook/mcp_public_demo</code> as the remote MCP server URL. Ask your client to list the demo lights. The demo MCP tools are read-only.</p>
+      <p>To try a standalone Docker or uvx server against the same Home Assistant, use the platform guides.</p>
       <!-- easy-* ids kept for external #easy-<os> links -->
       <ul class="flex gap-4">
         <li id="easy-macos"><a href={withBase('/guide-macos')} class="underline">macOS</a></li>
