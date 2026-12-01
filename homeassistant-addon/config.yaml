@@ -3,6 +3,8 @@ description: "AI assistant integration for Home Assistant via Model Context Prot
 version: "9.3.0"
 slug: "ha_mcp"
 url: "https://github.com/homeassistant-ai/ha-mcp"
+# Level with hacs.json: Supervisor offers no install or update below it.
+homeassistant: "2026.12.0b0"
 arch:
   - aarch64 # 64-bit ARM (Raspberry Pi 4+, modern ARM devices)
   - amd64 # 64-bit x86 (most PCs and servers)

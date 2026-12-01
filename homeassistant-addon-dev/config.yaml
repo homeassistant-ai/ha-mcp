@@ -3,6 +3,8 @@ description: "Development channel - AI assistant integration via MCP (unstable)"
 version: "9.4.0.dev3868"
 slug: "ha_mcp_dev"
 url: "https://github.com/homeassistant-ai/ha-mcp"
+# Level with hacs.json: Supervisor offers no install or update below it.
+homeassistant: "2026.12.0b0"
 stage: experimental
 arch:
   - aarch64
