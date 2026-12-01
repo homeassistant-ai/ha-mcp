@@ -811,9 +811,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             )
 
         # Surface the MCP server's own update status after projection.
-        from .system_health_sections import add_version_notices
+        from ..update_check import get_update_field
 
-        await add_version_notices(self._client, projected)
+        mcp_update = await get_update_field()
+        if mcp_update is not None:
+            projected["ha_mcp_update"] = mcp_update
 
         from ..mcp_client_context import describe_mcp_client
 
