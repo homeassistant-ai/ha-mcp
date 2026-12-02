@@ -421,7 +421,7 @@ class AutomationConfigTools:
             JSON_STRING_COERCION,
             Field(
                 description="Complete automation configuration, written as given. "
-                "Purpose-specific triggers/conditions (HA 2026.7+ default: 'trigger': '<domain>.<name>' "
+                "Purpose-specific triggers/conditions (the default: 'trigger': '<domain>.<name>' "
                 "with 'target'/'options') are valid config. "
                 "Mutually exclusive with python_transform.",
                 default=None,

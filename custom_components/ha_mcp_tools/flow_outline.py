@@ -17,7 +17,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .flow_format import format_form
-from .helper_collections import _convert
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -28,18 +27,9 @@ WS_FLOW_OUTLINE = "ha_mcp_tools/flow_outline"
 CAPABILITY = "flow_outline"
 
 
-def _fields(schema: Any) -> list[dict[str, Any]]:
-    from homeassistant.data_entry_flow import (
-        add_visible_conditions_to_serialized_schema,
-    )
-
-    fields = _convert(schema)
-    # What Core's flow view adds to a serialized form.
-    add_visible_conditions_to_serialized_schema(schema, fields)
-    return fields
-
-
-def _step(scf: Any, step_id: Any, step: Any) -> dict[str, Any]:
+async def _step(
+    hass: HomeAssistant, domain: str, category: str, scf: Any, step_id: Any, step: Any
+) -> dict[str, Any]:
     """One step as Core declares it. ``*_from_answers`` marks what Core
     computes when the flow runs."""
     out: dict[str, Any] = {"step_id": str(step_id)}
@@ -51,10 +41,14 @@ def _step(scf: Any, step_id: Any, step: Any) -> dict[str, Any]:
             out["menu_options"] = [str(option) for option in step.options]
         return out
     out["type"] = "form"
+    if step.schema is None:
+        # Core shows no form at this step and moves on.
+        out["data_schema"] = None
     # A schema object is callable too; only it has the ``schema`` it wraps.
-    if step.schema is None or hasattr(step.schema, "schema"):
-        # None: Core shows no form at this step and moves on.
-        out["data_schema"] = None if step.schema is None else _fields(step.schema)
+    elif hasattr(step.schema, "schema"):
+        out["data_schema"] = await format_form(
+            hass, domain, category, str(step_id), step.schema
+        )
     else:
         out["schema_from_answers"] = True
     if callable(step.next_step):
@@ -85,19 +79,10 @@ async def async_flow_outline(
     steps = handler.config_flow if msg["flow"] == "config" else handler.options_flow
     if not steps:
         return {"supported": False}
-    described = []
-    for step_id, step in steps.items():
-        out = _step(scf, step_id, step)
-        if isinstance(step, scf.SchemaFlowFormStep) and out.get("data_schema"):
-            # Core's labels and help text; None on 2026.11, which keeps the
-            # bare fields. Remove once the hacs.json minimum is 2026.12: drop
-            # the None check and assign the formatted fields directly.
-            fields = await format_form(
-                hass, domain, msg["flow"], out["step_id"], step.schema
-            )
-            if fields is not None:
-                out["data_schema"] = fields
-        described.append(out)
+    described = [
+        await _step(hass, domain, msg["flow"], scf, step_id, step)
+        for step_id, step in steps.items()
+    ]
     return {"supported": True, "steps": described}
 
 

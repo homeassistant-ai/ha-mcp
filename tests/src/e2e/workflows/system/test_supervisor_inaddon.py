@@ -46,23 +46,13 @@ _WHOLE_JOURNAL = 10**12
 logger = logging.getLogger(__name__)
 
 
-# Real Supervisor system-service slugs that expose ``/logs`` on the
-# HAOS-17.3 / Supervisor-2026.05.0 baseline. Verified on PR #1375 CI
-# runs 287c5ced (``cli`` 404s) and c80006d9 (``observer`` 404s):
-# both are listed by Supervisor as known services but their
-# ``/<service>/logs`` endpoints return 404 ("Service 'X' not found
-# at http://supervisor/X/logs — Supervisor may not expose it on
-# this HA OS version"); the other 6 return parseable journald
-# content. Omitted here to keep CI green; if a future HAOS bump
-# exposes their logs, add back.
-# Kept as a tuple (not a frozenset) so parametrize id ordering is
-# stable across runs.
+# These journals exist on fresh and upgraded HAOS. Multicast is optional,
+# and CLI and Observer log endpoints were added in Supervisor 2026.11.1.
 SYSTEM_SERVICES: tuple[str, ...] = (
     "audio",
     "core",
     "dns",
     "host",
-    "multicast",
     "supervisor",
 )
 
@@ -372,8 +362,7 @@ class TestMockResilienceReal:
         """Five+ parallel ha_get_logs calls against real Supervisor all succeed.
 
         Catches event-loop / socket-reuse bugs that serial-call tests
-        would miss. Uses the full SYSTEM_SERVICES tuple (8 services) so
-        the parallelism is meaningfully above the ``5+`` floor.
+        would miss. Each request reads a different service's journal.
         """
         async with MCPAssertions(mcp_client) as mcp:
             results = await asyncio.gather(

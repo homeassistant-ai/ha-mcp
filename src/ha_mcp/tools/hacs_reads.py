@@ -182,7 +182,7 @@ async def _releases(
                 _wait_timeout=GITHUB_COMMAND_TIMEOUT,
                 entity_id=info["update_entity_id"],
             )
-            out.update(entity_release_notes(reply.get("result")))
+            out.update(entity_release_notes(reply["result"]))
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as err:
             warnings.append(f"Release notes unavailable: {err}")
     return out, warnings

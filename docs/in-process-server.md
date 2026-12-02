@@ -50,14 +50,13 @@ The bring-up runs in the background, so it never delays Home Assistant startup.
 
 ## Requirements
 
-Only the current stable Home Assistant release is officially supported; a
-beta may be, with a fallback to stable, but that is not guaranteed. The floor
-below is a technical limit, not a supported version:
+December prereleases meet the 2026.12 minimum. Of the versions that meet it,
+the current stable release is supported, and the next beta while one is out.
 
-- **The Marketplace installs the component only on Home Assistant 2026.11.0 or
-  newer** (`hacs.json`), the floor the config flow also enforces for the
-  in-process server entry. A manual copy is held to the same floor: the
-  component uses Core APIs that older releases do not have.
+- **The Marketplace installs the component only on Home Assistant 2026.12 or
+  newer** (`hacs.json`), and Supervisor installs and updates the app only
+  there. A manual copy on an older release fails to load: the component
+  imports Core APIs that arrive in 2026.12.
 
 Older Core releases also constrain other dependencies to versions that cannot
 run current `ha-mcp` servers.
@@ -158,7 +157,7 @@ local:
 1. Add a conversation-agent integration (for a fully local setup: **Ollama**).
 2. In that agent's settings, under **Control Home Assistant**, select
    **HA-MCP Server (tool search)** (alongside or instead of the built-in
-   **Device control** API, called **Assist** before Home Assistant 2026.11).
+   **Device control** API).
 3. Talk to the agent from the **Assist chat** dialog, the companion apps, or a
    **voice satellite** whose pipeline uses that agent — "create an automation
    that turns off the lights when everyone leaves" now runs through the
@@ -185,9 +184,8 @@ It is deny-by-default for **beta** tools, **developer-mode** tools, and the
 **restart / reload / backup** family — a hidden tool is simply invisible to
 agents (absent from the catalog and from search results) while staying fully
 available to your regular MCP clients. Hiding a tool takes effect on its next
-call, no restart. Showing one takes effect on the agent's next message, or from
-Home Assistant 2026.11 in its next conversation, since Core keeps an agent's
-tool list for the whole conversation. A tool disabled globally is off for everything,
+call, no restart. Showing one takes effect in the agent's next conversation,
+since Core keeps an agent's tool list for the whole conversation. A tool disabled globally is off for everything,
 everywhere; the security gate and Read Only Mode apply to agent calls exactly
 as to any MCP client.
 
@@ -200,8 +198,8 @@ Notes:
 - Each tool carries its title and its read-only / destructive / idempotent /
   open-world hints, so agents and approval prompts can tell a lookup from a
   change.
-- Home Assistant 2026.11 adds its own administrator-only **Home Assistant**
-  API, whose tools (logs, history, templates, search, integrations, system
+- Home Assistant has its own administrator-only **Home Assistant** API, whose
+  tools (logs, history, templates, search, integrations, system
   health) overlap some of this toolset. Selecting both on one agent works:
   Core prefixes only tool names that clash, with the API's ID.
 - When Home Assistant’s built-in MCP server is enabled, **Settings → System → AI**

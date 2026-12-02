@@ -7,7 +7,6 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -27,10 +26,6 @@ def _options(registry: er.EntityRegistry, entity_id: str) -> dict[str, Any]:
     return dict(entry.options)
 
 
-@pytest.mark.skipif(
-    (MAJOR_VERSION, MINOR_VERSION) < (2026, 12),
-    reason="Core checks the area itself since 2026.12",
-)
 async def test_core_refuses_an_unknown_area_itself(
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,

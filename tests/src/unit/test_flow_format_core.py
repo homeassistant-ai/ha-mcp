@@ -19,7 +19,6 @@ import pytest
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import websocket_get_translations
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.schema_config_entry_flow import (
@@ -49,12 +48,6 @@ from ha_mcp.tools.tools_integrations import IntegrationTools
 from ._component_core import ws_result
 from ._core_setup import install_custom_helper, with_config_component
 from ._mock_flow_integration import answer_translations, mock_flow_integration
-
-# Remove once the hacs.json minimum is 2026.12.
-needs_formatter = pytest.mark.skipif(
-    (MAJOR_VERSION, MINOR_VERSION) < (2026, 12),
-    reason="Core added llm.flow.format_result in 2026.12",
-)
 
 
 async def _serving_flows(
@@ -87,7 +80,6 @@ def _by_name(fields: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {f["name"]: f for f in fields}
 
 
-@needs_formatter
 async def test_a_section_carries_the_name_home_assistant_gives_it(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -102,7 +94,6 @@ async def test_a_section_carries_the_name_home_assistant_gives_it(
     assert _by_name(result["fields"])["additional_options"]["label"] == strings[key]
 
 
-@needs_formatter
 async def test_a_later_form_carries_core_s_label_and_help(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -240,7 +231,6 @@ async def _format(component_ws: Any, manager: str, **step: Any) -> dict[str, Any
     return result
 
 
-@needs_formatter
 async def test_a_form_is_formatted_only_while_the_flow_shows_it_unchanged(
     hass: HomeAssistant, component_ws: Any
 ) -> None:
@@ -272,7 +262,6 @@ async def test_a_form_is_formatted_only_while_the_flow_shows_it_unchanged(
     hass.config_entries.flow.async_abort(flow["flow_id"])
 
 
-@needs_formatter
 async def test_a_flow_of_an_entry_core_does_not_hold_is_not_formatted(
     component_ws: Any,
 ) -> None:
@@ -288,7 +277,6 @@ async def test_a_flow_of_an_entry_core_does_not_hold_is_not_formatted(
     assert result == {"supported": True, "found": False}
 
 
-@needs_formatter
 async def test_an_options_abort_without_its_own_text_gets_home_assistants(
     hass: HomeAssistant, component_ws: Any
 ) -> None:

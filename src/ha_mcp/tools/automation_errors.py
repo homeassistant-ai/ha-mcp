@@ -50,7 +50,7 @@ def section_from_status(status: str | None) -> str | None:
 
 def verdict_errors(verdict: dict[str, Any]) -> dict[str, Any]:
     """``{"errors": [...]}`` from a component ``validate`` verdict that lists
-    Core's located errors (Core 2026.12); empty otherwise."""
+    Core's located errors; empty otherwise."""
     errors = verdict.get("errors")
     return {"errors": errors} if isinstance(errors, list) else {}
 
@@ -226,7 +226,7 @@ async def raise_core_rejection(
     """Raise VALIDATION_FAILED with Core's text and the hints it supports."""
     error_context: dict[str, Any] = {**context, "failed_section": failed_section}
     suggestions = text_suggestions(core_text, config)
-    # Core's message names its first error only; 2026.12's list names each.
+    # Core's message names its first error only; its list names each.
     texts = [core_text] + [
         e["message"]
         for e in context.get("errors", [])

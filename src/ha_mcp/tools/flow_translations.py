@@ -8,7 +8,7 @@ title and description, a system health key's label and an integration's name,
 so the tools read them from Core instead of keeping their own wording. A flow
 step's texts come from Home Assistant's own flow formatter where it runs
 (2026.12, through the component: ``component_flow.core_flow_step``); the flow
-lookups here serve an older Core and an install without the component.
+lookups here serve an install without a working component formatter.
 """
 
 from __future__ import annotations

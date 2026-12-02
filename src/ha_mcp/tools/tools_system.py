@@ -45,10 +45,10 @@ from .helpers import (
 from .system_health_entries import add_config_entry_health, add_config_flows
 from .system_health_sections import (
     add_database_usage,
-    add_ha_mcp_update,
     add_health_labels,
     add_repair_data,
     add_repair_texts,
+    add_version_notices,
     parse_includes,
     read_integration_startup,
     read_matter_network,
@@ -483,7 +483,7 @@ class SystemTools:
                     "unhealthy and unsupported reasons, and the Core and "
                     "Supervisor container stats); 'integration_startup' (each "
                     "integration's setup time in seconds, slowest first); "
-                    "'database_usage' (Home Assistant 2026.12+: the recorder "
+                    "'database_usage' (the recorder "
                     "database size per table, entity and statistic, as the "
                     "Storage card shows it, the 50 largest entities and "
                     "statistics); "
@@ -499,8 +499,8 @@ class SystemTools:
                     "via ha_remove_entity; unknown-state entities and "
                     "merely-offline devices are excluded); 'config_flows' (the "
                     "config flows no user started: discovered devices and "
-                    "re-authentication requests); 'config_entry_health' (Home "
-                    "Assistant 2026.12+, with the HA-MCP component: each entry "
+                    "re-authentication requests); 'config_entry_health' (with "
+                    "the HA-MCP component: each entry "
                     "the integration health dialog rates other than ok, with "
                     "its rating: state, unavailable entities, Repairs issues, "
                     "log errors and warnings, flows needing attention)."
@@ -678,7 +678,7 @@ class SystemTools:
 
             await self._run_registry_sections(result, snapshot, includes)
 
-            await add_ha_mcp_update(result)
+            await add_version_notices(self._client, result)
             return result
 
         except ToolError:

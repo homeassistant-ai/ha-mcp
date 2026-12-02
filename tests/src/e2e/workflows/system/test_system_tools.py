@@ -26,7 +26,6 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
-from ...utilities.core_version import core_at_least
 
 logger = logging.getLogger(__name__)
 
@@ -651,7 +650,10 @@ class TestSystemTools:
         logger.info(f"Unknown include warnings: {data['warnings']}")
 
     @pytest.mark.asyncio
-    async def test_get_system_health_dialog_sections(self, mcp_client, ha_client):
+    async def test_get_system_health_dialog_sections(
+        self,
+        mcp_client,
+    ):
         """
         Test: the baseline labels and the System information, Integration
         startup and Storage (2026.12+) sections come from Core.
@@ -668,13 +670,9 @@ class TestSystemTools:
                 },
             )
 
-        if await core_at_least(ha_client, (2026, 12)):
-            usage = data["database_usage"]
-            assert usage["total_bytes"] > 0
-            assert usage["entity_count"] >= len(usage["entities"]) > 0
-        else:
-            assert "database_usage" not in data
-            assert any("no database usage report" in w for w in data["warnings"])
+        usage = data["database_usage"]
+        assert usage["total_bytes"] > 0
+        assert usage["entity_count"] >= len(usage["entities"]) > 0
 
         health_info = data["health_info"]
         assert health_info["lovelace"]["name"] == "Dashboards"

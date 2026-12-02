@@ -35,6 +35,7 @@ from tests.src.haos_runtime import (
 )
 
 from .._conftest_embedded import _wait_for_embedded_webhook_ready
+from .._conftest_readiness import _wait_for_core_state_running
 from ..utilities.assertions import MCPAssertions, safe_call_tool
 from ..utilities.cleanup import CleanupSteps
 from .test_manage_addon_modes import (
@@ -325,3 +326,11 @@ async def test_manage_app_reproduces_legacy_tls_failure_then_uses_fix(  # noqa: 
                         restored = get_home_assistant_http_config(http_base_url, token)
                     assert restored.get("pending") is None, restored
                     assert restored.get("active_config_type") == "stable", restored
+            with cleanup.step():
+                if tls_requested:
+                    # The HTTP config endpoint answers during startup. The next
+                    # topology needs to be able to request another Core restart.
+                    ready, _, state, *_ = _wait_for_core_state_running(
+                        http_base_url, {"Authorization": f"Bearer {token}"}, timeout=300
+                    )
+                    assert ready, f"Core did not finish restoring HTTP: {state}"

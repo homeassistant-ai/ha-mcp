@@ -651,10 +651,9 @@ class RegistryTools:
                     )
                 )
 
-            # Issue #2159: HA stores an unknown area_id or label_id on the
-            # device verbatim. Device labels replace the existing set, so the
-            # supplied list is the full set to check; an empty list clears.
-            await validate_registry_write_ids(self._client, area_id, labels, None)
+            # Core checks the area itself but drops unknown labels on write.
+            # Device labels replace the existing set; an empty list clears.
+            await validate_registry_write_ids(self._client, labels, None)
 
             logger.info(f"Updating device {device_id}: {', '.join(updates_made)}")
             result = await self._client.send_websocket_message(message)

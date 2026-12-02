@@ -1,0 +1,6 @@
+{
+  "reason": "#3282: on Home Assistant 2026.12 the component's journal reader serves the twelve log-read tests in test_supervisor_mock.py from the real Supervisor on HAOS, so they are container_only and skip on the external HAOS lane.",
+  "deltas": {
+    "haos": 12
+  }
+}

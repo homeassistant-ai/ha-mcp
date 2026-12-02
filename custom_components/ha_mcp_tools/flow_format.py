@@ -8,15 +8,14 @@ filled. This command runs it in process on the flow's live step, with the
 translations Core's config and repairs tools hand it (``_async_finalize_flow_step``
 in ``config/llm.py``, the fix-flow formatting in ``repairs/llm.py``), so on
 2026.12 the server looks up no flow text itself. Nothing here needs Core's LLM
-API to be enabled. An older Core has no formatter and answers
-``supported: false``.
+API to be enabled.
 """
 
 from __future__ import annotations
 
-import importlib
-from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+
+from homeassistant.components.llm.flow import format_result
 
 from .flow_record import MANAGERS, flow_manager
 
@@ -42,17 +41,6 @@ _ENDED_STEP_KEYS = (
 )
 
 
-def core_formatter() -> ModuleType | None:
-    """Core's ``llm.flow`` module, or ``None`` before Home Assistant 2026.12."""
-    # 2026.11 has no llm.flow, so it is imported by name and may be missing.
-    # Remove once the hacs.json minimum is 2026.12: import it directly and drop the None
-    # answers below (``supported: false``, ``format_form``'s None).
-    try:
-        return importlib.import_module("homeassistant.components.llm.flow")
-    except ImportError:
-        return None
-
-
 async def translations(
     hass: HomeAssistant, category: str, domains: set[str]
 ) -> dict[str, str]:
@@ -65,26 +53,22 @@ async def translations(
 
 async def format_form(
     hass: HomeAssistant, domain: str, category: str, step_id: str, schema: Any
-) -> list[dict[str, Any]] | None:
-    """A declared form's fields as Core formats a form it shows, or ``None``
-    without Core's formatter."""
-    flow = core_formatter()
-    if flow is None:
-        return None
+) -> list[dict[str, Any]]:
+    """A declared form's fields as Core formats a form it shows."""
     from homeassistant.data_entry_flow import FlowResultType
 
-    formatted = flow.format_result(
+    formatted = format_result(
         {
             "type": FlowResultType.FORM,
             "flow_id": "",
+            "handler": domain,
             "step_id": step_id,
             "data_schema": schema,
         },
         await translations(hass, category, {domain}),
         f"component.{domain}.{category}",
     )
-    fields: list[dict[str, Any]] = formatted["fields"]
-    return fields
+    return cast(list[dict[str, Any]], formatted["fields"])
 
 
 def _live_step(manager: Any, step: dict[str, Any], step_type: Any) -> Any:
@@ -185,9 +169,6 @@ async def async_flow_format(hass: HomeAssistant, msg: dict[str, Any]) -> dict[st
     """Core's formatted ``step`` of a flow in ``manager``: a form or menu is
     read from the flow, which must still be at that step; an ended or
     progress step is formatted as Core reported it."""
-    flow = core_formatter()
-    if flow is None:
-        return {"supported": False}
     from homeassistant.data_entry_flow import FlowResultType
 
     step = msg["step"]
@@ -209,7 +190,7 @@ async def async_flow_format(hass: HomeAssistant, msg: dict[str, Any]) -> dict[st
     return {
         "supported": True,
         "found": True,
-        "step": flow.format_result(
+        "step": format_result(
             result, trans, base, flow_id=step.get("flow_id"), **kwargs
         ),
     }

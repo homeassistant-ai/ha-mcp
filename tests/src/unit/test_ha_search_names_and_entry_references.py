@@ -15,7 +15,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import llm
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -25,11 +24,6 @@ from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
 
 from ._search_tool import _visibility, search_tools_on
-
-# Core's name search takes include_disabled and covers floors from 2026.12.
-needs_2026_12 = pytest.mark.skipif(
-    not hasattr(llm, "rank_name_match"), reason="Core's name search of 2026.12"
-)
 
 
 async def _search(
@@ -56,7 +50,6 @@ async def _refusal(
     return payload
 
 
-@needs_2026_12
 async def test_name_search_pages_every_match_of_a_type(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -94,7 +87,6 @@ async def test_name_search_pages_every_match_of_a_type(
     assert "next_offset" not in rest
 
 
-@needs_2026_12
 async def test_name_search_lists_a_disabled_entity_only_when_asked(
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,

@@ -51,9 +51,9 @@ ENTRY_TYPE_SERVER = "server"
 TOOLS_ENTRY_TITLE = "HA-MCP File & YAML Tools"
 TOOLS_ENTRY_LEGACY_TITLE = "HA MCP Tools"
 SERVER_ENTRY_TITLE = "HA-MCP Server"
-# Kept level with the Home Assistant minimum in hacs.json, the first release
-# with the built-in Marketplace the component is installed and updated from.
-MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.11.0"
+# Level with the hacs.json minimum. b0 is the first 2026.12 release, so the
+# series' betas and release candidates install too.
+MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.0b0"
 
 # Allowed directories for file operations (relative to config dir).
 # "blueprints" is read-only BY DEFAULT — in ALLOWED_READ_DIRS but not
