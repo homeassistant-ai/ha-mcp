@@ -59,6 +59,7 @@ class TestTheRoute:
         assert result["messages"] == ["hello"]
         [seen] = core_route.target.requests
         assert seen.path == "/ws"
+        seen.assert_core_ingress_mount()
         assert (
             seen.headers["Cookie"]
             == f"ingress_session={core_route.supervisor.sessions[0]}"

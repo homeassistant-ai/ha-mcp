@@ -49,9 +49,11 @@ from aiohasupervisor.models.addons import (
 )
 from aiohasupervisor.models.ingress import Session
 from aiohttp import WSMsgType, web
+from homeassistant.components.hassio import const as hassio_const
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import get_scheduled_timer_handles
+from multidict import CIMultiDict
 from pytest_homeassistant.common import async_fire_time_changed
 
 from ha_mcp import redaction
@@ -104,8 +106,18 @@ class Seen:
 
     method: str
     path: str
-    headers: dict[str, str]
+    headers: CIMultiDict[str]
     body: Any
+
+    def assert_core_ingress_mount(self) -> None:
+        """An app using Core's mount prefix builds one path back to itself."""
+        mount = f"/api/hassio_ingress/{INGRESS_TOKEN}"
+        # Stable Core sends the legacy header. December also sends the standard
+        # header. Each must occur once, including on a WebSocket upgrade.
+        for name in ("X_INGRESS_PATH", "X_FORWARDED_PREFIX"):
+            if header := getattr(hassio_const, name, None):
+                assert self.headers.getall(header) == [mount]
+        assert mount not in self.path
 
 
 async def _seen(request: web.Request, path: str) -> Seen:
@@ -114,7 +126,7 @@ async def _seen(request: web.Request, path: str) -> Seen:
         body: Any = json.loads(text) if text else None
     except ValueError:
         body = text
-    return Seen(request.method, path, dict(request.headers), body)
+    return Seen(request.method, path, request.headers.copy(), body)
 
 
 async def _forever() -> None:
