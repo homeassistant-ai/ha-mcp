@@ -219,7 +219,7 @@ class Supervisor:
         """The bodies of the requests made to ``method path``."""
         return [s.body for s in self._seen if (s.method, s.path) == (method, path)]
 
-    def headers(self, method: str, path: str) -> dict[str, str]:
+    def headers(self, method: str, path: str) -> CIMultiDict[str]:
         """The headers of the last request made to ``method path``."""
         found = [s for s in self._seen if (s.method, s.path) == (method, path)]
         return found[-1].headers
