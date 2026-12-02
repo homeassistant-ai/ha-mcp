@@ -3722,9 +3722,9 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             ),
         ] = "GET",
         body: Annotated[
-            dict[str, Any] | list[Any] | str | None,
+            dict[str, Any] | list[dict[str, Any]] | str | None,
             Field(
-                description="Proxy mode only. Request body for POST/PUT/PATCH — or, with websocket=True, the initial WebSocket message. Pass a JSON object, array, or pre-encoded string; for HTTP set its media type in request_headers.",
+                description="Proxy mode only. Request body for POST/PUT/PATCH — or, with websocket=True, the initial WebSocket message. Pass a JSON object, a list of objects, or pre-encoded text. For other arrays pass a JSON string. For HTTP set a custom media type in request_headers.",
                 default=None,
             ),
         ] = None,
