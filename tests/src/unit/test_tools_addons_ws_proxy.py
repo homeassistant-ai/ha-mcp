@@ -22,7 +22,6 @@ from homeassistant.core import HomeAssistant
 
 from ._tool_errors import rejected_call_body
 from ._tools_addons_core import (
-    INGRESS_TOKEN,
     SLUG,
     TEXT_LIMIT,
     Route,
@@ -32,6 +31,7 @@ from ._tools_addons_core import (
     timers,
 )
 from ._tools_addons_core import app_route as app_route
+from ._tools_addons_core import bridge_route as bridge_route
 from ._tools_addons_core import core_route as core_route
 from ._tools_addons_core import core_supervisor as core_supervisor
 from ._tools_addons_core import supervisor as supervisor
@@ -66,16 +66,18 @@ class TestTheRoute:
         )
         assert "Authorization" not in seen.headers
 
-    async def test_inside_the_app_it_goes_to_the_apps_ingress_port(
-        self, app_route: Route
+    async def test_inside_the_app_the_component_carries_it_through_cores_ingress(
+        self, bridge_route: Route
     ) -> None:
-        await _collect(app_route, "hello")
+        result = await _collect(bridge_route, "\x1b[32mhello\x1b[0m", body=["ping"])
 
-        [seen] = app_route.target.requests
-        assert seen.headers["X-Ingress-Path"] == f"/api/hassio_ingress/{INGRESS_TOKEN}"
-        assert seen.headers["X-Hass-Source"] == "core.ingress"
-        assert "Cookie" not in seen.headers
-        assert ("POST", "/ingress/session") not in app_route.supervisor.requests
+        assert result["messages"] == ["hello"]
+        [seen] = bridge_route.target.requests
+        assert seen.path == "/ws"
+        seen.assert_core_ingress_mount()
+        assert seen.headers["Cookie"] == (
+            f"ingress_session={bridge_route.supervisor.sessions[0]}"
+        )
 
     async def test_a_direct_port_reaches_an_app_without_ingress_or_a_session(
         self, core_route: Route
@@ -172,29 +174,31 @@ class TestWhyCollectionStopped:
 
         assert (await call)["closed_by"] == "timeout"
 
-    async def test_message_limit_stops_collection(self, app_route: Route) -> None:
+    async def test_message_limit_stops_collection(self, bridge_route: Route) -> None:
         frames = [f"msg {i}" for i in range(10)]
 
-        result = await _collect(app_route, *frames, message_limit=5, summarize=False)
+        result = await _collect(bridge_route, *frames, message_limit=5, summarize=False)
 
         assert result["messages"] == frames[:5]
         assert result["closed_by"] == "message_limit"
         assert result["pagination"]["total_collected"] == 5
 
     async def test_the_safety_ceiling_is_told_apart_from_message_limit(
-        self, app_route: Route
+        self, bridge_route: Route
     ) -> None:
         frames = [f"msg {i}" for i in range(1001)]
 
-        result = await _collect(app_route, *frames, summarize=False)
+        result = await _collect(bridge_route, *frames, summarize=False)
 
         assert result["closed_by"] == "safety_ceiling"
         assert result["message_count"] < len(frames)
 
-    async def test_collection_stops_at_the_size_limit(self, app_route: Route) -> None:
+    async def test_collection_stops_at_the_size_limit(
+        self, bridge_route: Route
+    ) -> None:
         frames = ["x" * 1024] * (TEXT_LIMIT // 1024 + 1)
 
-        result = await _collect(app_route, *frames, summarize=False)
+        result = await _collect(bridge_route, *frames, summarize=False)
 
         assert result["closed_by"] == "size_limit"
         assert result["message_count"] < len(frames)
@@ -230,12 +234,12 @@ class TestTheWindow:
         ],
     )
     async def test_offset_and_limit_select_the_returned_messages(
-        self, app_route: Route, offset: int, limit: int | None, returned: list[str]
+        self, bridge_route: Route, offset: int, limit: int | None, returned: list[str]
     ) -> None:
         frames = [f"m{i}" for i in range(5)]
 
         result = await _collect(
-            app_route,
+            bridge_route,
             *frames,
             message_offset=offset,
             message_limit=limit,
@@ -357,25 +361,21 @@ class TestFailedConnections:
         assert "check its status before retrying" in body["error"]["suggestion"]
 
     async def test_an_app_that_closes_before_the_first_message_is_reported(
-        self, app_route: Route
+        self, core_route: Route
     ) -> None:
-        body = await rejected_call_body(_collect(app_route, body={"type": "spawn"}))
+        body = await rejected_call_body(
+            _collect(core_route, body={"type": "spawn"}, port=core_route.target.port)
+        )
 
         assert "closed unexpectedly" in body["error"]["message"]
 
-    async def test_inside_the_app_a_refused_handshake_points_at_the_ingress_headers(
-        self, app_route: Route
+    async def test_inside_the_app_an_app_that_closes_at_once_ends_as_through_core(
+        self, bridge_route: Route
     ) -> None:
-        app_route.supervisor.running()
-        app_route.target.ws_status = 401
+        """Core's ingress view hands the closed socket on; nothing is lost."""
+        result = await _collect(bridge_route, body={"type": "spawn"})
 
-        body = await rejected_call_body(
-            manage(app_route.client, slug=SLUG, path="/ws", websocket=True)
-        )
-
-        suggestions = body["error"]["suggestions"]
-        assert "rejected the ingress-port handshake" in suggestions[0]
-        assert "Status 401" in suggestions[1]
+        assert (result["messages"], result["closed_by"]) == ([], "server_closed")
 
     @pytest.mark.parametrize(
         ("status", "front_door", "offered"), [(401, "absent", True), (403, True, False)]

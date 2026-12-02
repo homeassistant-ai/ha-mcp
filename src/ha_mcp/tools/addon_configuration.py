@@ -1,5 +1,6 @@
-"""Prepare app options for Supervisor's validation and save endpoints."""
+"""HA-MCP's safeguards on an app's settings before Supervisor validates and saves them."""
 
+from collections.abc import Iterable
 from typing import Any
 
 from ..errors import create_validation_error
@@ -12,34 +13,45 @@ from ..redaction import (
 from .helpers import raise_tool_error
 
 
-def validate_action_options(action: str | None, options: dict[str, Any] | None) -> None:
+def validate_action_options(
+    action: str | None,
+    options: dict[str, Any] | None,
+    lifecycle_actions: Iterable[str],
+) -> None:
+    """HA-MCP's policies on the payload an app action forwards to Supervisor.
+    Supervisor judges the keys themselves."""
     if options is None:
         return
-    if (action or "").strip().lower() not in {"update", "uninstall", "rebuild"}:
+    if (action or "").strip().lower() not in lifecycle_actions:
         raise_tool_error(
             create_validation_error(
-                "action_options applies only to update, uninstall or rebuild.",
+                "action_options applies only to an app lifecycle action: "
+                + ", ".join(sorted(lifecycle_actions))
+                + ".",
                 parameter="action_options",
             )
         )
     if options.get("background", False) is not False:
         raise_tool_error(
             create_validation_error(
-                "App actions wait for completion. Omit background or pass false.",
+                "HA-MCP waits for each app action to finish, so background=true "
+                "is not supported.",
                 parameter="action_options",
             )
         )
 
 
-def reject_redacted_options(submitted: dict[str, Any]) -> None:
-    """A placeholder cannot be written back as a credential."""
+def reject_redacted_options(submitted: dict[str, Any], parameter: str) -> None:
+    """A redaction placeholder is never written back as a credential. This runs
+    whether or not redaction is on now: the placeholder may come from an
+    earlier read (#2157)."""
     if placeholders := sentinel_option_keys(submitted):
         raise_tool_error(
             create_validation_error(
                 "options contains redaction placeholder values for: "
                 + ", ".join(placeholders)
                 + ". For a partial update omit those fields. A full replacement needs their real values.",
-                parameter="options",
+                parameter=parameter,
             )
         )
 
@@ -47,7 +59,11 @@ def reject_redacted_options(submitted: dict[str, Any]) -> None:
 def prepare_app_options(
     slug: str, info: dict[str, Any], submitted: dict[str, Any], *, merge: bool
 ) -> tuple[dict[str, Any], list[str]]:
-    """Preserve redaction and partial writes when preparing the native candidate."""
+    """The options Supervisor validates and saves: ``submitted`` merged into the
+    saved options (``merge``, where ``None`` drops a key) or replacing them.
+    Their secret values are registered for redaction, and keys outside the
+    app's schema are dropped from a merge and refused in a replacement, since
+    Supervisor only logs and drops them."""
     current = info.get("options") or {}
     candidate = dict(current) if merge else {}
     for name, value in submitted.items():
@@ -66,8 +82,8 @@ def prepare_app_options(
             collect_addon_secret_values(current, schema, slug)
             | collect_addon_secret_values(candidate, schema, slug)
         )
-    # Supervisor accepts and then drops unknown keys. Never discard part of a
-    # full replacement silently. The partial-update API reports ignored fields.
+    # Supervisor accepts and then drops unknown keys. A replacement that loses
+    # a key is refused; a merge reports the keys it dropped.
     allowed = {item["name"] for item in schema if "name" in item}
     ignored = [name for name in submitted if name not in allowed]
     if ignored and not merge:
@@ -90,7 +106,8 @@ def build_config_payload(
     watchdog: bool | None,
     configuration: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Build either a native settings payload or the existing partial update."""
+    """The settings payload: ``configuration`` as given, or one built from the
+    partial fields. The two are not combined."""
     config_data: dict[str, Any] = {}
     if options:
         config_data["options"] = options

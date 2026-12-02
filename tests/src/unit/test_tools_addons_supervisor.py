@@ -431,7 +431,10 @@ class TestBusyJobGroup:
 
         await rejected_call_body(manage(app_route.client, slug=SLUG, action="stop"))
 
-        assert app_route.supervisor.requests == [("POST", STOP)]
+        assert app_route.supervisor.requests == [
+            ("GET", "/addons/self/info"),
+            ("POST", STOP),
+        ]
 
     async def test_a_real_error_after_a_collision_raises_at_once(
         self, core_route: Route, quick_retry: None

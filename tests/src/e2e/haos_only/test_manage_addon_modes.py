@@ -13,13 +13,13 @@ Modes and options covered:
   ``options`` and ``network`` remain unit-tested.
 * **Action (lifecycle) mode** — ``stop`` / ``start`` / ``restart`` against a
   real running app, asserting the Supervisor state after each. The
-  in-app self-update guard is checked without submitting an update. Other
+  in-app self guards are checked without changing the server's app. Other
   long-timeout ``install`` / ``update`` / ``rebuild`` paths are pinned by unit
   tests rather than run live (a real install rebuilds an app image and would
   add minutes to every CI run).
-* **Proxy HTTP** — outside the in-app tier, a ``GET`` smoke check requires a
-  successful Node-RED response through Ingress. In-app routing is covered by
-  the direct-port probe because ingress session creation is Core-only.
+* **Proxy HTTP** — a ``GET`` smoke check requires a successful Node-RED
+  response through Ingress. In the in-app tier it goes through the component;
+  without the component the call names it.
 * **Proxy with ``port=``** — only meaningful in the in-app tier, where the
   ha-mcp server under test runs on Supervisor's app network. Marked
   ``inaddon_only`` so other tiers skip it cleanly.
@@ -278,20 +278,39 @@ async def test_config_watchdog_roundtrip(mcp_client: Any) -> None:
 @pytest.mark.inaddon_only
 @pytest.mark.addon_disruptive
 async def test_action_self_update_returns_manual_guidance(mcp_client: Any) -> None:
-    """The live self slug is recognized before Supervisor receives an update."""
+    """Supervisor refuses an app updating itself; the tool points at the
+    update entity."""
     async with MCPAssertions(mcp_client) as mcp:
         payload = await mcp.call_tool_failure(
             "ha_manage_app",
             {"slug": HA_MCP_DEV_ADDON_SLUG, "action": "update"},
-            expected_error="cannot update itself",
+            expected_error="can't update itself",
         )
 
-    assert payload.get("error", {}).get("code") == "SERVICE_CALL_FAILED"
+    suggestions = payload.get("error", {}).get("suggestions", [])
+    assert suggestions and "ha_manage_updates" in suggestions[0]
+
+
+@pytest.mark.inaddon_only
+@pytest.mark.parametrize(
+    "call",
+    [{"action": "stop"}, {"configuration": {"watchdog": False}}],
+    ids=["stop", "configure"],
+)
+async def test_the_server_leaves_its_own_app_alone(
+    mcp_client: Any, call: dict[str, Any]
+) -> None:
+    """HA-MCP's policy: a call that would stop or reconfigure the server's own
+    app is refused before Supervisor sees it."""
+    async with MCPAssertions(mcp_client) as mcp:
+        payload = await mcp.call_tool_failure(
+            "ha_manage_app",
+            {"slug": "self", **call},
+            expected_error="the app it runs in",
+        )
+
+    assert payload.get("error", {}).get("code") == "VALIDATION_INVALID_PARAMETER"
     assert payload.get("self_slug") == HA_MCP_DEV_ADDON_SLUG
-    assert any(
-        "Apps UI" in suggestion
-        for suggestion in payload.get("error", {}).get("suggestions", [])
-    )
 
 
 async def test_action_stop_start_restart_roundtrip(mcp_client: Any) -> None:
@@ -374,10 +393,19 @@ async def test_proxy_http_get_returns_successful_response(mcp_client: Any) -> No
     transport error as evidence that the route works.
     """
     if is_haos_inaddon_mode():
-        pytest.skip(
-            "In-app servers cannot mint Core-only ingress sessions; "
-            "the in-app HTTP route is covered by the direct-port probe"
-        )
+        pytest.skip("In the app, Ingress goes through the component (tested below)")
+    await _assert_nodered_answers_through_ingress(mcp_client)
+
+
+@pytest.mark.inaddon_only
+@pytest.mark.requires_component_surface
+async def test_proxy_ingress_inaddon_through_the_component(mcp_client: Any) -> None:
+    """Supervisor opens Ingress sessions only for Core, so the in-app server's
+    request goes through the component and Core's own Ingress view."""
+    await _assert_nodered_answers_through_ingress(mcp_client)
+
+
+async def _assert_nodered_answers_through_ingress(mcp_client: Any) -> None:
     slug = await _resolve_slug(mcp_client, NODERED_NAME)
     async with MCPAssertions(mcp_client) as mcp:
         payload = await mcp.call_tool_success(
@@ -388,6 +416,24 @@ async def test_proxy_http_get_returns_successful_response(mcp_client: Any) -> No
     assert isinstance(status, int) and status < 400, (
         f"Node-RED Ingress request did not return a successful status: {payload!r}"
     )
+
+
+@pytest.mark.inaddon_only
+@pytest.mark.no_tools_only
+async def test_proxy_ingress_inaddon_without_the_component_names_it(
+    mcp_client: Any,
+) -> None:
+    """Supervisor opens no Ingress session for an app, so without the component
+    the in-app server refuses and says what to install."""
+    slug = await _resolve_slug(mcp_client, NODERED_NAME)
+    async with MCPAssertions(mcp_client) as mcp:
+        payload = await mcp.call_tool_failure(
+            "ha_manage_app",
+            {"slug": slug, "path": "/", "method": "GET"},
+            expected_error="ha_mcp_tools component",
+        )
+
+    assert payload.get("error", {}).get("code") == "COMPONENT_NOT_INSTALLED"
 
 
 # ---------------------------------------------------------------------------

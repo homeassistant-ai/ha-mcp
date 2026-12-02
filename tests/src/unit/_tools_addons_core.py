@@ -27,6 +27,7 @@ from datetime import timedelta
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -113,11 +114,10 @@ class Seen:
     def assert_core_ingress_mount(self) -> None:
         """An app using Core's mount prefix builds one path back to itself."""
         mount = f"/api/hassio_ingress/{INGRESS_TOKEN}"
-        # Stable Core sends the legacy header. December also sends the standard
-        # header. Each must occur once, including on a WebSocket upgrade.
-        for name in ("X_INGRESS_PATH", "X_FORWARDED_PREFIX"):
-            if header := getattr(hassio_const, name, None):
-                assert self.headers.getall(header) == [mount]
+        # Core names the mount in its legacy and standard prefix headers, each
+        # once, including on a WebSocket upgrade.
+        for header in (hassio_const.X_INGRESS_PATH, hassio_const.X_FORWARDED_PREFIX):
+            assert self.headers.getall(header) == [mount]
         assert mount not in self.path
 
 
@@ -527,18 +527,47 @@ async def core_route(
     return Route(core_client, core_supervisor, in_app=False)
 
 
+def _in_app(
+    supervisor: Supervisor,
+    client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Route:
+    monkeypatch.delenv("HA_MCP_EMBEDDED", raising=False)
+    monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
+    monkeypatch.setenv("SUPERVISOR_BASE_URL", f"http://{supervisor.url}")
+    supervisor.default("GET", "/addons/self/info", app_info("local_ha_mcp_dev"))
+    return Route(client, supervisor, in_app=True)
+
+
+@pytest.fixture
+async def bridge_route(
+    hass: HomeAssistant,
+    core_supervisor: Supervisor,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Route:
+    """The client as the app runs it: Supervisor asked directly, and Core with
+    the component, which carries the app's ingress requests through Core."""
+    from homeassistant.components.http import ApiConfig
+
+    from custom_components.ha_mcp_tools import websocket_api
+
+    websocket_api.async_register_commands(hass)
+    port = urlsplit(core_client.base_url).port
+    assert port is not None
+    hass.config.api = ApiConfig("127.0.0.1", "127.0.0.1", port, False)
+    return _in_app(core_supervisor, core_client, monkeypatch)
+
+
 @pytest.fixture
 async def app_route(
     supervisor: Supervisor,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
-) -> AsyncIterator[Route]:
-    """The client as the app runs it: Supervisor asked directly."""
-    monkeypatch.delenv("HA_MCP_EMBEDDED", raising=False)
-    monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
-    monkeypatch.setenv("SUPERVISOR_BASE_URL", f"http://{supervisor.url}")
-    supervisor.default("GET", "/addons/self/info", app_info("local_ha_mcp_dev"))
-    yield Route(core_client, supervisor, in_app=True)
+) -> Route:
+    """The client as the app runs it: Supervisor asked directly, on a Core
+    without the component."""
+    return _in_app(supervisor, core_client, monkeypatch)
 
 
 @dataclass

@@ -18,9 +18,8 @@ from homeassistant.core import HomeAssistant
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import websocket_manager
 
-from ._core_client import free_port
 from ._tls_core import tls_core
-from ._tools_addons_core import SLUG, Route, Supervisor, manage
+from ._tools_addons_core import SLUG, Supervisor, manage
 from ._tools_addons_core import app_route as app_route
 from ._tools_addons_core import core_supervisor as core_supervisor
 from ._tools_addons_core import supervisor as supervisor
@@ -79,22 +78,5 @@ async def test_a_direct_port_websocket_stays_plain_beside_a_tls_home_assistant(
         websocket=True,
         port=core_supervisor.target.port,
     )
-
-    assert result["messages"] == ["hello"]
-
-
-async def test_inside_the_app_an_https_home_assistant_leaves_the_app_websocket_plain(
-    app_route: Route,
-) -> None:
-    """Inside the app the connection goes to the app's container, never Core."""
-    app_route.supervisor.running()
-    app_route.target.frames = ["hello"]
-    client = HomeAssistantClient(
-        base_url=f"https://127.0.0.1:{free_port()}", token="unused", verify_ssl=True
-    )
-    try:
-        result = await manage(client, slug=SLUG, path="/ws", websocket=True)
-    finally:
-        await client.close()
 
     assert result["messages"] == ["hello"]
