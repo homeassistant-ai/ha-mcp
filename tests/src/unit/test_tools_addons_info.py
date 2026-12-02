@@ -258,6 +258,74 @@ class TestListings:
 
 
 class TestConfigMode:
+    async def test_clearing_one_optional_setting_preserves_its_siblings(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(
+            options={"name": "keep", "labels": ["office"]},
+            schema=[_field("name"), _field("labels", multiple=True, optional=True)],
+        )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        await manage(core_route.client, slug=SLUG, options={"labels": None})
+        assert core_route.supervisor.sent("POST", OPTIONS) == [
+            {"options": {"name": "keep"}}
+        ]
+
+    async def test_native_configuration_can_replace_options_and_clear_audio(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(
+            options={"kept": "old", "optional": "omit"},
+            schema=[_field("kept"), _field("optional")],
+        )
+        core_route.supervisor.default(
+            "POST",
+            OPTIONS + "/validate",
+            {"valid": True, "pwned": False, "message": ""},
+        )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            configuration={
+                "options": {"kept": "new"},
+                "audio_input": None,
+                "ingress_panel": False,
+            },
+        )
+        assert core_route.supervisor.sent("POST", OPTIONS + "/validate") == [
+            {"kept": "new"}
+        ]
+        assert core_route.supervisor.sent("POST", OPTIONS) == [
+            {"options": {"kept": "new"}, "audio_input": None, "ingress_panel": False}
+        ]
+
+    async def test_supervisor_validation_failure_prevents_an_option_write(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(
+            options={"name": "original"}, schema=[_field("name")]
+        )
+        core_route.supervisor.answer(
+            "POST",
+            OPTIONS + "/validate",
+            {"valid": False, "pwned": False, "message": "invalid candidate"},
+        )
+        result = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, options={"name": "invalid"})
+        )
+        assert "invalid candidate" in result["error"]["message"]
+        assert core_route.supervisor.sent("POST", OPTIONS) == []
+
+    async def test_reset_submits_native_null_without_validating_old_options(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running()
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        await manage(core_route.client, slug=SLUG, configuration={"options": None})
+        assert core_route.supervisor.sent("POST", OPTIONS) == [{"options": None}]
+        assert core_route.supervisor.sent("POST", OPTIONS + "/validate") == []
+
     async def test_options_are_merged_with_the_current_ones_before_the_write(
         self, core_route: Route
     ) -> None:
@@ -377,7 +445,11 @@ class TestConfigMode:
             network={"8080/tcp": 9090},
         )
 
-        assert core_route.supervisor.requests == [("GET", INFO), ("POST", OPTIONS)]
+        assert core_route.supervisor.requests == [
+            ("GET", INFO),
+            ("POST", OPTIONS + "/validate"),
+            ("POST", OPTIONS),
+        ]
         fields = {"options", "boot", "auto_update", "watchdog", "network"}
         assert set(core_route.supervisor.sent("POST", OPTIONS)[0]) == fields
         assert set(result["submitted_fields"]) == fields

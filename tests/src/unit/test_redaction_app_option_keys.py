@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from aiohasupervisor.models.addons import AddonsConfigValidate
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
@@ -72,6 +73,10 @@ def serve_info(
             monkeypatch,
             {
                 ("get", f"/addons/{BACKUP_SLUG}/info"): info,
+                (
+                    "post",
+                    f"/addons/{BACKUP_SLUG}/options/validate",
+                ): AddonsConfigValidate(message="", valid=True, pwned=False).to_dict(),
                 ("post", f"/addons/{BACKUP_SLUG}/options"): {},
             },
         )

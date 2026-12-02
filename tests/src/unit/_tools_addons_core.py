@@ -40,6 +40,7 @@ from aiohasupervisor.models import (
 )
 from aiohasupervisor.models.addons import (
     AddonBootConfig,
+    AddonsConfigValidate,
     AddonsList,
     AppArmor,
     CpuArch,
@@ -279,6 +280,11 @@ class Supervisor:
         """Answer ``slug``'s info as a running app with ingress; ``fields`` win."""
         info = app_info(slug, **{"ingress_port": self.target.port, **fields})
         self.answer("GET", f"/addons/{slug}/info", info)
+        self.default(
+            "POST",
+            f"/addons/{slug}/options/validate",
+            AddonsConfigValidate(valid=True, message="", pwned=False).to_dict(),
+        )
 
     def _next_answer(self, method: str, path: str) -> _Answer | None:
         if queue := self._answers.get((method, path)):
@@ -451,7 +457,7 @@ async def app_socket(
     pytest_socket.socket_allow_hosts(["127.0.0.1"], allow_unix_socket=True)
     app = web.Application()
     app.router.add_route("*", "/{path:.*}", handler)
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(app, tcp_keepalive=False)
     await runner.setup()
     # Not tmp_path: it can exceed the 104-byte sun_path limit on macOS.
     socket_dir = tempfile.mkdtemp(dir="/tmp")
@@ -522,6 +528,7 @@ async def app_route(
     monkeypatch.delenv("HA_MCP_EMBEDDED", raising=False)
     monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
     monkeypatch.setenv("SUPERVISOR_BASE_URL", f"http://{supervisor.url}")
+    supervisor.default("GET", "/addons/self/info", app_info("local_ha_mcp_dev"))
     yield Route(core_client, supervisor, in_app=True)
 
 

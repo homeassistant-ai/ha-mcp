@@ -63,6 +63,33 @@ def _store(*apps: StoreAddon) -> dict[str, Any]:
 
 
 class TestLifecycleActions:
+    async def test_running_server_settings_stay_under_operator_control(
+        self, app_route: Route
+    ) -> None:
+        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+        denied = await rejected_call_body(
+            manage(app_route.client, slug=SLUG, configuration={"watchdog": True})
+        )
+        assert "Apps UI" in " ".join(denied["error"]["suggestions"])
+        assert app_route.supervisor.sent("POST", f"/addons/{SLUG}/options") == []
+
+    @pytest.mark.parametrize(
+        ("action", "settings", "endpoint"),
+        [
+            ("update", {"backup": True}, f"/store/addons/{SLUG}/update"),
+            ("uninstall", {"remove_config": True}, f"/addons/{SLUG}/uninstall"),
+            ("rebuild", {"force": True}, f"/addons/{SLUG}/rebuild"),
+        ],
+    )
+    async def test_lifecycle_options_reach_the_native_action(
+        self, core_route: Route, action: str, settings: dict, endpoint: str
+    ) -> None:
+        core_route.supervisor.answer("POST", endpoint, {})
+        await manage(
+            core_route.client, slug=SLUG, action=action, action_options=settings
+        )
+        assert core_route.supervisor.sent("POST", endpoint) == [settings]
+
     async def test_install_posts_to_the_store_with_a_json_body(
         self, route: Route
     ) -> None:

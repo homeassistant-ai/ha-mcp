@@ -127,6 +127,24 @@ class TestTheRoute:
 
 
 class TestBeforeTheRequest:
+    async def test_preencoded_form_reaches_the_app_as_a_form(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running()
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            path="/config",
+            method="POST",
+            body="config=a%2Bb+%26+c",
+            request_headers={"content-type": "application/x-www-form-urlencoded"},
+        )
+        [request] = core_route.target.requests
+        assert request.body == "config=a%2Bb+%26+c"
+        assert [
+            v for k, v in request.headers.items() if k.lower() == "content-type"
+        ] == ["application/x-www-form-urlencoded"]
+
     @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
     async def test_a_path_that_climbs_out_of_the_app_is_refused(
         self, core_route: Route, websocket: bool

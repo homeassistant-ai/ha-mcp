@@ -686,6 +686,7 @@ _EXEMPT_INSPECTED_ARGS = {
     "ha_manage_backup": {"scope", "action"},
     "ha_manage_app": {
         "action",
+        "configuration",
         "options",
         "network",
         "boot",
@@ -708,6 +709,7 @@ _EXEMPT_INSPECTED_ARGS = {
 # change. Pinned here, so one the read-only predicate stops checking fails
 # below rather than silently passing.
 _ADDON_CONFIG_WRITE_PARAMS_MANIFEST = (
+    "configuration",
     "options",
     "network",
     "boot",
@@ -779,7 +781,8 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         "wait_for_close",
         "message_limit",
         "message_offset",
-        # Only consumed by the repository actions, gated by action.
+        # Lifecycle and store payloads require a corresponding action.
+        "action_options",
         "repository",
     },
     "ha_manage_energy_prefs": {
