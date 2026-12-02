@@ -498,7 +498,7 @@
       "properties": {
         "config": {
           "type": "dict[str, Any] | None",
-          "description": "Complete automation configuration, written as given. Purpose-specific triggers/conditions (HA 2026.7+ default: 'trigger': '<domain>.<name>' with 'target'/'options') are valid config. Mutually exclusive with python_transform.",
+          "description": "Complete automation configuration, written as given. Purpose-specific triggers/conditions (the default: 'trigger': '<domain>.<name>' with 'target'/'options') are valid config. Mutually exclusive with python_transform.",
           "default": null
         },
         "entity_id": {
@@ -1549,7 +1549,7 @@
         },
         "include_suggestions": {
           "type": "bool",
-          "description": "With mode='get', include the energy, gas and water meters Settings > Energy suggests adding (energy_suggestions): each statisticId with the slots it can fill, and editors, which names the source or device kind and field each slot fills. Dismissing is per person in Settings > Energy; the read leaves out the meters dismissed by the Home Assistant account HA-MCP connects as (dismissed_by), which may not be the person using the panel. Computed by the installed frontend through the component; Home Assistant 2026.12 and later.",
+          "description": "With mode='get', include the energy, gas and water meters Settings > Energy suggests adding (energy_suggestions): each statisticId with the slots it can fill, and editors, which names the source or device kind and field each slot fills. Dismissing is per person in Settings > Energy; the read leaves out the meters dismissed by the Home Assistant account HA-MCP connects as (dismissed_by), which may not be the person using the panel. Computed by the installed frontend through the component.",
           "default": false
         }
       },
@@ -2963,7 +2963,7 @@
         },
         "include_health": {
           "type": "bool",
-          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog (Home Assistant 2026.12+): its state, enabled entities that are unavailable, Repairs issues, log errors and warnings, flows needing attention and setup time. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
+          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog: its state, enabled entities that are unavailable, Repairs issues, log errors and warnings, flows needing attention and setup time. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
           "default": false
         },
         "include_reconfigure_schema": {
@@ -2992,7 +2992,7 @@
       "properties": {
         "include": {
           "type": "str | None",
-          "description": "Comma-separated extra sections: 'repairs' (Repair items with the title, description and data the Repairs page shows, active only unless include_dismissed_repairs=True); 'zha_network' (ZHA devices with radio signal summary: name, LQI, RSSI); 'zha_network_full' (all ZHA device details; large on 100+ device networks); 'zwave_network' (Z-Wave JS driver connection, controller and node status); 'thread_network' (the Thread datasets Home Assistant knows, and its OTBR border routers; no network keys); 'matter_network' (what the Matter panel reads: Core's Matter config entry and network topology, nodes and connections capped at 50 each); 'supervisor' (Supervisor installs: resolution info with the unhealthy and unsupported reasons, and the Core and Supervisor container stats); 'integration_startup' (each integration's setup time in seconds, slowest first); 'database_usage' (Home Assistant 2026.12+: the recorder database size per table, entity and statistic, as the Storage card shows it, the 50 largest entities and statistics); 'config_check' (validate the HA configuration, the pre-restart check ha_restart runs automatically; returns Core's {result: valid|invalid, errors, warnings}, the messages as one string or null; warnings alone stay valid); 'dead_entities' (orphaned/stale entity-registry entries: config_entry_orphans whose owning integration instance is gone, and stale_restored entries HA restored on startup that the loaded integration no longer provides, each with entity_id + platform for cleanup via ha_remove_entity; unknown-state entities and merely-offline devices are excluded); 'config_flows' (the config flows no user started: discovered devices and re-authentication requests); 'config_entry_health' (Home Assistant 2026.12+, with the HA-MCP component: each entry the integration health dialog rates other than ok, with its rating: state, unavailable entities, Repairs issues, log errors and warnings, flows needing attention).",
+          "description": "Comma-separated extra sections: 'repairs' (Repair items with the title, description and data the Repairs page shows, active only unless include_dismissed_repairs=True); 'zha_network' (ZHA devices with radio signal summary: name, LQI, RSSI); 'zha_network_full' (all ZHA device details; large on 100+ device networks); 'zwave_network' (Z-Wave JS driver connection, controller and node status); 'thread_network' (the Thread datasets Home Assistant knows, and its OTBR border routers; no network keys); 'matter_network' (what the Matter panel reads: Core's Matter config entry and network topology, nodes and connections capped at 50 each); 'supervisor' (Supervisor installs: resolution info with the unhealthy and unsupported reasons, and the Core and Supervisor container stats); 'integration_startup' (each integration's setup time in seconds, slowest first); 'database_usage' (the recorder database size per table, entity and statistic, as the Storage card shows it, the 50 largest entities and statistics); 'config_check' (validate the HA configuration, the pre-restart check ha_restart runs automatically; returns Core's {result: valid|invalid, errors, warnings}, the messages as one string or null; warnings alone stay valid); 'dead_entities' (orphaned/stale entity-registry entries: config_entry_orphans whose owning integration instance is gone, and stale_restored entries HA restored on startup that the loaded integration no longer provides, each with entity_id + platform for cleanup via ha_remove_entity; unknown-state entities and merely-offline devices are excluded); 'config_flows' (the config flows no user started: discovered devices and re-authentication requests); 'config_entry_health' (with the HA-MCP component: each entry the integration health dialog rates other than ok, with its rating: state, unavailable entities, Repairs issues, log errors and warnings, flows needing attention).",
           "default": null
         },
         "include_dismissed_repairs": {
@@ -4625,7 +4625,7 @@
         },
         "language": {
           "type": "str | None",
-          "description": "For get: the language of the messages Home Assistant adds to the release notes, such as 'de' (Home Assistant 2026.12+; default: its configured language).",
+          "description": "For get: the language of the messages Home Assistant adds to the release notes, such as 'de' (default: its configured language).",
           "default": null
         }
       }
