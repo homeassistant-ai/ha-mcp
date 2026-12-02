@@ -410,8 +410,9 @@ _MAX_SAME_SECOND = 100
 #
 # ``blueprint_<domain>`` snapshots the blueprint's raw YAML text (#2329): core
 # stores blueprints as files, and ``blueprint/save`` takes the same YAML string
-# back, so the round trip is text on both ends. Its handler is built on use for
-# any domain (``handler_for``): Core says which domains keep blueprints.
+# back, so the round trip is text on both ends. Its handler is built on use
+# (``handler_for``) for a domain of word characters; the tools ask Core, through
+# the component, which domains keep blueprints.
 _TEXT_DOMAINS = frozenset({"file", "yaml", "yaml_file"})
 # A blueprint domain becomes a directory name in the snapshot's file reads, so
 # only one that is a single plain name gets a handler (HA-MCP's path jail).
@@ -676,7 +677,8 @@ class BackupManager:
     def handler_for(self, domain: str) -> DomainHandler | None:
         handler = self._handlers.get(domain)
         if handler is None and _is_flow_helper_domain(domain):
-            # Built per call, never registered: a typo stays out of supported_domains().
+            # Built per call, never registered (also blueprint_<domain> below):
+            # a typo stays out of supported_domains().
             handler = _make_flow_helper_handler(domain[7:])
         if handler is None and (
             blueprint := _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain)
@@ -689,8 +691,9 @@ class BackupManager:
         return handler
 
     def supported_domains(self) -> list[str]:
-        """Return the sorted registered backup-domain keys, plus a placeholder
-        for the flow helpers, whose handlers are built on use.
+        """Return the sorted registered backup-domain keys, plus placeholders
+        for the blueprint domains and the flow helpers, whose handlers are
+        built on use.
 
         Public accessor for callers that need to surface "what domains
         are supported?" in user-facing error messages (e.g., the

@@ -229,12 +229,12 @@ class TestBlueprintManagement:
             detail = detail_result["data"]
             assert "path" in detail, "Response should contain 'path'"
             assert "domain" in detail, "Response should contain 'domain'"
-            assert "name" in detail, "Response should contain 'name'"
+            assert "name" in detail["metadata"], "Metadata should contain 'name'"
             assert detail["path"] == first_blueprint_path, (
                 "Path should match requested path"
             )
 
-            logger.info(f"Blueprint details retrieved: {detail.get('name')}")
+            logger.info(f"Blueprint details retrieved: {detail['metadata']['name']}")
 
             # Check for metadata if available
             if "metadata" in detail:
@@ -1262,7 +1262,9 @@ async def test_blueprint_discovery_workflow(mcp_client):
             )
 
             explored = detail_result["data"]
-            logger.info(f"Explored blueprint: {explored.get('name')}")
+            logger.info(
+                f"Explored blueprint: {explored.get('metadata', {}).get('name')}"
+            )
 
             # Log input requirements if available
             if "input" in explored.get("metadata", {}):

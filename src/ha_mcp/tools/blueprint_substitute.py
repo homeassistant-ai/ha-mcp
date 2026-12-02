@@ -46,8 +46,9 @@ def raise_substitute_failure(
     says which; any other code is reported as it came.
     """
     message = error_text(response, "Failed to render the blueprint")
-    lowered = message.lower() if error_code(response) == "unknown_error" else ""
-    if error_code(response) == "invalid_format":
+    core_code = error_code(response)
+    lowered = message.lower() if core_code == "unknown_error" else ""
+    if core_code == "invalid_format":
         code = ErrorCode.VALIDATION_INVALID_PARAMETER
         suggestions: list[str] = []
     elif blueprint_missing_input(lowered):

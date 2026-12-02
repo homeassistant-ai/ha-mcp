@@ -89,13 +89,17 @@ _UNCHECKED_DOMAIN = (
 )
 
 
-async def _check_domain(client: Any, domain: str) -> bool:
+async def check_blueprint_domain(client: Any, domain: str) -> bool:
     """Refuse a domain Core keeps no blueprint store for.
 
     True when the component named Core's domains and ``domain`` is one;
     False when it could not say, and Core's own answers go unchecked.
     """
-    answer = await ask_component(client, "blueprint_domains")
+    try:
+        answer = await ask_component(client, "blueprint_domains")
+    except HomeAssistantConnectionError:
+        # A failing read counts as a missing component (custom-component.md).
+        answer = None
     domains = answer.get("domains") if answer else None
     if not isinstance(domains, list):
         return False
@@ -115,7 +119,9 @@ async def _refuse_unknown_domain(
     client: Any, _tool_name: str, kwargs: dict[str, Any]
 ) -> None:
     """``with_auto_backup``'s precheck: no snapshot for a refused domain."""
-    await _check_domain(client, kwargs.get("domain") or "automation")
+    # The value the body checks: an empty domain is checked as empty, not as
+    # automation.
+    await check_blueprint_domain(client, kwargs.get("domain", "automation"))
 
 
 class BlueprintTools:
@@ -210,10 +216,13 @@ class BlueprintTools:
             str,
             Field(
                 description=(
-                    "Domain of the Home Assistant blueprint store to use; a "
-                    "domain it keeps no blueprints for is refused with the ones "
-                    "it has. Ignored by action='import' — the blueprint file "
-                    "declares its own domain."
+                    "Domain of the Home Assistant blueprint store to use. With "
+                    "the ha_mcp_tools component, a domain it keeps no blueprints "
+                    "for is refused with the ones it has; without it the domain "
+                    "goes unchecked and Home Assistant's own answer stands. "
+                    "Ignored by "
+                    "action='import' — the blueprint file declares its own "
+                    "domain."
                 ),
                 default="automation",
             ),
@@ -337,7 +346,7 @@ class BlueprintTools:
                 return await import_blueprint(
                     self._client, self._require(url, "url", action), overwrite
                 )
-            domain_checked = await _check_domain(self._client, domain)
+            domain_checked = await check_blueprint_domain(self._client, domain)
             if action == "list":
                 return self._format_blueprint_list(
                     await self._fetch_blueprints(domain), domain, domain_checked
@@ -416,7 +425,12 @@ class BlueprintTools:
         domain: str, path: str, blueprints_data: dict[str, Any], domain_checked: bool
     ) -> NoReturn:
         """Raise RESOURCE_NOT_FOUND naming a sample of the installed paths."""
-        unchecked = [] if domain_checked else [_UNCHECKED_DOMAIN.format(domain=domain)]
+        # Blueprints listed under the domain show Core keeps a store for it.
+        unchecked = (
+            []
+            if domain_checked or blueprints_data
+            else [_UNCHECKED_DOMAIN.format(domain=domain)]
+        )
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
@@ -485,7 +499,7 @@ class BlueprintTools:
         # Core's blueprint/list returns metadata only (never a body or the file
         # text), so both come from the tier ladder in ``blueprint_sources``.
         # Merged additively; on an install where no tier can serve the file the
-        # response stays metadata + inputs.
+        # response stays Core's metadata.
         await self._merge_blueprint_body(result, data, domain, path, source_url)
 
         consumers = await self._blueprint_consumers(domain, path)

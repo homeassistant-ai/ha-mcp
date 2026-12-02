@@ -475,6 +475,20 @@ async def test_import_without_overwrite_captures_nothing(
     assert await installed_text(hass, "automation", _URL_PATH) is not None
 
 
+async def test_import_ignores_the_domain_argument(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """The blueprint file declares its own domain, so none is checked."""
+    aioclient_mock.get(_URL, text=MOTION)
+    await set_up_core(hass)
+
+    await _import(component_core_client, domain="automations")
+
+    assert await installed_text(hass, "automation", _URL_PATH) is not None
+
+
 async def test_import_normalises_a_yml_suggestion_the_way_core_does(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
