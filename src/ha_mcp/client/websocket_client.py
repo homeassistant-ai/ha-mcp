@@ -553,7 +553,7 @@ class HomeAssistantWebSocketClient:
         # of the HA message namespace — HA WebSocket fields never start with
         # one — so it can never shadow a real command field when popped.
         wait_timeout: float = kwargs.pop("_wait_timeout", DEFAULT_COMMAND_WAIT_TIMEOUT)
-        # Unsubscribe the id once sent: some commands keep a subscription.
+        # Unsubscribe the id once answered or failed: some commands subscribe.
         release: bool = kwargs.pop("_release_subscription", False)
 
         message_id = self.get_next_message_id()
@@ -743,7 +743,7 @@ class HomeAssistantWebSocketClient:
             self._state.mark_abandoned_subscription(message_id)
             await self._run_cleanup(
                 self._release_abandoned_subscription(message_id),
-                f"abandoned subscribe_events({message_id})",
+                f"release subscription({message_id})",
             )
             raise
 
@@ -763,7 +763,7 @@ class HomeAssistantWebSocketClient:
             self._state.mark_abandoned_subscription(message_id)
             await self._run_cleanup(
                 self._release_abandoned_subscription(message_id),
-                f"abandoned subscribe_events({message_id})",
+                f"release subscription({message_id})",
             )
             raise
 
@@ -887,24 +887,23 @@ class HomeAssistantWebSocketClient:
         return finished
 
     async def _release_abandoned_subscription(self, message_id: int) -> None:
-        """Ask Home Assistant to drop a subscription we can no longer name.
+        """Ask Home Assistant to drop a subscription no caller holds.
 
-        ``subscribe_events`` allocates the message id before sending, so a
-        cancelled call still knows the id Home Assistant would have used --
-        the id is only lost to the *caller*, which never gets its return
-        value. Without this the subscription stays open on a socket this
-        process keeps using, the next attempt opens a second one, and every
-        event is then delivered once per orphan.
+        Used for a cancelled ``subscribe_events``, whose id is lost to the
+        caller, and after a command sent with ``_release_subscription``.
+        Without this the subscription stays open on a socket this process
+        keeps using, the next attempt opens a second one, and every event is
+        then delivered once per orphan.
 
         "Subscription not found" is the ordinary outcome here rather than a
-        surprise: the command may never have reached Home Assistant, which
-        is exactly the case that needs no cleanup. It is logged at debug for
+        surprise: the command may never have reached Home Assistant, or
+        never subscribed, which is exactly the case that needs no cleanup. It is logged at debug for
         that reason, where ``unsubscribe_events`` logs a warning -- there,
         a rejection means a subscription that was known to exist.
         """
         if not self._state.is_ready:
             logger.debug(
-                "abandoned subscribe_events(%s): socket not ready, nothing to release",
+                "release subscription(%s): socket not ready, nothing to release",
                 message_id,
             )
             return
@@ -912,14 +911,14 @@ class HomeAssistantWebSocketClient:
             await self.send_command("unsubscribe_events", subscription=message_id)
         except OSError as e:
             logger.debug(
-                "abandoned subscribe_events(%s): transport lost before cleanup: %s",
+                "release subscription(%s): transport lost before cleanup: %s",
                 message_id,
                 e,
             )
         except HomeAssistantCommandError as e:
             if e.code is None or e.code in _SUBSCRIPTION_GONE_CODES:
                 logger.debug(
-                    "abandoned subscribe_events(%s): Home Assistant has no such "
+                    "release subscription(%s): Home Assistant has no such "
                     "subscription: %s",
                     message_id,
                     e,
@@ -932,7 +931,7 @@ class HomeAssistantWebSocketClient:
                 # to prevent, so it must not disappear at debug level with
                 # the routine case.
                 logger.warning(
-                    "abandoned subscribe_events(%s): Home Assistant refused "
+                    "release subscription(%s): Home Assistant refused "
                     "the release (code %s); the subscription may still be "
                     "open: %s",
                     message_id,

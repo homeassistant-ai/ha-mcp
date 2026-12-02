@@ -1,9 +1,9 @@
 """The ZHA device lookup behind ``ha_manage_radio`` over the ``ha_mcp_tools`` gate.
 
-Every ZHA action of ``ha_manage_radio`` resolves its ``device_id`` to the
-device's IEEE address first. When the component advertises ``device_get`` that
-is one in-process read; otherwise the whole device registry is listed. Core's
-real ``zha`` integration answers the diagnostics read that follows, on a zigpy
+A ZHA command sent with a ``device_id`` resolves it to the device's IEEE
+address first. When the component advertises ``device_get`` that is one
+in-process read; otherwise the whole device registry is listed. Core's real
+``zha`` integration answers the ``zha/device`` read that follows, on a zigpy
 radio whose serial I/O does nothing (``_zha_core.py``).
 """
 
@@ -64,9 +64,9 @@ def _device_get_calls(component: AsyncMock) -> list[Any]:
     ]
 
 
-async def _diagnostics(client: HomeAssistantClient, device_id: str) -> dict[str, Any]:
+async def _device_read(client: HomeAssistantClient, device_id: str) -> dict[str, Any]:
     result: dict[str, Any] = await RadioTools(client).ha_manage_radio(
-        radio="zigbee", action="diagnostics", device_id=device_id
+        radio="zigbee", command="zha/device", device_id=device_id
     )
     return result
 
@@ -78,15 +78,14 @@ async def test_ieee_served_by_component(
     dumped, and ZHA answers for the resolved device."""
     socket = await _component_socket(component_core_client)
     with routing_spies(component_core_client, socket) as (legacy, component):
-        result = await _diagnostics(component_core_client, device_id)
+        result = await _device_read(component_core_client, device_id)
 
     assert not _sent(legacy, "config/device_registry/list")
     assert len(_device_get_calls(component)) == 1
     assert _device_get_calls(component)[0].kwargs["device_id"] == device_id
     assert _sent(legacy, "zha/device")[0]["ieee"] == IEEE
-    assert result["ieee"] == IEEE
-    assert result["diagnostics"]["ieee"] == IEEE
-    assert result["diagnostics"]["lqi"] == 200
+    assert result["result"]["ieee"] == IEEE
+    assert result["result"]["lqi"] == 200
 
 
 async def test_ieee_without_component_uses_device_list(
@@ -96,12 +95,12 @@ async def test_ieee_without_component_uses_device_list(
     so the IEEE comes from the whole device registry list."""
     socket = await _component_socket(core_client)
     with routing_spies(core_client, socket) as (legacy, component):
-        result = await _diagnostics(core_client, device_id)
+        result = await _device_read(core_client, device_id)
 
     assert len(_sent(legacy, "config/device_registry/list")) == 1
     assert not _device_get_calls(component)
     assert _sent(legacy, "zha/device")[0]["ieee"] == IEEE
-    assert result["diagnostics"]["ieee"] == IEEE
+    assert result["result"]["ieee"] == IEEE
 
 
 async def test_ieee_unknown_command_invalidates_and_falls_back(
@@ -118,9 +117,9 @@ async def test_ieee_unknown_command_invalidates_and_falls_back(
     )
     socket = await _component_socket(component_core_client)
     with routing_spies(component_core_client, socket) as (legacy, _component):
-        result = await _diagnostics(component_core_client, device_id)
+        result = await _device_read(component_core_client, device_id)
 
     assert len(_sent(legacy, "config/device_registry/list")) == 1
     assert _sent(legacy, "zha/device")[0]["ieee"] == IEEE
-    assert result["diagnostics"]["ieee"] == IEEE
+    assert result["result"]["ieee"] == IEEE
     invalidated.assert_called_once_with(component_core_client)

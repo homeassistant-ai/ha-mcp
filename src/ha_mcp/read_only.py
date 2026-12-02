@@ -248,38 +248,48 @@ def _logs_write(args: dict[str, Any]) -> str | None:
     return f"action={args.get('action')!r}"
 
 
+# ha_manage_radio commands that only read: node and network status, Z-Wave
+# configuration parameters (from the cache or the device), a ZHA device, its
+# clusters, their attributes, commands and one attribute's value, Matter node
+# diagnostics and reachability, and the Thread datasets and border routers.
+# Core marks no command read-only, so everything else is blocked as a write,
+# including the two that look like reads but are not:
+# zha/network/backups/create (stores a new network backup) and
+# thread/discover_routers (starts an mDNS scan).
+_RADIO_READS = frozenset(
+    {
+        "zwave_js/node_status",
+        "zwave_js/network_status",
+        "zwave_js/get_config_parameters",
+        "zwave_js/get_raw_config_parameter",
+        "zha/device",
+        "zha/network/settings",
+        "zha/devices/clusters",
+        "zha/devices/clusters/attributes",
+        "zha/devices/clusters/attributes/value",
+        "zha/devices/clusters/commands",
+        "matter/node_diagnostics",
+        "matter/ping_node",
+        "thread/list_datasets",
+        "otbr/info",
+    }
+)
+
+
 def _radio_write(args: dict[str, Any]) -> str | None:
-    action = args.get("action")
-    # Reads (allowed): per-node diagnostics, the integration/network summary,
-    # the active reachability probe, a single Zigbee cluster-attribute read, and
-    # the Thread dataset listing, and Z-Wave configuration-parameter reads
-    # (cache or explicit device request). Everything else is a write — commission/add,
-    # remove, reinterview, firmware, fabric/credential/channel/network changes,
-    # plus the two actions that LOOK read-ish but are not: zigbee network_backup
-    # (creates a backup artifact + key material, like ha_manage_backup's blocked
-    # snapshot create) and thread discover_routers (kicks off a long-running
-    # mDNS scan). A missing action fails closed.
-    if action in (
-        "diagnostics",
-        "network_status",
-        "ping",
-        "cluster_read",
-        "list_datasets",
-        "get_config_params",
-        "get_config_param",
-    ):
+    command = args.get("command")
+    if command is None or (isinstance(command, str) and command in _RADIO_READS):
         return None
-    return f"action={action!r}"
+    return f"command={command!r}"
 
 
 # Mixed read/write tools whose read surface has no pure-read duplicate
 # (verified per tool: ha_get_app cannot proxy-read addon-internal
 # APIs; energy prefs and assist pipelines are reachable only through
 # these tools; edit-backup listing exists nowhere else; the saved-tools
-# cache is only listable here; ha_manage_radio's 'ping' probe, 'cluster_read'
-# 'list_datasets', 'get_config_params' and 'get_config_param' have no pure-read
-# duplicate elsewhere, while its
-# 'diagnostics'/'network_status' reads overlap ha_get_device /
+# cache is only listable here; ha_manage_radio's Matter ping, ZHA cluster
+# reads and Z-Wave parameter reads have no pure-read duplicate elsewhere,
+# while its node and network status reads overlap ha_get_device /
 # ha_get_system_health but stay reachable here mid-management;
 # ha_manage_security_policy's policy read is duplicated only by the
 # dev-mode-only ha_dev_manage_settings('get_policy')). Everything
@@ -325,11 +335,10 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     ),
     "ha_manage_radio": ReadOnlyExemption(
         _radio_write,
-        "node diagnostics ('diagnostics'), the integration/network summary "
-        "('network_status'), the active reachability probe ('ping'), a Zigbee "
-        "cluster-attribute read ('cluster_read'), and the Thread dataset "
-        "listing ('list_datasets'), and Z-Wave parameter reads "
-        "('get_config_params' / 'get_config_param', including explicit refresh)",
+        "listing the radio's commands (no command) and the read commands: "
+        "Z-Wave node and network status and parameter reads, ZHA device, "
+        "network settings and cluster reads, Matter node diagnostics and "
+        "ping, the Thread datasets and border routers ('otbr/info')",
     ),
     # Update listing/details exist only here — ha_get_updates was merged
     # into this tool (issue #1726), so hiding it would remove the read

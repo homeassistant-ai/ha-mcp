@@ -1398,10 +1398,9 @@ class IntegrationTools:
             Field(
                 default=None,
                 description=(
-                    "The ws_command's arguments, without 'type' and 'id'. "
-                    "Home Assistant checks them against the command's "
-                    "registered schema and returns its error when they do "
-                    "not match."
+                    "The ws_command's arguments, without 'type', 'id', '_wait_timeout' "
+                    "and '_release_subscription'. Home Assistant checks them against "
+                    "the command's registered schema and returns its error on a mismatch."
                 ),
             ),
         ] = None,
