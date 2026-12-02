@@ -14,9 +14,10 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.components import thread
 from homeassistant.components.recorder import Recorder
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -260,7 +261,10 @@ class TestSend:
         await tools.ha_set_integration(entry_id=entry.entry_id, enabled=False)
         assert manager.list_snapshots() != []
 
-    @pytest.mark.parametrize("ws_data", [{"type": "call_service"}, {"id": 1}])
+    @pytest.mark.parametrize(
+        "ws_data",
+        [{"type": "call_service"}, {"id": 1}, {"_release_subscription": False}],
+    )
     async def test_ws_data_cannot_set_the_message_envelope(
         self,
         hass: HomeAssistant,
@@ -431,6 +435,31 @@ class TestSend:
         assert fragment in error_of(exc_info)["message"]
         # Reading the entry's domain is the only message sent.
         assert set(_sent_types(send)) <= {"config_entries/get_single"}
+
+    async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        mock_async_zeroconf: MagicMock,
+    ) -> None:
+        """Core's Thread panel stops router discovery when it unsubscribes.
+
+        ``thread/discover_routers`` answers its result and then keeps the
+        subscription, scanning mDNS, until the caller unsubscribes; its name
+        says nothing of that.
+        """
+        assert await async_setup_component(hass, "config", {})
+        assert await async_setup_component(hass, thread.DOMAIN, {})
+        await hass.async_block_till_done()
+        [entry] = hass.config_entries.async_entries(thread.DOMAIN)
+
+        await IntegrationTools(core_client).ha_set_integration(
+            entry_id=entry.entry_id, ws_command="thread/discover_routers"
+        )
+        await hass.async_block_till_done()
+
+        mock_async_zeroconf.async_add_service_listener.assert_awaited_once()
+        mock_async_zeroconf.async_remove_service_listener.assert_awaited_once()
 
 
 @pytest.mark.parametrize(

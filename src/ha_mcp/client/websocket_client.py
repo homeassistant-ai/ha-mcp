@@ -123,6 +123,23 @@ def _log_received_frame(data: Any) -> None:
         logger.debug("WebSocket received: %s", _redacted_for_log(data))
 
 
+def _command_reply(response: dict[str, Any]) -> dict[str, Any]:
+    """Turn Home Assistant's reply to a command into the client's result."""
+    if response.get("type") == "result":
+        if response.get("success") is False:
+            raise HomeAssistantCommandError.from_ws_error(
+                response.get("error", {}), "Command failed"
+            )
+        return {
+            "success": response.get("success", True),
+            "result": response.get("result"),
+        }
+    if response.get("type") == "pong":
+        return {"success": True, "type": "pong"}
+    logger.warning(f"Unexpected WebSocket response type: {response.get('type')}")
+    return {"success": True, **response}
+
+
 class HomeAssistantWebSocketClient:
     """WebSocket client for Home Assistant real-time communication."""
 
@@ -536,6 +553,8 @@ class HomeAssistantWebSocketClient:
         # of the HA message namespace — HA WebSocket fields never start with
         # one — so it can never shadow a real command field when popped.
         wait_timeout: float = kwargs.pop("_wait_timeout", DEFAULT_COMMAND_WAIT_TIMEOUT)
+        # Unsubscribe the id once sent: some commands keep a subscription.
+        release: bool = kwargs.pop("_release_subscription", False)
 
         message_id = self.get_next_message_id()
         message = {"id": message_id, "type": command_type, **kwargs}
@@ -565,29 +584,7 @@ class HomeAssistantWebSocketClient:
         try:
             response = await asyncio.wait_for(future, timeout=wait_timeout)
             logger.debug(f"WebSocket response for id {message_id}: {response}")
-
-            # Process standard Home Assistant WebSocket response
-            if response.get("type") == "result":
-                if response.get("success") is False:
-                    raise HomeAssistantCommandError.from_ws_error(
-                        response.get("error", {}), "Command failed"
-                    )
-
-                # Return success response according to HA WebSocket format
-                return {
-                    "success": response.get("success", True),
-                    "result": response.get("result"),
-                }
-            elif response.get("type") == "pong":
-                # Pong responses are normal keep-alive messages, handle silently
-                return {"success": True, "type": "pong"}
-            else:
-                # Log unexpected response format
-                logger.warning(
-                    f"Unexpected WebSocket response type: {response.get('type')}"
-                )
-                return {"success": True, **response}
-
+            return _command_reply(response)
         except TimeoutError as e:
             self.cancel_pending_response(message_id)
             raise HomeAssistantCommandTimeout("Command timeout") from e
@@ -603,6 +600,9 @@ class HomeAssistantWebSocketClient:
             # failure, #2291).
             self.cancel_pending_response(message_id)
             raise
+        finally:
+            if release:
+                await self.release_subscription(message_id)
 
     async def send_command_with_event(
         self,
@@ -920,7 +920,7 @@ class HomeAssistantWebSocketClient:
             if e.code is None or e.code in _SUBSCRIPTION_GONE_CODES:
                 logger.debug(
                     "abandoned subscribe_events(%s): Home Assistant has no such "
-                    "subscription, so the command did not reach it: %s",
+                    "subscription: %s",
                     message_id,
                     e,
                 )
@@ -1026,7 +1026,7 @@ class HomeAssistantWebSocketClient:
         )
 
     async def release_subscription(self, subscription_id: int) -> None:
-        """Release a :meth:`subscribe_command` subscription from a ``finally``.
+        """Release a subscription by its command's id, from a ``finally``.
 
         A release that fails or times out raises nothing here: it must not
         replace the result the caller already has. The release also outlives a

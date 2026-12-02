@@ -121,7 +121,7 @@ async def send_ws_command(
                 suggestions=refusal.suggestions,
             )
         )
-    message = command_payload(command, payload)
+    message = {**command_payload(command, payload), "_release_subscription": True}
     entry = await client.get_config_entry(entry_id)
     domain = entry.get("domain")
     refuse_component_entry(
