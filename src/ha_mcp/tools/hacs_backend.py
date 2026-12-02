@@ -36,9 +36,8 @@ _ERROR_CODES = {
 }
 
 _NOT_AVAILABLE = [
-    "The Marketplace comes with Home Assistant 2026.11 and newer: update Home "
-    "Assistant, or check Settings > Devices & services > Marketplace and the "
-    "Home Assistant log for why it is not loaded.",
+    "Check Settings > Devices & services > Marketplace and the Home Assistant "
+    "log for why the Marketplace is not loaded.",
 ]
 
 # Core's message is already user-facing; each suggestion adds the next step.

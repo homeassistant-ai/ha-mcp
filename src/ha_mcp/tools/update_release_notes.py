@@ -46,12 +46,9 @@ def http_problem(what: str, response: httpx.Response) -> str:
     return problem
 
 
-def entity_release_notes(result: Any) -> dict[str, Any]:
-    """``update/release_notes``'s answer as ``release_notes`` plus its other
-    non-empty fields under a ``release_notes_`` prefix. Core 2026.12+ answers an
-    object (translated ``messages`` beside the notes), earlier Core the notes alone."""
-    if not isinstance(result, dict):
-        return {"release_notes": result}
+def entity_release_notes(result: dict[str, Any]) -> dict[str, Any]:
+    """Core's answer as ``release_notes`` plus each other non-empty field
+    (the translated ``messages``) under a ``release_notes_`` prefix."""
     return {
         "release_notes": result.get("release_notes"),
         **{
@@ -73,11 +70,11 @@ async def release_notes_fields(
     """Core's release notes for the entity, else GitHub's, else a hint, with
     the other fields of Core's answer (``release_notes_messages``) either way;
     Core's refusal (other than having no notes) as ``release_notes_error``.
-    ``warnings`` says when this Core takes no ``language``."""
-    reply, warnings = await _core_release_notes(client, entity_id, language)
-    fields: dict[str, Any] = {"warnings": warnings} if warnings else {}
+    """
+    reply = await _core_release_notes(client, entity_id, language)
+    fields: dict[str, Any] = {}
     if reply and reply.get("success"):
-        fields.update(entity_release_notes(reply.get("result")))
+        fields.update(entity_release_notes(reply["result"]))
         notes = fields.pop("release_notes")
         if notes:
             return {
@@ -108,30 +105,18 @@ async def release_notes_fields(
 
 async def _core_release_notes(
     client: Any, entity_id: str, language: str | None
-) -> tuple[dict[str, Any] | None, list[str]]:
-    """Core's reply, and a warning when Core refused ``language`` as a field
-    it does not know (before 2026.12) and answered again without it."""
+) -> dict[str, Any] | None:
+    """Read the release notes in the requested language."""
     message = {"type": "update/release_notes", "entity_id": entity_id}
-    warnings: list[str] = []
     try:
         reply: dict[str, Any] = await client.send_websocket_message(
             message if language is None else {**message, "language": language},
-            expected_error_codes=_ANSWERED_CODES | {"invalid_format"},
+            expected_error_codes=_ANSWERED_CODES,
         )
-        # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-        if language is not None and reply.get("error_code") == "invalid_format":
-            # Known from here on, also when the second call gets no answer.
-            warnings.append(
-                "This Home Assistant takes no language for release notes "
-                "(2026.12+), so they come in its configured language"
-            )
-            reply = await client.send_websocket_message(
-                message, expected_error_codes=_ANSWERED_CODES
-            )
     except HomeAssistantConnectionError as e:
         logger.debug(f"update/release_notes unanswered for {entity_id}: {e}")
-        return None, warnings
-    return reply, warnings
+        return None
+    return reply
 
 
 def _hint(release_url: str | None, problems: list[str]) -> str:

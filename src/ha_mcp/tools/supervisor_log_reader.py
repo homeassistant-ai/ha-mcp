@@ -1,11 +1,9 @@
 """Journal reads through the component's Supervisor client, and their fallback.
 
 The component reads Supervisor's journals over Core's own Supervisor client,
-whose log reads Core has from 2026.12. Before that, and without the component,
-the reads go to Supervisor's API directly or through Core's proxy.
+with direct Supervisor and Core proxy reads when the component is unavailable.
 """
 
-import json
 import re
 from typing import Any, NoReturn
 from urllib.parse import quote
@@ -21,9 +19,7 @@ from ..client.journal_window import fetch_range
 from ..client.rest_client import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
-    COMPONENT_VIA_MARKETPLACE,
     ask_component,
-    component_supports,
     component_unusable_warning,
     get_component_caps,
 )
@@ -37,11 +33,6 @@ from .log_common import (
     _validate_log_slug,
 )
 
-# Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-# The component's timeline command takes each source's text up to 1,000,000
-# characters, and Core closes a WebSocket on a message over 4 MiB.
-_SOURCE_TEXT_CHARS = 1_000_000
-_TIMELINE_MESSAGE_BYTES = 3_000_000
 _RANGE_TAIL = re.compile(r"(?P<head>.*):(?P<skip>-?\d+):(?P<count>\d+)")
 
 
@@ -55,15 +46,7 @@ def _journal_path(name: str) -> str:
 
 
 async def journal_fallback_warning(client: Any, action: str) -> str:
-    caps = await get_component_caps(client)
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    if component_supports(caps, "supervisor_log"):
-        return (
-            f"The native journal read was unavailable, so {action}. It needs "
-            "Home Assistant 2026.12 or newer: update Home Assistant. If it is "
-            f"already on 2026.12 or newer, install component updates {COMPONENT_VIA_MARKETPLACE}"
-        )
-    return component_unusable_warning(caps, action)
+    return component_unusable_warning(await get_component_caps(client), action)
 
 
 async def proxy_refused_path(client: Any) -> bool:
@@ -84,114 +67,6 @@ async def proxy_refused_path(client: Any) -> bool:
 
 def _byte_limited(exc: HomeAssistantAPIError) -> bool:
     return bool((exc.response_data or {}).get("byte_limited"))
-
-
-# Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-def _fit(text: str, budget: int) -> tuple[str, bool]:
-    """``text`` cut at a line end to what one source may send, and whether it was cut.
-
-    The budget is in bytes of the JSON the WebSocket client sends, which
-    escapes every non-ASCII character.
-    """
-    cut = False
-    while len(text) > _SOURCE_TEXT_CHARS or len(json.dumps(text)) > budget:
-        keep = min(len(text), _SOURCE_TEXT_CHARS) * 3 // 4
-        text = text[: text.rfind("\n", 0, keep) + 1] or text[:keep]
-        cut = True
-    return text, cut
-
-
-# Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-async def _proxied(client: Any, request: dict[str, str]) -> JournaldPage:
-    return await fetch_range(
-        client,
-        _journal_path(request["source"]),
-        request["range"],
-        request.get("format"),
-    )
-
-
-# Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-async def _proxy_texts(
-    client: Any, requests: dict[str, list[dict[str, str]]], alone: bool
-) -> tuple[dict[str, str], list[str], dict[str, str]]:
-    """Each timeline source's text, the sources cut to size, and the ones that failed.
-
-    ``alone`` says no other source is left to return when all of these fail.
-    """
-    budget = _TIMELINE_MESSAGE_BYTES // len(requests)
-    texts: dict[str, str] = {}
-    limited: list[str] = []
-    errors: dict[str, str] = {}
-    failure: HomeAssistantAPIError | None = None
-    for name, (request,) in requests.items():
-        try:
-            text = (await _proxied(client, request)).text
-        except HomeAssistantAuthError:
-            if not await proxy_refused_path(client):
-                raise
-            errors[name] = "Home Assistant serves no logs for this source."
-            continue
-        except HomeAssistantAPIError as exc:
-            errors[name], failure = str(exc), exc
-            continue
-        texts[name], cut = _fit(text, budget)
-        if cut:
-            limited.append(name)
-    if alone and failure and not texts:
-        raise failure
-    if alone and not texts:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.RESOURCE_NOT_FOUND,
-                "; ".join(f"{name}: {text}" for name, text in errors.items()),
-            )
-        )
-    return texts, limited, errors
-
-
-# Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-async def _proxy_window(
-    client: Any,
-    sources: list[str],
-    args: dict[str, Any],
-    requests: dict[str, list[dict[str, str]]],
-) -> dict[str, Any]:
-    """Make the reads the component could not, through Supervisor's API.
-
-    For a timeline, the component then merges them with the sources it reads
-    itself: Core's log file, where an install writes one beside the journal.
-    """
-    warning = await journal_fallback_warning(
-        client, "the exact journal window uses the Supervisor API"
-    )
-    if args["raw"]:
-        ((page_read, probe_read),) = requests.values()
-        page = await _proxied(client, page_read)
-        probe = await _proxied(client, probe_read)
-        search = args["search"].casefold()
-        lines = [line for line in log_lines(page.text) if search in line.casefold()]
-        return {
-            "log": "\n".join(lines),
-            "returned_lines": len(lines),
-            "has_more": bool(probe.first_cursor or probe.text),
-            "warnings": [warning],
-        }
-    served = [name for name in sources if name not in requests]
-    texts, limited, errors = await _proxy_texts(client, requests, not served)
-    parsed = await ask_component(
-        client,
-        "log_time_window",
-        **args,
-        sources=[name for name in sources if name in texts or name in served],
-        journal_text=texts,
-        journal_limited=limited,
-    )
-    if parsed is None:
-        _raise_component_required(await get_component_caps(client))
-    if errors:
-        parsed["errors"] = {**parsed.get("errors", {}), **errors}
-    return {**parsed, "warnings": [warning, *parsed.get("warnings", [])]}
 
 
 def _raise_component_required(caps: Any) -> NoReturn:
@@ -245,9 +120,6 @@ async def _window_reply(
         reply = await ask_component(client, "log_time_window", sources=sources, **args)
         if reply is None:
             _raise_component_required(await get_component_caps(client))
-        # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-        if reply.get("unavailable"):
-            reply = await _proxy_window(client, sources, args, reply["requests"])
     except HomeAssistantAuthError as exc:
         if await proxy_refused_path(client):
             raise_tool_error(
@@ -444,8 +316,7 @@ async def _proxy_selection(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
                 "A boot ID, a host identifier and the latest start of an app or of "
-                "a service other than Core need Home Assistant 2026.12 or newer with "
-                "the HA-MCP component.",
+                "a service other than Core need the HA-MCP component.",
                 suggestions=[
                     warning,
                     "A boot can be chosen by its offset: 0 is the current boot, -1 the one before.",

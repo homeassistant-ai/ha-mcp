@@ -391,37 +391,13 @@ async def validate_registry_ids(
         )
 
 
-async def _core_checks_area(client: Any) -> bool:
-    """Whether Core refuses an unknown area on an entity or device registry
-    write (``_validate_area_and_labels``, 2026.12).
-
-    Both Cores accept the same write and only 2026.12 answers ``invalid_info``,
-    so nothing but the version tells them apart before the write. Labels stay
-    HA-MCP's check: both Cores' ``update`` commands drop an unknown label id
-    before the registry sees it, and answer success.
-    """
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    try:
-        version = str((await client.get_config()).get("version"))
-        release = tuple(int(part) for part in version.split(".")[:2])
-    except HomeAssistantAPIError, HomeAssistantConnectionError, ValueError:
-        return False
-    return release >= (2026, 12)
-
-
 async def validate_registry_write_ids(
     client: Any,
-    area_id: str | None,
     labels: list[str] | None,
     categories: dict[str, str | None] | None,
 ) -> None:
-    """``validate_registry_ids`` (fail closed) for an entity or device registry
-    write. Where Core checks the area itself, the area is left to it and
-    Core's refusal reaches the caller; Core's version is read only for a
-    write that sets an area."""
-    if area_id and await _core_checks_area(client):
-        area_id = None
-    await validate_registry_ids(client, area_id, labels, categories, fail_closed=True)
+    """Core validates areas. Check labels and categories before the write."""
+    await validate_registry_ids(client, None, labels, categories, fail_closed=True)
 
 
 def registry_refusal_hints(result: dict[str, Any]) -> list[str] | None:

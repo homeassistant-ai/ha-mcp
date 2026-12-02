@@ -13,8 +13,7 @@ from homeassistant.core import HomeAssistant
 
 
 def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    # The builders take include_disabled from 2026.12; 2026.11's typing lacks it.
-    items: dict[str, Any] = core_search._ITEMS
+    items = core_search._ITEMS
     registry_type = msg["registry_type"]
     if registry_type != "all" and registry_type not in items:
         return {"invalid_type": registry_type, "types": ["all", *items]}

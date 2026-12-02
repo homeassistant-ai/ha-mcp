@@ -484,10 +484,6 @@ class AssistPipelineTools:
             "language": response.get("language") or language,
             "conversation_id": result.get("conversation_id"),
             "continue_conversation": result.get("continue_conversation", False),
-            # Every target the intent resolved. HA dropped this key in 2026.4;
-            # on newer cores the split success/failed lists below carry the same
-            # target dicts.
-            "targets": data.get("targets", []),
             "service_calls": {
                 "success": data.get("success", []),
                 "failed": failed,

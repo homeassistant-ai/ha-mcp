@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components.system_log.llm import LOG_QUERY_READ_LINES
 from homeassistant.const import KEY_DATA_LOGGING_DISABLED_REASON
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -17,6 +18,10 @@ from ._error_log_core import call_logs, numbered_log, serve_log
 from ._error_log_core import log_file as log_file
 from ._log_tool_calls import set_up_core_logs
 from ._tool_errors import error_body
+from ._tools_addons_core import Supervisor
+from ._tools_addons_core import core_supervisor as core_supervisor
+from ._tools_addons_core import supervisor as supervisor
+from ._tools_addons_core import target_app as target_app
 
 
 @pytest.mark.parametrize("source", ["system", "error_log"])
@@ -59,6 +64,7 @@ async def test_reads_that_need_the_component_say_so_without_it(
 
 async def test_journal_timeline_labels_both_apps_at_the_same_instant(
     component_core_client: HomeAssistantClient,
+    core_supervisor: Supervisor,
 ) -> None:
     first = "2026-11-12 10:00:01.123+00:00"
     second = "2026-11-12 10:00:02.123+00:00"
@@ -66,13 +72,16 @@ async def test_journal_timeline_labels_both_apps_at_the_same_instant(
         "app:one": f"untimestamped banner\n{first} exception\nframe one\n{second} later",
         "app:two": f"{first} other",
     }
+    for name, text in logs.items():
+        core_supervisor.reply(
+            "GET", f"/addons/{name.removeprefix('app:')}/logs", text=text + "\n"
+        )
     request = {
         "type": "ha_mcp_tools/log_time_window",
         "sources": list(logs),
         "start_time": first,
         "end_time": second,
         "limit": 1,
-        "journal_text": logs,
     }
     first_page = (await component_core_client.send_websocket_message(request))["result"]
     assert [(r["source"], r["message"]) for r in first_page["records"]] == [
@@ -89,6 +98,7 @@ async def test_journal_timeline_labels_both_apps_at_the_same_instant(
 
 async def test_a_journal_read_filled_by_an_earlier_record_names_its_source(
     component_core_client: HomeAssistantClient,
+    core_supervisor: Supervisor,
 ) -> None:
     """The journal can hand a record's lines back after the record's own time."""
     request = {
@@ -97,12 +107,16 @@ async def test_a_journal_read_filled_by_an_earlier_record_names_its_source(
         "start_time": "2026-11-12 10:00:01.124+00:00",
         "end_time": "2026-11-12 10:00:09.000+00:00",
         "limit": 5,
-        "journal_text": {
-            "app:one": "2026-11-12 10:00:01.123+00:00 long record\nframe\nframe",
-            "app:two": "2026-11-12 10:00:02.000+00:00 other",
-        },
-        "journal_limited": ["app:one"],
     }
+    core_supervisor.reply(
+        "GET",
+        "/addons/one/logs",
+        text="2026-11-12 10:00:01.123+00:00 long record\n"
+        + "frame\n" * (LOG_QUERY_READ_LINES - 1),
+    )
+    core_supervisor.reply(
+        "GET", "/addons/two/logs", text="2026-11-12 10:00:02.000+00:00 other\n"
+    )
     page = (await component_core_client.send_websocket_message(request))["result"]
     assert [row["source"] for row in page["records"]] == ["app:two"]
     assert list(page["errors"]) == ["app:one"]

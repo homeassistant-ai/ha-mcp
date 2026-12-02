@@ -348,14 +348,16 @@ def _no_opened_flows() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _closed_websockets_end_their_keepalive_threads() -> Iterator[None]:
-    """``websockets`` closes a synchronous connection without joining its
-    keepalive thread, which ends a moment later; Core's teardown check fails a
-    test on a thread still alive."""
+def _join_closed_connection_threads(verify_cleanup: None) -> Iterator[None]:
+    """Join workers from connections closed by this test before Core checks them.
+
+    websockets leaves its keepalive thread to exit. aiosqlite signals its
+    close future from the worker just before breaking out of the worker loop.
+    """
     before = set(threading.enumerate())
     yield
     for thread in set(threading.enumerate()) - before:
-        if thread.name.endswith("(keepalive)"):
+        if thread.name.endswith(("(keepalive)", "(_connection_worker_thread)")):
             thread.join(5)
 
 

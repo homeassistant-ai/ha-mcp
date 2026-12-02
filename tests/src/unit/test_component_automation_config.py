@@ -18,7 +18,6 @@ import probatio
 import pytest
 from homeassistant.components import automation as automation_core
 from homeassistant.components.automation import config as automation_core_config
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import condition, trigger
@@ -135,10 +134,6 @@ async def test_validation_reports_what_cores_repair_issue_says(
     }
 
 
-@pytest.mark.skipif(
-    (MAJOR_VERSION, MINOR_VERSION) < (2026, 12),
-    reason="Core lists located validation errors since 2026.12",
-)
 async def test_a_failed_config_lists_every_error_with_its_path(
     component_ws: MockHAClientWebSocket,
 ) -> None:

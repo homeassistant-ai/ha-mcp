@@ -1,7 +1,8 @@
-"""Unit tests for the startup admin-token check in ``server_lifespan`` (#2546).
+"""Unit tests for the startup checks in ``server_lifespan``.
 
-The check asks the real ``hass`` (through ``core_client``'s HTTP server) who the
-configured token belongs to; a read-only user's token is the non-admin answer.
+The admin-token check (#2546) asks the real ``hass`` (through ``core_client``'s
+HTTP server) who the configured token belongs to; a read-only user's token is
+the non-admin answer. The version check reads the same ``hass``'s version.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant import core_config
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -94,9 +96,28 @@ async def test_startup_check_never_raises(
     assert "Startup admin-token check failed" in caplog.text
 
 
+async def test_startup_logs_a_home_assistant_older_than_2026_12(
+    hass_access_token: str,
+    point_server_at: Callable[[str, str | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``core_config.__version__`` is what Core's ``/api/config`` reports."""
+    monkeypatch.setattr(core_config, "__version__", "2026.11.3")
+    point_server_at(hass_access_token, None)
+
+    await server_lifespan.warn_if_core_below_floor()
+
+    assert "Home Assistant 2026.11.3 is older than 2026.12" in caplog.text
+
+
 async def test_lifespan_runs_the_hacs_nudge_and_cancels_the_startup_tasks() -> None:
     """The lifespan's own parts are replaced: none of them speaks for Home Assistant."""
-    started = {"admin check": asyncio.Event(), "discovery": asyncio.Event()}
+    started = {
+        "admin check": asyncio.Event(),
+        "version check": asyncio.Event(),
+        "discovery": asyncio.Event(),
+    }
     cancelled: set[str] = set()
     hacs_entered = False
 
@@ -124,6 +145,11 @@ async def test_lifespan_runs_the_hacs_nudge_and_cancels_the_startup_tasks() -> N
             new=never_finishes("admin check"),
         ),
         patch.object(
+            server_lifespan,
+            "warn_if_core_below_floor",
+            new=never_finishes("version check"),
+        ),
+        patch.object(
             server_lifespan, "announce_mcp_discovery", new=never_finishes("discovery")
         ),
         patch.object(server_lifespan, "hacs_refresh_lifespan", new=fake_hacs_lifespan),
@@ -133,4 +159,4 @@ async def test_lifespan_runs_the_hacs_nudge_and_cancels_the_startup_tasks() -> N
                 await event.wait()
 
     assert hacs_entered
-    assert cancelled == set(started), "exiting the lifespan must cancel both tasks"
+    assert cancelled == set(started), "exiting the lifespan must cancel every task"

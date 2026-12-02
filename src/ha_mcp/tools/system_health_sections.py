@@ -20,7 +20,6 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
-from .component_api import is_unknown_command
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
 
 logger = logging.getLogger(__name__)
@@ -276,9 +275,8 @@ async def add_database_usage(
     Without ``refresh`` Core answers the report it cached, ``null`` until it
     has analyzed the database. The entity and statistic rows are capped at
     ``DATABASE_USAGE_LIMIT`` each, largest first, with ``entity_count`` and
-    ``statistic_count`` giving the full sizes. A Core without the command
-    (before 2026.12) gets no section, and neither does a call without the
-    health WebSocket, whose sections are already stubbed.
+    ``statistic_count`` giving the full sizes. A call without the health
+    WebSocket, whose sections are already stubbed, gets no section.
     """
     if "database_usage" not in includes or ws_client is None:
         return
@@ -290,12 +288,6 @@ async def add_database_usage(
             **({"_wait_timeout": DATABASE_REFRESH_TIMEOUT_SECONDS} if refresh else {}),
         )
     except HomeAssistantCommandError as exc:
-        # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-        if is_unknown_command(exc):
-            result.setdefault("warnings", []).append(
-                "This Home Assistant has no database usage report (added in 2026.12)"
-            )
-            return
         result["database_usage"] = {"error": str(exc), "error_code": exc.code}
         return
     except HomeAssistantCommandTimeout as exc:
@@ -492,13 +484,17 @@ def stub_ws_unavailable(
         )
 
 
-async def add_ha_mcp_update(result: dict[str, Any]) -> None:
-    """Surface the MCP server's own update status so the model can relay it in
-    chat. ``get_update_field`` is best-effort, thread-offloaded, and never
-    raises (omits the field on any hiccup); see ha_mcp.update_check for
+async def add_version_notices(client: Any, result: dict[str, Any]) -> None:
+    """Surface the MCP server's own update status, and a Home Assistant older
+    than this release needs, so the model can relay them in chat.
+    ``get_update_field`` is best-effort, thread-offloaded, and never raises
+    (omits the field on any hiccup); see ha_mcp.update_check for
     gating/throttle details."""
+    from ..core_floor import core_floor_warning_for
     from ..update_check import get_update_field
 
     mcp_update = await get_update_field()
     if mcp_update is not None:
         result["ha_mcp_update"] = mcp_update
+    if warning := await core_floor_warning_for(client):
+        result.setdefault("warnings", []).append(warning)

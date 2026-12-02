@@ -6,7 +6,10 @@ import importlib.util
 import json
 from pathlib import Path
 
+import yaml
 from awesomeversion import AwesomeVersion
+
+from ha_mcp.core_floor import MIN_HOME_ASSISTANT_VERSION
 
 _REPO_ROOT = Path(__file__).parents[3]
 
@@ -37,6 +40,13 @@ def test_hacs_requires_supported_home_assistant_version() -> None:
     const = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(const)
     assert metadata["homeassistant"] == const.MIN_EMBEDDED_HOME_ASSISTANT_VERSION
+    # Supervisor holds back an app install or update below its minimum, so a
+    # 2026.11 install does not get a server that relies on 2026.12.
+    # A Docker or pip server warns below the same minimum.
+    assert metadata["homeassistant"] == MIN_HOME_ASSISTANT_VERSION
+    for app in ("homeassistant-addon", "homeassistant-addon-dev"):
+        config = yaml.safe_load((_REPO_ROOT / app / "config.yaml").read_text())
+        assert config["homeassistant"] == metadata["homeassistant"], app
 
     assert AwesomeVersion(metadata["homeassistant"]) >= AwesomeVersion("2026.7.0")
 

@@ -31,7 +31,7 @@ class TestSecretPathValidation:
     """Unit tests for secret path validation logic."""
 
     @pytest.fixture(autouse=True)
-    def addon(self):
+    def load_startup_module(self):
         self.addon = load_addon_start()
 
     def test_stored_path_of_minimum_length_is_kept(self, tmp_path):
@@ -302,7 +302,7 @@ class TestAppOptions:
     """start.py exports each app option to the env var the server reads."""
 
     @pytest.fixture(autouse=True)
-    def addon(self, monkeypatch):
+    def load_startup_module(self, monkeypatch):
         self.addon = load_addon_start()
         self.options = self.addon.load_app_options()
         # The exports write os.environ directly. setenv records the value
@@ -435,7 +435,7 @@ class TestResolveEffectiveLogLevel:
     """
 
     @pytest.fixture(autouse=True)
-    def addon(self, tmp_path, monkeypatch):
+    def load_startup_module(self, tmp_path, monkeypatch):
         from ha_mcp.config import reset_global_settings
         from ha_mcp.utils.data_paths import get_data_dir
 
@@ -501,7 +501,7 @@ class TestWidenFastmcpLogConsole:
     """
 
     @pytest.fixture(autouse=True)
-    def addon(self):
+    def load_startup_module(self):
         self.addon = load_addon_start()
 
     def test_startup_url_stays_on_one_line(self):
@@ -600,7 +600,7 @@ class TestCleanupStaleMigrationMarker:
     """
 
     @pytest.fixture(autouse=True)
-    def addon(self):
+    def load_startup_module(self):
         self.addon = load_addon_start()
 
     def test_removes_marker_when_present(self, tmp_path):
@@ -838,7 +838,7 @@ class TestBetaMasterAutoEnableInDevAddon:
     users — Supervisor options remain authoritative for the beta sub-flags."""
 
     @pytest.fixture(autouse=True)
-    def addon(self):
+    def load_startup_module(self):
         self.addon = load_addon_start()
         self.subflags = self.addon.beta_subflags(self.addon.load_app_options())
 

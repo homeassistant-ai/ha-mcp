@@ -630,7 +630,7 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
         constants,
         flags=re.MULTILINE,
     )
-    assert len(pins) == 1 and re.fullmatch(r"\d{4}\.\d{1,2}\.\d+", pins[0]), (
+    assert len(pins) == 1 and re.fullmatch(r"\d{4}\.\d{1,2}\.\d+(?:b\d+)?", pins[0]), (
         f"the resolver's sed over tests/test_constants.py would not find one pin: {pins}"
     )
     # The workflow-level pins are pre-pull and cache-key inputs for the same

@@ -23,7 +23,7 @@ env:
   PYTHON_VERSION: "3.14"
   UV_CACHE_DIR: /tmp/.uv-cache
   # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.11.3"
+  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.12.0"
   # Disable Testcontainers' Ryuk reaper: it has been reported to leave
   # zombie containers on GHA runners (see #366, Ilya0527 2026-05-18).
   # The E2E fixture in tests/src/e2e/conftest.py relies instead on the
@@ -319,7 +319,7 @@ jobs:
       # forever while it checked nothing.
       run: |
         minimum=$(python3 -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')
-        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]
+        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+(b[0-9]+)?$ ]]
         failed=0
         image="${HA_IMAGE_GHCR##*:}"
         for ha_version in "$image" "$minimum"; do
