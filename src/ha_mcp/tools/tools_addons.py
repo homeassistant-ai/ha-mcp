@@ -2530,12 +2530,9 @@ class AddOnTools:
     _CHECK_UPDATES_TIMEOUT: ClassVar[int] = 300
 
     async def _reject_self_change_in_addon(self, slug: str, operation: str) -> None:
-        """Keep configuration and updates of the running MCP server in the Apps UI.
+        """Guard direct Supervisor writes to the app hosting this MCP server.
 
-        Supervisor identifies direct requests by app token and forbids an app
-        from updating itself. Its Core proxy also blocks privileged
-        ``supervisor/*`` and ``hassio/*`` WebSocket commands from apps, so
-        there is no safe programmatic fallback from this process.
+        Home Assistant's update entity handles installation of a newer version.
         """
         response = await _supervisor_api_call(self._client, "/addons/self/info")
         self_info = response.get("result")
@@ -2555,16 +2552,20 @@ class AddOnTools:
             )
         if slug not in ("self", self_slug):
             return
+        suggestions = [f"Use the Home Assistant Apps UI to {operation} the ha-mcp app"]
+        if operation == "update":
+            suggestions.insert(
+                0,
+                "Use ha_manage_updates to list the app's available update and install "
+                "it via its update entity. Reconnect after the server restarts.",
+            )
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
                 f"App (add-on) {slug} cannot {operation} itself while ha-mcp is "
                 "running inside that app.",
                 context={"slug": slug, "self_slug": self_slug},
-                suggestions=[
-                    f"Use the Home Assistant Apps UI to {operation} the ha-mcp app",
-                    "After ha-mcp restarts, verify its version with ha_get_app",
-                ],
+                suggestions=suggestions,
             )
         )
 

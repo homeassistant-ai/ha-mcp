@@ -71,7 +71,7 @@ class TestLifecycleActions:
         denied = await rejected_call_body(
             manage(app_route.client, slug=slug, configuration={"watchdog": True})
         )
-        assert "Apps UI" in " ".join(denied["error"]["suggestions"])
+        assert "Apps UI" in denied["error"]["suggestion"]
         assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
 
     @pytest.mark.parametrize(
@@ -134,6 +134,7 @@ class TestLifecycleActions:
 
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
         assert body["self_slug"] == SLUG
+        assert "ha_manage_updates" in body["error"]["suggestions"][0]
         assert any("Apps UI" in s for s in body["error"]["suggestions"])
         assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
 
