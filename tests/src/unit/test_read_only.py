@@ -708,7 +708,7 @@ _EXEMPT_INSPECTED_ARGS = {
     "ha_manage_energy_prefs": {"mode", "dry_run"},
     "ha_manage_pipeline": {"action"},
     "ha_manage_custom_tool": {"list_saved", "code", "run_saved"},
-    "ha_manage_radio": {"action"},
+    "ha_manage_radio": {"command"},
     "ha_manage_updates": {"action"},
     "ha_manage_security_policy": {"action"},
     "ha_manage_blueprints": {"action"},
@@ -817,14 +817,14 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         "save_as",
     },
     "ha_manage_radio": {
-        # Node/network targeting + the confirm gate are all consumed only
-        # under the inspected ``action`` dispatch (reads need no confirm;
-        # writes are blocked before they run), so none is independently
-        # write-capable.
+        # The radio, the device target and the command's fields are sent
+        # only with the inspected ``command``, whose writes are blocked
+        # before they run, so none is independently write-capable.
+        # ``confirm`` only unlocks commands that are all writes.
         "radio",
         "device_id",
         "entity_id",
-        "params",
+        "data",
         "confirm",
     },
     "ha_manage_updates": {

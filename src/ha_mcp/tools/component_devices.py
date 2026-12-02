@@ -19,8 +19,7 @@ for the ``states`` capability). Both helpers return ``None`` to mean "component
 unavailable — use the legacy path"; a component that answers authoritatively
 returns its payload (with ``device`` possibly ``None`` for "no such device").
 
-``device_get`` also carries an opt-in per-device entity join
-(:func:`fetch_device_entities_via_component`): with ``include_entities`` the
+``device_get`` also carries an opt-in per-device entity join: with ``include_entities`` the
 component returns the device's ``config/entity_registry/list``-shaped rows as a
 SIBLING ``entities`` key, so a single-device lookup no longer dumps the whole
 entity registry to list one device's entities. The join is additive within
@@ -127,37 +126,6 @@ async def fetch_device_via_component(
         )
         return None
     return result
-
-
-async def fetch_device_entities_via_component(
-    client: Any, device_id: str
-) -> list[dict[str, Any]] | None:
-    """The device's entity rows via ``device_get(include_entities=True)``; ``None`` ⇒ legacy.
-
-    Returns the ``config/entity_registry/list``-shaped rows bound to ``device_id``
-    (disabled included) so a per-device entity lookup avoids the whole-registry
-    dump. Returns ``None`` — the caller falls back to
-    ``config/entity_registry/list`` — when the component can't serve ``device_get``
-    at all, OR when it served the device but the response carries no ``entities``
-    key (an older ``device_get`` predating ``include_entities``, or any component
-    that does not round-trip the entities half): the entity join is additive, so
-    its absence degrades to legacy rather than silently reporting zero entities.
-    An AUTHORITATIVE empty result — the component honored ``include_entities`` and
-    the device has no entities, or no such device — comes back as a present empty
-    list, kept distinct from that ``None`` miss.
-    """
-    result = await fetch_device_via_component(client, device_id, include_entities=True)
-    if result is None:
-        return None
-    entities = result.get("entities")
-    if not isinstance(entities, list):
-        logger.debug(
-            "%s served the device but no 'entities' list (additive join absent); "
-            "falling back to legacy entity_registry/list",
-            WS_DEVICE_GET,
-        )
-        return None
-    return entities
 
 
 async def fetch_device_list_via_component(client: Any) -> dict[str, Any] | None:

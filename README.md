@@ -215,9 +215,10 @@ separately, for example `domain="light"` and `service="turn_on"`. Use the exact
 lowercase names returned by `ha_list_services`, including any hyphens.
 
 Z-Wave configuration values can be read through `ha_manage_radio` with
-`action="get_config_params"` or `action="get_config_param"`, even when their
-configuration entities are disabled or absent. Reads use the Z-Wave JS cache
-by default; a single full root parameter can explicitly request a device read.
+`command="zwave_js/get_config_parameters"` or
+`command="zwave_js/get_raw_config_parameter"`, even when their configuration
+entities are disabled or absent. The first reads the Z-Wave JS cache; the
+second asks the device for one full root parameter.
 See [parameter reads, freshness, and examples](docs/zwave-parameter-reads.md).
 
 ---

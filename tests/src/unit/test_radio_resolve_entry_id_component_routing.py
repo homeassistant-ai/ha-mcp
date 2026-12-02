@@ -1,7 +1,7 @@
 """Routing tests for radio's ``resolve_entry_id`` over the config_entries gate.
 
-``ha_manage_radio``'s single-instance resolvers map an integration ``domain`` to
-its config ``entry_id`` via ``resolve_entry_id``, which dumped EVERY config entry
+``ha_manage_radio`` maps a command's integration ``domain`` to its config
+``entry_id`` via ``resolve_entry_id``, which dumped EVERY config entry
 over the legacy ``config_entries/get`` WS read and filtered client-side. When the
 component advertises ``config_entries`` the domain-scoped read now rides one
 ``ha_mcp_tools/config_entries`` frame (shared ``fetch_config_entries``);
@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.websocket_api.const import DOMAIN as WS_DOMAIN
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
@@ -32,7 +33,7 @@ from ha_mcp.client.websocket_client import (
 )
 from ha_mcp.tools import component_config_entries
 from ha_mcp.tools.component_api import get_component_caps
-from ha_mcp.tools.radio.base import resolve_entry_id
+from ha_mcp.tools.tools_radio import resolve_entry_id
 
 from ._client_spies import routing_spies
 
@@ -43,7 +44,10 @@ async def _zwave_entry(hass: HomeAssistant) -> None:
     """Core's config entries API, holding one ``zwave_js`` entry."""
     assert await async_setup_component(hass, "config", {})
     MockConfigEntry(
-        domain="zwave_js", entry_id="cfg-zwave", title="Title zwave_js"
+        domain="zwave_js",
+        entry_id="cfg-zwave",
+        title="Title zwave_js",
+        state=ConfigEntryState.LOADED,
     ).add_to_hass(hass)
 
 
@@ -151,6 +155,19 @@ async def test_resolve_entry_id_establish_failure_falls_back_to_legacy(
 
     assert entry_id == "cfg-zwave"
     assert _legacy_dumps(legacy) == 1
+
+
+async def test_resolve_entry_id_skips_an_entry_that_is_not_loaded(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """An ignored second controller listed first is not the one routed to."""
+    assert await async_setup_component(hass, "config", {})
+    MockConfigEntry(
+        domain="zwave_js", entry_id="cfg-ignored", source="ignore"
+    ).add_to_hass(hass)
+    await _zwave_entry(hass)
+
+    assert await resolve_entry_id(component_core_client, "zwave_js") == "cfg-zwave"
 
 
 async def test_resolve_entry_id_not_configured_returns_none(

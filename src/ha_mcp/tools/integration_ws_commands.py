@@ -14,6 +14,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
     HomeAssistantCommandNotSent,
+    HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
@@ -29,6 +30,10 @@ from .util_helpers import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: Commands Core starts and never answers; sent without waiting for an answer.
+#: Each takes no fields: Core would refuse one, and its refusal goes unread.
+_NO_ANSWER_COMMANDS = frozenset({"zha/topology/update"})
 
 _LIST_SUGGESTION = (
     "List the entry's commands with "
@@ -69,32 +74,37 @@ async def attach_ws_commands(client: Any, resp: dict[str, Any]) -> None:
             "include_ws_commands was ignored: ha-mcp's own entries take no ws_command"
         )
         return
-    listing = await _list_commands(client, domain)
+    listing = await list_ws_commands(client, domain)
     if listing["status"] != "available":
         resp.setdefault("warnings", []).append(
             f"ws_commands not listed: {listing['reason']}"
         )
         return
-    commands = listing["commands"]
-    warnings: set[str] = set()
-    for row in commands:
-        warnings.update(row.pop("warnings", []))
-    resp["ws_commands"] = commands
-    if warnings:
-        resp.setdefault("warnings", []).extend(sorted(warnings))
+    resp["ws_commands"] = listing["commands"]
+    if listing["warnings"]:
+        resp.setdefault("warnings", []).extend(listing["warnings"])
 
 
-async def _list_commands(client: Any, domain: Any) -> dict[str, Any]:
+async def list_ws_commands(client: Any, domain: Any) -> dict[str, Any]:
     """The bridge's listing of ``domain``'s commands; a failure is an
-    ``unavailable`` listing, so it never discards the entry read."""
+    ``unavailable`` listing, so it never discards the entry read.
+
+    An available listing carries its rows' warnings once, under ``warnings``.
+    """
     if not isinstance(domain, str):
         return {"status": "unavailable", "reason": "the entry carries no domain"}
     try:
-        return await integration_commands(client, domain)
+        listing = await integration_commands(client, domain)
     except ToolError as err:
         # The bridge logged the cause's traceback.
         logger.warning("Listing %s's WebSocket commands failed", domain)
         return {"status": "unavailable", "reason": extract_tool_error_message(err)}
+    if listing["status"] == "available":
+        warnings: set[str] = set()
+        for row in listing["commands"]:
+            warnings.update(row.pop("warnings", []))
+        listing["warnings"] = sorted(warnings)
+    return listing
 
 
 async def send_ws_command(
@@ -112,6 +122,14 @@ async def send_ws_command(
                 context=context,
             )
         )
+    if command in _NO_ANSWER_COMMANDS and payload:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"ws_command '{command}' takes no data or device target",
+                context=context,
+            )
+        )
     if refusal := redacted_values_refusal(payload):
         raise_tool_error(
             create_error_response(
@@ -122,6 +140,8 @@ async def send_ws_command(
             )
         )
     message = {**command_payload(command, payload), "_release_subscription": True}
+    if command in _NO_ANSWER_COMMANDS:
+        message["_wait_timeout"] = 0
     entry = await client.get_config_entry(entry_id)
     domain = entry.get("domain")
     refuse_component_entry(
@@ -143,6 +163,19 @@ async def send_ws_command(
     except HomeAssistantCommandNotSent:
         raise
     except HomeAssistantConnectionError as lost:
+        if command in _NO_ANSWER_COMMANDS and isinstance(
+            lost.__cause__, HomeAssistantCommandTimeout
+        ):
+            return {
+                "success": True,
+                "entry_id": entry_id,
+                "ws_command": command,
+                "result": None,
+                "warnings": [
+                    f"Home Assistant does not answer {command}: it was sent, "
+                    "but a refusal (such as a non-admin token) goes unseen"
+                ],
+            }
         # Sent, or possibly sent, with no answer back: the command may have run.
         raise_tool_error(
             create_error_response(
@@ -162,9 +195,10 @@ async def send_ws_command(
             create_error_response(
                 code,
                 websocket_error_message(result.get("error", "Operation failed")),
-                context=context,
+                context={**context, "ha_error_code": result.get("error_code")},
                 suggestions=[_LIST_SUGGESTION]
                 if code is ErrorCode.VALIDATION_INVALID_PARAMETER
+                or result.get("error_code") == "unknown_command"
                 else None,
             )
         )

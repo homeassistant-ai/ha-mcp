@@ -268,13 +268,15 @@ _WS_COMMAND_EVENT_BLOCKLIST = frozenset(
         "render_template",  # event-based; use ha_eval_template instead
         "system_health/info",  # two-phase (see tools_system._fetch_health_info)
         "assist_pipeline/run",  # streams pipeline events
+        "zwave_js/backup_nvm",  # the backup arrives as an event before the answer
     }
 )
 
 # Substrings that mark a WS command as streaming / subscription-based even when
 # its name isn't in the blocklist above. Such commands ack once and then push
-# follow-up events on the same id; the one-shot send_command path returns the
-# ack and leaks the subscription. "subscribe" covers subscribe_* and */subscribe;
+# follow-up events on the same id; a one-shot send_command returns the ack
+# and, without _release_subscription, leaks the subscription. "subscribe"
+# covers subscribe_* and */subscribe;
 # "stream" covers history/stream, logbook/event_stream, camera/stream, ...;
 # "start_preview" covers template/start_preview and the config-flow preview family.
 _WS_STREAMING_SUBSTRINGS = ("subscribe", "stream", "start_preview")

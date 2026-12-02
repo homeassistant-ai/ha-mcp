@@ -1,4 +1,4 @@
-"""Read-only exemptions for radio management actions."""
+"""Read-only exemptions for radio management commands."""
 
 from typing import Any
 
@@ -10,36 +10,14 @@ from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
 @pytest.mark.parametrize(
     ("args", "allowed"),
     [
-        ({"radio": "matter", "action": "diagnostics", "device_id": "d1"}, True),
-        ({"radio": "zwave", "action": "network_status"}, True),
-        (
-            {"radio": "zwave", "action": "get_config_params", "device_id": "d1"},
-            True,
-        ),
-        (
-            {
-                "radio": "zwave",
-                "action": "get_config_param",
-                "device_id": "d1",
-                "params": {"property": 3, "refresh": True},
-            },
-            True,
-        ),
-        ({"radio": "matter", "action": "ping", "device_id": "d1"}, True),
-        ({"radio": "zigbee", "action": "cluster_read", "device_id": "d1"}, True),
-        ({"radio": "thread", "action": "list_datasets"}, True),
-        ({"radio": "zwave", "action": "add"}, False),
-        ({"radio": "matter", "action": "remove_fabric", "device_id": "d1"}, False),
-        ({"radio": "thread", "action": "set_network", "confirm": True}, False),
-        ({"radio": "zwave", "action": "firmware_update", "device_id": "d1"}, False),
-        # Non-mutating but intentionally blocked: network_backup creates a
-        # backup artifact (mirrors ha_manage_backup), discover_routers starts
-        # a long-running mDNS scan.
-        ({"radio": "zigbee", "action": "network_backup"}, False),
-        ({"radio": "thread", "action": "discover_routers"}, False),
-        # A missing action fails closed — never a silent read.
-        ({"radio": "zwave"}, False),
-        ({}, False),
+        # Listing the radio's commands sends none of them.
+        ({"radio": "zwave"}, True),
+        ({"radio": "zwave", "command": "zwave_js/node_status", "device_id": "d"}, True),
+        ({"radio": "zwave", "command": "zwave_js/add_node"}, False),
+        # Not changing a device, but blocked: a backup holding the network
+        # key is created, and an mDNS scan is started.
+        ({"radio": "zigbee", "command": "zha/network/backups/create"}, False),
+        ({"radio": "thread", "command": "thread/discover_routers"}, False),
     ],
 )
 def test_manage_radio(args: dict[str, Any], allowed: bool) -> None:

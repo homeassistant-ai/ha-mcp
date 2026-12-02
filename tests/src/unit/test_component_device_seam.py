@@ -28,7 +28,6 @@ from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
     websocket_manager,
 )
-from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from ._client_spies import sent_commands
@@ -59,9 +58,8 @@ class TestDeviceSeam:
     """Core's device and entity rows reach every consumer of ``device_get``.
 
     ``ha_get_device`` (its device row and its entity join through
-    ``include_entities``), ``ha_remove_device`` (its device lookup) and
-    ``ha_manage_radio``'s ZHA actions (their ``identifiers`` read) each get
-    the device from ``device_get``, never from a whole-registry read.
+    ``include_entities``) and ``ha_remove_device`` (its device lookup) each
+    get the device from ``device_get``, never from a whole-registry read.
     """
 
     @pytest.fixture
@@ -210,27 +208,4 @@ class TestDeviceSeam:
         assert removals == [dev.id]
         # A refusal of ``remove`` is Core's answer, not a cue for its alias.
         assert "config/device_registry/remove_config_entry" not in _types(spy)
-        assert not REGISTRY_DUMPS & _types(spy)
-
-    async def test_zha_action_targets_the_ieee_of_cores_identifier(
-        self,
-        dev: dr.DeviceEntry,
-        component_core_client: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-    ) -> None:
-        """A ZHA action addresses the IEEE address in the ``identifiers`` of the
-        row the component serves; a changed shape of that field fails here.
-        ZHA is not loaded, so Core refuses ``zha/device`` itself."""
-        with sent_commands(socket) as spy, pytest.raises(ToolError):
-            await RadioTools(component_core_client).ha_manage_radio(
-                radio="zigbee", action="diagnostics", device_id=dev.id
-            )
-
-        zha_calls = [
-            call.kwargs["ieee"]
-            for call in spy.call_args_list
-            if call.args[0] == "zha/device"
-        ]
-        assert zha_calls == ["00:11:22:33:44:55:66:77"]
-        assert "ha_mcp_tools/device_get" in _types(spy)
         assert not REGISTRY_DUMPS & _types(spy)

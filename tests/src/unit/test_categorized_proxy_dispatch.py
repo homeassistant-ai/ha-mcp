@@ -148,8 +148,8 @@ class TestCategorizedCallDispatch:
     ) -> None:
         """The write proxy is the manage tool's home category and admits all
         of it, delete actions included: those are not statically enumerable
-        (ha_manage_radio and ha_manage_updates take a free-form action), so
-        the proxy does not pretend to carve them out."""
+        (ha_manage_radio takes a free-form command, ha_manage_updates a
+        free-form action), so the proxy does not pretend to carve them out."""
         set_catalog(
             transform,
             [
