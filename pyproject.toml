@@ -452,9 +452,9 @@ dev = [
     # --sync-lock). Both stay on the Core version of the
     # e2e image (tests/test_constants.py); Renovate bumps all three together.
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "homeassistant==2026.12.0b6",
+    "homeassistant==2026.12.0",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "pytest-homeassistant==2026.12.0b6",
+    "pytest-homeassistant==2026.12.0",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not
@@ -511,7 +511,7 @@ dev = [
     "ha-silabs-firmware-client==0.4.0",
     "hass-nabucasa==2.9.1",
     "hassil==3.13.1",
-    "home-assistant-frontend==20261125.3",
+    "home-assistant-frontend==20261125.4",
     "home-assistant-intents==2026.12.1",
     "ical==14.3.1",
     "infrared-protocols==10.8.0",
