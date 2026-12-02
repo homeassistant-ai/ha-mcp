@@ -853,6 +853,20 @@ async def _create_ingress_session(client: HomeAssistantClient, slug: str) -> str
     return session
 
 
+def _app_request_target(path: str) -> str:
+    """Check the decoded path for traversal while preserving the encoded request target."""
+    target = path.lstrip("/")
+    if ".." in unquote(urlsplit("/" + target).path).split("/"):
+        raise_tool_error(
+            create_validation_error(
+                "Path contains '..' traversal component",
+                parameter="path",
+                details=f"Rejected path: {path}",
+            )
+        )
+    return target
+
+
 async def _resolve_http_route(
     client: HomeAssistantClient,
     addon: dict[str, Any],
@@ -1664,15 +1678,7 @@ async def _call_addon_ws(
         Dictionary with collected messages, metadata, and status.
     """
     # 1. Sanitize path
-    normalized = unquote(path).lstrip("/")
-    if ".." in normalized.split("/"):
-        raise_tool_error(
-            create_validation_error(
-                "Path contains '..' traversal component",
-                parameter="path",
-                details=f"Rejected path: {path}",
-            )
-        )
+    normalized = _app_request_target(path)
 
     # 2. Get app info and validate access
     addon_response = await get_addon_info(client, slug)
@@ -2306,15 +2312,7 @@ async def _call_addon_api(
             requirements like Node-RED's `Node-RED-Deployment-Type` header.
     """
     # 1. Sanitize path to prevent traversal attacks (including URL-encoded)
-    normalized = unquote(path).lstrip("/")
-    if ".." in normalized.split("/"):
-        raise_tool_error(
-            create_validation_error(
-                "Path contains '..' traversal component",
-                parameter="path",
-                details=f"Rejected path: {path}",
-            )
-        )
+    normalized = _app_request_target(path)
 
     # 2. Get app info and validate access
     addon_response = await get_addon_info(client, slug)

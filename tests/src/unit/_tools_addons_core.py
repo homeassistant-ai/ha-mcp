@@ -108,6 +108,7 @@ class Seen:
     path: str
     headers: CIMultiDict[str]
     body: Any
+    query: list[tuple[str, str]]
 
     def assert_core_ingress_mount(self) -> None:
         """An app using Core's mount prefix builds one path back to itself."""
@@ -126,7 +127,9 @@ async def _seen(request: web.Request, path: str) -> Seen:
         body: Any = json.loads(text) if text else None
     except ValueError:
         body = text
-    return Seen(request.method, path, request.headers.copy(), body)
+    return Seen(
+        request.method, path, request.headers.copy(), body, list(request.query.items())
+    )
 
 
 async def _forever() -> None:

@@ -128,6 +128,26 @@ class TestTheRoute:
 
 
 class TestBeforeTheRequest:
+    @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
+    async def test_encoded_query_values_arrive_intact(
+        self, core_route: Route, websocket: bool
+    ) -> None:
+        core_route.supervisor.running()
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            port=core_route.target.port,
+            path="/api/test?label=CI+%26+QA&label=A%2BB&tag=%23one",
+            websocket=websocket,
+        )
+
+        [request] = core_route.target.requests
+        assert request.query == [
+            ("label", "CI & QA"),
+            ("label", "A+B"),
+            ("tag", "#one"),
+        ]
+
     async def test_preencoded_form_reaches_the_app_as_a_form(
         self, core_route: Route
     ) -> None:
