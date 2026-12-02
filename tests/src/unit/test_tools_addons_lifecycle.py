@@ -63,15 +63,27 @@ def _store(*apps: StoreAddon) -> dict[str, Any]:
 
 
 class TestLifecycleActions:
+    @pytest.mark.parametrize("slug", [SLUG, "self"])
     async def test_running_server_settings_stay_under_operator_control(
-        self, app_route: Route
+        self, app_route: Route, slug: str
     ) -> None:
         app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
         denied = await rejected_call_body(
-            manage(app_route.client, slug=SLUG, configuration={"watchdog": True})
+            manage(app_route.client, slug=slug, configuration={"watchdog": True})
         )
         assert "Apps UI" in " ".join(denied["error"]["suggestions"])
-        assert app_route.supervisor.sent("POST", f"/addons/{SLUG}/options") == []
+        assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
+
+    @pytest.mark.parametrize(
+        "slug", ["local_ha_mcp_webhook_proxy", "local_ha_mcp_webhook_proxy_dev"]
+    )
+    async def test_webhook_proxy_settings_can_be_changed(
+        self, route: Route, slug: str
+    ) -> None:
+        endpoint = f"/addons/{slug}/options"
+        route.supervisor.answer("POST", endpoint, {})
+        await manage(route.client, slug=slug, configuration={"watchdog": True})
+        assert route.supervisor.sent("POST", endpoint) == [{"watchdog": True}]
 
     @pytest.mark.parametrize(
         ("action", "settings", "endpoint"),

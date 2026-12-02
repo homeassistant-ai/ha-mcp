@@ -2548,12 +2548,12 @@ class AddOnTools:
                     "that could target the running ha-mcp app.",
                     context={"slug": slug, "endpoint": "/addons/self/info"},
                     suggestions=[
-                        "Use the Home Assistant Apps UI to update the target app",
+                        f"Use the Home Assistant Apps UI to {operation} the target app",
                         "Check Supervisor logs for the missing self app identity",
                     ],
                 )
             )
-        if slug != self_slug:
+        if slug not in ("self", self_slug):
             return
         raise_tool_error(
             create_error_response(
@@ -2947,15 +2947,6 @@ class AddOnTools:
     async def _execute_config_mode(
         self, slug: str, config_data: dict[str, Any], *, merge: bool
     ) -> dict[str, Any]:
-        if slug == "self" or slug.endswith(
-            ("_ha_mcp_webhook_proxy", "_ha_mcp_webhook_proxy_dev")
-        ):
-            raise_tool_error(
-                create_validation_error(
-                    "Manage the MCP server and Webhook Proxy settings in the Home Assistant Apps UI.",
-                    parameter="slug",
-                )
-            )
         if is_running_in_addon():
             await self._reject_self_change_in_addon(slug, "configure")
         ignored_fields: list[str] = []
