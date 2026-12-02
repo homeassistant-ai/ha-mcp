@@ -14,11 +14,13 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools import blueprint_sources
 from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
@@ -28,6 +30,7 @@ from ._blueprint_actions_core import (
     MOTION,
     PATH,
     enable_auto_backup,
+    frames,
     set_up_core,
     set_up_template_consumer,
     snapshot_texts,
@@ -74,6 +77,30 @@ async def test_a_blueprint_core_could_not_load_is_listed_with_its_error(
     assert rows["user/broken.yaml"]["error"]
 
 
+async def test_core_metadata_is_forwarded_as_sent(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """No key is picked or added: ``homeassistant`` is listed where Core has
+    it and absent where Core has none; ``list`` leaves out only ``input``."""
+    pinned = MOTION.replace(
+        "  domain: automation\n",
+        "  domain: automation\n  homeassistant:\n    min_version: 2024.1.0\n",
+        1,
+    )
+    await set_up_core(
+        hass, {f"automation/{PATH}": MOTION, "automation/user/pinned.yaml": pinned}
+    )
+
+    listing = await _blueprints(core_client, "list", domain="automation")
+    got = await _blueprints(core_client, "get", path=PATH)
+
+    rows = {row["path"]: row for row in listing["data"]["blueprints"]}
+    assert rows["user/pinned.yaml"]["homeassistant"] == {"min_version": "2024.1.0"}
+    assert "input" not in rows[PATH]
+    assert "homeassistant" not in got["data"]["metadata"]
+    assert got["data"]["metadata"]["input"]["motion_sensor"]["name"] == "Motion Sensor"
+
+
 async def test_get_reports_why_core_could_not_load_a_blueprint(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -98,6 +125,113 @@ async def test_a_domain_core_keeps_no_blueprints_for_lists_none_and_says_so(
     assert any("automations" in warning for warning in result["warnings"])
 
 
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"action": "list"},
+        {"action": "get", "path": PATH},
+        {"action": "delete", "path": PATH, "confirm": True},
+        {"action": "save", "path": PATH, "yaml": MOTION},
+        {"action": "substitute", "path": PATH},
+    ],
+    ids=lambda params: params["action"],
+)
+async def test_a_domain_core_keeps_no_blueprints_for_is_refused_with_the_ones_it_keeps(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    sent: AsyncMock,
+    params: dict[str, Any],
+) -> None:
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+
+    body = await rejected_call_body(
+        _blueprints(component_core_client, domain="automations", **params)
+    )
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert {"automation", "script"} <= set(body["valid_domains"])
+    assert not [
+        f for f in sent.call_args_list if f.args[0]["type"].startswith("blueprint/")
+    ]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"action": "delete", "path": PATH, "confirm": True},
+        {"action": "save", "path": PATH, "yaml": MOTION, "overwrite": True},
+    ],
+    ids=lambda params: params["action"],
+)
+async def test_a_refused_domain_leaves_no_snapshot_behind(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    params: dict[str, Any],
+) -> None:
+    # A file in a folder Core keeps no store for, which the embedded server's
+    # own read would serve to a snapshot.
+    await set_up_core(
+        hass, {f"automation/{PATH}": MOTION, f"automations/{PATH}": MOTION}
+    )
+    monkeypatch.setattr(
+        blueprint_sources, "get_embedded_config_dir", lambda: hass.config.config_dir
+    )
+    manager = enable_auto_backup(monkeypatch, tmp_path, component_core_client)
+
+    body = await rejected_call_body(
+        _blueprints(component_core_client, domain="automations", **params)
+    )
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert snapshot_texts(manager, "blueprint_automations", PATH) == []
+
+
+async def test_an_empty_list_for_a_domain_core_keeps_is_no_warning(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    # A file in the script folder that is no blueprint keeps Core from copying
+    # its bundled script blueprints there, so the store is empty.
+    await set_up_core(
+        hass, {f"automation/{PATH}": MOTION, "script/README.txt": "no blueprint"}
+    )
+
+    result = await _blueprints(component_core_client, "list", domain="script")
+
+    assert result["data"]["count"] == 0
+    assert "warnings" not in result
+
+
+async def test_without_the_component_a_blueprint_missing_from_a_misspelt_domain_says_it_went_unchecked(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+
+    body = await rejected_call_body(
+        _blueprints(core_client, "get", domain="automations", path=PATH)
+    )
+
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert any(COMPONENT_INSTALL_HINT in s for s in body["error"]["suggestions"])
+
+
+async def test_without_the_component_core_refuses_to_render_from_a_misspelt_domain(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+
+    body = await rejected_call_body(
+        _blueprints(core_client, "substitute", domain="automations", path=PATH)
+    )
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "Unsupported domain" in body["error"]["message"]
+    assert not [
+        s for s in body["error"]["suggestions"] if "logs" in s or "selectors" in s
+    ]
+
+
 async def test_get_names_the_template_entities_built_on_the_blueprint(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
@@ -114,16 +248,16 @@ async def test_get_names_the_template_entities_built_on_the_blueprint(
 async def test_without_the_component_template_consumers_are_unknown(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
+    sent: AsyncMock,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Core's search refuses the template item type; that is expected, so it
     is no error in the log."""
     await set_up_template_consumer(hass, search=True)
 
-    with caplog.at_level(logging.DEBUG, logger="ha_mcp.client.rest_client"):
-        result = await _blueprints(core_client, "get", domain="template", path=INVERTED)
+    result = await _blueprints(core_client, "get", domain="template", path=INVERTED)
 
-    assert "search/related" in caplog.text
+    assert frames(sent, "search/related")[0]["item_type"] == "template_blueprint"
     assert not [
         r
         for r in caplog.records
@@ -156,6 +290,7 @@ async def test_a_refused_template_delete_names_its_consumers_and_no_missing_tool
     assert body["in_use_by"] == [_CONSUMER]
     assert "ha_config_remove_template" not in joined
     assert "ha_config_set_template" not in joined
+    assert 'ha_reload_core(target="template")' in joined
 
 
 async def test_a_refused_template_delete_without_the_component_says_to_install_it(

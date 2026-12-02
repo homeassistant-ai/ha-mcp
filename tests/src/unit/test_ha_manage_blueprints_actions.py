@@ -136,11 +136,12 @@ async def test_substitute_unknown_blueprint_is_not_found(
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
 
 
-async def test_substitute_other_failure_is_service_call_failed(
+async def test_core_refusing_the_substitute_request_is_an_invalid_parameter(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """Core refusing the command itself (a path outside the blueprint store) is
-    neither a missing input nor a missing blueprint."""
+    neither a missing input nor a missing blueprint, and no log or selector
+    explains it."""
     await set_up_core(hass, {f"automation/{PATH}": MOTION})
 
     body = await rejected_call_body(
@@ -149,7 +150,10 @@ async def test_substitute_other_failure_is_service_call_failed(
         )
     )
 
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert not [
+        s for s in body["error"]["suggestions"] if "logs" in s or "selectors" in s
+    ]
 
 
 # ----------------------------------------------------------------------- list

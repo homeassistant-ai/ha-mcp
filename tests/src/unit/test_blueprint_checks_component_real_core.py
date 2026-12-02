@@ -1,5 +1,6 @@
 """The component's blueprint checks on a real ``hass``: Core's own verdict on a
-blueprint before it is saved, and Core's own list of the entities built on one.
+blueprint before it is saved, Core's own list of the entities built on one, and
+the domains Core keeps blueprint stores for.
 
 Core's ``blueprint/save`` does not run the compatibility check
 ``blueprint/import`` reports, and ``search/related`` has no lookup for template
@@ -15,6 +16,7 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools.blueprint_checks import (
     WS_BLUEPRINT_CONSUMERS,
+    WS_BLUEPRINT_DOMAINS,
     WS_BLUEPRINT_VALIDATE,
 )
 
@@ -84,3 +86,15 @@ async def test_a_domain_without_a_consumer_lookup_is_unknown_not_unused(
     )
 
     assert result == {"entity_ids": None}
+
+
+async def test_the_domains_are_the_blueprint_stores_core_keeps(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Core's ``blueprint/*`` commands look a domain up in the same dict."""
+    await set_up_template_consumer(hass)
+
+    result = await ws_result(component_ws, WS_BLUEPRINT_DOMAINS)
+
+    assert "template" in result["domains"]
+    assert result == {"domains": sorted(hass.data["blueprint"])}

@@ -22,6 +22,7 @@ from ...utilities.assertions import (
     safe_call_tool,
     wait_for_automation,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,34 @@ class TestBlueprintManagement:
 
             logger.info("ha_manage_blueprints (list) for script domain succeeded")
 
+    @pytest.mark.component_topology
+    @pytest.mark.parametrize("action", ["list", "get"])
+    async def test_blueprints_invalid_domain(self, mcp_client, action):
+        """
+        Test: a domain Home Assistant keeps no blueprints for
+
+        With the component the call is refused naming the domains Home
+        Assistant keeps; without it the domain cannot be checked, which the
+        answer says.
+        """
+        params = {"action": action, "domain": "invalid_domain"}
+        if action == "get":
+            params["path"] = "some/path.yaml"
+
+        async with MCPAssertions(mcp_client) as mcp:
+            if component_surface_available():
+                result = await mcp.call_tool_failure(
+                    "ha_manage_blueprints", params, expected_error="Invalid domain"
+                )
+                assert "automation" in result["valid_domains"], result
+            elif action == "list":
+                result = await mcp.call_tool_success("ha_manage_blueprints", params)
+                assert any("could not be checked" in w for w in result["warnings"])
+            else:
+                result = await mcp.call_tool_failure(
+                    "ha_manage_blueprints", params, expected_error="not found"
+                )
+
     async def test_get_blueprint_details(self, mcp_client):
         """
         Test: Get blueprint details
@@ -216,8 +245,8 @@ class TestBlueprintManagement:
                 logger.info(f"  Author: {meta.get('author') or 'N/A'}")
 
             # Check for inputs if available
-            if "inputs" in detail:
-                inputs = detail["inputs"]
+            if "input" in detail.get("metadata", {}):
+                inputs = detail["metadata"]["input"]
                 logger.info(f"  Inputs: {len(inputs)} defined")
 
             logger.info("ha_manage_blueprints succeeded")
@@ -1236,8 +1265,8 @@ async def test_blueprint_discovery_workflow(mcp_client):
             logger.info(f"Explored blueprint: {explored.get('name')}")
 
             # Log input requirements if available
-            if "inputs" in explored:
-                inputs = explored["inputs"]
+            if "input" in explored.get("metadata", {}):
+                inputs = explored["metadata"]["input"]
                 logger.info(f"Blueprint requires {len(inputs)} inputs:")
                 for input_name, input_config in list(inputs.items())[:3]:
                     logger.info(
@@ -1309,7 +1338,7 @@ async def test_blueprint_automation_lifecycle(mcp_client):
             {"action": "get", "path": blueprint_path, "domain": "automation"},
         )
 
-        inputs = detail_result["data"].get("inputs", {})
+        inputs = detail_result["data"].get("metadata", {}).get("input", {})
         logger.info(f"Blueprint has {len(inputs)} inputs")
 
         # Step 3: Create automation from blueprint (no trigger/action fields)

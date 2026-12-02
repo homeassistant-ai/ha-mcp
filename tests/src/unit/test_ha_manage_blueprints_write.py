@@ -244,10 +244,10 @@ async def test_without_the_component_a_save_is_unchecked_and_says_so(
     assert any("min_version" in warning for warning in result["warnings"])
 
 
-async def test_a_save_to_a_domain_without_blueprints_names_the_domain(
+async def test_without_the_component_a_save_to_a_domain_without_blueprints_carries_cores_refusal(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Core refuses the domain itself; the YAML is not what to fix."""
+    """Nothing could check the domain first; Core's own text names it."""
     await set_up_core(hass)
 
     body = await rejected_call_body(
@@ -255,7 +255,22 @@ async def test_a_save_to_a_domain_without_blueprints_names_the_domain(
     )
 
     assert body["error"]["code"] == "VALIDATION_FAILED"
-    assert any("'automations'" in s for s in body["error"]["suggestions"])
+    assert "Unsupported domain" in body["error"]["message"]
+
+
+async def test_a_refused_save_under_a_valid_domain_does_not_blame_the_domain(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The domain was checked first; a script blueprint saved as automation is
+    wrong YAML for the domain."""
+    await set_up_core(hass)
+
+    body = await rejected_call_body(
+        _save(component_core_client, domain="automation", path=PATH, yaml=BEDTIME)
+    )
+
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert not [s for s in body["error"]["suggestions"] if "domain 'automation'" in s]
 
 
 # ---------------------------------------------------------------------- import

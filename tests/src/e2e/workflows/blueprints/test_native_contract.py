@@ -34,7 +34,6 @@ async def test_template_blueprints_are_listed_by_their_own_name(
     rows = {row["path"]: row for row in listing["data"]["blueprints"]}
     name = got["data"]["metadata"]["name"]
     assert rows[_BUNDLED_TEMPLATE]["name"] == name, rows[_BUNDLED_TEMPLATE]
-    assert got["data"]["name"] == name
     assert name != "inverted_binary_sensor"
     # Nothing in the e2e configuration is built on it; without the component
     # Home Assistant's API (search/related) has no lookup for template

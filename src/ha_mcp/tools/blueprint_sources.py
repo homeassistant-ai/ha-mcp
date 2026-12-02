@@ -130,9 +130,10 @@ def _read_jailed_blueprint(config_dir: str, domain: str, path: str) -> str | Non
     The containment check mirrors the component's ``_read_blueprint_file``:
     resolve the RAW candidate (following symlinks) and the base, then require
     containment, so a symlink inside the blueprints directory cannot point out
-    of it. Unlike the component's, the base is built from ``domain``: callers
-    pass only a domain Core keeps blueprints for (one ``get`` found the
-    blueprint listed under, or a backup handler's own). An absolute
+    of it. Unlike the component's, the base is built from ``domain``: the one
+    ``get`` found the blueprint listed under, or a backup handler's own, which
+    is unchecked without the component but always word characters, so the
+    base stays inside ``blueprints/``. An absolute
     ``path`` is rejected before any resolution. A missing file, a non-file
     target, or an unreadable one yields ``None`` — the caller falls to the next
     tier rather than raising.

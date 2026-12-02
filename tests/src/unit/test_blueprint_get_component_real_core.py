@@ -94,7 +94,7 @@ async def test_get_adds_the_component_body_and_text_to_cores_metadata(
 
     data = result["data"]
     assert data["metadata"]["name"] == "Motion Light"
-    assert data["inputs"]["motion_sensor"]["name"] == "Motion Sensor"
+    assert data["metadata"]["input"]["motion_sensor"]["name"] == "Motion Sensor"
     assert data["config"]["triggers"][0]["entity_id"] == {"__input__": "motion_sensor"}
     assert data["config"]["actions"] == [{"action": "light.turn_on"}]
     assert (data["yaml"], data["yaml_source"]) == (_MOTION, "component")
@@ -208,7 +208,7 @@ async def test_a_body_read_without_a_socket_serves_metadata(
     assert "config" not in result["data"]
 
 
-async def test_listing_blueprints_never_asks_the_component(
+async def test_listing_blueprints_asks_the_component_only_for_the_domains(
     component_core_client: HomeAssistantClient, blueprint: Path
 ) -> None:
     socket = await pooled(component_core_client)
@@ -219,6 +219,9 @@ async def test_listing_blueprints_never_asks_the_component(
         )
 
     assert _PATH in [b["path"] for b in result["data"]["blueprints"]]
-    assert not [
-        c for c in sent.call_args_list if str(c.args[0]).startswith("ha_mcp_tools/")
-    ]
+    assert [
+        c.args[0]
+        for c in sent.call_args_list
+        if str(c.args[0]).startswith("ha_mcp_tools/")
+        and c.args[0] != "ha_mcp_tools/info"
+    ] == ["ha_mcp_tools/blueprint_domains"]

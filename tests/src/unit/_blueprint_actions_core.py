@@ -151,7 +151,8 @@ async def set_up_template_consumer(
     )
     if search:
         assert await async_setup_component(hass, "search", {})
-    # Core copies its bundled template blueprints in a background task.
+    # Core sets up the template platforms in tasks of their own, and its
+    # consumer lookup reads the entities those platforms hold.
     await hass.async_block_till_done()
 
 

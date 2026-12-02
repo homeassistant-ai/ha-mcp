@@ -80,6 +80,43 @@ _CONSUMER_ID_PARAMS = {"automation": "entity_id", "script": "script_id"}
 # ``_GRAPH_TIMEOUT_S``. Popped by the client; never reaches Home Assistant.
 _RELATED_TIMEOUT_S = 5.0
 
+# Where the component cannot name Core's blueprint domains, an empty answer
+# for a domain cannot be told apart from an unregistered one.
+_UNCHECKED_DOMAIN = (
+    "Home Assistant lists no blueprints for domain '{domain}'. It answers the "
+    "same for a domain it keeps no blueprints for, such as a misspelt one; "
+    f"the domain could not be checked. {COMPONENT_INSTALL_HINT}"
+)
+
+
+async def _check_domain(client: Any, domain: str) -> bool:
+    """Refuse a domain Core keeps no blueprint store for.
+
+    True when the component named Core's domains and ``domain`` is one;
+    False when it could not say, and Core's own answers go unchecked.
+    """
+    answer = await ask_component(client, "blueprint_domains")
+    domains = answer.get("domains") if answer else None
+    if not isinstance(domains, list):
+        return False
+    if domain not in domains:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"Invalid domain '{domain}'. Home Assistant keeps blueprints "
+                f"for: {', '.join(domains) or 'no domain'}",
+                context={"domain": domain, "valid_domains": domains},
+            )
+        )
+    return True
+
+
+async def _refuse_unknown_domain(
+    client: Any, _tool_name: str, kwargs: dict[str, Any]
+) -> None:
+    """``with_auto_backup``'s precheck: no snapshot for a refused domain."""
+    await _check_domain(client, kwargs.get("domain") or "automation")
+
 
 class BlueprintTools:
     """Blueprint management tools for Home Assistant."""
@@ -89,24 +126,20 @@ class BlueprintTools:
 
     @staticmethod
     def _format_blueprint_list(
-        blueprints_data: dict[str, Any], domain: str
+        blueprints_data: dict[str, Any], domain: str, domain_checked: bool
     ) -> dict[str, Any]:
         """The ``{"success": True, "data": {...}}`` envelope of one domain's list.
 
-        Each row carries what Core lists: a loaded blueprint's name,
-        description, author and source URL, or the error of one Core could not
-        load, so a broken file still shows up to be repaired.
+        Each row carries what Core lists: a loaded blueprint's metadata as Core
+        sends it, minus its ``input`` (``get`` returns that), or the error of
+        one Core could not load, so a broken file still shows up to be repaired.
         """
         blueprints = []
         for bp_path, row in blueprints_data.items():
             blueprint_info: dict[str, Any] = {"path": bp_path, "domain": domain}
             if "metadata" in row:
-                meta = row["metadata"]
                 blueprint_info.update(
-                    {
-                        key: meta.get(key)
-                        for key in ("name", "description", "source_url", "author")
-                    }
+                    {k: v for k, v in row["metadata"].items() if k != "input"}
                 )
             else:
                 blueprint_info["error"] = row.get("error")
@@ -120,12 +153,8 @@ class BlueprintTools:
                 "blueprints": blueprints,
             },
         }
-        if not blueprints:
-            result["warnings"] = [
-                f"Home Assistant lists no blueprints for domain '{domain}'. It "
-                "answers the same for a domain it keeps no blueprints for, such "
-                "as a misspelt one."
-            ]
+        if not blueprints and not domain_checked:
+            result["warnings"] = [_UNCHECKED_DOMAIN.format(domain=domain)]
         return result
 
     @tool(
@@ -160,6 +189,7 @@ class BlueprintTools:
             or (kw.get("action") == "delete" and not kw.get("confirm"))
             or (kw.get("action") == "save" and not kw.get("overwrite"))
         ),
+        precheck=_refuse_unknown_domain,
     )
     @log_tool_usage
     async def ha_manage_blueprints(
@@ -180,9 +210,10 @@ class BlueprintTools:
             str,
             Field(
                 description=(
-                    "Blueprint domain: 'automation', 'script' or 'template'. "
-                    "Ignored by action='import' — the blueprint file declares "
-                    "its own domain."
+                    "Domain of the Home Assistant blueprint store to use; a "
+                    "domain it keeps no blueprints for is refused with the ones "
+                    "it has. Ignored by action='import' — the blueprint file "
+                    "declares its own domain."
                 ),
                 default="automation",
             ),
@@ -269,11 +300,10 @@ class BlueprintTools:
         ``save`` it back to the same ``path`` with ``overwrite=True``.
 
         ``get`` also reports ``used_by``: the entities built on the blueprint,
-        which is the UI's "Show automations using this blueprint". Check it
-        before deleting — Home Assistant refuses to delete a blueprint anything
-        still uses (the error lists the consumers), and it goes on counting a
-        consumer that has since taken control of its own config until that
-        consumer is removed.
+        the list the UI shows for it. Check it before deleting — Home Assistant
+        refuses to delete a blueprint anything still uses (the error lists the
+        consumers), and it goes on counting an automation or script that has
+        since taken control of its own config until that item is removed.
 
         CAVEATS: ``get`` returns the on-disk YAML only when something can read
         it — an in-process server, the ha_mcp_tools component, the File & YAML
@@ -285,7 +315,8 @@ class BlueprintTools:
         read, so ``ha_manage_backup(scope="edits")`` can restore the previous
         file. ``substitute`` only renders — it writes nothing, so pass the
         returned config to ``ha_config_set_automation`` /
-        ``ha_config_set_script`` to persist it. To convert an automation or
+        ``ha_config_set_script`` to persist it; a template result goes into the
+        template entity's YAML configuration. To convert an automation or
         script that ALREADY exists, prefer those tools' ``take_control_of_blueprint=True``:
         it renders with that item's own current inputs and saves the result over
         itself in one call.
@@ -298,18 +329,22 @@ class BlueprintTools:
         - Render standalone: ha_manage_blueprints(action="substitute", path="user/motion.yaml", input={"motion_sensor": "binary_sensor.hall"})
 
         RELATED TOOLS: ``ha_config_remove_automation`` / ``ha_config_remove_script``
-        to clear consumers blocking a delete, ``ha_search`` to find them.
+        to clear consumers blocking a delete, ``ha_reload_core`` after editing
+        the YAML of a template consumer, ``ha_search`` to find them.
         """
         try:
-            if action == "list":
-                return await self._list_blueprints(domain)
-            if action == "get":
-                return await self._get_blueprint(
-                    domain, self._require(path, "path", action)
-                )
             if action == "import":
                 return await import_blueprint(
                     self._client, self._require(url, "url", action), overwrite
+                )
+            domain_checked = await _check_domain(self._client, domain)
+            if action == "list":
+                return self._format_blueprint_list(
+                    await self._fetch_blueprints(domain), domain, domain_checked
+                )
+            if action == "get":
+                return await self._get_blueprint(
+                    domain, self._require(path, "path", action), domain_checked
                 )
             if action == "save":
                 return await write_blueprint(
@@ -322,7 +357,7 @@ class BlueprintTools:
                 )
             if action == "delete":
                 return await self._delete_blueprint(
-                    domain, self._require(path, "path", action), confirm
+                    domain, self._require(path, "path", action), confirm, domain_checked
                 )
             return await self._substitute_blueprint(
                 domain, self._require(path, "path", action), input or {}
@@ -378,9 +413,10 @@ class BlueprintTools:
 
     @staticmethod
     def _raise_not_found(
-        domain: str, path: str, blueprints_data: dict[str, Any]
+        domain: str, path: str, blueprints_data: dict[str, Any], domain_checked: bool
     ) -> NoReturn:
         """Raise RESOURCE_NOT_FOUND naming a sample of the installed paths."""
+        unchecked = [] if domain_checked else [_UNCHECKED_DOMAIN.format(domain=domain)]
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
@@ -396,17 +432,16 @@ class BlueprintTools:
                         "to see all available blueprints"
                     ),
                     "Check the path format (e.g., 'homeassistant/motion_light.yaml')",
+                    *unchecked,
                 ],
             )
         )
 
     # --- Action handlers ---------------------------------------------------
 
-    async def _list_blueprints(self, domain: str) -> dict[str, Any]:
-        """List every installed blueprint in ``domain``."""
-        return self._format_blueprint_list(await self._fetch_blueprints(domain), domain)
-
-    async def _require_installed(self, domain: str, path: str) -> dict[str, Any]:
+    async def _require_installed(
+        self, domain: str, path: str, domain_checked: bool
+    ) -> dict[str, Any]:
         """Return the store, having established that ``path`` is in it.
 
         ``get`` and ``delete`` both have to answer "no such blueprint" before
@@ -415,20 +450,23 @@ class BlueprintTools:
         """
         blueprints_data = await self._fetch_blueprints(domain)
         if path not in blueprints_data:
-            self._raise_not_found(domain, path, blueprints_data)
+            self._raise_not_found(domain, path, blueprints_data, domain_checked)
         return blueprints_data
 
-    async def _get_blueprint(self, domain: str, path: str) -> dict[str, Any]:
-        """Return one blueprint's metadata, inputs, parsed body, YAML and consumers.
+    async def _get_blueprint(
+        self, domain: str, path: str, domain_checked: bool
+    ) -> dict[str, Any]:
+        """Return one blueprint's metadata, parsed body, YAML and consumers.
 
-        ``used_by`` answers the UI's "Show automations using this blueprint"
-        without having to attempt a delete and read the refusal. It comes from
+        ``metadata`` is Core's row as sent, inputs included. ``used_by``
+        answers the UI's list of what is built on the blueprint without having
+        to attempt a delete and read the refusal. It comes from
         ``_blueprint_consumers``, the lookup a refused delete uses, so the two
         cannot disagree; when nothing answers it, the key is omitted and a
         warning says so rather than letting an absent key read as "nothing
         uses this".
         """
-        blueprints_data = await self._require_installed(domain, path)
+        blueprints_data = await self._require_installed(domain, path, domain_checked)
 
         blueprint_data = blueprints_data[path]
         data: dict[str, Any] = {"path": path, "domain": domain}
@@ -437,17 +475,7 @@ class BlueprintTools:
         source_url: str | None = None
         if "metadata" in blueprint_data:
             meta = blueprint_data["metadata"]
-            data["name"] = meta.get("name")
-            data["metadata"] = {
-                "name": meta.get("name"),
-                "description": meta.get("description"),
-                "source_url": meta.get("source_url"),
-                "author": meta.get("author"),
-                "domain": meta.get("domain"),
-                "homeassistant": meta.get("homeassistant"),
-            }
-            if "input" in meta:
-                data["inputs"] = meta["input"]
+            data["metadata"] = meta
             raw_source_url = meta.get("source_url")
             source_url = raw_source_url if isinstance(raw_source_url, str) else None
         else:
@@ -473,7 +501,7 @@ class BlueprintTools:
         return result
 
     async def _delete_blueprint(
-        self, domain: str, path: str, confirm: bool
+        self, domain: str, path: str, confirm: bool, domain_checked: bool
     ) -> dict[str, Any]:
         """Delete an installed blueprint after confirmation and existence checks."""
         if not confirm:
@@ -492,7 +520,7 @@ class BlueprintTools:
                 )
             )
 
-        await self._require_installed(domain, path)
+        await self._require_installed(domain, path, domain_checked)
 
         response = await self._client.send_websocket_message(
             {"type": "blueprint/delete", "domain": domain, "path": path}
@@ -590,7 +618,10 @@ class BlueprintTools:
         if id_param is None:
             return [
                 f"Edit the YAML configuration of the {domain} entities that use "
-                "it: remove them, or re-point them at another blueprint"
+                "it: remove them, or re-point them at another blueprint",
+                (
+                    f'Reload them so Home Assistant sees the change: ha_reload_core(target="{domain}")'
+                ),
             ]
         remove_tool = f"ha_config_remove_{domain}"
         set_tool = f"ha_config_set_{domain}"

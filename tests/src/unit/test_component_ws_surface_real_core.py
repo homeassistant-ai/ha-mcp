@@ -146,6 +146,7 @@ async def test_every_command_is_registered_and_config_get_is_not(
         automation_config.WS_AUTOMATION_CONFIG,
         blueprint_checks.WS_BLUEPRINT_VALIDATE,
         blueprint_checks.WS_BLUEPRINT_CONSUMERS,
+        blueprint_checks.WS_BLUEPRINT_DOMAINS,
         config_references.WS_CONFIG_REFERENCES,
         config_file_items.WS_CONFIG_FILE_ITEMS,
         loaded_config.WS_LOADED_CONFIG,

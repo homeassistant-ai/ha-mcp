@@ -5,6 +5,8 @@ it is saved: ``blueprint/import`` reports that check, ``blueprint/save`` skips
 it. ``ha_mcp_tools/blueprint_consumers`` lists the entities built on a
 blueprint with the lookup the owning integration uses itself to refuse a
 delete; ``search/related`` has none for template blueprints.
+``ha_mcp_tools/blueprint_domains`` names the domains Core keeps blueprint
+stores for, which its WebSocket API does not list.
 """
 
 from __future__ import annotations
@@ -16,10 +18,11 @@ if TYPE_CHECKING:
 
 WS_BLUEPRINT_VALIDATE = "ha_mcp_tools/blueprint_validate"
 WS_BLUEPRINT_CONSUMERS = "ha_mcp_tools/blueprint_consumers"
+WS_BLUEPRINT_DOMAINS = "ha_mcp_tools/blueprint_domains"
 # Advertised by websocket_api's info, named like their commands. Without the
 # first a blueprint is saved unchecked; without the second the consumers of a
-# template blueprint are unknown.
-CAPABILITIES = ["blueprint_validate", "blueprint_consumers"]
+# template blueprint are unknown; without the third a domain goes unchecked.
+CAPABILITIES = ["blueprint_validate", "blueprint_consumers", "blueprint_domains"]
 
 
 def blueprint_validate(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -61,6 +64,14 @@ def blueprint_consumers(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, A
     return {"entity_ids": sorted(lookup(hass, msg["path"])) if lookup else None}
 
 
+def blueprint_domains(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """The domains Core keeps blueprint stores for: the keys its own
+    ``blueprint/*`` commands look a domain up in."""
+    from homeassistant.components.blueprint.const import DOMAIN
+
+    return {"domains": sorted(hass.data.get(DOMAIN) or {})}
+
+
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
     """The (schema, handler, async prep) rows websocket_api registers."""
     return [
@@ -82,4 +93,5 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
             blueprint_consumers,
             None,
         ),
+        ({vol.Required("type"): WS_BLUEPRINT_DOMAINS}, blueprint_domains, None),
     ]

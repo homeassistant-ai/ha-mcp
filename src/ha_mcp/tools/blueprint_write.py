@@ -220,10 +220,11 @@ async def snapshot_before_overwrite(client: Any, domain: str, path: str) -> None
 def _raise_save_failure(domain: str, path: str, response: dict[str, Any]) -> NoReturn:
     """Map a failed blueprint/save onto a structured error.
 
-    Core answers with three codes: ``already_exists`` when the path is taken
-    and ``allow_override`` was not sent, ``invalid_format`` when the YAML is
+    Core answers ``already_exists`` when the path is taken and
+    ``allow_override`` was not sent, and ``invalid_format`` when the YAML is
     not a valid blueprint for the domain or Core keeps no blueprints for the
-    domain, and ``unknown_error`` for a filesystem failure.
+    domain. A filesystem failure raises Core's ``os_write_error``, which
+    reaches the client as ``home_assistant_error``.
     """
     message = error_text(response, "Failed to save blueprint")
     code = error_code(response)
@@ -242,10 +243,6 @@ def _raise_save_failure(domain: str, path: str, response: dict[str, Any]) -> NoR
             (
                 f"The YAML must be a complete {domain} blueprint with a "
                 "'blueprint:' section declaring its domain and inputs"
-            ),
-            (
-                f"Check the domain '{domain}' too: Home Assistant refuses one "
-                "it keeps no blueprints for"
             ),
             (
                 'Start from an installed one: ha_manage_blueprints(action="get", '
