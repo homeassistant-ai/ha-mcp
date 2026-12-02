@@ -153,8 +153,8 @@ async def _check_save_compatible(
 
     ``blueprint/import`` reports ``Blueprint.validate()`` and ``blueprint/save``
     skips it, so the component runs it for the save. When the component cannot
-    answer (absent, too old, or the call failed) the save goes on unchecked,
-    and the returned warning says so.
+    answer (absent, too old, the call failed, or its reply is malformed) the
+    save goes on unchecked, and the returned warning says so.
     """
     try:
         verdict = await ask_component(
@@ -163,13 +163,15 @@ async def _check_save_compatible(
     except HomeAssistantConnectionError:
         # A failing check counts as a missing component (custom-component.md).
         verdict = None
-    if verdict is None:
+    # ``validation_errors`` is a list of errors, or None for none; anything
+    # else, a missing key included, is malformed and counts as no component.
+    errors = verdict.get("validation_errors", False) if verdict else False
+    if not isinstance(errors, list | None):
         return component_unusable_warning(
             await get_component_caps(client),
             "the blueprint was saved without Home Assistant's compatibility "
             "check (its homeassistant.min_version)",
         )
-    errors = verdict.get("validation_errors")
     if errors:
         _raise_incompatible(errors, {"domain": domain, "path": path})
     return None
