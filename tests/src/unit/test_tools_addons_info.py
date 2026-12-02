@@ -574,6 +574,28 @@ class TestConfigMode:
         assert core_route.supervisor.requests == [("POST", security)]
         assert core_route.supervisor.sent("POST", security) == [{"protected": False}]
 
+    async def test_a_refused_protection_change_says_what_was_already_saved(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor keeps protection mode to its admin role."""
+        security = f"/addons/{SLUG}/security"
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.refuse("POST", security, "403: Forbidden", status=403)
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                configuration={"watchdog": True, "protected": False},
+            )
+        )
+
+        assert (body["saved_fields"], body["not_applied"]) == (
+            ["watchdog"],
+            ["protected"],
+        )
+        assert core_route.supervisor.sent("POST", OPTIONS) == [{"watchdog": True}]
+
     async def test_an_audio_change_waits_for_a_restart(self, core_route: Route) -> None:
         core_route.supervisor.answer("POST", OPTIONS, {})
 

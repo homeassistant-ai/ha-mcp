@@ -20,6 +20,7 @@ import json
 import pytest
 from homeassistant.core import HomeAssistant
 
+from ._core_client import routed_client as routed_client
 from ._tool_errors import rejected_call_body
 from ._tools_addons_core import (
     SLUG,
@@ -368,6 +369,32 @@ class TestFailedConnections:
         )
 
         assert "closed unexpectedly" in body["error"]["message"]
+
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_a_structured_body_is_sent_as_json(
+        self, routed_client: Route
+    ) -> None:
+        """Outside the app straight to the app's port, and inside it through
+        the component."""
+        route = routed_client
+        route.supervisor.running()
+        route.target.stay_open = True
+
+        await manage(
+            route.client,
+            slug=SLUG,
+            path="/ws",
+            websocket=True,
+            body=["ping", {"n": 1}],
+            wait_for_close=False,
+            port=None if route.in_app else route.target.port,
+        )
+
+        assert [json.loads(frame) for frame in route.target.received] == [
+            ["ping", {"n": 1}]
+        ]
 
     async def test_inside_the_app_an_app_that_closes_at_once_ends_as_through_core(
         self, bridge_route: Route

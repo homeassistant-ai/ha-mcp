@@ -149,9 +149,13 @@ class TargetApp:
     hold: asyncio.Event | None = None
     stay_open: bool = False
     ws_status: int | None = None
+    # Answer ``body`` as these pieces of a chunked response, a moment apart.
+    chunks: list[str] | None = None
     # Never answer the request.
     hang: bool = False
     requests: list[Seen] = field(default_factory=list)
+    # The text frames a WebSocket client sent while the peer stayed open.
+    received: list[str] = field(default_factory=list)
     arrived: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def handle(self, request: web.Request, path: str) -> web.StreamResponse:
@@ -161,6 +165,21 @@ class TargetApp:
             await _forever()
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await self._websocket(request)
+        if self.chunks is not None:
+            response = web.StreamResponse(status=self.status)
+            response.enable_chunked_encoding()
+            await response.prepare(request)
+            for chunk in self.chunks:
+                await response.write(chunk.encode())
+                await asyncio.sleep(0.05)
+            await response.write_eof()
+            return response
+        if isinstance(self.body, bytes):
+            return web.Response(
+                status=self.status,
+                body=self.body,
+                content_type="application/octet-stream",
+            )
         if isinstance(self.body, str):
             return web.Response(status=self.status, text=self.body)
         return web.json_response(self.body, status=self.status)
@@ -181,6 +200,8 @@ class TargetApp:
             async for message in ws:
                 if message.type is WSMsgType.CLOSE:
                     break
+                if message.type is WSMsgType.TEXT:
+                    self.received.append(message.data)
         await ws.close()
         return ws
 

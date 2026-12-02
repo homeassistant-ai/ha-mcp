@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 from aiohasupervisor.models import AddonState
 from aiohasupervisor.models.ingress import Session
@@ -101,6 +102,57 @@ class TestTheRoute:
         )
         assert "Authorization" not in seen.headers
         assert SESSION in bridge_route.supervisor.requests
+
+    async def test_inside_the_app_a_chunked_answer_arrives_whole(
+        self, bridge_route: Route
+    ) -> None:
+        bridge_route.supervisor.running()
+        bridge_route.target.chunks = ["first part, ", "second part"]
+
+        result = await manage(bridge_route.client, slug=SLUG, path="/x")
+
+        assert result["response"] == "first part, second part"
+
+    async def test_inside_the_app_a_binary_answer_arrives_as_on_the_direct_route(
+        self, bridge_route: Route
+    ) -> None:
+        data = bytes(range(256))
+        bridge_route.supervisor.running()
+        bridge_route.target.body = data
+
+        result = await manage(bridge_route.client, slug=SLUG, path="/x")
+
+        expected = httpx.Response(
+            200, content=data, headers={"content-type": "application/octet-stream"}
+        )
+        assert result["response"] == expected.text
+
+    async def test_inside_the_app_an_oversized_answer_is_refused(
+        self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from custom_components.ha_mcp_tools import app_ingress
+
+        monkeypatch.setattr(app_ingress, "MAX_BODY_BYTES", 8)
+        bridge_route.supervisor.running()
+        bridge_route.target.body = "0123456789"
+
+        body = await rejected_call_body(
+            manage(bridge_route.client, slug=SLUG, path="/x")
+        )
+
+        assert "exceeds HA-MCP's size limit" in body["error"]["message"]
+
+    async def test_inside_the_app_a_hyphenated_slug_reaches_the_app(
+        self, bridge_route: Route
+    ) -> None:
+        """Supervisor slugs may hold hyphens, as ESPHome beta's does."""
+        slug = "5c53de3b_esphome-beta"
+        bridge_route.supervisor.running(slug)
+
+        result = await manage(bridge_route.client, slug=slug, path="/x")
+
+        assert result["success"] is True
+        assert [seen.path for seen in bridge_route.target.requests] == ["/x"]
 
     @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
     async def test_inside_the_app_without_the_component_ingress_names_it(

@@ -402,6 +402,15 @@ async def test_proxy_http_get_returns_successful_response(mcp_client: Any) -> No
 async def test_proxy_ingress_inaddon_through_the_component(mcp_client: Any) -> None:
     """Supervisor opens Ingress sessions only for Core, so the in-app server's
     request goes through the component and Core's own Ingress view."""
+    # Node-RED exits when Core restarts, as installing the component does.
+    slug = await _resolve_slug(mcp_client, NODERED_NAME)
+    detail = parse_mcp_result(await mcp_client.call_tool("ha_get_app", {"slug": slug}))
+    if (detail.get("addon") or {}).get("state") != "started":
+        async with MCPAssertions(mcp_client) as mcp:
+            await mcp.call_tool_success(
+                "ha_manage_app", {"slug": slug, "action": "start"}
+            )
+    await _wait_addon_running(mcp_client, slug)
     await _assert_nodered_answers_through_ingress(mcp_client)
 
 
@@ -557,8 +566,8 @@ async def test_array_patch_empty_operations_returns_validation_error(
 async def test_python_transform_filters_http_response(mcp_client: Any) -> None:
     """`python_transform` runs after a successful Node-RED HTTP response.
 
-    The in-app tier uses Node-RED's baked-open direct port because an app cannot
-    mint the Core-only session required by HA Ingress.
+    The in-app tier uses Node-RED's baked-open direct port: before the component
+    is installed, an app has no route to HA Ingress.
     """
     slug = await _resolve_slug(mcp_client, NODERED_NAME)
     request: dict[str, Any] = {
@@ -577,14 +586,16 @@ async def test_python_transform_filters_http_response(mcp_client: Any) -> None:
 async def test_python_transform_sandbox_error_surfaced(mcp_client: Any) -> None:
     """A blocked import surfaces the expected sandbox validation error."""
     slug = await _resolve_slug(mcp_client, NODERED_NAME)
+    request: dict[str, Any] = {
+        "slug": slug,
+        "path": "/",
+        "method": "GET",
+        "python_transform": "import os",
+    }
+    if is_haos_inaddon_mode():
+        # As above: without the component an app has no route to HA Ingress.
+        request.update(path="/flows", port=1880)
     async with MCPAssertions(mcp_client) as mcp:
         await mcp.call_tool_failure(
-            "ha_manage_app",
-            {
-                "slug": slug,
-                "path": "/",
-                "method": "GET",
-                "python_transform": "import os",
-            },
-            expected_error="Expression validation failed",
+            "ha_manage_app", request, expected_error="Expression validation failed"
         )

@@ -62,7 +62,7 @@ def _store(*apps: StoreAddon) -> dict[str, Any]:
     return StoreInfo(repositories=[], addons=list(apps)).to_dict()
 
 
-class TestLifecycleActions:
+class TestOwnAndProxyAppSettings:
     @pytest.mark.parametrize("slug", [SLUG, "self"])
     async def test_running_server_settings_stay_under_operator_control(
         self, app_route: Route, slug: str
@@ -85,6 +85,8 @@ class TestLifecycleActions:
         await manage(route.client, slug=slug, configuration={"watchdog": True})
         assert route.supervisor.sent("POST", endpoint) == [{"watchdog": True}]
 
+
+class TestLifecycleActions:
     @pytest.mark.parametrize(
         ("action", "settings", "endpoint"),
         [

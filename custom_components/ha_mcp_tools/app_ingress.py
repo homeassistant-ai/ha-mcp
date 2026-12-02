@@ -114,7 +114,12 @@ async def _request(
         timeout=ClientTimeout(total=msg["timeout"]),
         allow_redirects=False,
     ) as response:
-        raw = await response.content.read(MAX_BODY_BYTES + 1)
+        raw = b""
+        # read(n) returns what has arrived so far; a chunked answer needs more.
+        while len(raw) <= MAX_BODY_BYTES and (
+            chunk := await response.content.read(MAX_BODY_BYTES + 1 - len(raw))
+        ):
+            raw += chunk
         if len(raw) > MAX_BODY_BYTES:
             return {
                 "error": "The app's answer exceeds HA-MCP's size limit.",
@@ -172,7 +177,9 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
         (
             {
                 vol.Required("type"): "ha_mcp_tools/app_ingress",
-                vol.Required("slug"): vol.Match(re.compile(r"^[a-z0-9_]+\Z")),
+                vol.Required("slug"): vol.Match(
+                    re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\Z")
+                ),
                 vol.Required("path"): str,
                 vol.Optional("method", default="GET"): vol.In(
                     ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]

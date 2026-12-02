@@ -2824,6 +2824,25 @@ class AddOnTools:
             )
         )
 
+    async def _save_protection(
+        self, slug: str, protected: bool, *, saved: list[str]
+    ) -> None:
+        """Set protection mode; a refusal names the settings already saved."""
+        try:
+            await _supervisor_api_call(
+                self._client,
+                f"/addons/{slug}/security",
+                method="POST",
+                data={"protected": protected},
+            )
+        except ToolError as exc:
+            payload = _tool_error_payload(exc)
+            if not saved or payload is None:
+                raise
+            payload["saved_fields"] = saved
+            payload["not_applied"] = ["protected"]
+            raise tool_error_from_response(payload) from exc
+
     async def _execute_config_mode(
         self, slug: str, config_data: dict[str, Any], *, merge: bool
     ) -> dict[str, Any]:
@@ -2880,12 +2899,7 @@ class AddOnTools:
                 data=config_data,
             )
         if protected is not None:
-            await _supervisor_api_call(
-                self._client,
-                f"/addons/{slug}/security",
-                method="POST",
-                data={"protected": protected},
-            )
+            await self._save_protection(slug, protected, saved=list(config_data))
             config_data["protected"] = protected
         submitted_fields = list(config_data.keys())
         if {"options", "network", "audio_input", "audio_output"} & config_data.keys():
