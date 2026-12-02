@@ -80,3 +80,35 @@ def prepare_app_options(
     for name in ignored:
         candidate.pop(name, None)
     return candidate, ignored
+
+
+def build_config_payload(
+    options: dict[str, Any] | None,
+    network: dict[str, Any] | None,
+    boot: str | None,
+    auto_update: bool | None,
+    watchdog: bool | None,
+    configuration: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Build either a native settings payload or the existing partial update."""
+    config_data: dict[str, Any] = {}
+    if options:
+        config_data["options"] = options
+    if network:
+        config_data["network"] = network
+    if boot is not None:
+        config_data["boot"] = boot
+    if auto_update is not None:
+        config_data["auto_update"] = auto_update
+    if watchdog is not None:
+        config_data["watchdog"] = watchdog
+    if configuration is not None:
+        if not configuration or config_data:
+            raise_tool_error(
+                create_validation_error(
+                    "Supply a nonempty configuration object on its own, or use the partial configuration fields.",
+                    parameter="configuration",
+                )
+            )
+        return dict(configuration)
+    return config_data

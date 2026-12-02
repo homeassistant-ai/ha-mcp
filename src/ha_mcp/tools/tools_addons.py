@@ -55,6 +55,7 @@ from ..utils.python_sandbox import (
     safe_execute_expression,
 )
 from .addon_configuration import (
+    build_config_payload,
     prepare_app_options,
     reject_redacted_options,
     validate_action_options,
@@ -827,28 +828,26 @@ async def _supervisor_api_call(
         return None  # unreachable: raise_tool_error always raises
 
 
-async def _create_ingress_session(client: HomeAssistantClient) -> str:
-    """Create a Supervisor ingress session and return its token.
-
-    App mode uses a direct sibling-ingress route and never calls this helper.
-    Non-app deployments, including embedded mode, mint sessions through Home
-    Assistant Core's ``supervisor/api`` WebSocket command. The token is set as the
-    ``ingress_session`` cookie on requests to Core's
-    ``/api/hassio_ingress/<addon_token>/...`` endpoint, which Supervisor
-    validates before proxying to the app container. Sessions are valid for
-    approximately 15 minutes; a fresh one is minted per call.
-    """
-    response = await _supervisor_api_call(
-        client, "/ingress/session", method="POST", data={}
-    )
-
-    session = response.get("result", {}).get("session")
+async def _create_ingress_session(client: HomeAssistantClient, slug: str) -> str:
+    """Ask Core to authorize this user's access to the requested ingress panel."""
+    try:
+        response = await client.send_websocket_message(
+            {"type": "supervisor/ingress/session", "slug": slug}
+        )
+        if not response.get("success"):
+            raise HomeAssistantCommandError.from_reply(
+                response,
+                f"Core refused the ingress session for {slug}: {response.get('error')}",
+            )
+    except (HomeAssistantCommandError, HomeAssistantConnectionError) as exc:
+        exception_to_structured_error(exc, context={"slug": slug})
+    payload = response.get("result")
+    session = payload.get("session") if isinstance(payload, dict) else None
     if not isinstance(session, str) or not session:
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
                 "Supervisor returned no ingress session token",
-                details=str(response),
             )
         )
     return session
@@ -927,7 +926,7 @@ async def _resolve_http_route(
             headers,
         )
 
-    session = await _create_ingress_session(client)
+    session = await _create_ingress_session(client, addon["slug"])
     base = client.base_url.rstrip("/")
     headers["Cookie"] = f"ingress_session={session}"
     return f"{base}{ingress_entry}/{normalized_path}", headers
@@ -993,7 +992,7 @@ async def _resolve_ws_route(
             headers,
         )
 
-    session = await _create_ingress_session(client)
+    session = await _create_ingress_session(client, addon["slug"])
     parsed = urlsplit(client.base_url)
     ws_scheme = "wss" if parsed.scheme == "https" else "ws"
     ws_path_prefix = parsed.path.rstrip("/")
@@ -2469,37 +2468,6 @@ class AddOnTools:
         return result
 
     @staticmethod
-    def _build_config_payload(
-        options: dict[str, Any] | None,
-        network: dict[str, Any] | None,
-        boot: str | None,
-        auto_update: bool | None,
-        watchdog: bool | None,
-        configuration: dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        config_data: dict[str, Any] = {}
-        if options:
-            config_data["options"] = options
-        if network:
-            config_data["network"] = network
-        if boot is not None:
-            config_data["boot"] = boot
-        if auto_update is not None:
-            config_data["auto_update"] = auto_update
-        if watchdog is not None:
-            config_data["watchdog"] = watchdog
-        if configuration is not None:
-            if not configuration or config_data:
-                raise_tool_error(
-                    create_validation_error(
-                        "Supply a nonempty configuration object on its own, or use the partial configuration fields.",
-                        parameter="configuration",
-                    )
-                )
-            return dict(configuration)
-        return config_data
-
-    @staticmethod
     def _validate_manage_mode(path: str | None, config_data: dict[str, Any]) -> None:
         if path is not None and path == "":
             raise_tool_error(
@@ -2513,7 +2481,7 @@ class AddOnTools:
             raise_tool_error(
                 create_validation_error(
                     "Cannot combine 'path' (proxy mode) with config parameters "
-                    "(options/network/boot/auto_update/watchdog). Use one mode at a time.",
+                    "including configuration. Use one mode at a time.",
                     parameter="path",
                 )
             )
@@ -2521,7 +2489,7 @@ class AddOnTools:
             raise_tool_error(
                 create_validation_error(
                     "Must provide either 'path' for proxy mode or at least one config parameter "
-                    "(options/network/boot/auto_update/watchdog) for config mode.",
+                    "such as configuration or options for config mode.",
                     parameter="path",
                 )
             )
@@ -3496,7 +3464,7 @@ class AddOnTools:
         action_options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         validate_action_options(action, action_options)
-        config_data = self._build_config_payload(
+        config_data = build_config_payload(
             options, network, boot, auto_update, watchdog, configuration
         )
         proxy_overrides = self._proxy_overrides_basic(

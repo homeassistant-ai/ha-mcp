@@ -672,6 +672,18 @@ _EXEMPT_TOOL_MODULES = {
     "ha_manage_logs": "tools_logs_manage.py",
 }
 
+# The ha_manage_app parameters that each make a call an app (add-on) config
+# change. Pinned here, so one the read-only predicate stops checking fails
+# below rather than silently passing.
+_ADDON_CONFIG_WRITE_PARAMS_MANIFEST = (
+    "configuration",
+    "options",
+    "network",
+    "boot",
+    "auto_update",
+    "watchdog",
+)
+
 # INDEPENDENT, hardcoded manifests of the argument names each exempt
 # tool's write predicate inspects. These are duplicated here ON PURPOSE
 # (not derived from the predicates): if a future edit drops a name from a
@@ -686,12 +698,7 @@ _EXEMPT_INSPECTED_ARGS = {
     "ha_manage_backup": {"scope", "action"},
     "ha_manage_app": {
         "action",
-        "configuration",
-        "options",
-        "network",
-        "boot",
-        "auto_update",
-        "watchdog",
+        *_ADDON_CONFIG_WRITE_PARAMS_MANIFEST,
         "array_patch",
         "websocket",
         "method",
@@ -704,18 +711,6 @@ _EXEMPT_INSPECTED_ARGS = {
     "ha_manage_security_policy": {"action"},
     "ha_manage_blueprints": {"action"},
 }
-
-# The ha_manage_app parameters that each make a call an app (add-on) config
-# change. Pinned here, so one the read-only predicate stops checking fails
-# below rather than silently passing.
-_ADDON_CONFIG_WRITE_PARAMS_MANIFEST = (
-    "configuration",
-    "options",
-    "network",
-    "boot",
-    "auto_update",
-    "watchdog",
-)
 
 # REVERSE-direction manifests: every signature parameter of an exempt tool
 # that the predicate does NOT inspect, each one deliberately classified as
