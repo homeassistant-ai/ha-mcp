@@ -268,6 +268,8 @@
     "common.none": "（无）",
     "notice.restart.addon": "⚠ 更改已保存。点击“Restart app (add-on)”以使更改生效。已禁用的工具将在下次启动时从 MCP 工具列表中移除。随后在您的 AI 客户端中刷新工具列表（对于 Claude Desktop 自定义连接器，请断开并重新连接；对于 claude_desktop_config.json 中的服务端，请退出并重新打开 Claude Desktop）并开始一项新对话；仅重新启动应用无法刷新客户端缓存的列表。",
     "notice.restart.embedded": "⚠ 更改已保存。点击“Restart HA-MCP Server”以重新加载进程内集成。随后在您的 AI 客户端中刷新 MCP 工具列表（对于 Claude Desktop 自定义连接器，请断开并重新连接；对于 claude_desktop_config.json 中的服务端，请退出并重新打开 Claude Desktop）并开始一项新对话。",
+    "notice.stdio.deprecated": "本地 stdio 已弃用且不受支持。请导出您的设置，然后迁移到 HA-MCP 集成（推荐）或其他受支持的安装方式。",
+    "notice.stdio.migrate": "迁移指南",
     "notice.restart.sidecar": "⚠ 更改已保存。请完全退出并重新打开您的 MCP 客户端以使更改生效。已禁用的工具将在下次启动时从 MCP 工具列表中移除。随后开始一项新对话。",
     "notice.restart.standalone": "⚠ 更改已保存。请重新启动 ha-mcp 进程，然后在您的 AI 客户端中刷新 MCP 工具列表（对于 Claude Desktop 自定义连接器，请断开并重新连接；对于 claude_desktop_config.json 中的服务端，请退出并重新打开 Claude Desktop）并开始一项新对话。",
     "server.sidecar.confirm_disable": "⚠ 永久禁用设置服务器？\n\n这将停止服务器并写入一个标记，阻止其再次启动。要恢复访问，请删除 ~/.ha-mcp/settings_ui_disabled 并取消设置 HA_MCP_DISABLE_SETTINGS_UI。继续？",
