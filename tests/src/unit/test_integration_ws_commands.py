@@ -310,8 +310,16 @@ class TestSend:
                 "Entity not found: switch.hall",
                 False,
             ),
+            # An empty entry_id names no entry: Core refuses it, not the bridge.
+            (
+                "knx/get_entity_config",
+                {"entity_id": "light.x", "entry_id": ""},
+                "VALIDATION_INVALID_PARAMETER",
+                "at 'entry_id'",
+                True,
+            ),
         ],
-        ids=["invalid_format", "home_assistant_error"],
+        ids=["invalid_format", "home_assistant_error", "empty_data_entry_id"],
     )
     async def test_cores_error_comes_back_with_its_code(
         self,
@@ -400,6 +408,11 @@ class TestSend:
                 "knx",
                 {"ws_command": "knx/get_base_data", "abort": True},
                 "takes no abort",
+            ),
+            (
+                "knx",
+                {"ws_command": "knx/get_base_data", "ws_data": {"entry_id": "other"}},
+                "entry_id 'other' differs",
             ),
             ("knx", {"ws_data": {"a": 1}}, "needs ws_command"),
             (

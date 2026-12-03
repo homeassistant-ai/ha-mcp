@@ -130,6 +130,18 @@ async def send_ws_command(
                 context=context,
             )
         )
+    if payload.get("entry_id") and payload["entry_id"] != entry_id:
+        # An empty one names no entry and is left to Core to refuse.
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"The data's entry_id '{payload['entry_id']}' differs from "
+                f"entry_id '{entry_id}', the entry checked; a command that "
+                "takes an entry_id would act on the data's",
+                context=context,
+                suggestions=["Drop entry_id from the data, or give the same one"],
+            )
+        )
     if refusal := redacted_values_refusal(payload):
         raise_tool_error(
             create_error_response(
