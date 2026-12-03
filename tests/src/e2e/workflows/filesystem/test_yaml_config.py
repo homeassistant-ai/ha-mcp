@@ -800,13 +800,12 @@ class TestYamlConfigSafeguards:
             )
             inner = data
             assert inner.get("success") is True, f"Add should succeed: {data}"
-            # The seeded config is valid, so the guard must actually run and
-            # report "ok" — asserting mere presence accepts "unavailable" and
-            # would stay green if the check regressed to the silently-dead mode
-            # (#1660). "warnings" may come from package files other tests in
-            # this session wrote and left behind.
-            assert inner.get("config_check") in ("ok", "warnings"), (
-                f"Config check should be 'ok' for a valid seeded config "
+            # The guard must actually run: asserting mere presence accepts
+            # "unavailable" and would stay green if the check regressed to the
+            # silently-dead mode (#1660). `_e2e_test_config_check` is no valid
+            # package name (a slug), so Core warns about this file itself.
+            assert inner.get("config_check") == "warnings", (
+                f"Config check should run and report Core's warnings "
                 f"(behavioral regression guard for #1660): {data}"
             )
             logger.info(f"Config check result: {inner.get('config_check')}")
