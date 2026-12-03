@@ -2,8 +2,7 @@
 
 Three layers, all against the real tools entry that Core sets up:
 
-1. The component's services refuse a call that does not carry its token, and
-   any call from a script or automation run.
+1. The component's services refuse a call that does not carry its token.
 2. ``call_mcp_tools_service`` fetches, caches and re-fetches the token over the
    server's own client, and gates on the component's reported version.
 3. ``ha_call_service`` refuses the ``ha_mcp_tools`` domain.
@@ -20,10 +19,9 @@ from unittest.mock import DEFAULT, AsyncMock, patch
 
 import pytest
 from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Context, HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.loader import async_get_integration
-from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockUser, async_capture_events
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.ha_mcp_tools import (
     CALLER_TOKEN_FIELD,
@@ -197,103 +195,6 @@ async def test_a_refused_settings_write_changes_nothing(
 
     assert accepted["success"] is True
     assert (await tools_entry(read, {}))[field] == next(iter(data.values()))
-
-
-# --- Script and automation runs are refused ----------------------------------
-
-PROBE_SCRIPT = "caller_token_probe"
-
-
-async def run_as_admin_script(
-    hass: HomeAssistant, admin: MockUser, action: dict[str, Any]
-) -> dict[str, Any]:
-    """Run ``action`` in a script an administrator starts; return its reply."""
-    assert await async_setup_component(
-        hass,
-        "script",
-        {
-            "script": {
-                PROBE_SCRIPT: {
-                    "sequence": [
-                        {**action, "response_variable": "reply"},
-                        {"stop": "done", "response_variable": "reply"},
-                    ]
-                }
-            }
-        },
-    )
-    response = await hass.services.async_call(
-        "script",
-        PROBE_SCRIPT,
-        blocking=True,
-        return_response=True,
-        context=Context(user_id=admin.id),
-    )
-    assert response is not None
-    return dict(response)
-
-
-async def test_a_script_run_by_an_admin_cannot_fetch_the_token(
-    hass: HomeAssistant, tools_entry: FileService, hass_admin_user: MockUser
-) -> None:
-    """A script or automation an agent saves cannot fetch the token that opens
-    the file services, even when an administrator's call starts it."""
-    reply = await run_as_admin_script(
-        hass, hass_admin_user, {"action": f"{DOMAIN}.{SERVICE_GET_CALLER_TOKEN}"}
-    )
-
-    assert reply["error_code"] == "unauthorized"
-    assert "token" not in reply
-
-
-async def test_a_script_cannot_widen_the_allowed_paths_with_a_known_token(
-    hass: HomeAssistant, tools_entry: FileService, hass_admin_user: MockUser
-) -> None:
-    """A token read elsewhere (an earlier run's trace keeps it) still opens
-    nothing from inside a script."""
-    token = await bootstrap_token(hass)
-
-    reply = await run_as_admin_script(
-        hass,
-        hass_admin_user,
-        {
-            "action": f"{DOMAIN}.{SERVICE_SET_ALLOWED_PATHS}",
-            "data": {"paths": ["pyscript"], CALLER_TOKEN_FIELD: token},
-        },
-    )
-
-    assert reply["error_code"] == "unauthorized"
-    assert (await tools_entry(SERVICE_GET_ALLOWED_PATHS, {}))["paths"] == []
-
-
-async def test_ha_mcp_calls_made_during_a_script_run_still_work(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    tools_entry: FileService,
-    hass_admin_user: MockUser,
-) -> None:
-    """An automation can start Assist with ha-mcp as its LLM API; ha-mcp's own
-    file-service calls then reach Core over its API while that run is going."""
-
-    async def ha_mcp_reads_the_paths(call: ServiceCall) -> dict[str, Any]:
-        result = await call_mcp_tools_service(
-            core_client, SERVICE_GET_ALLOWED_PATHS, {}
-        )
-        return dict(result["service_response"])
-
-    hass.services.async_register(
-        "assist_probe",
-        "read_paths",
-        ha_mcp_reads_the_paths,
-        supports_response=SupportsResponse.ONLY,
-    )
-
-    reply = await run_as_admin_script(
-        hass, hass_admin_user, {"action": "assist_probe.read_paths"}
-    )
-
-    assert reply["success"] is True
-    assert reply["paths"] == []
 
 
 # --- The version the bootstrap reports --------------------------------------

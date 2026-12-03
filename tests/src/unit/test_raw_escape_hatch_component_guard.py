@@ -1,10 +1,12 @@
-"""The raw escape hatches never reach the ``ha_mcp_tools`` component.
+"""The raw escape hatches keep the ``ha_mcp_tools`` component's privileged parts.
 
 The component's own ``ha_mcp_tools/*`` commands are registered on Core, so a
 refused command would reach the real handler (``dashboard_edit`` skips the
 dashboard tool's backup and policy boundary, ``server_entry_update`` installs
-any pip requirement as the server); a spy on the client proves a refused call
-is never sent.
+any pip requirement as the server, ``oauth_callbacks_update`` rewrites the
+admin-only OAuth callback allowlist, and the file services hand out their
+caller token); a spy on the client proves a refused call is never sent. The
+component's reads stay reachable from Code Mode.
 """
 
 from typing import Any
@@ -43,6 +45,7 @@ async def test_native_edit_cannot_bypass_dashboard_tool(
     [
         {"type": "ha_mcp_tools/dashboard_edit", "config": {"views": []}},
         {"type": "ha_mcp_tools/server_entry_update", "pip_spec": "other-package"},
+        {"type": "HA_MCP_TOOLS/OAUTH_CALLBACKS_UPDATE", "callbacks": []},
         {
             "type": "call_service",
             "domain": "HA_MCP_TOOLS",
@@ -50,20 +53,35 @@ async def test_native_edit_cannot_bypass_dashboard_tool(
             "return_response": True,
         },
     ],
-    ids=["component-command", "server-install", "service-call"],
+    ids=["dashboard-edit", "server-install", "oauth-callbacks", "service-call"],
 )
-async def test_sandbox_ws_send_cannot_reach_the_component(
+async def test_sandbox_ws_send_cannot_reach_the_privileged_component_parts(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     message: dict[str, Any],
 ) -> None:
-    """Code Mode cannot fetch the caller token or replace the server."""
+    """Code Mode cannot fetch the caller token, replace the server or open the
+    OAuth callbacks."""
     with sent_messages(component_core_client) as sent:
         result = await run_custom_tool(
             component_core_client, monkeypatch, f"await ws_send({message!r})"
         )
     assert "blocked from the sandbox" in result.get("error", "")
     sent.assert_not_awaited()
+
+
+async def test_sandbox_ws_send_still_reads_from_the_component(
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Code Mode keeps the component's read commands."""
+    message = {"type": "ha_mcp_tools/info"}
+    with sent_messages(component_core_client) as sent:
+        result = await run_custom_tool(
+            component_core_client, monkeypatch, f"await ws_send({message!r})"
+        )
+    sent.assert_awaited_once_with(message)
+    assert result["success"] is True
 
 
 @pytest.mark.parametrize(

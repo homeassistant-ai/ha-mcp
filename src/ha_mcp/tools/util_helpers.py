@@ -151,6 +151,7 @@ BLOCKED_WS_WRITE_COMMANDS: frozenset[str] = frozenset(
     {
         "config/core/update",
         "lovelace/config/save",
+        "ha_mcp_tools/dashboard_edit",
         "lovelace/dashboards/create",
         "lovelace/dashboards/delete",
         "lovelace/dashboards/update",
@@ -278,6 +279,17 @@ _WS_COMMAND_EVENT_BLOCKLIST = frozenset(
 _WS_STREAMING_SUBSTRINGS = ("subscribe", "stream", "start_preview")
 
 
+# ha_mcp_tools commands no raw surface may send: they install a server build
+# or rewrite the admin-only OAuth callback allowlist. The component's reads and
+# service bridges stay reachable from Code Mode.
+_COMPONENT_PRIVILEGED_COMMANDS: frozenset[str] = frozenset(
+    {
+        f"{COMPONENT_DOMAIN}/server_entry_update",
+        f"{COMPONENT_DOMAIN}/oauth_callbacks_update",
+    }
+)
+
+
 def is_streaming_ws_command(command_type: str) -> bool:
     """Return True for subscription / streaming / two-phase WS commands."""
     lowered = command_type.lower()
@@ -343,7 +355,7 @@ def raw_ws_refusal(
     judged by its ``endpoint``.
     """
     lowered = command.strip().lower()
-    if lowered.startswith(f"{COMPONENT_DOMAIN}/") or (
+    if lowered in _COMPONENT_PRIVILEGED_COMMANDS or (
         lowered == "call_service" and is_component_domain((params or {}).get("domain"))
     ):
         surface = (
@@ -352,8 +364,8 @@ def raw_ws_refusal(
             else f"ha_call_service cannot send {command!r}"
         )
         return WsRefusal(
-            f"{surface}: it reaches the ha_mcp_tools component, which only "
-            "ha-mcp's own tools call.",
+            f"{surface}: it replaces the server, changes its OAuth callbacks or "
+            "reaches its file services, which only ha-mcp's own tools do.",
             ["Use the dedicated ha-mcp tools instead."],
         )
     if lowered in BLOCKED_WS_WRITE_COMMANDS:

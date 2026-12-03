@@ -42,13 +42,6 @@ from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 from ruamel.yaml import YAMLError
 
-from .caller_token import (
-    CALLER_TOKEN_FIELD,
-    HASS_DATA_TOKEN_KEY,
-    caller_token_ok,
-    in_script_run,
-    unauthorized_response,
-)
 from .const import (
     ALLOWED_READ_DIRS,
     ALLOWED_READ_FILES,
@@ -133,8 +126,17 @@ SERVICE_SET_EXTRA_YAML_KEYS = "set_extra_yaml_keys"
 SERVICE_LIST_LEGACY_BACKUPS = "list_legacy_backups"
 SERVICE_READ_LEGACY_BACKUP = "read_legacy_backup"
 
+# Caller-token auth (PR: restrict ha_mcp_tools.* to ha-mcp callers).
+# ha-mcp injects this field in every service call except the get_caller_token
+# bootstrap; non-ha-mcp callers (HA UI, automations, other integrations, the
+# ha_call_service LLM bypass) omit it. Non-admin users are already refused by
+# the admin-only service registration; admin and no-user-context callers
+# without the token are rejected with a structured unauthorized response by
+# every handler except that bootstrap.
+CALLER_TOKEN_FIELD = "_ha_mcp_token"
 _TOKEN_STORAGE_KEY = f"{DOMAIN}_auth"
 _TOKEN_STORAGE_VERSION = 1
+_HASS_DATA_TOKEN_KEY = "caller_token"
 
 # User-configurable extra read/write directories (issue #1567). Persisted in a
 # SEPARATE Store from the caller token so a corrupt/edited allowlist can never
@@ -524,6 +526,38 @@ def _reindent_warning(count: int) -> str:
         "the first-detected style. Values are unchanged (guarded); review "
         "the diff if the whitespace matters."
     )
+
+
+def _unauthorized_response(service_name: str, **extra: Any) -> dict[str, Any]:
+    """Structured 'unauthorized' response.
+
+    ha-mcp clients detect this via ``error_code == "unauthorized"`` and
+    re-fetch the token before retrying.
+    """
+    return {
+        "success": False,
+        "error": (
+            f"Unauthorized: caller token missing or invalid for "
+            f"{DOMAIN}.{service_name}. This service is restricted to the "
+            "ha-mcp server; other callers should not invoke it directly."
+        ),
+        "error_code": "unauthorized",
+        **extra,
+    }
+
+
+def _caller_token_ok(hass: HomeAssistant, call: ServiceCall) -> bool:
+    """Return True if the caller presented the configured token."""
+    domain_data = hass.data.get(DOMAIN)
+    expected = (
+        domain_data.get(_HASS_DATA_TOKEN_KEY) if isinstance(domain_data, dict) else None
+    )
+    presented = call.data.get(CALLER_TOKEN_FIELD)
+    # token_urlsafe(32) is 256-bit; the timing-side-channel risk is already
+    # negligible, but secrets.compare_digest is the right reflex regardless.
+    if not isinstance(expected, str) or not isinstance(presented, str):
+        return False
+    return secrets.compare_digest(expected, presented)
 
 
 def _is_within_config_dir(config_dir: Path, normalized: str) -> bool:
@@ -2105,8 +2139,8 @@ def _build_edit_yaml_config_handler(
 
     async def handle_edit_yaml_config(call: ServiceCall) -> dict[str, Any]:
         """Handle the edit_yaml_config service call."""
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_EDIT_YAML_CONFIG)
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_EDIT_YAML_CONFIG)
         rel_path = call.data["file"]
         action = call.data["action"]
         yaml_path = call.data["yaml_path"]
@@ -2554,8 +2588,8 @@ def _build_list_files_handler(
 
     async def handle_list_files(call: ServiceCall) -> ServiceResponse:
         """Handle the list_files service call."""
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_LIST_FILES, files=[])
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_LIST_FILES, files=[])
         rel_path = call.data["path"]
         pattern = call.data.get("pattern")
 
@@ -2744,8 +2778,8 @@ def _build_read_file_handler(
 
     async def handle_read_file(call: ServiceCall) -> ServiceResponse:
         """Handle the read_file service call."""
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_READ_FILE)
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_READ_FILE)
         rel_path = call.data["path"]
         tail_lines = call.data.get("tail_lines")
         yaml_path = call.data.get("yaml_path")
@@ -2812,8 +2846,8 @@ def _build_write_file_handler(
 
     async def handle_write_file(call: ServiceCall) -> ServiceResponse:
         """Handle the write_file service call."""
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_WRITE_FILE)
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_WRITE_FILE)
         rel_path = call.data["path"]
         content = call.data["content"]
         overwrite = call.data.get("overwrite", False)
@@ -2887,8 +2921,8 @@ def _build_delete_file_handler(
 
     async def handle_delete_file(call: ServiceCall) -> ServiceResponse:
         """Handle the delete_file service call."""
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_DELETE_FILE)
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_DELETE_FILE)
         rel_path = call.data["path"]
 
         # Security check - only allow deletes from specific directories
@@ -2955,14 +2989,11 @@ def _build_get_caller_token_handler(
         Registered admin-only like every service in this domain (see
         `_async_setup_tools_entry`), so a non-admin caller cannot bootstrap
         the token. The supported deployments (addon supervisor user,
-        standalone admin LLAT) all pass this gate. A script or automation run
-        is refused: it would keep the token in its trace.
+        standalone admin LLAT) all pass this gate.
         """
-        if in_script_run():
-            return unauthorized_response(SERVICE_GET_CALLER_TOKEN)
         domain_data = hass.data.get(DOMAIN)
         token = (
-            domain_data.get(HASS_DATA_TOKEN_KEY)
+            domain_data.get(_HASS_DATA_TOKEN_KEY)
             if isinstance(domain_data, dict)
             else None
         )
@@ -3026,8 +3057,8 @@ def _build_get_allowed_paths_handler(
         Caller-token gated on top of the admin-only registration: it reveals
         the filesystem layout, so it is not a public read.
         """
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_GET_ALLOWED_PATHS, paths=[])
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_GET_ALLOWED_PATHS, paths=[])
         return {
             "success": True,
             "paths": _current_extra_dirs(hass),
@@ -3056,8 +3087,8 @@ def _build_set_allowed_paths_handler(
         updates hass.data so enforcement applies live with no HA restart.
         Caller-token gated; the registration is admin-only.
         """
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_SET_ALLOWED_PATHS, paths=[])
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_SET_ALLOWED_PATHS, paths=[])
         applied = await _apply_allowed_paths(
             hass, call.data.get("paths", []), call.data.get("only_if")
         )
@@ -3092,8 +3123,8 @@ def _build_get_extra_yaml_keys_handler(
         ``HA_MCP_EXTRA_YAML_KEYS``. Caller-token gated; the registration is
         admin-only.
         """
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_GET_EXTRA_YAML_KEYS, keys=[])
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_GET_EXTRA_YAML_KEYS, keys=[])
         return {
             "success": True,
             "keys": _current_extra_yaml_keys(hass),
@@ -3117,8 +3148,8 @@ def _build_set_extra_yaml_keys_handler(
         enforcement applies live with no HA restart. Caller-token gated; the
         registration is admin-only.
         """
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_SET_EXTRA_YAML_KEYS, keys=[])
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_SET_EXTRA_YAML_KEYS, keys=[])
         applied = await _apply_extra_yaml_keys(
             hass, call.data.get("keys", []), call.data.get("only_if")
         )
@@ -3152,8 +3183,8 @@ def _build_list_legacy_backups_handler(
 
     async def handle_list_legacy_backups(call: ServiceCall) -> dict[str, Any]:
         """List pre-#1579 YAML backups in .ha_mcp_tools_backups/ (read-only)."""
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_LIST_LEGACY_BACKUPS, backups=[])
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_LIST_LEGACY_BACKUPS, backups=[])
         try:
             backups = await hass.async_add_executor_job(
                 _list_legacy_backups_sync, legacy_backup_dir
@@ -3175,8 +3206,8 @@ def _build_read_legacy_backup_handler(
 
     async def handle_read_legacy_backup(call: ServiceCall) -> ServiceResponse:
         """Read one pre-#1579 YAML backup by filename (read-only)."""
-        if not caller_token_ok(hass, call):
-            return unauthorized_response(SERVICE_READ_LEGACY_BACKUP)
+        if not _caller_token_ok(hass, call):
+            return _unauthorized_response(SERVICE_READ_LEGACY_BACKUP)
         filename = call.data["filename"]
         # Bare basename only, .bak only, confined to the legacy dir. Reject any
         # path separator, traversal, or symlink escape before touching the FS —
@@ -3242,7 +3273,7 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
     # to .storage/ha_mcp_tools_auth, cached in hass.data for fast handler
     # access. ha-mcp fetches it via the get_caller_token service.
     caller_token = await _load_or_create_caller_token(hass)
-    hass.data.setdefault(DOMAIN, {})[HASS_DATA_TOKEN_KEY] = caller_token
+    hass.data.setdefault(DOMAIN, {})[_HASS_DATA_TOKEN_KEY] = caller_token
 
     # Load the user-configurable extra read/write directories (issue #1567)
     # into hass.data so the file handlers read them with no I/O. set_allowed_paths
@@ -3321,11 +3352,11 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
 
     # Every service registered below is admin-only; calls without a user context
     # pass Core's check.
-    register_find_yaml_key(hass, caller_token_ok, unauthorized_response)
+    register_find_yaml_key(hass, _caller_token_ok, _unauthorized_response)
     register_edit_file(
         hass,
-        caller_token_ok=caller_token_ok,
-        unauthorized_response=unauthorized_response,
+        caller_token_ok=_caller_token_ok,
+        unauthorized_response=_unauthorized_response,
         write_denied=_write_denied,
         volume_root_for=_volume_root_for,
     )
@@ -3435,7 +3466,7 @@ async def _async_unload_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> 
     # unregister (#2292); see ``websocket_api.async_register_commands``.
     domain_data = hass.data.get(DOMAIN)
     if isinstance(domain_data, dict):
-        domain_data.pop(HASS_DATA_TOKEN_KEY, None)
+        domain_data.pop(_HASS_DATA_TOKEN_KEY, None)
         domain_data.pop(_HASS_DATA_ALLOWED_PATHS_KEY, None)
         domain_data.pop(_HASS_DATA_EXTRA_YAML_KEYS_KEY, None)
     return True
