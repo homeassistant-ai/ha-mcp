@@ -159,12 +159,18 @@ async def test_a_thread_command_goes_to_the_thread_entry(
     assert listed == list(dataset_store.datasets)
 
 
+@pytest.mark.parametrize("data", [None, {"device_id": "d2"}])
 async def test_a_device_target_is_refused_before_core_is_asked(
-    core_client: HomeAssistantClient, radio: RadioTools
+    core_client: HomeAssistantClient,
+    radio: RadioTools,
+    data: dict[str, str] | None,
 ) -> None:
     with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
         await radio.ha_manage_radio(
-            radio="thread", command="thread/list_datasets", device_id="d1"
+            radio="thread",
+            command="thread/list_datasets",
+            device_id="d1",
+            data=data,
         )
 
     assert "take no device" in str(exc.value)

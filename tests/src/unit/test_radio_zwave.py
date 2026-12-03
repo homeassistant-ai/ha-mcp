@@ -129,6 +129,24 @@ async def test_cores_refusal_of_the_data_comes_back(
     assert error_body(exc)["ha_error_code"] == "invalid_format"
 
 
+async def test_the_entry_in_data_is_the_one_reported(
+    hass: HomeAssistant, radio: RadioTools, entry: MockConfigEntry
+) -> None:
+    """With several controllers, data's entry_id picks the one Core acts on,
+    and the tool names that entry, not the first loaded one."""
+    other = MockConfigEntry(domain="zwave_js", title="Second controller")
+    other.add_to_hass(hass)
+
+    with pytest.raises(ToolError) as exc:
+        await radio.ha_manage_radio(
+            radio="zwave",
+            command="zwave_js/network_status",
+            data={"entry_id": other.entry_id},
+        )
+
+    assert error_body(exc)["entry_id"] == other.entry_id
+
+
 async def test_a_command_core_does_not_know_points_to_the_listing(
     radio: RadioTools, entry: MockConfigEntry
 ) -> None:

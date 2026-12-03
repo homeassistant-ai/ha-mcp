@@ -564,20 +564,18 @@ class HomeAssistantWebSocketClient:
 
         try:
             await self.send_json_message(message)
-        except Exception:
-            # AMBIGUOUS, not never-sent: websocket.send() raising (e.g. a
-            # ConnectionClosed detected mid-write) does NOT prove the frame was not
-            # transmitted — bytes may already be on the socket when the close surfaces.
-            # Re-raise the ORIGINAL exception unchanged so an at-most-once write
-            # consumer treats it like a post-send drop (ambiguous -> partial, never
-            # re-fired), NOT as never-sent; only the readiness guard above is provably
-            # never-sent. Still cancel the pending future so it cannot leak.
-            self.cancel_pending_response(message_id)
-            raise
         except BaseException:
-            # Cancellation mid-send: same leak potential as the response-wait
-            # clause below — drop the registered future before propagating.
+            # AMBIGUOUS, not never-sent: websocket.send() raising (e.g. a
+            # ConnectionClosed detected mid-write) or cancelled in its drain does NOT
+            # prove the frame was not transmitted (see subscribe_events). Re-raise the
+            # ORIGINAL exception unchanged so an at-most-once write consumer treats it
+            # like a post-send drop (ambiguous -> partial, never re-fired), NOT as
+            # never-sent; only the readiness guard above is provably never-sent. Drop
+            # the pending future, and release a subscription now and on a late answer.
             self.cancel_pending_response(message_id)
+            if release:
+                self._state.mark_abandoned_subscription(message_id)
+                await self.release_subscription(message_id)
             raise
 
         # Wait for response outside the lock.
@@ -602,6 +600,8 @@ class HomeAssistantWebSocketClient:
             raise
         finally:
             if release:
+                if future.cancelled():  # unanswered: Core may still answer late
+                    self._state.mark_abandoned_subscription(message_id)
                 await self.release_subscription(message_id)
 
     async def send_command_with_event(

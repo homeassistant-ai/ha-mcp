@@ -4,9 +4,10 @@ Sends a radio integration's own WebSocket commands: Z-Wave (``zwave_js/``),
 Zigbee (``zha/``), Matter (``matter/``) and Thread (``thread/`` and
 ``otbr/``). Each command goes over the integration command bridge
 ``ha_set_integration(ws_command=...)`` uses, so Core validates it against its
-own schema. This tool adds what that bridge leaves to the caller: the loaded
-config entry it routes the command through, a device or entity as the
-command's target, and a listing of the radio's commands and config entries.
+own schema. This tool adds what that bridge leaves to the caller: the config
+entry it routes the command through (data's entry_id, else the first loaded
+one), a device or entity as the command's target, and a listing of the
+radio's commands and config entries.
 
 Services (``zwave_js.ping``, the ZHA cluster services) go through
 ``ha_call_service``, firmware installs through ``ha_manage_updates``.
@@ -364,9 +365,14 @@ class RadioTools:
                     )
                 )
             payload = dict(data or {})
-            if target := await self._target(radio, device_id, entity_id):
+            # A target already in data wins, so the fallback is not resolved.
+            if _DEVICE_FIELD.get(radio) not in payload and (
+                target := await self._target(radio, device_id, entity_id)
+            ):
                 payload.setdefault(*target)
-            entry_id = await resolve_entry_id(self._client, domain)
+            entry_id = payload.get("entry_id") or await resolve_entry_id(
+                self._client, domain
+            )
             if entry_id is None:
                 raise_tool_error(
                     create_error_response(
