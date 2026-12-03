@@ -176,6 +176,20 @@ async def test_the_data_wins_over_the_device_target(
     assert "no-such-device" in error_of(exc)["message"]
 
 
+async def test_an_unknown_entity_id_does_not_refuse_a_call_whose_data_names_the_device(
+    radio: RadioTools, matter_server: MagicMock, device_id: str
+) -> None:
+    """data's device_id wins, so an entity_id it overrides is not looked up."""
+    await radio.ha_manage_radio(
+        radio="matter",
+        command="matter/node_diagnostics",
+        data={"device_id": device_id},
+        entity_id="light.not_in_the_registry",
+    )
+
+    matter_server.node_diagnostics.assert_awaited_once_with(node_id=NODE_ID)
+
+
 async def test_a_refused_admin_command_says_so(
     read_only_client: HomeAssistantClient, device_id: str
 ) -> None:
