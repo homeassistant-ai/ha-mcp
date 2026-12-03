@@ -372,7 +372,8 @@ class TestYamlReadGlobDiscovery:
     async def test_glob_discovers_defining_file(self, mcp_client, yaml_editing_enabled):
         """Seed two package files, then discover the one defining the key.
 
-        Globs ``custom_packages/*.yaml`` — the folder is bound via
+        Globs ``custom_packages/_e2e_read_*.yaml``, not ``*.yaml``: other tests
+        leave files defining command_line there. The folder is bound via
         ``!include_dir_named custom_packages``, so listing it works only
         because the component resolves the configured packages folder.
         """
@@ -398,7 +399,10 @@ class TestYamlReadGlobDiscovery:
 
             data = await mcp.call_tool_success(
                 TOOL_NAME,
-                {"yaml_path": "command_line", "file": f"{PACKAGES_DIR}/*.yaml"},
+                {
+                    "yaml_path": "command_line",
+                    "file": f"{PACKAGES_DIR}/_e2e_read_*.yaml",
+                },
             )
 
         # Only the file that defines command_line matches, but both were read.
