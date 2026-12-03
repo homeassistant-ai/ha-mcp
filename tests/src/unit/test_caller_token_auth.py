@@ -20,7 +20,7 @@ from unittest.mock import DEFAULT, AsyncMock, patch
 
 import pytest
 from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.core import Context, HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockUser, async_capture_events
@@ -264,6 +264,36 @@ async def test_a_script_cannot_widen_the_allowed_paths_with_a_known_token(
 
     assert reply["error_code"] == "unauthorized"
     assert (await tools_entry(SERVICE_GET_ALLOWED_PATHS, {}))["paths"] == []
+
+
+async def test_ha_mcp_calls_made_during_a_script_run_still_work(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tools_entry: FileService,
+    hass_admin_user: MockUser,
+) -> None:
+    """An automation can start Assist with ha-mcp as its LLM API; ha-mcp's own
+    file-service calls then reach Core over its API while that run is going."""
+
+    async def ha_mcp_reads_the_paths(call: ServiceCall) -> dict[str, Any]:
+        result = await call_mcp_tools_service(
+            core_client, SERVICE_GET_ALLOWED_PATHS, {}
+        )
+        return dict(result["service_response"])
+
+    hass.services.async_register(
+        "assist_probe",
+        "read_paths",
+        ha_mcp_reads_the_paths,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    reply = await run_as_admin_script(
+        hass, hass_admin_user, {"action": "assist_probe.read_paths"}
+    )
+
+    assert reply["success"] is True
+    assert reply["paths"] == []
 
 
 # --- The version the bootstrap reports --------------------------------------
