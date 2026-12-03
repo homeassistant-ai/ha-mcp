@@ -238,7 +238,7 @@
         "oauth_select_legacy_mode": "ללקוחות בלי תמיכה ב־OAuth מודרני, יש לעבור למצב OAuth מדור קודם כדי ליצור מזהה וסוד לקוח. אם יש בעיית חיבור במצב ״כניסה באמצעות Home Assistant״, מומלץ לעבור תחילה ל״כתובת webhook סודית״ ולבדוק את החיבור לפני שמנסים OAuth מדור קודם.",
         "panel_hint": "לניהול כלים והגדרות שרת, יש לפתוח את [לוח ההגדרות של HA-MCP](/ha-mcp).",
         "tools_module_installed": "מודול בטא מתקדם של כלי קבצים ו־YAML (אופציונלי): מותקן",
-        "tools_module_not_installed": "מודול בטא מתקדם של כלי קבצים ו־YAML (אופציונלי): אינו מותקן. כדי להוסיף יש ללחוץ על ״הוספת רשומה״ בדף האינטגרציה ולבחור \"HA-MCP File & YAML Tools\".",
+        "tools_module_not_installed": "מודול בטא מתקדם של כלי קבצים ו־YAML (אופציונלי): אינו מותקן. כדי להוסיף יש ללחוץ על ״הוספת רשומה״ בדף האינטגרציה ולבחור ״כלי הקבצים וה־YAML של HA-MCP (אופציונלי)״ (באנגלית: HA-MCP File & YAML Tools).",
         "tools_module_not_loaded": "מודול בטא מתקדם של כלי קבצים ו־YAML (אופציונלי): מותקן אבל לא נטען. יש להפעיל או לטעון מחדש את הרשומה \"HA-MCP File & YAML Tools\" בדף האינטגרציה.",
         "version_line": "רכיב {component_version} — שרת ha-mcp ‏{server_version} ‏({source})",
         "server_source_paired": "הותקן עם גרסת הרכיב הזו",
