@@ -2369,15 +2369,16 @@ class AddOnTools:
         "uninstall": ("/addons/{slug}/uninstall", 120),
     }
 
-    # Store-repository actions operate on the store, not an installed app (add-on),
-    # so they take a repository URL/slug via the `repository` param instead of
-    # `slug`. add can clone a remote git repo (network-bound), so it gets a
-    # generous timeout.
     # The lifecycle actions that stop the app while they run. Supervisor itself
     # refuses an app updating itself.
     _SELF_STOPPING_ACTIONS: ClassVar[frozenset[str]] = frozenset(
         {"uninstall", "stop", "restart", "rebuild"}
     )
+
+    # Store-repository actions operate on the store, not an installed app (add-on),
+    # so they take a repository URL/slug via the `repository` param instead of
+    # `slug`. add can clone a remote git repo (network-bound), so it gets a
+    # generous timeout.
     _REPOSITORY_ACTIONS: ClassVar[frozenset[str]] = frozenset(
         {"add_repository", "remove_repository"}
     )
