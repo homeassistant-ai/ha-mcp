@@ -77,3 +77,28 @@ async def test_a_save_is_checked_where_the_component_answers(mcp_client: Any) ->
             "ha_manage_blueprints",
             {"action": "delete", "domain": "automation", "path": path, "confirm": True},
         )
+
+
+@pytest.mark.component_topology
+async def test_a_list_without_a_domain_reads_every_store_the_component_names(
+    mcp_client: Any,
+) -> None:
+    async with MCPAssertions(mcp_client) as mcp:
+        listing = await mcp.call_tool_success(
+            "ha_manage_blueprints", {"action": "list"}
+        )
+        got = await mcp.call_tool_success(
+            "ha_manage_blueprints",
+            {"action": "get", "domain": "template", "path": _BUNDLED_TEMPLATE},
+        )
+
+    data = listing["data"]
+    rows = {(row["domain"], row["path"]) for row in data["blueprints"]}
+    if component_surface_available():
+        assert ("template", _BUNDLED_TEMPLATE) in rows, data
+        assert "warnings" not in listing, listing
+        # The text is the blueprint Core loaded, which the metadata describes.
+        assert got["data"]["yaml_source"] == "core", got
+    else:
+        assert data["domains"] == ["automation"], data
+        assert any("ha_mcp_tools" in w for w in listing["warnings"]), listing

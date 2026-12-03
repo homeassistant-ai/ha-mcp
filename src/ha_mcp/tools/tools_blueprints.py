@@ -19,7 +19,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
-from .blueprint_sources import resolve_blueprint_source
+from .blueprint_sources import parse_blueprint_body, resolve_blueprint_source
 from .blueprint_substitute import substitute_blueprint
 from .blueprint_write import (
     error_code,
@@ -89,19 +89,52 @@ _UNCHECKED_DOMAIN = (
 )
 
 
+_STORES_UNNAMED = (
+    "Only the automation blueprints are listed: the domains Home Assistant "
+    "keeps blueprints for could not be named. Pass domain to list another "
+    f"store, such as script. {COMPONENT_INSTALL_HINT}"
+)
+
+_FILE_NOT_LOADED = (
+    "The YAML is the blueprint's file, not the blueprint Home Assistant has "
+    "loaded; the two differ if the file changed since its last reload. "
+    f"{COMPONENT_INSTALL_HINT}"
+)
+
+
+def _store_domain(domain: str | None) -> str:
+    """The store an omitted domain means, for every action but ``list`` and
+    ``import``."""
+    return "automation" if domain is None else domain
+
+
+async def _ask_component_safely(
+    client: Any, command: str, **params: Any
+) -> dict[str, Any] | None:
+    """``ask_component``, with a failed call read as no answer."""
+    try:
+        return await ask_component(client, command, **params)
+    except HomeAssistantConnectionError:
+        # A failing read counts as a missing component (custom-component.md).
+        return None
+
+
+async def _core_blueprint_domains(client: Any) -> list[str] | None:
+    """The domains Core keeps blueprint stores for, or ``None`` when the
+    component could not name them."""
+    answer = await _ask_component_safely(client, "blueprint_domains")
+    domains = answer.get("domains") if answer else None
+    return domains if isinstance(domains, list) else None
+
+
 async def check_blueprint_domain(client: Any, domain: str) -> bool:
     """Refuse a domain Core keeps no blueprint store for.
 
     True when the component named Core's domains and ``domain`` is one;
     False when it could not say, and Core's own answers go unchecked.
     """
-    try:
-        answer = await ask_component(client, "blueprint_domains")
-    except HomeAssistantConnectionError:
-        # A failing read counts as a missing component (custom-component.md).
-        answer = None
-    domains = answer.get("domains") if answer else None
-    if not isinstance(domains, list):
+    domains = await _core_blueprint_domains(client)
+    if domains is None:
         return False
     if domain not in domains:
         raise_tool_error(
@@ -121,7 +154,7 @@ async def _refuse_unknown_domain(
     """``with_auto_backup``'s precheck: no snapshot for a refused domain."""
     # The value the body checks: an empty domain is checked as empty, not as
     # automation.
-    await check_blueprint_domain(client, kwargs.get("domain", "automation"))
+    await check_blueprint_domain(client, _store_domain(kwargs.get("domain")))
 
 
 class BlueprintTools:
@@ -131,14 +164,14 @@ class BlueprintTools:
         self._client = client
 
     @staticmethod
-    def _format_blueprint_list(
-        blueprints_data: dict[str, Any], domain: str, domain_checked: bool
-    ) -> dict[str, Any]:
-        """The ``{"success": True, "data": {...}}`` envelope of one domain's list.
+    def _blueprint_rows(
+        blueprints_data: dict[str, Any], domain: str
+    ) -> list[dict[str, Any]]:
+        """One store's rows as Core lists them.
 
-        Each row carries what Core lists: a loaded blueprint's metadata as Core
-        sends it, minus its ``input`` (``get`` returns that), or the error of
-        one Core could not load, so a broken file still shows up to be repaired.
+        Each row carries a loaded blueprint's metadata as Core sends it, minus
+        its ``input`` (``get`` returns that), or the error of one Core could not
+        load, so a broken file still shows up to be repaired.
         """
         blueprints = []
         for bp_path, row in blueprints_data.items():
@@ -150,7 +183,13 @@ class BlueprintTools:
             else:
                 blueprint_info["error"] = row.get("error")
             blueprints.append(blueprint_info)
+        return blueprints
 
+    def _format_blueprint_list(
+        self, blueprints_data: dict[str, Any], domain: str, domain_checked: bool
+    ) -> dict[str, Any]:
+        """The ``{"success": True, "data": {...}}`` envelope of one domain's list."""
+        blueprints = self._blueprint_rows(blueprints_data, domain)
         result: dict[str, Any] = {
             "success": True,
             "data": {
@@ -161,6 +200,31 @@ class BlueprintTools:
         }
         if not blueprints and not domain_checked:
             result["warnings"] = [_UNCHECKED_DOMAIN.format(domain=domain)]
+        return result
+
+    async def _list_every_store(self) -> dict[str, Any]:
+        """Every store's rows: the stores Core's ``blueprint__list_blueprints``
+        walks when no domain is given, in ``blueprint/list``'s order and row
+        shape; a store Core fails to list fails the call, as for one domain."""
+        named = await _core_blueprint_domains(self._client)
+        domains = named if named is not None else ["automation"]
+        blueprints = [
+            row
+            for domain in domains
+            for row in self._blueprint_rows(
+                await self._fetch_blueprints(domain), domain
+            )
+        ]
+        result: dict[str, Any] = {
+            "success": True,
+            "data": {
+                "domains": domains,
+                "count": len(blueprints),
+                "blueprints": blueprints,
+            },
+        }
+        if named is None:
+            result["warnings"] = [_STORES_UNNAMED]
         return result
 
     @tool(
@@ -213,10 +277,13 @@ class BlueprintTools:
             ),
         ],
         domain: Annotated[
-            str,
+            str | None,
             Field(
                 description=(
-                    "Domain of the Home Assistant blueprint store to use. With "
+                    "Domain of the Home Assistant blueprint store to use. "
+                    "Omitted, 'list' lists every store (only automation, with "
+                    "a warning, when the ha_mcp_tools component cannot name "
+                    "them) and the other actions use automation. With "
                     "the ha_mcp_tools component, a domain it keeps no blueprints "
                     "for is refused with the ones it has; without it the domain "
                     "goes unchecked and Home Assistant's own answer stands. "
@@ -224,9 +291,9 @@ class BlueprintTools:
                     "action='import' — the blueprint file declares its own "
                     "domain."
                 ),
-                default="automation",
+                default=None,
             ),
-        ] = "automation",
+        ] = None,
         path: Annotated[
             str | None,
             Field(
@@ -314,15 +381,22 @@ class BlueprintTools:
         consumers), and it goes on counting an automation or script that has
         since taken control of its own config until that item is removed.
 
-        CAVEATS: ``get`` returns the on-disk YAML only when something can read
-        it — an in-process server, the ha_mcp_tools component, the File & YAML
-        Tools entry, or the blueprint's ``source_url``; ``yaml_source`` names
-        which one answered, and ``source_url`` text is a fresh download that can
-        differ from the installed file. Core's blueprint API alone exposes
-        metadata only, so a locally authored blueprint on a bare install has no
-        readable text. Both writes are snapshotted first when a copy can be
-        read, so ``ha_manage_backup(scope="edits")`` can restore the previous
-        file. ``substitute`` only renders — it writes nothing, so pass the
+        CAVEATS: with the ha_mcp_tools component, ``get`` returns the YAML of
+        the blueprint Home Assistant has loaded (``yaml_source`` 'core'): its
+        own dump, as every ``save`` writes it, without the file's comments and
+        with ``!include`` / ``!env_var`` already resolved. An edit made to the
+        file outside Home Assistant shows only after the owning integration
+        reloads (e.g. ``automation.reload``); saving the returned text back
+        before that overwrites the edit. For a blueprint Home Assistant could
+        not load, or when the component cannot serve its copy, the file is read
+        when something can — an in-process server, the component's file read,
+        the File & YAML Tools entry — or else the blueprint's ``source_url`` is
+        downloaded again, which can differ from the installed file;
+        ``yaml_source`` names which one answered. Core's blueprint API alone
+        exposes metadata only, so a locally authored blueprint on a bare
+        install has no readable text. Both writes are snapshotted first when a
+        copy can be read, so ``ha_manage_backup(scope="edits")`` can restore
+        the previous file. ``substitute`` only renders — it writes nothing, so pass the
         returned config to ``ha_config_set_automation`` /
         ``ha_config_set_script`` to persist it; a template result goes into the
         template entity's YAML configuration. To convert an automation or
@@ -331,6 +405,7 @@ class BlueprintTools:
         itself in one call.
 
         EXAMPLES:
+        - List every store: ha_manage_blueprints(action="list")
         - Get one (with its consumers in ``used_by``): ha_manage_blueprints(action="get", path="homeassistant/motion_light.yaml")
         - Import: ha_manage_blueprints(action="import", url="https://example.com/bp.yaml")
         - Edit in place: ha_manage_blueprints(action="save", path="user/motion.yaml", yaml=<edited text>, overwrite=True)
@@ -346,6 +421,9 @@ class BlueprintTools:
                 return await import_blueprint(
                     self._client, self._require(url, "url", action), overwrite
                 )
+            if action == "list" and domain is None:
+                return await self._list_every_store()
+            domain = _store_domain(domain)
             domain_checked = await check_blueprint_domain(self._client, domain)
             if action == "list":
                 return self._format_blueprint_list(
@@ -496,11 +574,27 @@ class BlueprintTools:
             # Core could not load it; the text below is what to repair.
             data["error"] = blueprint_data.get("error")
 
-        # Core's blueprint/list returns metadata only (never a body or the file
-        # text), so both come from the tier ladder in ``blueprint_sources``.
-        # Merged additively; on an install where no tier can serve the file the
-        # response stays Core's metadata.
-        await self._merge_blueprint_body(result, data, domain, path, source_url)
+        # Core's blueprint/list returns metadata only, never a body. The
+        # component serves the blueprint Core loaded, which the metadata
+        # describes; the file can differ until a reload. A blueprint Core could
+        # not load, or a component that cannot answer, falls back to the tier
+        # ladder in ``blueprint_sources``, which reads the file; where no tier
+        # can serve it the response stays Core's row.
+        loaded = await _ask_component_safely(
+            self._client, "blueprint_yaml", domain=domain, path=path
+        )
+        text = loaded.get("yaml") if loaded else None
+        if isinstance(text, str):
+            config = parse_blueprint_body(text)
+            if config is not None:
+                data["config"] = config
+            data["yaml"] = text
+            data["yaml_source"] = "core"
+        else:
+            await self._merge_blueprint_body(result, data, domain, path, source_url)
+            file_read = data.get("yaml_source") not in (None, "source_url")
+            if "metadata" in blueprint_data and file_read:
+                result.setdefault("warnings", []).append(_FILE_NOT_LOADED)
 
         consumers = await self._blueprint_consumers(domain, path)
         if consumers.answered:
@@ -662,16 +756,13 @@ class BlueprintTools:
         automation and script blueprints only, so without the component the
         consumers of a template blueprint are unknown.
         """
-        try:
-            answer = await ask_component(
-                self._client,
-                "blueprint_consumers",
-                domain=domain,
-                path=path,
-                _wait_timeout=_RELATED_TIMEOUT_S,
-            )
-        except HomeAssistantConnectionError:
-            answer = None
+        answer = await _ask_component_safely(
+            self._client,
+            "blueprint_consumers",
+            domain=domain,
+            path=path,
+            _wait_timeout=_RELATED_TIMEOUT_S,
+        )
         entity_ids = answer.get("entity_ids") if answer else None
         if isinstance(entity_ids, list):
             return BlueprintConsumers(entity_ids, True)

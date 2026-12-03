@@ -59,7 +59,7 @@ action:
 _STABLE_ENTITY = "light.bed_light"
 
 # Every tier the get action can name in ``yaml_source``.
-_YAML_SOURCES = ("file", "component", "tools_entry", "source_url")
+_YAML_SOURCES = ("core", "file", "component", "tools_entry", "source_url")
 
 
 class _ServedBlueprint:
@@ -602,10 +602,10 @@ class TestBlueprintManagement:
         self, mcp_client, local_blueprint_server
     ):
         """``get`` carries the blueprint's YAML text and names the tier that
-        produced it. Which tier answers depends on the lane (embedded → file,
-        tools entry → component / tools_entry, bare install → source_url), so
-        this asserts the contract every lane shares; the lane-specific tests
-        below pin the tier."""
+        produced it. Which tier answers depends on the lane (with the
+        component → core, bare install → source_url), so this asserts the
+        contract every lane shares; the lane-specific tests below pin the
+        tier."""
         served = _ServedBlueprint(local_blueprint_server, "get_yaml")
         try:
             async with MCPAssertions(mcp_client) as mcp:
@@ -634,11 +634,12 @@ class TestBlueprintManagement:
 
     @pytest.mark.slow
     @pytest.mark.embedded_only
-    async def test_get_blueprint_reads_the_installed_file_when_embedded(
+    async def test_get_blueprint_returns_the_copy_core_loaded_when_embedded(
         self, mcp_client, local_blueprint_server
     ):
-        """The in-process server reads the blueprint file itself (#2329 tier 1):
-        no component command, no tools entry, no re-download."""
+        """The embedded server's component serves the blueprint Core loaded,
+        the one its metadata describes (#2632): no file read, no
+        re-download."""
         served = _ServedBlueprint(local_blueprint_server, "embedded_file")
         try:
             async with MCPAssertions(mcp_client) as mcp:
@@ -647,7 +648,7 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
-                assert detail["data"].get("yaml_source") == "file", detail
+                assert detail["data"].get("yaml_source") == "core", detail
                 assert served.marker in detail["data"]["yaml"]
                 await served.delete(mcp, path)
         finally:
@@ -658,9 +659,9 @@ class TestBlueprintManagement:
     async def test_get_blueprint_yaml_arrives_without_the_tools_entry(
         self, mcp_client, local_blueprint_server
     ):
-        """Without the File & YAML Tools entry the text still arrives — through
-        the embedded read on the server-entry-only lanes, or the source_url
-        re-fetch on a bare install — never through the filesystem tools."""
+        """Without the File & YAML Tools entry the text still arrives — from
+        Core through the server entry's component, or the source_url re-fetch
+        on a bare install — never through the filesystem tools."""
         served = _ServedBlueprint(local_blueprint_server, "no_tools")
         try:
             async with MCPAssertions(mcp_client) as mcp:
@@ -670,13 +671,9 @@ class TestBlueprintManagement:
                     {"action": "get", "domain": "automation", "path": path},
                 )
                 assert served.marker in detail["data"].get("yaml", ""), detail
-                # Never "tools_entry": that tier is the File & YAML Tools
-                # service, which these lanes deliberately do not have.
-                assert detail["data"].get("yaml_source") in (
-                    "file",
-                    "component",
-                    "source_url",
-                ), detail
+                assert detail["data"].get("yaml_source") in ("core", "source_url"), (
+                    detail
+                )
                 await served.delete(mcp, path)
         finally:
             served.cleanup()
@@ -780,7 +777,9 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
+                # Core's copy means the component can read the file to snapshot.
                 faithful_copy_available = detail["data"].get("yaml_source") in (
+                    "core",
                     "file",
                     "component",
                     "tools_entry",
@@ -1186,6 +1185,7 @@ class TestBlueprintManagement:
                     {"action": "get", "domain": "automation", "path": path},
                 )
                 faithful_copy_available = detail["data"].get("yaml_source") in (
+                    "core",
                     "file",
                     "component",
                     "tools_entry",

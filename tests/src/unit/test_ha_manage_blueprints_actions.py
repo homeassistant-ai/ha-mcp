@@ -189,9 +189,10 @@ async def test_get_surfaces_yaml_and_its_source(
     result = await _get(component_core_client)
 
     data = result["data"]
+    loaded = await hass.data["blueprint"]["automation"].async_get_blueprint(PATH)
     assert data["metadata"]["name"] == "Motion Light"
-    assert data["yaml"] == MOTION
-    assert data["yaml_source"] == "component"
+    assert data["yaml"] == loaded.yaml()
+    assert data["yaml_source"] == "core"
     assert data["config"]["actions"] == [{"action": "light.turn_on"}]
     # Warnings stay top-level, never nested in data (style guide); none apply here.
     assert "warnings" not in result

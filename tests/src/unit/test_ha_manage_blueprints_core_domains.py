@@ -144,16 +144,19 @@ async def test_a_domain_core_keeps_no_blueprints_for_lists_none_and_says_so(
     ],
     ids=lambda params: params["action"],
 )
+# An empty domain is no omitted one: even ``list`` refuses it.
+@pytest.mark.parametrize("domain", ["automations", ""], ids=["misspelt", "empty"])
 async def test_a_domain_core_keeps_no_blueprints_for_is_refused_with_the_ones_it_keeps(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     sent: AsyncMock,
     params: dict[str, Any],
+    domain: str,
 ) -> None:
     await set_up_core(hass, {f"automation/{PATH}": MOTION})
 
     body = await rejected_call_body(
-        _blueprints(component_core_client, domain="automations", **params)
+        _blueprints(component_core_client, domain=domain, **params)
     )
 
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
@@ -310,7 +313,10 @@ async def test_get_names_the_template_entities_built_on_the_blueprint(
         component_core_client, "get", domain="template", path=INVERTED
     )
 
-    assert result["data"]["used_by"] == [_CONSUMER]
+    loaded = await hass.data["blueprint"]["template"].async_get_blueprint(INVERTED)
+    data = result["data"]
+    assert (data["yaml"], data["yaml_source"]) == (loaded.yaml(), "core")
+    assert data["used_by"] == [_CONSUMER]
     assert "warnings" not in result
 
 
@@ -399,3 +405,60 @@ async def test_overwriting_a_template_blueprint_snapshots_it_first(
     assert snapshot_texts(manager, "blueprint_template", INVERTED) == [INVERTED_YAML]
     # The component answered the compatibility check, so nothing is unchecked.
     assert "warnings" not in saved
+
+
+async def test_list_without_a_domain_lists_every_store_core_keeps(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The stores Core's own ``blueprint__list_blueprints`` walks without a
+    domain."""
+    await set_up_core(
+        hass, {f"automation/{PATH}": MOTION, "automation/user/second.yaml": MOTION}
+    )
+    await set_up_template_consumer(hass)
+
+    result = await _blueprints(component_core_client, "list")
+
+    data = result["data"]
+    assert data["domains"] == sorted(hass.data["blueprint"])
+    rows = {(row["domain"], row["path"]) for row in data["blueprints"]}
+    expected = {("automation", PATH), ("automation", "user/second.yaml")}
+    assert expected | {("template", INVERTED)} <= rows
+    # Two automation rows: the count is the rows', never the stores'.
+    assert data["count"] == len(data["blueprints"]) > len(data["domains"])
+    assert "warnings" not in result
+
+
+async def test_without_the_component_a_list_without_a_domain_says_only_automation_was_read(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+    await set_up_template_consumer(hass)
+
+    result = await _blueprints(core_client, "list")
+
+    assert result["data"]["domains"] == ["automation"]
+    assert {row["domain"] for row in result["data"]["blueprints"]} == {"automation"}
+    [warning] = result["warnings"]
+    assert "domain" in warning
+    assert COMPONENT_INSTALL_HINT in warning
+
+
+async def test_an_omitted_domain_deletes_from_the_automation_store(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """An omitted domain reaches the tool as an explicit ``None``, as FastMCP
+    passes it; the snapshot's domain check must read it as automation, not
+    refuse it."""
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+    manager = enable_auto_backup(monkeypatch, tmp_path, component_core_client)
+
+    result = await _blueprints(
+        component_core_client, "delete", domain=None, path=PATH, confirm=True
+    )
+
+    assert result["success"]
+    assert snapshot_texts(manager, "blueprint_automation", PATH) == [MOTION]

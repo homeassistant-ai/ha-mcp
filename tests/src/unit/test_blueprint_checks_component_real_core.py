@@ -18,15 +18,20 @@ from custom_components.ha_mcp_tools.blueprint_checks import (
     WS_BLUEPRINT_CONSUMERS,
     WS_BLUEPRINT_DOMAINS,
     WS_BLUEPRINT_VALIDATE,
+    WS_BLUEPRINT_YAML,
 )
 
 from ._blueprint_actions_core import (
     BARE_YAML,
     FUTURE,
     INVERTED,
+    MOTION,
+    PATH,
+    set_up_core,
     set_up_template_consumer,
 )
 from ._component_core import ws_result
+from ._config_dir_yaml import write_config_files
 
 
 async def _validate(ws: MockHAClientWebSocket, yaml_text: str) -> Any:
@@ -98,3 +103,50 @@ async def test_the_domains_are_the_blueprint_stores_core_keeps(
 
     assert "template" in result["domains"]
     assert result == {"domains": sorted(hass.data["blueprint"])}
+
+
+async def test_a_blueprint_is_served_as_core_loaded_it_not_as_since_edited(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Core's own ``blueprint__get_blueprint`` answers the same: an edit to
+    the file is not what Core runs before the blueprints are reloaded."""
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+    store = hass.data["blueprint"]["automation"]
+    loaded = (await store.async_get_blueprints())[PATH]
+    await write_config_files(
+        hass, {f"blueprints/automation/{PATH}": MOTION.replace("Motion", "Edited")}
+    )
+
+    result = await ws_result(
+        component_ws, WS_BLUEPRINT_YAML, domain="automation", path=PATH
+    )
+
+    assert result == {"yaml": loaded.yaml()}
+    assert "!input motion_sensor" in result["yaml"]
+
+
+async def test_a_blueprint_core_could_not_load_has_no_yaml(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    await set_up_core(hass, {"automation/user/broken.yaml": "x: 1\n"})
+
+    result = await ws_result(
+        component_ws, WS_BLUEPRINT_YAML, domain="automation", path="user/broken.yaml"
+    )
+
+    assert result == {"yaml": None}
+
+
+async def test_only_a_listed_blueprint_of_a_store_has_yaml(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+
+    for domain, path in [
+        ("automations", PATH),
+        ("automation", "user/missing.yaml"),
+        ("automation", "../configuration.yaml"),
+    ]:
+        assert await ws_result(
+            component_ws, WS_BLUEPRINT_YAML, domain=domain, path=path
+        ) == {"yaml": None}

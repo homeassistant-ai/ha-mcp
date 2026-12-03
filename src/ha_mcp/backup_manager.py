@@ -2520,7 +2520,7 @@ async def _fetch_blueprint(client: Any, path: str, domain: str) -> Any:
     """Fetch a blueprint's YAML for snapshotting, best copy first.
 
     Delegates to the shared tier ladder in ``tools.blueprint_sources`` — the
-    same one ``ha_manage_blueprints(action="get")`` walks — but only its
+    one ``ha_manage_blueprints(action="get")`` falls back to — but only its
     installed-file tiers: the embedded read, the component's ``blueprint_get``
     text, and the tools entry's ``read_file``. The ``source_url`` re-fetch
     ``get`` may fall back to is deliberately NOT a snapshot source: it is what

@@ -49,11 +49,13 @@ the info handshake carries no capability entry:
   prep. ``!input`` markers are preserved; every other custom tag (``!secret`` /
   ``!include`` / …) is neutralized to ``None`` at load time, so no resolved
   secret plaintext can ever reach the body.
-* ``ha_mcp_tools/blueprint_validate``, ``ha_mcp_tools/blueprint_consumers`` and
-  ``ha_mcp_tools/blueprint_domains`` — Core's compatibility check of a blueprint
-  before ``blueprint/save``, which skips it, the entities built on a blueprint,
-  which ``search/related`` cannot list for a template blueprint, and the domains
-  Core keeps blueprint stores for. See ``blueprint_checks.py``.
+* ``ha_mcp_tools/blueprint_validate``, ``ha_mcp_tools/blueprint_consumers``,
+  ``ha_mcp_tools/blueprint_domains`` and ``ha_mcp_tools/blueprint_yaml`` — Core's
+  compatibility check of a blueprint before ``blueprint/save``, which skips it,
+  the entities built on a blueprint, which ``search/related`` cannot list for a
+  template blueprint, the domains Core keeps blueprint stores for, and a
+  blueprint as Core has loaded it (Core's dump: ``!include`` and ``!env_var``
+  already resolved, unlike ``blueprint_get``). See ``blueprint_checks.py``.
 * ``ha_mcp_tools/device_get`` — one device registry entry by id
   (``{device: <DeviceEntry.dict_repr> | None}``), so a single-device lookup no
   longer pulls the entire device registry. The body is core's

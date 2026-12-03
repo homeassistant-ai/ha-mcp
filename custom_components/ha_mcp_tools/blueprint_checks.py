@@ -1,4 +1,4 @@
-"""Core's verdicts on blueprints that its WebSocket API does not give.
+"""Core's answers about blueprints that its WebSocket API does not give.
 
 ``ha_mcp_tools/blueprint_validate`` runs ``Blueprint.validate()`` on YAML before
 it is saved: ``blueprint/import`` reports that check, ``blueprint/save`` skips
@@ -6,7 +6,10 @@ it. ``ha_mcp_tools/blueprint_consumers`` lists the entities built on a
 blueprint with the lookup the owning integration uses itself to refuse a
 delete; ``search/related`` has none for template blueprints.
 ``ha_mcp_tools/blueprint_domains`` names the domains Core keeps blueprint
-stores for, which its WebSocket API does not list.
+stores for, which its WebSocket API does not list. ``ha_mcp_tools/blueprint_yaml``
+returns a blueprint as Core has loaded it, as Core's own
+``blueprint__get_blueprint`` LLM tool does; its WebSocket API returns no
+installed blueprint's body.
 """
 
 from __future__ import annotations
@@ -19,10 +22,18 @@ if TYPE_CHECKING:
 WS_BLUEPRINT_VALIDATE = "ha_mcp_tools/blueprint_validate"
 WS_BLUEPRINT_CONSUMERS = "ha_mcp_tools/blueprint_consumers"
 WS_BLUEPRINT_DOMAINS = "ha_mcp_tools/blueprint_domains"
+WS_BLUEPRINT_YAML = "ha_mcp_tools/blueprint_yaml"
 # Advertised by websocket_api's info, named like their commands. Without the
 # first a blueprint is saved unchecked; without the second the consumers of a
-# template blueprint are unknown; without the third a domain goes unchecked.
-CAPABILITIES = ["blueprint_validate", "blueprint_consumers", "blueprint_domains"]
+# template blueprint are unknown; without the third a domain goes unchecked;
+# without the fourth ``get`` reads the blueprint's file or re-downloads its
+# source_url, either of which can differ from the blueprint Core runs.
+CAPABILITIES = [
+    "blueprint_validate",
+    "blueprint_consumers",
+    "blueprint_domains",
+    "blueprint_yaml",
+]
 
 
 def blueprint_validate(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -72,6 +83,33 @@ def blueprint_domains(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any
     return {"domains": sorted(hass.data.get(DOMAIN) or {})}
 
 
+async def _blueprint_yaml_prep(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    """The blueprint at ``msg["path"]`` as Core has loaded it, read as
+    ``blueprint__get_blueprint`` reads it: only a path Core lists, so none
+    leaves the blueprint folder."""
+    from homeassistant.components.blueprint.const import DOMAIN
+    from homeassistant.components.blueprint.models import Blueprint
+
+    store = (hass.data.get(DOMAIN) or {}).get(msg["domain"])
+    if store is None:
+        return {"text": None}
+    value = (await store.async_get_blueprints()).get(msg["path"])
+    # Core's re-dump of what it loaded: ``!input`` kept; comments dropped,
+    # ``!include`` inlined and ``!env_var`` resolved as its loader read them (a
+    # ``!secret`` fails the load). Core's ``blueprint/save`` writes the same.
+    return {"text": value.yaml() if isinstance(value, Blueprint) else None}
+
+
+def blueprint_yaml(
+    hass: HomeAssistant, msg: dict[str, Any], *, text: str | None
+) -> dict[str, Any]:
+    """``None`` for a domain without a store, an unlisted path, or a
+    blueprint Core could not load."""
+    return {"yaml": text}
+
+
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
     """The (schema, handler, async prep) rows websocket_api registers."""
     return [
@@ -94,4 +132,13 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
             None,
         ),
         ({vol.Required("type"): WS_BLUEPRINT_DOMAINS}, blueprint_domains, None),
+        (
+            {
+                vol.Required("type"): WS_BLUEPRINT_YAML,
+                vol.Required("domain"): str,
+                vol.Required("path"): str,
+            },
+            blueprint_yaml,
+            _blueprint_yaml_prep,
+        ),
     ]

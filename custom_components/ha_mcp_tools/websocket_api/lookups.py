@@ -55,8 +55,10 @@ def _do_blueprint_get(
     """Return one installed blueprint as ``{metadata, config, yaml}``.
 
     core's ``blueprint/list`` returns only ``{metadata}`` (no triggers /
-    conditions / actions / sequence, and never the file text), so the server can
-    otherwise serve metadata only. This reads the on-disk blueprint file once and
+    conditions / actions / sequence, and never the file text). ``get`` uses this
+    for a blueprint Core could not load or when ``blueprint_yaml`` is
+    unavailable, and the pre-write snapshot always does. It reads the on-disk
+    blueprint file once and
     returns both views of it: ``config`` is the parsed file (the server merges it
     additively over the ``blueprint/list`` metadata), ``metadata`` is its
     ``blueprint:`` section, and ``yaml`` is the raw text the server hands back for
