@@ -705,7 +705,7 @@ def _normalize_endpoint(endpoint: Any) -> str:
     # is against actual path segments, and percent-decode each segment
     # so encoded forms (``%2e%2e`` and similar) don't slip past on
     # reverse-proxy setups that decode-then-resolve.
-    for segment in ep.split("/"):
+    for segment in ep.split("?", 1)[0].split("/"):
         if urllib.parse.unquote(segment) in (".", ".."):
             raise ValueError(
                 "endpoint must not contain '.' or '..' path segments "
