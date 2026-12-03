@@ -2827,7 +2827,7 @@ class AddOnTools:
     async def _save_protection(
         self, slug: str, protected: bool, *, saved: list[str]
     ) -> None:
-        """Set protection mode; a refusal names the settings already saved."""
+        """Set protection mode; a failure names the settings already saved."""
         try:
             await _supervisor_api_call(
                 self._client,
@@ -2840,7 +2840,11 @@ class AddOnTools:
             if not saved or payload is None:
                 raise
             payload["saved_fields"] = saved
-            payload["not_applied"] = ["protected"]
+            # A lost reply may hide an applied change; only a read can tell.
+            key = (
+                "unconfirmed" if payload.get("outcome") == "unknown" else "not_applied"
+            )
+            payload[key] = ["protected"]
             raise tool_error_from_response(payload) from exc
 
     async def _execute_config_mode(

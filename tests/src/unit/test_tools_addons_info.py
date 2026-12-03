@@ -596,6 +596,29 @@ class TestConfigMode:
         )
         assert core_route.supervisor.sent("POST", OPTIONS) == [{"watchdog": True}]
 
+    async def test_a_lost_protection_reply_leaves_protection_unconfirmed(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor may have applied it; only a read can tell."""
+        security = f"/addons/{SLUG}/security"
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.drop("POST", security)
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                configuration={"watchdog": True, "protected": False},
+            )
+        )
+
+        assert body["outcome"] == "unknown"
+        assert (body["saved_fields"], body["unconfirmed"]) == (
+            ["watchdog"],
+            ["protected"],
+        )
+        assert "not_applied" not in body
+
     async def test_an_audio_change_waits_for_a_restart(self, core_route: Route) -> None:
         core_route.supervisor.answer("POST", OPTIONS, {})
 
