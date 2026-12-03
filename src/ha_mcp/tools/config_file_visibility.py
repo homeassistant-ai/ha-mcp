@@ -1,5 +1,6 @@
 """Enforce-mode guard for config-file reads and changes (``ha_read_file``,
-``ha_write_file``, ``ha_delete_file``, ``ha_config_get_yaml``, and the file
+``ha_write_file``, ``ha_delete_file``, ``ha_config_get_yaml``,
+``ha_config_set_yaml``, and the file
 backups of ``ha_manage_backup(scope="edits")``).
 
 The component's ``read_file`` service applies ``tail_lines`` and ``yaml_path``
@@ -135,6 +136,22 @@ async def refuse_changing_hidden_definitions(
     await _assert_mcp_tools_available(client)
     await refuse_reading_hidden_definitions(
         client, tool_name, [kwargs["path"]], repairs=kwargs.get("edits") is None
+    )
+
+
+async def refuse_editing_hidden_yaml(
+    client: Any, tool_name: str, kwargs: dict[str, Any]
+) -> None:
+    """Refuse a ``ha_config_set_yaml`` preview or write of ``kwargs["file"]``
+    (``with_auto_backup``'s ``precheck``, and the tool itself for a preview).
+    Both answers carry a diff of the file's lines, so the edit never counts as
+    a repair. A missing File & YAML Tools entry, which the user can fix, is
+    reported first."""
+    from .tools_filesystem import _assert_mcp_tools_available
+
+    await _assert_mcp_tools_available(client)
+    await refuse_reading_hidden_definitions(
+        client, tool_name, [kwargs.get("file") or "configuration.yaml"]
     )
 
 

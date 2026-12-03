@@ -22,12 +22,13 @@ from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import probatio
 import voluptuous as vol
 import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML
 from homeassistant.bootstrap import ERROR_LOG_FILENAME
 from homeassistant.components import persistent_notification
-from homeassistant.config import async_check_ha_config_file
+from homeassistant.components.lovelace import CONFIG_SCHEMA as LOVELACE_CONFIG_SCHEMA
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import SERVICE_RELOAD
 from homeassistant.core import (
@@ -42,6 +43,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 from ruamel.yaml import YAMLError
 
+from .config_check import run_config_check
+from .config_file_items import package_file_loaded
 from .const import (
     ALLOWED_READ_DIRS,
     ALLOWED_READ_FILES,
@@ -52,7 +55,6 @@ from .const import (
     COMPONENT_VERSION,
     CONF_ENTRY_TYPE,
     CUSTOM_COMPONENTS_READ_PATTERN,
-    DASHBOARD_URL_PATH_PATTERN,
     DEFAULT_LOG_TAIL_LINES,
     DENY_PATH_SEGMENTS,
     DENY_READ_BASENAMES,
@@ -60,7 +62,6 @@ from .const import (
     ENTRY_TYPE_SERVER,
     ENTRY_TYPE_TOOLS,
     PACKAGES_ONLY_YAML_KEYS,
-    RESERVED_DASHBOARD_URL_PATHS,
     TAILED_LOG_FILES,
     TOOLS_ENTRY_LEGACY_TITLE,
     TOOLS_ENTRY_TITLE,
@@ -900,7 +901,8 @@ def _load_package_dir_markers_tracked(config_path: str) -> tuple[set[str], list[
                 data = loader.get_single_data()
             finally:
                 loader.dispose()
-    except OSError, yaml.YAMLError:
+    except (OSError, yaml.YAMLError) as err:
+        _LOGGER.debug("Cannot read the packages folder from %s: %s", config_path, err)
         return set(), opened
     return _extract_package_dir_markers(data), opened
 
@@ -980,7 +982,7 @@ def _package_folder_relative_to_config(raw: str, config_dir: str) -> str | None:
     return None
 
 
-async def _detect_package_dirs(hass: HomeAssistant) -> set[str]:
+async def _detect_package_dirs(hass: HomeAssistant, default: bool = True) -> set[str]:
     """Return the config-relative folder name(s) HA loads packages from.
 
     Home Assistant binds packages via ``homeassistant: packages:
@@ -992,10 +994,11 @@ async def _detect_package_dirs(hass: HomeAssistant) -> set[str]:
     package is about to be created), a nested layout resolves to the configured
     include root, and an in-config absolute include is relativized.
 
-    Always includes the built-in ``"packages"`` default, and degrades to just
-    that if configuration.yaml can't be read.
+    ``default`` adds the built-in ``"packages"`` folder as a fallback. The YAML
+    editor passes ``default=False`` and checks that folder with Core's loader
+    instead (``package_file_loaded``).
     """
-    dirs = {"packages"}
+    dirs = {"packages"} if default else set()
     config_path = hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
     # normpath is a pure string transform (no I/O), so ASYNC240 doesn't apply.
     config_dir = os.path.normpath(hass.config.config_dir)  # noqa: ASYNC240
@@ -1430,36 +1433,6 @@ def _read_legacy_backup_sync(target_file: Path) -> dict[str, Any]:
     return _read_file_sync(target_file)
 
 
-async def _run_config_check(hass: HomeAssistant, rel_path: str) -> dict[str, Any]:
-    """Validate the whole HA config after a write and return fields to merge
-    into the write response.
-
-    Uses ``async_check_ha_config_file``, which returns an error string when the
-    resulting config is invalid (and ``None`` when it is valid). The
-    ``homeassistant.check_config`` *service* is deliberately not used: it is
-    registered with ``SupportsResponse.NONE`` and signals errors only by
-    raising, so a response-returning call to it always failed and the check
-    never actually ran (#1660).
-
-    Never raises: a check that cannot run surfaces as
-    ``config_check: "unavailable"`` rather than failing an already-completed
-    write.
-    """
-    try:
-        errors = await async_check_ha_config_file(hass)
-    except Exception as check_err:  # noqa: BLE001
-        _LOGGER.warning(
-            "Config check unavailable after editing %s: %s", rel_path, check_err
-        )
-        return {"config_check": "unavailable", "config_check_error": str(check_err)}
-    if errors:
-        _LOGGER.warning(
-            "Config check found errors after editing %s: %s", rel_path, errors
-        )
-        return {"config_check": "errors", "config_check_errors": errors}
-    return {"config_check": "ok"}
-
-
 async def _classify_edit_yaml_target(
     hass: HomeAssistant, rel_path: str, normalized: str
 ) -> tuple[bool, bool, dict[str, Any] | None]:
@@ -1468,7 +1441,6 @@ async def _classify_edit_yaml_target(
     Returns (is_package, is_theme, error). On rejection the bools are False and
     error is the response dict; on success error is None.
     """
-    # Validate file path — only configuration.yaml, packages/*.yaml, and themes/*.yaml
     if normalized.startswith("..") or normalized.startswith("/"):
         return (
             False,
@@ -1479,33 +1451,35 @@ async def _classify_edit_yaml_target(
             },
         )
 
-    is_config_yaml = normalized in ALLOWED_YAML_CONFIG_FILES
     is_theme = fnmatch.fnmatch(normalized, "themes/*.yaml")
-    # Package files may live under any folder the user binds via
-    # ``homeassistant: packages: !include_dir_named <folder>`` — not just the
-    # default ``packages`` (issue #1854). The configured folder(s) are
-    # detected at runtime (parsing configuration.yaml), so only do that work
-    # when the target isn't already a config-root or theme file. The set
-    # always includes ``"packages"`` as a fallback.
-    package_dirs: set[str] = set()
-    is_package = False
-    if not is_config_yaml and not is_theme:
-        package_dirs = await _detect_package_dirs(hass)
-        is_package = _path_in_package_dir(normalized, package_dirs)
-    if not is_config_yaml and not is_package and not is_theme:
-        allowed_pkg = ", ".join(f"{folder}/*.yaml" for folder in sorted(package_dirs))
-        return (
-            False,
-            False,
-            {
-                "success": False,
-                "error": (
-                    f"File '{rel_path}' is not allowed. "
-                    f"Only {', '.join(ALLOWED_YAML_CONFIG_FILES)}, {allowed_pkg}, and themes/*.yaml are supported."
-                ),
-            },
-        )
-    return is_package, is_theme, None
+    if normalized in ALLOWED_YAML_CONFIG_FILES or is_theme:
+        return False, is_theme, None
+    # Package files are the ones Home Assistant loads: any file under a folder
+    # configuration.yaml binds with ``!include_dir_*named`` (issue #1854), and
+    # a file under packages/ that is itself a package, or any file there while
+    # configuration.yaml does not load (the write may repair it).
+    # An empty set would make _path_in_package_dir fall back to packages/.
+    package_dirs = await _detect_package_dirs(hass, default=False)
+    if package_dirs and _path_in_package_dir(normalized, package_dirs):
+        return True, False, None
+    in_default_folder = _path_in_package_dir(normalized, {"packages"})
+    if in_default_folder and await package_file_loaded(hass, normalized):
+        return True, False, None
+    bound = ", ".join(f"{folder}/*.yaml" for folder in sorted(package_dirs))
+    return (
+        False,
+        False,
+        {
+            "success": False,
+            "error": f"File '{rel_path}' is not allowed. Only "
+            f"{', '.join(ALLOWED_YAML_CONFIG_FILES)}, themes/*.yaml and the "
+            "package files Home Assistant loads are supported: those in a "
+            "folder `homeassistant: packages: !include_dir_*named` binds "
+            f"({bound or 'none found in configuration.yaml'}), and a file under "
+            "packages/ that is itself a package (`<name>: !include "
+            "packages/<file>`).",
+        },
+    )
 
 
 def _check_edit_yaml_containment(
@@ -1556,7 +1530,7 @@ def _check_packages_key_gate(
 ) -> dict[str, Any] | None:
     """Reject a package-only yaml_path key disabled by the caller's runtime config.
 
-    Returns an error response when the top-level key of a packages/*.yaml write
+    Returns an error response when the top-level key of a package file write
     is in the caller's disabled set, else None.
     """
     # Caller-provided per-key opt-out for PACKAGES_ONLY_YAML_KEYS.
@@ -1568,7 +1542,7 @@ def _check_packages_key_gate(
         for key in call.data.get("disabled_packages_keys", [])
         if key in PACKAGES_ONLY_YAML_KEYS
     }
-    # Per-key gate fires only for packages/*.yaml writes. Writes to
+    # Per-key gate fires only for package file writes. Writes to
     # configuration.yaml fall through to ``_parse_and_validate_yaml_path``
     # which rejects PACKAGES_ONLY_YAML_KEYS with the storage-mode-
     # tools advisory regardless of this flag.
@@ -1646,7 +1620,7 @@ async def _apply_replace_file(
         # is the always-correct activation path.
         "post_action": "restart_required",
     }
-    restore_result.update(await _run_config_check(hass, rel_path))
+    restore_result.update(await run_config_check(hass, rel_path))
     return restore_result
 
 
@@ -1832,9 +1806,25 @@ def _apply_lovelace_dashboard_edit(
     )
     if walk_err is not None:
         return walk_err
-    return _apply_lovelace_dashboard_action(
+    action_err = _apply_lovelace_dashboard_action(
         data, lovelace, dashboards, action, url_path, parsed_content
     )
+    if action_err is not None:
+        return action_err
+    if action == "remove":
+        return None
+    # Core's own schema: an entry it refuses fails the lovelace setup and the
+    # frontend with it.
+    try:
+        LOVELACE_CONFIG_SCHEMA(
+            {"lovelace": {"dashboards": {url_path: dashboards[url_path]}}}
+        )
+    except probatio.Invalid as err:
+        return {
+            "success": False,
+            "error": f"Home Assistant refuses this dashboard: {err}",
+        }
+    return None
 
 
 def _apply_single_key_edit(
@@ -2110,7 +2100,7 @@ async def _apply_yaml_key_edit(
 
         # Surface the post-edit action required to activate the change
         result.update(await _resolve_post_action(hass, kind, path_parts))
-        result.update(await _run_config_check(hass, rel_path))
+        result.update(await run_config_check(hass, rel_path))
         return result
 
     except PermissionError:
@@ -2287,23 +2277,6 @@ def _validate_lovelace_dashboard_path(
                 "The only accepted dotted form is 'lovelace.dashboards.<url_path>'."
             ),
         )
-
-    url_path = parts[2]
-    if url_path in RESERVED_DASHBOARD_URL_PATHS:
-        return (
-            "",
-            (),
-            f"url_path '{url_path}' is reserved by Home Assistant and cannot be used.",
-        )
-    if not DASHBOARD_URL_PATH_PATTERN.fullmatch(url_path):
-        return (
-            "",
-            (),
-            (
-                f"url_path '{url_path}' is invalid. Must be lowercase letters/digits "
-                "separated by hyphens (e.g., 'energy-dashboard')."
-            ),
-        )
     return "lovelace_dashboard", parts, None
 
 
@@ -2411,7 +2384,7 @@ def _parse_and_validate_yaml_path(
             return "single", parts, None
         # Operator extra keys widen ALLOWED_YAML_KEYS only. They deliberately
         # do NOT lift the packages-only restriction: those keys reach
-        # packages/*.yaml through the branch above (still governed by their
+        # package files through the branch above (still governed by their
         # per-key toggle) and stay rejected in configuration.yaml, so the
         # storage-mode/YAML-mode collision guarantee holds however the
         # operator fills the setting.
@@ -2428,9 +2401,10 @@ def _parse_and_validate_yaml_path(
                 "",
                 (),
                 (
-                    f"Key '{yaml_path}' is only allowed in packages/*.yaml "
-                    "files, not in configuration.yaml. Move the edit to a "
-                    "package file (e.g., packages/automations.yaml) or use "
+                    f"Key '{yaml_path}' is only allowed in package files, not "
+                    "in configuration.yaml. Move the edit to a package file "
+                    "Home Assistant loads (one in the folder `homeassistant: "
+                    "packages: !include_dir_named` binds) or use "
                     "ha_config_set_automation, ha_config_set_script, or "
                     "ha_config_set_scene for storage-mode."
                 ),

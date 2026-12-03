@@ -12,11 +12,6 @@ import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.const import (
-    DASHBOARD_URL_PATH_PATTERN,
-    RESERVED_DASHBOARD_URL_PATHS,
-)
-
 from ._edit_yaml import EditYaml, make_edit_yaml
 
 
@@ -24,69 +19,6 @@ from ._edit_yaml import EditYaml, make_edit_yaml
 async def edit_yaml(hass: HomeAssistant) -> EditYaml:
     """Call ``ha_mcp_tools.edit_yaml_config`` the way ha-mcp does."""
     return await make_edit_yaml(hass)
-
-
-class TestDashboardUrlPathPattern:
-    """url_path must match HA's lovelace dashboard rules: lowercase, hyphenated."""
-
-    @pytest.mark.parametrize(
-        "url_path",
-        [
-            "energy-dashboard",
-            "my-dashboard",
-            "main-view",
-            "a-b",
-            "long-multi-segment-path",
-            "with-123-numbers",
-        ],
-    )
-    def test_accepts_valid_url_paths(self, url_path):
-        assert DASHBOARD_URL_PATH_PATTERN.fullmatch(url_path), url_path
-
-    @pytest.mark.parametrize(
-        "url_path",
-        [
-            "",  # empty
-            "no_underscore",  # underscores not allowed
-            "NoUpper",  # uppercase not allowed
-            "single",  # must contain a hyphen
-            "-leading-hyphen",  # cannot start with hyphen
-            "trailing-hyphen-",  # cannot end with hyphen
-            "double--hyphen",  # no consecutive hyphens
-            "has space",  # no spaces
-            "has/slash",  # no slashes
-            "has.dot",  # no dots
-            "..",  # path traversal-ish
-        ],
-    )
-    def test_rejects_invalid_url_paths(self, url_path):
-        assert not DASHBOARD_URL_PATH_PATTERN.fullmatch(url_path), url_path
-
-
-class TestReservedDashboardUrlPaths:
-    """Reserved url_paths used by HA core dashboards must be excluded."""
-
-    def test_includes_lovelace(self):
-        assert "lovelace" in RESERVED_DASHBOARD_URL_PATHS
-
-    def test_includes_core_dashboard_routes(self):
-        for name in (
-            "overview",
-            "map",
-            "logbook",
-            "history",
-            "energy",
-            "developer-tools",
-            "config",
-            "profile",
-            "media-browser",
-            "todo",
-            "calendar",
-        ):
-            assert name in RESERVED_DASHBOARD_URL_PATHS, name
-
-    def test_is_frozenset(self):
-        assert isinstance(RESERVED_DASHBOARD_URL_PATHS, frozenset)
 
 
 async def _write_error(
@@ -223,7 +155,7 @@ class TestPackagesOnlyKeys:
     ) -> None:
         err = await _write_error(edit_yaml, key, content=_PACKAGES_CONTENT[key])
         assert err is not None
-        assert "packages/*.yaml" in err
+        assert "only allowed in package files" in err
         # Spell each tool name out individually — an agent reading the
         # rejection sees the combined slash-form as one malformed name.
         assert "ha_config_set_automation" in err
@@ -286,7 +218,7 @@ class TestExtraAllowedKeys:
             edit_yaml, key, content=_PACKAGES_CONTENT[key], extra_allowed_keys=[key]
         )
         assert err is not None
-        assert "packages/*.yaml" in err
+        assert "only allowed in package files" in err
         assert f"ha_config_set_{key}" in err
 
     @pytest.mark.parametrize("key", ["automation", "script", "scene"])
@@ -451,23 +383,60 @@ class TestHandleEditYamlConfigDashboards:
         assert result["success"] is False
         assert "filename" in result["error"]
 
-    async def test_rejects_reserved_url_path(
-        self, tmp_path: Path, edit_yaml: EditYaml
+    @pytest.mark.parametrize(
+        ("url_path", "entry", "says"),
+        [
+            ("single", "title: x\n", "Url path needs to contain a hyphen (-)"),
+            ("Up-per", "title: x\n", "invalid slug Up-per (try up-per)"),
+            (
+                "no-title",
+                "",
+                "required key not provided at 'lovelace.dashboards.no-title.title'",
+            ),
+        ],
+    )
+    async def test_rejects_an_entry_home_assistant_refuses(
+        self, tmp_path: Path, edit_yaml: EditYaml, url_path: str, entry: str, says: str
     ) -> None:
+        """Home Assistant would not set up lovelace, nor the frontend with it."""
         cfg = tmp_path / "configuration.yaml"
-        cfg.write_text("")
+        cfg.write_text("default_config:\n")
 
         result = await edit_yaml(
             {
                 "file": "configuration.yaml",
                 "action": "add",
-                "yaml_path": "lovelace.dashboards.lovelace",
-                "content": "mode: yaml\ntitle: x\nfilename: dashboards/x.yaml\n",
+                "yaml_path": f"lovelace.dashboards.{url_path}",
+                "content": f"mode: yaml\n{entry}filename: dashboards/x.yaml\n",
                 "backup": False,
             }
         )
+
         assert result["success"] is False
-        assert "reserved" in result["error"].lower()
+        assert says in result["error"]
+        assert cfg.read_text() == "default_config:\n"
+
+    async def test_removes_an_entry_home_assistant_refuses(
+        self, tmp_path: Path, edit_yaml: EditYaml
+    ) -> None:
+        """Removing the entry is how that configuration gets repaired."""
+        cfg = tmp_path / "configuration.yaml"
+        cfg.write_text(
+            "lovelace:\n  dashboards:\n    single:\n"
+            "      mode: yaml\n      filename: dashboards/x.yaml\n"
+        )
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "remove",
+                "yaml_path": "lovelace.dashboards.single",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert "lovelace" not in (yaml.safe_load(cfg.read_text()) or {})
 
     async def test_remove_dashboard_entry_only(
         self, tmp_path: Path, edit_yaml: EditYaml
@@ -717,7 +686,7 @@ class TestHandleEditYamlConfigPathTraversal:
             }
         )
         assert result["success"] is False
-        assert "packages/*.yaml" in result["error"]
+        assert "only allowed in package files" in result["error"]
         assert "ha_config_set_automation" in result["error"]
 
 

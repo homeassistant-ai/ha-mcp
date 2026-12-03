@@ -174,14 +174,13 @@ class TestReplaceFileAction:
     ) -> None:
         """A config check that cannot run surfaces as "unavailable" while the
         (already atomic) write still stands. Behavioral guard for the #1660
-        locus — the swallowed-exception branch that the source-string guard
-        below cannot catch.
+        locus, the swallowed-exception branch.
 
         Core's check reports a broken file as errors rather than raising, so the
         failure is raised here.
         """
         monkeypatch.setattr(
-            "custom_components.ha_mcp_tools.async_check_ha_config_file",
+            "homeassistant.helpers.check_config.async_check_ha_config_file",
             AsyncMock(side_effect=HomeAssistantError("check boom")),
         )
         cfg = tmp_path / "configuration.yaml"

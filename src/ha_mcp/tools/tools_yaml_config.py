@@ -25,6 +25,7 @@ from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
 from .auto_backup import with_auto_backup
+from .config_file_visibility import refuse_editing_hidden_yaml
 from .config_write_helpers import (
     attach_skill_content,
     augment_error_dict_with_skill_content,
@@ -37,7 +38,6 @@ from .helpers import (
     register_tool_methods,
 )
 from .tool_hints import write_hints
-from .tools_config_dashboards import fetch_dashboards_list
 from .tools_filesystem import _assert_mcp_tools_available, call_mcp_tools_service
 from .util_helpers import unwrap_service_response
 from .yaml_extra_keys import effective_extra_yaml_write_keys
@@ -152,31 +152,14 @@ def _reject_disabled_packages_key(
     key in a packages/*.yaml file; otherwise return the values the caller
     needs for the rest of the request (disabled_keys, top_key,
     normalized_target).
-
-    Split out of ``ha_config_set_yaml`` purely to keep the caller's
-    complexity down; behavior and messages are unchanged.
     """
-    # Per-key gate: reject before the custom-component round
-    # trip when the yaml_path top-level segment matches a
-    # disabled PACKAGES_ONLY key AND the target file is under
-    # packages/. The keys (automation / script / scene) are
-    # only ACCEPTED in packages/*.yaml in the first place, so
-    # writes to configuration.yaml must fall through here and
-    # let the component-side reject with its own message that
-    # lists the storage-mode tools to use instead.
     disabled_keys = _disabled_packages_keys(settings)
     top_key = yaml_path.split(".", 1)[0] if yaml_path else ""
-    # Classify the target exactly like the custom component does
-    # (os.path.normpath + fnmatch against "packages/*.yaml") so the
-    # wrapper's early reject fires for precisely the paths the
-    # component treats as a package — e.g. "./packages/x.yaml" and
-    # "packages/sub/x.yaml" both normalise/match. Any other target
-    # (configuration.yaml, a non-package path) falls through to the
-    # component, which rejects these keys with its own storage-mode-
-    # tools advisory.
-    # os.path.normpath is a pure string transform (no I/O) — same
-    # classification logic the component uses on its identical normpath
-    # check.
+    # Per-key gate before the component round trip, for the default packages/
+    # folder only ("./packages/x.yaml" and "packages/sub/x.yaml" both
+    # normalise/match). The component decides which files are packages (any
+    # folder configuration.yaml binds) and applies disabled_packages_keys there;
+    # configuration.yaml writes of these keys get its storage-mode-tools advisory.
     normalized_target = os.path.normpath(file)
     is_packages_target = fnmatch.fnmatch(normalized_target, "packages/*.yaml")
     if is_packages_target and top_key in disabled_keys:
@@ -245,48 +228,56 @@ def _append_yaml_result_warnings(
         )
 
 
-async def _check_storage_mode_dashboard_collision(client: Any, yaml_path: str) -> None:
-    """Raise a ToolError if a storage-mode dashboard already owns the requested
-    url_path; otherwise return without doing anything.
+async def _check_dashboard_url_path_collision(client: Any, yaml_path: str) -> None:
+    """Raise a ToolError if a panel other than a YAML dashboard serves the
+    requested url_path: Home Assistant registers only one panel per url_path at
+    start-up. ``lovelace`` is exempt, a YAML dashboard there replaces the
+    default dashboard. A YAML-mode panel there is the entry being edited.
 
     Only runs for yaml_path values starting with 'lovelace.dashboards.'.
-    A WebSocket failure or unexpected response shape warns and skips the check
-    (fail-open) so that a transient HA outage doesn't block dashboard creation.
+    A failed get_panels lookup warns and skips the check (fail-open) so that a
+    transient HA outage doesn't block dashboard creation.
     """
     if not yaml_path.startswith(_LOVELACE_DASHBOARD_PREFIX):
         return
     url_path = yaml_path[len(_LOVELACE_DASHBOARD_PREFIX) :]
-    try:
-        dashboards = await fetch_dashboards_list(client)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "lovelace/dashboards/list WS query failed (%s); skipping collision check",
-            exc,
-        )
+    if url_path == "lovelace":
         return
-
-    for entry in dashboards or []:
-        if (
-            isinstance(entry, dict)
-            and entry.get("url_path") == url_path
-            and entry.get("mode") == "storage"
-        ):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    (
-                        f"A storage-mode dashboard already owns url_path "
-                        f"'{url_path}'. Delete it via ha_config_delete_dashboard "
-                        "or pick a different url_path before registering a "
-                        "YAML-mode dashboard."
-                    ),
-                    context={"url_path": url_path, "existing_id": entry.get("id")},
-                    suggestions=[
-                        f"ha_config_delete_dashboard(url_path='{url_path}')",
-                        "Pick a different url_path for your YAML-mode dashboard.",
-                    ],
-                )
-            )
+    try:
+        response = await client.send_websocket_message({"type": "get_panels"})
+        panel = response["result"].get(url_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("get_panels lookup failed (%s); skipping collision check", exc)
+        return
+    if not isinstance(panel, dict):
+        return
+    mode = (panel.get("config") or {}).get("mode")
+    if mode == "yaml":
+        return
+    if mode == "storage":
+        message = (
+            f"A storage-mode dashboard already owns url_path '{url_path}'. Delete "
+            "it via ha_config_delete_dashboard or pick a different url_path "
+            "before registering a YAML-mode dashboard."
+        )
+        suggestions = [f"ha_config_delete_dashboard(url_path='{url_path}')"]
+    else:
+        message = (
+            f"Home Assistant already serves the {panel.get('component_name')} "
+            f"panel '{url_path}'; pick a different url_path."
+        )
+        suggestions = []
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            message,
+            context={"url_path": url_path},
+            suggestions=[
+                *suggestions,
+                "Pick a different url_path for your YAML-mode dashboard.",
+            ],
+        )
+    )
 
 
 class YamlConfigTools:
@@ -307,6 +298,7 @@ class YamlConfigTools:
         ),
         mandatory=True,
         skip_fn=_is_preview_only_call,
+        precheck=refuse_editing_hidden_yaml,
     )
     @log_tool_usage
     async def ha_config_set_yaml(
@@ -320,8 +312,9 @@ class YamlConfigTools:
                     "'command_line', 'rest', 'shell_command', 'notify', 'knx'). "
                     "For YAML-mode dashboards, "
                     "use the dotted form 'lovelace.dashboards.<url_path>' where "
-                    "<url_path> is lowercase, hyphenated, and not a reserved HA "
-                    "route. For themes in themes/*.yaml, use the theme name "
+                    "<url_path> is lowercase and hyphenated (or 'lovelace', which "
+                    "replaces the default dashboard) and no other panel serves "
+                    "it. For themes in themes/*.yaml, use the theme name "
                     "(simple name without dots; content is the mapping of "
                     "theme variables only, without the theme name)."
                 ),
@@ -359,8 +352,11 @@ class YamlConfigTools:
             Field(
                 default="configuration.yaml",
                 description=(
-                    "Relative path to the YAML config file. Also supports 'packages/*.yaml'"
-                    " and 'themes/*.yaml'."
+                    "Relative path to the YAML config file. Also supports "
+                    "'themes/*.yaml' and the package files Home Assistant loads: "
+                    "those in a folder configuration.yaml binds with "
+                    "`packages: !include_dir_*named`, and a file under packages/ "
+                    "that is itself a package (`<name>: !include packages/<file>`)."
                 ),
             ),
         ] = "configuration.yaml",
@@ -379,7 +375,7 @@ class YamlConfigTools:
         # here — see strict_bps.py for the declaration contract.
         BestPracticeKey: BestPracticeKeyParam = None,
     ) -> dict[str, Any]:
-        """Update raw YAML configuration in configuration.yaml, packages/*.yaml, or themes/*.yaml (LAST RESORT).
+        """Update raw YAML configuration in configuration.yaml, package files, or themes/*.yaml (LAST RESORT).
 
         MUST call ha_get_skill_guide OR refer to your locally installed skills first.
         ``template-guidelines.md`` ships under ``skill_content`` by default.
@@ -398,7 +394,7 @@ class YamlConfigTools:
         configuration.yaml carries the ``frontend: themes:`` include (e.g.
         ``!include_dir_merge_named themes``); this tool cannot add that include
         (``frontend`` is not an allowed key). ``automation``, ``script`` and
-        ``scene`` keys are accepted only when ``file`` is a ``packages/*.yaml``
+        ``scene`` keys are accepted only when ``file`` is a package file
         and the operator has turned on that key's packages setting (each is
         off by default); writes of those keys to ``configuration.yaml`` are
         rejected; use the storage-mode tools.
@@ -424,17 +420,23 @@ class YamlConfigTools:
         """
         try:
             _validate_yaml_action_and_content(action, content)
+            # A preview skips with_auto_backup and so its precheck, but its
+            # diff shows the file's lines too.
+            if _is_preview_only_call({"confirm_token": confirm_token}):
+                await refuse_editing_hidden_yaml(
+                    self._client, "ha_config_set_yaml", {"file": file}
+                )
 
             settings = get_global_settings()
             disabled_keys, top_key, normalized_target = _reject_disabled_packages_key(
                 yaml_path, file, settings
             )
 
-            # Storage-mode dashboard collision check (only for lovelace.dashboards.*).
-            # Skip on `remove` so users can clean up YAML entries that conflict
-            # with a storage-mode dashboard (e.g., during a migration).
+            # url_path collision check (only for lovelace.dashboards.*). Skip on
+            # `remove` so users can clean up YAML entries that conflict with
+            # another panel (e.g., during a migration to storage mode).
             if action in ("add", "replace"):
-                await _check_storage_mode_dashboard_collision(self._client, yaml_path)
+                await _check_dashboard_url_path_collision(self._client, yaml_path)
 
             # Check if custom component is available
             await _assert_mcp_tools_available(self._client)

@@ -431,7 +431,7 @@ class Settings(BaseSettings):
     # there is one copy to keep correct. A denied key typed into this setting
     # is simply ignored, with the component's explanation on first use.
     # Nor does it lift the packages-only restriction on automation/script/
-    # scene: those keep reaching packages/*.yaml through their own per-key
+    # scene: those keep reaching package files through their own per-key
     # toggles and stay rejected in configuration.yaml.
     # Empty (the default) keeps today's behaviour exactly.
     # An advanced setting (section ``beta_yamlkeys``), not a feature flag,
@@ -636,7 +636,7 @@ class Settings(BaseSettings):
     ] = Field(True, alias="ENABLE_YAML_EDIT_CONFIRM")
 
     # Per-key gates for ``automation`` / ``script`` / ``scene`` under
-    # ``packages/*.yaml``. The custom component accepts these three
+    # package files. The custom component accepts these three
     # PACKAGES_ONLY_YAML_KEYS unconditionally; ha-mcp's UI exposes a
     # toggle per key so an operator who wants YAML-managed
     # automations/scripts/scenes in packages but not the others can

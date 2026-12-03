@@ -17,6 +17,7 @@ on every load, and drops packages Core rejects.
 from __future__ import annotations
 
 import functools
+import logging
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -33,6 +34,8 @@ from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.core import HomeAssistant
 
 from .const import TAILED_LOG_FILES
+
+_LOGGER = logging.getLogger(__name__)
 
 WS_CONFIG_FILE_ITEMS = "ha_mcp_tools/config_file_items"
 # Advertised by websocket_api's info; without it enforce mode cannot tell
@@ -86,13 +89,65 @@ def _items_in(config_dir: str, paths: list[str]) -> dict[str, Any]:
     return {domain: sorted(keys) for domain, keys in found.items()}
 
 
+async def package_file_loaded(hass: HomeAssistant, path: str) -> bool:
+    """Whether a package of the configuration is ``path``, by Core's loader:
+    the file a package's own keys come from, not one included deeper.
+
+    A configuration that does not load answers True: nothing tells whether the
+    file is read, and a write to it may be the repair. So does an empty file
+    while a package ``!include``s an empty file: that one carries no file name.
+    """
+    return await hass.async_add_executor_job(
+        _package_reads, hass.config.config_dir, path
+    )
+
+
+def _package_reads(config_dir: str, path: str) -> bool:
+    try:
+        conf = load_yaml_config_file(
+            os.path.join(config_dir, YAML_CONFIG_FILE), Secrets(Path(config_dir))
+        )
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Cannot tell whether a package reads %s: %s", path, err)
+        return True
+    packages = _packages(conf)
+    target = os.path.realpath(os.path.join(config_dir, path))
+    # An included empty file is an empty mapping named after the including file.
+    if _empty(target) and any(
+        not package and hasattr(package, "__config_file__")
+        for package in packages.values()
+    ):
+        return True
+    return any(
+        os.path.realpath(getattr(key, "__config_file__", "")) == target
+        for package in packages.values()
+        if isinstance(package, dict)
+        for key in package
+    )
+
+
+def _empty(path: str) -> bool:
+    """Whether ``path`` is a file holding only blank and comment lines."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return all(
+                not line.strip() or line.lstrip().startswith("#") for line in handle
+            )
+    except OSError:
+        return False
+
+
+def _packages(conf: dict[str, Any]) -> dict[str, Any]:
+    """The packages ``homeassistant: packages:`` declares, as written, or {}."""
+    core = conf.get(HOMEASSISTANT_DOMAIN)
+    packages = core.get(CONF_PACKAGES) if isinstance(core, dict) else None
+    return packages if isinstance(packages, dict) else {}
+
+
 def _definitions(conf: dict[str, Any]) -> Iterator[tuple[str, str, Any]]:
     """Every (domain, key, body) in the configuration and its packages, each
     package walked as written."""
-    core = conf.get(HOMEASSISTANT_DOMAIN)
-    packages = core.get(CONF_PACKAGES) if isinstance(core, dict) else None
-    sources = [conf, *(packages.values() if isinstance(packages, dict) else ())]
-    for source in sources:
+    for source in [conf, *_packages(conf).values()]:
         if not isinstance(source, dict):
             continue
         for domain in _DOMAINS:
