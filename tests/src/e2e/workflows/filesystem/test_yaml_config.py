@@ -247,7 +247,7 @@ class TestYamlConfigSecurity:
     async def test_packages_only_key_still_rejected_in_configuration_yaml(
         self, mcp_client_with_yaml_config
     ):
-        """automation/script/scene stay confined to packages/*.yaml (#1887).
+        """automation/script/scene stay confined to package files (#1887).
 
         The operator extra-key setting widens the allowlist, but it must not
         reach these: they have storage-mode equivalents, and the per-key
@@ -268,7 +268,9 @@ class TestYamlConfigSecurity:
             )
             assert data.get("success") is False, f"{key} must stay rejected: {data}"
             message = extract_error_message(data).lower()
-            assert "packages/*.yaml" in message, f"{key}: {message}"
+            assert "homeassistant: packages: !include_dir_named" in message, (
+                f"{key}: {message}"
+            )
         logger.info("Packages-only keys remain rejected in configuration.yaml")
 
     async def test_helper_keys_not_allowed(self, mcp_client_with_yaml_config):
@@ -520,7 +522,7 @@ class TestYamlConfigOperations:
     async def test_add_packages_only_key_to_package_file(
         self, mcp_client_with_yaml_config, key, content, reload_service
     ):
-        """automation/script/scene each accepted in packages/*.yaml with native reload."""
+        """automation/script/scene each accepted in a package file with native reload."""
 
         async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
             data = await call_set_yaml_confirmed(
@@ -613,13 +615,11 @@ class TestYamlConfigOperations:
                 f"{key} in configuration.yaml should be rejected: {data}"
             )
             msg = extract_error_message(data)
-            # Pin the actionable path-form (``packages/*.yaml``) rather
-            # than a generic ``packages`` substring so a future
-            # readability-driven reword (e.g. "package files") can't
-            # silently drop the technically-specific guidance users
-            # need to act on.
-            assert "packages/*.yaml" in msg, (
-                f"{key} error message should mention packages/*.yaml: {data}"
+            # Pin the binding that makes a file a package rather than a
+            # generic ``packages`` substring, so a reword can't silently
+            # drop the guidance users need to act on.
+            assert "`homeassistant: packages: !include_dir_named`" in msg, (
+                f"{key} error message should name the packages binding: {data}"
             )
             # Spell out each tool name individually — an agent reading
             # the rejection would otherwise see the combined slash-form
