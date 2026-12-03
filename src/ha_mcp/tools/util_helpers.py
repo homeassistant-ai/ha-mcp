@@ -279,14 +279,22 @@ _WS_COMMAND_EVENT_BLOCKLIST = frozenset(
 _WS_STREAMING_SUBSTRINGS = ("subscribe", "stream", "start_preview")
 
 
-# ha_mcp_tools commands no raw surface may send: they install a server build
-# or rewrite the admin-only OAuth callback allowlist. The component's reads and
-# service bridges stay reachable from Code Mode.
-_COMPONENT_PRIVILEGED_COMMANDS: frozenset[str] = frozenset(
-    {
-        f"{COMPONENT_DOMAIN}/server_entry_update",
-        f"{COMPONENT_DOMAIN}/oauth_callbacks_update",
-    }
+# ha_mcp_tools commands Code Mode may not send, with what to use instead. The
+# component's reads stay reachable, and its call_service bridges refuse the
+# ha_mcp_tools domain themselves.
+_COMPONENT_PRIVILEGED_COMMANDS: dict[str, str] = {
+    f"{COMPONENT_DOMAIN}/server_entry_update": (
+        "Change the server build with ha_dev_manage_server(action='update_source') "
+        "in developer mode."
+    ),
+    f"{COMPONENT_DOMAIN}/oauth_callbacks_update": (
+        "An administrator edits the OAuth callback allowlist in the HA-MCP "
+        "settings panel or the server entry's Configure screen; no tool changes it."
+    ),
+}
+_FILE_TOOLS_ALTERNATIVE = (
+    "Use the file tools through call_tool: ha_list_files, ha_read_file, "
+    "ha_write_file, ha_delete_file or ha_config_set_yaml."
 )
 
 
@@ -326,17 +334,11 @@ def component_service_refusal(rest_path: str) -> str | None:
     ``rest_path`` is relative to ``/api/``. It is decoded as Core's router
     decodes it, so no spelling of the domain reaches the service.
     """
-    segments = [
-        urllib.parse.unquote(s) for s in rest_path.split("?", 1)[0].split("/") if s
-    ]
-    if (
-        len(segments) >= 2
-        and segments[0].lower() == "services"
-        and is_component_domain(segments[1])
-    ):
+    parts = normalized_path(rest_path).split("/")
+    if len(parts) > 2 and parts[1] == "services" and is_component_domain(parts[2]):
         return (
             "Service calls to the ha_mcp_tools component are blocked from the "
-            "sandbox; only ha-mcp's own tools call it."
+            f"sandbox. {_FILE_TOOLS_ALTERNATIVE}"
         )
     return None
 
@@ -355,18 +357,12 @@ def raw_ws_refusal(
     judged by its ``endpoint``.
     """
     lowered = command.strip().lower()
-    if lowered in _COMPONENT_PRIVILEGED_COMMANDS or (
-        lowered == "call_service" and is_component_domain((params or {}).get("domain"))
-    ):
-        surface = (
-            f"WebSocket command {command!r} is blocked from the sandbox"
-            if sandbox
-            else f"ha_call_service cannot send {command!r}"
-        )
+    if alternative := _COMPONENT_PRIVILEGED_COMMANDS.get(lowered):
+        return WsRefusal(f"WebSocket command {command!r} is refused.", [alternative])
+    if lowered == "call_service" and is_component_domain((params or {}).get("domain")):
         return WsRefusal(
-            f"{surface}: it replaces the server, changes its OAuth callbacks or "
-            "reaches its file services, which only ha-mcp's own tools do.",
-            ["Use the dedicated ha-mcp tools instead."],
+            "A call_service frame for the ha_mcp_tools domain is refused.",
+            [_FILE_TOOLS_ALTERNATIVE],
         )
     if lowered in BLOCKED_WS_WRITE_COMMANDS:
         if sandbox:

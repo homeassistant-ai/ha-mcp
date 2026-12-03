@@ -700,15 +700,15 @@ def _normalize_endpoint(endpoint: Any) -> str:
     ep = endpoint.lstrip("/")
     if ep.startswith("api/"):
         ep = ep[4:]
-    # ``..`` segments would let the sandbox escape the ``/api/`` prefix
-    # via httpx URL resolution. Check after stripping so the comparison
+    # httpx resolves ``.`` and ``..`` segments: ``..`` would escape ``/api/``
+    # and ``.`` would slip past the blocklists. Check after stripping so the comparison
     # is against actual path segments, and percent-decode each segment
     # so encoded forms (``%2e%2e`` and similar) don't slip past on
     # reverse-proxy setups that decode-then-resolve.
     for segment in ep.split("/"):
-        if urllib.parse.unquote(segment) == "..":
+        if urllib.parse.unquote(segment) in (".", ".."):
             raise ValueError(
-                "endpoint must not contain '..' path segments "
+                "endpoint must not contain '.' or '..' path segments "
                 "(including percent-encoded forms like %2e%2e); "
                 "the sandbox is restricted to /api/ routes"
             )
@@ -833,10 +833,10 @@ class _SandboxBridge:
         code is dynamic and may pass non-dict values; the runtime guard
         below converts that into an error dict.
 
-        Commands that ``raw_ws_refusal`` refuses are rejected: writes with no
-        sandbox use case or that skip their wrapping tool's validation, and
-        credential, user and host SSH-key management. Full-snapshot backup
-        commands follow the backup controls.
+        Commands that ``raw_ws_refusal`` refuses are rejected: writes that skip their
+        wrapping tool or have no sandbox use case, the ha_mcp_tools server-install,
+        OAuth-callback and service-call frames, and credential, user and SSH-key
+        management. Full-snapshot backup commands follow the backup controls.
         """
         if self._over_invocation_limit():
             return {
@@ -848,7 +848,7 @@ class _SandboxBridge:
         if not isinstance(msg_type, str):
             return {"error": "ws_send(message) requires a 'type' field"}
         if ws_refusal := raw_ws_refusal(msg_type, message, sandbox=True):
-            logger.info("sandbox.ws_send.blocked type=%r", msg_type)
+            logger.info("sandbox.ws_send.blocked %s", ws_refusal.message)
             return {"error": ws_refusal.as_text()}
         if refusal := snapshot_route_refusal(ws_command=msg_type, ws_params=message):
             return {"error": refusal}

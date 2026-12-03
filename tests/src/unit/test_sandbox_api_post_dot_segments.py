@@ -1,0 +1,33 @@
+"""A ``.`` path segment cannot carry a Code Mode ``api_post`` past its blocklists.
+
+httpx drops ``.`` segments when it joins the endpoint to the ``/api`` base URL,
+so ``./states/...`` would reach the blocked ``states/`` route as written; a spy on
+the client proves a refused call is never sent.
+"""
+
+from unittest.mock import patch
+
+import pytest
+
+from ha_mcp.client.rest_client import HomeAssistantClient
+
+from ._code_mode import run_custom_tool
+
+
+@pytest.mark.parametrize(
+    "endpoint", ["./states/sensor.ghost", "states/%2e/sensor.ghost"]
+)
+async def test_a_dot_segment_cannot_reach_a_blocked_route(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+) -> None:
+    """Code Mode cannot create a ghost entity by adding a ``.`` segment."""
+    with patch.object(
+        core_client, "guarded_request", wraps=core_client.guarded_request
+    ) as sent:
+        result = await run_custom_tool(
+            core_client, monkeypatch, f"await api_post({endpoint!r}, {{'state': 'on'}})"
+        )
+    assert "path segments" in result.get("error", "")
+    sent.assert_not_awaited()
