@@ -289,6 +289,7 @@ CAPABILITIES: list[str] = [
     "core_log_records",
     "supervisor_log",
     "log_time_window",
+    "app_ingress",
 ]
 
 # The registry kinds ``ha_mcp_tools/registries`` can serve. The WS schema gates

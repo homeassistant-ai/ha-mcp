@@ -1,0 +1,36 @@
+# What the Supervisor stand-in answers is built from Supervisor's own client
+# models (tests/AGENTS.md: "never a dict typed into the test"). A dict literal
+# handed to its answer, default, reply or refuse is a guess of Supervisor's
+# reply; build it with the aiohasupervisor model's ``.to_dict()``. An empty
+# ``{}`` is what Supervisor's ``api_return_ok`` answers; the headers a reply
+# carries are the test's own.
+id: no-typed-supervisor-replies
+language: python
+rule:
+  kind: dictionary
+  has:
+    any:
+      - kind: pair
+      - kind: dictionary_splat
+  inside:
+    kind: call
+    stopBy:
+      kind: call
+    has:
+      field: function
+      regex: '(^|\.)\w*supervisor\w*\.(answer|default|reply|refuse|default_refusal)$'
+  not:
+    inside:
+      kind: keyword_argument
+      regex: '^headers\s*='
+      stopBy:
+        kind: call
+files:
+  - "tests/src/unit/**"
+  - "tests/addon/**"
+message: |
+  Do not type Supervisor's reply into the test. Build what the Supervisor
+  stand-in answers from aiohasupervisor's model, e.g.
+  `AddonsConfigValidate(valid=True, message="", pwned=False).to_dict()`. See
+  tests/AGENTS.md, "Unit Tests Run on Real Home Assistant Core".
+severity: error

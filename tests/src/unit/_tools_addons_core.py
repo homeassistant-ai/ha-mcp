@@ -27,6 +27,7 @@ from datetime import timedelta
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -40,6 +41,7 @@ from aiohasupervisor.models import (
 )
 from aiohasupervisor.models.addons import (
     AddonBootConfig,
+    AddonsConfigValidate,
     AddonsList,
     AppArmor,
     CpuArch,
@@ -48,9 +50,11 @@ from aiohasupervisor.models.addons import (
 )
 from aiohasupervisor.models.ingress import Session
 from aiohttp import WSMsgType, web
+from homeassistant.components.hassio import const as hassio_const
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import get_scheduled_timer_handles
+from multidict import CIMultiDict
 from pytest_homeassistant.common import async_fire_time_changed
 
 from ha_mcp import redaction
@@ -103,8 +107,18 @@ class Seen:
 
     method: str
     path: str
-    headers: dict[str, str]
+    headers: CIMultiDict[str]
     body: Any
+    query: list[tuple[str, str]]
+
+    def assert_core_ingress_mount(self) -> None:
+        """An app using Core's mount prefix builds one path back to itself."""
+        mount = f"/api/hassio_ingress/{INGRESS_TOKEN}"
+        # Core names the mount in its legacy and standard prefix headers, each
+        # once, including on a WebSocket upgrade.
+        for header in (hassio_const.X_INGRESS_PATH, hassio_const.X_FORWARDED_PREFIX):
+            assert self.headers.getall(header) == [mount]
+        assert mount not in self.path
 
 
 async def _seen(request: web.Request, path: str) -> Seen:
@@ -113,7 +127,9 @@ async def _seen(request: web.Request, path: str) -> Seen:
         body: Any = json.loads(text) if text else None
     except ValueError:
         body = text
-    return Seen(request.method, path, dict(request.headers), body)
+    return Seen(
+        request.method, path, request.headers.copy(), body, list(request.query.items())
+    )
 
 
 async def _forever() -> None:
@@ -133,9 +149,13 @@ class TargetApp:
     hold: asyncio.Event | None = None
     stay_open: bool = False
     ws_status: int | None = None
+    # Answer ``body`` as these pieces of a chunked response, a moment apart.
+    chunks: list[str] | None = None
     # Never answer the request.
     hang: bool = False
     requests: list[Seen] = field(default_factory=list)
+    # The text frames a WebSocket client sent while the peer stayed open.
+    received: list[str] = field(default_factory=list)
     arrived: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def handle(self, request: web.Request, path: str) -> web.StreamResponse:
@@ -145,6 +165,21 @@ class TargetApp:
             await _forever()
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await self._websocket(request)
+        if self.chunks is not None:
+            response = web.StreamResponse(status=self.status)
+            response.enable_chunked_encoding()
+            await response.prepare(request)
+            for chunk in self.chunks:
+                await response.write(chunk.encode())
+                await asyncio.sleep(0.05)
+            await response.write_eof()
+            return response
+        if isinstance(self.body, bytes):
+            return web.Response(
+                status=self.status,
+                body=self.body,
+                content_type="application/octet-stream",
+            )
         if isinstance(self.body, str):
             return web.Response(status=self.status, text=self.body)
         return web.json_response(self.body, status=self.status)
@@ -165,6 +200,8 @@ class TargetApp:
             async for message in ws:
                 if message.type is WSMsgType.CLOSE:
                     break
+                if message.type is WSMsgType.TEXT:
+                    self.received.append(message.data)
         await ws.close()
         return ws
 
@@ -206,7 +243,7 @@ class Supervisor:
         """The bodies of the requests made to ``method path``."""
         return [s.body for s in self._seen if (s.method, s.path) == (method, path)]
 
-    def headers(self, method: str, path: str) -> dict[str, str]:
+    def headers(self, method: str, path: str) -> CIMultiDict[str]:
         """The headers of the last request made to ``method path``."""
         found = [s for s in self._seen if (s.method, s.path) == (method, path)]
         return found[-1].headers
@@ -279,6 +316,11 @@ class Supervisor:
         """Answer ``slug``'s info as a running app with ingress; ``fields`` win."""
         info = app_info(slug, **{"ingress_port": self.target.port, **fields})
         self.answer("GET", f"/addons/{slug}/info", info)
+        self.default(
+            "POST",
+            f"/addons/{slug}/options/validate",
+            AddonsConfigValidate(valid=True, message="", pwned=False).to_dict(),
+        )
 
     def _next_answer(self, method: str, path: str) -> _Answer | None:
         if queue := self._answers.get((method, path)):
@@ -445,7 +487,7 @@ async def app_socket(
     pytest_socket.socket_allow_hosts(["127.0.0.1"], allow_unix_socket=True)
     app = web.Application()
     app.router.add_route("*", "/{path:.*}", handler)
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(app, tcp_keepalive=False)
     await runner.setup()
     # Not tmp_path: it can exceed the 104-byte sun_path limit on macOS.
     socket_dir = tempfile.mkdtemp(dir="/tmp")
@@ -506,17 +548,47 @@ async def core_route(
     return Route(core_client, core_supervisor, in_app=False)
 
 
+def _in_app(
+    supervisor: Supervisor,
+    client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Route:
+    monkeypatch.delenv("HA_MCP_EMBEDDED", raising=False)
+    monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
+    monkeypatch.setenv("SUPERVISOR_BASE_URL", f"http://{supervisor.url}")
+    supervisor.default("GET", "/addons/self/info", app_info("local_ha_mcp_dev"))
+    return Route(client, supervisor, in_app=True)
+
+
+@pytest.fixture
+async def bridge_route(
+    hass: HomeAssistant,
+    core_supervisor: Supervisor,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Route:
+    """The client as the app runs it: Supervisor asked directly, and Core with
+    the component, which carries the app's ingress requests through Core."""
+    from homeassistant.components.http import ApiConfig
+
+    from custom_components.ha_mcp_tools import websocket_api
+
+    websocket_api.async_register_commands(hass)
+    port = urlsplit(core_client.base_url).port
+    assert port is not None
+    hass.config.api = ApiConfig("127.0.0.1", "127.0.0.1", port, False)
+    return _in_app(core_supervisor, core_client, monkeypatch)
+
+
 @pytest.fixture
 async def app_route(
     supervisor: Supervisor,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
-) -> AsyncIterator[Route]:
-    """The client as the app runs it: Supervisor asked directly."""
-    monkeypatch.delenv("HA_MCP_EMBEDDED", raising=False)
-    monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
-    monkeypatch.setenv("SUPERVISOR_BASE_URL", f"http://{supervisor.url}")
-    yield Route(core_client, supervisor, in_app=True)
+) -> Route:
+    """The client as the app runs it: Supervisor asked directly, on a Core
+    without the component."""
+    return _in_app(supervisor, core_client, monkeypatch)
 
 
 @dataclass

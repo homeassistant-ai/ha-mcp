@@ -22,7 +22,6 @@ from pydantic import Field
 
 from ha_mcp._vendor import websockets
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp._vendor.websockets.asyncio.client import ClientConnection
 
 from .._version import is_running_in_addon
 from ..client.rest_client import (
@@ -46,27 +45,41 @@ from ..errors import (
     create_validation_error,
 )
 from ..redaction import (
-    collect_addon_secret_values,
     redact_addon_info,
     redaction_enabled,
-    register_known_secret_values,
-    sentinel_option_keys,
 )
 from ..utils.python_sandbox import (
     PythonSandboxError,
     format_sandbox_error,
     safe_execute_expression,
 )
+from .addon_configuration import (
+    build_config_payload,
+    prepare_app_options,
+    reject_redacted_options,
+    validate_action_options,
+)
 from .addon_connection_hints import (
     add_supervisor_error_suggestions,
     addon_connection_failure_suggestions,
     supervisor_error_parts,
 )
-from .coercion import ANSI_ESCAPE_RE, JSON_STRING_COERCION
+from .addon_ingress_bridge import (
+    ask_app_ingress,
+    ingress_http_response,
+    ingress_ws_messages,
+)
+from .addon_ws_messages import (
+    run_ws_session,
+    slice_ws_messages,
+    summarize_ws_messages,
+)
+from .coercion import JSON_STRING_COERCION
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
+    tool_error_from_response,
     validate_identifier_not_empty,
 )
 from .tool_hints import read_only_hints, write_hints
@@ -96,124 +109,6 @@ _SUPERVISOR_RESPONSE_TRUNCATION_SUFFIX = (
 # can lower this but never raise it.
 _MAX_WS_MESSAGES = 1000
 
-# Substrings that flag a WebSocket message as "signal" for the summarize pass.
-# Keep conservative: false negatives get elided, false positives just mean
-# no elision. Case-insensitive match on the JSON-stringified message.
-_SIGNAL_PATTERNS = re.compile(
-    r"(?:^|[^A-Za-z])(INFO|WARN(?:ING)?|ERROR|FATAL|FAIL(?:ED|URE)?|EXCEPTION|"
-    r"TRACEBACK|Configuration is valid|Successfully|unsuccessful|exit|"
-    r"returncode|Compiling|Linking)",
-    re.IGNORECASE,
-)
-
-# Consecutive non-signal messages needed to trigger elision. Below this,
-# the run passes through untouched.
-_SUMMARIZE_RUN_THRESHOLD = 10
-
-# Messages preserved verbatim at each end of an elided run for context.
-_SUMMARIZE_CONTEXT_KEEP = 2
-
-
-def _slice_ws_messages(
-    messages: list[Any],
-    offset: int,
-    limit: int | None,
-) -> tuple[list[Any], dict[str, Any]]:
-    """Apply offset/limit to a collected WebSocket message list.
-
-    Returns ``(sliced_messages, pagination_metadata)``. Pagination metadata
-    is always returned so the response shape is stable regardless of whether
-    offset/limit were applied.
-    """
-    total_collected = len(messages)
-    offset = max(offset, 0)
-    if offset > total_collected:
-        sliced: list[Any] = []
-    elif limit is None:
-        sliced = messages[offset:]
-    else:
-        limit = max(limit, 0)
-        sliced = messages[offset : offset + limit]
-
-    pagination: dict[str, Any] = {
-        "total_collected": total_collected,
-        "offset": offset,
-        "returned": len(sliced),
-    }
-    if limit is not None:
-        pagination["limit"] = limit
-    return sliced, pagination
-
-
-def _is_signal_message(msg: Any) -> bool:
-    """Return True if ``msg`` looks like a log line or terminal event worth keeping.
-
-    The heuristic errs toward keeping messages — false positives just mean
-    a run doesn't get elided.
-    """
-    if isinstance(msg, (dict, list)):
-        serialized = json.dumps(msg, default=str)
-    else:
-        serialized = str(msg)
-    return bool(_SIGNAL_PATTERNS.search(serialized[:2000]))
-
-
-def _summarize_ws_messages(
-    messages: list[Any],
-    *,
-    run_threshold: int = _SUMMARIZE_RUN_THRESHOLD,
-    context_keep: int = _SUMMARIZE_CONTEXT_KEEP,
-) -> tuple[list[Any], dict[str, Any]]:
-    """Collapse runs of non-signal WebSocket messages into elision markers.
-
-    Each run of ≥ ``run_threshold`` consecutive non-signal entries becomes:
-    ``context_keep`` originals, one elision dict
-    ``{"elided": N, "note": "..."}``, then ``context_keep`` originals.
-    Signal messages always pass through unchanged.
-    """
-    result: list[Any] = []
-    run_start: int | None = None
-    elided_total = 0
-
-    def flush(run_end: int) -> None:
-        nonlocal elided_total
-        assert run_start is not None
-        run_len = run_end - run_start
-        if run_len >= run_threshold:
-            result.extend(messages[run_start : run_start + context_keep])
-            elided_count = run_len - 2 * context_keep
-            result.append(
-                {
-                    "elided": elided_count,
-                    "note": (
-                        f"{elided_count} non-signal messages elided; "
-                        "pass summarize=False for full output"
-                    ),
-                }
-            )
-            result.extend(messages[run_end - context_keep : run_end])
-            elided_total += elided_count
-        else:
-            result.extend(messages[run_start:run_end])
-
-    for i, msg in enumerate(messages):
-        if _is_signal_message(msg):
-            if run_start is not None:
-                flush(i)
-                run_start = None
-            result.append(msg)
-        elif run_start is None:
-            run_start = i
-
-    if run_start is not None:
-        flush(len(messages))
-
-    return result, {
-        "original_count": len(messages),
-        "summarized_count": len(result),
-        "elided_count": elided_total,
-    }
-
 
 def _apply_response_transform(response: Any, expr: str) -> Any:
     """Run a sandboxed ``python_transform`` expression against ``response``.
@@ -235,22 +130,6 @@ def _apply_response_transform(response: Any, expr: str) -> Any:
             )
         )
     return result
-
-
-def _merge_options(base: dict, override: dict) -> dict:
-    """Merge caller options into current options with one-level deep merge.
-
-    Top-level scalar values are replaced. Top-level dict values are merged
-    one level deep so callers can update a single nested field (e.g.
-    ``{"ssh": {"sftp": True}}``) without losing sibling fields.
-    """
-    merged = dict(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = {**merged[key], **value}
-        else:
-            merged[key] = value
-    return merged
 
 
 # The bounded window and backoff used to ride out Supervisor's per-job-group
@@ -841,31 +720,45 @@ async def _supervisor_api_call(
         return None  # unreachable: raise_tool_error always raises
 
 
-async def _create_ingress_session(client: HomeAssistantClient) -> str:
-    """Create a Supervisor ingress session and return its token.
-
-    App mode uses a direct sibling-ingress route and never calls this helper.
-    Non-app deployments, including embedded mode, mint sessions through Home
-    Assistant Core's ``supervisor/api`` WebSocket command. The token is set as the
-    ``ingress_session`` cookie on requests to Core's
-    ``/api/hassio_ingress/<addon_token>/...`` endpoint, which Supervisor
-    validates before proxying to the app container. Sessions are valid for
-    approximately 15 minutes; a fresh one is minted per call.
-    """
-    response = await _supervisor_api_call(
-        client, "/ingress/session", method="POST", data={}
-    )
-
-    session = response.get("result", {}).get("session")
+async def _create_ingress_session(client: HomeAssistantClient, slug: str) -> str:
+    """Open an ingress session for this client's user. Core first checks that
+    the user may open ``slug``'s panel; the session itself is the user's."""
+    try:
+        response = await client.send_websocket_message(
+            {"type": "supervisor/ingress/session", "slug": slug}
+        )
+        if not response.get("success"):
+            raise HomeAssistantCommandError.from_reply(
+                response,
+                f"Core refused the ingress session for {slug}: {response.get('error')}",
+            )
+    except (HomeAssistantCommandError, HomeAssistantConnectionError) as exc:
+        exception_to_structured_error(exc, context={"slug": slug})
+    payload = response.get("result")
+    session = payload.get("session") if isinstance(payload, dict) else None
     if not isinstance(session, str) or not session:
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
-                "Supervisor returned no ingress session token",
-                details=str(response),
+                f"Core's ingress session reply for {slug} has no session",
+                context={"slug": slug},
             )
         )
     return session
+
+
+def _app_request_target(path: str) -> str:
+    """Check the decoded path for traversal while preserving the encoded request target."""
+    target = path.lstrip("/")
+    if ".." in unquote(urlsplit("/" + target).path).split("/"):
+        raise_tool_error(
+            create_validation_error(
+                "Path contains '..' traversal component",
+                parameter="path",
+                details=f"Rejected path: {path}",
+            )
+        )
+    return target
 
 
 async def _resolve_http_route(
@@ -874,21 +767,15 @@ async def _resolve_http_route(
     normalized_path: str,
     port: int | None,
 ) -> tuple[str, dict[str, str]]:
-    """Pick the HTTP route shape based on `port` and install variant.
+    """Pick the HTTP route: the app's own `port`, or Core's ingress view.
 
-    Three branches:
     - `port` set → direct container port (`http://<ip>:<port>/...`), no
       auth headers. Only reachable when the MCP host shares HA's container
       network.
-    - Running as the HA app (add-on) (`is_running_in_addon()` true) → direct
-      `<addon_ip>:<addon_ingress_port>` with `X-Ingress-Path` and
-      `X-Hass-Source: core.ingress` headers. Routing through HA Core's
-      `/api/hassio_ingress/...` proxy regresses here because
-      `client.base_url` is `http://supervisor/core` (a Supervisor proxy
-      mount that demands `Authorization: Bearer $SUPERVISOR_TOKEN`).
-    - Off-host → HA Core ingress proxy at
-      `<base_url>/api/hassio_ingress/<token>/<path>` with `Cookie:
-      ingress_session=<token>`. Mints a fresh session per call.
+    - Otherwise → Core's ingress view at
+      `<base_url>/api/hassio_ingress/<token>/<path>` with a session Core opens
+      for this client's user. Running as the app, the component makes this
+      request instead (`addon_ingress_bridge`).
     """
     addon_name = addon.get("name", "")
     headers: dict[str, str] = {}
@@ -915,33 +802,7 @@ async def _resolve_http_route(
             )
         )
 
-    if is_running_in_addon():
-        addon_ip = addon.get("ip_address", "")
-        ingress_port = addon.get("ingress_port")
-        if not addon_ip or not ingress_port:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    f"App (add-on) '{addon_name}' is missing network info "
-                    "(ip_address or ingress_port)",
-                    context={
-                        "slug": addon.get("slug"),
-                        "ip_address": addon_ip,
-                        "ingress_port": ingress_port,
-                    },
-                )
-            )
-        # Sibling app (add-on) containers share the hassio bridge, so we hit the
-        # ingress port directly. The X-Ingress-Path / X-Hass-Source headers
-        # are what the app's nginx trusts as authenticated ingress source.
-        headers["X-Ingress-Path"] = ingress_entry
-        headers["X-Hass-Source"] = "core.ingress"
-        return (
-            f"http://{addon_ip}:{ingress_port}/{normalized_path}",
-            headers,
-        )
-
-    session = await _create_ingress_session(client)
+    session = await _create_ingress_session(client, addon["slug"])
     base = client.base_url.rstrip("/")
     headers["Cookie"] = f"ingress_session={session}"
     return f"{base}{ingress_entry}/{normalized_path}", headers
@@ -953,11 +814,10 @@ async def _resolve_ws_route(
     normalized_path: str,
     port: int | None,
 ) -> tuple[str, dict[str, str]]:
-    """Pick the WebSocket route shape. Mirrors `_resolve_http_route`.
+    """Pick the WebSocket route. Mirrors `_resolve_http_route`.
 
-    The app-mode and direct-port branches always speak `ws://` because
-    they hit the container directly. The off-host branch echoes
-    `client.base_url`'s scheme (so HTTPS-fronted HA gets `wss://`).
+    The direct-port branch speaks `ws://` to the container. Core's ingress
+    view echoes `client.base_url`'s scheme (HTTPS-fronted HA gets `wss://`).
     """
     addon_name = addon.get("name", "")
     headers: dict[str, str] = {}
@@ -984,30 +844,7 @@ async def _resolve_ws_route(
             )
         )
 
-    if is_running_in_addon():
-        addon_ip = addon.get("ip_address", "")
-        ingress_port = addon.get("ingress_port")
-        if not addon_ip or not ingress_port:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    f"App (add-on) '{addon_name}' is missing network info "
-                    "(ip_address or ingress_port)",
-                    context={
-                        "slug": addon.get("slug"),
-                        "ip_address": addon_ip,
-                        "ingress_port": ingress_port,
-                    },
-                )
-            )
-        headers["X-Ingress-Path"] = ingress_entry
-        headers["X-Hass-Source"] = "core.ingress"
-        return (
-            f"ws://{addon_ip}:{ingress_port}/{normalized_path}",
-            headers,
-        )
-
-    session = await _create_ingress_session(client)
+    session = await _create_ingress_session(client, addon["slug"])
     parsed = urlsplit(client.base_url)
     ws_scheme = "wss" if parsed.scheme == "https" else "ws"
     ws_path_prefix = parsed.path.rstrip("/")
@@ -1296,46 +1133,6 @@ def _validate_addon_access(
         )
 
 
-async def _collect_ws_messages_loop(
-    ws: ClientConnection,
-    collection_cap: int,
-    timeout: int | float,
-    wait_for_close: bool,
-    caller_capped: bool,
-    start_time: float,
-) -> tuple[list[str], int, str]:
-    """Collect messages from an open WebSocket until a stop condition is met."""
-    collected: list[str] = []
-    total_size = 0
-    while True:
-        remaining = timeout - (time.monotonic() - start_time)
-        if remaining <= 0:
-            return collected, total_size, "timeout"
-        if len(collected) >= collection_cap:
-            # Distinguish caller-set cap from the global safety ceiling so an
-            # agent reading the response can tell "I capped this" from
-            # "ha-mcp's hard ceiling kicked in".
-            return (
-                collected,
-                total_size,
-                "message_limit" if caller_capped else "safety_ceiling",
-            )
-        if total_size >= _MAX_RESPONSE_SIZE:
-            return collected, total_size, "size_limit"
-        recv_timeout = remaining if wait_for_close else min(remaining, 2.0)
-        try:
-            message = await asyncio.wait_for(ws.recv(), timeout=recv_timeout)
-        except TimeoutError:
-            return collected, total_size, "silence" if not wait_for_close else "timeout"
-        except websockets.exceptions.ConnectionClosed:
-            return collected, total_size, "server_closed"
-        if isinstance(message, bytes):
-            continue
-        clean = ANSI_ESCAPE_RE.sub("", message)
-        collected.append(clean)
-        total_size += len(clean)
-
-
 def _tls_setup_error(e: Exception, slug: str) -> NoReturn:
     """Report a CA-store/TLS-context build failure distinctly from network errors."""
     raise_tool_error(
@@ -1441,41 +1238,6 @@ def _raise_connect_failure(
     )
 
 
-async def _run_ws_session(
-    ws_url: str,
-    headers: dict[str, str],
-    body: dict[str, Any] | str | None,
-    collection_cap: int,
-    timeout: int,
-    wait_for_close: bool,
-    caller_capped: bool,
-    ssl_context: ssl.SSLContext | None,
-) -> tuple[list[str], int, str, float]:
-    """Connect to a WebSocket URL, optionally send body, collect messages.
-
-    Returns (collected, total_size, close_reason, elapsed_seconds).
-    Exceptions from the WebSocket handshake or OS-level connect propagate to
-    the caller, which maps them to structured ToolErrors.
-    """
-    start_time = time.monotonic()
-    async with websockets.connect(
-        ws_url,
-        additional_headers=headers,
-        ping_interval=20,
-        ping_timeout=10,
-        max_size=5 * 1024 * 1024,  # 5MB max per message
-        open_timeout=10,
-        close_timeout=5,
-        ssl=ssl_context,
-    ) as ws:
-        if body is not None:
-            await ws.send(json.dumps(body) if isinstance(body, dict) else str(body))
-        collected, total_size, close_reason = await _collect_ws_messages_loop(
-            ws, collection_cap, timeout, wait_for_close, caller_capped, start_time
-        )
-    return collected, total_size, close_reason, round(time.monotonic() - start_time, 2)
-
-
 def _build_ws_result(
     slug: str,
     addon_name: str,
@@ -1489,7 +1251,7 @@ def _build_ws_result(
     debug: bool,
     ws_url: str,
     headers: dict[str, str],
-    body: dict[str, Any] | str | None,
+    body: dict[str, Any] | list[Any] | str | None,
     total_size: int,
     collection_cap: int,
 ) -> dict[str, Any]:
@@ -1501,14 +1263,14 @@ def _build_ws_result(
         except json.JSONDecodeError, ValueError:
             parsed_messages.append(msg)
 
-    sliced_messages, pagination = _slice_ws_messages(
+    sliced_messages, pagination = slice_ws_messages(
         parsed_messages, offset=message_offset, limit=message_limit
     )
 
     summary_meta: dict[str, Any] | None = None
     processed_messages: list[Any] = sliced_messages
     if summarize:
-        processed_messages, summary_meta = _summarize_ws_messages(sliced_messages)
+        processed_messages, summary_meta = summarize_ws_messages(sliced_messages)
 
     transformed = False
     pre_transform_count = len(processed_messages)
@@ -1595,6 +1357,32 @@ def _front_door_state(addon: dict[str, Any]) -> bool | None:
     return None
 
 
+def _raise_ws_handshake_failure(
+    addon: dict[str, Any],
+    slug: str,
+    path: str,
+    port: int | None,
+    status: int | None,
+    error: str,
+) -> NoReturn:
+    """Report an app's refused WebSocket handshake, whichever route carried it."""
+    suggestions = [
+        "Check that the app (add-on) supports WebSocket on this path",
+        f"Use ha_get_app(slug='{slug}') to inspect available endpoints",
+    ]
+    # 401/403 means auth was rejected, not a path-shape problem.
+    if status in (401, 403):
+        suggestions = _ws_auth_error_suggestions(addon, slug, port, status)
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.SERVICE_CALL_FAILED,
+            f"WebSocket handshake failed with '{addon.get('name', slug)}': {error}",
+            suggestions=suggestions,
+            context={"slug": slug, "path": path},
+        )
+    )
+
+
 def _ws_auth_error_suggestions(
     addon: dict[str, Any], slug: str, port: int | None, status: int
 ) -> list[str]:
@@ -1607,15 +1395,6 @@ def _ws_auth_error_suggestions(
             primary = _direct_port_auth_suggestion(slug_val)
         else:
             primary = _direct_port_rejection_suggestion()
-    elif is_running_in_addon():
-        # The app-mode route authenticates with Supervisor ingress
-        # headers, not an ingress session or HA token — do not send the
-        # caller to inspect credentials this request never carried.
-        primary = (
-            "The app (add-on) rejected the ingress-port handshake. This route "
-            "authenticates with Supervisor ingress headers; check that the "
-            "target app is running and its ingress is healthy."
-        )
     else:
         primary = (
             "The ingress session may have expired or your HA token may lack the "
@@ -1631,7 +1410,7 @@ async def _call_addon_ws(
     client: HomeAssistantClient,
     slug: str,
     path: str,
-    body: dict[str, Any] | str | None = None,
+    body: dict[str, Any] | list[Any] | str | None = None,
     timeout: int = 60,
     debug: bool = False,
     port: int | None = None,
@@ -1652,7 +1431,7 @@ async def _call_addon_ws(
         client: Home Assistant REST client
         slug: App slug (e.g., "<prefix>_esphome")
         path: WebSocket endpoint path (e.g., "/ws" for the ESPHome dashboard's command channel)
-        body: Message to send after connecting (JSON-encoded if dict, raw if string)
+        body: Message to send after connecting (JSON-encoded if an object or array, raw if a string)
         timeout: Max seconds to wait for messages (default 60)
         debug: Include diagnostic info
         port: Override port (same as HTTP tool)
@@ -1677,15 +1456,7 @@ async def _call_addon_ws(
         Dictionary with collected messages, metadata, and status.
     """
     # 1. Sanitize path
-    normalized = unquote(path).lstrip("/")
-    if ".." in normalized.split("/"):
-        raise_tool_error(
-            create_validation_error(
-                "Path contains '..' traversal component",
-                parameter="path",
-                details=f"Rejected path: {path}",
-            )
-        )
+    normalized = _app_request_target(path)
 
     # 2. Get app info and validate access
     addon_response = await get_addon_info(client, slug)
@@ -1705,10 +1476,7 @@ async def _call_addon_ws(
         ],
     )
 
-    # 3. Resolve route (direct-port / app-mode / off-host).
-    ws_url, headers = await _resolve_ws_route(client, addon, normalized, port)
-
-    # 4. Compute effective collection cap: callers may lower _MAX_WS_MESSAGES via
+    # 3. Compute effective collection cap: callers may lower _MAX_WS_MESSAGES via
     # message_limit but cannot raise it. A caller's message_limit interacts
     # with message_offset — we collect enough to satisfy `offset + limit`
     # so requesting a later window actually returns the window.
@@ -1718,77 +1486,94 @@ async def _call_addon_ws(
         requested = max(0, message_offset) + max(0, message_limit)
         collection_cap = min(_MAX_WS_MESSAGES, requested)
 
-    # Built before the try so a CA-store failure is reported as such rather
-    # than as the app being unreachable.
-    ssl_context = _build_ws_ssl_context(ws_url, client.verify_ssl, slug)
-    try:
-        collected, total_size, close_reason, elapsed = await _run_ws_session(
-            ws_url,
-            headers,
-            body,
-            collection_cap,
-            timeout,
-            wait_for_close,
-            caller_capped=message_limit is not None,
-            ssl_context=ssl_context,
-        )
-    except websockets.exceptions.InvalidHandshake as e:
-        suggestions = [
-            "Check that the app (add-on) supports WebSocket on this path",
-            f"Use ha_get_app(slug='{slug}') to inspect available endpoints",
-        ]
-        # 401/403 means auth was rejected, not a path-shape problem.
-        if isinstance(e, websockets.exceptions.InvalidStatus):
-            status = e.response.status_code
-            if status in (401, 403):
-                suggestions = _ws_auth_error_suggestions(addon, slug, port, status)
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"WebSocket handshake failed with '{addon_name}': {e!s}",
-                suggestions=suggestions,
-                context={"slug": slug, "path": path},
-            )
-        )
-    except websockets.exceptions.ConnectionClosed as e:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"WebSocket connection to '{addon_name}' closed unexpectedly: {e!s}",
-                suggestions=[
-                    "The app (add-on) may have rejected the connection or restarted",
-                    "Try again or check app (add-on) logs for errors",
-                ],
-                context={"slug": slug, "path": path},
-            )
-        )
-    except TimeoutError:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.TIMEOUT_OPERATION,
-                f"Operation 'WebSocket connection to {addon_name!r}' timed out after {timeout}s",
-                details=f"path={path}",
-                context={
-                    "slug": slug,
-                    "path": path,
-                    "operation": f"WebSocket connection to '{addon_name}'",
-                    "timeout_seconds": timeout,
-                    "direct_port": bool(port),
-                },
-                suggestions=addon_connection_failure_suggestions(
-                    client, port, slug, timed_out=True
-                ),
-            )
-        )
-    except OSError as e:
-        _raise_connect_failure(
+    caller_capped = message_limit is not None
+    # 4. Running as the app, only the component reaches the app's ingress.
+    if port is None and is_running_in_addon():
+        ws_url = f"{addon.get('ingress_entry', '')}/{normalized}"
+        headers: dict[str, str] = {}
+        if body is not None and not isinstance(body, str):
+            body = json.dumps(body)
+        reply = await ask_app_ingress(
             client,
-            e,
-            label=f"app (add-on) '{addon_name}' WebSocket",
-            url=ws_url,
-            slug=slug,
-            port=port,
+            addon,
+            normalized,
+            timeout,
+            websocket=True,
+            wait_for_close=wait_for_close,
+            message_cap=collection_cap,
+            max_bytes=_MAX_RESPONSE_SIZE,
+            **({"body": body} if body is not None else {}),
         )
+        if reply.get("handshake"):
+            _raise_ws_handshake_failure(
+                addon, slug, path, port, reply.get("status"), reply["error"]
+            )
+        collected, total_size, close_reason, elapsed = ingress_ws_messages(
+            reply, caller_capped
+        )
+    else:
+        ws_url, headers = await _resolve_ws_route(client, addon, normalized, port)
+        # Built before the try so a CA-store failure is reported as such rather
+        # than as the app being unreachable.
+        ssl_context = _build_ws_ssl_context(ws_url, client.verify_ssl, slug)
+        try:
+            collected, total_size, close_reason, elapsed = await run_ws_session(
+                ws_url,
+                headers,
+                body,
+                collection_cap,
+                timeout,
+                wait_for_close,
+                caller_capped=caller_capped,
+                ssl_context=ssl_context,
+                max_size=_MAX_RESPONSE_SIZE,
+            )
+        except websockets.exceptions.InvalidHandshake as e:
+            status = (
+                e.response.status_code
+                if isinstance(e, websockets.exceptions.InvalidStatus)
+                else None
+            )
+            _raise_ws_handshake_failure(addon, slug, path, port, status, str(e))
+        except websockets.exceptions.ConnectionClosed as e:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    f"WebSocket connection to '{addon_name}' closed unexpectedly: {e!s}",
+                    suggestions=[
+                        "The app (add-on) may have rejected the connection or restarted",
+                        "Try again or check app (add-on) logs for errors",
+                    ],
+                    context={"slug": slug, "path": path},
+                )
+            )
+        except TimeoutError:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.TIMEOUT_OPERATION,
+                    f"Operation 'WebSocket connection to {addon_name!r}' timed out after {timeout}s",
+                    details=f"path={path}",
+                    context={
+                        "slug": slug,
+                        "path": path,
+                        "operation": f"WebSocket connection to '{addon_name}'",
+                        "timeout_seconds": timeout,
+                        "direct_port": bool(port),
+                    },
+                    suggestions=addon_connection_failure_suggestions(
+                        client, port, slug, timed_out=True
+                    ),
+                )
+            )
+        except OSError as e:
+            _raise_connect_failure(
+                client,
+                e,
+                label=f"app (add-on) '{addon_name}' WebSocket",
+                url=ws_url,
+                slug=slug,
+                port=port,
+            )
 
     return _build_ws_result(
         slug=slug,
@@ -2119,7 +1904,7 @@ def _build_http_result(
     addon_name: str,
     slug: str,
     url: str,
-    headers: dict[str, str],
+    headers: httpx.Headers,
     debug: bool,
     pagination_meta: dict[str, Any] | None,
     transformed: bool,
@@ -2141,7 +1926,10 @@ def _build_http_result(
     if debug:
         result["_debug"] = {
             "url": url,
-            "request_headers": dict(headers),
+            "request_headers": {
+                name.decode("ascii"): value.decode(headers.encoding)
+                for name, value in headers.raw
+            },
             "response_headers": dict(response.headers),
         }
     if pagination_meta:
@@ -2277,13 +2065,11 @@ async def _call_addon_api(
 
     Routing is picked per install variant (see `_resolve_http_route`):
 
-    - **Ingress (default), off-host**: tunnels through HA Core's
-      `/api/hassio_ingress/<token>/...` proxy with a per-call Supervisor
-      session cookie. The path that makes off-host (PyPI/uvx) installs work.
-    - **Ingress (default), HA app**: hits the app container's
-      ingress port directly with the `core.ingress` source headers. Avoids
-      the Supervisor `/core` proxy hop that would otherwise demand
-      `Authorization: Bearer $SUPERVISOR_TOKEN` on top of the cookie.
+    - **Ingress (default)**: Core's `/api/hassio_ingress/<token>/...` view,
+      with a session Core opens for this client's user.
+    - **Ingress (default), HA app**: Supervisor gives an app no ingress
+      session, so the ha_mcp_tools component sends the request through
+      Core's view; without it the call is refused with the install hint.
     - **Direct port** (when `port` is set): connects to
       `http://<addon_ip>:<port>/...` for apps that expose mapped ports
       (e.g. Node-RED on 1880). Only works when the MCP host shares HA's
@@ -2294,7 +2080,7 @@ async def _call_addon_api(
         slug: App slug (e.g., "<prefix>_nodered")
         path: API path relative to app root (e.g., "/flows")
         method: HTTP method (GET, POST, PUT, DELETE, PATCH)
-        body: Request body for POST/PUT/PATCH (dict, list, or pre-encoded JSON string)
+        body: Request body for POST/PUT/PATCH (dict, list, or pre-encoded text)
         timeout: Request timeout in seconds (default 30)
         port: Override port to connect to (e.g., direct access port instead of ingress port)
         offset: Skip this many items in array responses (default 0)
@@ -2311,19 +2097,12 @@ async def _call_addon_api(
         extra_headers: Optional caller-supplied request headers. Ingress route
             headers override matching caller values; direct-port routes add no
             internal headers. When a body is supplied, its derived
-            `Content-Type` overrides a caller value. Use this for app API
+            `Content-Type` overrides a caller value for structured JSON, while
+            a pre-encoded string keeps its explicit media type. Use this for app API
             requirements like Node-RED's `Node-RED-Deployment-Type` header.
     """
     # 1. Sanitize path to prevent traversal attacks (including URL-encoded)
-    normalized = unquote(path).lstrip("/")
-    if ".." in normalized.split("/"):
-        raise_tool_error(
-            create_validation_error(
-                "Path contains '..' traversal component",
-                parameter="path",
-                details=f"Rejected path: {path}",
-            )
-        )
+    normalized = _app_request_target(path)
 
     # 2. Get app info and validate access
     addon_response = await get_addon_info(client, slug)
@@ -2344,35 +2123,72 @@ async def _call_addon_api(
         ],
     )
 
-    # 3. Resolve route (direct-port / app-mode / off-host).
-    url, headers = await _resolve_http_route(client, addon, normalized, port)
-
-    # 4. Layer caller headers under any ingress routing headers. Direct-port
-    # routes have no internal headers; ingress route identity always wins on
-    # collision. Content-Type is derived from the body below, when present.
-    if extra_headers:
-        merged = dict(extra_headers)
-        merged.update(headers)
-        headers = merged
-
-    # 5. Set content type based on body type
+    # 3. Body framing. HTTP header names are case-insensitive. A structured body
+    # is JSON; a pre-encoded string keeps the caller's media type, else JSON.
+    request_headers = httpx.Headers(extra_headers)
     if isinstance(body, dict | list):
-        headers["Content-Type"] = "application/json"
-        request_content = json.dumps(body).encode()
+        request_headers["Content-Type"] = "application/json"
+        body = json.dumps(body)
     elif isinstance(body, str):
-        headers["Content-Type"] = "application/json"
-        request_content = body.encode()
-    else:
-        request_content = None
+        request_headers.setdefault("Content-Type", "application/json")
 
+    # 4. Running as the app, only the component reaches the app's ingress.
+    if port is None and is_running_in_addon():
+        url = f"{addon.get('ingress_entry', '')}/{normalized}"
+        reply = await ask_app_ingress(
+            client,
+            addon,
+            normalized,
+            timeout,
+            method=method.upper(),
+            headers=dict(request_headers),
+            **({"body": body} if body is not None else {}),
+        )
+        response = ingress_http_response(reply, method.upper(), url)
+    else:
+        response = await _send_app_http(
+            client, addon, normalized, port, method, request_headers, body, timeout
+        )
+    return _app_http_result(
+        response,
+        addon,
+        path,
+        port,
+        url=str(response.request.url),
+        request_headers=request_headers,
+        debug=debug,
+        offset=offset,
+        limit=limit,
+        python_transform=python_transform,
+        raw=raw,
+    )
+
+
+async def _send_app_http(
+    client: HomeAssistantClient,
+    addon: dict[str, Any],
+    normalized: str,
+    port: int | None,
+    method: str,
+    request_headers: httpx.Headers,
+    body: str | None,
+    timeout: int,
+) -> httpx.Response:
+    """Send the request by the app's own port or Core's ingress view."""
+    slug = addon["slug"]
+    addon_name = addon.get("name", slug)
+    path = normalized
+    url, headers = await _resolve_http_route(client, addon, normalized, port)
+    # Routing headers belong to the selected route.
+    request_headers.update(headers)
     addon_http_client = build_addon_http_client(client, timeout, slug)
     try:
         async with addon_http_client as http_client:
             response = await http_client.request(
                 method=method.upper(),
                 url=url,
-                headers=headers,
-                content=request_content,
+                headers=request_headers,
+                content=body,
             )
     except (httpx.ConnectError, httpx.ConnectTimeout) as e:
         _raise_connect_failure(
@@ -2401,10 +2217,30 @@ async def _call_addon_api(
                 ),
             )
         )
-    # 6. Parse response body
+    return response
+
+
+def _app_http_result(
+    response: httpx.Response,
+    addon: dict[str, Any],
+    path: str,
+    port: int | None,
+    *,
+    url: str,
+    request_headers: httpx.Headers,
+    debug: bool,
+    offset: int,
+    limit: int | None,
+    python_transform: str | None,
+    raw: bool,
+) -> dict[str, Any]:
+    """Shape the app's HTTP answer, whichever route carried it."""
+    slug = addon["slug"]
+    addon_name = addon.get("name", slug)
+    # 1. Parse response body
     response_data: Any = _parse_response_body(response)
 
-    # 7. Apply offset/limit slicing to array responses
+    # 2. Apply offset/limit slicing to array responses
     pagination_meta: dict[str, Any] | None = None
     if isinstance(response_data, list) and (offset > 0 or limit is not None):
         total_items = len(response_data)
@@ -2417,14 +2253,14 @@ async def _call_addon_api(
             "returned": len(response_data),
         }
 
-    # 8. python_transform (optional) — runs after slicing, before size cap,
+    # 3. python_transform (optional) — runs after slicing, before size cap,
     # so an agent can narrow a large response down under the limit.
     transformed = False
     if python_transform is not None:
         response_data = _apply_response_transform(response_data, python_transform)
         transformed = True
 
-    # 9. Truncate large responses (skipped in raw mode)
+    # 4. Truncate large responses (skipped in raw mode)
     response_data, truncated = _truncate_http_response(response_data, raw)
 
     result = _build_http_result(
@@ -2433,7 +2269,7 @@ async def _call_addon_api(
         addon_name,
         slug,
         url,
-        headers,
+        request_headers,
         debug,
         pagination_meta,
         transformed,
@@ -2443,13 +2279,22 @@ async def _call_addon_api(
     return result
 
 
+def _tool_error_payload(exc: ToolError) -> dict[str, Any] | None:
+    """The structured error a ToolError carries, when it carries one."""
+    try:
+        payload = json.loads(str(exc))
+    except ValueError:
+        return None
+    return payload if isinstance(payload.get("error"), dict) else None
+
+
 class AddOnTools:
     """Encapsulates app (add-on) management logic for ha_get_app and ha_manage_app.
 
     ha_manage_app supports five mutually exclusive modes: lifecycle
     (install/start/stop/restart/rebuild/update/uninstall), store-repository
-    (add_repository/remove_repository), config
-    (options/network/boot/auto_update/watchdog), proxy (path-based HTTP or
+    (add_repository/remove_repository), config (configuration, or the partial
+    options/network/boot/auto_update/watchdog), proxy (path-based HTTP or
     WebSocket), and array-patch (fetch-modify-post on a JSON array endpoint).
     """
 
@@ -2485,27 +2330,6 @@ class AddOnTools:
         return result
 
     @staticmethod
-    def _build_config_payload(
-        options: dict[str, Any] | None,
-        network: dict[str, Any] | None,
-        boot: str | None,
-        auto_update: bool | None,
-        watchdog: bool | None,
-    ) -> dict[str, Any]:
-        config_data: dict[str, Any] = {}
-        if options:
-            config_data["options"] = options
-        if network:
-            config_data["network"] = network
-        if boot is not None:
-            config_data["boot"] = boot
-        if auto_update is not None:
-            config_data["auto_update"] = auto_update
-        if watchdog is not None:
-            config_data["watchdog"] = watchdog
-        return config_data
-
-    @staticmethod
     def _validate_manage_mode(path: str | None, config_data: dict[str, Any]) -> None:
         if path is not None and path == "":
             raise_tool_error(
@@ -2519,7 +2343,7 @@ class AddOnTools:
             raise_tool_error(
                 create_validation_error(
                     "Cannot combine 'path' (proxy mode) with config parameters "
-                    "(options/network/boot/auto_update/watchdog). Use one mode at a time.",
+                    "including configuration. Use one mode at a time.",
                     parameter="path",
                 )
             )
@@ -2527,7 +2351,7 @@ class AddOnTools:
             raise_tool_error(
                 create_validation_error(
                     "Must provide either 'path' for proxy mode or at least one config parameter "
-                    "(options/network/boot/auto_update/watchdog) for config mode.",
+                    "such as configuration or options for config mode.",
                     parameter="path",
                 )
             )
@@ -2544,6 +2368,12 @@ class AddOnTools:
         "restart": ("/addons/{slug}/restart", 120),
         "uninstall": ("/addons/{slug}/uninstall", 120),
     }
+
+    # The lifecycle actions that stop the app while they run. Supervisor itself
+    # refuses an app updating itself.
+    _SELF_STOPPING_ACTIONS: ClassVar[frozenset[str]] = frozenset(
+        {"uninstall", "stop", "restart", "rebuild"}
+    )
 
     # Store-repository actions operate on the store, not an installed app (add-on),
     # so they take a repository URL/slug via the `repository` param instead of
@@ -2567,13 +2397,11 @@ class AddOnTools:
     # builds no image, so it does not need the 1800s install/update budget.
     _CHECK_UPDATES_TIMEOUT: ClassVar[int] = 300
 
-    async def _reject_self_update_in_addon(self, slug: str) -> None:
-        """Reject only the direct Supervisor update that would update this app.
+    async def _reject_self_change_in_addon(self, slug: str, operation: str) -> None:
+        """HA-MCP's policy: inside the app, do not change or stop that app.
 
-        Supervisor identifies direct requests by app token and forbids an app
-        from updating itself. Its Core proxy also blocks privileged
-        ``supervisor/*`` and ``hassio/*`` WebSocket commands from apps, so
-        there is no safe programmatic fallback from this process.
+        Supervisor allows it, but the call ends or reconfigures the server that
+        has to report its result. The Apps UI remains.
         """
         response = await _supervisor_api_call(self._client, "/addons/self/info")
         self_info = response.get("result")
@@ -2582,31 +2410,31 @@ class AddOnTools:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.SERVICE_CALL_FAILED,
-                    "Supervisor returned no app identity; refusing an update "
+                    f"Supervisor returned no app identity; refusing to {operation} an app "
                     "that could target the running ha-mcp app.",
                     context={"slug": slug, "endpoint": "/addons/self/info"},
                     suggestions=[
-                        "Use the Home Assistant Apps UI to update the target app",
+                        f"Use the Home Assistant Apps UI to {operation} the target app",
                         "Check Supervisor logs for the missing self app identity",
                     ],
                 )
             )
-        if slug != self_slug:
+        if slug not in ("self", self_slug):
             return
+        suggestions = [f"Use the Home Assistant Apps UI to {operation} the ha-mcp app"]
         raise_tool_error(
             create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"App (add-on) {slug} cannot update itself while ha-mcp is "
-                "running inside that app.",
-                context={"slug": slug, "self_slug": self_slug},
-                suggestions=[
-                    "Update the ha-mcp app from the Home Assistant Apps UI",
-                    "After ha-mcp restarts, verify its version with ha_get_app",
-                ],
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"HA-MCP does not {operation} the app it runs in ({self_slug}): the "
+                "call would stop or reconfigure this server before it reports back.",
+                context={"slug": slug, "self_slug": self_slug, "parameter": "slug"},
+                suggestions=suggestions,
             )
         )
 
-    async def _execute_action_mode(self, slug: str, action: str) -> dict[str, Any]:
+    async def _execute_action_mode(
+        self, slug: str, action: str, action_options: dict[str, Any] | None
+    ) -> dict[str, Any]:
         """Run a Supervisor app (add-on) lifecycle action (install/start/stop/etc.).
 
         Powers the "install the engine for the user" flow: an LLM can install
@@ -2624,11 +2452,28 @@ class AddOnTools:
                 )
             )
         endpoint = endpoint_tmpl.format(slug=slug)
-        if key == "update" and is_running_in_addon():
-            await self._reject_self_update_in_addon(slug)
-        await _supervisor_api_call(
-            self._client, endpoint, method="POST", timeout=timeout
-        )
+        if key in self._SELF_STOPPING_ACTIONS and is_running_in_addon():
+            await self._reject_self_change_in_addon(slug, key)
+        try:
+            await _supervisor_api_call(
+                self._client,
+                endpoint,
+                method="POST",
+                timeout=timeout,
+                data=action_options,
+            )
+        except ToolError as exc:
+            # Supervisor refuses an app updating itself; its update entity
+            # installs the update instead.
+            payload = _tool_error_payload(exc)
+            if key == "update" and is_running_in_addon() and payload:
+                payload["error"].setdefault("suggestions", []).insert(
+                    0,
+                    "If this is the ha-mcp app itself, use ha_manage_updates to "
+                    "install its update through its update entity, then reconnect.",
+                )
+                raise tool_error_from_response(payload) from exc
+            raise
         return {
             "success": True,
             "action": key,
@@ -2980,89 +2825,94 @@ class AddOnTools:
             )
         )
 
-    @staticmethod
-    def _reject_sentinel_options(options: dict[str, Any]) -> None:
-        """Reject redaction sentinels before any merge/write (#2157).
-
-        A caller round-tripping a redacted ha_get_app read must not
-        overwrite a live credential with the placeholder string. Omitting
-        the key keeps the current value (writes merge server-side). Active
-        regardless of the redact_secrets toggle: a sentinel captured while
-        redaction was on must not overwrite a credential after the operator
-        turns it off.
-        """
-        sentinel_keys = sentinel_option_keys(options)
-        if sentinel_keys:
-            raise_tool_error(
-                create_validation_error(
-                    "options contains redaction placeholder values for: "
-                    f"{', '.join(sentinel_keys)}. These came from a "
-                    "redacted read, not real values — omit these keys to "
-                    "keep the current values, or submit the real value.",
-                    parameter="options",
-                )
+    async def _save_protection(
+        self, slug: str, protected: bool, *, saved: list[str]
+    ) -> None:
+        """Set protection mode; a failure names the settings already saved."""
+        try:
+            await _supervisor_api_call(
+                self._client,
+                f"/addons/{slug}/security",
+                method="POST",
+                data={"protected": protected},
             )
+        except ToolError as exc:
+            payload = _tool_error_payload(exc)
+            if not saved or payload is None:
+                raise
+            payload["saved_fields"] = saved
+            # A lost reply may hide an applied change; only a read can tell.
+            key = (
+                "unconfirmed" if payload.get("outcome") == "unknown" else "not_applied"
+            )
+            payload[key] = ["protected"]
+            raise tool_error_from_response(payload) from exc
 
     async def _execute_config_mode(
-        self,
-        slug: str,
-        config_data: dict[str, Any],
+        self, slug: str, config_data: dict[str, Any], *, merge: bool
     ) -> dict[str, Any]:
+        if is_running_in_addon():
+            await self._reject_self_change_in_addon(slug, "configure")
         ignored_fields: list[str] = []
-        if "options" in config_data:
-            self._reject_sentinel_options(config_data["options"])
-            info_result = await _supervisor_api_call(
-                self._client, f"/addons/{slug}/info"
-            )
-            addon_info = info_result.get("result", {})
-
-            # Merge caller's options into current options (fixes partial-update
-            # rejection). Supervisor validates the full options dict against the
-            # app (add-on) schema, so callers must always submit all required fields —
-            # merging makes that transparent.
-            current_options: dict = addon_info.get("options") or {}
-            merged_options = _merge_options(current_options, config_data["options"])
-
-            # Both the live current options and the merged result are
-            # secret-bearing; remember them for the global known-value
-            # scrub (this path fetches info directly, bypassing
-            # get_addon_info's harvesting). The merged copy carries any
-            # secret the caller is submitting right now — without it a
-            # freshly written secret stays unknown to the scrub until some
-            # later read harvests it.
-            schema_ui: list | None = addon_info.get("schema")
-            if redaction_enabled() and isinstance(schema_ui, list):
-                register_known_secret_values(
-                    collect_addon_secret_values(current_options, schema_ui, slug)
-                    | collect_addon_secret_values(merged_options, schema_ui, slug)
+        # The parameter the caller named the options in.
+        parameter = "options" if merge else "configuration"
+        options = config_data.get("options")
+        if options is not None:
+            if not isinstance(options, dict):
+                raise_tool_error(
+                    create_validation_error(
+                        "App options must be an object or null.",
+                        parameter=parameter,
+                    )
                 )
+            reject_redacted_options(options, parameter)
+            info = await _supervisor_api_call(self._client, f"/addons/{slug}/info")
+            candidate, ignored_fields = prepare_app_options(
+                slug, info["result"], options, merge=merge
+            )
+            config_data["options"] = candidate
+            if candidate:
+                # Supervisor interprets an empty validation payload as "use the
+                # saved options". The write endpoint validates an empty replacement.
+                validation = await _supervisor_api_call(
+                    self._client,
+                    f"/addons/{slug}/options/validate",
+                    method="POST",
+                    data=candidate,
+                )
+                verdict = validation["result"]
+                if verdict.get("valid") is not True:
+                    raise_tool_error(
+                        create_validation_error(
+                            verdict.get("message")
+                            or "Supervisor did not validate the proposed options.",
+                            parameter=parameter,
+                            context={"slug": slug},
+                            suggestions=[
+                                f"Check the options against ha_get_app(slug='{slug}')'s schema",
+                            ],
+                        )
+                    )
 
-            # Pre-write schema check: identify fields not in the app's schema.
-            # Supervisor silently drops unknown fields on write; surfacing them
-            # here lets the caller correct mistakes before any state is changed.
-            if schema_ui is not None:
-                allowed_keys = {item["name"] for item in schema_ui if "name" in item}
-                ignored_fields = [
-                    k for k in config_data["options"] if k not in allowed_keys
-                ]
-                for k in ignored_fields:
-                    merged_options.pop(k, None)
-
-            config_data["options"] = merged_options
-
-        await _supervisor_api_call(
-            self._client,
-            f"/addons/{slug}/options",
-            method="POST",
-            data=config_data,
-        )
+        # Protection mode is saved by its own endpoint, as the Apps page does.
+        protected = config_data.pop("protected", None)
+        if config_data:
+            await _supervisor_api_call(
+                self._client,
+                f"/addons/{slug}/options",
+                method="POST",
+                data=config_data,
+            )
+        if protected is not None:
+            await self._save_protection(slug, protected, saved=list(config_data))
+            config_data["protected"] = protected
         submitted_fields = list(config_data.keys())
-        if {"options", "network"} & config_data.keys():
+        if {"options", "network", "audio_input", "audio_output"} & config_data.keys():
             response: dict = {
                 "status": "pending_restart",
                 "message": (
                     f"Configuration submitted for app (add-on) '{slug}'. "
-                    "Restart the app for options/network changes to take effect."
+                    "Start or restart the app for configuration changes to take effect."
                 ),
                 "submitted_fields": submitted_fields,
             }
@@ -3375,7 +3225,7 @@ class AddOnTools:
         self,
         *,
         method: str,
-        body: dict[str, Any] | str | None,
+        body: dict[str, Any] | list[Any] | str | None,
         debug: bool,
         port: int | None,
         offset: int,
@@ -3414,7 +3264,7 @@ class AddOnTools:
         self,
         slug: str,
         path: str,
-        body: dict[str, Any] | str | None,
+        body: dict[str, Any] | list[Any] | str | None,
         debug: bool,
         port: int | None,
         wait_for_close: bool,
@@ -3447,7 +3297,7 @@ class AddOnTools:
         slug: str,
         path: str,
         method: str,
-        body: dict[str, Any] | str | None,
+        body: dict[str, Any] | list[Any] | str | None,
         debug: bool,
         port: int | None,
         offset: int,
@@ -3497,7 +3347,7 @@ class AddOnTools:
         slug: str,
         path: str | None,
         method: str,
-        body: dict[str, Any] | str | None,
+        body: dict[str, Any] | list[Any] | str | None,
         debug: bool,
         port: int | None,
         offset: int,
@@ -3517,9 +3367,12 @@ class AddOnTools:
         request_headers: dict[str, str] | None,
         action: str | None = None,
         repository: str | None = None,
+        configuration: dict[str, Any] | None = None,
+        action_options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        config_data = self._build_config_payload(
-            options, network, boot, auto_update, watchdog
+        validate_action_options(action, action_options, self._ACTION_ENDPOINTS)
+        config_data = build_config_payload(
+            options, network, boot, auto_update, watchdog, configuration
         )
         proxy_overrides = self._proxy_overrides_basic(
             method, body, debug, port, offset, limit, websocket
@@ -3579,7 +3432,7 @@ class AddOnTools:
             self._reject_action_mode_conflicts(
                 action, path, config_data, proxy_overrides
             )
-            return await self._execute_action_mode(slug, action)
+            return await self._execute_action_mode(slug, action, action_options)
 
         self._validate_manage_mode(path, config_data)
 
@@ -3600,7 +3453,9 @@ class AddOnTools:
                 array_patch=array_patch,
                 request_headers=request_headers,
             )
-            return await self._execute_config_mode(slug, config_data)
+            return await self._execute_config_mode(
+                slug, config_data, merge=configuration is None
+            )
 
         # _call_addon_ws does not accept caller headers — reject the combo rather
         # than silently dropping them (matches the fail-loud-on-misroute pattern
@@ -3782,9 +3637,9 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             ),
         ] = "GET",
         body: Annotated[
-            dict[str, Any] | str | None,
+            dict[str, Any] | list[dict[str, Any]] | str | None,
             Field(
-                description="Proxy mode only. Request body for POST/PUT/PATCH — or, with websocket=True, the initial WebSocket message. Pass a JSON object or JSON string.",
+                description="Proxy mode only. Request body for POST/PUT/PATCH — or, with websocket=True, the initial WebSocket message. Pass a JSON object, a list of objects, or pre-encoded text. For other arrays pass a JSON string. For HTTP set a custom media type in request_headers.",
                 default=None,
             ),
         ] = None,
@@ -3877,11 +3732,29 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
                 default=None,
             ),
         ] = None,
+        configuration: Annotated[
+            dict[str, Any] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description=(
+                    "Config mode: app settings as the Apps page saves them; give only the "
+                    "settings to change. 'options' here replaces the app's whole options "
+                    "object, so an optional key left out is unset, and options=null "
+                    "restores the defaults. Also takes network, boot, auto_update, "
+                    "watchdog, ingress_panel, audio_input, audio_output and protected "
+                    "(protection mode; Supervisor lets only its admin role change it, "
+                    "so it refuses the HA-MCP app's manager role). Not combined with "
+                    "the options, network, boot, "
+                    "auto_update or watchdog parameters. ha_get_app(slug) shows the "
+                    "schema, its translations and boot_config."
+                )
+            ),
+        ] = None,
         options: Annotated[
             dict[str, Any] | None,
             JSON_STRING_COERCION,
             Field(
-                description="Config mode: App (add-on) configuration values (the 'Configuration' tab in the UI).",
+                description="Partial app options. A null top-level option removes that key. Read the app's schema and translated option help with ha_get_app(slug).",
                 default=None,
             ),
         ] = None,
@@ -3900,7 +3773,7 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
         boot: Annotated[
             str | None,
             Field(
-                description="Config mode: Boot strategy — 'auto' (start with HA) or 'manual'.",
+                description="Config mode: Supervisor boot setting. Read this app's boot and boot_config with ha_get_app(slug) for its current setting and restrictions.",
                 default=None,
             ),
         ] = None,
@@ -3941,11 +3814,26 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
                     "Useful for app-specific requirements such as Node-RED's "
                     "`Node-RED-Deployment-Type: full`. Ingress routing headers "
                     "override caller values on Ingress routes; direct-port calls "
-                    "have no internal routing headers. `Content-Type` is derived "
-                    "from the body when supplied. Not valid in config or websocket "
+                    "have no internal routing headers. `Content-Type` is JSON for structured bodies "
+                    "and defaults to JSON for strings unless explicitly supplied. Not valid in config or websocket "
                     "mode."
                 ),
                 default=None,
+            ),
+        ] = None,
+        action_options: Annotated[
+            dict[str, Any] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description=(
+                    "Payload for a lifecycle action, sent to Supervisor's action "
+                    "endpoint as given; Supervisor refuses keys the action does not "
+                    "take. update: backup=true backs the app up first. uninstall: "
+                    "remove_config=true also deletes the app's own config folder "
+                    "(/addon_configs/<slug>) when it uses one; the app's data is "
+                    "always removed. rebuild: force=true. Actions wait for "
+                    "completion, so background=true is refused."
+                )
             ),
         ] = None,
         action: Annotated[
@@ -3985,15 +3873,16 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
         """Manage Home Assistant apps (add-ons) or proxy an app API.
 
         For app inventory, status, and Supervisor metadata, call ``ha_get_app``
-        first; use proxy mode here for documented app-specific read APIs, and
+        first; use proxy mode here for documented app-specific APIs and forms, and
         do not infer private app API schemas.
 
         Use exactly one mode: lifecycle/store action, configuration fields,
         ``path`` proxy, or ``path`` with ``array_patch``.
 
-        Requires Home Assistant OS or Supervised. When ha-mcp itself runs as an
-        app it cannot update its own running slug; update ha-mcp from the Home
-        Assistant Apps UI. ``options`` merges top-level keys and one nested
+        Requires Home Assistant OS or Supervised. When ha-mcp runs as an app, it
+        does not change, stop or update the app it runs in (use the Apps UI, or
+        ha_manage_updates for its update), and it reaches another app's Ingress
+        only through the ha_mcp_tools component. ``options`` merges top-level keys and one nested
         mapping level; supply complete values for deeper nested mappings
         because they are replaced. Prefer Ingress: direct-port access requires
         a shared container network and may require weakening the target app
@@ -4019,6 +3908,7 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             message_offset=message_offset,
             summarize=summarize,
             python_transform=python_transform,
+            configuration=configuration,
             options=options,
             network=network,
             boot=boot,
@@ -4027,5 +3917,6 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             array_patch=array_patch,
             request_headers=request_headers,
             action=action,
+            action_options=action_options,
             repository=repository,
         )

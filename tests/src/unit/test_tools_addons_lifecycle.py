@@ -62,7 +62,48 @@ def _store(*apps: StoreAddon) -> dict[str, Any]:
     return StoreInfo(repositories=[], addons=list(apps)).to_dict()
 
 
+class TestOwnAndProxyAppSettings:
+    @pytest.mark.parametrize("slug", [SLUG, "self"])
+    async def test_running_server_settings_stay_under_operator_control(
+        self, app_route: Route, slug: str
+    ) -> None:
+        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+        denied = await rejected_call_body(
+            manage(app_route.client, slug=slug, configuration={"watchdog": True})
+        )
+        assert "Apps UI" in denied["error"]["suggestion"]
+        assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
+
+    @pytest.mark.parametrize(
+        "slug", ["local_ha_mcp_webhook_proxy", "local_ha_mcp_webhook_proxy_dev"]
+    )
+    async def test_webhook_proxy_settings_can_be_changed(
+        self, route: Route, slug: str
+    ) -> None:
+        endpoint = f"/addons/{slug}/options"
+        route.supervisor.answer("POST", endpoint, {})
+        await manage(route.client, slug=slug, configuration={"watchdog": True})
+        assert route.supervisor.sent("POST", endpoint) == [{"watchdog": True}]
+
+
 class TestLifecycleActions:
+    @pytest.mark.parametrize(
+        ("action", "settings", "endpoint"),
+        [
+            ("update", {"backup": True}, f"/store/addons/{SLUG}/update"),
+            ("uninstall", {"remove_config": True}, f"/addons/{SLUG}/uninstall"),
+            ("rebuild", {"force": True}, f"/addons/{SLUG}/rebuild"),
+        ],
+    )
+    async def test_lifecycle_options_reach_the_native_action(
+        self, core_route: Route, action: str, settings: dict, endpoint: str
+    ) -> None:
+        core_route.supervisor.answer("POST", endpoint, {})
+        await manage(
+            core_route.client, slug=SLUG, action=action, action_options=settings
+        )
+        assert core_route.supervisor.sent("POST", endpoint) == [settings]
+
     async def test_install_posts_to_the_store_with_a_json_body(
         self, route: Route
     ) -> None:
@@ -83,34 +124,64 @@ class TestLifecycleActions:
         assert result["action"] == "start"
         assert core_route.supervisor.requests == [("POST", f"/addons/{SLUG}/start")]
 
-    async def test_inside_the_app_updating_itself_is_refused_with_guidance(
+    async def test_inside_the_app_updating_itself_gets_supervisors_refusal_and_guidance(
         self, app_route: Route
     ) -> None:
-        """Supervisor forbids an app updating itself; nothing is sent."""
-        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+        """Supervisor refuses an app updating itself; the update entity can."""
+        update = f"/store/addons/{SLUG}/update"
+        app_route.supervisor.refuse(
+            "POST", update, f"App {SLUG} can't update itself!", status=403
+        )
 
         body = await rejected_call_body(
             manage(app_route.client, slug=SLUG, action="update")
         )
 
-        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert "can't update itself" in body["error"]["message"]
+        assert "ha_manage_updates" in body["error"]["suggestions"][0]
+        assert app_route.supervisor.requests == [("POST", update)]
+
+    @pytest.mark.parametrize("action", ["stop", "restart", "rebuild", "uninstall"])
+    async def test_inside_the_app_stopping_itself_is_refused_as_a_policy(
+        self, app_route: Route, action: str
+    ) -> None:
+        """Supervisor allows it, but the call would end the server answering it."""
+        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+
+        body = await rejected_call_body(
+            manage(app_route.client, slug="self", action=action)
+        )
+
+        assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
         assert body["self_slug"] == SLUG
-        assert any("Apps UI" in s for s in body["error"]["suggestions"])
+        assert "Apps UI" in body["error"]["suggestion"]
         assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
 
-    async def test_inside_the_app_another_apps_update_goes_ahead(
+    async def test_inside_the_app_a_missing_identity_refuses_rather_than_guesses(
         self, app_route: Route
     ) -> None:
-        update = "/store/addons/core_ssh/update"
-        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
-        app_route.supervisor.answer("POST", update, {})
+        app_route.supervisor.answer("GET", "/addons/self/info", None)
 
-        result = await manage(app_route.client, slug="core_ssh", action="update")
+        body = await rejected_call_body(
+            manage(app_route.client, slug="core_ssh", action="stop")
+        )
+
+        assert "no app identity" in body["error"]["message"]
+        assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
+
+    async def test_inside_the_app_stopping_another_app_goes_ahead(
+        self, app_route: Route
+    ) -> None:
+        stop = "/addons/core_ssh/stop"
+        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+        app_route.supervisor.answer("POST", stop, {})
+
+        result = await manage(app_route.client, slug="core_ssh", action="stop")
 
         assert result["success"] is True
         assert app_route.supervisor.requests == [
             ("GET", "/addons/self/info"),
-            ("POST", update),
+            ("POST", stop),
         ]
 
     async def test_outside_the_app_an_update_asks_for_no_identity(

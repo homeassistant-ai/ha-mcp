@@ -156,8 +156,9 @@ Run it **from your fork only**. The job refuses to run in
      swap. Supervisor builds the app on the instance from your checkout.
      For each later commit, stage again with a higher version (commit in
      the same `/tmp/app-repo`), push, run
-     `ha_manage_app(action="check_updates")`, and update the app from
-     Settings → Apps: an app cannot update itself through its own MCP.
+     `ha_manage_app(action="check_updates")`, then use `ha_manage_updates`
+     to list and install the app's update by entity ID, or use Settings → Apps.
+     Reconnect after the server restarts and check the installed version.
    - Standalone server (`server=standalone` or `oauth`): push the commit to
      the run's ref in your fork:
      ```bash

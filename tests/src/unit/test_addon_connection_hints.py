@@ -115,21 +115,25 @@ async def test_connect_timeout_preserves_route_guidance(
 
 
 @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
-@pytest.mark.parametrize("direct", [False, True], ids=["ingress", "direct-port"])
 async def test_app_timeout_does_not_change_listener_auth(
     hass: HomeAssistant,
     app_route: Route,
     quick_app_http: None,
     websocket: bool,
-    direct: bool,
 ) -> None:
-    """A connected app timing out must not prompt disabling authentication."""
+    """A connected app timing out on its own port must not prompt disabling
+    authentication."""
     app_route.supervisor.running(ESPHOME)
     app_route.target.hang = True
-    port = app_route.target.port if direct else None
     before = timers(hass)
     call = asyncio.create_task(
-        manage(app_route.client, slug=ESPHOME, path="/", port=port, websocket=websocket)
+        manage(
+            app_route.client,
+            slug=ESPHOME,
+            path="/",
+            port=app_route.target.port,
+            websocket=websocket,
+        )
     )
     await app_route.target.arrived.wait()
     if websocket:

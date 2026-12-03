@@ -22,7 +22,7 @@ from aiohasupervisor.models import (
     StoreAddon,
     StoreInfo,
 )
-from aiohasupervisor.models.addons import AddonsList
+from aiohasupervisor.models.addons import AddonsConfigValidate, AddonsList
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_EMPTY, REDACTED_SET, known_secret_values
@@ -40,10 +40,12 @@ OPTIONS = f"/addons/{SLUG}/options"
 LIVE_SECRET = "github_pat_LIVESECRETVALUE"
 
 
-def _field(name: str, type_: str = "string", **extra: Any) -> dict[str, Any]:
+def _field(
+    name: str, type_: str = "string", *, required: bool = True, **extra: Any
+) -> dict[str, Any]:
     """One entry of an app's ``schema`` as Supervisor renders it for the UI
-    (``UiOptions``): a required option of ``type_``."""
-    return {"name": name, "required": True, "type": type_} | extra
+    (``UiOptions``): an option of ``type_``."""
+    return {"name": name, "required": required, "type": type_} | extra
 
 
 SECRET_SCHEMA = [
@@ -258,6 +260,71 @@ class TestListings:
 
 
 class TestConfigMode:
+    async def test_clearing_one_optional_setting_preserves_its_siblings(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(
+            options={"name": "keep", "labels": ["office"]},
+            schema=[_field("name"), _field("labels", multiple=True, required=False)],
+        )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        await manage(core_route.client, slug=SLUG, options={"labels": None})
+        assert core_route.supervisor.sent("POST", OPTIONS) == [
+            {"options": {"name": "keep"}}
+        ]
+
+    async def test_native_configuration_can_replace_options_and_clear_audio(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(
+            options={"kept": "old", "optional": "omit"},
+            schema=[_field("kept"), _field("optional", required=False)],
+        )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            configuration={
+                "options": {"kept": "new"},
+                "audio_input": None,
+                "ingress_panel": False,
+            },
+        )
+        assert core_route.supervisor.sent("POST", OPTIONS + "/validate") == [
+            {"kept": "new"}
+        ]
+        assert core_route.supervisor.sent("POST", OPTIONS) == [
+            {"options": {"kept": "new"}, "audio_input": None, "ingress_panel": False}
+        ]
+
+    async def test_supervisor_validation_failure_prevents_an_option_write(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(
+            options={"name": "original"}, schema=[_field("name")]
+        )
+        core_route.supervisor.answer(
+            "POST",
+            OPTIONS + "/validate",
+            AddonsConfigValidate(
+                valid=False, message="invalid candidate", pwned=False
+            ).to_dict(),
+        )
+        result = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, options={"name": "invalid"})
+        )
+        assert "invalid candidate" in result["error"]["message"]
+        assert core_route.supervisor.sent("POST", OPTIONS) == []
+
+    async def test_reset_submits_native_null_without_validating_old_options(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running()
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        await manage(core_route.client, slug=SLUG, configuration={"options": None})
+        assert core_route.supervisor.sent("POST", OPTIONS) == [{"options": None}]
+        assert core_route.supervisor.sent("POST", OPTIONS + "/validate") == []
+
     async def test_options_are_merged_with_the_current_ones_before_the_write(
         self, core_route: Route
     ) -> None:
@@ -377,7 +444,11 @@ class TestConfigMode:
             network={"8080/tcp": 9090},
         )
 
-        assert core_route.supervisor.requests == [("GET", INFO), ("POST", OPTIONS)]
+        assert core_route.supervisor.requests == [
+            ("GET", INFO),
+            ("POST", OPTIONS + "/validate"),
+            ("POST", OPTIONS),
+        ]
         fields = {"options", "boot", "auto_update", "watchdog", "network"}
         assert set(core_route.supervisor.sent("POST", OPTIONS)[0]) == fields
         assert set(result["submitted_fields"]) == fields
@@ -413,6 +484,175 @@ class TestConfigMode:
 
         assert body["error"]["code"] == "VALIDATION_FAILED"
         assert named in body["error"]["message"]
+
+    async def test_a_configuration_placeholder_is_refused_naming_configuration(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(
+            options={"token": LIVE_SECRET}, schema=[_field("token", format="password")]
+        )
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                configuration={"options": {"token": REDACTED_SET}},
+            )
+        )
+
+        assert body["parameter"] == "configuration"
+        assert "token" in body["error"]["message"]
+        assert core_route.supervisor.sent("POST", OPTIONS) == []
+
+    async def test_a_replacement_with_an_unknown_option_is_refused(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor would drop the key with only a log line."""
+        core_route.supervisor.running(options={"kept": "x"}, schema=[_field("kept")])
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                configuration={"options": {"kept": "y", "bogus": 1}},
+            )
+        )
+
+        assert "bogus" in body["error"]["message"]
+        assert core_route.supervisor.sent("POST", OPTIONS) == []
+
+    async def test_a_configuration_validation_failure_names_configuration(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(options={"kept": "x"}, schema=[_field("kept")])
+        core_route.supervisor.answer(
+            "POST",
+            OPTIONS + "/validate",
+            AddonsConfigValidate(
+                valid=False, message="expected int", pwned=False
+            ).to_dict(),
+        )
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client, slug=SLUG, configuration={"options": {"kept": "y"}}
+            )
+        )
+
+        assert body["parameter"] == "configuration"
+        assert body["slug"] == SLUG
+        assert core_route.supervisor.sent("POST", OPTIONS) == []
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            {"configuration": {"options": "x"}},
+            {"configuration": {"watchdog": True}, "boot": "auto"},
+            {"configuration": {}},
+        ],
+        ids=["options-not-an-object", "with-a-partial-field", "empty"],
+    )
+    async def test_a_malformed_configuration_is_refused_before_supervisor(
+        self, unreachable_client: HomeAssistantClient, call: dict[str, Any]
+    ) -> None:
+        body = await rejected_call_body(manage(unreachable_client, slug=SLUG, **call))
+
+        assert body["error"]["code"] == "VALIDATION_FAILED"
+        assert body["parameter"] == "configuration"
+
+    async def test_protection_mode_is_saved_by_its_own_endpoint(
+        self, core_route: Route
+    ) -> None:
+        security = f"/addons/{SLUG}/security"
+        core_route.supervisor.answer("POST", security, {})
+
+        result = await manage(
+            core_route.client, slug=SLUG, configuration={"protected": False}
+        )
+
+        assert result["submitted_fields"] == ["protected"]
+        assert core_route.supervisor.requests == [("POST", security)]
+        assert core_route.supervisor.sent("POST", security) == [{"protected": False}]
+
+    async def test_a_refused_protection_change_says_what_was_already_saved(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor keeps protection mode to its admin role."""
+        security = f"/addons/{SLUG}/security"
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.refuse("POST", security, "403: Forbidden", status=403)
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                configuration={"watchdog": True, "protected": False},
+            )
+        )
+
+        assert (body["saved_fields"], body["not_applied"]) == (
+            ["watchdog"],
+            ["protected"],
+        )
+        assert core_route.supervisor.sent("POST", OPTIONS) == [{"watchdog": True}]
+
+    async def test_a_lost_protection_reply_leaves_protection_unconfirmed(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor may have applied it; only a read can tell."""
+        security = f"/addons/{SLUG}/security"
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.drop("POST", security)
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                configuration={"watchdog": True, "protected": False},
+            )
+        )
+
+        assert body["outcome"] == "unknown"
+        assert (body["saved_fields"], body["unconfirmed"]) == (
+            ["watchdog"],
+            ["protected"],
+        )
+        assert "not_applied" not in body
+
+    async def test_an_audio_change_waits_for_a_restart(self, core_route: Route) -> None:
+        core_route.supervisor.answer("POST", OPTIONS, {})
+
+        result = await manage(
+            core_route.client, slug=SLUG, configuration={"audio_output": "default"}
+        )
+
+        assert result["status"] == "pending_restart"
+
+    @pytest.mark.parametrize(
+        ("call", "said"),
+        [
+            ({"action_options": {"backup": True}}, "lifecycle action"),
+            (
+                {"action": "check_updates", "action_options": {"backup": True}},
+                "lifecycle action",
+            ),
+            (
+                {"action": "update", "action_options": {"background": True}},
+                "background=true",
+            ),
+        ],
+        ids=["no-action", "store-action", "background"],
+    )
+    async def test_action_options_outside_hamcps_policy_are_refused(
+        self,
+        unreachable_client: HomeAssistantClient,
+        call: dict[str, Any],
+        said: str,
+    ) -> None:
+        body = await rejected_call_body(manage(unreachable_client, slug=SLUG, **call))
+
+        assert body["parameter"] == "action_options"
+        assert said in body["error"]["message"]
 
 
 class TestRedaction:

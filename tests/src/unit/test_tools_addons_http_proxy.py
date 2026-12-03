@@ -1,9 +1,9 @@
 """``ha_manage_app``'s HTTP proxy to an app's web API.
 
 The request takes one of three routes to the target app
-(``_tools_addons_core.py``): outside the app through Core's ingress view with a
-session Supervisor minted, inside the app straight to the app's ingress port,
-or, with ``port``, straight to that container port. Each test checks what the
+(``_tools_addons_core.py``): through Core's ingress view with a session
+Supervisor minted (inside the app, the component sends it there), or, with
+``port``, straight to that container port. Each test checks what the
 app received or what the tool says when the app cannot be reached, refuses
 the request, or answers slowly; the checks the proxy makes before any request
 and ``python_transform`` on the answer. A check shared with the WebSocket proxy
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 from aiohasupervisor.models import AddonState
 from aiohasupervisor.models.ingress import Session
@@ -22,8 +23,9 @@ from ha_mcp.redaction import REDACTED_SET
 
 from ._core_client import free_port
 from ._tool_errors import rejected_call_body
-from ._tools_addons_core import INGRESS_TOKEN, SLUG, Route, manage
+from ._tools_addons_core import SLUG, Route, manage
 from ._tools_addons_core import app_route as app_route
+from ._tools_addons_core import bridge_route as bridge_route
 from ._tools_addons_core import core_route as core_route
 from ._tools_addons_core import core_supervisor as core_supervisor
 from ._tools_addons_core import fresh_secrets as fresh_secrets
@@ -64,6 +66,7 @@ class TestTheRoute:
         assert result["success"] is True
         [seen] = core_route.target.requests
         assert seen.path == "/api/test"
+        seen.assert_core_ingress_mount()
         assert (
             seen.headers["Cookie"]
             == f"ingress_session={core_route.supervisor.sessions[0]}"
@@ -71,20 +74,116 @@ class TestTheRoute:
         assert "Authorization" not in seen.headers
         assert core_route.supervisor.requests == [INFO, SESSION]
 
-    async def test_inside_the_app_the_request_goes_to_the_apps_ingress_port(
-        self, app_route: Route
+    async def test_inside_the_app_the_component_sends_it_through_cores_ingress(
+        self, bridge_route: Route
     ) -> None:
-        """The headers the app trusts as Supervisor's ingress, and no session."""
+        """Supervisor opens no session for the app; Core opens one for the
+        component's request."""
+        bridge_route.supervisor.running()
+        bridge_route.target.body = "<form></form>"
+
+        result = await manage(
+            bridge_route.client,
+            slug=SLUG,
+            path="/save?q=CI%20%26%20QA",
+            method="POST",
+            body="a=1&b=2",
+            request_headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+
+        assert result["response"] == "<form></form>"
+        [seen] = bridge_route.target.requests
+        assert (seen.path, seen.query) == ("/save", [("q", "CI & QA")])
+        assert seen.body == "a=1&b=2"
+        assert seen.headers["Content-Type"] == "application/x-www-form-urlencoded"
+        seen.assert_core_ingress_mount()
+        assert seen.headers["Cookie"] == (
+            f"ingress_session={bridge_route.supervisor.sessions[0]}"
+        )
+        assert "Authorization" not in seen.headers
+        assert SESSION in bridge_route.supervisor.requests
+
+    async def test_inside_the_app_a_chunked_answer_arrives_whole(
+        self, bridge_route: Route
+    ) -> None:
+        bridge_route.supervisor.running()
+        bridge_route.target.chunks = ["first part, ", "second part"]
+
+        result = await manage(bridge_route.client, slug=SLUG, path="/x")
+
+        assert result["response"] == "first part, second part"
+
+    async def test_inside_the_app_a_binary_answer_arrives_as_on_the_direct_route(
+        self, bridge_route: Route
+    ) -> None:
+        data = bytes(range(256))
+        bridge_route.supervisor.running()
+        bridge_route.target.body = data
+
+        result = await manage(bridge_route.client, slug=SLUG, path="/x")
+
+        expected = httpx.Response(
+            200, content=data, headers={"content-type": "application/octet-stream"}
+        )
+        assert result["response"] == expected.text
+
+    async def test_inside_the_app_an_oversized_answer_is_refused(
+        self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from custom_components.ha_mcp_tools import app_ingress
+
+        monkeypatch.setattr(app_ingress, "MAX_BODY_BYTES", 8)
+        bridge_route.supervisor.running()
+        bridge_route.target.body = "0123456789"
+
+        body = await rejected_call_body(
+            manage(bridge_route.client, slug=SLUG, path="/x")
+        )
+
+        assert "exceeds HA-MCP's size limit" in body["error"]["message"]
+
+    async def test_inside_the_app_a_hyphenated_slug_reaches_the_app(
+        self, bridge_route: Route
+    ) -> None:
+        """Supervisor slugs may hold hyphens, as ESPHome beta's does."""
+        slug = "5c53de3b_esphome-beta"
+        bridge_route.supervisor.running(slug)
+
+        result = await manage(bridge_route.client, slug=slug, path="/x")
+
+        assert result["success"] is True
+        assert [seen.path for seen in bridge_route.target.requests] == ["/x"]
+
+    @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
+    async def test_inside_the_app_without_the_component_ingress_names_it(
+        self, app_route: Route, websocket: bool
+    ) -> None:
         app_route.supervisor.running()
 
-        await manage(app_route.client, slug=SLUG, path="/api/test")
+        body = await rejected_call_body(
+            manage(app_route.client, slug=SLUG, path="/x", websocket=websocket)
+        )
 
+        assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        assert "ha_mcp_tools component" in body["error"]["message"]
+        assert any("port=" in s for s in _suggestions(body))
+        assert app_route.target.requests == []
+
+    async def test_inside_the_app_without_the_component_a_port_still_works(
+        self, app_route: Route
+    ) -> None:
+        app_route.supervisor.running()
+
+        result = await manage(
+            app_route.client,
+            slug=SLUG,
+            path="/flows",
+            port=app_route.target.port,
+        )
+
+        assert result["success"] is True
         [seen] = app_route.target.requests
-        assert seen.headers["X-Ingress-Path"] == f"/api/hassio_ingress/{INGRESS_TOKEN}"
-        assert seen.headers["X-Hass-Source"] == "core.ingress"
-        assert "Cookie" not in seen.headers
-        assert "Authorization" not in seen.headers
-        assert app_route.supervisor.requests == [INFO]
+        assert seen.path == "/flows"
 
     async def test_a_direct_port_request_reaches_the_container_without_a_session(
         self, core_route: Route
@@ -112,21 +211,71 @@ class TestTheRoute:
         assert core_route.target.requests == []
 
     @pytest.mark.parametrize(
-        "data", [None, Session(session="").to_dict()], ids=["missing", "empty"]
+        ("data", "said"),
+        [
+            # Core's own command fails on Supervisor's reply without a session.
+            (None, "Core refused the ingress session for local_target"),
+            (Session(session="").to_dict(), "reply for local_target has no session"),
+        ],
+        ids=["missing", "empty"],
     )
     async def test_a_session_reply_without_a_token_is_refused(
-        self, core_route: Route, data: dict[str, Any] | None
+        self, core_route: Route, data: dict[str, Any] | None, said: str
     ) -> None:
         core_route.supervisor.running()
         core_route.supervisor.answer(*SESSION, data)
 
         body = await rejected_call_body(manage(core_route.client, slug=SLUG, path="/x"))
 
-        assert "ingress session" in body["error"]["message"].lower()
+        assert said in body["error"]["message"]
         assert core_route.target.requests == []
 
 
 class TestBeforeTheRequest:
+    @pytest.mark.parametrize(
+        ("websocket", "direct"),
+        [(False, False), (False, True), (True, True)],
+        # Core's WebSocket ingress re-encodes the query it forwards
+        # (hassio/ingress.py, url.with_query(request.query_string)).
+        ids=["http-ingress", "http-direct-port", "websocket-direct-port"],
+    )
+    async def test_encoded_query_values_arrive_intact(
+        self, core_route: Route, websocket: bool, direct: bool
+    ) -> None:
+        core_route.supervisor.running()
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            port=core_route.target.port if direct else None,
+            path="/api/test?label=CI+%26+QA&label=A%2BB&tag=%23one",
+            websocket=websocket,
+        )
+
+        [request] = core_route.target.requests
+        assert request.query == [
+            ("label", "CI & QA"),
+            ("label", "A+B"),
+            ("tag", "#one"),
+        ]
+
+    async def test_preencoded_form_reaches_the_app_as_a_form(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running()
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            path="/config",
+            method="POST",
+            body="config=a%2Bb+%26+c",
+            request_headers={"content-type": "application/x-www-form-urlencoded"},
+        )
+        [request] = core_route.target.requests
+        assert request.body == "config=a%2Bb+%26+c"
+        assert [
+            v for k, v in request.headers.items() if k.lower() == "content-type"
+        ] == ["application/x-www-form-urlencoded"]
+
     @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
     async def test_a_path_that_climbs_out_of_the_app_is_refused(
         self, core_route: Route, websocket: bool
@@ -146,9 +295,26 @@ class TestBeforeTheRequest:
     async def test_dots_inside_a_name_are_not_a_climb(self, core_route: Route) -> None:
         core_route.supervisor.running()
 
-        await manage(core_route.client, slug=SLUG, path="..foo/bar")
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            path="..foo/bar?next=../up",
+            port=core_route.target.port,
+        )
 
-        assert [seen.path for seen in core_route.target.requests] == ["/..foo/bar"]
+        [seen] = core_route.target.requests
+        assert (seen.path, seen.query) == ("/..foo/bar", [("next", "../up")])
+
+    async def test_a_string_body_without_a_media_type_is_sent_as_json(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running()
+
+        await manage(core_route.client, slug=SLUG, path="/x", method="POST", body="a=1")
+
+        [seen] = core_route.target.requests
+        assert seen.headers["Content-Type"] == "application/json"
+        assert seen.body == "a=1"
 
     async def test_an_app_supervisor_does_not_know_fails_the_request(
         self, core_route: Route
@@ -198,19 +364,6 @@ class TestBeforeTheRequest:
         assert body["error"]["code"] == "INTERNAL_ERROR"
         assert "ingress_entry" in body["error"]["message"]
 
-    @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
-    async def test_inside_the_app_the_ingress_port_is_needed(
-        self, app_route: Route, websocket: bool
-    ) -> None:
-        app_route.supervisor.running(ingress_port=None)
-
-        body = await rejected_call_body(
-            manage(app_route.client, slug=SLUG, path="/x", websocket=websocket)
-        )
-
-        assert body["error"]["code"] == "INTERNAL_ERROR"
-        assert "ingress_port" in body["error"]["message"]
-
 
 class TestUnreachableApp:
     @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
@@ -231,21 +384,6 @@ class TestUnreachableApp:
 
         assert body["error"]["code"] == "CONNECTION_FAILED"
         assert any("route through Ingress" in s for s in _suggestions(body))
-
-    @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
-    async def test_inside_the_app_an_unreachable_app_suggests_restarting_it(
-        self, app_route: Route, websocket: bool
-    ) -> None:
-        """Home Assistant is fine here; the apps' shared network is not."""
-        app_route.supervisor.running(ingress_port=free_port())
-
-        body = await rejected_call_body(
-            manage(app_route.client, slug=SLUG, path="/x", websocket=websocket)
-        )
-
-        suggestions = _suggestions(body)
-        assert any("Docker network may be unhealthy" in s for s in suggestions)
-        assert not any(app_route.client.base_url in s for s in suggestions)
 
     async def test_a_slow_app_times_out_without_blaming_the_route(
         self, core_route: Route, quick_app_http: None
