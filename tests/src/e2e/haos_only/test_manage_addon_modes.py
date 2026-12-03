@@ -411,6 +411,15 @@ async def test_proxy_ingress_inaddon_through_the_component(mcp_client: Any) -> N
                 "ha_manage_app", {"slug": slug, "action": "start"}
             )
     await _wait_addon_running(mcp_client, slug)
+    # "started" comes before Node-RED listens; Supervisor answers 502 until then.
+    deadline = time.monotonic() + _ADDON_RUNNING_TIMEOUT_S
+    while time.monotonic() < deadline:
+        probe = await safe_call_tool(
+            mcp_client, "ha_manage_app", {"slug": slug, "path": "/", "method": "GET"}
+        )
+        if probe.get("status_code") != 502:
+            break
+        await asyncio.sleep(_ADDON_RUNNING_POLL_S)
     await _assert_nodered_answers_through_ingress(mcp_client)
 
 
