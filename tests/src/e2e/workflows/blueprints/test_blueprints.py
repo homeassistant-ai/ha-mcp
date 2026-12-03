@@ -133,7 +133,10 @@ class TestBlueprintManagement:
                 first_blueprint = blueprints[0]
                 assert "path" in first_blueprint, "Blueprint should have 'path'"
                 assert "domain" in first_blueprint, "Blueprint should have 'domain'"
-                assert "name" in first_blueprint, "Blueprint should have 'name'"
+                # A row carries Core's name, or the error it could not load it with.
+                assert "name" in first_blueprint or first_blueprint.get("error"), (
+                    first_blueprint
+                )
                 logger.info(
                     f"First blueprint: {first_blueprint.get('name')} ({first_blueprint.get('path')})"
                 )
@@ -1311,7 +1314,7 @@ async def test_blueprint_search_integration(mcp_client):
         # Verify blueprint metadata is searchable/useful
         for bp in blueprints[:3]:  # Check first 3
             assert "path" in bp, "Blueprint should have path for retrieval"
-            assert "name" in bp, "Blueprint should have name for display"
+            assert "name" in bp or bp.get("error"), bp
 
         logger.info("Blueprint search integration test completed")
 
