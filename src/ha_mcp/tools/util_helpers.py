@@ -16,6 +16,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
@@ -150,7 +151,6 @@ BLOCKED_WS_WRITE_COMMANDS: frozenset[str] = frozenset(
     {
         "config/core/update",
         "lovelace/config/save",
-        "ha_mcp_tools/dashboard_edit",
         "lovelace/dashboards/create",
         "lovelace/dashboards/delete",
         "lovelace/dashboards/update",
@@ -308,6 +308,27 @@ _POLICY_REFUSAL_SUGGESTIONS: list[str] = [
 ]
 
 
+def component_service_refusal(rest_path: str) -> str | None:
+    """Why a raw REST call to an ``ha_mcp_tools`` service is refused, or ``None``.
+
+    ``rest_path`` is relative to ``/api/``. It is decoded as Core's router
+    decodes it, so no spelling of the domain reaches the service.
+    """
+    segments = [
+        urllib.parse.unquote(s) for s in rest_path.split("?", 1)[0].split("/") if s
+    ]
+    if (
+        len(segments) >= 2
+        and segments[0].lower() == "services"
+        and is_component_domain(segments[1])
+    ):
+        return (
+            "Service calls to the ha_mcp_tools component are blocked from the "
+            "sandbox; only ha-mcp's own tools call it."
+        )
+    return None
+
+
 def raw_ws_refusal(
     command: str,
     params: Mapping[str, Any] | None = None,
@@ -321,7 +342,21 @@ def raw_ws_refusal(
     ``params`` are the message fields besides ``type``; ``supervisor/api`` is
     judged by its ``endpoint``.
     """
-    if command.strip().lower() in BLOCKED_WS_WRITE_COMMANDS:
+    lowered = command.strip().lower()
+    if lowered.startswith(f"{COMPONENT_DOMAIN}/") or (
+        lowered == "call_service" and is_component_domain((params or {}).get("domain"))
+    ):
+        surface = (
+            f"WebSocket command {command!r} is blocked from the sandbox"
+            if sandbox
+            else f"ha_call_service cannot send {command!r}"
+        )
+        return WsRefusal(
+            f"{surface}: it reaches the ha_mcp_tools component, which only "
+            "ha-mcp's own tools call.",
+            ["Use the dedicated ha-mcp tools instead."],
+        )
+    if lowered in BLOCKED_WS_WRITE_COMMANDS:
         if sandbox:
             return WsRefusal(
                 f"WebSocket command {command!r} is blocked from the sandbox.",

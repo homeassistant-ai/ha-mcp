@@ -44,7 +44,7 @@ from ..errors import ErrorCode, create_error_response
 from .backup_access import snapshot_route_refusal
 from .helpers import log_tool_usage, raise_tool_error
 from .tool_hints import write_hints
-from .util_helpers import raw_ws_refusal
+from .util_helpers import component_service_refusal, raw_ws_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -282,8 +282,7 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
 
 
 def _check_api_post_blocked(normalized: str) -> str | None:
-    """Return a rejection message if ``normalized`` matches the api_post
-    blocklist or a backup control, or ``None`` if the call should proceed.
+    """Why api_post refuses ``normalized``, or ``None`` to send it.
 
     ``normalized`` is the path after ``_normalize_endpoint`` stripped any
     leading ``/`` and ``api/`` prefix, so for example
@@ -301,7 +300,8 @@ def _check_api_post_blocked(normalized: str) -> str | None:
                 "trigger user automations without the underlying real "
                 "event ever happening. Custom event types are allowed."
             )
-    return snapshot_route_refusal(rest_path=normalized)
+    refusal = component_service_refusal(normalized)
+    return refusal or snapshot_route_refusal(rest_path=normalized)
 
 
 # Cap on the number of saved tools to prevent runaway growth. A buggy

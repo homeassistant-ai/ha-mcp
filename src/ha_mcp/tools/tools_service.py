@@ -1183,14 +1183,6 @@ class ServiceTools(EventCallMixin):
                     parameter="ws_command",
                 )
             )
-        if command_type.lower().startswith("ha_mcp_tools/"):
-            raise_tool_error(
-                create_validation_error(
-                    "ha_call_service cannot invoke 'ha_mcp_tools/*' WebSocket "
-                    "commands. Use the dedicated ha-mcp tools instead.",
-                    parameter="ws_command",
-                )
-            )
         command_params = (
             _parse_json_dict_param(
                 data, type_error_message="ws_command data must be a JSON object"
