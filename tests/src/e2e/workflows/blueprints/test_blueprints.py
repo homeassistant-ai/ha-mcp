@@ -193,6 +193,9 @@ class TestBlueprintManagement:
                 result = await mcp.call_tool_failure(
                     "ha_manage_blueprints", params, expected_error="not found"
                 )
+                assert any(
+                    "could not be checked" in s for s in result["error"]["suggestions"]
+                ), result
 
     async def test_get_blueprint_details(self, mcp_client):
         """
@@ -210,11 +213,16 @@ class TestBlueprintManagement:
                 {"action": "list", "domain": "automation"},
             )
 
-            blueprints = list_result["data"].get("blueprints", [])
+            # A row Core could not load has no metadata to check.
+            blueprints = [
+                bp
+                for bp in list_result["data"].get("blueprints", [])
+                if "error" not in bp
+            ]
 
             if not blueprints:
-                logger.info("No automation blueprints available, skipping detail test")
-                pytest.skip("No automation blueprints available for testing")
+                logger.info("No loaded automation blueprints, skipping detail test")
+                pytest.skip("No loaded automation blueprints available for testing")
 
             # Get details of the first blueprint
             first_blueprint_path = blueprints[0]["path"]
