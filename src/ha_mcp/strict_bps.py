@@ -21,7 +21,7 @@ when the UI shares the server process (standalone HTTP / embedded);
 other modes pick the change up on restart.
 
 The six write tools declare the ``BestPracticeKey`` parameter on their
-signatures purely so FastMCP's pydantic validation accepts it and
+signatures purely so their published schemas carry it and
 schema-validating clients will send it; the tool bodies never read it —
 :class:`StrictBpsMiddleware` consumes it here at call time.
 """
@@ -44,6 +44,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 )
 
 from .errors import ErrorCode, create_error_response
+from .tool_dispatch import CALL_PROXY_META_TOOLS
 from .tools.helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)
@@ -259,23 +260,27 @@ def _raise_bps_ack_required_error(name: str) -> NoReturn:
 
 
 class StrictBpsMiddleware(Middleware):
-    """Block gated write tools that lack the acknowledgment key.
+    """Consume the acknowledgment key and block gated writes that lack it.
 
-    Every call has the ``BestPracticeKey`` argument consumed (stripped), so
-    a tool outside ``STRICT_BPS_GATED_TOOLS`` that does not declare it
+    The ``BestPracticeKey`` argument is stripped from every tool call, so a
+    tool outside ``STRICT_BPS_GATED_TOOLS``, which does not declare it,
     ignores the key instead of rejecting it as an unknown parameter. Gated
     tools are blocked when strict mode is effective and the supplied key was
-    missing or wrong; every other tool passes through. Consults the live flags per call (via
-    :func:`strict_bps_effective`), so a toggle applies live in
-    standalone-HTTP/embedded mode like ``read_only_mode`` (other modes
-    pick it up on restart).
+    missing or wrong; every other tool passes through. Consults the live
+    flags per call (via :func:`strict_bps_effective`), so a toggle applies
+    live in standalone-HTTP/embedded mode like ``read_only_mode`` (other
+    modes pick it up on restart).
 
     Proxied calls (``ha_call_write_tool`` etc.) re-enter the middleware
     chain with the REAL tool name after the proxy dispatches (see the
     proxy-handling comment in ReadOnlyMiddleware.on_call_tool and the
     re-dispatch in transforms/categorized_search.py), so no
     proxy-envelope unwrapping is needed here — the gated inner name is
-    seen on the re-entry.
+    seen on the re-entry, where a key inside the envelope's ``arguments``
+    is read and stripped. The envelope itself is passed on untouched: a key
+    sent beside ``name`` and ``arguments`` keeps the proxy's
+    unknown-parameter error, which names those two parameters. Stripping it
+    would block the inner write for a key the agent did send.
     """
 
     def __init__(
@@ -319,6 +324,8 @@ class StrictBpsMiddleware(Middleware):
         self, context: MiddlewareContext, call_next: CallNext
     ) -> Any:
         name = context.message.name
+        if name in CALL_PROXY_META_TOOLS:
+            return await call_next(context)
 
         # The gate is the ONLY reader of BestPracticeKey: strip it before
         # dispatch (whether or not strict mode is on, and for every tool) so
