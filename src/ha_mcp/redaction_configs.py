@@ -18,14 +18,16 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from .errors import ErrorCode
 from .redaction import (
     harvest_secret_strings,
     is_sentinel,
+    redaction_enabled,
     sentinel_for,
     sentinel_replacement,
 )
@@ -91,29 +93,44 @@ def _render_key(path: str, blueprint_input: dict[str, Any]) -> str:
     return json.dumps([path, blueprint_input], sort_keys=True, default=str)
 
 
+def _is_not_found(err: ToolError) -> bool:
+    try:
+        code = json.loads(str(err))["error"]["code"]
+    except ValueError, KeyError, TypeError:
+        return False
+    return bool(code == ErrorCode.RESOURCE_NOT_FOUND.value)
+
+
 async def _rendered_webhook_ids(
     client: Any, path: str, blueprint_input: dict[str, Any]
 ) -> set[str] | str:
     """The webhook ids Core renders the blueprint's inputs into, or why it
-    could not render it in any domain."""
+    could not.
+
+    A config does not say which domain its blueprint belongs to, and the same
+    path can name a blueprint in each. So a domain that has the blueprint and
+    cannot render it is a failure, whatever another domain renders.
+    """
     # Local imports: the tools package imports this module's package first.
     from .tools.blueprint_substitute import substitute_blueprint
     from .tools.helpers import extract_tool_error_message
 
     ids: set[str] = set()
-    failures: list[str] = []
+    absent: list[str] = []
+    failed: list[str] = []
     for domain in _BLUEPRINT_DOMAINS:
         try:
             rendered = await substitute_blueprint(client, domain, path, blueprint_input)
         except ToolError as err:
-            failures.append(f"{domain}: {extract_tool_error_message(err)}")
+            reasons = absent if _is_not_found(err) else failed
+            reasons.append(f"{domain}: {extract_tool_error_message(err)}")
         except Exception:
             logger.exception("Rendering blueprint %s for redaction failed", path)
-            failures.append(f"{domain}: Home Assistant did not answer")
+            failed.append(f"{domain}: Home Assistant did not answer")
         else:
             ids |= _webhook_ids(rendered)
-    if len(failures) == len(_BLUEPRINT_DOMAINS):
-        return "; ".join(failures)
+    if failed or len(absent) == len(_BLUEPRINT_DOMAINS):
+        return "; ".join(failed or absent)
     return ids
 
 
@@ -182,7 +199,9 @@ class ConfigCredentialRedactor:
             self._set(out, "value")
         backup = out.get("create_backup")
         if isinstance(backup, dict) and "password" in backup:
-            harvest_secret_strings(backup["password"])
+            # A nested tool call's answer was redacted on its own way out.
+            if not is_sentinel(backup["password"]):
+                harvest_secret_strings(backup["password"])
             self._set(backup, "password")
         reference = _blueprint_reference(obj)
         if reference is not None:
@@ -221,3 +240,33 @@ class ConfigCredentialRedactor:
             if warning not in warnings:
                 warnings.append(warning)
         return redacted
+
+
+async def redact_blueprint_input_patches(
+    client: Any, patch: list[dict[str, Any]], configs: Iterable[Any]
+) -> None:
+    """Redact, in an edit backup's JSON-Patch, the blueprint inputs that are webhook ids.
+
+    An op on ``/use_blueprint/input/<name>`` carries the value alone, so the
+    backed-up and the live config (``configs``) say which blueprint to render.
+    Does nothing while the flag is off.
+    """
+    ops = [
+        op
+        for op in patch
+        if "value" in op and str(op.get("path")).startswith("/use_blueprint")
+    ]
+    if not ops or not redaction_enabled():
+        return
+    only: set[str] | None = set()
+    for config in configs:
+        reference = _blueprint_reference(config) if isinstance(config, dict) else None
+        if reference is None:
+            continue
+        rendered = await _rendered_webhook_ids(client, *reference)
+        if isinstance(rendered, str) or only is None:
+            only = None
+        else:
+            only |= rendered
+    for op in ops:
+        op["value"], _ = _redact_strings(op["value"], only)

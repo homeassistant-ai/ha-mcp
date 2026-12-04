@@ -63,18 +63,51 @@ async def _send(
     data: dict[str, Any],
     *,
     redact: bool = True,
+    refused: bool = False,
 ) -> tuple[str, Any]:
-    """Send ``command`` over MCP: the text the client reads, and the structured content."""
+    """Send ``command`` over MCP: the text the client reads, and the structured content.
+
+    The call must fail as an MCP error exactly when ``refused``.
+    """
     monkeypatch.setenv("REDACT_SECRETS", "true" if redact else "false")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
     monkeypatch.setenv("ENABLE_BETA_FEATURES", "true")
     monkeypatch.setenv("ENABLE_CODE_MODE", "true")
     tool, arguments = _call_for(hass, route, command, data)
+    return await _run(core_client, monkeypatch, tool, arguments, refused=refused)
+
+
+async def _run(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+    *,
+    refused: bool = False,
+) -> tuple[str, Any]:
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         result = await client.call_tool(tool, arguments, raise_on_error=False)
     (block,) = result.content
+    assert result.is_error is refused, block.text
     return block.text, result.structured_content
+
+
+async def _code_mode(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch, code: str
+) -> Any:
+    """What ``code`` evaluates to in Code Mode, with redaction on."""
+    monkeypatch.setenv("REDACT_SECRETS", "true")
+    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
+    monkeypatch.setenv("ENABLE_BETA_FEATURES", "true")
+    monkeypatch.setenv("ENABLE_CODE_MODE", "true")
+    _, structured = await _run(
+        core_client,
+        monkeypatch,
+        "ha_manage_custom_tool",
+        {"code": code, "justification": "unit test"},
+    )
+    return structured["data"]["result"]
 
 
 def _reply(route: str, structured: dict[str, Any]) -> Any:
@@ -128,6 +161,8 @@ async def test_a_redacted_backup_key_is_not_written_back(
         "backup/config/update",
         data,
         redact=redact,
+        # The Code Mode bridge hands its refusal to the code as a result.
+        refused=route != "code_mode",
     )
 
     assert "create_backup.password" in text
@@ -154,3 +189,38 @@ async def test_an_update_that_leaves_the_key_out_applies_and_keeps_it(
     stored = (await backup.command("backup/config/info"))["config"]
     assert stored["retention"]["copies"] == 5
     assert stored["create_backup"]["password"] == KEY
+
+
+async def test_code_mode_gets_the_key_already_redacted(
+    core_client: HomeAssistantClient,
+    backup: BackupInstall,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its code can return the key alone, where no setting names it any more."""
+    code = (
+        'reply = await ws_send({"type": "backup/config/info"})\n'
+        'reply["result"]["config"]["create_backup"]["password"]'
+    )
+
+    assert await _code_mode(core_client, monkeypatch, code) == REDACTED_SET
+
+
+async def test_a_read_through_a_nested_tool_call_keeps_the_set_marker(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    backup: BackupInstall,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The inner call's answer is redacted already; its marker is no secret to
+    scrub from every later answer."""
+    code = (
+        'await call_tool("ha_call_service", '
+        '{"ws_command": "backup/config/info", "data": {}})'
+    )
+    await _code_mode(core_client, monkeypatch, code)
+
+    _, structured = await _send(
+        hass, core_client, monkeypatch, "ha_call_service", "backup/config/info", {}
+    )
+
+    assert structured["result"]["config"]["create_backup"]["password"] == REDACTED_SET

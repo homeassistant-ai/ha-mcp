@@ -44,7 +44,7 @@ from ..errors import ErrorCode, create_error_response
 from .backup_access import snapshot_route_refusal
 from .helpers import log_tool_usage, raise_tool_error
 from .tool_hints import write_hints
-from .util_helpers import raw_ws_refusal
+from .util_helpers import raw_ws_refusal, redacting_replies
 
 logger = logging.getLogger(__name__)
 
@@ -960,9 +960,9 @@ async def _run_sandboxed_code(
     m = Monty(code, script_name="ha_manage_custom_tool.py")
     run_kwargs: dict[str, Any] = {
         "external_functions": {
-            "api_get": bridge.api_get,
-            "api_post": bridge.api_post,
-            "ws_send": bridge.ws_send,
+            "api_get": redacting_replies(bridge.api_get, client),
+            "api_post": redacting_replies(bridge.api_post, client),
+            "ws_send": redacting_replies(bridge.ws_send, client),
             "call_tool": bridge.call_tool,
             "delete_saved_tool": bridge.delete_saved_tool,
         },

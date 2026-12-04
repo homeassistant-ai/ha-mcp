@@ -457,7 +457,8 @@ def _collect_matching_paths(
         keys.append(path)
     elif isinstance(value, dict):
         keys.extend(_matching_option_keys(value, match, path))
-    elif isinstance(value, list):
+    elif isinstance(value, (list, tuple)):
+        # A tuple too: python_transform may return one, sent on as a JSON array.
         for idx, item in enumerate(value):
             _collect_matching_paths(item, f"{path}[{idx}]", keys, match)
 

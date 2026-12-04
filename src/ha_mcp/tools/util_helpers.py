@@ -7,7 +7,7 @@ This module provides common helper functions used across multiple tool registrat
 import logging
 import posixpath
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, NamedTuple, cast
 
 from ..client.rest_client import (
@@ -16,7 +16,8 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
-from ..redaction import sentinel_option_keys
+from ..redaction import redaction_enabled, sentinel_option_keys
+from ..redaction_configs import ConfigCredentialRedactor
 from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
@@ -370,6 +371,24 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
         ],
         "data",
     )
+
+
+def redacting_replies(
+    call: Callable[..., Awaitable[Any]], client: Any
+) -> Callable[..., Awaitable[Any]]:
+    """``call`` with its reply's config credentials redacted (redact_secrets on).
+
+    For the Code Mode bridges: sandbox code reshapes their replies, so the
+    response middleware no longer finds a credential by its place in a config.
+    """
+
+    async def redacted(*args: Any, **kwargs: Any) -> Any:
+        reply = await call(*args, **kwargs)
+        if not redaction_enabled():
+            return reply
+        return await ConfigCredentialRedactor(lambda: client).redact(reply)
+
+    return redacted
 
 
 # Fields surfaced from each repair issue. Includes `ignored` / `dismissed_version`
