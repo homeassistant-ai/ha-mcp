@@ -32,10 +32,8 @@ surfaces stop returning operator secrets verbatim:
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
-value. While the flag is on, the automation and script writes and the raw
-WebSocket routes refuse a value carrying a sentinel, so a redacted read is
-never stored over a webhook id or the backup key. ``ha_manage_app`` and the
-config-entry flow writes reject
+value. ``ha_manage_app``, the automation and script writes, the raw
+WebSocket routes and the config-entry flow writes reject
 submitted values that are (or contain) a sentinel, and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
@@ -405,10 +403,11 @@ def _collect_stored(value: Any, listed: frozenset[str], secret: bool) -> set[str
 
 
 def sentinel_option_keys(options: Any) -> list[str]:
-    """Dotted paths of submitted option values that equal a redaction sentinel.
+    """Dotted paths of submitted values that carry a redaction sentinel.
 
-    Used by ``ha_manage_app`` config mode to reject round-tripping a
-    redacted read back into a live add-on config.
+    The write guards use it to reject round-tripping a redacted read back
+    into a live config: app options, automation and script configs, and raw
+    WebSocket command data.
     """
     return _matching_option_keys(options, carries_sentinel)
 
@@ -643,19 +642,6 @@ def redact_config_credentials[T](obj: T, extra: Iterable[str] = ()) -> T:
         return obj
     register_known_secret_values(values)
     return cast(T, _replace_values(obj, values))
-
-
-def redacted_write_paths(value: Any) -> list[str]:
-    """Paths of submitted values carrying a sentinel, while the flag is on.
-
-    A redacted read sent back would store the marker over the real webhook
-    id or backup key.
-    """
-    if not redaction_enabled():
-        return []
-    paths: list[str] = []
-    _collect_matching_paths(value, "", paths, carries_sentinel)
-    return [path.lstrip(".") for path in paths]
 
 
 # ---------------------------------------------------------------------------

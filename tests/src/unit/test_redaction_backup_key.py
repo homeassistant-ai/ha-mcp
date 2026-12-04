@@ -104,18 +104,27 @@ async def test_the_backup_key_is_shown_only_with_redaction_off(
 
 
 @pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
 async def test_a_redacted_backup_key_is_not_written_back(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     backup: BackupInstall,
     monkeypatch: pytest.MonkeyPatch,
     route: str,
+    redact: bool,
 ) -> None:
-    """Sending the read back to change the schedule would replace the key."""
+    """Sending the read back to change the schedule would replace the key,
+    also after redact_secrets is turned off again."""
     data = {"create_backup": {"password": REDACTED_SET}}
 
     text, _ = await _send(
-        hass, core_client, monkeypatch, route, "backup/config/update", data
+        hass,
+        core_client,
+        monkeypatch,
+        route,
+        "backup/config/update",
+        data,
+        redact=redact,
     )
 
     assert "create_backup.password" in text

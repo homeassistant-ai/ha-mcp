@@ -204,12 +204,15 @@ async def test_every_input_is_withheld_when_the_blueprint_cannot_be_rendered(
     assert WEBHOOK_ID not in text
 
 
+@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
 async def test_a_config_carrying_a_redacted_webhook_id_is_not_written(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    redact: bool,
 ) -> None:
-    """Writing back a redacted read would replace the id with the marker."""
+    """Writing back a redacted read would replace the id with the marker,
+    also after redact_secrets is turned off again."""
     monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "false")
     entity_id = await _load(hass, core_client, monkeypatch, [_automation()])
     _, read = await _call(
@@ -228,6 +231,7 @@ async def test_a_config_carrying_a_redacted_webhook_id_is_not_written(
             "config_hash": read["config_hash"],
             "MandatoryBPS": False,
         },
+        redact=redact,
     )
 
     assert "triggers[0].webhook_id" in text

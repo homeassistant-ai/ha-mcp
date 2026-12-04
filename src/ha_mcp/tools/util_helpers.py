@@ -16,7 +16,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
-from ..redaction import redacted_write_paths
+from ..redaction import sentinel_option_keys
 from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
@@ -350,12 +350,12 @@ def raw_ws_refusal(
 
 
 def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | None:
-    """Refuse command data carrying a redaction placeholder (redact_secrets on).
+    """Refuse command data carrying a redaction placeholder, flag on or off.
 
     Home Assistant would store the placeholder over the real value, such as
     the backup encryption key.
     """
-    paths = redacted_write_paths(dict(params or {}))
+    paths = sentinel_option_keys(dict(params or {}))
     if not paths:
         return None
     return WsRefusal(

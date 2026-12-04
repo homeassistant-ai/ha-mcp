@@ -24,7 +24,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
-from ..redaction import redacted_write_paths
+from ..redaction import sentinel_option_keys
 from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
 )
@@ -44,10 +44,11 @@ def reject_malformed_config(
     """Refuse malformed list fields, and values carrying a redaction placeholder.
 
     A config read under redact_secrets holds a placeholder where a webhook
-    trigger's id was; written back, it would replace the id (#3293).
+    trigger's id was; written back, it would replace the id (#3293). Refused
+    whether the flag is on or off, like the other redaction write guards.
     """
     reject_malformed_list_fields(config, list_keys, context, **source)
-    if paths := redacted_write_paths(config):
+    if paths := sentinel_option_keys(config):
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
