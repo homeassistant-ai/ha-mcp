@@ -355,4 +355,9 @@ jobs:
           docker ps --format '{{.Image}} {{.Status}}' || true
           tail -200 env.log || true
           tail -60 emulators.log || true
+          # The emulators run detached: their own output is in their containers.
+          for c in $(docker ps -a --filter name=devenv- --format '{{.Names}}'); do
+            echo "== $c"
+            docker logs --tail 40 "$c" 2>&1 || true
+          done
           tail -100 server.log || true

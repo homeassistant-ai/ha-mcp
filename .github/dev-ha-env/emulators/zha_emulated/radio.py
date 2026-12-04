@@ -498,8 +498,14 @@ class EmulatedRadio(ControllerApplication):
         replies = [
             self._zcl_packet(device, packet, header, command_id, is_cluster, payload)
         ]
+        on_off = changed.pop("on_off", None)
         if changed:
             replies.append(self._report(device, endpoint_id, cluster, changed))
+        on_off_cluster = endpoint.in_clusters.get(OnOff.cluster_id)
+        if on_off is not None and on_off_cluster is not None:
+            replies.append(
+                self._report(device, endpoint_id, on_off_cluster, {0x0000: on_off})
+            )
         return replies
 
     def _zcl_packet(
@@ -651,11 +657,9 @@ class EmulatedRadio(ControllerApplication):
             changed = _on_off(store, header.command_id)
         elif cluster_id == LevelControl.cluster_id:
             changed = _level(store, header.command_id, request)
-            if changed.pop("on_off", None) is not None:
+            if "on_off" in changed:
                 on_off_key = (key[0], key[1], OnOff.cluster_id)
-                on_off = self._attributes.get(on_off_key)
-                if on_off is not None and not on_off.get(0x0000):
-                    on_off[0x0000] = True
+                self._attributes.setdefault(on_off_key, {})[0x0000] = changed["on_off"]
         elif cluster_id not in (Identify.cluster_id, Basic.cluster_id):
             status = foundation.Status.UNSUP_CLUSTER_COMMAND
             payload = foundation.DefaultResponse(
@@ -764,8 +768,8 @@ def _level(store: dict[int, Any], command_id: int, request: Any) -> dict[int, An
     level = max(low, min(high, level))
     store[0x0000] = level
     changed: dict[int, Any] = {0x0000: level}
-    if command_id >= 0x04:
-        changed["on_off"] = True
+    if command_id >= 0x04:  # the with-on/off variants: off at the minimum level
+        changed["on_off"] = level > low
     return changed
 
 

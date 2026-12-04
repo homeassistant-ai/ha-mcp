@@ -16,7 +16,12 @@ import os
 import random
 import threading
 import time
+from collections.abc import Callable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, TypeGuard
+
+# An operational dataset: MeshCoP TLV type -> value.
+Tlvs = dict[int, bytes]
 
 PORT = 8081
 API_VERSION = "0.6.0"
@@ -79,7 +84,7 @@ DELAY_MAX_MS = 72 * 3600 * 1000
 
 
 class RestError(Exception):
-    def __init__(self, status, detail=None):
+    def __init__(self, status: int, detail: str | None = None) -> None:
         super().__init__(status)
         self.status, self.detail = status, detail
 
@@ -87,9 +92,10 @@ class RestError(Exception):
 # ---- TLV codec --------------------------------------------------------------
 
 
-def parse_tlvs(data):
+def parse_tlvs(data: bytes) -> Tlvs:
     """bytes -> {type: value}; raises ValueError on a malformed dataset."""
-    tlvs, i = {}, 0
+    tlvs: Tlvs = {}
+    i = 0
     while i < len(data):
         if i + 2 > len(data):
             raise ValueError("truncated TLV header")
@@ -103,25 +109,27 @@ def parse_tlvs(data):
             raise ValueError(f"TLV {t} too short")
         if t == T_NETWORKNAME and ln > 16:
             raise ValueError("network name too long")
+        if t in tlvs:  # OpenThread Dataset::ValidateTlvs
+            raise ValueError(f"duplicate TLV {t}")
         tlvs[t] = val
         i += 2 + ln
     return tlvs
 
 
-def encode_tlvs(tlvs):
+def encode_tlvs(tlvs: Tlvs) -> bytes:
     order = [t for t in TLV_ORDER if t in tlvs] + [
         t for t in tlvs if t not in TLV_ORDER
     ]
     return b"".join(bytes([t, len(tlvs[t])]) + tlvs[t] for t in order)
 
 
-def ts_decode(v):
+def ts_decode(v: bytes) -> dict[str, Any]:
     secs = int.from_bytes(v[:6], "big")
     low = int.from_bytes(v[6:8], "big")
     return {"seconds": secs, "ticks": low >> 1, "authoritative": bool(low & 1)}
 
 
-def ts_encode(ts):
+def ts_encode(ts: Mapping[str, Any]) -> bytes:
     low = ((int(ts.get("ticks") or 0) & 0x7FFF) << 1) | (
         1 if ts.get("authoritative") else 0
     )
@@ -130,15 +138,15 @@ def ts_encode(ts):
     ) + low.to_bytes(2, "big")
 
 
-def ts_key(v):
+def ts_key(v: bytes) -> tuple[int, int, bool]:
     d = ts_decode(v)
     return (d["seconds"], d["ticks"], d["authoritative"])
 
 
-def policy_decode(v):
+def policy_decode(v: bytes) -> dict[str, Any]:
     f0 = v[2] if len(v) > 2 else 0xF7
     f1 = v[3] if len(v) > 3 else None
-    out = {
+    return {
         "rotationTime": int.from_bytes(v[:2], "big"),
         "obtainNetworkKey": bool(f0 & 0x80),
         "nativeCommissioning": bool(f0 & 0x40),
@@ -150,10 +158,9 @@ def policy_decode(v):
         "tobleLink": True if f1 is None else bool(f1 & 0x80),
         "nonCcmRouters": False if f1 is None else not f1 & 0x40,
     }
-    return out
 
 
-def policy_encode(p):
+def policy_encode(p: Mapping[str, Any]) -> bytes:
     # ot-br-posix Json2SecurityPolicy: a missing flag reads as false.
     f0 = (
         (0x80 if p.get("obtainNetworkKey") is True else 0)
@@ -170,11 +177,11 @@ def policy_encode(p):
         | 0x38
     )
     rot = p.get("rotationTime")
-    rot = int(rot) if isinstance(rot, (int, float)) and not isinstance(rot, bool) else 0
+    rot = int(rot) if _is_num(rot) else 0
     return (rot & 0xFFFF).to_bytes(2, "big") + bytes([f0, f1])
 
 
-def mask_decode(v):
+def mask_decode(v: bytes) -> int:
     """Channel Mask TLV -> otChannelMask (bit n = channel n), page 0 only."""
     i, mask = 0, 0
     while i + 2 <= len(v):
@@ -186,21 +193,49 @@ def mask_decode(v):
     return mask
 
 
-def mask_encode(mask):
+def mask_encode(mask: int) -> bytes:
     m = sum(1 << (31 - n) for n in range(32) if mask & (1 << n))
     return bytes([0, 4]) + m.to_bytes(4, "big")
 
 
-def hexu(b):
+def hexu(b: bytes) -> str:
     return b.hex().upper()
 
 
-def _mesh_local_prefix(value):
+def _mesh_local_prefix(value: bytes) -> str:
     addr = ipaddress.IPv6Address(value[:8] + bytes(8))
     return f"{addr.compressed}/64"
 
 
-_ACTIVE_JSON = (
+def _network_name_valid(v: bytes) -> bool:
+    try:
+        v.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return 1 <= len(v) <= 16
+
+
+# OpenThread Dataset::IsTlvValid, value checks (the lengths are checked on parse).
+_TLV_VALID: dict[int, Callable[[bytes], bool]] = {
+    T_PANID: lambda v: v[:2] != b"\xff\xff",
+    T_EXTPANID: lambda v: v[:8] not in (bytes(8), b"\xff" * 8),
+    T_MESHLOCALPREFIX: lambda v: v[0] == 0xFD,  # a locally assigned ULA prefix
+    T_CHANNEL: lambda v: v[0] == 0 and 11 <= int.from_bytes(v[1:3], "big") <= 26,
+    T_NETWORKNAME: _network_name_valid,
+    T_SECURITYPOLICY: lambda v: len(v) >= 3,
+    T_CHANNELMASK: lambda v: mask_decode(v) != 0,
+}
+
+
+def validate(tlvs: Tlvs) -> None:
+    """Raise ValueError for a dataset OpenThread would not store."""
+    for t, v in tlvs.items():
+        check = _TLV_VALID.get(t)
+        if check is not None and not check(v):
+            raise ValueError(f"invalid TLV {t}")
+
+
+_ACTIVE_JSON: tuple[tuple[int, str, Callable[[bytes], Any]], ...] = (
     (T_ACTIVETS, "activeTimestamp", ts_decode),
     (T_NETWORKKEY, "networkKey", hexu),
     (T_NETWORKNAME, "networkName", lambda v: v.decode("utf-8", "replace")),
@@ -214,12 +249,12 @@ _ACTIVE_JSON = (
 )
 
 
-def active_json(tlvs):
+def active_json(tlvs: Tlvs) -> dict[str, Any]:
     """ot-br-posix ActiveDataset2Json."""
     return {key: decode(tlvs[tlv]) for tlv, key, decode in _ACTIVE_JSON if tlv in tlvs}
 
 
-def _next_pending_timestamp(base):
+def _next_pending_timestamp(base: Tlvs) -> bytes:
     """OpenThread GeneratePendingTimestamp: now, or one second past the stored one."""
     now = time.time()
     secs, ticks = int(now) & 0xFFFFFFFFFFFF, int((now % 1) * 32768) & 0x7FFF
@@ -230,55 +265,59 @@ def _next_pending_timestamp(base):
     return ts_encode({"seconds": secs, "ticks": ticks})
 
 
-def _is_num(v):
+def _is_num(v: object) -> TypeGuard[int | float]:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _hex_field(v, size):
+def _hex_field(v: str, size: int) -> bytes:
     b = bytes.fromhex(v)
     if len(b) != size:
         raise ValueError
     return b
 
 
-def json_to_active_update(obj):
-    """ot-br-posix JsonActiveDataset2Dataset -> (set TLVs, removed types)."""
+def _network_name(v: str) -> bytes:
+    b = v.encode()
+    if len(b) > 16:
+        raise ValueError
+    return b
+
+
+def _mesh_local_prefix_bytes(v: str) -> bytes:
+    return ipaddress.IPv6Address(v.split("/", maxsplit=1)[0]).packed[:8]
+
+
+def json_to_active_update(obj: object) -> Tlvs:
+    """ot-br-posix JsonActiveDataset2Dataset: the TLVs a JSON update sets.
+
+    A null or absent field leaves the stored value as it is (otDatasetUpdateTlvs).
+    """
     if not isinstance(obj, dict):
         raise ValueError
-    upd, removed = {}, set()
+    upd: Tlvs = {}
 
-    def field(key, typ, conv, check):
-        if key not in obj:
-            return
-        v = obj[key]
+    def field(
+        key: str,
+        typ: int,
+        conv: Callable[[Any], bytes],
+        check: Callable[[Any], bool],
+    ) -> None:
+        v = obj.get(key)
         if v is None:
-            removed.add(typ)
-        elif check(v):
+            return
+        if check(v):
             upd[typ] = conv(v)
-        elif key in ("activeTimestamp",):
+        elif key == "activeTimestamp":
             raise ValueError
 
-    def name(v):
-        b = v.encode()
-        if len(b) > 16:
-            raise ValueError
-        return b
-
-    def mlp(v):
-        return ipaddress.IPv6Address(v.split("/")[0]).packed[:8]
+    def is_str(v: object) -> bool:
+        return isinstance(v, str)
 
     field("activeTimestamp", T_ACTIVETS, ts_encode, lambda v: isinstance(v, dict))
-    field(
-        "networkKey",
-        T_NETWORKKEY,
-        lambda v: _hex_field(v, 16),
-        lambda v: isinstance(v, str),
-    )
-    field("networkName", T_NETWORKNAME, name, lambda v: isinstance(v, str))
-    field(
-        "extPanId", T_EXTPANID, lambda v: _hex_field(v, 8), lambda v: isinstance(v, str)
-    )
-    field("meshLocalPrefix", T_MESHLOCALPREFIX, mlp, lambda v: isinstance(v, str))
+    field("networkKey", T_NETWORKKEY, lambda v: _hex_field(v, 16), is_str)
+    field("networkName", T_NETWORKNAME, _network_name, is_str)
+    field("extPanId", T_EXTPANID, lambda v: _hex_field(v, 8), is_str)
+    field("meshLocalPrefix", T_MESHLOCALPREFIX, _mesh_local_prefix_bytes, is_str)
     field("panId", T_PANID, lambda v: (int(v) & 0xFFFF).to_bytes(2, "big"), _is_num)
     field(
         "channel",
@@ -286,15 +325,15 @@ def json_to_active_update(obj):
         lambda v: b"\x00" + (int(v) & 0xFFFF).to_bytes(2, "big"),
         _is_num,
     )
-    field("pskc", T_PSKC, lambda v: _hex_field(v, 16), lambda v: isinstance(v, str))
+    field("pskc", T_PSKC, lambda v: _hex_field(v, 16), is_str)
     field(
         "securityPolicy", T_SECURITYPOLICY, policy_encode, lambda v: isinstance(v, dict)
     )
     field("channelMask", T_CHANNELMASK, lambda v: mask_encode(int(v)), _is_num)
-    return upd, removed
+    return upd
 
 
-def random_network():
+def random_network() -> Tlvs:
     """OpenThread Dataset::Info::GenerateRandom (channel 11-26)."""
     pan = random.randint(0, 0xFFFE)
     return {
@@ -311,51 +350,50 @@ def random_network():
     }
 
 
-def apply_update(base, upd, removed):
-    out = dict(base)
-    for t in removed:
-        out.pop(t, None)
-    out.update(upd)
-    return out
+def apply_update(base: Tlvs, upd: Tlvs) -> Tlvs:
+    """otDatasetUpdateTlvs: the update's TLVs replace or add to the base's."""
+    return {**base, **upd}
 
 
 # ---- state ------------------------------------------------------------------
 
 
 class State:
-    def __init__(self, with_dataset):
+    def __init__(self, with_dataset: bool) -> None:
         self.lock = threading.RLock()
         self.ba_id = DEFAULT_BA_ID
         self.ext_address = EXT_ADDRESS
-        self.active = parse_tlvs(FIXED_DATASET) if with_dataset else None
-        self.pending = None  # TLVs, delay TLV holds the delay as set
-        self.pending_deadline = None
-        self.pending_timer = None
+        self.active: Tlvs | None = parse_tlvs(FIXED_DATASET) if with_dataset else None
+        self.pending: Tlvs | None = None  # the delay TLV holds the delay as set
+        self.pending_deadline: float | None = None
+        self.pending_timer: threading.Timer | None = None
         self.thread_enabled = False
 
-    def role(self):
+    def role(self) -> str:
         if not self.thread_enabled:
             return "disabled"
         return "leader" if self.active else "detached"
 
-    def cancel_pending(self):
+    def cancel_pending(self) -> None:
         if self.pending_timer:
             self.pending_timer.cancel()
         self.pending = self.pending_deadline = self.pending_timer = None
 
-    def pending_view(self):
+    def pending_view(self) -> Tlvs | None:
+        if self.pending is None or self.pending_deadline is None:
+            return None
         tlvs = dict(self.pending)
         remaining = max(0, int((self.pending_deadline - time.monotonic()) * 1000))
         tlvs[T_DELAY] = remaining.to_bytes(4, "big")
         return tlvs
 
-    def apply_pending(self, expected):
+    def apply_pending(self, expected: Tlvs) -> None:
         with self.lock:
             if self.pending is not expected:
                 return
             # OpenThread PendingDatasetManager::HandleDelayTimer
             new_active = {
-                t: v for t, v in self.pending.items() if t not in (T_PENDINGTS, T_DELAY)
+                t: v for t, v in expected.items() if t not in (T_PENDINGTS, T_DELAY)
             }
             cur = self.active or {}
             replace = (
@@ -372,7 +410,7 @@ class State:
             )
 
 
-def log(msg):
+def log(msg: str) -> None:
     print(f"[otbr_fake] {msg}", flush=True)
 
 
@@ -404,12 +442,17 @@ REASONS = {
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "otbr-fake"
-    state: State = None
+    state: State
 
-    def log_message(self, fmt, *args):
+    def log_message(self, fmt: str, *args: Any) -> None:
         pass
 
-    def _send(self, status, body=None, ctype="application/json"):
+    def _send(
+        self,
+        status: int,
+        body: str | bytes | None = None,
+        ctype: str = "application/json",
+    ) -> None:
         data = b""
         if body is not None and status != 204:
             data = body if isinstance(body, bytes) else body.encode()
@@ -423,20 +466,20 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         log(f"{self.command} {self.path} -> {status}")
 
-    def _json(self, status, obj):
+    def _json(self, status: int, obj: object) -> None:
         self._send(status, json.dumps(obj))
 
-    def _error(self, status, detail=None):
-        body = {"title": REASONS.get(status, ""), "status": status}
+    def _error(self, status: int, detail: str | None = None) -> None:
+        body: dict[str, Any] = {"title": REASONS.get(status, ""), "status": status}
         if detail is not None:
             body["detail"] = detail
         self._json(status, body)
 
-    def _body(self):
+    def _body(self) -> str:
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n).decode("utf-8", "replace") if n else ""
 
-    def _dispatch(self):
+    def _dispatch(self) -> None:
         path = self.path.split("?", 1)[0].rstrip("/") or "/"
         body = self._body()
         methods = ROUTES.get(path)
@@ -467,26 +510,26 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_PUT = do_POST = do_DELETE = do_OPTIONS = _dispatch
 
-    def _wants_text(self):
+    def _wants_text(self) -> bool:
         return (self.headers.get("Accept") or "").strip() == "text/plain"
 
-    def _is_text(self):
+    def _is_text(self) -> bool:
         return (self.headers.get("Content-Type") or "").split(";")[
             0
         ].strip() == "text/plain"
 
     # /api/actions answers 200: python-otbr-api then speaks camelCase.
-    def h_api_actions(self, _):
+    def h_api_actions(self, _: str) -> None:
         self._send(
             200,
             json.dumps({"data": [], "meta": {"collection": {"offset": 0, "total": 0}}}),
             "application/vnd.api+json",
         )
 
-    def h__well_known_thread_br_rest(self, _):
+    def h__well_known_thread_br_rest(self, _: str) -> None:
         self._json(200, {"api": {"version": API_VERSION, "base": "/api/"}})
 
-    def h_node(self, _):
+    def h_node(self, _: str) -> None:
         st = self.state
         if self.command == "DELETE":  # factory reset: otInstanceErasePersistentInfo
             st.cancel_pending()
@@ -510,16 +553,16 @@ class Handler(BaseHTTPRequestHandler):
             },
         )
 
-    def h_node_ba_id(self, _):
+    def h_node_ba_id(self, _: str) -> None:
         self._json(200, hexu(self.state.ba_id))
 
-    def h_node_ext_address(self, _):
+    def h_node_ext_address(self, _: str) -> None:
         self._json(200, hexu(self.state.ext_address))
 
-    def h_node_coprocessor_version(self, _):
+    def h_node_coprocessor_version(self, _: str) -> None:
         self._json(200, COPROCESSOR_VERSION)
 
-    def h_node_state(self, body):
+    def h_node_state(self, body: str) -> None:
         st = self.state
         if self.command == "GET":
             self._json(200, st.role())
@@ -537,13 +580,15 @@ class Handler(BaseHTTPRequestHandler):
         log(f"thread state -> {st.role()}")
         self._send(200)
 
-    def _if_none_match(self):
+    def _if_none_match(self) -> bool:
         inm = (self.headers.get("If-None-Match") or "").strip(" \t")
         if inm and inm != "*":
             raise RestError(400)
         return inm == "*"
 
-    def _get_dataset(self, tlvs, to_json):
+    def _get_dataset(
+        self, tlvs: Tlvs | None, to_json: Callable[[Tlvs], object]
+    ) -> None:
         if tlvs is None:
             self._send(204)
             return
@@ -552,23 +597,27 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(200, to_json(tlvs))
 
-    def _update_from_body(self, body):
-        if self._is_text():
-            try:
-                raw = bytes.fromhex(body.strip().strip('"'))
-            except ValueError:
-                raise RestError(400) from None
-            try:
-                return parse_tlvs(raw), set(), True
-            except ValueError:
-                raise RestError(500) from None
+    def _tlv_update(self, body: str) -> Tlvs | None:
+        """The TLVs of a text/plain body, or None for a JSON one."""
+        if not self._is_text():
+            return None
         try:
-            obj = json.loads(body)
+            raw = bytes.fromhex(body.strip().strip('"'))
         except ValueError:
             raise RestError(400) from None
-        return obj, None, False
+        try:
+            return parse_tlvs(raw)
+        except ValueError:
+            raise RestError(500) from None
 
-    def h_node_dataset_active(self, body):
+    @staticmethod
+    def _json_body(body: str) -> object:
+        try:
+            return json.loads(body)
+        except ValueError:
+            raise RestError(400) from None
+
+    def h_node_dataset_active(self, body: str) -> None:
         st = self.state
         if self.command == "GET":
             self._get_dataset(st.active, active_json)
@@ -584,37 +633,42 @@ class Handler(BaseHTTPRequestHandler):
         if only_if_absent and st.active is not None:
             raise RestError(412)
         created = st.active is None
-        base = random_network() if created else st.active
-        upd, removed, is_tlv = self._update_from_body(body)
-        if not is_tlv:
+        base = random_network() if st.active is None else st.active
+        upd = self._tlv_update(body)
+        if upd is None:
             try:
-                upd, removed = json_to_active_update(upd)
+                upd = json_to_active_update(self._json_body(body))
             except ValueError, TypeError:
                 raise RestError(400) from None
-        st.active = apply_update(base, upd, removed)
+        candidate = apply_update(base, upd)
+        try:
+            validate(candidate)  # otDatasetSetActiveTlvs refuses it
+        except ValueError:
+            raise RestError(500) from None
+        st.active = candidate
         log(
-            f"active dataset {'created' if created else 'updated'}: {json.dumps(active_json(st.active))}"
+            f"active dataset {'created' if created else 'updated'}: {json.dumps(active_json(candidate))}"
         )
         self._send(201 if created else 200)
 
-    def _pending_json(self, tlvs):
-        out = {"activeDataset": active_json(tlvs)}
+    def _pending_json(self, tlvs: Tlvs) -> dict[str, Any]:
+        out: dict[str, Any] = {"activeDataset": active_json(tlvs)}
         if T_PENDINGTS in tlvs:
             out["pendingTimestamp"] = ts_decode(tlvs[T_PENDINGTS])
         if T_DELAY in tlvs:
             out["delay"] = int.from_bytes(tlvs[T_DELAY], "big")
         return out
 
-    def _pending_update_from_json(self, obj, base):
+    def _pending_update_from_json(self, obj: object, base: Tlvs) -> Tlvs:
         """The TLV update a JSON pending dataset asks for (ot-br-posix Json2PendingDataset)."""
         if not isinstance(obj, dict):
             raise RestError(400)
         ad = obj.get("activeDataset")
         try:
             if isinstance(ad, dict):
-                upd, removed = json_to_active_update(ad)
+                upd = json_to_active_update(ad)
             elif isinstance(ad, str):
-                upd, removed = parse_tlvs(bytes.fromhex(ad)), set()
+                upd = parse_tlvs(bytes.fromhex(ad))
             else:
                 raise ValueError
             pts = obj.get("pendingTimestamp")
@@ -629,30 +683,36 @@ class Handler(BaseHTTPRequestHandler):
         upd[T_DELAY] = (int(obj["delay"]) & 0xFFFFFFFF).to_bytes(4, "big")
         if T_PENDINGTS not in upd:
             upd[T_PENDINGTS] = _next_pending_timestamp(base)
-        return upd, removed
+        return upd
 
-    def _leader_accepts(self, merged):
+    def _leader_accepts(self, merged: Tlvs) -> bool:
         """OpenThread DatasetManager::ProcessSetOrReplaceRequest; True on a key change."""
         st = self.state
+        active = st.active or {}
         if T_ACTIVETS not in merged or T_PENDINGTS not in merged:
             raise RestError(409, "rejected by leader")
+        try:
+            validate(merged)
+        except ValueError:
+            raise RestError(409, "rejected by leader") from None
         if st.pending and ts_key(merged[T_PENDINGTS]) <= ts_key(
             st.pending[T_PENDINGTS]
         ):
             raise RestError(409, "rejected by leader")
-        key_change = merged.get(T_NETWORKKEY) != st.active.get(T_NETWORKKEY)
-        if not key_change and ts_key(merged[T_ACTIVETS]) <= ts_key(
-            st.active[T_ACTIVETS]
+        key_change = merged.get(T_NETWORKKEY) != active.get(T_NETWORKKEY)
+        current = active.get(T_ACTIVETS)
+        if (
+            not key_change
+            and current is not None
+            and ts_key(merged[T_ACTIVETS]) <= ts_key(current)
         ):
             raise RestError(409, "rejected by leader")
         return key_change
 
-    def h_node_dataset_pending(self, body):
+    def h_node_dataset_pending(self, body: str) -> None:
         st = self.state
         if self.command == "GET":
-            self._get_dataset(
-                st.pending_view() if st.pending else None, self._pending_json
-            )
+            self._get_dataset(st.pending_view(), self._pending_json)
             return
         if self.command == "DELETE":
             if st.role() != "disabled":
@@ -667,11 +727,11 @@ class Handler(BaseHTTPRequestHandler):
         if only_if_absent and st.pending is not None:
             raise RestError(412)
         created = st.pending is None
-        base = dict(st.pending if st.pending else st.active)
-        upd, removed, is_tlv = self._update_from_body(body)
-        if not is_tlv:
-            upd, removed = self._pending_update_from_json(upd, base)
-        merged = apply_update(base, upd, removed)
+        base = dict(st.pending or st.active or {})
+        upd = self._tlv_update(body)
+        if upd is None:
+            upd = self._pending_update_from_json(self._json_body(body), base)
+        merged = apply_update(base, upd)
         if T_DELAY not in merged:
             raise RestError(400)
         key_change = self._leader_accepts(merged)
@@ -692,7 +752,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(201 if created else 200)
 
 
-def main():
+def main() -> None:
     with_dataset = os.environ.get("OTBR_FAKE_DATASET") == "1"
     try:
         with open("/data/options.json", encoding="utf-8") as f:

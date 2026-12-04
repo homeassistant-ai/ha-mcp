@@ -94,8 +94,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload ZHA's emulated entry: its radio goes with this one."""
     ours, _ = _zha_entries(hass)
     for zha_entry in ours:
-        if zha_entry.state is ConfigEntryState.LOADED:
+        # A setup under way would finish on the radio this unload removes.
+        async with zha_entry.setup_lock:
+            pass
+        if zha_entry.state is ConfigEntryState.LOADED and not (
             await hass.config_entries.async_unload(zha_entry.entry_id)
+        ):
+            return False
     return True
 
 

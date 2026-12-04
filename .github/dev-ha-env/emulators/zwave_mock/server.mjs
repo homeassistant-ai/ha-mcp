@@ -172,11 +172,16 @@ const ADDING_NODE = 1;
 const REMOVING_NODE = 2;
 
 const joinedNodes = [];
+// Each accepted start, and each stop, begins a new attempt; a delayed join or
+// leave from an earlier one does nothing.
+let attempt = 0;
+let pendingTimer;
 
 const KEX_ECHO_INTERVAL_MS = 2000;
 // How long the driver waits for the PIN.
 const KEX_ECHO_WINDOW_MS = 240000;
 const KEX_ECHO_CONFIRMED = "kexEchoConfirmed";
+const KEX_SET = "kexSet";
 
 // The KEX Set echo of zwave-js's own mock node, after a new nonce exchange.
 async function sendKexSetEcho(controller, self) {
@@ -193,13 +198,14 @@ async function sendKexSetEcho(controller, self) {
       frame.payload.SOS,
     { timeout: 1000 },
   );
+  const kexSet = self.state.get(KEX_SET);
   const echo = new Security2CCKEXSet({
     nodeId: controller.ownNodeId,
     echo: true,
-    selectedKEXScheme: KEXSchemes.KEXScheme1,
-    selectedECDHProfile: ECDHProfiles.Curve25519,
-    permitCSA: false,
-    grantedKeys: [...self.capabilities.securityClasses],
+    selectedKEXScheme: kexSet.selectedKEXScheme,
+    selectedECDHProfile: kexSet.selectedECDHProfile,
+    permitCSA: kexSet.permitCSA,
+    grantedKeys: kexSet.grantedKeys,
   });
   await toController(
     Security2CC.encapsulate(echo, self.id, self.securityManagers),
@@ -210,9 +216,14 @@ async function sendKexSetEcho(controller, self) {
 // PIN is, drops the KEX Set echo that answers it. zwave-js's mock node sends
 // that echo once, which only a PIN answered at once survives; this one sends
 // it again until the driver confirms it, so a person can type the PIN.
+// zwave-js's echo also lists every class the device requested; the driver
+// expects the granted ones, so a partial grant must narrow the device's own.
 const repeatKexSetEcho = {
   handleCC(controller, self, receivedCC) {
-    if (receivedCC instanceof Security2CCKEXReport && receivedCC.echo) {
+    if (receivedCC instanceof Security2CCKEXSet && !receivedCC.echo) {
+      self.state.set(KEX_SET, receivedCC);
+      self.capabilities.securityClasses = new Set(receivedCC.grantedKeys);
+    } else if (receivedCC instanceof Security2CCKEXReport && receivedCC.echo) {
       self.state.set(KEX_ECHO_CONFIRMED, true);
     } else if (
       receivedCC instanceof Security2CCPublicKeyReport &&
@@ -233,8 +244,10 @@ const repeatKexSetEcho = {
   },
 };
 
-async function joinNode(callbackId) {
-  if (controller.state.get(INCLUSION_STATE) !== ADDING_NODE) return;
+async function joinNode(callbackId, mine) {
+  const current = () =>
+    mine === attempt && controller.state.get(INCLUSION_STATE) === ADDING_NODE;
+  if (!current()) return;
   const id = Math.max(...controller.nodes.keys()) + 1;
   const node = await MockNode.create({
     id,
@@ -265,6 +278,7 @@ async function joinNode(callbackId) {
         .map(([cc]) => cc),
     },
   });
+  if (!current()) return;
   controller.addNode(node);
   joinedNodes.push(node);
   // The default behavior answers the driver's stop request with Done and this id.
@@ -273,8 +287,9 @@ async function joinNode(callbackId) {
   console.log(`mock: node ${id} joined (${JOIN_PROFILE})`);
 }
 
-async function leaveNode(callbackId) {
-  if (controller.state.get(INCLUSION_STATE) !== REMOVING_NODE) return;
+async function leaveNode(callbackId, mine) {
+  if (mine !== attempt || controller.state.get(INCLUSION_STATE) !== REMOVING_NODE)
+    return;
   const node = joinedNodes.pop();
   if (!node) return;
   const report = (status, extra) =>
@@ -309,11 +324,23 @@ controller.defineBehavior({
     ) {
       return true;
     }
-    const later = (fn) =>
-      setTimeout(
-        () => fn(msg.callbackId).catch((e) => console.error("mock:", e)),
+    const isStop =
+      (msg instanceof AddNodeToNetworkRequest &&
+        msg.addNodeType === AddNodeType.Stop) ||
+      (msg instanceof RemoveNodeFromNetworkRequest &&
+        msg.removeNodeType === RemoveNodeType.Stop);
+    if (isStop) {
+      attempt += 1;
+      clearTimeout(pendingTimer);
+    }
+    const later = (fn) => {
+      attempt += 1;
+      const mine = attempt;
+      pendingTimer = setTimeout(
+        () => fn(msg.callbackId, mine).catch((e) => console.error("mock:", e)),
         JOIN_DELAY_MS,
       );
+    };
     if (
       idle &&
       msg instanceof AddNodeToNetworkRequest &&
