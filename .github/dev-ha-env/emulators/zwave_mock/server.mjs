@@ -143,7 +143,7 @@ const securityKeys = {
 const { driver, continueStartup, mockPort, serial } =
   await createAndStartDriverWithMockPort({
     securityKeys,
-    storage: { cacheDir: "/tmp/zwave-cache" },
+    storage: { cacheDir: process.env.ZWAVE_MOCK_CACHE ?? "/tmp/zwave-cache" },
     logConfig: { enabled: false },
   });
 driver.on("error", (error) => console.error("driver error:", error));
@@ -358,7 +358,8 @@ controller.defineBehavior({
 
 driver.once("driver ready", async () => {
   const server = new ZwavejsServer(driver, {
-    port: 3000,
+    // A test runs several at once, each on its own port and cache.
+    port: Number(process.env.ZWAVE_MOCK_PORT ?? 3000),
     host: "0.0.0.0",
     enableDNSServiceDiscovery: false,
   });

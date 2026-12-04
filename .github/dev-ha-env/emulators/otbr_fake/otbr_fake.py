@@ -12,7 +12,6 @@ Env: OTBR_FAKE_DATASET=1 starts with a fixed active dataset (the app option
 
 import ipaddress
 import json
-import math
 import os
 import random
 import threading
@@ -267,7 +266,7 @@ def _next_pending_timestamp(base: Tlvs) -> bytes:
 
 
 def _is_num(v: object) -> TypeGuard[int | float]:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def _hex_field(v: str, size: int) -> bytes:
@@ -639,7 +638,7 @@ class Handler(BaseHTTPRequestHandler):
         if upd is None:
             try:
                 upd = json_to_active_update(self._json_body(body))
-            except ValueError, TypeError:
+            except ValueError, TypeError, OverflowError:
                 raise RestError(400) from None
         candidate = apply_update(base, upd)
         try:
@@ -677,11 +676,13 @@ class Handler(BaseHTTPRequestHandler):
                 upd[T_PENDINGTS] = ts_encode(pts)
             elif pts is not None:
                 raise ValueError
-        except ValueError, TypeError:
+            delay = obj.get("delay")
+            if not _is_num(delay):
+                raise ValueError
+            upd[T_DELAY] = (int(delay) & 0xFFFFFFFF).to_bytes(4, "big")
+        # A JSON number too large for a float converts to no integer.
+        except ValueError, TypeError, OverflowError:
             raise RestError(400) from None
-        if not _is_num(obj.get("delay")):
-            raise RestError(400)
-        upd[T_DELAY] = (int(obj["delay"]) & 0xFFFFFFFF).to_bytes(4, "big")
         if T_PENDINGTS not in upd:
             upd[T_PENDINGTS] = _next_pending_timestamp(base)
         return upd
