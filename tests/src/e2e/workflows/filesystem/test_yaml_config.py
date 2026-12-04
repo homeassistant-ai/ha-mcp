@@ -699,8 +699,7 @@ class TestYamlConfigOperations:
                 },
             )
 
-        # Now attempt to remove a key that doesn't exist — expect failure
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            # Now attempt to remove a key that doesn't exist — expect failure
             await mcp.call_tool_failure(
                 TOOL_NAME,
                 {
@@ -726,8 +725,7 @@ class TestYamlConfigOperations:
                 },
             )
 
-        # Try to add a dict to the existing list — expect failure
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            # Try to add a dict to the existing list — expect failure
             await mcp.call_tool_failure(
                 TOOL_NAME,
                 {
@@ -1100,18 +1098,16 @@ class TestYamlModeDashboardRegistration:
                     "file": "configuration.yaml",
                 },
             )
-        assert add_data.get("success") is True, add_data
-        assert add_data.get("post_action") == "restart_required"
+            assert add_data.get("success") is True, add_data
+            assert add_data.get("post_action") == "restart_required"
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
             read = await mcp.call_tool_success(
                 READ_TOOL, {"path": "configuration.yaml"}
             )
-        assert f"{self.URL_PATH}:" in read["content"]
-        # lovelace.mode must NOT be introduced as a sibling of dashboards
-        assert "lovelace:\n  mode:" not in read["content"]
+            assert f"{self.URL_PATH}:" in read["content"]
+            # lovelace.mode must NOT be introduced as a sibling of dashboards
+            assert "lovelace:\n  mode:" not in read["content"]
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
             remove_data = await call_set_yaml_confirmed(
                 mcp,
                 {
@@ -1120,14 +1116,13 @@ class TestYamlModeDashboardRegistration:
                     "file": "configuration.yaml",
                 },
             )
-        assert remove_data.get("success") is True, remove_data
+            assert remove_data.get("success") is True, remove_data
 
-        # Verify the entry is removed from the file (mirrors the post-add read-back).
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            # Verify the entry is removed from the file (mirrors the post-add read-back).
             read_after = await mcp.call_tool_success(
                 READ_TOOL, {"path": "configuration.yaml"}
             )
-        assert f"{self.URL_PATH}:" not in read_after["content"]
+            assert f"{self.URL_PATH}:" not in read_after["content"]
 
     async def test_rejects_a_refused_entry(self, mcp_client_with_yaml_config):
         async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
@@ -1193,11 +1188,9 @@ class TestDashboardsDirectoryAllowlist:
                 },
             )
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
             read_data = await mcp.call_tool_success(READ_TOOL, {"path": path})
-        assert "HA MCP Test" in read_data["content"]
+            assert "HA MCP Test" in read_data["content"]
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
             await mcp.call_tool_success(
                 "ha_delete_file", {"path": path, "confirm": True}
             )
@@ -1251,15 +1244,14 @@ class TestYamlConfigThemesIntegration:
 
                 logger.info(f"Created theme {theme_name} via ha_config_set_yaml")
 
-            # Verify the theme appears in ha_manage_theme list.
-            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                # Verify the theme appears in ha_manage_theme list.
                 list_result = await mcp.call_tool_success(
                     "ha_manage_theme", {"action": "list"}
                 )
-            theme_names = list_result["data"]["themes"]
-            assert theme_name in theme_names, (
-                f"{theme_name} should appear after add+reload: {theme_names}"
-            )
+                theme_names = list_result["data"]["themes"]
+                assert theme_name in theme_names, (
+                    f"{theme_name} should appear after add+reload: {theme_names}"
+                )
             logger.info(f"Verified {theme_name} appears in theme list")
 
         finally:
@@ -1387,15 +1379,15 @@ class TestYamlConfigAutoBackup:
     list/diff/restore-able like every other auto-backed-up write."""
 
     async def test_yaml_edit_captures_and_restores(self, mcp_client_with_yaml_config):
-        mcp = mcp_client_with_yaml_config
+        mcp_client = mcp_client_with_yaml_config
         marker = uuid.uuid4().hex[:8]
         file = f"custom_packages/_e2e_backup_{marker}.yaml"
         ypath = "template"
 
         # Create the key — no prior value, so capture is skipped.
-        async with MCPAssertions(mcp) as asserts:
+        async with MCPAssertions(mcp_client) as mcp:
             add = await call_set_yaml_confirmed(
-                asserts,
+                mcp,
                 {
                     "yaml_path": ypath,
                     "action": "add",
@@ -1406,10 +1398,10 @@ class TestYamlConfigAutoBackup:
         assert add.get("success") is True, add
 
         try:
-            # Replace — captures the prior (V1) subtree as a yaml snapshot.
-            async with MCPAssertions(mcp) as asserts:
+            async with MCPAssertions(mcp_client) as mcp:
+                # Replace — captures the prior (V1) subtree as a yaml snapshot.
                 replace = await call_set_yaml_confirmed(
-                    asserts,
+                    mcp,
                     {
                         "yaml_path": ypath,
                         "action": "replace",
@@ -1417,40 +1409,37 @@ class TestYamlConfigAutoBackup:
                         "file": file,
                     },
                 )
-            assert replace.get("success") is True, replace
+                assert replace.get("success") is True, replace
 
-            name = await _wait_backup_name(mcp, domain="yaml", marker=marker)
+                name = await _wait_backup_name(mcp_client, domain="yaml", marker=marker)
 
-            # Diff: stored (V1) vs current (V2) — text kind, non-empty.
-            async with MCPAssertions(mcp) as asserts:
-                diff = await asserts.call_tool_success(
+                # Diff: stored (V1) vs current (V2) — text kind, non-empty.
+                diff = await mcp.call_tool_success(
                     "ha_manage_backup",
                     {"scope": "edits", "action": "diff", "backup_name": name},
                 )
-            assert diff["data"]["kind"] == "text", diff
-            assert diff["data"]["unchanged"] is False, diff
+                assert diff["data"]["kind"] == "text", diff
+                assert diff["data"]["unchanged"] is False, diff
 
-            # Restore → reverts the key to V1.
-            async with MCPAssertions(mcp) as asserts:
-                await asserts.call_tool_success(
+                # Restore → reverts the key to V1.
+                await mcp.call_tool_success(
                     "ha_manage_backup",
                     {"scope": "edits", "action": "restore", "backup_name": name},
                 )
 
-            async with MCPAssertions(mcp) as asserts:
-                read = await asserts.call_tool_success(READ_TOOL, {"path": file})
-            assert "V1" in read["content"], read["content"]
+                read = await mcp.call_tool_success(READ_TOOL, {"path": file})
+                assert "V1" in read["content"], read["content"]
         finally:
             # Removes the key this test added to its own package file, so
             # ``safe_call_tool`` is enough (tests/AGENTS.md "Test Patterns").
             rm = await safe_call_tool(
-                mcp,
+                mcp_client,
                 TOOL_NAME,
                 {"yaml_path": ypath, "action": "remove", "file": file},
             )
             if rm.get("preview"):
                 await safe_call_tool(
-                    mcp,
+                    mcp_client,
                     TOOL_NAME,
                     {
                         "yaml_path": ypath,
@@ -1540,8 +1529,7 @@ class TestYamlConfirmFlow:
             assert result["confirm_token_mismatch"] is True, result
             assert result["written"] is False, result
 
-        # A wrong token must not have written anything either.
-        async with MCPAssertions(mcp_client) as mcp:
+            # A wrong token must not have written anything either.
             await mcp.call_tool_failure(READ_TOOL, {"path": fname})
 
 
