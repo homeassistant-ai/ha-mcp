@@ -14,7 +14,6 @@ import ipaddress
 import json
 import os
 import random
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -442,14 +441,16 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         methods = ROUTES.get(path)
         if methods is None:
-            return self._error(404)
+            self._error(404)
+            return
         if self.command == "OPTIONS":
             self.send_response(204)
             self.send_header("Allow", ", ".join(sorted(methods)) + ", OPTIONS")
             self.end_headers()
             return log(f"OPTIONS {self.path} -> 204")
         if self.command not in methods:
-            return self._error(405)
+            self._error(405)
+            return
         try:
             with self.state.lock:
                 getattr(
@@ -492,7 +493,8 @@ class Handler(BaseHTTPRequestHandler):
             st.thread_enabled = False
             st.ba_id = os.urandom(16)  # the border agent id lives in erased settings
             log(f"factory reset, new border agent id {hexu(st.ba_id)}")
-            return self._send(200)
+            self._send(200)
+            return
         ds = st.active or {}
         j = active_json(ds)
         self._json(
@@ -519,7 +521,8 @@ class Handler(BaseHTTPRequestHandler):
     def h_node_state(self, body):
         st = self.state
         if self.command == "GET":
-            return self._json(200, st.role())
+            self._json(200, st.role())
+            return
         try:
             want = json.loads(body)
         except ValueError:
@@ -541,9 +544,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _get_dataset(self, tlvs, to_json):
         if tlvs is None:
-            return self._send(204)
+            self._send(204)
+            return
         if self._wants_text():
-            return self._send(200, hexu(encode_tlvs(tlvs)), "text/plain")
+            self._send(200, hexu(encode_tlvs(tlvs)), "text/plain")
+            return
         self._json(200, to_json(tlvs))
 
     def _update_from_body(self, body):
@@ -565,13 +570,15 @@ class Handler(BaseHTTPRequestHandler):
     def h_node_dataset_active(self, body):
         st = self.state
         if self.command == "GET":
-            return self._get_dataset(st.active, active_json)
+            self._get_dataset(st.active, active_json)
+            return
         if st.role() != "disabled":
             raise RestError(409)
         if self.command == "DELETE":
             st.cancel_pending()
             st.active = None
-            return self._send(200)
+            self._send(200)
+            return
         only_if_absent = self._if_none_match()
         if only_if_absent and st.active is not None:
             raise RestError(412)
@@ -642,14 +649,16 @@ class Handler(BaseHTTPRequestHandler):
     def h_node_dataset_pending(self, body):
         st = self.state
         if self.command == "GET":
-            return self._get_dataset(
+            self._get_dataset(
                 st.pending_view() if st.pending else None, self._pending_json
             )
+            return
         if self.command == "DELETE":
             if st.role() != "disabled":
                 raise RestError(409)
             st.cancel_pending()
-            return self._send(200)
+            self._send(200)
+            return
         only_if_absent = self._if_none_match()
         # The pending dataset is registered with the leader: needs an attached node.
         if st.role() not in ("child", "router", "leader"):
@@ -688,7 +697,7 @@ def main():
         with open("/data/options.json", encoding="utf-8") as f:
             with_dataset = with_dataset or json.load(f).get("dataset") is True
     except OSError, ValueError:
-        pass
+        pass  # no options file outside an app: the environment decides alone
     Handler.state = State(with_dataset)
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True
@@ -699,8 +708,8 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        pass  # stopped from a terminal
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
