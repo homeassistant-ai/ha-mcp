@@ -7,7 +7,7 @@ This module provides common helper functions used across multiple tool registrat
 import logging
 import posixpath
 import urllib.parse
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from typing import Any, NamedTuple, cast
 
 from ..client.rest_client import (
@@ -16,8 +16,8 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
-from ..redaction import redaction_enabled, sentinel_option_keys
-from ..redaction_configs import ConfigCredentialRedactor
+from ..redaction import sentinel_option_keys
+from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
@@ -280,6 +280,24 @@ _WS_COMMAND_EVENT_BLOCKLIST = frozenset(
 _WS_STREAMING_SUBSTRINGS = ("subscribe", "stream", "start_preview")
 
 
+# ha_mcp_tools commands Code Mode may not send, with what to use instead. The
+# component's reads stay reachable, and its call_service bridges refuse the
+# ha_mcp_tools domain themselves.
+_COMPONENT_PRIVILEGED_COMMANDS: dict[str, str] = {
+    f"{COMPONENT_DOMAIN}/server_entry_update": (
+        "Change the server build with ha_dev_manage_server(action='update_source') "
+        "in developer mode."
+    ),
+    f"{COMPONENT_DOMAIN}/oauth_callbacks_update": (
+        "The OAuth callback allowlist is the administrator's to change; ask the user."
+    ),
+}
+_FILE_TOOLS_ALTERNATIVE = (
+    "Use the file tools through call_tool: ha_list_files, ha_read_file, "
+    "ha_write_file, ha_delete_file or ha_config_set_yaml."
+)
+
+
 def is_streaming_ws_command(command_type: str) -> bool:
     """Return True for subscription / streaming / two-phase WS commands."""
     lowered = command_type.lower()
@@ -311,6 +329,21 @@ _POLICY_REFUSAL_SUGGESTIONS: list[str] = [
 ]
 
 
+def component_service_refusal(rest_path: str) -> str | None:
+    """Why a raw REST call to an ``ha_mcp_tools`` service is refused, or ``None``.
+
+    ``rest_path`` is relative to ``/api/``. It is decoded as Core's router
+    decodes it, so no spelling of the domain reaches the service.
+    """
+    parts = normalized_path(rest_path).split("/")
+    if len(parts) > 2 and parts[1] == "services" and is_component_domain(parts[2]):
+        return (
+            "Service calls to the ha_mcp_tools component are blocked from the "
+            f"sandbox. {_FILE_TOOLS_ALTERNATIVE}"
+        )
+    return None
+
+
 def raw_ws_refusal(
     command: str,
     params: Mapping[str, Any] | None = None,
@@ -325,7 +358,15 @@ def raw_ws_refusal(
     judged by its ``endpoint``, and fields carrying a redaction placeholder are
     refused for any command.
     """
-    if command.strip().lower() in BLOCKED_WS_WRITE_COMMANDS:
+    lowered = command.strip().lower()
+    if alternative := _COMPONENT_PRIVILEGED_COMMANDS.get(lowered):
+        return WsRefusal(f"WebSocket command {command!r} is refused.", [alternative])
+    if lowered == "call_service" and is_component_domain((params or {}).get("domain")):
+        return WsRefusal(
+            "A call_service frame for the ha_mcp_tools domain is refused.",
+            [_FILE_TOOLS_ALTERNATIVE],
+        )
+    if lowered in BLOCKED_WS_WRITE_COMMANDS:
         if sandbox:
             return WsRefusal(
                 f"WebSocket command {command!r} is blocked from the sandbox.",
@@ -371,24 +412,6 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
         ],
         "data",
     )
-
-
-def redacting_replies(
-    call: Callable[..., Awaitable[Any]], client: Any
-) -> Callable[..., Awaitable[Any]]:
-    """``call`` with its reply's config credentials redacted (redact_secrets on).
-
-    For the Code Mode bridges: sandbox code reshapes their replies, so the
-    response middleware no longer finds a credential by its place in a config.
-    """
-
-    async def redacted(*args: Any, **kwargs: Any) -> Any:
-        reply = await call(*args, **kwargs)
-        if not redaction_enabled():
-            return reply
-        return await ConfigCredentialRedactor(lambda: client).redact(reply)
-
-    return redacted
 
 
 # Fields surfaced from each repair issue. Includes `ignored` / `dismissed_version`
