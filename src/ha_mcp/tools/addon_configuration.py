@@ -16,17 +16,17 @@ from .helpers import raise_tool_error
 def validate_action_options(
     action: str | None,
     options: dict[str, Any] | None,
-    lifecycle_actions: Iterable[str],
+    option_actions: Iterable[str],
 ) -> None:
-    """HA-MCP's policies on the payload an app action forwards to Supervisor.
-    Supervisor judges the keys themselves."""
+    """HA-MCP's policies on the payload an action forwards. Supervisor or Core
+    judges the keys themselves."""
     if options is None:
         return
-    if (action or "").strip().lower() not in lifecycle_actions:
+    if (action or "").strip().lower() not in option_actions:
         raise_tool_error(
             create_validation_error(
-                "action_options applies only to an app lifecycle action: "
-                + ", ".join(sorted(lifecycle_actions))
+                "action_options applies only to these actions: "
+                + ", ".join(sorted(option_actions))
                 + ".",
                 parameter="action_options",
             )

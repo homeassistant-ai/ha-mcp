@@ -58,10 +58,11 @@ from multidict import CIMultiDict
 from pytest_homeassistant.common import async_fire_time_changed
 
 from ha_mcp import redaction
+from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.supervisor_client import make_supervisor_httpx_client
 from ha_mcp.tools import tools_addons
-from ha_mcp.tools.tools_addons import AddOnTools
+from ha_mcp.tools.tools_addons import AddOnTools, register_addon_tools
 
 from ._hassio_core import set_up_hassio, supervisor_error, supervisor_ok
 
@@ -87,7 +88,7 @@ MANAGE_DEFAULTS: dict[str, Any] = {
     "wait_for_close": True,
     "message_limit": None,
     "message_offset": 0,
-    "summarize": True,
+    "summarize": False,
     "python_transform": None,
     "options": None,
     "network": None,
@@ -121,15 +122,34 @@ class Seen:
         assert mount not in self.path
 
 
-async def _seen(request: web.Request, path: str) -> Seen:
-    text = await request.text() if request.can_read_body else ""
+def _body(raw: bytes) -> Any:
+    """The body an app received: JSON when it parses, else text, else bytes."""
     try:
-        body: Any = json.loads(text) if text else None
+        text = raw.decode()
+    except UnicodeDecodeError:
+        return raw
+    try:
+        return json.loads(text) if text else None
     except ValueError:
-        body = text
+        return text
+
+
+async def _seen(request: web.Request, path: str) -> Seen:
+    raw = await request.read() if request.can_read_body else b""
     return Seen(
-        request.method, path, request.headers.copy(), body, list(request.query.items())
+        request.method,
+        path,
+        request.headers.copy(),
+        _body(raw),
+        list(request.query.items()),
     )
+
+
+async def _send_frame(ws: web.WebSocketResponse, frame: str | bytes) -> None:
+    if isinstance(frame, bytes):
+        await ws.send_bytes(frame)
+    else:
+        await ws.send_str(frame)
 
 
 async def _forever() -> None:
@@ -149,13 +169,23 @@ class TargetApp:
     hold: asyncio.Event | None = None
     stay_open: bool = False
     ws_status: int | None = None
+    # Seconds it takes to answer the WebSocket handshake.
+    ws_delay: float = 0
+    # The subprotocols it speaks; offered none of them, it closes silently.
+    subprotocols: tuple[str, ...] = ()
+    # While open, it answers each frame with what ``answer`` returns for it,
+    # calling ``replying`` just before.
+    answer: Callable[[str | bytes], str | bytes] | None = None
+    replying: Callable[[], None] | None = None
+    # Answer ``body`` bytes with this media type.
+    content_type: str = "application/octet-stream"
     # Answer ``body`` as these pieces of a chunked response, a moment apart.
     chunks: list[str] | None = None
     # Never answer the request.
     hang: bool = False
     requests: list[Seen] = field(default_factory=list)
-    # The text frames a WebSocket client sent while the peer stayed open.
-    received: list[str] = field(default_factory=list)
+    # The text and binary frames a WebSocket client sent while the peer stayed open.
+    received: list[str | bytes] = field(default_factory=list)
     arrived: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def handle(self, request: web.Request, path: str) -> web.StreamResponse:
@@ -178,7 +208,7 @@ class TargetApp:
             return web.Response(
                 status=self.status,
                 body=self.body,
-                content_type="application/octet-stream",
+                headers={"Content-Type": self.content_type},
             )
         if isinstance(self.body, str):
             return web.Response(status=self.status, text=self.body)
@@ -187,23 +217,32 @@ class TargetApp:
     async def _websocket(self, request: web.Request) -> web.StreamResponse:
         if self.ws_status is not None:
             return web.Response(status=self.ws_status)
-        ws = web.WebSocketResponse()
+        ws = web.WebSocketResponse(protocols=self.subprotocols)
+        await asyncio.sleep(self.ws_delay)
         await ws.prepare(request)
+        if self.subprotocols and ws.ws_protocol is None:
+            await ws.close()
+            return ws
         if self.hold is not None:
             await self.hold.wait()
         for frame in self.frames:
-            if isinstance(frame, bytes):
-                await ws.send_bytes(frame)
-            else:
-                await ws.send_str(frame)
+            await _send_frame(ws, frame)
         if self.stay_open:
-            async for message in ws:
-                if message.type is WSMsgType.CLOSE:
-                    break
-                if message.type is WSMsgType.TEXT:
-                    self.received.append(message.data)
+            await self._converse(ws)
         await ws.close()
         return ws
+
+    async def _converse(self, ws: web.WebSocketResponse) -> None:
+        async for message in ws:
+            if message.type is WSMsgType.CLOSE:
+                break
+            if message.type not in (WSMsgType.TEXT, WSMsgType.BINARY):
+                continue
+            self.received.append(message.data)
+            if self.answer is not None:
+                if self.replying is not None:
+                    self.replying()
+                await _send_frame(ws, self.answer(message.data))
 
     async def serve(self, request: web.Request) -> web.StreamResponse:
         return await self.handle(request, "/" + request.match_info["path"])
@@ -686,6 +725,16 @@ async def outwait(
 async def manage(client: HomeAssistantClient, **overrides: Any) -> dict[str, Any]:
     """``ha_manage_app`` with ``overrides`` on its defaults."""
     return await AddOnTools(client).manage_addon(**(MANAGE_DEFAULTS | overrides))
+
+
+async def call_tool(client: HomeAssistantClient, **arguments: Any) -> dict[str, Any]:
+    """``ha_manage_app`` called through FastMCP, so its own defaults apply."""
+    mcp = FastMCP("manage-app")
+    register_addon_tools(mcp, client)
+    async with Client(mcp) as mcp_client:
+        result = await mcp_client.call_tool("ha_manage_app", arguments)
+    assert isinstance(result.structured_content, dict)
+    return result.structured_content
 
 
 async def read(client: HomeAssistantClient, **overrides: Any) -> dict[str, Any]:

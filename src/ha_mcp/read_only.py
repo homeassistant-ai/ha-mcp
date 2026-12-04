@@ -156,7 +156,7 @@ def _addon_write(args: dict[str, Any]) -> str | None:
         # so it is not statically classifiable as a read — fail closed.
         return "WebSocket proxy session"
     method = str(args.get("method") or "GET").strip().upper()
-    if method != "GET":
+    if method not in ("GET", "HEAD", "OPTIONS"):
         return f"HTTP {method} proxy request"
     return None
 
@@ -308,7 +308,8 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     ),
     "ha_manage_app": ReadOnlyExemption(
         _addon_write,
-        "HTTP GET proxy reads of add-on APIs (slug + path, method='GET')",
+        "HTTP GET, HEAD and OPTIONS proxy reads of app (add-on) APIs (slug + path, "
+        "method='GET', 'HEAD' or 'OPTIONS')",
     ),
     "ha_manage_energy_prefs": ReadOnlyExemption(
         _energy_write,

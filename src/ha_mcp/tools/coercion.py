@@ -27,8 +27,12 @@ class _Unset:
 
 UNSET: Any = _Unset()
 
-# Strips ANSI terminal escape codes from container/log output.
-ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+# Strips terminal escape sequences from container/log/terminal output: CSI
+# (private modes included), OSC (BEL- or ST-terminated), charset selection and
+# keypad modes.
+ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Za-z]|[=>])"
+)
 
 
 def parse_json_param(

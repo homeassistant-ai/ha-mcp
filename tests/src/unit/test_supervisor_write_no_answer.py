@@ -122,8 +122,13 @@ async def _connection_drop(
         yield client
 
 
-async def _restart(client: HomeAssistantClient) -> None:
-    """Restart the app through ha_manage_app: a Supervisor POST."""
+async def _write(
+    client: HomeAssistantClient,
+    action: str = "restart",
+    action_options: dict[str, Any] | None = None,
+) -> None:
+    """A write through ha_manage_app: restart is a Supervisor POST, stdin a
+    Core service call."""
     await AddOnTools(client).manage_addon(
         slug="core_mosquitto",
         path=None,
@@ -137,7 +142,7 @@ async def _restart(client: HomeAssistantClient) -> None:
         wait_for_close=True,
         message_limit=None,
         message_offset=0,
-        summarize=True,
+        summarize=False,
         python_transform=None,
         options=None,
         network=None,
@@ -146,7 +151,8 @@ async def _restart(client: HomeAssistantClient) -> None:
         watchdog=None,
         array_patch=None,
         request_headers=None,
-        action="restart",
+        action=action,
+        action_options=action_options,
     )
 
 
@@ -156,13 +162,15 @@ async def _call(
     client: HomeAssistantClient,
     scenario: Scenario,
     method: str = "POST",
+    **write: Any,
 ) -> dict[str, Any]:
-    """The error a Supervisor write (restart) or read (app info) reports."""
+    """The error a write (restart unless ``write`` names another) or a read
+    (app info) reports."""
     monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
     async with scenario(hass, client) as failing:
         with pytest.raises(ToolError) as exc_info:
             if method == "POST":
-                await _restart(failing)
+                await _write(failing, **write)
             else:
                 await get_addon_info(failing, "core_mosquitto")
     return json.loads(str(exc_info.value))
@@ -230,6 +238,39 @@ async def test_unknown_outcome_only_when_a_write_may_have_been_sent(
     assert payload.get("outcome") == outcome
     if outcome is not None:
         assert payload["method"] == method
+
+
+@pytest.mark.parametrize(
+    ("scenario", "code", "outcome"),
+    [
+        pytest.param(_socket_not_ready, "CONNECTION_FAILED", None, id="unsent"),
+        pytest.param(_timeout, "TIMEOUT_OPERATION", "unknown", id="timeout"),
+        pytest.param(_connection_drop, "CONNECTION_FAILED", "unknown", id="dropped"),
+    ],
+)
+async def test_stdin_that_may_have_left_says_its_outcome_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    scenario: Scenario,
+    code: str,
+    outcome: str | None,
+) -> None:
+    """Input an app may already have read must not be sent again on a guess."""
+    payload = await _call(
+        monkeypatch,
+        hass,
+        core_client,
+        scenario,
+        action="stdin",
+        action_options={"input": "x"},
+    )
+
+    assert payload["error"]["code"] == code
+    assert payload.get("outcome") == outcome
+    assert (outcome is None) is (
+        "do not send it again" not in " ".join(payload["error"]["suggestions"])
+    )
 
 
 # The refused socket's heartbeat timer, as in the table above.

@@ -579,20 +579,14 @@ class TestHaManageAddonRequestHeaders:
             for r in route.target.requests
         )
 
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {"path": "/logs", "websocket": True},
-            {"options": {"log_level": "debug"}},
-        ],
-    )
-    async def test_headers_are_rejected_outside_http_proxy_mode(
-        self, _registered_tool, kwargs
-    ):
+    async def test_headers_are_rejected_in_config_mode(self, _registered_tool):
         route = _registered_tool
         with pytest.raises(ToolError) as exc:
             await manage(
-                route.client, slug=SLUG, request_headers={"X-Custom": "v"}, **kwargs
+                route.client,
+                slug=SLUG,
+                request_headers={"X-Custom": "v"},
+                options={"log_level": "debug"},
             )
         assert error_of(exc)["code"] == "VALIDATION_FAILED"
         assert not route.target.requests

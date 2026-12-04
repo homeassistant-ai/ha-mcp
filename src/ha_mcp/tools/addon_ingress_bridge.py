@@ -23,7 +23,7 @@ from .addon_connection_hints import (
     add_supervisor_error_suggestions,
     addon_connection_failure_suggestions,
 )
-from .coercion import ANSI_ESCAPE_RE
+from .addon_ws_messages import MAX_RESPONSE_SIZE, WsCall, WsSession
 from .component_api import (
     component_serves,
     component_unusable_warning,
@@ -32,6 +32,9 @@ from .component_api import (
 from .helpers import exception_to_structured_error, raise_tool_error
 
 CAPABILITY = "app_ingress"
+# Bytes both ways (WebSocket frames, subprotocols, queued sends, a binary request
+# body): a WebSocket call or a body_base64 needs it.
+FRAMES_CAPABILITY = "app_ingress_frames"
 
 
 async def ask_app_ingress(
@@ -47,7 +50,9 @@ async def ask_app_ingress(
     slug = addon["slug"]
     name = addon.get("name", slug)
     context = {"slug": slug, "path": path}
-    if not await component_serves(client, CAPABILITY):
+    needs_bytes = params.get("websocket") or "body_base64" in params
+    capability = FRAMES_CAPABILITY if needs_bytes else CAPABILITY
+    if not await component_serves(client, capability):
         raise_tool_error(
             create_error_response(
                 ErrorCode.COMPONENT_NOT_INSTALLED,
@@ -136,12 +141,48 @@ def ingress_http_response(
     )
 
 
-def ingress_ws_messages(
-    result: dict[str, Any], caller_capped: bool
-) -> tuple[list[str], int, str, float]:
-    """The app's WebSocket messages, as the direct route collects them."""
-    collected = [ANSI_ESCAPE_RE.sub("", message) for message in result["messages"]]
-    reason = result["close_reason"]
-    if reason == "message_cap":
-        reason = "message_limit" if caller_capped else "safety_ceiling"
-    return collected, sum(map(len, collected)), reason, result["elapsed"]
+async def ask_app_ingress_ws(
+    client: HomeAssistantClient, addon: dict[str, Any], path: str, call: WsCall
+) -> dict[str, Any]:
+    """The component's answer for one WebSocket session. The component sends
+    its first frame on connect, so the body leads the frames to send."""
+    first = [] if call.body is None else [call.body]
+    send = [
+        {"text": frame}
+        if isinstance(frame, str)
+        else {"base64": base64.b64encode(frame).decode()}
+        for frame in [*first, *(call.send or [])]
+    ]
+    reply = await ask_app_ingress(
+        client,
+        addon,
+        path,
+        call.timeout,
+        websocket=True,
+        wait_for_close=call.wait_for_close,
+        message_cap=call.collection_cap,
+        max_bytes=MAX_RESPONSE_SIZE,
+        headers=call.headers,
+        protocols=call.subprotocols or [],
+        send=send,
+    )
+    if "sent" in reply:
+        reply["body_sent"] = reply["sent"] >= len(first)
+        reply["sent"] = max(0, reply["sent"] - len(first))
+    return reply
+
+
+def ingress_ws_session(result: dict[str, Any]) -> WsSession:
+    """The app's WebSocket session, as the direct route collects it."""
+    frames: list[str | bytes] = [
+        base64.b64decode(message["base64"]) if "base64" in message else message["text"]
+        for message in result["messages"]
+    ]
+    return WsSession(
+        frames,
+        result["close_reason"],
+        result["elapsed"],
+        result["sent"],
+        result["protocol"],
+        result["body_sent"],
+    )
