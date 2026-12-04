@@ -317,23 +317,20 @@ async def test_exempt_tool_write_action_blocked(readonly_mcp):
 @pytest.mark.asyncio
 async def test_radio_reads_pass_the_read_only_gate(readonly_mcp):
     """ha_manage_radio is exempt: its listing and a read command stay callable
-    in read-only mode. Z-Wave JS is not configured on the test container, so
-    Core, not the gate, refuses the read command (unknown_command)."""
+    in read-only mode. Core refuses the read command, as unknown_command
+    without zwave_js or with the handler's own error once a radio test in this
+    session has set zwave_js up and removed it: either way not the gate."""
     client, _server = readonly_mcp
     listing = parse_mcp_result(
         await client.call_tool("ha_manage_radio", {"radio": "zwave"})
     )
     assert listing.get("success") is True, listing
-    try:
-        await client.call_tool(
+    async with MCPAssertions(client) as mcp:
+        read = await mcp.call_tool_failure(
             "ha_manage_radio",
             {"radio": "zwave", "command": "zwave_js/network_status"},
         )
-    except ToolError as exc:
-        read = tool_error_to_result(exc)
-    else:
-        pytest.fail("a radio without zwave_js must refuse the command")
-    assert read["ha_error_code"] == "unknown_command", read
+    assert read.get("error", {}).get("code") != "READ_ONLY_MODE", read
 
 
 @pytest.mark.asyncio
@@ -356,23 +353,14 @@ async def test_proxy_dispatched_write_blocked_with_tool_search(readonly_toolsear
     the inner call must hit the read-only blocker even though the proxy
     itself passes through."""
     client, _server = readonly_toolsearch_mcp
-    try:
-        result = await client.call_tool(
-            "ha_call_write_tool",
-            {
-                "name": "ha_set_zone",
-                "arguments": {
-                    "name": "ro_test_zone",
-                    "latitude": 1.0,
-                    "longitude": 1.0,
-                },
-            },
-        )
-    except ToolError as exc:
-        body = tool_error_to_result(exc)
-    else:
-        body = parse_mcp_result(result)
-    assert body.get("error", {}).get("code") == "READ_ONLY_MODE", body
+    await _expect_read_only_blocked(
+        client,
+        "ha_call_write_tool",
+        {
+            "name": "ha_set_zone",
+            "arguments": {"name": "ro_test_zone", "latitude": 1.0, "longitude": 1.0},
+        },
+    )
 
 
 @pytest.mark.asyncio
