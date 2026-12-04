@@ -132,6 +132,37 @@ class TestTheRoute:
         assert result["response"] == base64.b64encode(data).decode()
         assert result["response_encoding"] == "base64"
 
+    async def test_a_transformed_answer_is_not_labelled_base64(
+        self, core_route: Route
+    ) -> None:
+        """A caller told the response is base64 would try to decode a dict."""
+        core_route.supervisor.running()
+        core_route.target.body = bytes(range(256))
+
+        result = await manage(
+            core_route.client,
+            slug=SLUG,
+            path="/x",
+            python_transform="response = {'length': len(response)}",
+        )
+
+        assert result["response"] == {"length": 344}
+        assert "response_encoding" not in result
+
+    async def test_json_behind_a_byte_order_mark_is_still_parsed(
+        self, core_route: Route
+    ) -> None:
+        """array_patch needs the parsed array, and some servers send the mark."""
+        core_route.supervisor.running()
+        core_route.target.body = b"\xef\xbb\xbf[1, 2]"
+        core_route.target.content_type = "application/json"
+
+        result = await manage(
+            core_route.client, slug=SLUG, path="/x", port=core_route.target.port
+        )
+
+        assert result["response"] == [1, 2]
+
     async def test_text_in_its_declared_charset_stays_text(
         self, core_route: Route
     ) -> None:
@@ -160,12 +191,15 @@ class TestTheRoute:
             route.client,
             slug=SLUG,
             path="/x",
-            request_headers={"Cookie": "app_session=s1"},
+            request_headers={"Cookie": "ingress_session=stale; app_session=s1"},
         )
 
+        # The new session comes last, where it wins over a stale one the
+        # caller copied along with the app's cookie.
         [seen] = route.target.requests
         assert seen.headers["Cookie"] == (
-            f"ingress_session={route.supervisor.sessions[0]}; app_session=s1"
+            "ingress_session=stale; app_session=s1; "
+            f"ingress_session={route.supervisor.sessions[0]}"
         )
 
     async def test_a_direct_port_request_keeps_the_callers_cookie(
@@ -212,8 +246,9 @@ class TestTheRoute:
         [
             ({"body": "a", "body_base64": "YQ=="}, "body_base64"),
             ({"body_base64": "not base64!"}, "body_base64"),
+            ({"body_base64": "é"}, "body_base64"),
         ],
-        ids=["with-body", "bad-base64"],
+        ids=["with-body", "bad-base64", "not-ascii"],
     )
     async def test_a_body_base64_that_cannot_be_sent_is_refused(
         self, core_route: Route, overrides: dict[str, Any], parameter: str
@@ -517,6 +552,27 @@ class TestUnreachableApp:
 
         assert body["error"]["code"] == "CONNECTION_FAILED"
         assert any("route through Ingress" in s for s in _suggestions(body))
+
+    async def test_timeout_bounds_an_answer_that_keeps_trickling(
+        self, core_route: Route
+    ) -> None:
+        """Each chunk arrives in time, so only a deadline on the whole request
+        stops a stream that would outlast the caller's timeout."""
+        core_route.supervisor.running()
+        core_route.target.chunks = ["chunk "] * 60
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                path="/x",
+                timeout=1,
+                port=core_route.target.port,
+            )
+        )
+
+        assert body["error"]["code"] == "TIMEOUT_OPERATION"
+        assert body["timeout_seconds"] == 1
 
     async def test_a_slow_app_times_out_without_blaming_the_route(
         self, core_route: Route, quick_app_http: None

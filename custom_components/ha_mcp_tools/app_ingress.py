@@ -60,7 +60,7 @@ async def _sent(ws: Any, frame: dict[str, str]) -> bool:
         if "text" in frame:
             await ws.send_str(frame["text"])
         else:
-            await ws.send_bytes(base64.b64decode(frame["base64"]))
+            await ws.send_bytes(base64.b64decode(frame["base64"], validate=True))
     except ConnectionResetError:
         return False
     return True
@@ -82,7 +82,9 @@ async def _collect(ws: Any, msg: dict[str, Any], start: float) -> dict[str, Any]
 
     closed = (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.CLOSING, WSMsgType.ERROR)
     pending = msg["send"]
-    sent = int(await _sent(ws, pending[0])) if pending else 0
+    # A handshake that used the whole budget leaves nothing to send in.
+    in_time = time.monotonic() - start < msg["timeout"]
+    sent = int(await _sent(ws, pending[0])) if pending and in_time else 0
     messages: list[dict[str, str]] = []
     size = 0
     while (reason := _stop_reason(msg, start, len(messages), size)) is None:
@@ -93,6 +95,8 @@ async def _collect(ws: Any, msg: dict[str, Any], start: float) -> dict[str, Any]
             if not sending:
                 reason = "timeout" if msg["wait_for_close"] else "silence"
                 break
+            if _stop_reason(msg, start, len(messages), size) is not None:
+                continue
             if not await _sent(ws, pending[sent]):
                 reason = "server_closed"
                 break
@@ -149,7 +153,7 @@ async def _request(
         msg["method"],
         target,
         headers=headers,
-        data=base64.b64decode(msg["body_base64"])
+        data=base64.b64decode(msg["body_base64"], validate=True)
         if "body_base64" in msg
         else msg["body"].encode()
         if "body" in msg
@@ -205,9 +209,10 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         return {"error": str(exc) or type(exc).__name__, "supervisor": True}
     base, _ = derive_loopback_url(hass)
     headers = CIMultiDict(msg.get("headers") or {})
-    # The caller's own cookies go beside the session's.
+    # The caller's own cookies go first: a stale session among them loses to
+    # the new one, which Supervisor reads last.
     headers["Cookie"] = "; ".join(
-        [f"ingress_session={ingress}", *headers.getall("Cookie", [])]
+        [*headers.getall("Cookie", []), f"ingress_session={ingress}"]
     )
     msg["headers"] = headers
     try:

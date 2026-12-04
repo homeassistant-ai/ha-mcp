@@ -794,10 +794,10 @@ async def _resolve_ws_route(
 
 
 def _add_route_headers(request_headers: httpx.Headers, route: dict[str, str]) -> None:
-    """Route headers override the caller's; a caller cookie goes beside the
-    ingress session's."""
+    """Route headers override the caller's; a caller cookie goes before the
+    ingress session's, where a stale session it names loses to the new one."""
     if "Cookie" in route and "Cookie" in request_headers:
-        route = {**route, "Cookie": f"{route['Cookie']}; {request_headers['Cookie']}"}
+        route = {**route, "Cookie": f"{request_headers['Cookie']}; {route['Cookie']}"}
     request_headers.update(route)
 
 
@@ -1609,16 +1609,15 @@ def _apply_array_ops(
 def _parse_response_body(response: httpx.Response) -> tuple[Any, bool]:
     """The body: JSON when declared, text in its charset (UTF-8 when none),
     else base64 (True)."""
-    try:
-        text = response.content.decode(response.charset_encoding or "utf-8")
-    except UnicodeDecodeError, LookupError:
-        return base64.b64encode(response.content).decode(), True
     if "application/json" in response.headers.get("content-type", ""):
         try:
-            return json.loads(text), False
+            return response.json(), False
         except ValueError:
             pass
-    return text, False
+    try:
+        return response.content.decode(response.charset_encoding or "utf-8"), False
+    except UnicodeDecodeError, LookupError:
+        return base64.b64encode(response.content).decode(), True
 
 
 def _truncate_http_response(response_data: Any, raw: bool) -> tuple[Any, bool]:
@@ -1958,7 +1957,8 @@ async def _send_app_http(
     _add_route_headers(request_headers, headers)
     addon_http_client = build_addon_http_client(client, timeout, slug)
     try:
-        async with addon_http_client as http_client:
+        # httpx's timeout bounds each phase and each chunk; this bounds the call.
+        async with asyncio.timeout(timeout), addon_http_client as http_client:
             response = await http_client.request(
                 method=method.upper(),
                 url=url,
@@ -1974,7 +1974,7 @@ async def _send_app_http(
             slug=slug,
             port=port,
         )
-    except httpx.TimeoutException:
+    except httpx.TimeoutException, TimeoutError:
         raise_tool_error(
             create_error_response(
                 ErrorCode.TIMEOUT_OPERATION,
@@ -2050,7 +2050,7 @@ def _app_http_result(
         transformed,
         truncated,
     )
-    if as_base64:
+    if as_base64 and python_transform is None:
         result["response_encoding"] = "base64"
     _add_http_error_hints(result, response, addon, slug, direct_port=bool(port))
     return result
@@ -2318,7 +2318,7 @@ class AddOnTools:
                     "type": "call_service",
                     "domain": "hassio",
                     "service": "app_stdin",
-                    "service_data": {"app": slug, **(options or {})},
+                    "service_data": {**(options or {}), "app": slug},
                 }
             )
             if not reply.get("success"):
@@ -3732,7 +3732,9 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
                     "Proxy mode, WebSocket only: subprotocols offered in the handshake, "
                     "in order (e.g. ['tty'] for ttyd). An app whose own client offers "
                     "a subprotocol may send nothing without it. The result's "
-                    "'subprotocol' is the one selected, or null."
+                    "'subprotocol' is the one the handshake selected, or null: the "
+                    "app's own choice on a direct port, and through Ingress the one "
+                    "Home Assistant accepted before it reached the app."
                 ),
                 default=None,
             ),

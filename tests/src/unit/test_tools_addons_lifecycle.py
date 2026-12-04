@@ -318,6 +318,22 @@ class TestStdin:
         assert (result["action"], result["slug"]) == ("stdin", SLUG)
         assert core_route.supervisor.sent("POST", self.STDIN) == [given]
 
+    async def test_the_app_named_by_slug_is_the_one_written_to(
+        self, core_route: Route
+    ) -> None:
+        """An ``app`` in the payload must not redirect the write while the
+        result names the slug."""
+        core_route.supervisor.answer("POST", self.STDIN, {})
+
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            action="stdin",
+            action_options={"app": "core_other", "input": "x"},
+        )
+
+        assert core_route.supervisor.requests == [("POST", self.STDIN)]
+
     async def test_a_refusal_carries_its_reason(self, core_route: Route) -> None:
         core_route.supervisor.refuse(
             "POST", self.STDIN, f"App {SLUG} does not support writing to stdin!"

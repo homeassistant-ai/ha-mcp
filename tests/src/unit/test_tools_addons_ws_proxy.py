@@ -241,7 +241,7 @@ class TestTheRequest:
 
         [seen] = routed_client.target.requests
         assert seen.headers["Cookie"] == (
-            f"ingress_session={routed_client.supervisor.sessions[0]}; app_session=s1"
+            f"app_session=s1; ingress_session={routed_client.supervisor.sessions[0]}"
         )
 
 
@@ -343,13 +343,39 @@ class TestSendMessages:
         assert "message_limit" in warning
 
     @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_a_queued_message_is_not_sent_at_the_deadline(
+        self, routed_client: Route
+    ) -> None:
+        """A command typed as the call ends would run with its output unread."""
+        route = routed_client
+        route.supervisor.running()
+        route.target.stay_open = True
+        route.target.answer = _echo
+
+        result = await manage(
+            route.client,
+            slug=SLUG,
+            path="/ws",
+            websocket=True,
+            send_messages=["first", "second"],
+            timeout=1,
+            port=None if route.in_app else route.target.port,
+        )
+
+        assert route.target.received == ["first"]
+        assert (result["messages_sent"], result["closed_by"]) == (1, "timeout")
+
+    @pytest.mark.parametrize(
         "item",
         [
             {"text": "x"},
             {"binary_base64": "not base64!"},
+            {"binary_base64": "é"},
             {"binary": "a", "binary_base64": "YQ=="},
         ],
-        ids=["unknown-key", "bad-base64", "two-keys"],
+        ids=["unknown-key", "bad-base64", "not-ascii", "two-keys"],
     )
     async def test_a_malformed_item_is_refused(
         self, core_route: Route, item: dict[str, str]
@@ -367,7 +393,7 @@ class TestSendMessages:
         assert body["error"]["code"] == "VALIDATION_FAILED"
         assert body["parameter"] == "send_messages"
         assert ("not valid base64" in body["error"]["message"]) is (
-            item == {"binary_base64": "not base64!"}
+            "binary_base64" in item and len(item) == 1
         )
         assert core_route.supervisor.requests == []
 

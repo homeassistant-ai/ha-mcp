@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import binascii
 import json
 import re
 import ssl
@@ -140,7 +139,7 @@ def body_bytes(body: Any, body_base64: str) -> bytes:
     else:
         try:
             return base64.b64decode(body_base64, validate=True)
-        except binascii.Error:
+        except ValueError:
             problem = "body_base64 is not valid base64."
     raise_tool_error(create_validation_error(problem, parameter="body_base64"))
 
@@ -160,7 +159,7 @@ def _send_frame(index: int, item: Any) -> Frame:
         if key == "binary_base64" and isinstance(value, str):
             try:
                 return base64.b64decode(value, validate=True)
-            except binascii.Error:
+            except ValueError:
                 problem = f"send_messages[{index}].binary_base64 is not valid base64"
     raise_tool_error(create_validation_error(problem, parameter="send_messages"))
 
@@ -476,6 +475,8 @@ async def _collect_ws_messages_loop(
         except TimeoutError:
             if not sending:
                 return frames, "timeout" if limits.wait_for_close else "silence", sent
+            if limits.stop_reason(len(frames), size) is not None:
+                continue
             if not await _sent(ws, pending[sent]):
                 return frames, "server_closed", sent
             sent += 1
@@ -511,12 +512,12 @@ async def run_ws_session(
         close_timeout=5,
         ssl=ssl_context,
     ) as ws:
+        first = [call.body] if call.body is not None else pending[:1]
         sent = 0
-        if call.body is not None:
-            await ws.send(call.body)
-        elif pending:
-            await ws.send(pending[0])
-            sent = 1
+        # A handshake that used the whole budget leaves nothing to send in.
+        if first and time.monotonic() - start < call.timeout:
+            await ws.send(first[0])
+            sent = int(call.body is None)
         limits = _Limits(call.collection_cap, call.timeout, call.wait_for_close, start)
         frames, reason, sent = await _collect_ws_messages_loop(
             ws, limits, pending, sent
