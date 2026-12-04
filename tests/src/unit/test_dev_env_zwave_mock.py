@@ -32,12 +32,6 @@ _READY = b"zwave mock listening"
 _NODE_BEFORE = [1, 2]
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
-
 @pytest.fixture
 async def controller(
     tmp_path: Path, socket_enabled: None, request: pytest.FixtureRequest
@@ -48,7 +42,8 @@ async def controller(
     profile = getattr(request, "param", "s2")
     shutil.copy(_SERVER, tmp_path / "server.mjs")
     (tmp_path / "node_modules").symlink_to(_PACKAGES, target_is_directory=True)
-    port = _free_port()
+    with socket.create_server(("127.0.0.1", 0)) as probe:
+        port = int(probe.getsockname()[1])
     node = await asyncio.create_subprocess_exec(
         os.environ.get("NODE_BINARY", "node"),
         "server.mjs",
@@ -91,12 +86,16 @@ def _joined(client: Client) -> asyncio.Future[Node]:
     assert client.driver is not None
     joined: asyncio.Future[Node] = asyncio.get_running_loop().create_future()
 
+    def ready(node: Node) -> None:
+        if not joined.done():
+            joined.set_result(node)
+
     def added(event: dict) -> None:
         node: Node = event["node"]
         if node.ready:
-            joined.set_result(node)
+            ready(node)
         else:
-            node.on("ready", lambda _: joined.done() or joined.set_result(node))
+            node.on("ready", lambda _: ready(node))
 
     client.driver.controller.on("node added", added)
     return joined
