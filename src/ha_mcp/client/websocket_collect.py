@@ -49,19 +49,25 @@ class _CollectingClient(Protocol):
 
     _state: WebSocketConnectionState
 
-    def get_next_message_id(self) -> int: ...
+    def get_next_message_id(self) -> int:
+        """Return the id for the next command."""
 
     def register_pending_response(
         self, message_id: int
-    ) -> asyncio.Future[dict[str, Any]]: ...
+    ) -> asyncio.Future[dict[str, Any]]:
+        """Return the future that resolves with the command's answer."""
 
-    async def send_json_message(self, message: dict[str, Any]) -> None: ...
+    async def send_json_message(self, message: dict[str, Any]) -> None:
+        """Send a message over the WebSocket connection."""
 
-    async def release_subscription(self, subscription_id: int) -> None: ...
+    async def release_subscription(self, subscription_id: int) -> None:
+        """Release a subscription by its command's id."""
 
-    async def _abandon(self, message_id: int, command_type: str, what: str) -> None: ...
+    async def _abandon(self, message_id: int, command_type: str, what: str) -> None:
+        """Give up on a sent command whose answer nobody will await."""
 
-    async def _release_abandoned_subscription(self, message_id: int) -> bool | None: ...
+    async def _release_abandoned_subscription(self, message_id: int) -> bool | None:
+        """Ask Home Assistant to drop a subscription no caller holds."""
 
 
 class CommandCollectingMixin:
