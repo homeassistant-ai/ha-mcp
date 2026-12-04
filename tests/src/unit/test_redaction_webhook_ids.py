@@ -262,10 +262,16 @@ async def test_inputs_are_withheld_when_a_template_builds_the_webhook_id(
     assert WEBHOOK_ID not in text
 
 
-async def test_a_number_a_template_builds_the_webhook_id_from_is_withheld_too(
+@pytest.mark.parametrize(
+    "webhook_id",
+    ['"hook_{{ pin }}"', "!input pin"],
+    ids=["built by a template", "used as it is"],
+)
+async def test_a_number_that_becomes_the_webhook_id_is_withheld(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    webhook_id: str,
 ) -> None:
     """Withholding only the text inputs would leave the pin that is the credential."""
     await _write(
@@ -281,7 +287,7 @@ async def test_a_number_a_template_builds_the_webhook_id_from_is_withheld_too(
         "  pin: !input pin\n"
         "triggers:\n"
         "  - trigger: webhook\n"
-        '    webhook_id: "hook_{{ pin }}"\n'
+        f"    webhook_id: {webhook_id}\n"
         "    local_only: false\n"
         "actions:\n"
         "  - stop: done\n",

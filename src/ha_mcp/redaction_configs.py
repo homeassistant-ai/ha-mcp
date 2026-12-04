@@ -89,6 +89,15 @@ def _webhook_ids(obj: Any) -> set[str]:
     }
 
 
+def _has_non_text_webhook_id(obj: Any) -> bool:
+    return any(
+        _is_webhook_trigger(node)
+        and node["webhook_id"] is not None
+        and not isinstance(node["webhook_id"], str)
+        for node in _dicts(obj)
+    )
+
+
 def _strings(value: Any) -> set[str]:
     """Every string in a JSON-shaped value."""
     if isinstance(value, str):
@@ -142,8 +151,11 @@ async def _rendered_webhook_ids(
             found = _webhook_ids(rendered)
             # Core renders a template in a webhook id only when it attaches the
             # trigger, so an id that is no input value hides the input it uses.
-            if found - _strings(blueprint_input):
-                failed.append(f"{domain}: a webhook id is not an input as it stands")
+            # An id that is not text (a number input) is matched to no input.
+            if found - _strings(blueprint_input) or _has_non_text_webhook_id(rendered):
+                failed.append(
+                    f"{domain}: a webhook id is not a text input as it stands"
+                )
             ids |= found
     if failed or len(absent) == len(_BLUEPRINT_DOMAINS):
         return "; ".join(failed or absent)
