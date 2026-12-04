@@ -104,7 +104,8 @@ jobs:
           path: devenv
           persist-credentials: false
           # The emulators are staged from this checkout: their sources, the
-          # E2E Z-Wave mock and the two files that pin their base images.
+          # Z-Wave packages and plain mock, and the two files that pin their
+          # base images.
           sparse-checkout: |
             .github/dev-ha-env
             tests/zwave_mock

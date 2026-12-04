@@ -85,7 +85,6 @@ driver.once("driver ready", async () => {
     enableDNSServiceDiscovery: false,
   });
   await server.start();
-  // tests/src/e2e/utilities/zwave_mock.py waits for this line.
   console.log("zwave mock listening");
 });
 continueStartup();

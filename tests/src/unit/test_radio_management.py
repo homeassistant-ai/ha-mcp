@@ -1,5 +1,5 @@
-"""``ha_manage_radio`` sending Matter commands, and the Matter diagnostics
-``ha_get_device`` adds, on real Home Assistant Core.
+"""``ha_manage_radio`` sending Matter commands, and ``ha_get_device`` when the
+Matter diagnostics get no answer, on real Home Assistant Core.
 
 Core's own ``matter`` integration answers every ``matter/*`` command, on the
 Matter server client Core's own tests replace (``_matter_radio_core.py``): a

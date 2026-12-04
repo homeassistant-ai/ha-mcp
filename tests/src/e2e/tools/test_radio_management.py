@@ -15,9 +15,8 @@ Stored Thread datasets are also tested without radio hardware.
 ``TestZwaveNetwork`` sends Z-Wave commands to Core's ``zwave_js`` integration,
 connected to the dev environment's Z-Wave emulator on zwave-js's mock
 controller (``..utilities.zwave_mock``), where a device joins and leaves by
-itself. Matter is in
-``test_radio_matter.py``. Zigbee and the Thread border router commands are
-exercised by the unit tests only.
+itself. Matter is in ``test_radio_matter.py``. Zigbee and the Thread border
+router commands are exercised by the unit tests only.
 """
 
 import asyncio
