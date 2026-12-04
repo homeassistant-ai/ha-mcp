@@ -60,7 +60,7 @@ from .helpers import (
     register_tool_methods,
 )
 from .integration_ws_commands import (
-    HELD_SUBSCRIPTION_HINT,
+    held_subscription_warning,
     refuse_gated_service,
     refuse_raw_ws_data,
 )
@@ -726,7 +726,6 @@ class ServiceTools(EventCallMixin):
                 )
             )
         guard_snapshot_route(domain=domain, service=service)
-        refuse_gated_service(domain, service)
         errors = service_identifier_errors(domain, service, require_exact_case=True)
         if errors:
             message = ", ".join(f"{key} {reason}" for key, reason in errors.items())
@@ -740,6 +739,7 @@ class ServiceTools(EventCallMixin):
                 )
             )
         assert domain is not None and service is not None
+        refuse_gated_service(domain, service)
         return domain, service
 
     @staticmethod
@@ -1241,8 +1241,8 @@ class ServiceTools(EventCallMixin):
             "result": result.get("result"),
             "message": f"Successfully executed WebSocket command '{command_type}'",
         }
-        if result.get("held_subscription"):
-            out["warnings"] = [f"{command_type} {HELD_SUBSCRIPTION_HINT}"]
+        if warning := held_subscription_warning(command_type, result):
+            out["warnings"] = [warning]
         return out
 
     async def _call_service_via_component(
@@ -1830,7 +1830,7 @@ class ServiceTools(EventCallMixin):
                     "Streaming/two-phase, "
                     "service-invoking (call_service, execute_script) and "
                     "confirm-gated radio commands are rejected; a command's "
-                    "events are not collected."
+                    "events are not returned."
                 ),
             ),
         ] = None,

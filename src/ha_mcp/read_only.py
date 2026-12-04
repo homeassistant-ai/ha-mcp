@@ -248,20 +248,13 @@ def _logs_write(args: dict[str, Any]) -> str | None:
     return f"action={args.get('action')!r}"
 
 
-# ha_manage_radio commands and services that only read: node, network and
-# controller status, metadata, capabilities and alerts, Z-Wave configuration
-# parameters (from the cache or the device), provisioning entries, log and
-# data-collection settings, firmware update state, QR and DSK parsing, the
-# event streams of statistics, status and progress, ZHA devices, groups,
-# bindings, clusters and their attributes, the network settings and backup
-# list, Matter diagnostics, reachability and topology, Thread datasets and
-# border routers, and zwave_js.ping. Core marks no command read-only, so
-# everything else is blocked as a write, including the ones that look like
-# reads but are not: zwave_js/network_neighbors (Core turns the radio off for
-# it), zwave_js/subscribe_log_updates (starts the driver's log forwarding),
-# zha/network/backups/create (stores a new network backup),
-# thread/discover_routers (starts an mDNS scan) and thread/get_dataset_tlv
-# (returns the network key).
+# ha_manage_radio commands and services that only read. Core marks no command
+# read-only, so everything else is blocked as a write, including commands that
+# look like reads but are not: zwave_js/network_neighbors (Core turns the radio
+# off for it), zwave_js/subscribe_log_updates (starts the driver's log
+# forwarding), zha/network/backups/create (stores a new network backup) and
+# thread/discover_routers (starts an mDNS scan). thread/get_dataset_tlv is a
+# read, but it returns the network key, so it stays blocked too.
 RADIO_READS = frozenset(
     {
         "zwave_js/node_status",
@@ -324,10 +317,10 @@ def _radio_write(args: dict[str, Any]) -> str | None:
 # (verified per tool: ha_get_app cannot proxy-read addon-internal
 # APIs; energy prefs and assist pipelines are reachable only through
 # these tools; edit-backup listing exists nowhere else; the saved-tools
-# cache is only listable here; ha_manage_radio's Matter ping, ZHA cluster
-# reads and Z-Wave parameter reads have no pure-read duplicate elsewhere,
-# while its node and network status reads overlap ha_get_device /
-# ha_get_system_health but stay reachable here mid-management;
+# cache is only listable here; most of ha_manage_radio's reads (RADIO_READS)
+# have no pure-read duplicate elsewhere, while its node and network status
+# reads overlap ha_get_device / ha_get_system_health but stay reachable here
+# mid-management;
 # ha_manage_security_policy's policy read is duplicated only by the
 # dev-mode-only ha_dev_manage_settings('get_policy')). Everything
 # NOT in this table and not ``readOnlyHint=True`` is hidden and blocked
@@ -373,7 +366,7 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     "ha_manage_radio": ReadOnlyExemption(
         _radio_write,
         "listing the radio's commands, services and entries (no command) "
-        "and the read commands: Z-Wave node and network status, metadata, "
+        "and its read commands, among them Z-Wave node and network status, metadata, "
         "parameter reads, statistics streams and zwave_js.ping, ZHA device, "
         "group, network settings and cluster reads, Matter node diagnostics, "
         "ping and topology, the Thread datasets and border routers "

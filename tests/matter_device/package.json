@@ -2,7 +2,7 @@
   "name": "matter-device",
   "version": "0.0.0",
   "private": true,
-  "description": "A virtual Matter on/off light on matter.js, commissionable over IP (no BLE). Same matter.js release as the Matter Server app 9.3.0 (Matter Server 1.5.5).",
+  "description": "A virtual Matter on/off light on matter.js, commissionable over IP (no BLE). Keep @matter/* at the matter.js release of MATTER_SERVER_IMAGE in tests/test_constants.py.",
   "type": "module",
   "dependencies": {
     "@matter/main": "0.18.0",

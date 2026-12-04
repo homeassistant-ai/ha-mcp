@@ -1447,8 +1447,8 @@ class IntegrationTools:
           without config returns the flow's first step.
         - Log level: log_level + domain (or entry_id) — sets how much the
           integration logs; read it back with ha_get_integration's log_level.
-        - Integration command: entry_id + ws_command (+ ws_data) — what the
-          integration's panel sends (KNX project, entities, telegrams).
+        - Integration command: entry_id + ws_command (+ ws_data, ws_listen,
+          confirm) — what the integration's panel sends (KNX project, entities, telegrams).
           Home Assistant marks none of these commands as read-only, so a read
           such as knx/get_knx_project goes through this tool too.
         - Entry settings: entry_id (+ subentry_id) + entry_settings.

@@ -3,8 +3,9 @@
 Core registers each command with its request schema; the component's
 ``integration_commands`` bridge describes those schemas. Core validates every
 call against its schema before the handler runs, so a call is sent as given
-and Core's error message and code are returned. Core marks no command as read-only, so
-sending one is a write.
+and Core's error message and code are returned. The bridge also calls a radio
+integration's services, collects a command's events, and holds the confirm
+lists and the refusals ha_call_service applies to commands and services.
 """
 
 import logging
@@ -17,11 +18,13 @@ from ..client.rest_client import (
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
+from ..client.service_identifiers import service_identifier_errors
 from ..errors import ErrorCode, create_error_response, create_validation_error
+from ..read_only import RADIO_READS
 from .backup_access import guard_snapshot_route
 from .config_entry_flow import is_component_domain, refuse_component_entry
 from .config_entry_flow_errors import ReconfigureStatus
-from .core_contract import command_payload, integration_commands
+from .core_contract import command_payload, integration_commands, transport_keys
 from .helpers import extract_tool_error_message, raise_tool_error, ws_failure_code
 from .util_helpers import redacted_values_refusal, websocket_error_message
 
@@ -45,9 +48,8 @@ _LATE_ANSWER_COMMANDS = frozenset(
 )
 _LATE_ANSWER_WAIT = 300.0
 
-#: Commands that remove a device from the network, remove a group, link,
-#: fabric or dataset, reset or restore a controller, or move the network; each
-#: runs only with confirm=True (HA-MCP policy).
+#: Commands that run only with confirm=True (HA-MCP policy); the confirm
+#: Fields of ha_manage_radio and ha_set_integration name their kinds.
 CONFIRM_COMMANDS = frozenset(
     {
         "zwave_js/hard_reset_controller",
@@ -69,8 +71,9 @@ CONFIRM_COMMANDS = frozenset(
     }
 )
 
-#: Radio services that remove a device or write to one's clusters; they run
-#: only through ha_manage_radio with confirm=True (HA-MCP policy).
+#: Radio services that remove a device or write to one's clusters or groups;
+#: ha_manage_radio runs them only with confirm=True, and ha_call_service
+#: refuses them (HA-MCP policy).
 CONFIRM_SERVICES = frozenset(
     {
         "zha.remove",
@@ -80,9 +83,28 @@ CONFIRM_SERVICES = frozenset(
     }
 )
 
-#: Inclusions whose S2 prompts arrive as events.
+#: Inclusions whose S2 prompts arrive as events, and the data fields that
+#: include a device with a pre-shared S2 credential instead (Core's names).
 _S2_PROMPTING_COMMANDS = frozenset(
     {"zwave_js/add_node", "zwave_js/replace_failed_node"}
+)
+_S2_PROVISIONING_FIELDS = frozenset(
+    {"planned_provisioning_entry", "qr_provisioning_information", "qr_code_string"}
+)
+_S2_HINT = (
+    "An S2 device asks for its security classes, then its DSK, through events. "
+    "Run this command with listen to collect the grant prompt; while the "
+    "inclusion waits, run it again with listen (it attaches to the running "
+    "inclusion) and send zwave_js/grant_security_classes, so the second call "
+    "collects the DSK prompt; answer that with "
+    "zwave_js/validate_dsk_and_enter_pin. Or include the device with a "
+    "pre-shared credential: planned_provisioning_entry, "
+    "qr_provisioning_information or qr_code_string in data, or "
+    "zwave_js/provision_smart_start_node"
+)
+_UNCONFIRMED_RELEASE = (
+    "the release of {}'s subscription could not be confirmed: it may still be "
+    "open, and events after the call were not collected"
 )
 
 _LIST_SUGGESTION = (
@@ -170,26 +192,27 @@ def refuse_unconfirmed(command: str, confirm: bool, context: dict[str, Any]) -> 
         )
 
 
-# ha_call_service(ws_command=...): the keys the transport owns ("type" would
-# override the checked command type, "id" collide with the message id; the
-# client reads every key starting with "_" as its own option, and Home
-# Assistant's fields never start with one) and the confirm-gated commands.
-_WS_RESERVED_ENVELOPE_KEYS = frozenset({"type", "id"})
 _NO_CONFIRM_HERE = "runs only with confirm=True, which ha_call_service does not take"
 
-#: ha_call_service's warning after a command whose subscription it released.
-HELD_SUBSCRIPTION_HINT = (
-    "sends events, which this tool does not collect; the subscription was "
-    "closed. ha_manage_radio and ha_set_integration(ws_command=...) collect "
-    "an integration command's events with a listen window."
-)
+
+def held_subscription_warning(command: str, result: dict[str, Any]) -> str | None:
+    """ha_call_service's warning after it released a command's subscription."""
+    held = result.get("held_subscription", False)
+    if held is None:
+        return _UNCONFIRMED_RELEASE.format(command)
+    if held:
+        return (
+            f"{command} sends events, which this tool does not collect; the "
+            "subscription was closed. ha_manage_radio and "
+            "ha_set_integration(ws_command=...) collect an integration "
+            "command's events with a listen window."
+        )
+    return None
 
 
 def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
     """Refuse transport-owned data keys and the confirm-gated commands."""
-    if reserved := {
-        k for k in params if k in _WS_RESERVED_ENVELOPE_KEYS or k.startswith("_")
-    }:
+    if reserved := transport_keys(params):
         raise_tool_error(
             create_validation_error(
                 "data must not contain the reserved WebSocket envelope key(s) "
@@ -210,7 +233,7 @@ def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
         )
 
 
-def refuse_gated_service(domain: str | None, service: str | None) -> None:
+def refuse_gated_service(domain: str, service: str) -> None:
     """Refuse a confirm-gated radio service in ha_call_service."""
     if f"{domain}.{service}" in CONFIRM_SERVICES:
         raise_tool_error(
@@ -281,12 +304,22 @@ def _message(
 ) -> dict[str, Any]:
     """The message for a ``domain/command`` or a ``domain.service``, gated."""
     if "/" in command:
-        gated = command in CONFIRM_COMMANDS
         guard_snapshot_route(ws_command=command, ws_params=payload)
         message = command_payload(command, payload)
     else:
-        domain, service = command.split(".", 1)
-        gated = command in CONFIRM_SERVICES
+        domain, _, service = command.partition(".")
+        # Core lowercases a service name it does not find, which would pass a
+        # mixed-case spelling around the exact-name confirm list.
+        if errors := service_identifier_errors(
+            domain, service, require_exact_case=True
+        ):
+            raise_tool_error(
+                create_validation_error(
+                    f"'{command}' is not a WebSocket command or a service: "
+                    + ", ".join(f"{key} {reason}" for key, reason in errors.items()),
+                    parameter="command",
+                )
+            )
         guard_snapshot_route(domain=domain, service=service)
         message = {
             "type": "call_service",
@@ -294,13 +327,21 @@ def _message(
             "service": service,
             "service_data": payload,
         }
-    if gated:
+    if command in CONFIRM_COMMANDS or command in CONFIRM_SERVICES:
         refuse_unconfirmed(command, confirm, context)
     if command in _NO_ANSWER_COMMANDS:
         message["_wait_timeout"] = _NO_ANSWER_WAIT
     elif command in _LATE_ANSWER_COMMANDS:
         message["_wait_timeout"] = _LATE_ANSWER_WAIT
     return message
+
+
+async def _returns_response(client: Any, domain: str, service: str) -> bool:
+    """Whether Core's description of the service says it returns data."""
+    services = (await client.send_websocket_message({"type": "get_services"})).get(
+        "result"
+    )
+    return "response" in ((services or {}).get(domain) or {}).get(service, {})
 
 
 def _raise_unanswered(
@@ -331,7 +372,9 @@ def _raise_unanswered(
     )
 
 
-def _event_warnings(command: str, result: dict[str, Any], listen: float) -> list[str]:
+def _event_warnings(
+    command: str, payload: dict[str, Any], result: dict[str, Any], listen: float
+) -> list[str]:
     """What the reply should say about events it does not carry."""
     warnings = []
     if dropped := result.get("events_dropped"):
@@ -339,24 +382,23 @@ def _event_warnings(command: str, result: dict[str, Any], listen: float) -> list
             f"{dropped} earlier events were dropped; the newest "
             f"{len(result['events'])} are kept"
         )
-    if (
-        result.get("held_subscription")
-        and not listen
-        and command not in _LATE_ANSWER_COMMANDS
-    ):
+    held = result.get("held_subscription", False)
+    if held is None:
+        warnings.append(_UNCONFIRMED_RELEASE.format(command))
+    elif held and command not in _LATE_ANSWER_COMMANDS:
         warnings.append(
-            f"{command} also sends events after its answer, and none of those "
-            "were collected; pass listen=<seconds> to collect them"
+            f"{command} was still sending events when the {listen:g} s listen "
+            "window ended; later ones were not collected"
+            if listen
+            else f"{command} also sends events after its answer, and none of "
+            "those were collected; pass listen=<seconds> (ws_listen in "
+            "ha_set_integration) to collect them"
         )
-        if command in _S2_PROMPTING_COMMANDS:
-            warnings.append(
-                "An S2 device asks for its security classes and DSK through those "
-                "events: collect them with listen and answer with "
-                "zwave_js/grant_security_classes and "
-                "zwave_js/validate_dsk_and_enter_pin, or include it with a "
-                "pre-shared credential (dsk or provisioning in data, or "
-                "zwave_js/provision_smart_start_node)"
-            )
+    if (
+        command in _S2_PROMPTING_COMMANDS
+        and not _S2_PROVISIONING_FIELDS & payload.keys()
+    ):
+        warnings.append(_S2_HINT)
     return warnings
 
 
@@ -367,16 +409,21 @@ async def send_integration_command(
     *,
     listen: float = 0,
     confirm: bool = False,
-    read: bool = False,
     context: dict[str, Any],
 ) -> dict[str, Any]:
     """Send an integration's own command, collect its events, then release it.
 
-    A ``domain.service`` is called with ``payload`` as its service data. The
-    caller has checked that the command belongs to the integration. A ``read``
-    that gets no answer changed nothing, so it is safe to retry.
+    A ``domain.service`` is called with ``payload`` as its service data, asking
+    for its response when Core describes one. The caller has checked
+    that the command belongs to the integration. A read (``RADIO_READS``) that
+    gets no answer changed nothing, so it is safe to retry.
     """
     message = _message(command, payload, confirm, context)
+    if message["type"] == "call_service" and await _returns_response(
+        client, message["domain"], message["service"]
+    ):
+        # Core refuses a service that only returns data unless asked for it.
+        message["return_response"] = True
     no_answer = command in _NO_ANSWER_COMMANDS
     # A service call or a no-answer command opens no subscription to release.
     collect = "/" in command and not no_answer
@@ -397,7 +444,7 @@ async def send_integration_command(
                     f"error within {_NO_ANSWER_WAIT:g} s and runs in the background"
                 ],
             }
-        _raise_unanswered(command, lost, read, context)
+        _raise_unanswered(command, lost, command in RADIO_READS, context)
     if not result.get("success"):
         code = ws_failure_code(result)
         raise_tool_error(
@@ -418,6 +465,6 @@ async def send_integration_command(
     }
     if collect and (listen or result.get("events")):
         out["events"] = result.get("events", [])
-    if collect and (warnings := _event_warnings(command, result, listen)):
+    if collect and (warnings := _event_warnings(command, payload, result, listen)):
         out["warnings"] = warnings
     return out

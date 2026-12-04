@@ -90,14 +90,12 @@ class WebSocketConnectionState:
             # Same GC guard as cancel_pending_request above.
             future.exception()
 
-    def mark_abandoned_subscription(
-        self, message_id: int, command_type: str = ""
-    ) -> None:
+    def mark_abandoned_subscription(self, message_id: int, command_type: str) -> None:
         """Record a command that may hold a subscription, whose answer nobody awaits."""
         self._abandoned_subscriptions[message_id] = command_type
 
     def take_abandoned_subscription(self, message_id: int) -> str | None:
-        """Forget an abandoned command; its type ("" when unnamed), or None.
+        """Forget an abandoned command; its type, or None when it was not one.
 
         Home Assistant may register a subscription only after the caller has
         given up and the immediate release answered ``not_found`` — a

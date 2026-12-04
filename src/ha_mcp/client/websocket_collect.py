@@ -9,8 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from collections.abc import Coroutine
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .exceptions import (
     HomeAssistantCommandError,
@@ -45,43 +44,38 @@ def command_reply(response: dict[str, Any]) -> dict[str, Any]:
     return {"success": True, **response}
 
 
-class CommandCollectingMixin:
-    """``send_command_collecting``; the client defines what is declared here."""
+class _CollectingClient(Protocol):
+    """What ``send_command_collecting`` uses of the client that inherits it."""
 
     _state: WebSocketConnectionState
 
-    def get_next_message_id(self) -> int:
-        raise NotImplementedError
+    def get_next_message_id(self) -> int: ...
 
     def register_pending_response(
         self, message_id: int
-    ) -> asyncio.Future[dict[str, Any]]:
-        raise NotImplementedError
+    ) -> asyncio.Future[dict[str, Any]]: ...
 
-    def cancel_pending_response(self, message_id: int) -> None:
-        raise NotImplementedError
+    async def send_json_message(self, message: dict[str, Any]) -> None: ...
 
-    async def send_json_message(self, message: dict[str, Any]) -> None:
-        raise NotImplementedError
+    async def release_subscription(self, subscription_id: int) -> None: ...
 
-    async def release_subscription(self, subscription_id: int) -> None:
-        raise NotImplementedError
+    async def _abandon(self, message_id: int, command_type: str, what: str) -> None: ...
 
-    async def _run_cleanup(self, coro: Coroutine[Any, Any, object], what: str) -> bool:
-        raise NotImplementedError
+    async def _release_abandoned_subscription(self, message_id: int) -> bool | None: ...
 
-    async def _release_abandoned_subscription(self, message_id: int) -> bool | None:
-        raise NotImplementedError
+
+class CommandCollectingMixin:
+    """``send_command_collecting``, for a class that is a ``_CollectingClient``."""
 
     async def send_command_collecting(
-        self, command_type: str, *, listen: float, **kwargs: Any
+        self: _CollectingClient, command_type: str, *, listen: float, **kwargs: Any
     ) -> dict[str, Any]:
         """Send a command, collect the events Core sends on its id, then release it.
 
         Some integration commands open a subscription on their own id: they send
         progress or results as events, before their answer (``zwave_js/backup_nvm``)
         or after it (``zwave_js/add_node``). The queue is registered before the
-        send, so every event before the answer is kept; ``listen`` is how many
+        send, so every event before the answer is received; ``listen`` is how many
         seconds to keep collecting after the answer. Then the id is released,
         whatever happened, so no subscription outlives the call.
 
@@ -92,7 +86,9 @@ class CommandCollectingMixin:
         oldest first, the newest kept when there are more than
         ``MAX_COLLECTED_EVENTS``), ``events_dropped`` and ``held_subscription``:
         Core's answer to the release, True when the command held a subscription,
-        False when it held none, None when the release got no answer.
+        False when it held none, None when the release could not be confirmed
+        (no answer, a refusal or a lost connection). A connection that drops
+        during ``listen`` ends the collecting; the events so far come back.
         """
         if not self._state.is_ready:
             raise HomeAssistantCommandNotSent("WebSocket not authenticated")
@@ -114,12 +110,8 @@ class CommandCollectingMixin:
                 raise HomeAssistantCommandTimeout("Command timeout") from e
         except BaseException:
             # Unanswered: Core may hold the subscription now or once it answers.
-            self._state.unregister_subscription_queue(message_id)
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id, command_type)
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"release {command_type}({message_id})",
+            await self._abandon(
+                message_id, command_type, f"release {command_type}({message_id})"
             )
             raise
         events: deque[Any] = deque(maxlen=MAX_COLLECTED_EVENTS)
@@ -134,8 +126,8 @@ class CommandCollectingMixin:
                         event = await asyncio.wait_for(queue.get(), remaining)
                     else:
                         event = queue.get_nowait()
-                except TimeoutError, asyncio.QueueEmpty:
-                    break
+                except TimeoutError, asyncio.QueueEmpty, asyncio.QueueShutDown:
+                    break  # window over, or the connection dropped
                 events.append(event.get("event"))
                 received += 1
         except BaseException:
@@ -144,7 +136,13 @@ class CommandCollectingMixin:
         self._state.unregister_subscription_queue(message_id)
         try:
             held = await self._release_abandoned_subscription(message_id)
-        except Exception:  # noqa: BLE001  # the release got no answer
+        except Exception as e:  # noqa: BLE001  # the reply carries held=None
+            logger.warning(
+                "release %s(%s) got no answer, retrying once: %s",
+                command_type,
+                message_id,
+                e,
+            )
             await self.release_subscription(message_id)
             held = None
         except BaseException:

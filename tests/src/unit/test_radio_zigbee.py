@@ -9,12 +9,13 @@ out on the air.
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 import zigpy.types as t
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
@@ -23,11 +24,11 @@ from zigpy.zcl import foundation
 from zigpy.zcl.clusters.general import OnOff
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.tools_radio import RadioTools
 
 from ._command_faults import received
-from ._tool_errors import error_of
+from ._tool_errors import error_body, error_of
 from ._zha_core import COORDINATOR_IEEE, IEEE, set_up_zha
 from ._zha_radio_core import ENDPOINT, LightNetworkRadio, light_network
 
@@ -132,10 +133,14 @@ async def test_a_network_backup_restores_as_core_returned_it(
 
 
 async def test_a_topology_scan_returns_without_an_answer(
-    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
+    hass: HomeAssistant,
+    radio: RadioTools,
+    zha_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Core starts the scan and never answers ``zha/topology/update``; no
-    release is sent for a command that opens no subscription."""
+    release is sent for a command that opens no subscription, and the
+    expected silence is not logged as an error."""
     with (
         patch.object(Topology, "scan", AsyncMock()) as scan,
         received(hass, "unsubscribe_events") as core,
@@ -149,6 +154,29 @@ async def test_a_topology_scan_returns_without_an_answer(
     assert "raised no error within" in out["warnings"][0]
     scan.assert_awaited_once()
     assert core["unsubscribe_events"] == []
+    assert [
+        r
+        for r in caplog.records
+        if r.name.startswith("ha_mcp") and r.levelno >= logging.ERROR
+    ] == []
+
+
+async def test_a_topology_scan_whose_connection_drops_may_have_started(
+    radio: RadioTools, core_client: HomeAssistantClient, zha_entry: MockConfigEntry
+) -> None:
+    """Only the expected silence counts as success; a lost connection does not."""
+    with (
+        patch.object(
+            core_client,
+            "send_websocket_message",
+            side_effect=HomeAssistantConnectionError("closed while waiting"),
+        ),
+        pytest.raises(ToolError) as exc,
+    ):
+        await radio.ha_manage_radio(radio="zigbee", command="zha/topology/update")
+
+    assert error_of(exc)["code"] == "SERVICE_CALL_FAILED"
+    assert error_body(exc)["status"] == "applied_but_unverified"
 
 
 async def test_a_topology_scan_core_refuses_is_its_refusal(
@@ -206,13 +234,66 @@ async def test_a_device_is_removed_through_zhas_service_with_confirm(
         is not None
     )
 
-    out = await radio.ha_manage_radio(
-        radio="zigbee", command="zha.remove", data={"ieee": IEEE}, confirm=True
-    )
-    await hass.async_block_till_done()
+    with received(hass, "call_service", "unsubscribe_events") as core:
+        out = await radio.ha_manage_radio(
+            radio="zigbee", command="zha.remove", data={"ieee": IEEE}, confirm=True
+        )
+        await hass.async_block_till_done()
 
     assert out["success"] is True
+    # A service opens no subscription, and zha.remove returns no data.
+    assert core["unsubscribe_events"] == []
+    assert [msg["return_response"] for msg in core["call_service"]] == [False]
     assert (
         devices.async_get_device_by_identifier(("zha", IEEE), zha_entry.entry_id)
         is None
     )
+
+
+@pytest.mark.parametrize(
+    "command", ["zha.REMOVE", "zha.Set_Zigbee_Cluster_Attribute", "zha"]
+)
+async def test_a_service_name_not_spelled_as_registered_is_refused(
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry, command: str
+) -> None:
+    """Core would find zha.remove under any case, around the confirm list."""
+    with received(hass, "call_service") as core, pytest.raises(ToolError) as exc:
+        await radio.ha_manage_radio(
+            radio="zigbee", command=command, data={"ieee": IEEE}
+        )
+
+    assert error_of(exc)["code"] == "VALIDATION_FAILED"
+    assert core["call_service"] == []
+    assert (
+        dr.async_get(hass).async_get_device_by_identifier(
+            ("zha", IEEE), zha_entry.entry_id
+        )
+        is not None
+    )
+
+
+async def test_a_service_that_only_returns_data_is_asked_for_it(
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
+) -> None:
+    """Core refuses such a service unless the call asks for its response."""
+
+    async def report(call: ServiceCall) -> dict[str, Any]:
+        return {"ieee": call.data["ieee"]}
+
+    hass.services.async_register(
+        "zha", "report", report, supports_response=SupportsResponse.ONLY
+    )
+
+    out = await radio.ha_manage_radio(
+        radio="zigbee", command="zha.report", data={"ieee": IEEE}
+    )
+
+    assert out["result"]["response"] == {"ieee": IEEE}
+
+
+async def test_the_listing_gives_the_integrations_services(
+    radio: RadioTools, zha_entry: MockConfigEntry
+) -> None:
+    out = await radio.ha_manage_radio(radio="zigbee")
+
+    assert "remove" in out["services"]["zha"]

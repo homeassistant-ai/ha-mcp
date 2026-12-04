@@ -56,6 +56,8 @@ async def _declared_arguments(
     context: MiddlewareContext, name: str, policy: Policy
 ) -> frozenset[str] | None:
     """The tool's parameter names when a rule is scoped to it, else None."""
+    if policy.rule_effect != "require_approval":
+        return None  # only a require-approval list reads it
     ctx = getattr(context, "fastmcp_context", None)
     if ctx is None or not any(rule.tool_name == name for rule in policy.rules):
         return None

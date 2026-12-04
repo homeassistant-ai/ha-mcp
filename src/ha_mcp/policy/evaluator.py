@@ -130,6 +130,12 @@ MISSING = object()
 """What ``iter_path_values(..., report_missing=True)`` yields for a dead end."""
 
 
+def _arg_segments(path: str) -> list[str]:
+    """``path``'s segments below ``args``; the leading ``args`` is optional."""
+    parts = path.split(".")
+    return parts[1:] if parts[0] == "args" else parts
+
+
 def iter_path_values(
     args: dict[str, Any], path: str, *, report_missing: bool = False
 ) -> Iterator[Any]:
@@ -153,9 +159,7 @@ def iter_path_values(
     Allow mode needs that: an operation without the constrained field is a
     value the predicate never saw.
     """
-    parts = path.split(".")
-    if parts[0] == "args":
-        parts = parts[1:]
+    parts = _arg_segments(path)
 
     def walk(cur: Any, rest: list[str]) -> Iterator[Any]:
         if not rest:
@@ -411,8 +415,7 @@ def _reads_retired_argument(
     if rule.tool_name != tool_name:
         return False
     for predicate in rule.when:
-        parts = predicate.path.split(".")
-        parts = parts[1:] if parts[0] == "args" else parts
+        parts = _arg_segments(predicate.path)
         if parts and parts[0] not in ("*", KEYS_SEGMENT, *declared):
             return True
     return False
@@ -437,9 +440,7 @@ def _predicate_reaches_operations(path: str) -> bool:
     into the list. Any other concrete first segment (e.g. ``selector``) can
     only ever address selector-inspectable fields and is precisely excluded.
     """
-    parts = path.split(".")
-    if parts and parts[0] == "args":
-        parts = parts[1:]
+    parts = _arg_segments(path)
     if not parts:
         return False
     if parts[0] == "operations":
@@ -461,8 +462,7 @@ def _rule_reads_scene_capture(rule: Rule, tool_name: str, args: dict[str, Any]) 
     if not (devices or entities):
         return False
     for p in rule.when:
-        parts = p.path.split(".")
-        parts = parts[1:] if parts[0] == "args" else parts
+        parts = _arg_segments(p.path)
         if not devices and parts[1:] == ["entities", KEYS_SEGMENT]:
             continue
         if parts[1:] == [KEYS_SEGMENT] and parts[0] in ("config", "*"):
