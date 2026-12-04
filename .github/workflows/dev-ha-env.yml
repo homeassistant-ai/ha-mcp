@@ -216,12 +216,6 @@ jobs:
           echo "$CLOUDFLARED_SHA256  cloudflared" | sha256sum -c -
           chmod +x cloudflared
 
-      - name: Start the radio emulators
-        if: inputs.emulators && inputs.platform == 'docker'
-        # In the background: the images build while Home Assistant boots.
-        run: |
-          nohup python3 devenv/.github/dev-ha-env/run_emulators.py "$RUNNER_TEMP/emulators"             > emulators.log 2>&1 &
-
       - name: Boot HA and open the tunnels
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -307,6 +301,12 @@ jobs:
           name: dev-ha-env-urls
           path: out/dev-ha-env-urls.enc
           retention-days: 1
+      - name: Start the radio emulators
+        if: inputs.emulators && inputs.platform == 'docker'
+        # In the background, and only now: building them takes nothing from the boot.
+        run: |
+          nohup python3 devenv/.github/dev-ha-env/run_emulators.py "$RUNNER_TEMP/emulators" \
+            > emulators.log 2>&1 &
       # A restarted tunnel has a new URL. Each Keep running step returns when
       # the URLs change so the next step can upload them again; after three,
       # new URLs are in the job log only.

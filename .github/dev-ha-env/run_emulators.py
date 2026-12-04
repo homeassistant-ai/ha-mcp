@@ -5,7 +5,8 @@ cannot be installed there. This builds the same tree and runs each emulator as
 a container on the runner, with its ports published on the host, plus the
 Matter Server the virtual lights are commissioned through. Home Assistant
 reaches them at Docker's bridge gateway (``172.17.0.1``). The ``zha_emulated``
-integration is copied into Home Assistant's config once its container exists.
+integration is copied into Home Assistant's config first. Run it once Home
+Assistant is up.
 
 usage: run_emulators.py <work dir> [--print]
 
@@ -16,7 +17,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from stage_emulators_repo import (
@@ -27,9 +27,6 @@ from stage_emulators_repo import (
     pinned,
     stage,
 )
-
-# How long the copy of zha_emulated waits for Home Assistant's container.
-_HA_WAIT_SECONDS = 1800
 
 
 def _run(emulator: Emulator, staged: Path) -> list[list[str]]:
@@ -64,7 +61,7 @@ def commands(staged: Path) -> list[list[str]]:
 
 
 def _home_assistant() -> str | None:
-    """The id of Home Assistant's container, once the E2E bring-up started it."""
+    """The id of Home Assistant's container."""
     listing = subprocess.run(
         ["docker", "ps", "--format", "{{.ID}} {{.Image}}"],
         capture_output=True,
@@ -78,11 +75,9 @@ def _home_assistant() -> str | None:
 
 
 def _install_zha_emulated(staged: Path) -> None:
-    deadline = time.monotonic() + _HA_WAIT_SECONDS
-    while (container := _home_assistant()) is None:
-        if time.monotonic() > deadline:
-            sys.exit("Home Assistant's container never appeared")
-        time.sleep(10)
+    container = _home_assistant()
+    if container is None:
+        sys.exit("Home Assistant's container is not running")
     component = staged / ZHA_INSTALLER / "zha_emulated"
     target = f"{container}:/config/custom_components"
     subprocess.run(
@@ -90,7 +85,10 @@ def _install_zha_emulated(staged: Path) -> None:
         check=True,
     )
     subprocess.run(["docker", "cp", str(component), target], check=True)
-    print("zha_emulated copied: restart Home Assistant, then add the integration")
+    print(
+        "zha_emulated copied: restart Home Assistant, then add the integration",
+        flush=True,
+    )
 
 
 def main() -> None:
@@ -104,10 +102,10 @@ def main() -> None:
         return
     staged.mkdir(parents=True)
     stage(staged)
+    _install_zha_emulated(staged)
     for command in commands(staged):
         print("+", " ".join(command), flush=True)
         subprocess.run(command, check=True)
-    _install_zha_emulated(staged)
     print("EMULATORS READY", flush=True)
 
 
