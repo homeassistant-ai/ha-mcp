@@ -288,8 +288,7 @@ _COMPONENT_PRIVILEGED_COMMANDS: dict[str, str] = {
         "in developer mode."
     ),
     f"{COMPONENT_DOMAIN}/oauth_callbacks_update": (
-        "An administrator edits the OAuth callback allowlist in the HA-MCP "
-        "settings panel or the server entry's Configure screen; no tool changes it."
+        "The OAuth callback allowlist is the administrator's to change; ask the user."
     ),
 }
 _FILE_TOOLS_ALTERNATIVE = (

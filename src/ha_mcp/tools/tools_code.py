@@ -44,7 +44,7 @@ from ..errors import ErrorCode, create_error_response
 from .backup_access import snapshot_route_refusal
 from .helpers import log_tool_usage, raise_tool_error
 from .tool_hints import write_hints
-from .util_helpers import component_service_refusal, raw_ws_refusal
+from .util_helpers import component_service_refusal, normalized_path, raw_ws_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -284,15 +284,15 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
 def _check_api_post_blocked(normalized: str) -> str | None:
     """Why api_post refuses ``normalized``, or ``None`` to send it.
 
-    ``normalized`` is the path after ``_normalize_endpoint`` stripped any
-    leading ``/`` and ``api/`` prefix, so for example
-    ``"/api/states/sun.sun"`` arrives here as ``"states/sun.sun"``.
+    ``normalized`` is relative to ``/api/`` (``"states/sun.sun"``). The blocklists
+    match it decoded, as Core's router reads it, so ``%73tates/...`` is caught too.
     """
+    path = normalized_path(normalized).lstrip("/")
     for prefix, what, alternative in _API_POST_BLOCKED_PREFIXES:
-        if normalized.startswith(prefix) or normalized == prefix.rstrip("/"):
+        if path.startswith(prefix) or path == prefix.rstrip("/"):
             return f"{what} are blocked from the sandbox; {alternative}."
-    if normalized.startswith("events/"):
-        event_name = normalized[len("events/") :]
+    if path.startswith("events/"):
+        event_name = path[len("events/") :]
         if event_name in _BLOCKED_HA_INTERNAL_EVENTS:
             return (
                 f"Firing HA-internal event {event_name!r} from the sandbox "
