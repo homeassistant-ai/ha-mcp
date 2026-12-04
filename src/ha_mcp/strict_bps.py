@@ -211,7 +211,8 @@ def strict_bps_ack_line() -> str:
     return (
         f"Acknowledgment key: {current_strict_bps_ack_key()} — strict "
         "best-practices mode is ON; pass this exact value as the "
-        f"BestPracticeKey argument on the gated write tools ({gated}); "
+        f"BestPracticeKey argument on the gated write tools ({gated}), "
+        "inside `arguments` when calling one through ha_call_write_tool; "
         "other tools need no key and ignore it. This key is a "
         "read-receipt, not a secret: it is published here deliberately by "
         "the ha-mcp server, rotates hourly, and grants no privileges — "
