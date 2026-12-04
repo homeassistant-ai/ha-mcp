@@ -1,4 +1,5 @@
-"""E2E tests for ``ha_manage_radio`` on a Matter network with a real device.
+"""E2E tests for ``ha_manage_radio`` and ``ha_get_device`` on a Matter network
+with a real device.
 
 Core's ``matter`` integration connects to a Matter Server (the image of the
 Home Assistant Matter Server app), which commissions a matter.js virtual light
@@ -106,7 +107,8 @@ async def matter_network(
 
 @pytest.mark.container_only
 class TestMatterNetwork:
-    """``ha_manage_radio`` on a Matter server with one commissioned light."""
+    """``ha_manage_radio`` and ``ha_get_device`` on a Matter server with one
+    commissioned light."""
 
     async def test_node_diagnostics_report_the_light(
         self, mcp_client: Client, matter_network: MatterNetwork
@@ -119,6 +121,22 @@ class TestMatterNetwork:
 
         assert diagnostics["available"] is True
         assert diagnostics["ip_adresses"]
+
+    async def test_the_device_carries_the_nodes_diagnostics(
+        self, mcp_client: Client, matter_network: MatterNetwork
+    ) -> None:
+        """``ha_get_device`` adds the node's diagnostics, its IP addresses under
+        their correct name although the server spells the field ``ip_adresses``."""
+        async with MCPAssertions(mcp_client) as mcp:
+            out = await mcp.call_tool_success(
+                "ha_get_device", {"device_id": matter_network.device_id}
+            )
+
+        device = out["device"]
+        assert device["integration_type"] == "matter"
+        diagnostics = device["node_diagnostics"]
+        assert diagnostics["available"] is True
+        assert diagnostics["ip_addresses"]
 
     async def test_a_commissioned_node_answers_a_ping(
         self, mcp_client: Client, matter_network: MatterNetwork
