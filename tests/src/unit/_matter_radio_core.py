@@ -13,6 +13,7 @@ import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components import matter
@@ -39,10 +40,21 @@ _ATTRIBUTES = {
     "0/40/10": "1.0",
 }
 
+# Endpoint 1 of a door lock: device type, its clusters, a locked state and
+# no optional features (FeatureMap 0, so no user management).
+LOCK_ATTRIBUTES = {
+    "1/29/0": [{"0": 10, "1": 1}],
+    "1/29/1": [29, 257],
+    "1/257/0": 1,
+    "1/257/65532": 0,
+}
+
 
 @contextmanager
-def matter_server_client() -> Iterator[MagicMock]:
-    """The Matter server client, holding the node with ``_ATTRIBUTES``."""
+def matter_server_client(
+    extra: dict[str, Any] | None = None,
+) -> Iterator[MagicMock]:
+    """The Matter server client, holding the node with ``_ATTRIBUTES`` and ``extra``."""
     node = MatterNode(
         MatterNodeData(
             node_id=NODE_ID,
@@ -50,7 +62,7 @@ def matter_server_client() -> Iterator[MagicMock]:
             last_interview=datetime(2026, 1, 1, tzinfo=UTC),
             interview_version=6,
             available=True,
-            attributes=dict(_ATTRIBUTES),
+            attributes={**_ATTRIBUTES, **(extra or {})},
         )
     )
     with patch.object(matter, "MatterClient", autospec=True) as client_class:

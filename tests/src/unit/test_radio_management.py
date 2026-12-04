@@ -28,7 +28,12 @@ from ha_mcp.tools.tools_registry import RegistryTools
 
 from ._client_spies import sent_messages
 from ._command_faults import dropped_on, pooled_socket
-from ._matter_radio_core import NODE_ID, matter_server_client, set_up_matter
+from ._matter_radio_core import (
+    LOCK_ATTRIBUTES,
+    NODE_ID,
+    matter_server_client,
+    set_up_matter,
+)
 from ._tool_errors import error_body, error_of
 
 
@@ -282,3 +287,18 @@ async def test_a_destructive_command_without_confirm_is_not_sent(
     assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
     assert "confirm=True" in error_of(exc)["message"]
     sent.assert_not_called()
+
+
+async def test_a_service_that_only_returns_data_is_asked_for_it(
+    hass: HomeAssistant, radio: RadioTools, config: None
+) -> None:
+    """Core refuses matter.get_lock_info unless the call asks for its response."""
+    with matter_server_client(LOCK_ATTRIBUTES):
+        await set_up_matter(hass)
+        (lock,) = hass.states.async_entity_ids("lock")
+
+        out = await radio.ha_manage_radio(
+            radio="matter", command="matter.get_lock_info", data={"entity_id": lock}
+        )
+
+    assert out["result"]["response"][lock]["supports_user_management"] is False

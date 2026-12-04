@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 import zigpy.types as t
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
@@ -270,25 +270,6 @@ async def test_a_service_name_not_spelled_as_registered_is_refused(
         )
         is not None
     )
-
-
-async def test_a_service_that_only_returns_data_is_asked_for_it(
-    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
-) -> None:
-    """Core refuses such a service unless the call asks for its response."""
-
-    async def report(call: ServiceCall) -> dict[str, Any]:
-        return {"ieee": call.data["ieee"]}
-
-    hass.services.async_register(
-        "zha", "report", report, supports_response=SupportsResponse.ONLY
-    )
-
-    out = await radio.ha_manage_radio(
-        radio="zigbee", command="zha.report", data={"ieee": IEEE}
-    )
-
-    assert out["result"]["response"] == {"ieee": IEEE}
 
 
 async def test_the_listing_gives_the_integrations_services(
