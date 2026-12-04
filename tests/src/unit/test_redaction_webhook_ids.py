@@ -484,8 +484,20 @@ async def _edited_with_a_backup(
             False,
             1,
         ),
+        (
+            {**_automation("{{ hook }}"), "trigger_variables": {"hook": WEBHOOK_ID}},
+            "['trigger_variables']['hook']",
+            "/trigger_variables/hook",
+            True,
+            2,
+        ),
     ],
-    ids=["a trigger's id", "a blueprint input", "a blueprint input, redaction off"],
+    ids=[
+        "a trigger's id",
+        "a blueprint input",
+        "a blueprint input, redaction off",
+        "a variable a template reads the id from",
+    ],
 )
 async def test_an_edit_backups_diff_carries_no_webhook_id(
     hass: HomeAssistant,

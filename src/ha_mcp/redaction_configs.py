@@ -326,15 +326,18 @@ class ConfigCredentialRedactor:
 
 
 def _blueprint_input_ops(patch: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The ops that carry blueprint input values: on an input, or the whole
-    ``use_blueprint`` object."""
+    """The ops whose value can hold a webhook id without a trigger around it: on
+    a blueprint input, the whole ``use_blueprint`` object, or the trigger
+    variables a template reads the id from."""
     return [
         op
         for op in patch
         if "value" in op
         and (
             op.get("path") == "/use_blueprint"
-            or str(op.get("path")).startswith("/use_blueprint/input")
+            or str(op.get("path")).startswith(
+                ("/use_blueprint/input", "/trigger_variables")
+            )
         )
     ]
 
@@ -351,21 +354,29 @@ async def _patched_webhook_ids(
     ids: set[str] = set()
     reasons: list[str] = []
     for config in configs:
-        reference = _blueprint_reference(config) if isinstance(config, dict) else None
-        if reference is None:
-            continue
-        rendered = await _rendered_webhook_ids(client, *reference)
-        if not isinstance(rendered, str):
-            ids |= rendered
-            continue
-        reason = (
+        reason = await _unclassified(client, config, ids)
+        # The backup and the live config usually name the same blueprint.
+        if reason and reason not in reasons:
+            reasons.append(reason)
+    return (None if reasons else ids), reasons
+
+
+async def _unclassified(client: Any, config: Any, ids: set[str]) -> str | None:
+    """Why ``config`` does not show which of its values are webhook ids, or
+    None after adding the ids its blueprint renders to ``ids``."""
+    if _has_templated_webhook_id(config):
+        return "a template builds a webhook id from the trigger variables"
+    reference = _blueprint_reference(config) if isinstance(config, dict) else None
+    if reference is None:
+        return None
+    rendered = await _rendered_webhook_ids(client, *reference)
+    if isinstance(rendered, str):
+        return (
             f"blueprint '{reference[0]}' does not show which inputs are webhook "
             f"ids ({rendered})"
         )
-        # The backup and the live config usually name the same blueprint.
-        if reason not in reasons:
-            reasons.append(reason)
-    return (None if reasons else ids), reasons
+    ids |= rendered
+    return None
 
 
 async def redact_blueprint_input_patches(
@@ -375,9 +386,10 @@ async def redact_blueprint_input_patches(
 ) -> list[str]:
     """Redact, in an edit backup's JSON-Patch, the blueprint inputs that are webhook ids.
 
-    An op on ``/use_blueprint/input/<name>`` carries the value alone, so the
-    backed-up and the live config (``read_configs``) say which blueprint to
-    render. They are read only for a patch that has such an op, and only while
+    An op on ``/use_blueprint/input/<name>`` or ``/trigger_variables/<name>``
+    carries the value alone, so the backed-up and the live config
+    (``read_configs``) say which blueprint to render and whether a template
+    builds the id. They are read only for a patch that has such an op, and only while
     the flag is on. Returns the warnings for inputs that were all withheld
     because a blueprint's render did not show which are webhook ids, or the
     configs could not be read.
@@ -397,6 +409,6 @@ async def redact_blueprint_input_patches(
     if only is None and hit:
         return [
             f"redact_secrets: {'; '.join(reasons)}, so the changed blueprint "
-            "input values were redacted"
+            "inputs and trigger variables were redacted"
         ]
     return []
