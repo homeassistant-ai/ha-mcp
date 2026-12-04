@@ -1,9 +1,9 @@
 """E2E tests for ``ha_manage_radio`` and ``ha_get_device`` on a Matter network
 with a real device.
 
-Core's ``matter`` integration connects to a Matter Server (the image of the
-Home Assistant Matter Server app), which commissions a matter.js virtual light
-(``tests/matter_device``). How the containers reach each other is described in
+Core's ``matter`` integration connects to a Matter Server
+(``MATTER_SERVER_IMAGE``), which commissions the dev environment's matter.js
+virtual light. How the containers reach each other is described in
 ``..utilities.matter_device``.
 """
 

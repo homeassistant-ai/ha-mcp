@@ -6,8 +6,8 @@ and a Thread border router can be driven live with no hardware:
 
 - ``zwave_mock``: a Z-Wave JS server on zwave-js's mock controller (port 3000).
   When inclusion starts, a device joins and runs the S2 key exchange.
-- ``zwave_mock_b``: the E2E suite's mock as it is (``tests/zwave_mock``), as a
-  second controller (port 3001).
+- ``zwave_mock_b``: the plain mock in ``tests/zwave_mock`` (one switch node, no
+  joining device), as a second controller (port 3001).
 - ``matter_device`` / ``matter_device_b``: matter.js virtual on/off lights,
   commissionable over IP.
 - ``otbr_fake``: the OpenThread Border Router's REST API (port 8081).

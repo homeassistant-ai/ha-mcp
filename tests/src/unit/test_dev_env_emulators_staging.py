@@ -52,7 +52,8 @@ def test_every_documented_emulator_is_staged_on_an_image_the_repository_pins(
         assert f'slug: "{app}"' in (out / app / "config.yaml").read_text()
         image = (out / app / "Dockerfile").read_text().splitlines()[0]
         assert image in {f"FROM {ZWAVE_MOCK_IMAGE}", f"FROM {python_pin.group(1)}"}
-    # The second controller is the E2E suite's mock, not a copy that can drift.
+    # The second controller is the plain mock in tests/zwave_mock, not a copy
+    # that can drift.
     mock = _REPO / "tests" / "zwave_mock" / "server.mjs"
     assert (out / "zwave_mock_b" / "server.mjs").read_bytes() == mock.read_bytes()
     assert (out / "zha_emulated" / "zha_emulated" / "manifest.json").is_file()
