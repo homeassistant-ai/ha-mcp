@@ -1103,12 +1103,10 @@ class TestYamlModeDashboardRegistration:
         assert add_data.get("success") is True, add_data
         assert add_data.get("post_action") == "restart_required"
 
-        read = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            READ_TOOL,
-            {"path": "configuration.yaml"},
-        )
-        assert read.get("success") is True
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            read = await mcp.call_tool_success(
+                READ_TOOL, {"path": "configuration.yaml"}
+            )
         assert f"{self.URL_PATH}:" in read["content"]
         # lovelace.mode must NOT be introduced as a sibling of dashboards
         assert "lovelace:\n  mode:" not in read["content"]
@@ -1125,12 +1123,10 @@ class TestYamlModeDashboardRegistration:
         assert remove_data.get("success") is True, remove_data
 
         # Verify the entry is removed from the file (mirrors the post-add read-back).
-        read_after = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            READ_TOOL,
-            {"path": "configuration.yaml"},
-        )
-        assert read_after.get("success") is True
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            read_after = await mcp.call_tool_success(
+                READ_TOOL, {"path": "configuration.yaml"}
+            )
         assert f"{self.URL_PATH}:" not in read_after["content"]
 
     async def test_rejects_a_refused_entry(self, mcp_client_with_yaml_config):
@@ -1187,31 +1183,24 @@ class TestDashboardsDirectoryAllowlist:
         """
         path = "dashboards/ha_mcp_test_view.yaml"
 
-        write_data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            "ha_write_file",
-            {
-                "path": path,
-                "content": "title: HA MCP Test\nviews:\n  - title: Home\n    cards: []\n",
-                "overwrite": True,
-            },
-        )
-        assert write_data.get("success") is True, write_data
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_success(
+                "ha_write_file",
+                {
+                    "path": path,
+                    "content": "title: HA MCP Test\nviews:\n  - title: Home\n    cards: []\n",
+                    "overwrite": True,
+                },
+            )
 
-        read_data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            READ_TOOL,
-            {"path": path},
-        )
-        assert read_data.get("success") is True
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            read_data = await mcp.call_tool_success(READ_TOOL, {"path": path})
         assert "HA MCP Test" in read_data["content"]
 
-        delete_data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            "ha_delete_file",
-            {"path": path, "confirm": True},
-        )
-        assert delete_data.get("success") is True, delete_data
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_success(
+                "ha_delete_file", {"path": path, "confirm": True}
+            )
 
 
 @pytest.mark.filesystem
@@ -1263,12 +1252,10 @@ class TestYamlConfigThemesIntegration:
                 logger.info(f"Created theme {theme_name} via ha_config_set_yaml")
 
             # Verify the theme appears in ha_manage_theme list.
-            list_result = await safe_call_tool(
-                mcp_client_with_yaml_config, "ha_manage_theme", {"action": "list"}
-            )
-            assert list_result.get("success") is True, (
-                f"List themes after add failed: {list_result}"
-            )
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                list_result = await mcp.call_tool_success(
+                    "ha_manage_theme", {"action": "list"}
+                )
             theme_names = list_result["data"]["themes"]
             assert theme_name in theme_names, (
                 f"{theme_name} should appear after add+reload: {theme_names}"
@@ -1320,17 +1307,16 @@ class TestYamlConfigSkillContentDelivery:
     async def test_default_on_attaches_skill_content(self, mcp_client_with_yaml_config):
         """MandatoryBPS defaults to True → template-guidelines.md ships
         under skill_content with the hint as the first response key."""
-        result = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": self._TEMPLATE_SENSOR,
-                "file": "custom_packages/_e2e_skill_bps_on.yaml",
-            },
-        )
-        assert result.get("success") is True, f"yaml add failed: {result}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            result = await mcp.call_tool_success(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": self._TEMPLATE_SENSOR,
+                    "file": "custom_packages/_e2e_skill_bps_on.yaml",
+                },
+            )
 
         keys = list(result.keys())
         assert keys[0] == "skill_content_hint", (
@@ -1347,18 +1333,17 @@ class TestYamlConfigSkillContentDelivery:
     ):
         """Explicit MandatoryBPS=False suppresses both skill_content and the
         hint on the yaml tool."""
-        result = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": self._TEMPLATE_SENSOR,
-                "file": "custom_packages/_e2e_skill_bps_off.yaml",
-                "MandatoryBPS": False,
-            },
-        )
-        assert result.get("success") is True, f"yaml add failed: {result}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            result = await mcp.call_tool_success(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": self._TEMPLATE_SENSOR,
+                    "file": "custom_packages/_e2e_skill_bps_off.yaml",
+                    "MandatoryBPS": False,
+                },
+            )
         assert "skill_content" not in result, (
             "MandatoryBPS=False must suppress skill_content"
         )
@@ -1437,25 +1422,23 @@ class TestYamlConfigAutoBackup:
             name = await _wait_backup_name(mcp, domain="yaml", marker=marker)
 
             # Diff: stored (V1) vs current (V2) — text kind, non-empty.
-            diff = await safe_call_tool(
-                mcp,
-                "ha_manage_backup",
-                {"scope": "edits", "action": "diff", "backup_name": name},
-            )
-            assert diff.get("success") is True, diff
+            async with MCPAssertions(mcp) as asserts:
+                diff = await asserts.call_tool_success(
+                    "ha_manage_backup",
+                    {"scope": "edits", "action": "diff", "backup_name": name},
+                )
             assert diff["data"]["kind"] == "text", diff
             assert diff["data"]["unchanged"] is False, diff
 
             # Restore → reverts the key to V1.
-            restore = await safe_call_tool(
-                mcp,
-                "ha_manage_backup",
-                {"scope": "edits", "action": "restore", "backup_name": name},
-            )
-            assert restore.get("success") is True, restore
+            async with MCPAssertions(mcp) as asserts:
+                await asserts.call_tool_success(
+                    "ha_manage_backup",
+                    {"scope": "edits", "action": "restore", "backup_name": name},
+                )
 
-            read = await safe_call_tool(mcp, READ_TOOL, {"path": file})
-            assert read.get("success") is True, read
+            async with MCPAssertions(mcp) as asserts:
+                read = await asserts.call_tool_success(READ_TOOL, {"path": file})
             assert "V1" in read["content"], read["content"]
         finally:
             # Removes the key this test added to its own package file, so
