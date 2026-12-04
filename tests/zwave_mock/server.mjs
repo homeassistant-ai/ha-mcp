@@ -27,6 +27,8 @@ import {
 } from "@zwave-js/serial/serialapi";
 import { ZwavejsServer } from "@zwave-js/server";
 import { MockController, MockNode } from "@zwave-js/testing";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Security2CCPublicKeyReport } from "zwave-js";
 import {
   createAndStartDriverWithMockPort,
   createDefaultMockControllerBehaviors,
@@ -158,6 +160,50 @@ const REMOVING_NODE = 2;
 
 const joinedNodes = [];
 
+// A real S2 device repeats its KEX Set echo until the controller can decrypt
+// it, which is only once the user has entered the PIN. zwave-js's mock node
+// sends it once, straight away; the E2E test enters the PIN about 17 s later,
+// and the driver would then wait for its S2 timeout. Repeat the echo while the
+// node is in the network and its bootstrap is still at that step. The mock
+// has no handler for KEX Fail, so a failed bootstrap stays at that step too;
+// the cap ends the repeats then.
+// The S2 mock's bootstrap state key and BootstrapStage.Handshake; zwave-js
+// does not export them either.
+const S2_BOOTSTRAP_STATE = "Security2_bootstrapState";
+const S2_HANDSHAKE = 1;
+const repeatKexSetEcho = {
+  handleCC(controller, self, cc) {
+    if (!(cc instanceof Security2CCPublicKeyReport) || !cc.includingNode) {
+      return undefined;
+    }
+    const defaults = createDefaultMockNodeBehaviors();
+    void (async () => {
+      for (let attempt = 0; attempt < 60; attempt++) {
+        await sleep(2000);
+        if (
+          controller.nodes.get(self.id) !== self ||
+          self.state.get(S2_BOOTSTRAP_STATE)?.stage !== S2_HANDSHAKE
+        ) {
+          return;
+        }
+        try {
+          for (const behavior of defaults) {
+            const response = await behavior.handleCC?.(controller, self, cc);
+            if (response) {
+              await self.sendResponse(cc, response);
+              break;
+            }
+          }
+        } catch (e) {
+          console.error("mock: KEX Set repeat:", e);
+        }
+      }
+    })();
+    // The default behavior sends the first echo.
+    return undefined;
+  },
+};
+
 async function joinNode(callbackId) {
   if (controller.state.get(INCLUSION_STATE) !== ADDING_NODE) return;
   const id = Math.max(...controller.nodes.keys()) + 1;
@@ -167,6 +213,7 @@ async function joinNode(callbackId) {
     capabilities: JOIN_PROFILES[JOIN_PROFILE](),
   });
   node.defineBehavior(...createDefaultMockNodeBehaviors());
+  node.defineBehavior(repeatKexSetEcho);
   node.ecdhKeyPair = s2KeyPair;
 
   const report = (status, extra) =>

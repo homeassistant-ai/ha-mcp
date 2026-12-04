@@ -482,7 +482,8 @@ class TestZwaveNetwork:
         of its own after that call has returned."""
         entry = {"entry_id": zwave_network.entry_id}
         before = await _zwave(mcp_client, "network_status", data=entry)
-        expected = len(before["controller"]["nodes"]) + 1
+        known = {n["node_id"] for n in before["controller"]["nodes"]}
+        expected = len(known) + 1
         try:
             started = await _zwave_reply(
                 mcp_client,
@@ -534,11 +535,17 @@ class TestZwaveNetwork:
                     "command": "zwave_js/network_status",
                     "data": entry,
                 },
+                # A failed S2 bootstrap still adds the device, without security.
                 predicate=lambda data: (
                     len(data["result"]["controller"]["nodes"]) == expected
+                    and all(
+                        n["is_secure"] is True
+                        for n in data["result"]["controller"]["nodes"]
+                        if n["node_id"] not in known
+                    )
                 ),
                 timeout=60,
-                description="the S2 device is part of the network",
+                description="the S2 device joins the network securely",
             )
         finally:
             with CleanupSteps() as cleanup, cleanup.step():
