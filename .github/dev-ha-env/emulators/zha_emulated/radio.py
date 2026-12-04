@@ -498,15 +498,28 @@ class EmulatedRadio(ControllerApplication):
         replies = [
             self._zcl_packet(device, packet, header, command_id, is_cluster, payload)
         ]
-        on_off = changed.pop("on_off", None)
-        if changed:
-            replies.append(self._report(device, endpoint_id, cluster, changed))
-        on_off_cluster = endpoint.in_clusters.get(OnOff.cluster_id)
-        if on_off is not None and on_off_cluster is not None:
-            replies.append(
-                self._report(device, endpoint_id, on_off_cluster, {0x0000: on_off})
+        return replies + self._change_reports(device, endpoint_id, cluster, changed)
+
+    def _change_reports(
+        self,
+        device: zigpy.device.Device,
+        endpoint_id: int,
+        cluster: Any,
+        changed: dict[Any, Any],
+    ) -> list[t.ZigbeePacket]:
+        """Reports for what a command changed: its own cluster's attributes, then OnOff."""
+        attributes = {k: v for k, v in changed.items() if k != "on_off"}
+        reports = []
+        if attributes:
+            reports.append(self._report(device, endpoint_id, cluster, attributes))
+        on_off_cluster = device.endpoints[endpoint_id].in_clusters.get(OnOff.cluster_id)
+        if changed.get("on_off") is not None and on_off_cluster is not None:
+            reports.append(
+                self._report(
+                    device, endpoint_id, on_off_cluster, {0x0000: changed["on_off"]}
+                )
             )
-        return replies
+        return reports
 
     def _zcl_packet(
         self,
@@ -734,8 +747,9 @@ class EmulatedRadio(ControllerApplication):
             answer = self._answer(
                 cluster, (ieee, endpoint_id, int(packet.cluster_id)), header, request
             )
-            if answer is not None and answer[3]:
-                report = self._report(device, endpoint_id, cluster, answer[3])
+            if answer is None:
+                continue
+            for report in self._change_reports(device, endpoint_id, cluster, answer[3]):
                 loop.call_soon(self.packet_received, report)
 
 

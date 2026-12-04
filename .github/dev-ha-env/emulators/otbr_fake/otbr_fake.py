@@ -12,6 +12,7 @@ Env: OTBR_FAKE_DATASET=1 starts with a fixed active dataset (the app option
 
 import ipaddress
 import json
+import math
 import os
 import random
 import threading
@@ -266,7 +267,7 @@ def _next_pending_timestamp(base: Tlvs) -> bytes:
 
 
 def _is_num(v: object) -> TypeGuard[int | float]:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _hex_field(v: str, size: int) -> bytes:
