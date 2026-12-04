@@ -99,9 +99,11 @@ adequate author testing solely to satisfy this requirement.
    keep the PR unready for merge. Static review, green CI, or a checked box
    without supporting evidence does not satisfy the requirement. The exception
    is behavior that needs hardware neither the dev environment nor an emulator
-   provides (a Zigbee radio, for example): a maintainer may accept tests on the
-   real Core integration for it, and the Testing section records what was not
-   live-tested and why.
+   provides: a maintainer may accept tests on the real Core integration for
+   it, and the Testing section records what was not live-tested and why.
+   Something the dev environment lacks but can be given is not such hardware:
+   its [radio emulators](../dev-ha-env.md#radios-without-hardware) cover
+   Z-Wave, Zigbee, Matter and a Thread border router.
 5. Clean up test resources and cancel a dev-environment run when finished.
 
 Reviewers without live access can assess live evidence supplied by the author

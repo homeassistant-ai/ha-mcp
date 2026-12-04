@@ -33,6 +33,11 @@ HA_TEST_IMAGE = os.environ.get("HA_TEST_IMAGE", _DEFAULT_HA_TEST_IMAGE)
 # renovate: datasource=docker depName=public.ecr.aws/docker/library/node
 ZWAVE_MOCK_IMAGE = "public.ecr.aws/docker/library/node:22.23.5-slim"
 
+# Matter Server a Docker dev environment runs beside its virtual Matter
+# devices (.github/dev-ha-env/run_emulators.py).
+# renovate: datasource=docker depName=ghcr.io/matter-js/matterjs-server
+MATTER_SERVER_IMAGE = "ghcr.io/matter-js/matterjs-server:1.6.1"
+
 # Test user credentials (for UI access)
 TEST_USER = "mcp"
 TEST_PASSWORD = "mcp"

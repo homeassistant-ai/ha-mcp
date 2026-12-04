@@ -530,7 +530,9 @@ jobs:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "24"
         cache: npm
-        cache-dependency-path: tests/js/package-lock.json
+        cache-dependency-path: |
+          tests/js/package-lock.json
+          tests/zwave_mock/package-lock.json
 
     - name: Install Python dependencies
       run: uv sync --all-extras --dev
@@ -540,6 +542,10 @@ jobs:
       # discipline as uv.lock on the Python side. setup-node caches npm's
       # download cache; node_modules is intentionally recreated by npm ci.
       run: cd tests/js && corepack npm ci
+
+    - name: Install the Z-Wave mock's packages (zwave-js)
+      # The dev environment's joining Z-Wave mock runs under Node in its unit tests.
+      run: cd tests/zwave_mock && npm ci --no-audit --no-fund
 
     - name: Run unit tests
       # xdist's `auto` counts physical cores (2 on the hosted runner);
@@ -721,11 +727,17 @@ jobs:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "24"
         cache: npm
-        cache-dependency-path: tests/js/package-lock.json
+        cache-dependency-path: |
+          tests/js/package-lock.json
+          tests/zwave_mock/package-lock.json
 
     - name: Install JS test dependencies (jsdom, esbuild)
       if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
       run: cd tests/js && corepack npm ci
+
+    - name: Install the Z-Wave mock's packages (zwave-js)
+      if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
+      run: cd tests/zwave_mock && npm ci --no-audit --no-fund
 
     # --no-sync throughout: a plain `uv run` re-syncs the venv to the lock and
     # would quietly test the stable Core again.

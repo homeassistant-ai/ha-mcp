@@ -45,6 +45,10 @@ on:
       cpu_max:
         description: "haos only: cap the VM's total CPU as cgroup cpu.max (e.g. \"25000 100000\" = a quarter of a host core) to stand in for a slow board; empty = no cap"
         default: ""
+      emulators:
+        description: "docker only: also run the radio emulators (Z-Wave, Zigbee, Matter, Thread border router) beside HA; on haos they are apps. See docs/dev-ha-env.md"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -99,9 +103,13 @@ jobs:
         with:
           path: devenv
           persist-credentials: false
+          # The emulators are staged from this checkout: their sources, the
+          # E2E Z-Wave mock and the two files that pin their base images.
           sparse-checkout: |
-            .github/dev-ha-env/hold.py
-            .github/dev-ha-env/tunnels.sh
+            .github/dev-ha-env
+            tests/zwave_mock
+            tests/test_constants.py
+            /Dockerfile
           sparse-checkout-cone-mode: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -293,6 +301,12 @@ jobs:
           name: dev-ha-env-urls
           path: out/dev-ha-env-urls.enc
           retention-days: 1
+      - name: Start the radio emulators
+        if: inputs.emulators && inputs.platform == 'docker'
+        # In the background, and only now: building them takes nothing from the boot.
+        run: |
+          nohup python3 devenv/.github/dev-ha-env/run_emulators.py "$RUNNER_TEMP/emulators" \
+            > emulators.log 2>&1 &
       # A restarted tunnel has a new URL. Each Keep running step returns when
       # the URLs change so the next step can upload them again; after three,
       # new URLs are in the job log only.
@@ -340,4 +354,10 @@ jobs:
         run: |
           docker ps --format '{{.Image}} {{.Status}}' || true
           tail -200 env.log || true
+          tail -60 emulators.log || true
+          # The emulators run detached: their own output is in their containers.
+          for c in $(docker ps -a --filter name=devenv- --format '{{.Names}}'); do
+            echo "== $c"
+            docker logs --tail 40 "$c" 2>&1 || true
+          done
           tail -100 server.log || true
