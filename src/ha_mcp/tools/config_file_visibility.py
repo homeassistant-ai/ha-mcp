@@ -51,6 +51,16 @@ _LOAD_ERROR_SUGGESTIONS = [
     ),
     "Or turn off enforce mode in the ha-mcp settings UI (Entity Visibility tab)",
 ]
+# ha_write_file and ha_delete_file cannot reach configuration.yaml or package
+# files, the files this tool writes.
+_YAML_LOAD_ERROR_SUGGESTIONS = [
+    (
+        "Fix the error in details by restoring the file from a backup: a "
+        'ha_manage_backup(scope="edits") restore still runs while the '
+        "configuration does not load"
+    ),
+    _LOAD_ERROR_SUGGESTIONS[1],
+]
 
 
 async def refuse_reading_hidden_definitions(
@@ -59,11 +69,13 @@ async def refuse_reading_hidden_definitions(
     paths: Iterable[str | None],
     *,
     repairs: bool = False,
+    load_error_suggestions: list[str] = _LOAD_ERROR_SUGGESTIONS,
 ) -> None:
     """Refuse the call when any file in ``paths`` defines a hidden item, or
     when the component or the visibility config cannot tell. ``None`` stands
     for a file that cannot be named (a backup whose file is not known), and is
-    refused. A call that ``repairs`` runs when the configuration does not load."""
+    refused. A call that ``repairs`` runs when the configuration does not load;
+    any other is refused with ``load_error_suggestions``."""
     from ..visibility.enforcement import (
         active_identifier_aliases,
         refuse_hidden_config_file,
@@ -115,7 +127,7 @@ async def refuse_reading_hidden_definitions(
             tool_name,
             ErrorCode.CONFIG_INVALID,
             items["error"],
-            suggestions=_LOAD_ERROR_SUGGESTIONS,
+            suggestions=load_error_suggestions,
         )
     if any(
         _hides(aliases, domain, key) for domain, keys in items.items() for key in keys
@@ -132,8 +144,9 @@ def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
 
 
 async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) -> None:
-    """Leave the items enforce mode hides out of a YAML write's
-    ``config_check_invalid_items``, as collection reads omit them: the list
+    """Leave the items enforce mode hides out of the
+    ``config_check_invalid_items`` of a YAML write or an edits restore, as
+    collection reads omit them: the list
     names them by key, which the outbound scan does not match. A ``warnings``
     check left with nothing to report becomes ``ok``."""
     from ..visibility.enforcement import active_identifier_aliases
@@ -190,7 +203,10 @@ async def refuse_editing_hidden_yaml(
 
     await _assert_mcp_tools_available(client)
     await refuse_reading_hidden_definitions(
-        client, tool_name, [kwargs.get("file") or "configuration.yaml"]
+        client,
+        tool_name,
+        [kwargs.get("file") or "configuration.yaml"],
+        load_error_suggestions=_YAML_LOAD_ERROR_SUGGESTIONS,
     )
 
 

@@ -1007,7 +1007,11 @@ dimension. What it covers:
   an `ha_delete_file` delete of a file that defines a hidden item are refused,
   the write and delete before their auto-backup is taken. The configuration
   check that answers a YAML write or restore leaves a hidden script or
-  automation out of the items it reports. A file defines a
+  automation out of the items it reports. An automation without an `id` is the
+  exception: it has no config `id` to match, so it is not left out of those
+  items, and the file that defines it is not refused. When the outbound name
+  scan then catches its alias in a write's answer, the call is answered
+  `ENTITY_VISIBILITY_ENFORCED` although the write was applied. A file defines a
   hidden item when Home Assistant's loader takes part of the item's definition
   from it: `scripts.yaml`, `scenes.yaml` and `automations.yaml`, a package, or
   any file pulled in with `!include` or `!include_dir_*`. The whole file counts,

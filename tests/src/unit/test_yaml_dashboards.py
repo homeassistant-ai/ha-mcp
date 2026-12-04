@@ -21,6 +21,14 @@ async def edit_yaml(hass: HomeAssistant) -> EditYaml:
     return await make_edit_yaml(hass)
 
 
+@pytest.fixture
+def packages_bound(tmp_path: Path) -> None:
+    """A configuration.yaml whose packages are the files in ``packages/``: a
+    package file write is checked against the folder Core loads."""
+    (tmp_path / "configuration.yaml").write_text("homeassistant:\n  packages: !include_dir_named packages\n")
+    (tmp_path / "packages").mkdir()
+
+
 async def _write_error(
     edit_yaml: EditYaml,
     yaml_path: str,
@@ -129,6 +137,7 @@ class TestYamlPathShapes:
         assert says in err
 
 
+@pytest.mark.usefixtures("packages_bound")
 class TestPackagesOnlyKeys:
     """PACKAGES_ONLY_YAML_KEYS (automation/script/scene) gating.
 
@@ -183,6 +192,7 @@ class TestPackagesOnlyKeys:
         assert not {"automation", "script", "scene"} & _allowed_keys(err)
 
 
+@pytest.mark.usefixtures("packages_bound")
 class TestExtraAllowedKeys:
     """Operator-configured extra write keys and the deny floor (#1887).
 
@@ -690,6 +700,7 @@ class TestHandleEditYamlConfigPathTraversal:
         assert "ha_config_set_automation" in result["error"]
 
 
+@pytest.mark.usefixtures("packages_bound")
 class TestHandleEditYamlConfigPackagesGate:
     """Server-side per-key gate: the component independently refuses a
     PACKAGES_ONLY key when the caller passes it in ``disabled_packages_keys``,

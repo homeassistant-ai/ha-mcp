@@ -178,6 +178,10 @@ configuration, `!include`, `!include_dir_*` and packages included (judged per
 file, whatever slice was asked for); the write and delete are refused before
 their auto-backup is taken. The configuration check that answers a YAML write
 or restore leaves a hidden script or automation out of the items it reports.
+An automation without an `id` is the exception: it has no config `id` to match,
+so it is not left out of those items, and the file that defines it is not
+refused. When the outbound name scan then catches its alias in a write's answer,
+the call is answered `ENTITY_VISIBILITY_ENFORCED` although the write was applied.
 A copy Home Assistant does not load defines nothing and passes this check. That
 includes a file an agent makes into such a copy by rewriting the file that
 includes it: the check reads the files on disk, not the configuration Home

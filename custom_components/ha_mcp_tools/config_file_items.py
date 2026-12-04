@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml  # type: ignore[import-untyped]
-from annotatedyaml import SECRET_YAML, Secrets
+from annotatedyaml import SECRET_YAML, Secrets, YAMLException
 from homeassistant.config import (
     YAML_CONFIG_FILE,
     extract_domain_configs,
@@ -33,6 +33,7 @@ from homeassistant.config import (
 from homeassistant.const import CONF_ID, CONF_PACKAGES
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import TAILED_LOG_FILES
 
@@ -47,6 +48,10 @@ _DOMAINS = ("automation", "scene", "script")
 # Core writes its logs and never loads them; a secret's value carries
 # secrets.yaml's name into every item using it, and that read is masked.
 _NEVER_DEFINES = TAILED_LOG_FILES | {SECRET_YAML}
+# What Core's loader raises for a configuration that does not load: a YAML
+# error or missing include or secret (annotatedyaml's YAMLException is not a
+# HomeAssistantError), a top level that is no mapping, an include loop.
+_LOAD_ERRORS = (HomeAssistantError, YAMLException, OSError, RecursionError)
 
 
 def config_file_items(
@@ -75,7 +80,7 @@ def _items_in(config_dir: str, paths: list[str]) -> dict[str, Any]:
         conf = load_yaml_config_file(
             os.path.join(config_dir, YAML_CONFIG_FILE), Secrets(Path(config_dir))
         )
-    except Exception as err:  # noqa: BLE001
+    except _LOAD_ERRORS as err:
         # A YAML error, a missing include or an include loop alike leave the
         # files unchecked; the caller refuses the call unless it can repair
         # the configuration (a whole-file write, confirmed delete or restore).
@@ -110,7 +115,7 @@ def _package_reads(config_dir: str, path: str) -> bool:
         conf = load_yaml_config_file(
             os.path.join(config_dir, YAML_CONFIG_FILE), Secrets(Path(config_dir))
         )
-    except Exception as err:  # noqa: BLE001
+    except _LOAD_ERRORS as err:
         _LOGGER.debug("Cannot tell whether a package reads %s: %s", path, err)
         return True
     packages = _packages(conf)

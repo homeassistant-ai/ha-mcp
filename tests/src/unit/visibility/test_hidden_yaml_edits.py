@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
@@ -27,6 +28,7 @@ from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
 from .._config_dir_yaml import write_config_files
 from .._core_setup import set_up_tools_entry
+from .._tool_errors import error_body
 from .._visibility_core import enforce_hiding, error_code
 
 HIDDEN = "script.secret_door"
@@ -123,7 +125,8 @@ async def test_an_edit_while_the_configuration_does_not_load_is_refused(
     confirm: bool,
 ) -> None:
     """No edit counts as a repair: nothing tells which file defines the hidden
-    item, and both answers show the file's lines."""
+    item, and both answers show the file's lines. The way out offered is one
+    that reaches the file: ha_write_file cannot write configuration.yaml."""
     broken = CONFIGURATION + "shell_command: !include missing.yaml\n"
     await write_config_files(hass, {"configuration.yaml": broken})
     monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", confirm)
@@ -135,6 +138,9 @@ async def test_an_edit_while_the_configuration_does_not_load_is_refused(
         )
 
     assert error_code(excinfo) == "CONFIG_INVALID"
+    suggestions = " ".join(error_body(excinfo)["error"]["suggestions"])
+    assert 'ha_manage_backup(scope="edits") restore' in suggestions
+    assert "ha_write_file" not in suggestions
     assert await _read(hass) == broken
 
 
@@ -261,3 +267,107 @@ async def test_a_restore_leaves_out_a_hidden_item(
     restored = result["data"]["result"]
     assert restored["config_check"] == "ok", restored
     assert "config_check_invalid_items" not in restored
+
+
+HIDDEN_AUTOMATION = "automation.secret_alarm"
+ALARM = "  - id: alarm_rule\n    alias: Secret alarm\n    triggers: []\n    actions: []\n"
+BROKEN_ALARM = (
+    "  - id: alarm_rule\n    alias: Secret alarm\n"
+    "    triggers:\n      - trigger: state\n    actions: []\n"
+)
+
+
+def _register_alarm(hass: HomeAssistant) -> None:
+    """The registry row that names the YAML automation ``alarm_rule``: hiding
+    its entity_id hides that config id."""
+    er.async_get(hass).async_get_or_create(
+        "automation", "automation", "alarm_rule", suggested_object_id="secret_alarm"
+    )
+
+
+async def test_an_edit_of_a_file_defining_a_hidden_automation_is_refused(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An automation is found by its config id, not by a script's key."""
+    defined = "automation:\n" + ALARM
+    await write_config_files(hass, {"configuration.yaml": defined})
+    _register_alarm(hass)
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, HIDDEN_AUTOMATION)
+
+    with pytest.raises(ToolError) as excinfo:
+        await YamlConfigTools(component_core_client).ha_config_set_yaml(
+            yaml_path="shell_command", action="add", content=SHELL_COMMAND
+        )
+
+    assert error_code(excinfo) == "ENTITY_VISIBILITY_ENFORCED"
+    assert await _read(hass) == defined
+
+
+async def test_the_post_write_check_leaves_out_a_hidden_automation(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core reports the broken automation by its config id, which the outbound
+    scan does not match."""
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": PACKAGES,
+            "packages/alarm.yaml": "automation:\n" + BROKEN_ALARM,
+        },
+    )
+    _register_alarm(hass)
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, HIDDEN_AUTOMATION)
+
+    result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
+        yaml_path="shell_command", action="add", content=SHELL_COMMAND
+    )
+
+    assert result["written"] is True
+    assert result["config_check"] == "ok", result
+    assert "config_check_invalid_items" not in result
+
+
+async def test_a_hidden_automation_without_an_id_is_not_found(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The documented exception: with no config id to match, the file that
+    defines the automation is edited and the check reports the automation."""
+    without_id = "  - alias: Secret alarm\n    triggers:\n      - trigger: state\n"
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": PACKAGES,
+            "packages/alarm.yaml": "automation:\n" + without_id + "    actions: []\n",
+        },
+    )
+    _register_alarm(hass)
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, HIDDEN_AUTOMATION)
+
+    result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
+        file="packages/alarm.yaml",
+        yaml_path="shell_command",
+        action="add",
+        content=SHELL_COMMAND,
+    )
+
+    assert result["written"] is True
+    [reported] = result["config_check_invalid_items"]
+    assert (reported["domain"], reported["id"]) == ("automation", None)

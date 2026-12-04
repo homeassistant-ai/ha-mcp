@@ -412,6 +412,15 @@ class YamlConfigTools:
         live. Preserves YAML comments and HA tags (``!include``,
         ``!secret``) on round-trip; ``replace`` swaps the subtree as-is.
 
+        Every applied write then runs Home Assistant's configuration check:
+        ``config_check`` is ``ok``, ``warnings``, ``errors`` or
+        ``unavailable``, with Core's messages in ``config_check_warnings`` /
+        ``config_check_errors`` and the automations and scripts Core refuses
+        in ``config_check_invalid_items``. The check covers the whole
+        configuration, not only this edit: a message about another file or
+        key does not come from this write, so do not undo the write to clear
+        it.
+
         Two-step confirmation (default ON, toggle ENABLE_YAML_EDIT_CONFIRM /
         Server Settings): the first call returns ``preview: true`` with a
         unified ``diff`` of exactly what would change on disk and a

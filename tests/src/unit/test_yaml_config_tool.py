@@ -533,9 +533,11 @@ async def test_confirmation_turned_off_during_the_call_still_previews(
     """The preview skipped the mandatory backup; turning confirmation off while
     the call waits must not turn it into a write without one."""
     monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", True)
+    turned_off: list[bool] = []
 
     async def turn_confirmation_off(*_args: Any) -> None:
         monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+        turned_off.append(True)
 
     monkeypatch.setattr(
         tools_yaml_config, "refuse_editing_hidden_yaml", turn_confirmation_off
@@ -545,6 +547,7 @@ async def test_confirmation_turned_off_during_the_call_still_previews(
         yaml_path="template", action="add", content=TEMPLATE
     )
 
+    assert turned_off == [True]
     assert result["written"] is False
     assert await _read(hass, "configuration.yaml") == CONFIGURATION
 
@@ -773,7 +776,7 @@ async def test_a_file_a_package_includes_deeper_is_refused(
         },
     )
 
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError) as refused:
         await tool.ha_config_set_yaml(
             file="packages/lights.yaml",
             yaml_path="script",
@@ -781,6 +784,7 @@ async def test_a_file_a_package_includes_deeper_is_refused(
             content=SCRIPT,
         )
 
+    assert "File 'packages/lights.yaml' is not allowed" in str(refused.value)
     assert await _read(hass, "packages/lights.yaml") == customize
 
 
@@ -858,8 +862,8 @@ async def test_an_item_home_assistant_does_not_load_is_reported(
 ) -> None:
     """The file is written, but Home Assistant loads the broken item as an
     unavailable entity; its validation error names the field. The fine one is
-    not reported, and the log leaves the list out: enforce mode can omit a
-    hidden item from the reply, not from the log."""
+    not reported, and the component's own log line leaves the list out (Core
+    logs the items it refuses itself)."""
     await write_config_files(hass, {"configuration.yaml": PACKAGES})
 
     result = await tool.ha_config_set_yaml(

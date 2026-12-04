@@ -994,8 +994,8 @@ async def _detect_package_dirs(hass: HomeAssistant, default: bool = True) -> set
     package is about to be created), a nested layout resolves to the configured
     include root, and an in-config absolute include is relativized.
 
-    ``default`` adds the built-in ``"packages"`` folder as a fallback. The YAML
-    editor passes ``default=False`` and checks that folder with Core's loader
+    With ``default`` the built-in ``"packages"`` folder is always included. The
+    YAML editor passes ``default=False`` and checks that folder with Core's loader
     instead (``package_file_loaded``).
     """
     dirs = {"packages"} if default else set()
