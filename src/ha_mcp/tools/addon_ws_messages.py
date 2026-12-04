@@ -110,22 +110,28 @@ class WsSession:
     body_sent: bool = True
 
 
-def apply_response_transform(response: Any, expr: str) -> Any:
+def apply_response_transform(
+    response: Any, expr: str, warnings: list[str] | None = None
+) -> Any:
     """Run a sandboxed ``python_transform`` expression against ``response``.
 
     Exposes the value to the expression as ``response``; in-place mutation and
     reassignment (``response = [...]``) both work. A sandbox error is raised
-    as a ToolError with VALIDATION_FAILED, a code the agent can react to.
+    as a ToolError with VALIDATION_FAILED, a code the agent can react to; it
+    carries ``warnings``, which say what the call already did to the app.
     """
     try:
         result = safe_execute_expression(expr, {"response": response}, "response")
     except PythonSandboxError as e:
         message, suggestions = format_sandbox_error(e, expr, variable_name="response")
+        context: dict[str, Any] = {"expression_preview": expr[:200]}
+        if warnings:
+            context["warnings"] = warnings
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_FAILED,
                 message,
-                context={"expression_preview": expr[:200]},
+                context=context,
                 suggestions=suggestions,
             )
         )
@@ -324,10 +330,10 @@ def _message(frame: Frame) -> Any:
         return text
 
 
-def _shaped_messages(frames: list[Frame], call: WsCall) -> tuple[Any, dict[str, Any]]:
+def _shaped_messages(session: WsSession, call: WsCall) -> tuple[Any, dict[str, Any]]:
     """The messages to return, and the result fields saying how they were cut."""
     sliced, pagination = slice_ws_messages(
-        [_message(frame) for frame in frames],
+        [_message(frame) for frame in session.frames],
         offset=call.message_offset,
         limit=call.message_limit,
     )
@@ -342,7 +348,9 @@ def _shaped_messages(frames: list[Frame], call: WsCall) -> tuple[Any, dict[str, 
     if call.python_transform is not None:
         details["transformed"] = True
         details["pre_transform_message_count"] = len(messages)
-        messages = apply_response_transform(messages, call.python_transform)
+        messages = apply_response_transform(
+            messages, call.python_transform, _sent_note(call, session)
+        )
     return messages, details
 
 
@@ -369,14 +377,21 @@ def _session_details(
     return details
 
 
+def _sent_note(call: WsCall, session: WsSession) -> list[str]:
+    """The warning a result without its messages carries when frames went out."""
+    if (call.body is not None and session.body_sent) or session.sent:
+        return [
+            "This call's frames were sent to the app; repeating it sends them again."
+        ]
+    return []
+
+
 def _already_sent(
     call: WsCall, session: WsSession, result: dict[str, Any]
 ) -> dict[str, Any]:
-    """The warning an oversized result carries when the call sent frames."""
-    if call.body is None and not session.sent:
-        return {}
-    note = "This call's frames were sent to the app; repeating it sends them again."
-    return {"warnings": [*result.get("warnings", []), note]}
+    """An oversized result's warnings, with the note that frames went out."""
+    note = _sent_note(call, session)
+    return {"warnings": [*result.get("warnings", []), *note]} if note else {}
 
 
 def build_ws_result(
@@ -389,7 +404,7 @@ def build_ws_result(
 ) -> dict[str, Any]:
     """The tool's result for a completed WebSocket session, whichever route
     carried it."""
-    messages, details = _shaped_messages(session.frames, call)
+    messages, details = _shaped_messages(session, call)
     closed_by = session.close_reason
     if closed_by == "message_cap":
         # Tells "I capped this" from "ha-mcp's hard ceiling kicked in".
@@ -462,21 +477,16 @@ class _Limits:
         return remaining if self.wait_for_close else min(remaining, _SILENCE_SECONDS)
 
 
-async def _send_in_time(ws: ClientConnection, frame: Frame, limits: _Limits) -> None:
-    """Send ``frame`` before the deadline. An app that stops reading blocks a
-    large send; past the deadline the connection is dropped, as a closing
-    handshake would wait behind the stuck frame, and TimeoutError raised."""
+async def _sent(ws: ClientConnection, frame: Frame, limits: _Limits) -> bool:
+    """Send ``frame`` before the deadline; False when the app has closed the
+    connection. An app that stops reading blocks a large send; past the
+    deadline the connection is dropped, as a closing handshake would wait
+    behind the stuck frame, and TimeoutError raised."""
     try:
         await asyncio.wait_for(ws.send(frame), limits.remaining())
     except TimeoutError:
         ws.transport.abort()
         raise
-
-
-async def _sent(ws: ClientConnection, frame: Frame, limits: _Limits) -> bool:
-    """Send ``frame`` in time; False when the app has closed the connection."""
-    try:
-        await _send_in_time(ws, frame, limits)
     except websockets.exceptions.ConnectionClosed:
         return False
     return True
@@ -540,10 +550,10 @@ async def run_ws_session(
         first = [call.body] if call.body is not None else pending[:1]
         delivered = False
         # A handshake that used the whole budget leaves nothing to send in.
+        # An app that already hung up keeps the frames it sent first.
         if first and limits.remaining() > 0:
             with contextlib.suppress(TimeoutError):
-                await _send_in_time(ws, first[0], limits)
-                delivered = True
+                delivered = await _sent(ws, first[0], limits)
         sent = int(delivered and call.body is None)
         frames, reason, sent = await _collect_ws_messages_loop(
             ws, limits, pending, sent

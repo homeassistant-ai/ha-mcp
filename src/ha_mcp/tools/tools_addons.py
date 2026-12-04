@@ -2037,7 +2037,14 @@ def _app_http_result(
     # so an agent can narrow a large response down under the limit.
     transformed = False
     if python_transform is not None:
-        response_data = apply_response_transform(response_data, python_transform)
+        wrote = response.request.method not in {"GET", "HEAD", "OPTIONS"}
+        response_data = apply_response_transform(
+            response_data,
+            python_transform,
+            ["The request reached the app; repeating it sends it again."]
+            if wrote
+            else None,
+        )
         transformed = True
 
     # 4. Truncate large responses (skipped in raw mode)
@@ -2073,9 +2080,10 @@ def _tool_error_payload(exc: ToolError) -> dict[str, Any] | None:
 class AddOnTools:
     """Encapsulates app (add-on) management logic for ha_get_app and ha_manage_app.
 
-    ha_manage_app supports five mutually exclusive modes: lifecycle
-    (install/start/stop/restart/rebuild/update/uninstall), store-repository
-    (add_repository/remove_repository), config (configuration, or the partial
+    ha_manage_app supports these mutually exclusive modes: lifecycle
+    (install/start/stop/restart/rebuild/update/uninstall), stdin,
+    store-repository (add_repository/remove_repository), registry
+    (add_registry/remove_registry), config (configuration, or the partial
     options/network/boot/auto_update/watchdog), proxy (path-based HTTP or
     WebSocket), and array-patch (fetch-modify-post on a JSON array endpoint).
     """

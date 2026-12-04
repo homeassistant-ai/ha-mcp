@@ -23,6 +23,7 @@ import json
 import re
 import time
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -264,10 +265,12 @@ def _echo(frame: str | bytes) -> str | bytes:
     return frame if isinstance(frame, bytes) else f"got {frame}"
 
 
-@pytest.fixture
-async def deaf_port() -> AsyncIterator[int]:
-    """The port of a WebSocket peer that answers the handshake and then reads
-    nothing, so a large frame fills the socket's buffers and blocks its sender."""
+@asynccontextmanager
+async def _raw_peer(farewell: bytes | None = None) -> AsyncIterator[int]:
+    """The port of a WebSocket peer that answers the handshake and then, in the
+    same write, sends ``farewell`` and hangs up; given none, it stays connected
+    and reads nothing, so a large frame fills the socket's buffers and blocks
+    its sender."""
     closing = asyncio.Event()
 
     async def answer(
@@ -284,16 +287,20 @@ async def deaf_port() -> AsyncIterator[int]:
             b"Connection: Upgrade\r\nSec-WebSocket-Accept: "
             + base64.b64encode(digest)
             + b"\r\n\r\n"
+            + (farewell or b"")
         )
         await writer.drain()
-        await closing.wait()
+        if farewell is None:
+            await closing.wait()
         writer.close()
 
     server = await asyncio.start_server(answer, "127.0.0.1", 0)
-    yield server.sockets[0].getsockname()[1]
-    closing.set()
-    server.close()
-    await server.wait_closed()
+    try:
+        yield server.sockets[0].getsockname()[1]
+    finally:
+        closing.set()
+        server.close()
+        await server.wait_closed()
 
 
 class TestSendMessages:
@@ -377,10 +384,16 @@ class TestSendMessages:
         assert "1 of 2" in warning
         assert "message_limit" in warning
 
+    @pytest.mark.parametrize(
+        "overrides",
+        [{}, {"body": "x" * 60_000, "debug": True}],
+        ids=["returned", "too-large"],
+    )
     async def test_a_body_the_handshake_left_no_time_for_is_reported_unsent(
-        self, core_route: Route
+        self, core_route: Route, overrides: dict[str, object]
     ) -> None:
-        """Otherwise an unsent command looks like one the app did not answer.
+        """Otherwise an unsent command looks like one the app did not answer;
+        a result too large to return must not say its frames went out.
         On a direct port: through Ingress, Core answers the handshake at once."""
         core_route.supervisor.running()
         core_route.target.stay_open = True
@@ -391,9 +404,9 @@ class TestSendMessages:
             slug=SLUG,
             path="/ws",
             websocket=True,
-            body="run",
             timeout=1,
             port=core_route.target.port,
+            **({"body": "run"} | overrides),
         )
 
         assert core_route.target.received == []
@@ -410,27 +423,86 @@ class TestSendMessages:
         ids=["body", "queued"],
     )
     async def test_an_app_that_stops_reading_cannot_hold_a_send_past_the_timeout(
-        self, core_route: Route, deaf_port: int, frames: dict[str, object]
+        self, core_route: Route, frames: dict[str, object]
     ) -> None:
         """The frame outgrows the socket's buffers, so its send waits on a
         reader that never comes."""
         core_route.supervisor.running()
 
-        result = await asyncio.wait_for(
-            manage(
+        async with _raw_peer() as port:
+            result = await asyncio.wait_for(
+                manage(
+                    core_route.client,
+                    slug=SLUG,
+                    path="/ws",
+                    websocket=True,
+                    timeout=2,
+                    port=port,
+                    **frames,
+                ),
+                20,
+            )
+
+        assert result["closed_by"] == "timeout"
+        assert len(result["warnings"]) == 1
+
+    @pytest.mark.parametrize(
+        "frames",
+        [{"body": "run"}, {"send_messages": ["run"]}],
+        ids=["body", "queued"],
+    )
+    async def test_an_app_that_hung_up_before_the_first_send_keeps_what_it_said(
+        self, core_route: Route, frames: dict[str, object]
+    ) -> None:
+        """Its frame and its close arrive with the handshake, so the first
+        send finds the connection closed."""
+        core_route.supervisor.running()
+
+        async with _raw_peer(b"\x81\x02hi\x88\x00") as port:
+            result = await manage(
                 core_route.client,
                 slug=SLUG,
                 path="/ws",
                 websocket=True,
-                timeout=2,
-                port=deaf_port,
+                port=port,
                 **frames,
-            ),
-            20,
+            )
+
+        assert (result["messages"], result["closed_by"]) == (["hi"], "server_closed")
+        assert len(result["warnings"]) == 1
+
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    @pytest.mark.parametrize("send", [["a"], None], ids=["sent", "nothing-sent"])
+    async def test_a_transform_that_fails_says_whether_frames_went_out(
+        self, routed_client: Route, send: list[str] | None
+    ) -> None:
+        """Fixing the expression and repeating the call would send them again."""
+        route = routed_client
+        route.supervisor.running()
+        route.target.stay_open = True
+        route.target.answer = _echo
+
+        body = await rejected_call_body(
+            manage(
+                route.client,
+                slug=SLUG,
+                path="/ws",
+                websocket=True,
+                send_messages=send,
+                wait_for_close=False,
+                python_transform="response = nope",
+                port=None if route.in_app else route.target.port,
+            )
         )
 
-        assert result["closed_by"] == "timeout"
-        assert len(result["warnings"]) == 1
+        assert route.target.received == (send or [])
+        assert body.get("warnings") == (
+            ["This call's frames were sent to the app; repeating it sends them again."]
+            if send
+            else None
+        )
 
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True
@@ -770,15 +842,6 @@ class TestFailedConnections:
         assert body["error"]["code"] == "TIMEOUT_OPERATION"
         assert "check its status before retrying" in body["error"]["suggestion"]
 
-    async def test_an_app_that_closes_before_the_first_message_is_reported(
-        self, core_route: Route
-    ) -> None:
-        body = await rejected_call_body(
-            _collect(core_route, body={"type": "spawn"}, port=core_route.target.port)
-        )
-
-        assert "closed unexpectedly" in body["error"]["message"]
-
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True
     )
@@ -804,11 +867,20 @@ class TestFailedConnections:
             ["ping", {"n": 1}]
         ]
 
-    async def test_inside_the_app_an_app_that_closes_at_once_ends_as_through_core(
-        self, bridge_route: Route
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_an_app_that_closes_at_once_ends_the_same_on_both_routes(
+        self, routed_client: Route
     ) -> None:
-        """Core's ingress view hands the closed socket on; nothing is lost."""
-        result = await _collect(bridge_route, body={"type": "spawn"})
+        """Straight to its port, or through Core's ingress view, which hands
+        the closed socket on; nothing is lost."""
+        route = routed_client
+        result = await _collect(
+            route,
+            body={"type": "spawn"},
+            port=None if route.in_app else route.target.port,
+        )
 
         assert (result["messages"], result["closed_by"]) == ([], "server_closed")
 

@@ -741,6 +741,26 @@ class TestTransform:
 
         assert result["response"] == {"status": "ok"}
 
+    @pytest.mark.parametrize(("method", "warned"), [("POST", True), ("GET", False)])
+    async def test_a_transform_that_fails_after_a_write_says_the_write_went_out(
+        self, core_route: Route, method: str, warned: bool
+    ) -> None:
+        """Fixing the expression and repeating the call would write again."""
+        core_route.supervisor.running()
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                path="/x",
+                method=method,
+                python_transform="response = nope",
+            )
+        )
+
+        assert [seen.method for seen in core_route.target.requests] == [method]
+        assert ("warnings" in body) is warned
+
     @pytest.mark.parametrize(
         ("expression", "reported"),
         [
