@@ -5,11 +5,11 @@ Home Assistant's own `zwave_js` WebSocket commands. It never creates or enables
 parameter entities. An administrator's HA connection is required by those
 commands.
 
-Use a Home Assistant `device_id`: the `id` field of a row from
-`ha_get_device(integration="zwave_js")`. An existing `entity_id` can resolve
-that device instead, including a disabled registry entity. A parameter entity
-is not required. Bare node numbers are not accepted: device IDs disambiguate
-nodes across multiple Z-Wave controllers.
+Pass a Home Assistant `device_id` in `data`: the `id` field of a row from
+`ha_get_device(integration="zwave_js")`, or the `device_id` of an entity from
+`ha_get_entity`, a disabled one included. A parameter entity is not required.
+Bare node numbers are not accepted: device IDs disambiguate nodes across
+multiple Z-Wave controllers.
 
 ## Examples
 
@@ -19,7 +19,7 @@ readable/writeable flags when supplied), value and `configuration_value_type`:
 
 ```python
 ha_manage_radio(radio="zwave", command="zwave_js/get_config_parameters",
-                device_id="example_device_id")
+                data={"device_id": "example_device_id"})
 ```
 
 Ask the device for full root parameter 3, including one missing from the
@@ -27,7 +27,7 @@ cache:
 
 ```python
 ha_manage_radio(radio="zwave", command="zwave_js/get_raw_config_parameter",
-                device_id="example_device_id", data={"property": 3})
+                data={"device_id": "example_device_id", "property": 3})
 ```
 
 ## Freshness and limits
@@ -42,8 +42,9 @@ ha_manage_radio(radio="zwave", command="zwave_js/get_raw_config_parameter",
   only `device_id` and `property`, so other endpoints and partial parameters
   are read from the cache. It returns the value alone; the metadata is in the
   cached listing.
-- A `zwave_js/get_raw_config_parameter` read that times out means the command did not answer before the wait
-  expired; its Get may still be queued until the node wakes. Wake or check the
-  node and let that queued request finish before retrying. An HA
+- A `zwave_js/get_raw_config_parameter` read that times out means the command
+  did not answer before the wait expired; it changed nothing, but its Get may
+  still be queued until the node wakes. Wake or check the node and let that
+  queued request finish before retrying. An HA
   `unknown_error` on the raw read also produces no value: verify parameter
   support and node availability, and inspect HA logs if it persists.

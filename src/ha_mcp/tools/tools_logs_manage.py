@@ -399,8 +399,7 @@ class LogsManageTools:
                 description=(
                     "The operation's fields, sent to Core unchanged: a service's "
                     "service data, or the fields of the WebSocket command, "
-                    "where 'id', 'type', '_wait_timeout' and '_release_subscription' "
-                    "are refused."
+                    "where 'id', 'type' and keys starting with '_' are refused."
                 )
             ),
         ] = None,

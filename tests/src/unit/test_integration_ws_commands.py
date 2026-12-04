@@ -263,7 +263,7 @@ class TestSend:
 
     @pytest.mark.parametrize(
         "ws_data",
-        [{"type": "call_service"}, {"id": 1}, {"_release_subscription": False}],
+        [{"type": "call_service"}, {"id": 1}, {"_wait_timeout": 0}],
     )
     async def test_ws_data_cannot_set_the_message_envelope(
         self,
@@ -290,7 +290,8 @@ class TestSend:
 
         assert error_of(exc_info)["code"] == "VALIDATION_FAILED"
         assert "reserved" in error_of(exc_info)["message"]
-        send.assert_not_awaited()
+        # Reading the entry's domain is the only message sent.
+        assert set(_sent_types(send)) <= {"config_entries/get_single"}
 
     @pytest.mark.parametrize(
         ("ws_command", "ws_data", "code", "fragment", "suggests_listing"),
@@ -387,7 +388,6 @@ class TestSend:
             # A shared prefix without the slash is another integration.
             ("knx", {"ws_command": "knxx/other"}, "'knx/'"),
             (COMPONENT_DOMAIN, {"ws_command": "ha_mcp_tools/info"}, "ha-mcp's own"),
-            ("knx", {"ws_command": "knx/subscribe_telegrams"}, "one-shot"),
             # Snapshot deletion stays with ha_manage_backup.
             (
                 "backup",

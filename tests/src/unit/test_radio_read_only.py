@@ -12,12 +12,43 @@ from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
     [
         # Listing the radio's commands sends none of them.
         ({"radio": "zwave"}, True),
-        ({"radio": "zwave", "command": "zwave_js/node_status", "device_id": "d"}, True),
+        ({"radio": "zwave", "command": "zwave_js/node_status", "data": {}}, True),
         ({"radio": "zwave", "command": "zwave_js/add_node"}, False),
-        # Not changing a device, but blocked: a backup holding the network
-        # key is created, and an mDNS scan is started.
+        # Pure reads of node, group and network data, and the ping service.
+        *(
+            ({"radio": "zwave", "command": command}, True)
+            for command in (
+                "zwave_js/node_metadata",
+                "zwave_js/node_capabilities",
+                "zwave_js/node_alerts",
+                "zwave_js/subscribe_node_statistics",
+                "zwave_js.ping",
+            )
+        ),
+        *(
+            ({"radio": "zigbee", "command": command}, True)
+            for command in (
+                "zha/devices",
+                "zha/groups",
+                "zha/group",
+                "zha/devices/groupable",
+                "zha/devices/bindable",
+                "zha/configuration",
+            )
+        ),
+        ({"radio": "matter", "command": "matter/network_topology"}, True),
+        # Not changing a device, but blocked: Core turns the radio off for the
+        # neighbor read, the log stream starts the driver's log forwarding, a
+        # backup holding the network key is created, an mDNS scan is started,
+        # the dataset TLV holds the network key, and a device is removed.
+        ({"radio": "zwave", "command": "zwave_js/network_neighbors"}, False),
+        ({"radio": "zwave", "command": "zwave_js/subscribe_log_updates"}, False),
         ({"radio": "zigbee", "command": "zha/network/backups/create"}, False),
         ({"radio": "thread", "command": "thread/discover_routers"}, False),
+        ({"radio": "thread", "command": "thread/get_dataset_tlv"}, False),
+        ({"radio": "zigbee", "command": "zha.remove"}, False),
+        # A command that is not a string is no read (and not hashable).
+        ({"radio": "zwave", "command": ["zwave_js/node_status"]}, False),
     ],
 )
 def test_manage_radio(args: dict[str, Any], allowed: bool) -> None:

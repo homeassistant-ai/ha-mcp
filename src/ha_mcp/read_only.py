@@ -248,28 +248,65 @@ def _logs_write(args: dict[str, Any]) -> str | None:
     return f"action={args.get('action')!r}"
 
 
-# ha_manage_radio commands that only read: node and network status, Z-Wave
-# configuration parameters (from the cache or the device), a ZHA device, its
-# clusters, their attributes, commands and one attribute's value, Matter node
-# diagnostics and reachability, and the Thread datasets and border routers.
-# Core marks no command read-only, so everything else is blocked as a write,
-# including the two that look like reads but are not:
-# zha/network/backups/create (stores a new network backup) and
-# thread/discover_routers (starts an mDNS scan).
-_RADIO_READS = frozenset(
+# ha_manage_radio commands and services that only read: node, network and
+# controller status, metadata, capabilities and alerts, Z-Wave configuration
+# parameters (from the cache or the device), provisioning entries, log and
+# data-collection settings, firmware update state, QR and DSK parsing, the
+# event streams of statistics, status and progress, ZHA devices, groups,
+# bindings, clusters and their attributes, the network settings and backup
+# list, Matter diagnostics, reachability and topology, Thread datasets and
+# border routers, and zwave_js.ping. Core marks no command read-only, so
+# everything else is blocked as a write, including the ones that look like
+# reads but are not: zwave_js/network_neighbors (Core turns the radio off for
+# it), zwave_js/subscribe_log_updates (starts the driver's log forwarding),
+# zha/network/backups/create (stores a new network backup),
+# thread/discover_routers (starts an mDNS scan) and thread/get_dataset_tlv
+# (returns the network key).
+RADIO_READS = frozenset(
     {
         "zwave_js/node_status",
         "zwave_js/network_status",
+        "zwave_js/node_metadata",
+        "zwave_js/node_capabilities",
+        "zwave_js/node_alerts",
         "zwave_js/get_config_parameters",
         "zwave_js/get_raw_config_parameter",
+        "zwave_js/get_provisioning_entries",
+        "zwave_js/get_log_config",
+        "zwave_js/data_collection_status",
+        "zwave_js/get_node_firmware_update_capabilities",
+        "zwave_js/is_any_ota_firmware_update_in_progress",
+        "zwave_js/is_node_firmware_update_in_progress",
+        "zwave_js/check_for_config_updates",
+        "zwave_js/lookup_device",
+        "zwave_js/parse_qr_code_string",
+        "zwave_js/try_parse_dsk_from_qr_code_string",
+        "zwave_js/supports_feature",
+        "zwave_js/subscribe_config_parameter_updates",
+        "zwave_js/subscribe_controller_statistics",
+        "zwave_js/subscribe_firmware_update_status",
+        "zwave_js/subscribe_new_devices",
+        "zwave_js/subscribe_node_statistics",
+        "zwave_js/subscribe_node_status",
+        "zwave_js/subscribe_rebuild_routes_progress",
+        "zwave_js.ping",
         "zha/device",
+        "zha/devices",
+        "zha/devices/bindable",
+        "zha/devices/groupable",
+        "zha/group",
+        "zha/groups",
+        "zha/configuration",
         "zha/network/settings",
+        "zha/network/backups/list",
         "zha/devices/clusters",
         "zha/devices/clusters/attributes",
         "zha/devices/clusters/attributes/value",
         "zha/devices/clusters/commands",
         "matter/node_diagnostics",
         "matter/ping_node",
+        "matter/network_topology",
+        "matter/subscribe_network_topology",
         "thread/list_datasets",
         "otbr/info",
     }
@@ -278,7 +315,7 @@ _RADIO_READS = frozenset(
 
 def _radio_write(args: dict[str, Any]) -> str | None:
     command = args.get("command")
-    if command is None or (isinstance(command, str) and command in _RADIO_READS):
+    if command is None or (isinstance(command, str) and command in RADIO_READS):
         return None
     return f"command={command!r}"
 
@@ -335,10 +372,12 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     ),
     "ha_manage_radio": ReadOnlyExemption(
         _radio_write,
-        "listing the radio's commands (no command) and the read commands: "
-        "Z-Wave node and network status and parameter reads, ZHA device, "
-        "network settings and cluster reads, Matter node diagnostics and "
-        "ping, the Thread datasets and border routers ('otbr/info')",
+        "listing the radio's commands, services and entries (no command) "
+        "and the read commands: Z-Wave node and network status, metadata, "
+        "parameter reads, statistics streams and zwave_js.ping, ZHA device, "
+        "group, network settings and cluster reads, Matter node diagnostics, "
+        "ping and topology, the Thread datasets and border routers "
+        "('otbr/info')",
     ),
     # Update listing/details exist only here — ha_get_updates was merged
     # into this tool (issue #1726), so hiding it would remove the read

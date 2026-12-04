@@ -2,7 +2,7 @@
 
 import logging
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from enum import StrEnum
 from typing import Any
 
@@ -377,15 +377,45 @@ def match_rule(
 
 
 def find_matching_rule(
-    tool_name: str, args: dict[str, Any], policy: Policy
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
 ) -> Rule | None:
-    """First rule gating this call under a require-approval list, else None."""
+    """First rule gating this call under a require-approval list, else None.
+
+    ``declared`` are the tool's parameter names; with them a rule on an
+    argument the tool no longer takes gates every call (``_reads_retired_argument``).
+    """
     if policy.rule_effect != "require_approval":
         return None
     for rule in policy.rules:
         if match_rule(rule, tool_name, args):
             return rule
+        if declared is not None and _reads_retired_argument(rule, tool_name, declared):
+            return rule
     return None
+
+
+def _reads_retired_argument(
+    rule: Rule, tool_name: str, declared: Collection[str]
+) -> bool:
+    """Whether a rule scoped to ``tool_name`` reads an argument it does not declare.
+
+    Such a rule was written for a parameter the tool has since dropped or
+    renamed, and can never match again. Under a require-approval list it gates
+    every call instead (fail closed), and the approval names it, so the
+    operator learns the rule needs rewriting. A ``*`` rule and a path starting
+    at a wildcard or at ``args`` itself name no argument of one tool.
+    """
+    if rule.tool_name != tool_name:
+        return False
+    for predicate in rule.when:
+        parts = predicate.path.split(".")
+        parts = parts[1:] if parts[0] == "args" else parts
+        if parts and parts[0] not in ("*", KEYS_SEGMENT, *declared):
+            return True
+    return False
 
 
 def _predicate_reaches_operations(path: str) -> bool:
@@ -461,10 +491,18 @@ def _rule_needs_resolved_operations(rule: Rule) -> bool:
     return any(_predicate_reaches_operations(p.path) for p in rule.when)
 
 
-def evaluate(tool_name: str, args: dict[str, Any], policy: Policy) -> Verdict:
-    """Decide whether one tool call requires approval under ``policy``."""
+def evaluate(
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
+) -> Verdict:
+    """Decide whether one tool call requires approval under ``policy``.
+
+    ``declared``: the tool's parameter names, see ``find_matching_rule``.
+    """
     if policy.rule_effect == "require_approval":
-        return _evaluate_require_approval_list(tool_name, args, policy)
+        return _evaluate_require_approval_list(tool_name, args, policy, declared)
     return _evaluate_allow_list(tool_name, args, policy)
 
 
@@ -495,7 +533,10 @@ def _evaluate_allow_list(
 
 
 def _evaluate_require_approval_list(
-    tool_name: str, args: dict[str, Any], policy: Policy
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
 ) -> Verdict:
     """Require-approval mode (the default): gate matching calls.
 
@@ -512,7 +553,7 @@ def _evaluate_require_approval_list(
     (``_rule_reads_scene_capture``). See the fail-safe blocks below for the
     full reasoning behind each.
     """
-    if find_matching_rule(tool_name, args, policy) is not None:
+    if find_matching_rule(tool_name, args, policy, declared) is not None:
         return Verdict.REQUIRE_APPROVAL
     # ha_call_service exposes a raw WebSocket escape hatch (``ws_command``) that
     # carries no ``domain``/``service`` argument, so a rule keyed on

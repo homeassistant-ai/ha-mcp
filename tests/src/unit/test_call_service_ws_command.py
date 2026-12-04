@@ -8,7 +8,7 @@ client's WebSocket send) proves a refused command never left the server.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -81,7 +81,7 @@ class TestWsCommandReachesCore:
             ws_command="repairs/list_issues", data=data
         )
 
-        sent.assert_awaited_once_with({"type": "repairs/list_issues"})
+        sent.assert_awaited_once_with({"type": "repairs/list_issues"}, listen=0)
         assert result["parameters"] is None
         assert [issue["issue_id"] for issue in result["result"]["issues"]] == ["stale"]
 
@@ -154,6 +154,17 @@ class TestWsCommandRefusedBeforeSending:
         assert "ha_eval_template" in message
         sent.assert_not_awaited()
 
+    async def test_a_command_that_needs_confirm_is_refused(
+        self, tools: ServiceTools, sent: AsyncMock
+    ) -> None:
+        error = await refusal(
+            tools, ws_command="thread/delete_dataset", data={"dataset_id": "x"}
+        )
+
+        assert "confirm=True" in error["error"]["message"]
+        assert "ha_manage_radio" in error["error"]["message"]
+        sent.assert_not_awaited()
+
     @pytest.mark.parametrize(
         "command", ["call_service", "execute_script", "Call_Service"]
     )
@@ -197,11 +208,12 @@ class TestWsCommandRefusedBeforeSending:
         )
         sent.assert_not_awaited()
 
-    @pytest.mark.parametrize("reserved_key", ["type", "id"])
+    @pytest.mark.parametrize("reserved_key", ["type", "id", "_wait_timeout"])
     async def test_envelope_key_in_data_is_refused(
         self, tools: ServiceTools, sent: AsyncMock, reserved_key: str
     ) -> None:
-        """``type`` would replace the checked command, ``id`` the transport's id."""
+        """``type`` would replace the checked command, ``id`` the transport's
+        id, and a ``_`` key is a transport option no Core field is named like."""
         error = await refusal(
             tools,
             ws_command="repairs/ignore_issue",
@@ -269,6 +281,28 @@ class TestServiceMode:
 
         assert "domain and service are required" in error["error"]["message"]
 
+    @pytest.mark.parametrize(
+        "service",
+        [
+            "remove",
+            "set_zigbee_cluster_attribute",
+            "issue_zigbee_cluster_command",
+            "issue_zigbee_group_command",
+        ],
+    )
+    async def test_a_zha_service_that_needs_confirm_is_refused(
+        self, hass: HomeAssistant, tools: ServiceTools, service: str
+    ) -> None:
+        """The service is refused before it is called, and points to the tool
+        that takes confirm."""
+        calls: list[Any] = []
+        hass.services.async_register("zha", service, calls.append)
+
+        error = await refusal(tools, domain="zha", service=service, data={"ieee": "x"})
+
+        assert f"command='zha.{service}', confirm=True" in error["error"]["message"]
+        assert calls == []
+
     async def test_service_call_without_ws_command_runs_the_service(
         self, hass: HomeAssistant, tools: ServiceTools, sent: AsyncMock
     ) -> None:
@@ -290,3 +324,19 @@ class TestServiceMode:
         assert state is not None
         assert state.state == "on"
         sent.assert_not_awaited()
+
+
+async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
+    hass: HomeAssistant, tools: ServiceTools, mock_async_zeroconf: MagicMock
+) -> None:
+    """``thread/discover_routers`` keeps scanning mDNS until its subscription
+    is released; the reply says its events were not collected."""
+    assert await async_setup_component(hass, "thread", {})
+    await hass.async_block_till_done()
+
+    result = await tools.ha_call_service(ws_command="thread/discover_routers")
+    await hass.async_block_till_done()
+
+    mock_async_zeroconf.async_add_service_listener.assert_awaited_once()
+    mock_async_zeroconf.async_remove_service_listener.assert_awaited_once()
+    assert "does not collect" in result["warnings"][0]

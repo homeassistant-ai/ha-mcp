@@ -31,6 +31,7 @@ from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._client_spies import sent_messages
+from ._tool_errors import error_body
 
 # A border router reached over its REST API; not the multiprotocol app's
 # host, so Core lets it change channel.
@@ -128,7 +129,7 @@ async def test_otbr_info_returns_the_border_routers_without_the_network_key(
     Thread network key and PSKc; the tool drops that field."""
     out = await radio.ha_manage_radio(radio="thread", command="otbr/info")
 
-    assert (out["radio"], out["entry_id"]) == ("thread", otbr_entry_id)
+    assert out["radio"] == "thread"
     router = out["result"][EXTENDED_ADDRESS.hex()]
     assert router["url"] == OTBR_URL
     assert "active_dataset_tlvs" not in router
@@ -146,57 +147,60 @@ async def test_the_bridge_itself_returns_cores_answer_unfiltered(
     assert router["active_dataset_tlvs"] == ROUTER_DATASET.lower()
 
 
-async def test_a_thread_command_goes_to_the_thread_entry(
-    hass: HomeAssistant, radio: RadioTools, dataset_store: DatasetStore
+async def test_a_command_that_needs_confirm_runs_only_with_it_on_the_bridge(
+    hass: HomeAssistant, core_client: HomeAssistantClient, dataset_store: DatasetStore
 ) -> None:
+    """ha_set_integration(ws_command=...) holds the confirm gate
+    ha_manage_radio has."""
     assert await async_setup_component(hass, "config", {})
     [entry] = hass.config_entries.async_entries(thread.DOMAIN)
+    other = next(
+        dataset_id
+        for dataset_id in dataset_store.datasets
+        if dataset_id != dataset_store.preferred_dataset
+    )
+    tools = IntegrationTools(core_client)
+    call = {
+        "entry_id": entry.entry_id,
+        "ws_command": "thread/delete_dataset",
+        "ws_data": {"dataset_id": other},
+    }
 
+    with pytest.raises(ToolError) as exc:
+        await tools.ha_set_integration(**call)
+    assert "confirm=True" in str(exc.value)
+    assert other in dataset_store.datasets
+
+    await tools.ha_set_integration(**call, confirm=True)
+    assert other not in dataset_store.datasets
+
+
+async def test_a_thread_command_returns_cores_datasets(
+    radio: RadioTools, dataset_store: DatasetStore
+) -> None:
     out = await radio.ha_manage_radio(radio="thread", command="thread/list_datasets")
 
-    assert out["entry_id"] == entry.entry_id
     listed = [dataset["dataset_id"] for dataset in out["result"]["datasets"]]
     assert listed == list(dataset_store.datasets)
 
 
-@pytest.mark.parametrize("data", [None, {"device_id": "d2"}])
-async def test_a_device_target_is_refused_before_core_is_asked(
-    core_client: HomeAssistantClient,
-    radio: RadioTools,
-    data: dict[str, str] | None,
-) -> None:
-    with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(
-            radio="thread",
-            command="thread/list_datasets",
-            device_id="d1",
-            data=data,
-        )
-
-    assert "take no device" in str(exc.value)
-    sent.assert_not_called()
-
-
 async def test_a_refused_entry_read_is_cores_error(radio: RadioTools) -> None:
-    """Without Core's ``config`` integration the entry read itself is refused."""
+    """Without Core's ``config`` integration the listing's entry read is refused."""
     with pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(radio="thread", command="otbr/info")
+        await radio.ha_manage_radio(radio="thread")
 
     assert "config_entries/get failed" in str(exc.value)
 
 
-async def test_without_otbr_the_command_is_not_sent(
+async def test_without_otbr_core_answers_that_it_has_no_such_command(
     hass: HomeAssistant, core_client: HomeAssistantClient, radio: RadioTools
 ) -> None:
-    assert await async_setup_component(hass, "config", {})
-
+    """The command goes to Core as given, with no entry lookup of its own."""
     with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
         await radio.ha_manage_radio(radio="thread", command="otbr/info")
 
-    assert "otbr integration has no loaded config entry" in str(exc.value)
-    assert [call.args[0]["type"] for call in sent.await_args_list] == [
-        "config_entries/get"
-    ]
+    assert error_body(exc)["ha_error_code"] == "unknown_command"
+    assert [call.args[0]["type"] for call in sent.await_args_list] == ["otbr/info"]
 
 
 async def test_the_listing_names_each_integrations_entry(
@@ -215,7 +219,10 @@ async def test_the_listing_names_each_integrations_entry(
         "otbr": [(otbr_entry_id, "loaded")],
     }
     assert out["commands"] == {}
-    assert len(out["warnings"]) == 2
+    assert [w.split(":")[0] for w in out["warnings"]] == [
+        "thread commands not listed",
+        "otbr commands not listed",
+    ]
 
 
 async def _thread_network(hass: HomeAssistant, client: HomeAssistantClient) -> Any:

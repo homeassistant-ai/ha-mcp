@@ -8,7 +8,8 @@ nodes are the library's real models built from the state the server sends, and
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Callable, Iterator
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -26,7 +27,6 @@ from zwave_js_server.model.version import VersionInfo
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.client.websocket_client import websocket_manager
 from ha_mcp.tools.tools_radio import RadioTools
 
 from ._client_spies import sent_messages
@@ -104,16 +104,18 @@ def radio(core_client: HomeAssistantClient) -> RadioTools:
     return RadioTools(core_client)
 
 
-async def test_a_device_target_reaches_its_node(
+async def test_a_device_in_data_reaches_its_node(
     radio: RadioTools, device_id: str
 ) -> None:
     out = await radio.ha_manage_radio(
-        radio="zwave", command="zwave_js/node_status", device_id=device_id
+        radio="zwave", command="zwave_js/node_status", data={"device_id": device_id}
     )
 
     assert out["success"] is True
     assert out["result"]["node_id"] == NODE_ID
     assert out["result"]["status"] == NodeStatus.ALIVE
+    # The command sends no events and holds no subscription: nothing to report.
+    assert not {"events", "warnings"} & set(out)
 
 
 async def test_cores_refusal_of_the_data_comes_back(
@@ -129,11 +131,11 @@ async def test_cores_refusal_of_the_data_comes_back(
     assert error_body(exc)["ha_error_code"] == "invalid_format"
 
 
-async def test_the_entry_in_data_is_the_one_reported(
+async def test_the_entry_in_data_is_the_one_core_acts_on(
     hass: HomeAssistant, radio: RadioTools, entry: MockConfigEntry
 ) -> None:
-    """With several controllers, data's entry_id picks the one Core acts on,
-    and the tool names that entry, not the first loaded one."""
+    """With several controllers, data's entry_id picks the one Core acts on;
+    the tool names no entry of its own."""
     other = MockConfigEntry(domain="zwave_js", title="Second controller")
     other.add_to_hass(hass)
 
@@ -144,7 +146,9 @@ async def test_the_entry_in_data_is_the_one_reported(
             data={"entry_id": other.entry_id},
         )
 
-    assert error_body(exc)["entry_id"] == other.entry_id
+    body = error_body(exc)
+    assert f"Config entry {other.entry_id} not loaded" in body["error"]["message"]
+    assert "entry_id" not in body
 
 
 async def test_a_command_core_does_not_know_points_to_the_listing(
@@ -164,23 +168,32 @@ async def test_a_command_of_another_radio_is_not_sent(
         await radio.ha_manage_radio(radio="zwave", command="zha/devices/permit")
 
     assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "'zwave_js/'" in error_of(exc)["message"]
+    assert "'zwave_js/...', 'zwave_js.<service>'" in error_of(exc)["message"]
     sent.assert_not_awaited()
 
 
-async def test_a_backup_answering_through_events_is_not_sent(
+async def test_a_backup_returns_its_progress_and_data_as_events(
     radio: RadioTools, entry: MockConfigEntry, server: MagicMock
 ) -> None:
-    """Core sends the backup as an event before its answer, which the bridge
-    would drop and report as success."""
-    with pytest.raises(ToolError):
-        await radio.ha_manage_radio(
-            radio="zwave",
-            command="zwave_js/backup_nvm",
-            data={"entry_id": entry.entry_id},
-        )
+    """Core sends the progress and then the backup as events, all before its
+    answer, so they come back without listen and without a warning."""
+    answer = server.async_send_command.side_effect
+    progress = {"event": "nvm backup progress", "bytesRead": 1, "total": 2}
 
-    server.async_send_command.assert_not_called()
+    async def backup(message: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        if message["command"] != "controller.backup_nvm_raw":
+            return await answer(message, *args, **kwargs)
+        server.driver.controller.emit("nvm backup progress", dict(progress))
+        return {"nvmData": "AAEC"}
+
+    server.async_send_command.side_effect = backup
+
+    out = await radio.ha_manage_radio(
+        radio="zwave", command="zwave_js/backup_nvm", data={"entry_id": entry.entry_id}
+    )
+
+    assert out["events"] == [progress, {"event": "finished", "data": "AAEC"}]
+    assert "warnings" not in out
 
 
 async def test_without_a_loaded_entry_the_listing_says_why(
@@ -193,15 +206,12 @@ async def test_without_a_loaded_entry_the_listing_says_why(
 
     out = await RadioTools(component_core_client).ha_manage_radio(radio="zwave")
 
-    assert out["entries"] == {
-        "zwave_js": [
-            {
-                "entry_id": ignored.entry_id,
-                "title": ignored.title,
-                "state": "not_loaded",
-            }
-        ]
-    }
+    [row] = out["entries"]["zwave_js"]
+    assert (row["entry_id"], row["state"], row["source"]) == (
+        ignored.entry_id,
+        "not_loaded",
+        "ignore",
+    )
     assert out["commands"] == {"zwave_js": []}
     assert out["warnings"] == ["zwave_js has no commands: no config entry is loaded"]
 
@@ -217,22 +227,32 @@ async def test_the_listing_gives_the_radios_commands_and_their_warnings(
 
 
 async def test_a_refused_inclusion_still_releases_its_subscription(
-    radio: RadioTools, entry: MockConfigEntry, core_client: HomeAssistantClient
+    radio: RadioTools, entry: MockConfigEntry, server: MagicMock
 ) -> None:
-    """Core registers the subscription, then refuses a DSK without S2."""
-    socket = await websocket_manager.get_client(
-        url=core_client.base_url, token=core_client.token, verify_ssl=False
-    )
-    with (
-        patch.object(
-            socket, "release_subscription", wraps=socket.release_subscription
-        ) as release,
-        pytest.raises(ToolError),
-    ):
+    """Core registers the subscription, then refuses a DSK without S2: the
+    listeners it put on the controller are gone once the call returns."""
+    controller = server.driver.controller
+    listening: Counter[str] = Counter()
+    registered: set[str] = set()
+    core_on = controller.on
+
+    def on(event_name: str, callback: Callable[[dict], None]) -> Callable[[], None]:
+        unsubscribe = core_on(event_name, callback)
+        listening[event_name] += 1
+        registered.add(event_name)
+
+        def release() -> None:
+            listening[event_name] -= 1
+            unsubscribe()
+
+        return release
+
+    with patch.object(controller, "on", on), pytest.raises(ToolError):
         await radio.ha_manage_radio(
             radio="zwave",
             command="zwave_js/add_node",
             data={"entry_id": entry.entry_id, "dsk": "12345-12345"},
         )
 
-    release.assert_awaited_once()
+    assert "inclusion started" in registered
+    assert +listening == Counter()
