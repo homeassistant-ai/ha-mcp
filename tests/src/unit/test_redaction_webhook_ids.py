@@ -491,6 +491,44 @@ async def test_a_diff_whose_blueprint_no_longer_renders_withholds_its_inputs_and
     assert WEBHOOK_ID not in text
 
 
+async def test_a_diff_is_still_returned_when_its_configs_cannot_be_read_again(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The diff is complete by then; only which input is a webhook id is unknown."""
+    backup = await _edited_with_a_backup(
+        hass,
+        core_client,
+        monkeypatch,
+        tmp_path / "backups",
+        _from_blueprint("test/webhook.yaml"),
+        python_transform="config['use_blueprint']['input']['hook'] = 'the-new-id'",
+    )
+    compare = BackupManager.snapshot_comparison
+    reads = 0
+
+    async def second_read_fails(manager: BackupManager, name: str) -> Any:
+        nonlocal reads
+        reads += 1
+        if reads > 1:
+            raise OSError("the backup directory went away")
+        return await compare(manager, name)
+
+    with patch.object(BackupManager, "snapshot_comparison", second_read_fails):
+        text, diff = await _call(
+            core_client,
+            monkeypatch,
+            "ha_manage_backup",
+            {"scope": "edits", "action": "diff", "backup_name": backup},
+        )
+
+    assert [op["value"] for op in diff["data"]["patch"]] == [REDACTED_SET]
+    assert any("could not be read" in w for w in diff["warnings"])
+    assert WEBHOOK_ID not in text
+
+
 @pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
 async def test_a_config_carrying_a_redacted_webhook_id_is_not_written(
     hass: HomeAssistant,
