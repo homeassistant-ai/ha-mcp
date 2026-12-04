@@ -10,8 +10,6 @@
 //                  validate the DSK / enter the PIN (logged at startup).
 //   insecure     - no security; joins without any user interaction.
 import {
-  ECDHProfiles,
-  KEXSchemes,
   Security2CC,
   Security2CCKEXReport,
   Security2CCKEXSet,
