@@ -25,7 +25,10 @@ from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
 from .auto_backup import with_auto_backup
-from .config_file_visibility import refuse_editing_hidden_yaml
+from .config_file_visibility import (
+    omit_hidden_invalid_items,
+    refuse_editing_hidden_yaml,
+)
 from .config_write_helpers import (
     attach_skill_content,
     augment_error_dict_with_skill_content,
@@ -420,14 +423,17 @@ class YamlConfigTools:
         """
         try:
             _validate_yaml_action_and_content(action, content)
+            # Read before the first await, as with_auto_backup read it to skip
+            # the backup for a preview: a toggle in between must not write.
+            settings = get_global_settings()
+            require_confirm = settings.enable_yaml_edit_confirm
             # A preview skips with_auto_backup and so its precheck, but its
             # diff shows the file's lines too.
-            if _is_preview_only_call({"confirm_token": confirm_token}):
+            if require_confirm and confirm_token is None:
                 await refuse_editing_hidden_yaml(
                     self._client, "ha_config_set_yaml", {"file": file}
                 )
 
-            settings = get_global_settings()
             disabled_keys, top_key, normalized_target = _reject_disabled_packages_key(
                 yaml_path, file, settings
             )
@@ -449,7 +455,7 @@ class YamlConfigTools:
                 "action": action,
                 "yaml_path": yaml_path,
                 "disabled_packages_keys": disabled_keys,
-                "require_confirm": settings.enable_yaml_edit_confirm,
+                "require_confirm": require_confirm,
             }
             if extra_keys:
                 service_data["extra_allowed_keys"] = extra_keys
@@ -469,6 +475,9 @@ class YamlConfigTools:
                 result = unwrap_service_response(result)
                 if not result.get("success", True):
                     raise_tool_error(result)
+                await omit_hidden_invalid_items(
+                    self._client, "ha_config_set_yaml", result
+                )
                 _append_yaml_result_warnings(
                     result,
                     action=action,

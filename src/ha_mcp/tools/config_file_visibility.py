@@ -114,13 +114,44 @@ async def refuse_reading_hidden_definitions(
             items["error"],
             suggestions=_LOAD_ERROR_SUGGESTIONS,
         )
-    scripts = aliases.script_services
-    if any(key.casefold() in scripts for key in items["script"]) or any(
-        config_id in aliases.storage_keys.get(domain, frozenset())
-        for domain in ("automation", "scene")
-        for config_id in items[domain]
+    if any(
+        _hides(aliases, domain, key) for domain, keys in items.items() for key in keys
     ):
         refuse_hidden_config_file(tool_name)
+
+
+def _hides(aliases: Any, domain: str, key: str) -> bool:
+    """Whether a script's key, or a scene's or automation's config id, is a
+    hidden item's."""
+    if domain == "script":
+        return key.casefold() in aliases.script_services
+    return key in aliases.storage_keys.get(domain, frozenset())
+
+
+async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) -> None:
+    """Leave the items enforce mode hides out of a YAML write's
+    ``config_check_invalid_items``, as collection reads omit them: the list
+    names them by key, which the outbound scan does not match."""
+    from ..visibility.enforcement import active_identifier_aliases
+
+    items = (
+        result.get("config_check_invalid_items") if isinstance(result, dict) else None
+    )
+    if not items:
+        return
+    aliases = await active_identifier_aliases(client, tool_name)
+    if aliases is None:
+        return
+    kept = [i for i in items if not _hides(aliases, i["domain"], str(i["id"]))]
+    if kept:
+        result["config_check_invalid_items"] = kept
+        return
+    del result["config_check_invalid_items"]
+    if (
+        result.get("config_check") == "warnings"
+        and "config_check_warnings" not in result
+    ):
+        result["config_check"] = "ok"
 
 
 async def refuse_changing_hidden_definitions(

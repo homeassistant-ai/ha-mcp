@@ -1005,7 +1005,9 @@ dimension. What it covers:
   `trace/*` command or result naming the key, and an `ha_read_file` /
   `ha_config_get_yaml` read, an `ha_write_file` or `ha_config_set_yaml` write or
   an `ha_delete_file` delete of a file that defines a hidden item are refused,
-  the write and delete before their auto-backup is taken. A file defines a
+  the write and delete before their auto-backup is taken. The configuration
+  check that answers a YAML write or restore leaves a hidden script or
+  automation out of the items it reports. A file defines a
   hidden item when Home Assistant's loader takes part of the item's definition
   from it: `scripts.yaml`, `scenes.yaml` and `automations.yaml`, a package, or
   any file pulled in with `!include` or `!include_dir_*`. The whole file counts,

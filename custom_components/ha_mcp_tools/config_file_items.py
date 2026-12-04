@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML, Secrets
 from homeassistant.config import (
     YAML_CONFIG_FILE,
@@ -94,9 +95,10 @@ async def package_file_loaded(hass: HomeAssistant, path: str) -> bool:
     the file a package's own keys come from, not one included deeper.
 
     A configuration that does not load answers True: nothing tells whether the
-    file is read, and a write to it may be the repair. So does an empty file
-    while a package is an empty mapping: an inline ``{}`` and an included empty
-    file are both named after the including file, so they cannot be told apart.
+    file is read, and a write to it may be the repair. So does a file with
+    no keys while a package is an empty mapping: an inline ``{}`` and an
+    included file with no keys are both named after the including file, so they
+    cannot be told apart.
     """
     return await hass.async_add_executor_job(
         _package_reads, hass.config.config_dir, path
@@ -113,8 +115,8 @@ def _package_reads(config_dir: str, path: str) -> bool:
         return True
     packages = _packages(conf)
     target = os.path.realpath(os.path.join(config_dir, path))
-    # An empty package mapping (inline {} or an included empty file) is named
-    # after the including file.
+    # An empty package mapping (inline {} or an included file with no keys) is
+    # named after the including file.
     if _empty(target) and any(
         not package and hasattr(package, "__config_file__")
         for package in packages.values()
@@ -129,13 +131,12 @@ def _package_reads(config_dir: str, path: str) -> bool:
 
 
 def _empty(path: str) -> bool:
-    """Whether ``path`` is a file holding only blank and comment lines."""
+    """Whether ``path`` is a file holding no keys: only blank and comment
+    lines, or an empty mapping (what removing a file's last key leaves)."""
     try:
         with open(path, encoding="utf-8") as handle:
-            return all(
-                not line.strip() or line.lstrip().startswith("#") for line in handle
-            )
-    except OSError:
+            return yaml.safe_load(handle) in (None, {})
+    except OSError, yaml.YAMLError:
         return False
 
 

@@ -23,6 +23,7 @@ from homeassistant.setup import async_setup_component
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools import tools_yaml_config
 from ha_mcp.tools.tools_yaml_config import YAML_PACKAGES_FLAG_BY_KEY, YamlConfigTools
 
 from ._backup_core import backup_settings as backup_settings
@@ -523,6 +524,31 @@ async def test_confirm_leg_leaves_out_the_skill_guidance_the_preview_carried(
     assert "skill_content" not in applied
 
 
+async def test_confirmation_turned_off_during_the_call_still_previews(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preview skipped the mandatory backup; turning confirmation off while
+    the call waits must not turn it into a write without one."""
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", True)
+
+    async def turn_confirmation_off(*_args: Any) -> None:
+        monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+
+    monkeypatch.setattr(
+        tools_yaml_config, "refuse_editing_hidden_yaml", turn_confirmation_off
+    )
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="template", action="add", content=TEMPLATE
+    )
+
+    assert result["written"] is False
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
 async def test_preview_takes_no_backup_and_the_confirm_leg_does(
     hass: HomeAssistant,
     tool: YamlConfigTools,
@@ -737,6 +763,7 @@ async def test_a_file_a_package_includes_deeper_is_refused(
         ),
         pytest.param(INCLUDED, CUSTOMIZE, id="included file"),
         pytest.param(INCLUDED, "# to fill\n", id="empty included file"),
+        pytest.param(INCLUDED, "{}\n", id="included file left with no keys"),
         pytest.param(
             INCLUDED + "broken: [\n",
             CUSTOMIZE,

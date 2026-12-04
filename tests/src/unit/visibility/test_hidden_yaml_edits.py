@@ -24,6 +24,7 @@ from ha_mcp.tools.tools_yaml_config import YamlConfigTools
 from ha_mcp.visibility.model import VisibilityConfig
 
 from .._backup_core import backup_settings as backup_settings
+from .._backup_core import manage_backup
 from .._config_dir_yaml import write_config_files
 from .._core_setup import set_up_tools_entry
 from .._visibility_core import enforce_hiding, error_code
@@ -155,3 +156,80 @@ async def test_an_edit_of_a_file_defining_nothing_hidden_still_runs(
 
     assert result["success"] is True
     assert "shell_command" in await _read(hass)
+
+
+BROKEN = "    sequence:\n      - delay: soon\n"
+PACKAGES = "homeassistant:\n  packages: !include_dir_named packages\n"
+HIDDEN_BROKEN = {"packages/doors.yaml": "script:\n  secret_door:\n" + BROKEN}
+
+
+@pytest.mark.parametrize(
+    ("visible", "reported", "check"),
+    [
+        pytest.param("  other_door:\n" + BROKEN, ["other_door"], "warnings", id="kept"),
+        pytest.param("  other_door:\n    sequence: []\n", None, "ok", id="only hidden"),
+    ],
+)
+async def test_the_post_write_check_leaves_out_a_hidden_item(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+    visible: str,
+    reported: list[str] | None,
+    check: str,
+) -> None:
+    """An edit of another file reports the items Core does not load by key,
+    which the outbound scan does not match: the hidden one is left out."""
+    await write_config_files(
+        hass,
+        {"configuration.yaml": PACKAGES + "script:\n" + visible, **HIDDEN_BROKEN},
+    )
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, HIDDEN)
+
+    result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
+        yaml_path="shell_command", action="add", content=SHELL_COMMAND
+    )
+
+    assert result["written"] is True
+    assert result["config_check"] == check, result
+    items = result.get("config_check_invalid_items")
+    assert ([item["id"] for item in items] if items else None) == reported
+
+
+async def test_a_restore_leaves_out_a_hidden_item(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A restore of a YAML backup answers with the same check."""
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": PACKAGES + "shell_command:\n  " + SHELL_COMMAND,
+            **HIDDEN_BROKEN,
+        },
+    )
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, HIDDEN)
+    await YamlConfigTools(component_core_client).ha_config_set_yaml(
+        yaml_path="shell_command", action="replace", content="knock: echo knock\n"
+    )
+    [taken] = [s for s in manager.list_snapshots() if s["domain"] == "yaml"]
+
+    result = await manage_backup(
+        component_core_client,
+        scope="edits",
+        action="restore",
+        backup_name=taken["name"],
+    )
+
+    restored = result["data"]["result"]
+    assert restored["config_check"] == "ok", restored
+    assert "config_check_invalid_items" not in restored

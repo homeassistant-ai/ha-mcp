@@ -176,7 +176,8 @@ body or result that names one is refused. A config-file read (`ha_read_file`,
 scene or automation's definition as Home Assistant's loader reads the
 configuration, `!include`, `!include_dir_*` and packages included (judged per
 file, whatever slice was asked for); the write and delete are refused before
-their auto-backup is taken.
+their auto-backup is taken. The configuration check that answers a YAML write
+or restore leaves a hidden script or automation out of the items it reports.
 A copy Home Assistant does not load defines nothing and passes this check. That
 includes a file an agent makes into such a copy by rewriting the file that
 includes it: the check reads the files on disk, not the configuration Home

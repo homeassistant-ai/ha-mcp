@@ -58,7 +58,10 @@ from .backup_update_settings import (
     configure_update_backup_settings,
 )
 from .coercion import JSON_STRING_COERCION
-from .config_file_visibility import refuse_reading_hidden_backup
+from .config_file_visibility import (
+    omit_hidden_invalid_items,
+    refuse_reading_hidden_backup,
+)
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -484,7 +487,11 @@ async def _dispatch_edits_action(
             response["warnings"] = [*response.get("warnings", []), *warnings]
         return response
     if action == "restore":
-        return await _edits_restore(mgr, scope, action, backup_name)
+        restored = await _edits_restore(mgr, scope, action, backup_name)
+        await omit_hidden_invalid_items(
+            client, "ha_manage_backup", restored["data"].get("result")
+        )
+        return restored
     # action == "delete"
     return await _edits_delete(mgr, domain, entity_id, backup_name, older_than_days)
 
