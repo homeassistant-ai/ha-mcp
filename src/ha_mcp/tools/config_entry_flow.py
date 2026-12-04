@@ -681,7 +681,7 @@ def is_component_domain(domain: object) -> bool:
     Core's integration lookup (config flows, log levels) is case-sensitive
     today, so there a mixed-case or padded domain fails downstream anyway and
     the normalisation is defence in depth. Core's service registry does
-    lowercase a domain, which is why ha_call_service's guard needs it.
+    lowercase a domain, which is why the service-call guards need it.
     """
     return isinstance(domain, str) and domain.strip().lower() == COMPONENT_DOMAIN
 

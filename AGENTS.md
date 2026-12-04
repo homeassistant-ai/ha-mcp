@@ -174,11 +174,9 @@ Tools wait for completion when a reliable signal exists; query and fire-and-forg
 
 ## Custom Component
 
-Before changing `custom_components/ha_mcp_tools/` or a server dependency on it, read the [custom-component guide](docs/agents/custom-component.md). It owns the paired release version cycle, minimum-version gate, backward compatibility, two-entry command surface, and pre-merge live-test requirement.
-Functionality used by the embedded server must be registered on the shared
-command surface available from the server entry; never leave it on the tools
-entry alone. Only the privileged filesystem and YAML services remain
-intentionally tools-entry-only.
+Server and component release in lockstep, every release shipping both: a component change needs no release of its own.
+Before changing `custom_components/ha_mcp_tools/` or a server dependency on it, read the [custom-component guide](docs/agents/custom-component.md): version cycle, minimum-version gate, compatibility, two-entry command surface, pre-merge live test.
+Register what the embedded server uses on the server entry's shared command surface; only the privileged filesystem and YAML services stay tools-entry-only.
 
 ## Translations
 
