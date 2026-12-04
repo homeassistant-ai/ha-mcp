@@ -401,7 +401,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                     # The caller gave up waiting; this is the only record.
                     logger.warning(
                         "Late answer to %s (id %s), after the wait ended: %s",
-                        abandoned or "a command",
+                        abandoned,
                         message_id,
                         data.get("error", data),
                     )
@@ -555,19 +555,15 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
 
         try:
             await self.send_json_message(message)
-        except Exception:
+        except BaseException:
             # AMBIGUOUS, not never-sent: websocket.send() raising (e.g. a
             # ConnectionClosed detected mid-write) does NOT prove the frame was not
             # transmitted — bytes may already be on the socket when the close surfaces.
             # Re-raise the ORIGINAL exception unchanged so an at-most-once write
             # consumer treats it like a post-send drop (ambiguous -> partial, never
             # re-fired), NOT as never-sent; only the readiness guard above is provably
-            # never-sent. Still cancel the pending future so it cannot leak.
-            self.cancel_pending_response(message_id)
-            raise
-        except BaseException:
-            # Cancellation mid-send: same leak potential as the response-wait
-            # clause below — drop the registered future before propagating.
+            # never-sent. A cancellation mid-send leaks the same way. Either way the
+            # pending future is dropped so it cannot leak.
             self.cancel_pending_response(message_id)
             raise
 
@@ -579,11 +575,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         except TimeoutError as e:
             self.cancel_pending_response(message_id)
             raise HomeAssistantCommandTimeout("Command timeout") from e
-        except Exception:
-            self.cancel_pending_response(message_id)
-            raise
         except BaseException:
-            # Cancellation (or another BaseException) while awaiting the
+            # A failure, a cancellation or another BaseException while awaiting the
             # response: without this clause the registered future stays in
             # _pending_requests until a response with this id arrives — which a
             # hung handler never sends — leaking one entry per cancelled call
@@ -727,11 +720,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             # before the send, so it is still known here; an unsubscribe for
             # something that was never registered answers not_found, which
             # the release treats as its ordinary outcome.
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id, "subscribe_events")
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"release subscription({message_id})",
+            await self._abandon(
+                message_id, "subscribe_events", f"release subscription({message_id})"
             )
             raise
 
@@ -747,11 +737,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             # Assistant may well have registered the subscription: releasing
             # it is this operation's job, not the caller's, because the id it
             # needs is the one the caller never receives.
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id, "subscribe_events")
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"release subscription({message_id})",
+            await self._abandon(
+                message_id, "subscribe_events", f"release subscription({message_id})"
             )
             raise
 
@@ -874,18 +861,30 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                 await asyncio.gather(task, return_exceptions=True)
         return finished
 
+    async def _abandon(self, message_id: int, command_type: str, what: str) -> None:
+        """Give up on a sent command whose answer nobody will await.
+
+        The queue and the pending answer are dropped, the id is marked so a
+        late answer is released or logged, and the release goes out at once.
+        """
+        self._state.unregister_subscription_queue(message_id)
+        self.cancel_pending_response(message_id)
+        self._state.mark_abandoned_subscription(message_id, command_type)
+        await self._run_cleanup(self._release_abandoned_subscription(message_id), what)
+
     async def _release_abandoned_subscription(self, message_id: int) -> bool | None:
         """Ask Home Assistant to drop a subscription no caller holds.
 
-        Every release goes through here: a cancelled ``subscribe_events`` or
-        ``subscribe_command``, whose id is lost to the caller, a late answer to
-        one, ``release_subscription`` and ``send_command_collecting``. Without
-        this the subscription stays open on a socket this process keeps using,
-        the next attempt opens a second one, and every event is then delivered
-        once per orphan.
+        Without this the subscription stays open on a socket this process keeps
+        using, the next attempt opens a second one, and every event is then
+        delivered once per orphan.
 
         Returns True when Home Assistant dropped a subscription, False when it
-        had none, None when the release got no answer or was refused.
+        had none (an error answer without a code counts as none), and None when
+        the socket is not ready, the transport was lost (``OSError``) or Home
+        Assistant refused the release. An unanswered release raises
+        ``HomeAssistantCommandTimeout``, and a connection error other than
+        ``OSError`` raises as from :meth:`send_command`.
 
         "Subscription not found" is the ordinary outcome here rather than a
         surprise: the command may never have reached Home Assistant, or
@@ -985,12 +984,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             # drains and buffers every later event for this id forever. The
             # frame may already be on the wire, so release it on Home
             # Assistant's side too, as subscribe_events does.
-            self._state.unregister_subscription_queue(message_id)
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id, command_type)
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"abandoned {command_type}({message_id})",
+            await self._abandon(
+                message_id, command_type, f"abandoned {command_type}({message_id})"
             )
             raise
 
@@ -1003,12 +998,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             # the subscription: the caller never receives its id, so releasing
             # it is this method's job. The original exception re-raises
             # unchanged.
-            self._state.unregister_subscription_queue(message_id)
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id, command_type)
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"abandoned {command_type}({message_id})",
+            await self._abandon(
+                message_id, command_type, f"abandoned {command_type}({message_id})"
             )
             raise
 

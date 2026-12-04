@@ -20,6 +20,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.util_helpers import BLOCKED_WS_WRITE_COMMANDS, raw_ws_refusal
 
+from ._command_faults import unanswered
 from ._tool_errors import error_body, error_of
 
 
@@ -340,3 +341,20 @@ async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
     mock_async_zeroconf.async_add_service_listener.assert_awaited_once()
     mock_async_zeroconf.async_remove_service_listener.assert_awaited_once()
     assert "does not collect" in result["warnings"][0]
+
+
+async def test_a_release_without_an_answer_is_reported(
+    hass: HomeAssistant,
+    tools: ServiceTools,
+    mock_async_zeroconf: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client could not confirm the release; the subscription may be open."""
+    assert await async_setup_component(hass, "thread", {})
+    await hass.async_block_till_done()
+
+    async with unanswered(hass, "unsubscribe_events", monkeypatch):
+        result = await tools.ha_call_service(ws_command="thread/discover_routers")
+
+    [warning] = result["warnings"]
+    assert "could not be confirmed" in warning

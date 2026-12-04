@@ -318,7 +318,7 @@ async def test_exempt_tool_write_action_blocked(readonly_mcp):
 async def test_radio_reads_pass_the_read_only_gate(readonly_mcp):
     """ha_manage_radio is exempt: its listing and a read command stay callable
     in read-only mode. Z-Wave JS is not configured on the test container, so
-    the read command reaches Core, which does not know it, not the gate."""
+    Core, not the gate, refuses the read command (unknown_command)."""
     client, _server = readonly_mcp
     listing = parse_mcp_result(
         await client.call_tool("ha_manage_radio", {"radio": "zwave"})

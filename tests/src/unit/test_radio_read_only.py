@@ -40,12 +40,13 @@ from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
         # Not changing a device, but blocked: Core turns the radio off for the
         # neighbor read, the log stream starts the driver's log forwarding, a
         # backup holding the network key is created, an mDNS scan is started,
-        # the dataset TLV holds the network key, and a device is removed.
+        # and the dataset TLV holds the network key.
         ({"radio": "zwave", "command": "zwave_js/network_neighbors"}, False),
         ({"radio": "zwave", "command": "zwave_js/subscribe_log_updates"}, False),
         ({"radio": "zigbee", "command": "zha/network/backups/create"}, False),
         ({"radio": "thread", "command": "thread/discover_routers"}, False),
         ({"radio": "thread", "command": "thread/get_dataset_tlv"}, False),
+        # A service that changes the network.
         ({"radio": "zigbee", "command": "zha.remove"}, False),
         # A command that is not a string is no read (and not hashable).
         ({"radio": "zwave", "command": ["zwave_js/node_status"]}, False),

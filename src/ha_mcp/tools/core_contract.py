@@ -128,11 +128,19 @@ async def _contract_bridge(
         return {}  # unreachable
 
 
+def transport_keys(payload: dict[str, Any]) -> set[str]:
+    """The payload keys the WebSocket transport owns.
+
+    ``id`` and ``type`` are the envelope. ``_wait_timeout`` is a client option,
+    and every key starting with ``_`` is reserved for such options (Home
+    Assistant's fields never start with one).
+    """
+    return {k for k in payload if k in ("id", "type") or k.startswith("_")}
+
+
 def command_payload(command: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Preserve every payload field while preventing command-envelope injection."""
-    # The client takes keys starting with "_" out of a message as its own
-    # options (the reply wait); Home Assistant's fields never start with one.
-    if any(k in ("id", "type") or k.startswith("_") for k in payload):
+    if transport_keys(payload):
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_FAILED,

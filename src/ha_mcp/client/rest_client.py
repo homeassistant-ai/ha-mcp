@@ -1837,7 +1837,8 @@ class HomeAssistantClient:
             # One error channel for "no answer came back" (#1947): the caller
             # decides the policy. A raw close during send can carry the same
             # size error as a close observed by the socket reader.
-            log = logger.debug if unanswered else logger.error
+            quiet = unanswered and isinstance(e, HomeAssistantCommandTimeout)
+            log = logger.debug if quiet else logger.error
             log(f"WebSocket transport failed ({message.get('type')}): {e}")
             if isinstance(e, HomeAssistantConnectionError):
                 # Re-raised unchanged so subtypes and the traceback survive.

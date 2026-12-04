@@ -15,7 +15,6 @@ import logging
 import re
 import socket
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -77,22 +76,6 @@ def _wait_for_port(port: int, seconds: float) -> None:
             time.sleep(1)
 
 
-def _stopped_on_failure(
-    containers: list[DockerContainer], start: Callable[[], None]
-) -> None:
-    try:
-        start()
-    except BaseException:
-        # A start that timed out leaves its container running. A stop that
-        # fails as well must not replace the error that says why.
-        for container in containers:
-            try:
-                container.stop()
-            except Exception:
-                logger.exception("Stopping a Matter container failed")
-        raise
-
-
 def start_matter_rig() -> MatterRig:
     """Start the virtual light and the Matter Server; return them with the URL."""
     device = (
@@ -101,21 +84,30 @@ def start_matter_rig() -> MatterRig:
         .with_volume_mapping(str(_SOURCE), "/rig", "ro")
         .with_command(["sh", "-c", _RUN])
         # The install happens inside this wait.
-        .waiting_for(
-            LogMessageWaitStrategy(_PAIRING_CODE.pattern).with_startup_timeout(300)
-        )
+        .waiting_for(LogMessageWaitStrategy(_PAIRING_CODE).with_startup_timeout(300))
     )
-    server = DockerContainer(MATTER_SERVER_IMAGE).with_kwargs(network_mode="host")
-
-    def start() -> None:
+    # The light attests with matter.js's test certificates, which the server
+    # trusts only with the test-net DCL enabled.
+    server = (
+        DockerContainer(MATTER_SERVER_IMAGE)
+        .with_kwargs(network_mode="host")
+        .with_env("ENABLE_TEST_NET_DCL", "true")
+    )
+    try:
         device.start()
         server.start()
         _wait_for_port(_SERVER_PORT, _SERVER_START_SECONDS)
-
-    _stopped_on_failure([server, device], start)
-    stdout, _ = device.get_logs()
-    match = _PAIRING_CODE.search(stdout.decode())
-    assert match, "device.mjs did not log its pairing code"
-    return MatterRig(
-        server, device, f"ws://{_bridge_gateway()}:{_SERVER_PORT}/ws", match.group(1)
-    )
+        stdout, _ = device.get_logs()
+        match = _PAIRING_CODE.search(stdout.decode())
+        assert match, "device.mjs did not log its pairing code"
+        url = f"ws://{_bridge_gateway()}:{_SERVER_PORT}/ws"
+    except BaseException:
+        # A start that timed out leaves its container running. A stop that
+        # fails as well must not replace the error that says why.
+        for container in (server, device):
+            try:
+                container.stop()
+            except Exception:
+                logger.exception("Stopping a Matter container failed")
+        raise
+    return MatterRig(server, device, url, match[1])

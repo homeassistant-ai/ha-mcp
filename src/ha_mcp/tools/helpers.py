@@ -635,7 +635,7 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
     another domain; the recorder's ``invalid_start_time``),
     ``service_validation_error`` and ``not_supported`` (e.g. ``todo/item/move``
     on a list without reordering) refuse the caller's input; ``not_found`` and
-    every ``<what>_not_found`` (Matter's ``node_not_found``) is an item Core does
+    every ``<what>_not_found`` (Matter's ``node_not_found``) mark an item Core does
     not hold (e.g. a YAML-configured helper); ``unauthorized``
     is Core refusing the token's user, e.g. an admin-only command on a non-admin
     token."""

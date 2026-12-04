@@ -2,11 +2,9 @@
 
 Sends a radio integration's own WebSocket commands and services: Z-Wave
 (``zwave_js``), Zigbee (``zha``), Matter (``matter``) and Thread (``thread``
-and ``otbr``). Each command goes over the integration command bridge
-``ha_set_integration(ws_command=...)`` uses, so Core validates it against its
-own schema, and collects the events the command sends on its id. This tool
-adds the radio's listing of commands, services and config entries, and the
-read-only and confirm gates of its services.
+and ``otbr``), over the integration command bridge that
+``ha_set_integration(ws_command=...)`` uses. This tool adds the radio's
+listing of commands, services and config entries, and its services.
 """
 
 from __future__ import annotations
@@ -19,7 +17,6 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
-from ..read_only import RADIO_READS
 from .coercion import JSON_STRING_COERCION
 from .component_config_entries import fetch_config_entries
 from .helpers import (
@@ -152,8 +149,8 @@ class RadioTools:
                     "The command's fields as its schema in the listing names "
                     "them (the target too: device_id for Z-Wave and Matter, "
                     "ieee for Zigbee, entry_id for a controller), or a "
-                    "service's service data. 'id', 'type' and keys starting "
-                    "with '_' are refused."
+                    "service's service data. A WebSocket command's data may "
+                    "not hold 'id', 'type' or keys starting with '_'."
                 ),
                 default=None,
             ),
@@ -203,17 +200,22 @@ class RadioTools:
         zha.remove). Core validates each call against the command's schema
         and answers with its own error text. The listing needs the ha_mcp_tools
         component for the commands, and also gives each integration's services
-        and config entries. Pass a controller's entry_id in data when there
-        are several; ha_get_device gives a Zigbee device's ieee.
+        and config entries. Controller commands take the entry_id from the
+        listing in data; the tool does not fill it in. ha_get_device gives a
+        Zigbee device's ieee.
 
         Caveats: a command's events come back under events. Without listen,
         those sent after the answer are dropped and a warning says so; either
         way the command's subscription is closed when the call returns, so an
         inclusion keeps running in the integration, while
-        thread/discover_routers stops. S2 inclusion: collect the prompts with
-        listen, then answer with zwave_js/grant_security_classes and
-        zwave_js/validate_dsk_and_enter_pin, or pass a pre-shared dsk or
-        provisioning entry. Most commands need a Home Assistant administrator.
+        thread/discover_routers stops. S2 inclusion: zwave_js/add_node with
+        listen collects the grant prompt; while the inclusion waits, run
+        zwave_js/add_node again with listen (it attaches to the running
+        inclusion) and send zwave_js/grant_security_classes, so the second call
+        collects the DSK prompt for zwave_js/validate_dsk_and_enter_pin. A
+        planned_provisioning_entry, qr_provisioning_information or
+        qr_code_string in data includes the device without prompts. Most
+        commands need a Home Assistant administrator.
 
         Examples:
         - ha_manage_radio(radio="zwave")
@@ -245,10 +247,9 @@ class RadioTools:
             out = await send_integration_command(
                 self._client,
                 command,
-                dict(data or {}),
+                data or {},
                 listen=listen,
                 confirm=confirm,
-                read=command in RADIO_READS,
                 context=context,
             )
             if command == "otbr/info":
@@ -261,7 +262,7 @@ class RadioTools:
             exception_to_structured_error(
                 e, context={"radio": radio, "command": command}
             )
-            return None  # unreachable: exception_to_structured_error always raises
+            return None
 
 
 def register_radio_tools(mcp: Any, client: Any, **kwargs: Any) -> None:

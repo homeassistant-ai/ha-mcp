@@ -258,7 +258,8 @@ def is_credential_ws_command(
 # WebSocket commands that stream events or reply in two phases (an initial ack
 # then the real payload as a follow-up event) rather than resolving to a single
 # terminal result. ha_call_service's ws_command returns no events, so these
-# are rejected there (the integration bridge collects them instead): the
+# are rejected there (ha_manage_radio and ha_set_integration(ws_command=...)
+# collect an integration command's events instead): the
 # "subscribe" substring catches subscription commands, and the set names known
 # two-phase / streaming commands whose names don't contain "subscribe". The set
 # is a floor, not an exhaustive list -- HA's WS command naming isn't consistent

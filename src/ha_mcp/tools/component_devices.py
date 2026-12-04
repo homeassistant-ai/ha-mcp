@@ -2,10 +2,9 @@
 
 Several tools resolve a device the same wasteful way today — pull the ENTIRE
 device registry and filter for one entry (``ha_get_device`` single lookup,
-``ha_remove_device``'s body, the ``@with_auto_backup`` capture read, and
-``ha_manage_radio``'s ``_resolve_ieee``). When the component advertises the
-``device_get`` / ``device_list`` capabilities, that whole-registry dump becomes a
-single in-process read: ``device_get`` returns one ``DeviceEntry.dict_repr`` by
+``ha_remove_device``'s body and the ``@with_auto_backup`` capture read). When
+the component advertises the ``device_get`` / ``device_list`` capabilities,
+that whole-registry dump becomes a single in-process read: ``device_get`` returns one ``DeviceEntry.dict_repr`` by
 id, ``device_list`` returns them all — each byte-identical to a
 ``config/device_registry/list`` element by construction (see
 ``custom_components/ha_mcp_tools/websocket_api/lookups.py``). Consumers keep their own
@@ -83,7 +82,7 @@ async def fetch_device_via_component(
     (the device's ``config/entity_registry/list``-shaped rows), so a single-device
     lookup that needs the device's entities skips the whole-entity-registry dump.
     ``include_entities`` is only sent when true, so the frames of callers that need
-    only the device (``_resolve_ieee`` / capture / remove) are unchanged.
+    only the device (capture / remove) are unchanged.
     """
     caps = await get_component_caps(client)
     if not (

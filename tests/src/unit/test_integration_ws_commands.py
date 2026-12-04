@@ -36,6 +36,7 @@ from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import core_contract, integration_ws_commands
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
+from ._command_faults import unanswered
 from ._knx_core import set_up_knx
 from ._tool_errors import error_of
 
@@ -415,6 +416,7 @@ class TestSend:
                 "entry_id 'other' differs",
             ),
             ("knx", {"ws_data": {"a": 1}}, "needs ws_command"),
+            ("knx", {"ws_listen": 5}, "needs ws_command"),
             (
                 "knx",
                 {"ws_command": "knx/get_base_data", "entry_id": None},
@@ -449,30 +451,89 @@ class TestSend:
         # Reading the entry's domain is the only message sent.
         assert set(_sent_types(send)) <= {"config_entries/get_single"}
 
+    @pytest.mark.parametrize(
+        ("listen", "warning"),
+        [
+            (0, "pass listen=<seconds> (ws_listen in ha_set_integration)"),
+            (0.2, "was still sending events when the 0.2 s listen window ended"),
+        ],
+    )
     async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
         mock_async_zeroconf: MagicMock,
+        listen: float,
+        warning: str,
     ) -> None:
         """Core's Thread panel stops router discovery when it unsubscribes.
 
         ``thread/discover_routers`` answers its result and then keeps the
         subscription, scanning mDNS, until the caller unsubscribes; its name
-        says nothing of that.
+        says nothing of that. With or without ws_listen the call ends it, and
+        says what was not collected.
         """
-        assert await async_setup_component(hass, "config", {})
-        assert await async_setup_component(hass, thread.DOMAIN, {})
-        await hass.async_block_till_done()
-        [entry] = hass.config_entries.async_entries(thread.DOMAIN)
+        entry = await _thread_entry(hass)
 
-        await IntegrationTools(core_client).ha_set_integration(
-            entry_id=entry.entry_id, ws_command="thread/discover_routers"
+        out = await IntegrationTools(core_client).ha_set_integration(
+            entry_id=entry.entry_id,
+            ws_command="thread/discover_routers",
+            ws_listen=listen,
         )
         await hass.async_block_till_done()
 
         mock_async_zeroconf.async_add_service_listener.assert_awaited_once()
         mock_async_zeroconf.async_remove_service_listener.assert_awaited_once()
+        assert ("events" in out) is bool(listen)
+        [said] = out["warnings"]
+        assert warning in said
+
+    async def test_a_release_core_does_not_answer_in_time_is_reported(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        mock_async_zeroconf: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The client could not confirm the release; the reply says the
+        subscription may still be open."""
+        entry = await _thread_entry(hass)
+
+        async with unanswered(hass, "unsubscribe_events", monkeypatch):
+            out = await IntegrationTools(core_client).ha_set_integration(
+                entry_id=entry.entry_id, ws_command="thread/discover_routers"
+            )
+
+        [said] = out["warnings"]
+        assert "subscription could not be confirmed" in said
+
+    async def test_a_read_that_gets_no_answer_is_safe_to_retry(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        mock_async_zeroconf: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A radio read sent through ha_set_integration changed nothing."""
+        entry = await _thread_entry(hass)
+
+        with pytest.raises(ToolError) as exc_info:
+            async with unanswered(hass, "thread/list_datasets", monkeypatch):
+                await IntegrationTools(core_client).ha_set_integration(
+                    entry_id=entry.entry_id, ws_command="thread/list_datasets"
+                )
+
+        assert error_of(exc_info)["code"] == "TIMEOUT_OPERATION"
+        assert "nothing changed" in error_of(exc_info)["message"]
+
+
+async def _thread_entry(hass: HomeAssistant) -> MockConfigEntry:
+    """Core's Thread integration, set up; its config entry."""
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, thread.DOMAIN, {})
+    await hass.async_block_till_done()
+    [entry] = hass.config_entries.async_entries(thread.DOMAIN)
+    return entry
 
 
 @pytest.mark.parametrize(

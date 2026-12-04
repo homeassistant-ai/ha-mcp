@@ -14,13 +14,14 @@ import pytest
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.mcp.types import TextContent
 from ha_mcp.policy.approval_queue import ApprovalQueue
-from ha_mcp.policy.middleware import PolicyMiddleware
 from ha_mcp.policy.model import Policy, Predicate, Rule
+
+from ._middleware_core import gate
 
 CALL = {"radio": "zwave", "command": "zwave_js/network_status"}
 
 
-def radio_server(rule: Rule) -> tuple[FastMCP, list[dict[str, Any]]]:
+def radio_server(*rules: Rule) -> tuple[FastMCP, list[dict[str, Any]]]:
     server = FastMCP("stale-rule-test")
     ran: list[dict[str, Any]] = []
 
@@ -29,12 +30,11 @@ def radio_server(rule: Rule) -> tuple[FastMCP, list[dict[str, Any]]]:
         ran.append({"radio": radio, "command": command})
         return {"ran": True}
 
-    policy = Policy(rules=[rule])
-    server.add_middleware(
-        PolicyMiddleware(
-            policy_provider=lambda: policy, queue=ApprovalQueue(), wait_seconds=0
-        )
-    )
+    @server.tool(name="ha_get_state", annotations={"readOnlyHint": False})
+    async def state(entity_id: str) -> dict[str, bool]:
+        return {"ran": True}
+
+    server.add_middleware(gate(Policy(rules=list(rules)), ApprovalQueue()))
     return server, ran
 
 
@@ -62,7 +62,9 @@ async def test_a_rule_on_a_retired_argument_holds_every_call() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["args.command", "args.*", "args"], ids=["declared", "wildcard", "bare"]
+    "path",
+    ["args.command", "args.*", "args.*~", "args"],
+    ids=["declared", "wildcard", "keys", "bare"],
 )
 async def test_a_rule_that_names_no_retired_argument_gates_only_its_match(
     path: str,
@@ -74,6 +76,30 @@ async def test_a_rule_that_names_no_retired_argument_gates_only_its_match(
         when=[Predicate(path=path, op="eq", value="zwave_js/hard_reset_controller")],
     )
     server, ran = radio_server(rule)
+
+    is_error, _ = await _call(server)
+
+    assert not is_error
+    assert ran == [CALL]
+
+
+async def test_a_retired_argument_of_another_tool_gates_only_that_tool() -> None:
+    """ha_manage_radio declares no entity_id; the rule is ha_get_state's. A
+    rule of its own that does not match makes the gate read its arguments."""
+    server, ran = radio_server(
+        Rule(
+            tool_name="ha_get_state",
+            when=[Predicate(path="args.entity_id", op="eq", value="light.hall")],
+        ),
+        Rule(
+            tool_name="ha_manage_radio",
+            when=[
+                Predicate(
+                    path="args.command", op="eq", value="zwave_js/hard_reset_controller"
+                )
+            ],
+        ),
+    )
 
     is_error, _ = await _call(server)
 
