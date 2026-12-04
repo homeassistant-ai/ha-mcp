@@ -1,8 +1,9 @@
-"""A ``.`` path segment cannot carry a Code Mode ``api_post`` past its blocklists.
+"""Another spelling of a path cannot carry a Code Mode ``api_post`` past its blocklists.
 
 httpx drops ``.`` segments when it joins the endpoint to the ``/api`` base URL,
-so ``./states/...`` would reach the blocked ``states/`` route as written; a spy on
-the client proves a refused call is never sent.
+and Core's router decodes ``%73`` to ``s``, so ``./states/...`` and
+``%73tates/...`` would reach the blocked ``states/`` route; a spy on the client
+proves a refused call is never sent.
 """
 
 from unittest.mock import patch
@@ -47,3 +48,19 @@ async def test_a_dot_in_a_query_value_is_not_a_path_segment(
         )
     sent.assert_awaited_once()
     assert "path segments" not in str(result)
+
+
+async def test_an_encoded_prefix_cannot_reach_a_blocked_route(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Code Mode cannot create a ghost entity by percent-encoding ``states``."""
+    with patch.object(
+        core_client, "guarded_request", wraps=core_client.guarded_request
+    ) as sent:
+        result = await run_custom_tool(
+            core_client,
+            monkeypatch,
+            "await api_post('%73tates/sensor.ghost', {'state': 'on'})",
+        )
+    assert "blocked from the sandbox" in result.get("error", "")
+    sent.assert_not_awaited()
