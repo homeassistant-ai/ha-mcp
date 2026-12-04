@@ -389,15 +389,19 @@ def find_matching_rule(
     """First rule gating this call under a require-approval list, else None.
 
     ``declared`` are the tool's parameter names; with them a rule on an
-    argument the tool no longer takes gates every call (``_reads_retired_argument``).
+    argument the tool no longer takes gates every call no rule matches
+    (``_reads_retired_argument``), with no remember window: that window was
+    set for the calls it used to match, not for every call.
     """
     if policy.rule_effect != "require_approval":
         return None
     for rule in policy.rules:
         if match_rule(rule, tool_name, args):
             return rule
-        if declared is not None and _reads_retired_argument(rule, tool_name, declared):
-            return rule
+    if declared is not None:
+        for rule in policy.rules:
+            if _reads_retired_argument(rule, tool_name, declared):
+                return rule.model_copy(update={"remember_minutes": 0})
     return None
 
 
@@ -408,8 +412,8 @@ def _reads_retired_argument(
 
     Such a rule was written for a parameter the tool has since dropped or
     renamed, and can never match again. Under a require-approval list it gates
-    every call instead (fail closed), and the approval names it, so the
-    operator learns the rule needs rewriting. A ``*`` rule and a path starting
+    every call instead (fail closed), and when no other rule matches the
+    approval names it, so the operator learns the rule needs rewriting. A ``*`` rule and a path starting
     at a wildcard or at ``args`` itself name no argument of one tool.
     """
     if rule.tool_name != tool_name:
