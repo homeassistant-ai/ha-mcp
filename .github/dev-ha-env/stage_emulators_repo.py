@@ -15,7 +15,8 @@ and a Thread border router can be driven live with no hardware:
   directory; it runs Core's ``zha`` on an in-memory zigpy radio.
 
 Push the tree this writes to a branch of your fork and add that branch as an
-app repository in the running Home Assistant. See docs/dev-ha-env.md.
+app repository in the running Home Assistant. A Docker run starts the same
+tree as containers (``run_emulators.py``). See docs/dev-ha-env.md.
 
 usage: stage_emulators_repo.py <out dir> [version]
 
@@ -27,33 +28,103 @@ from __future__ import annotations
 import re
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
-from stage_app_repo import replace_staging
+from staging import replace_staging
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-EMULATORS = Path(__file__).resolve().parent / "emulators"
+SOURCES = Path(__file__).resolve().parent / "emulators"
 ZWAVE_MOCK = REPO_ROOT / "tests" / "zwave_mock"
 MARKER = "name: ha-mcp dev env radio emulators\n"
+ZHA_INSTALLER = "zha_emulated"
 
-_NODE_APP = """FROM {image}
+_NODE = """FROM {image}
 WORKDIR /srv/app
 COPY package.json package-lock.json {script} ./
 RUN npm ci --no-audit --no-fund
 CMD ["node", "{script}"]
 """
-_OTBR_FAKE = """FROM {image}
-WORKDIR /srv/otbr
-COPY otbr_fake.py ./
-CMD ["python3", "-u", "otbr_fake.py"]
+_PYTHON = """FROM {image}
+WORKDIR /srv/app
+COPY {script} ./
+CMD ["python3", "-u", "{script}"]
 """
-_ZHA_INSTALL = (
+_INSTALLER = (
     "FROM {image}\n"
     "COPY zha_emulated /payload/zha_emulated\n"
     "CMD mkdir -p /homeassistant/custom_components"
     " && rm -rf /homeassistant/custom_components/zha_emulated"
     " && cp -r /payload/zha_emulated /homeassistant/custom_components/"
     ' && echo "zha_emulated copied: restart Home Assistant, then add the integration"\n'
+)
+
+
+@dataclass(frozen=True)
+class Emulator:
+    """One app: what it is built from and what it needs from its host."""
+
+    slug: str
+    name: str
+    description: str
+    script: Path | None = None
+    packages: Path | None = None
+    ports: tuple[tuple[int, int], ...] = ()
+    environment: tuple[tuple[str, str], ...] = ()
+    host_network: bool = False
+
+
+def _matter_light(slug: str, letter: str, port: int, discriminator: int) -> Emulator:
+    return Emulator(
+        slug,
+        f"Matter virtual light {letter} (dev env)",
+        "A matter.js on/off light, commissionable over IP; pairing code in the log",
+        script=SOURCES / "matter_device" / "device.mjs",
+        packages=SOURCES / "matter_device",
+        environment=(
+            ("DEVICE_PORT", str(port)),
+            ("DEVICE_DISCRIMINATOR", str(discriminator)),
+            ("DEVICE_PASSCODE", str(20202020 + (1 if letter == "A" else 2))),
+            ("DEVICE_NAME", f"Virtual Light {letter}"),
+            ("DEVICE_SERIAL", f"VIRTUAL-{letter}"),
+            ("DEVICE_STORAGE", "/data/matter-device"),
+        ),
+        host_network=True,
+    )
+
+
+_ZWAVE = "A Z-Wave JS server on the mock controller of zwave-js, one switch node"
+EMULATORS = (
+    Emulator(
+        "zwave_mock",
+        "Z-Wave mock controller, a device joins on inclusion (dev env)",
+        _ZWAVE,
+        script=SOURCES / "zwave_mock" / "server.mjs",
+        packages=ZWAVE_MOCK,
+        ports=((3000, 3000),),
+    ),
+    Emulator(
+        "zwave_mock_b",
+        "Z-Wave mock controller B (dev env)",
+        _ZWAVE,
+        script=ZWAVE_MOCK / "server.mjs",
+        packages=ZWAVE_MOCK,
+        ports=((3000, 3001),),
+    ),
+    _matter_light("matter_device", "A", 5550, 3840),
+    _matter_light("matter_device_b", "B", 5551, 3584),
+    Emulator(
+        "otbr_fake",
+        "OpenThread Border Router REST API (dev env)",
+        "Emulates the border router's REST API for the otbr integration",
+        script=SOURCES / "otbr_fake" / "otbr_fake.py",
+        ports=((8081, 8081),),
+    ),
+    Emulator(
+        ZHA_INSTALLER,
+        "ZHA emulated radio, installer (dev env)",
+        "Copies the zha_emulated integration into the config directory",
+    ),
 )
 
 
@@ -65,40 +136,54 @@ def _pinned(path: Path, pattern: str) -> str:
     return match.group(1)
 
 
-def _config(slug: str, name: str, description: str, extra: str) -> str:
-    version = sys.argv[2] if len(sys.argv) > 2 else "1.0.0"
-    return (
-        f'name: "{name}"\nversion: "{version}"\nslug: "{slug}"\n'
-        f'description: "{description}"\n'
-        "arch:\n  - amd64\n  - aarch64\ninit: false\nboot: manual\n" + extra
-    )
+def _config(emulator: Emulator, version: str) -> str:
+    lines = [
+        f'name: "{emulator.name}"',
+        f'version: "{version}"',
+        f'slug: "{emulator.slug}"',
+        f'description: "{emulator.description}"',
+        "arch:\n  - amd64\n  - aarch64",
+        "init: false",
+        "boot: manual",
+        f"startup: {'services' if emulator.script else 'once'}",
+    ]
+    if emulator.host_network:
+        lines.append("host_network: true")
+    if emulator.ports:
+        lines.append("ports:")
+        lines += [f"  {inside}/tcp: {host}" for inside, host in emulator.ports]
+    if emulator.environment:
+        lines.append("environment:")
+        lines += [f'  {key}: "{value}"' for key, value in emulator.environment]
+    if emulator.slug == "otbr_fake":
+        lines.append("options:\n  dataset: false\nschema:\n  dataset: bool")
+    if emulator.script is None:
+        lines.append("map:\n  - type: homeassistant_config\n    read_only: false")
+    return "\n".join(lines) + "\n"
 
 
-def _node_app(app: Path, config: str, script: Path, package: Path, image: str) -> None:
+def _stage_app(app: Path, emulator: Emulator, node: str, python: str) -> None:
     app.mkdir()
-    (app / "config.yaml").write_text(config)
-    (app / "Dockerfile").write_text(_NODE_APP.format(image=image, script=script.name))
-    shutil.copy(script, app)
-    for name in ("package.json", "package-lock.json"):
-        shutil.copy(package / name, app)
+    script = emulator.script
+    if script is None:
+        dockerfile = _INSTALLER.format(image=python)
+        shutil.copytree(
+            SOURCES / "zha_emulated",
+            app / "zha_emulated",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    else:
+        shutil.copy(script, app)
+        if emulator.packages is None:
+            dockerfile = _PYTHON.format(image=python, script=script.name)
+        else:
+            dockerfile = _NODE.format(image=node, script=script.name)
+            for name in ("package.json", "package-lock.json"):
+                shutil.copy(emulator.packages / name, app)
+    (app / "Dockerfile").write_text(dockerfile)
 
 
-def _matter_config(slug: str, letter: str, port: int, discriminator: int) -> str:
-    return _config(
-        slug,
-        f"Matter virtual light {letter} (dev env)",
-        "A matter.js on/off light, commissionable over IP; pairing code in the log",
-        "startup: services\nhost_network: true\nenvironment:\n"
-        f'  DEVICE_PORT: "{port}"\n'
-        f'  DEVICE_DISCRIMINATOR: "{discriminator}"\n'
-        f'  DEVICE_PASSCODE: "{20202020 + (1 if letter == "A" else 2)}"\n'
-        f'  DEVICE_NAME: "Virtual Light {letter}"\n'
-        f'  DEVICE_SERIAL: "VIRTUAL-{letter}"\n'
-        '  DEVICE_STORAGE: "/data/matter-device"\n',
-    )
-
-
-def _stage(staging: Path) -> None:
+def stage(staging: Path, version: str = "1.0.0") -> None:
     """Write the app repository into the empty ``staging``."""
     node = _pinned(
         REPO_ROOT / "tests" / "test_constants.py", r'^ZWAVE_MOCK_IMAGE = "([^"]+)"'
@@ -108,73 +193,21 @@ def _stage(staging: Path) -> None:
         MARKER + "url: https://github.com/homeassistant-ai/ha-mcp\n"
         "maintainer: dev env\n"
     )
-    for slug, name, port, script in (
-        (
-            "zwave_mock",
-            "Z-Wave mock controller, a device joins on inclusion (dev env)",
-            3000,
-            EMULATORS / "zwave_mock" / "server.mjs",
-        ),
-        (
-            "zwave_mock_b",
-            "Z-Wave mock controller B (dev env)",
-            3001,
-            ZWAVE_MOCK / "server.mjs",
-        ),
-    ):
-        config = _config(
-            slug,
-            name,
-            "A Z-Wave JS server on the mock controller of zwave-js, one switch node",
-            f"startup: services\nports:\n  3000/tcp: {port}\n",
-        )
-        _node_app(staging / slug, config, script, ZWAVE_MOCK, node)
-    matter = EMULATORS / "matter_device"
-    for slug, letter, port, discriminator in (
-        ("matter_device", "A", 5550, 3840),
-        ("matter_device_b", "B", 5551, 3584),
-    ):
-        config = _matter_config(slug, letter, port, discriminator)
-        _node_app(staging / slug, config, matter / "device.mjs", matter, node)
-
-    otbr = staging / "otbr_fake"
-    otbr.mkdir()
-    (otbr / "config.yaml").write_text(
-        _config(
-            "otbr_fake",
-            "OpenThread Border Router REST API (dev env)",
-            "Emulates the border router's REST API for the otbr integration",
-            "startup: services\nports:\n  8081/tcp: 8081\n"
-            "options:\n  dataset: false\nschema:\n  dataset: bool\n",
-        )
-    )
-    (otbr / "Dockerfile").write_text(_OTBR_FAKE.format(image=python))
-    shutil.copy(EMULATORS / "otbr_fake" / "otbr_fake.py", otbr)
-
-    zha = staging / "zha_emulated"
-    zha.mkdir()
-    (zha / "config.yaml").write_text(
-        _config(
-            "zha_emulated",
-            "ZHA emulated radio, installer (dev env)",
-            "Copies the zha_emulated integration into the config directory",
-            "startup: once\nmap:\n  - type: homeassistant_config\n"
-            "    read_only: false\n",
-        )
-    )
-    (zha / "Dockerfile").write_text(_ZHA_INSTALL.format(image=python))
-    shutil.copytree(
-        EMULATORS / "zha_emulated",
-        zha / "zha_emulated",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
+    for emulator in EMULATORS:
+        app = staging / emulator.slug
+        _stage_app(app, emulator, node, python)
+        (app / "config.yaml").write_text(_config(emulator, version))
 
 
 def main() -> None:
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     out = Path(sys.argv[1]).resolve()
-    replace_staging(out, MARKER, _stage)
+    version = sys.argv[2] if len(sys.argv) == 3 else "1.0.0"
+    # Also a Docker image tag: Supervisor builds each app under its version.
+    if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]*", version):
+        sys.exit(f"{version!r} is not a version (use e.g. 1.0.1)")
+    replace_staging(out, REPO_ROOT, MARKER, lambda staging: stage(staging, version))
     print(f"Staged the emulator apps in {out}")
 
 

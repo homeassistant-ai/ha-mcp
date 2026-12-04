@@ -207,9 +207,12 @@ credentials. Don't share the URLs, and don't put anything real in it.
 ## Radios without hardware
 
 The runner has no radio. That is not a reason to leave a radio change
-untested: on a HAOS run, `.github/dev-ha-env/stage_emulators_repo.py` stages
-apps that stand in below Home Assistant's own integrations, each the way its
-upstream tests emulate it.
+untested: emulators stand in below Home Assistant's own integrations, each the
+way its upstream tests emulate it. They are optional and start nothing unless
+asked for.
+
+On a HAOS run they are apps. `.github/dev-ha-env/stage_emulators_repo.py`
+stages them as an app repository:
 
 ```bash
 python3 .github/dev-ha-env/stage_emulators_repo.py /tmp/emulators
@@ -233,3 +236,16 @@ lists their slugs.
 To load a change to an emulator, stage again with a higher version as the
 second argument, push, run `ha_manage_app(action="check_updates")` and update
 the app.
+
+A Docker run has no apps. Start it with `-f emulators=true` and the runner
+builds the same emulators while Home Assistant boots and runs them as
+containers, with the Matter Server (`enable_test_net_dcl` set) beside them. Home
+Assistant reaches them at Docker's bridge gateway, so the set-up column changes
+only in its addresses: `ws://172.17.0.1:3000` and `ws://172.17.0.1:3001` for
+Z-Wave (the flow asks for the URL at once), `ws://172.17.0.1:5580/ws` for
+`matter`, `http://172.17.0.1:8081` for `otbr`. The `zha_emulated` integration
+is copied into the config directory once Home Assistant's container exists;
+`ha_restart` and add it as above. The lights' pairing codes are
+`34970112332` and `33331812334`, and the joining Z-Wave device's PIN is the
+first five digits of its DSK, `45264`. The job log's last step prints the
+emulators' own log.

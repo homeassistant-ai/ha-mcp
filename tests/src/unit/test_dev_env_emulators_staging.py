@@ -14,6 +14,7 @@ from tests.test_constants import ZWAVE_MOCK_IMAGE
 
 _REPO = Path(__file__).resolve().parents[3]
 _SCRIPT = _REPO / ".github" / "dev-ha-env" / "stage_emulators_repo.py"
+_DOCKER_SCRIPT = _REPO / ".github" / "dev-ha-env" / "run_emulators.py"
 
 
 def _stage(out: Path, *version: str) -> subprocess.CompletedProcess[str]:
@@ -91,3 +92,19 @@ def test_staging_again_replaces_its_own_tree_and_refuses_anyone_elses(
     assert refused.returncode != 0
     assert "refusing to empty it" in refused.stderr
     assert (foreign / "keep.txt").read_text() == "mine"
+
+
+def test_a_docker_run_starts_every_documented_emulator(tmp_path: Path) -> None:
+    """An emulator the guide offers that a Docker run would never start."""
+    printed = subprocess.run(
+        [sys.executable, str(_DOCKER_SCRIPT), str(tmp_path), "--print"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+
+    started = {line.split()[-1] for line in printed if line.startswith("docker run")}
+    # zha_emulated is no container there: it is copied into Home Assistant's.
+    containers = {f"devenv-{app}" for app in _documented_apps() - {"zha_emulated"}}
+    assert containers < started
+    assert not list(tmp_path.iterdir())

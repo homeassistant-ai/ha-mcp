@@ -231,8 +231,10 @@ class EmulatedRadio(ControllerApplication):
     async def _move_network_to_channel(
         self, new_channel: int, new_nwk_update_id: int
     ) -> None:
-        self.state.network_info.channel = t.uint8_t(new_channel)
-        self.state.network_info.nwk_update_id = t.uint8_t(new_nwk_update_id)
+        self.state.network_info = self.state.network_info.replace(
+            channel=t.uint8_t(new_channel),
+            nwk_update_id=t.uint8_t(new_nwk_update_id),
+        )
 
     # The network, built where zigpy would load its database.
 
