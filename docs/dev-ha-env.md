@@ -203,3 +203,33 @@ Run it **from your fork only**. The job refuses to run in
 
 Anyone who has a tunnel URL has admin on that instance through the public test
 credentials. Don't share the URLs, and don't put anything real in it.
+
+## Radios without hardware
+
+The runner has no radio. That is not a reason to leave a radio change
+untested: on a HAOS run, `.github/dev-ha-env/stage_emulators_repo.py` stages
+apps that stand in below Home Assistant's own integrations, each the way its
+upstream tests emulate it.
+
+```bash
+python3 .github/dev-ha-env/stage_emulators_repo.py /tmp/emulators
+cd /tmp/emulators && git init -q -b devenv/emulators && git add -A \
+  && git commit -qm emulators && git push -f git@github.com:<you>/ha-mcp devenv/emulators
+```
+
+Then, in the running instance,
+`ha_manage_app(action="add_repository", repository="https://github.com/<you>/ha-mcp#devenv/emulators")`,
+and install and start the apps you need; `ha_get_app(source="available")`
+lists their slugs.
+
+| App | What it runs | Set up Home Assistant |
+|---|---|---|
+| `zwave_mock` | A Z-Wave JS server on zwave-js's mock controller with one switch node. When inclusion starts, a device joins and runs the S2 key exchange; its DSK and PIN are in the app log. An exclusion removes the device that joined last. | `ha_set_integration(domain="zwave_js")`, answered with `intent_custom`, `use_addon: false` and `ws://127.0.0.1:3000` |
+| `zwave_mock_b` | The E2E suite's mock (`tests/zwave_mock`) unchanged, as a second controller. | The same, with `ws://127.0.0.1:3001` |
+| `matter_device`, `matter_device_b` | matter.js virtual on/off lights, commissionable over IP. The pairing code is in the app log. | Install the Matter Server app, set its `enable_test_net_dcl` option, add `matter`, then send `matter/commission` with the code and `network_only: true` |
+| `otbr_fake` | The OpenThread Border Router's REST API, with a network it keeps in memory. | `ha_set_integration(domain="otbr")` with `http://127.0.0.1:8081` |
+| `zha_emulated` | Started once, it copies the `zha_emulated` integration into the config directory and exits. The integration runs Core's `zha` on an in-memory zigpy radio with a coordinator, a light and a switch. | `ha_restart`, then `ha_set_integration(domain="zha_emulated")` |
+
+To load a change to an emulator, stage again with a higher version as the
+second argument, push, run `ha_manage_app(action="check_updates")` and update
+the app.

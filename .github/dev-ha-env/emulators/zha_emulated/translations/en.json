@@ -1,0 +1,14 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Emulated Zigbee network",
+        "description": "Runs Home Assistant's ZHA integration on an in-memory Zigbee network (a coordinator, a dimmable light and a dimmer switch). For development only."
+      }
+    },
+    "abort": {
+      "real_radio_configured": "ZHA is already set up with a real radio.",
+      "single_instance_allowed": "Already configured."
+    }
+  }
+}
