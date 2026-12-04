@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -242,31 +242,73 @@ class ConfigCredentialRedactor:
         return redacted
 
 
-async def redact_blueprint_input_patches(
-    client: Any, patch: list[dict[str, Any]], configs: Iterable[Any]
-) -> None:
-    """Redact, in an edit backup's JSON-Patch, the blueprint inputs that are webhook ids.
-
-    An op on ``/use_blueprint/input/<name>`` carries the value alone, so the
-    backed-up and the live config (``configs``) say which blueprint to render.
-    Does nothing while the flag is off.
-    """
-    ops = [
+def _blueprint_input_ops(patch: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ops that carry blueprint input values: on an input, or the whole
+    ``use_blueprint`` object."""
+    return [
         op
         for op in patch
-        if "value" in op and str(op.get("path")).startswith("/use_blueprint")
+        if "value" in op
+        and (
+            op.get("path") == "/use_blueprint"
+            or str(op.get("path")).startswith("/use_blueprint/input")
+        )
     ]
-    if not ops or not redaction_enabled():
-        return
-    only: set[str] | None = set()
+
+
+async def _patched_webhook_ids(
+    client: Any, read_configs: Callable[[], Awaitable[Iterable[Any]]]
+) -> tuple[set[str] | None, list[str]]:
+    """The webhook ids the configs' blueprints render, or None and why not."""
+    try:
+        configs = list(await read_configs())
+    except Exception:
+        logger.exception("Reading the configs to redact a backup diff failed")
+        return None, ["the backed-up and live configs could not be read"]
+    ids: set[str] = set()
+    reasons: list[str] = []
     for config in configs:
         reference = _blueprint_reference(config) if isinstance(config, dict) else None
         if reference is None:
             continue
         rendered = await _rendered_webhook_ids(client, *reference)
-        if isinstance(rendered, str) or only is None:
-            only = None
+        if isinstance(rendered, str):
+            reasons.append(
+                f"blueprint '{reference[0]}' could not be rendered ({rendered})"
+            )
         else:
-            only |= rendered
+            ids |= rendered
+    return (None if reasons else ids), reasons
+
+
+async def redact_blueprint_input_patches(
+    client: Any,
+    patch: list[dict[str, Any]],
+    read_configs: Callable[[], Awaitable[Iterable[Any]]],
+) -> list[str]:
+    """Redact, in an edit backup's JSON-Patch, the blueprint inputs that are webhook ids.
+
+    An op on ``/use_blueprint/input/<name>`` carries the value alone, so the
+    backed-up and the live config (``read_configs``) say which blueprint to
+    render. They are read only for a patch that has such an op, and only while
+    the flag is on. Returns the warnings for inputs that were all withheld
+    because a blueprint could not be rendered or the configs not read.
+    """
+    ops = _blueprint_input_ops(patch)
+    if not ops or not redaction_enabled():
+        return []
+    only, reasons = await _patched_webhook_ids(client, read_configs)
+    hit = False
     for op in ops:
-        op["value"], _ = _redact_strings(op["value"], only)
+        whole = op["path"] == "/use_blueprint" and isinstance(op["value"], dict)
+        # The blueprint's path stays readable; only its inputs can be an id.
+        holder, key = (op["value"], "input") if whole else (op, "value")
+        if key in holder:
+            holder[key], changed = _redact_strings(holder[key], only)
+            hit = hit or changed
+    if only is None and hit:
+        return [
+            f"redact_secrets: {'; '.join(reasons)}, so the changed blueprint "
+            "input values were redacted"
+        ]
+    return []

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -18,6 +19,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from ha_mcp._vendor.fastmcp import Client
+from ha_mcp.backup_manager import BackupManager
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_SET
 
@@ -337,30 +339,18 @@ async def test_code_mode_reads_a_stored_config_with_the_id_already_redacted(
     assert WEBHOOK_ID not in text
 
 
-@pytest.mark.parametrize(
-    ("item", "key", "changed"),
-    [
-        (_automation(), "['triggers'][0]['webhook_id']", "/triggers/0/webhook_id"),
-        (
-            _from_blueprint("test/webhook.yaml"),
-            "['use_blueprint']['input']['hook']",
-            "/use_blueprint/input/hook",
-        ),
-    ],
-    ids=["a trigger's id", "a blueprint input"],
-)
-async def test_an_edit_backups_diff_carries_no_webhook_id(
+async def _edited_with_a_backup(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    backups: Path,
     item: dict[str, Any],
-    key: str,
-    changed: str,
-) -> None:
-    """The diff names the backed-up id as the value a restore would put back."""
+    **edit: Any,
+) -> str:
+    """Core loads ``item``, the automation tool edits it, and the name of the
+    backup that edit took."""
     monkeypatch.setenv("ENABLE_AUTO_BACKUP", "true")
-    monkeypatch.setenv("HAMCP_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setenv("HAMCP_BACKUP_DIR", str(backups))
     await _write(hass, "blueprints/automation/test/webhook.yaml", _AUTOMATION_BLUEPRINT)
     entity_id = await _load(hass, core_client, monkeypatch, [item])
     _, read = await _call(
@@ -376,8 +366,8 @@ async def test_an_edit_backups_diff_carries_no_webhook_id(
         {
             "entity_id": entity_id,
             "config_hash": read["config_hash"],
-            "python_transform": f"config{key} = 'the-new-id'",
             "MandatoryBPS": False,
+            **edit,
         },
     )
     _, listed = await _call(
@@ -387,15 +377,117 @@ async def test_an_edit_backups_diff_carries_no_webhook_id(
         {"scope": "edits", "action": "list"},
     )
     (backup,) = listed["data"]["backups"]
+    return str(backup["name"])
+
+
+@pytest.mark.parametrize(
+    ("item", "key", "changed", "redact", "reads"),
+    [
+        (
+            _automation(),
+            "['triggers'][0]['webhook_id']",
+            "/triggers/0/webhook_id",
+            True,
+            1,
+        ),
+        (
+            _from_blueprint("test/webhook.yaml"),
+            "['use_blueprint']['input']['hook']",
+            "/use_blueprint/input/hook",
+            True,
+            2,
+        ),
+        (
+            _from_blueprint("test/webhook.yaml"),
+            "['use_blueprint']['input']['hook']",
+            "/use_blueprint/input/hook",
+            False,
+            1,
+        ),
+    ],
+    ids=["a trigger's id", "a blueprint input", "a blueprint input, redaction off"],
+)
+async def test_an_edit_backups_diff_carries_no_webhook_id(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    item: dict[str, Any],
+    key: str,
+    changed: str,
+    redact: bool,
+    reads: int,
+) -> None:
+    """The diff names the backed-up id as the value a restore would put back.
+
+    The configs are read a second time only to tell which blueprint input is a
+    webhook id, so not with redaction off or for a diff without such an input.
+    """
+    backup = await _edited_with_a_backup(
+        hass,
+        core_client,
+        monkeypatch,
+        tmp_path / "backups",
+        item,
+        python_transform=f"config{key} = 'the-new-id'",
+    )
+
+    with patch.object(
+        BackupManager,
+        "snapshot_comparison",
+        autospec=True,
+        side_effect=BackupManager.snapshot_comparison,
+    ) as comparison:
+        text, diff = await _call(
+            core_client,
+            monkeypatch,
+            "ha_manage_backup",
+            {"scope": "edits", "action": "diff", "backup_name": backup},
+            redact=redact,
+        )
+
+    assert [op["path"] for op in diff["data"]["patch"]] == [changed]
+    assert (WEBHOOK_ID in text) is not redact
+    assert comparison.await_count == reads
+
+
+async def test_a_diff_whose_blueprint_no_longer_renders_withholds_its_inputs_and_says_why(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which blueprint the backup was built from stays readable."""
+    backup = await _edited_with_a_backup(
+        hass,
+        core_client,
+        monkeypatch,
+        tmp_path / "backups",
+        _from_blueprint("test/webhook.yaml"),
+        take_control_of_blueprint=True,
+    )
+    await _write(
+        hass,
+        "blueprints/automation/test/webhook.yaml",
+        _AUTOMATION_BLUEPRINT.replace("    light:\n", "    light:\n    added:\n"),
+    )
+    await hass.services.async_call("automation", "reload", blocking=True)
 
     text, diff = await _call(
         core_client,
         monkeypatch,
         "ha_manage_backup",
-        {"scope": "edits", "action": "diff", "backup_name": backup["name"]},
+        {"scope": "edits", "action": "diff", "backup_name": backup},
     )
 
-    assert [op["path"] for op in diff["data"]["patch"]] == [changed]
+    (restored,) = [
+        op["value"] for op in diff["data"]["patch"] if op["path"] == "/use_blueprint"
+    ]
+    assert restored == {
+        "path": "test/webhook.yaml",
+        "input": {"hook": REDACTED_SET, "light": REDACTED_SET},
+    }
+    assert any("test/webhook.yaml" in w for w in diff["warnings"])
     assert WEBHOOK_ID not in text
 
 

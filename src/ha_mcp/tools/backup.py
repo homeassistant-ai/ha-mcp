@@ -473,11 +473,15 @@ async def _dispatch_edits_action(
         return await _edits_view(mgr, scope, action, backup_name)
     if action == "diff":
         response = await _edits_diff(mgr, scope, action, backup_name)
-        if patch := response["data"].get("patch"):
+
+        async def configs() -> tuple[Any, Any]:
             snapshot, live = await mgr.snapshot_comparison(str(backup_name))
-            await redact_blueprint_input_patches(
-                client, patch, (snapshot["config"], live)
-            )
+            return snapshot["config"], live
+
+        if warnings := await redact_blueprint_input_patches(
+            client, response["data"].get("patch") or [], configs
+        ):
+            response["warnings"] = [*response.get("warnings", []), *warnings]
         return response
     if action == "restore":
         return await _edits_restore(mgr, scope, action, backup_name)
