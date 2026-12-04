@@ -30,7 +30,10 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
+    ObjectSelector,
+    ObjectSelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     TextSelector,
@@ -821,6 +824,54 @@ async def test_subentry_form_reads_help_under_its_subentry_type(
     assert [
         (m["category"], m["integration"]) for m in seen["frontend/get_translations"]
     ] == [("config_subentries", [_DOMAIN])]
+    assert open_flow_ids(hass) == []
+
+
+_HEADERS = ObjectSelector(
+    ObjectSelectorConfig(
+        fields={
+            "key": {"selector": {"text": {}}, "required": True},
+            "value": {"selector": {"text": {}}},
+        },
+        multiple=True,
+    )
+)
+
+
+def _object_form(flow: ConfigSubentryFlow) -> SubentryFlowResult:
+    """A form with key/value list fields (an object selector's ``fields``
+    mapping), on its own and inside a section (#3304)."""
+    return flow.async_show_form(
+        step_id="user",
+        data_schema=vol.Schema(
+            {
+                vol.Required("host"): TextSelector(),
+                vol.Optional("headers"): _HEADERS,
+                vol.Required("advanced"): section(
+                    vol.Schema({vol.Optional("headers"): _HEADERS})
+                ),
+            }
+        ),
+    )
+
+
+async def test_an_object_selectors_fields_are_not_read_as_a_sections(
+    hass: HomeAssistant, tools: IntegrationTools, mount: Mount
+) -> None:
+    entry = mount(subentries={"conversation": _subentry(_object_form)})
+
+    resp = await tools.ha_get_integration(
+        entry_id=entry.entry_id, **_subentry_read("conversation")
+    )
+
+    fields = resp["subentry_schema"]["fields"]
+    assert [f["name"] for f in fields] == ["host", "headers", "advanced"]
+    assert fields[0]["description"] == "Ollama server."
+    assert fields[1]["type"] == "object"
+    assert set(fields[1]["fields"]) == {"key", "value"}
+    nested = fields[2]["fields"][0]
+    assert nested["type"] == "object"
+    assert set(nested["fields"]) == {"key", "value"}
     assert open_flow_ids(hass) == []
 
 

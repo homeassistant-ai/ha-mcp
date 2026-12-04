@@ -172,6 +172,14 @@ _UNTYPED_NOTE = (
 )
 
 
+def _section_fields(field: dict[str, Any]) -> list[dict[str, Any]]:
+    """The fields of a section, as ``compact_field`` lists them. Any other
+    field's ``fields`` is a selector's own setting, such as an object
+    selector's mapping of its key/value sub-fields (#3304), and is no
+    section."""
+    return field["fields"] if field.get("type") == "section" else []
+
+
 def _with_help(
     fields: list[dict[str, Any]],
     help_text: dict[str, dict[str, str]],
@@ -182,7 +190,7 @@ def _with_help(
         key = f"{prefix}{field['name']}"
         for kind, text in help_text.get(key, {}).items():
             field.setdefault(kind, text)
-        _with_help(field.get("fields", []), help_text, f"{field['name']}.")
+        _with_help(_section_fields(field), help_text, f"{field['name']}.")
 
 
 def _translated_selects(
@@ -218,7 +226,7 @@ def _put_labels(
         key = f"{prefix}{field['name']}"
         if key in labels:
             field["option_labels"] = labels[key]
-        _put_labels(field.get("fields", []), labels, f"{field['name']}.")
+        _put_labels(_section_fields(field), labels, f"{field['name']}.")
 
 
 async def _with_option_labels(
