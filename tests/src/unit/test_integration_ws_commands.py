@@ -455,7 +455,7 @@ class TestSend:
         ("listen", "warning"),
         [
             (0, "pass listen=<seconds> (ws_listen in ha_set_integration)"),
-            (0.2, "was still sending events when the 0.2 s listen window ended"),
+            (0.2, "still held its subscription when the 0.2 s listen window ended"),
         ],
     )
     async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
