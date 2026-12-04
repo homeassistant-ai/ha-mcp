@@ -2,7 +2,8 @@
 
 Turns Home Assistant's answers to a flow submit (a 400/422 body, a form
 with ``errors``, an ``abort`` step) into structured ``ToolError``s, and holds
-the reconfigure outcome vocabulary those errors carry.
+the reconfigure outcome vocabulary those errors carry and the check of the
+reconfigure arguments.
 """
 
 import logging
@@ -524,3 +525,33 @@ async def raise_flow_abort(
             },
         )
     )
+
+
+def reject_reconfigure_conflicts(
+    reconfigure: bool, guards: dict[str, Any], domain: str | None, enabled: bool | None
+) -> None:
+    """Only reconfigure takes the identity guards, and it takes no domain or enabled."""
+    if reconfigure and (domain is not None or enabled is not None):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "Reconfigure mode requires entry_id; do not "
+                "combine it with domain or enabled",
+                context={"domain": domain, "enabled": enabled},
+            )
+        )
+    rejected = sorted(name for name, value in guards.items() if value is not None)
+    if rejected and not reconfigure:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "These parameters require reconfigure=True and were rejected: "
+                + ", ".join(rejected),
+                suggestions=[
+                    "Pass reconfigure=True to use the identity safeguards of the "
+                    "official reconfigure flow."
+                ],
+                # Not "ignored": the call was rejected and nothing ran.
+                context={"rejected_parameters": rejected},
+            )
+        )

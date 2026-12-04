@@ -51,19 +51,6 @@ async def zha_entry(hass: HomeAssistant, network: LightNetworkRadio) -> MockConf
     return entry
 
 
-def _device_id(hass: HomeAssistant, entry: MockConfigEntry, ieee: str) -> str:
-    device = dr.async_get(hass).async_get_device_by_identifier(
-        ("zha", ieee), entry.entry_id
-    )
-    assert device is not None
-    return device.id
-
-
-@pytest.fixture
-def light_id(hass: HomeAssistant, zha_entry: MockConfigEntry) -> str:
-    return _device_id(hass, zha_entry, IEEE)
-
-
 def _general(
     network: LightNetworkRadio, cluster_id: int, command: foundation.GeneralCommand
 ) -> list[Any]:
@@ -74,15 +61,15 @@ def _general(
     ]
 
 
-async def test_a_device_target_is_sent_as_its_ieee_address(
-    radio: RadioTools, network: LightNetworkRadio, light_id: str
+async def test_an_attribute_of_the_device_named_by_its_ieee_is_read(
+    radio: RadioTools, network: LightNetworkRadio, zha_entry: MockConfigEntry
 ) -> None:
     """The light's On/Off attribute is read over the air and comes back."""
     out = await radio.ha_manage_radio(
         radio="zigbee",
         command="zha/devices/clusters/attributes/value",
-        device_id=light_id,
         data={
+            "ieee": IEEE,
             "endpoint_id": ENDPOINT,
             "cluster_id": OnOff.cluster_id,
             "cluster_type": "in",
@@ -98,21 +85,22 @@ async def test_a_device_target_is_sent_as_its_ieee_address(
     assert reads[0].attribute_ids == [OnOff.AttributeDefs.on_off.id]
 
 
-async def test_permit_through_a_device_names_its_address(
+async def test_permit_through_the_coordinator_says_its_events_were_dropped(
     hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
 ) -> None:
-    """Joining opens through the coordinator, which Core gets by IEEE address."""
-    coordinator_id = _device_id(hass, zha_entry, COORDINATOR_IEEE)
-
-    with received(hass, "zha/devices/permit") as core:
+    """Joining opens through the coordinator, named by its IEEE address. The
+    command holds a subscription for its events, which listen=0 does not
+    collect: the reply says so, and the subscription is closed."""
+    with received(hass, "zha/devices/permit", "unsubscribe_events") as core:
         out = await radio.ha_manage_radio(
             radio="zigbee",
             command="zha/devices/permit",
-            device_id=coordinator_id,
-            data={"duration": 30},
+            data={"ieee": COORDINATOR_IEEE, "duration": 30},
         )
 
     assert out["success"] is True
+    assert "pass listen=<seconds>" in out["warnings"][0]
+    assert len(core["unsubscribe_events"]) == 1
     assert [
         (msg["duration"], str(msg["ieee"])) for msg in core["zha/devices/permit"]
     ] == [(30, COORDINATOR_IEEE)]
@@ -144,51 +132,87 @@ async def test_a_network_backup_restores_as_core_returned_it(
 
 
 async def test_a_topology_scan_returns_without_an_answer(
-    radio: RadioTools, zha_entry: MockConfigEntry
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
 ) -> None:
-    """Core starts the scan and never answers ``zha/topology/update``."""
-    with patch.object(Topology, "scan", AsyncMock()) as scan:
+    """Core starts the scan and never answers ``zha/topology/update``; no
+    release is sent for a command that opens no subscription."""
+    with (
+        patch.object(Topology, "scan", AsyncMock()) as scan,
+        received(hass, "unsubscribe_events") as core,
+    ):
         async with asyncio.timeout(5):
             out = await radio.ha_manage_radio(
                 radio="zigbee", command="zha/topology/update"
             )
 
     assert out["success"] is True
-    assert "goes unseen" in out["warnings"][0]
+    assert "raised no error within" in out["warnings"][0]
     scan.assert_awaited_once()
+    assert core["unsubscribe_events"] == []
 
 
-async def test_a_topology_scan_with_a_device_target_is_not_sent(
-    radio: RadioTools, light_id: str
+async def test_a_topology_scan_core_refuses_is_its_refusal(
+    hass: HomeAssistant,
+    read_only_client: HomeAssistantClient,
+    zha_entry: MockConfigEntry,
+) -> None:
+    """Core refuses the scan at once, so the short wait reads its answer; no
+    release is sent for a command that opens no subscription."""
+    with (
+        patch.object(Topology, "scan", AsyncMock()) as scan,
+        received(hass, "unsubscribe_events") as core,
+        pytest.raises(ToolError) as exc,
+    ):
+        await RadioTools(read_only_client).ha_manage_radio(
+            radio="zigbee", command="zha/topology/update"
+        )
+
+    assert error_of(exc)["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
+    scan.assert_not_called()
+    assert core["unsubscribe_events"] == []
+
+
+async def test_a_topology_scan_with_data_is_refused_by_cores_schema(
+    radio: RadioTools, zha_entry: MockConfigEntry
 ) -> None:
     with (
         patch.object(Topology, "scan", AsyncMock()) as scan,
         pytest.raises(ToolError) as exc,
     ):
         await radio.ha_manage_radio(
-            radio="zigbee", command="zha/topology/update", device_id=light_id
-        )
-
-    assert "takes no data" in str(exc.value)
-    scan.assert_not_called()
-
-
-async def test_a_device_of_another_integration_is_not_a_zigbee_device(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    radio: RadioTools,
-    zha_entry: MockConfigEntry,
-) -> None:
-    other = MockConfigEntry(domain="demo")
-    other.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=other.entry_id, identifiers={("demo", "lamp")}
-    )
-
-    with pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(
-            radio="zigbee", command="zha/device", device_id=device.id
+            radio="zigbee", command="zha/topology/update", data={"ieee": IEEE}
         )
 
     assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "not a ZHA Zigbee device" in error_of(exc)["message"]
+    scan.assert_not_called()
+
+
+async def test_a_device_is_removed_through_zhas_service_with_confirm(
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
+) -> None:
+    """``zha.remove`` exists only as a service; it runs with confirm."""
+    devices = dr.async_get(hass)
+    assert (
+        devices.async_get_device_by_identifier(("zha", IEEE), zha_entry.entry_id)
+        is not None
+    )
+
+    with pytest.raises(ToolError):
+        await radio.ha_manage_radio(
+            radio="zigbee", command="zha.remove", data={"ieee": IEEE}
+        )
+    assert (
+        devices.async_get_device_by_identifier(("zha", IEEE), zha_entry.entry_id)
+        is not None
+    )
+
+    out = await radio.ha_manage_radio(
+        radio="zigbee", command="zha.remove", data={"ieee": IEEE}, confirm=True
+    )
+    await hass.async_block_till_done()
+
+    assert out["success"] is True
+    assert (
+        devices.async_get_device_by_identifier(("zha", IEEE), zha_entry.entry_id)
+        is None
+    )

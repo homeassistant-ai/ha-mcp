@@ -19,17 +19,18 @@ for the ``states`` capability). Both helpers return ``None`` to mean "component
 unavailable — use the legacy path"; a component that answers authoritatively
 returns its payload (with ``device`` possibly ``None`` for "no such device").
 
-``device_get`` also carries an opt-in per-device entity join: with ``include_entities`` the
-component returns the device's ``config/entity_registry/list``-shaped rows as a
-SIBLING ``entities`` key, so a single-device lookup no longer dumps the whole
-entity registry to list one device's entities. The join is additive within
-schema_version 1, so the server tolerates its absence rather than depending on a
-version bump. An older ``device_get`` that predates the param never round-trips
-the entities half — the extra field is rejected by the command's
-``PREVENT_EXTRA`` base schema, surfacing as an error that maps to the ``None``
-miss — and, belt-and-suspenders, a response that carries the device but no
-``entities`` key is treated the same: fall back to the legacy
-``config/entity_registry/list`` for the entity half. Neither breaks the call.
+``device_get`` also carries an opt-in per-device entity join: with
+``include_entities`` the component returns the device's
+``config/entity_registry/list``-shaped rows as a SIBLING ``entities`` key, so a
+single-device lookup no longer dumps the whole entity registry to list one
+device's entities. The join is additive within schema_version 1, so the server
+tolerates its absence rather than depending on a version bump. An older
+``device_get`` that predates the param never round-trips the entities half — the
+extra field is rejected by the command's ``PREVENT_EXTRA`` base schema, surfacing
+as an error that maps to the ``None`` miss — and a response that carries the
+device but no ``entities`` key means the same. Each caller decides what that
+miss means: ``ha_get_device`` falls back to the legacy registries, the scene
+capture refuses.
 """
 
 from __future__ import annotations

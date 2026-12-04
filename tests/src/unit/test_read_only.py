@@ -817,14 +817,14 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         "save_as",
     },
     "ha_manage_radio": {
-        # The radio, the device target and the command's fields are sent
-        # only with the inspected ``command``, whose writes are blocked
-        # before they run, so none is independently write-capable.
-        # ``confirm`` only unlocks commands that are all writes.
+        # The radio and the command's fields are sent only with the
+        # inspected ``command``, whose writes are blocked before they run,
+        # so none is independently write-capable. ``listen`` only decides
+        # how long a sent command's events are collected; ``confirm`` only
+        # unlocks commands that are all writes.
         "radio",
-        "device_id",
-        "entity_id",
         "data",
+        "listen",
         "confirm",
     },
     "ha_manage_updates": {
