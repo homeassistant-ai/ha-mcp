@@ -19,13 +19,15 @@ import sys
 import time
 from pathlib import Path
 
-from stage_emulators_repo import EMULATORS, ZHA_INSTALLER, Emulator, stage
+from stage_emulators_repo import (
+    EMULATORS,
+    TEST_CONSTANTS,
+    ZHA_INSTALLER,
+    Emulator,
+    pinned,
+    stage,
+)
 
-# The Matter Server app's image, started with the option the test lights need.
-MATTER_SERVER = [
-    *("docker", "run", "-d", "--name", "devenv-matter-server", "--network", "host"),
-    *("-e", "ENABLE_TEST_NET_DCL=true", "ghcr.io/matter-js/matterjs-server:stable"),
-]
 # How long the copy of zha_emulated waits for Home Assistant's container.
 _HA_WAIT_SECONDS = 1800
 
@@ -52,7 +54,13 @@ def commands(staged: Path) -> list[list[str]]:
         if emulator.slug != ZHA_INSTALLER
         for command in _run(emulator, staged)
     ]
-    return [*started, MATTER_SERVER]
+    # The Matter Server, with the option the lights' test certificates need.
+    matter_server = [
+        *("docker", "run", "-d", "--name", "devenv-matter-server"),
+        *("--network", "host", "-e", "ENABLE_TEST_NET_DCL=true"),
+        pinned(TEST_CONSTANTS, r'^MATTER_SERVER_IMAGE = "([^"]+)"'),
+    ]
+    return [*started, matter_server]
 
 
 def _home_assistant() -> str | None:

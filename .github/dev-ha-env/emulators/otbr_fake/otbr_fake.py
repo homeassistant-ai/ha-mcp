@@ -447,7 +447,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.send_header("Allow", ", ".join(sorted(methods)) + ", OPTIONS")
             self.end_headers()
-            return log(f"OPTIONS {self.path} -> 204")
+            log(f"OPTIONS {self.path} -> 204")
+            return
         if self.command not in methods:
             self._error(405)
             return

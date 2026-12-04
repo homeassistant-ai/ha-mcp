@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.test_constants import ZWAVE_MOCK_IMAGE
+from tests.test_constants import MATTER_SERVER_IMAGE, ZWAVE_MOCK_IMAGE
 
 _REPO = Path(__file__).resolve().parents[3]
 _SCRIPT = _REPO / ".github" / "dev-ha-env" / "stage_emulators_repo.py"
@@ -106,5 +106,5 @@ def test_a_docker_run_starts_every_documented_emulator(tmp_path: Path) -> None:
     started = {line.split()[-1] for line in printed if line.startswith("docker run")}
     # zha_emulated is no container there: it is copied into Home Assistant's.
     containers = {f"devenv-{app}" for app in _documented_apps() - {"zha_emulated"}}
-    assert containers < started
+    assert started == containers | {MATTER_SERVER_IMAGE}
     assert not list(tmp_path.iterdir())

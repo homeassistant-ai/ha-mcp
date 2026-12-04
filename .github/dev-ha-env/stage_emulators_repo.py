@@ -36,6 +36,7 @@ from staging import replace_staging
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCES = Path(__file__).resolve().parent / "emulators"
 ZWAVE_MOCK = REPO_ROOT / "tests" / "zwave_mock"
+TEST_CONSTANTS = REPO_ROOT / "tests" / "test_constants.py"
 MARKER = "name: ha-mcp dev env radio emulators\n"
 ZHA_INSTALLER = "zha_emulated"
 
@@ -128,8 +129,8 @@ EMULATORS = (
 )
 
 
-def _pinned(path: Path, pattern: str) -> str:
-    """The image a tracked file pins, so the apps follow the repository's pins."""
+def pinned(path: Path, pattern: str) -> str:
+    """The image a tracked file pins, so the emulators follow the repository's pins."""
     match = re.search(pattern, path.read_text(encoding="utf-8"), re.MULTILINE)
     if match is None:
         sys.exit(f"{path} no longer holds the image pin this script reads")
@@ -185,10 +186,8 @@ def _stage_app(app: Path, emulator: Emulator, node: str, python: str) -> None:
 
 def stage(staging: Path, version: str = "1.0.0") -> None:
     """Write the app repository into the empty ``staging``."""
-    node = _pinned(
-        REPO_ROOT / "tests" / "test_constants.py", r'^ZWAVE_MOCK_IMAGE = "([^"]+)"'
-    )
-    python = _pinned(REPO_ROOT / "Dockerfile", r"^ARG PYTHON_BASE=(\S+)")
+    node = pinned(TEST_CONSTANTS, r'^ZWAVE_MOCK_IMAGE = "([^"]+)"')
+    python = pinned(REPO_ROOT / "Dockerfile", r"^ARG PYTHON_BASE=(\S+)")
     (staging / "repository.yaml").write_text(
         MARKER + "url: https://github.com/homeassistant-ai/ha-mcp\n"
         "maintainer: dev env\n"

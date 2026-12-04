@@ -50,7 +50,7 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
 await node.start();
 
 const { manualPairingCode, qrPairingCode } = node.state.commissioning.pairingCodes;
-console.log(`[device] ${name}: port ${port}, discriminator ${discriminator}, passcode ${passcode}, storage ${storagePath}`);
+console.log(`[device] ${name}: port ${port}, discriminator ${discriminator}, storage ${storagePath}`);
 console.log(`[device] commissioned: ${node.lifecycle.isCommissioned}`);
 console.log(`[device] manual pairing code: ${manualPairingCode}`);
 console.log(`[device] QR code text: ${qrPairingCode}`);
