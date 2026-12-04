@@ -262,6 +262,46 @@ async def test_inputs_are_withheld_when_a_template_builds_the_webhook_id(
     assert WEBHOOK_ID not in text
 
 
+async def test_a_number_a_template_builds_the_webhook_id_from_is_withheld_too(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Withholding only the text inputs would leave the pin that is the credential."""
+    await _write(
+        hass,
+        "blueprints/automation/test/pin.yaml",
+        "blueprint:\n"
+        "  name: Pin\n"
+        "  domain: automation\n"
+        "  input:\n"
+        "    pin:\n"
+        "      name: Pin\n"
+        "trigger_variables:\n"
+        "  pin: !input pin\n"
+        "triggers:\n"
+        "  - trigger: webhook\n"
+        '    webhook_id: "hook_{{ pin }}"\n'
+        "    local_only: false\n"
+        "actions:\n"
+        "  - stop: done\n",
+    )
+    item = {
+        "id": CONFIG_ID,
+        "alias": "Pin webhook",
+        "use_blueprint": {"path": "test/pin.yaml", "input": {"pin": 12345678}},
+    }
+    entity_id = await _load(hass, core_client, monkeypatch, [item])
+
+    text, structured = await _call(
+        core_client, monkeypatch, "ha_config_get_automation", {"entity_id": entity_id}
+    )
+
+    assert structured["config"]["use_blueprint"]["input"] == {"pin": REDACTED_SET}
+    assert any("test/pin.yaml" in w for w in structured["warnings"])
+    assert "12345678" not in text
+
+
 async def test_a_script_blueprints_webhook_input_is_redacted(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,

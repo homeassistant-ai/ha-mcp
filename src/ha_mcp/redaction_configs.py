@@ -150,20 +150,25 @@ async def _rendered_webhook_ids(
     return ids
 
 
-def _redact_strings(value: Any, only: set[str] | None) -> tuple[Any, bool]:
-    """``value`` with its strings in ``only`` (all of them when None) replaced."""
-    if isinstance(value, str):
-        hit = bool(value) and not is_sentinel(value) and (only is None or value in only)
-        return (sentinel_for(value), True) if hit else (value, False)
+def _redact_values(value: Any, only: set[str] | None) -> tuple[Any, bool]:
+    """``value`` with its strings in ``only`` replaced, and whether any was.
+
+    ``only`` None withholds every value: a number or a boolean too, since a
+    template can build a webhook id from one.
+    """
     if isinstance(value, dict):
-        pairs = {key: _redact_strings(item, only) for key, item in value.items()}
+        pairs = {key: _redact_values(item, only) for key, item in value.items()}
         return (
             {key: item for key, (item, _) in pairs.items()},
             any(hit for _, hit in pairs.values()),
         )
     if isinstance(value, list):
-        items = [_redact_strings(item, only) for item in value]
+        items = [_redact_values(item, only) for item in value]
         return [item for item, _ in items], any(hit for _, hit in items)
+    if value is None or value == "" or is_sentinel(value):
+        return value, False
+    if only is None or (isinstance(value, str) and value in only):
+        return sentinel_for(value), True
     return value, False
 
 
@@ -245,7 +250,7 @@ class ConfigCredentialRedactor:
     ) -> Any:
         """The inputs with those that become a webhook id replaced."""
         only = ids | rendered if isinstance(rendered, set) else None
-        redacted, hit = _redact_strings(blueprint_input, only)
+        redacted, hit = _redact_values(blueprint_input, only)
         self.changed = self.changed or hit
         if only is None and hit:
             warning = (
@@ -325,7 +330,7 @@ async def redact_blueprint_input_patches(
         # The blueprint's path stays readable; only its inputs can be an id.
         holder, key = (op["value"], "input") if whole else (op, "value")
         if key in holder:
-            holder[key], changed = _redact_strings(holder[key], only)
+            holder[key], changed = _redact_values(holder[key], only)
             hit = hit or changed
     if only is None and hit:
         return [
