@@ -17,7 +17,6 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
-from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
@@ -177,9 +176,6 @@ async def test_a_state_without_a_friendly_name_is_shown_by_its_entity_id(
     assert hit["friendly_name"] == "sensor.bed_light_level"
 
 
-@pytest.mark.skipif(
-    not hasattr(llm, "rank_name_match"), reason="Core's name rank is 2026.12"
-)
 async def test_equal_scores_follow_cores_name_rank(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,

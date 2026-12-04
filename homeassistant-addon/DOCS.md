@@ -24,8 +24,7 @@ Full features and documentation: https://github.com/homeassistant-ai/ha-mcp
 
    [![Add Repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhomeassistant-ai%2Fha-mcp)
 
-   Or manually add this repository URL in Settings → Apps → Install app → ⋮ → Repositories
-   (Settings → Add-ons → Add-on store before Home Assistant 2026.2):
+   Or manually add this repository URL in Settings → Apps → Install app → ⋮ → Repositories:
    ```text
    https://github.com/homeassistant-ai/ha-mcp
    ```
@@ -47,6 +46,8 @@ Full features and documentation: https://github.com/homeassistant-ai/ha-mcp
    put it in brackets: `http://[2001:db8::10]:9583/private_...`.
 
 5. **Configure your AI client** using one of the options below
+
+To let `ha_manage_app` use another app's web UI (for example File editor or Terminal & SSH), also install the HA-MCP integration from the Marketplace: Supervisor opens Ingress sessions for Home Assistant, not for apps, so the app reaches them through the integration. Without it, `ha_manage_app` can still reach an app's own exposed port.
 
 ---
 
@@ -240,9 +241,9 @@ See [Cloudflared app documentation](https://github.com/homeassistant-apps/app-cl
 
 ---
 
-## Use from Home Assistant's own AI (Home Assistant 2026.10+)
+## Use from Home Assistant's own AI
 
-On Home Assistant 2026.10 or newer, the app announces itself to the
+The app announces itself to the
 **Model Context Protocol** integration. **Settings → Devices & services**
 shows it as discovered; select **Add** and confirm. Its tools then become an
 API that Home Assistant conversation agents can select under
@@ -376,7 +377,7 @@ Text that is added to the MCP server instructions, which every AI assistant rece
 
 Keep it short: every client receives the whole text on each connection, and it adds to that client's context. Do not put secrets in it, since every connected client can read it.
 
-When empty, nothing is added. It is meant to be set by you — through this option, the web settings UI or the `HAMCP_CUSTOM_INSTRUCTIONS` env var — so it carries the same trust as your own client instructions or memory files. The developer tools refuse to change it. An agent that can edit this app's options (for example through `ha_manage_app`) could still change it, so restrict that tool with a security policy if that matters to you. Some MCP clients do not pass server instructions to the model, so check that yours does.
+When empty, nothing is added. It is meant to be set by you — through this option, the web settings UI or the `HAMCP_CUSTOM_INSTRUCTIONS` env var — so it carries the same trust as your own client instructions or memory files. The developer tools refuse to change it. An agent that can edit this app's options (for example through `ha_manage_app` on a server running outside this app; the app's own server refuses) could still change it, so restrict that tool with a security policy if that matters to you. Some MCP clients do not pass server instructions to the model, so check that yours does.
 
 Requires app restart to take effect; clients see the new text after they reconnect.
 

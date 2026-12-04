@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import sys
 from collections.abc import Iterator
@@ -46,12 +47,16 @@ NON_PYTHON = (
     "pyproject.toml",
     ".github/**/*.yml",
     ".github/**/*.yaml",
-    "**/manifest.json",
-    "**/*.sh",
     "lefthook.yml",
     "homeassistant-addon*/**/*.yaml",
     "sgconfig.yml",
 )
+# Found anywhere in the repository, outside the directories below.
+NON_PYTHON_ANYWHERE = re.compile(r"manifest\.json|.*\.sh")
+PRUNED = frozenset({".git", ".venv", "node_modules"})
+# At the root, or under ``.claude``: other checkouts and scratch files, which
+# are not this repository's and may name anything.
+PRUNED_ROOTS = frozenset({"worktree", "local", ".claude/worktrees"})
 HA_HOOK = re.compile(
     r"^(async_setup.*|async_unload.*|async_remove.*|async_migrate.*|async_step_.*|"
     r"async_get_options_flow|async_get_config_entry_diagnostics|async_reset_.*|"
@@ -94,6 +99,19 @@ def _python(repo: Path, patterns: tuple[str, ...]) -> list[Path]:
         for path in sorted(tree.rglob("*.py"))
         if "_vendor" not in path.parts and "skills-vendor" not in path.parts
     ]
+
+
+def _anywhere(repo: Path) -> Iterator[Path]:
+    for directory, subdirs, names in os.walk(repo):
+        here = Path(directory).relative_to(repo)
+        subdirs[:] = [
+            name
+            for name in subdirs
+            if name not in PRUNED and (here / name).as_posix() not in PRUNED_ROOTS
+        ]
+        yield from (
+            repo / here / name for name in names if NON_PYTHON_ANYWHERE.fullmatch(name)
+        )
 
 
 def _definitions(tree: ast.Module) -> Iterator[tuple[str, bool]]:
@@ -324,7 +342,8 @@ def test_only_names(repo: Path) -> list[str]:
                 for pattern in NON_PYTHON
                 for path in repo.glob(pattern)
                 if ".venv" not in path.parts and "node_modules" not in path.parts
-            ],
+            ]
+            + list(_anywhere(repo)),
             comments=False,
         )
     )

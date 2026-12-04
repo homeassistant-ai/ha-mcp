@@ -18,6 +18,7 @@
         "recorder",
         "search",
         "system_log",
+        "template",
         "trace"
     ],
     "categories": [
@@ -39,7 +40,7 @@
         "mcp>=1.24.0",
         "ruamel.yaml>=0.18.0",
         "voluptuous-openapi>=0.4.1",
-        "ha-mcp==9.3.0"
+        "ha-mcp==9.4.0"
     ],
-    "version": "9.3.0"
+    "version": "9.4.0"
 }

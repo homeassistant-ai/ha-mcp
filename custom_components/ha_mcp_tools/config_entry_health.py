@@ -77,8 +77,7 @@ def _rate(
     if module_id is None:
         return {
             "status": "unavailable",
-            "reason": "The installed frontend rates no config entry health "
-            "(the integration health dialog arrives with Home Assistant 2026.12).",
+            "reason": _NOT_FOUND,
         }
     name = _export_with(build, module_id, "issue_domain")
     shared = _fetched(build, replies)

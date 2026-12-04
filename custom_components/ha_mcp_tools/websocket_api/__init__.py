@@ -43,12 +43,19 @@ the info handshake carries no capability entry:
   found/missing onto its per-id error contract.
 * ``ha_mcp_tools/blueprint_get`` — the full body of one installed blueprint
   (``{metadata, config, yaml}``), which core's ``blueprint/list`` never returns (it
-  serves only ``{metadata}``). The path is jailed under
-  ``<config>/blueprints/<domain>/`` (symlink-safe containment, mirroring the
+  serves only ``{metadata}``). The path is jailed under the folder of Core's
+  blueprint store for the domain (symlink-safe containment, mirroring the
   file-tool jail) and the file read + parse run off the event loop in the async
   prep. ``!input`` markers are preserved; every other custom tag (``!secret`` /
   ``!include`` / …) is neutralized to ``None`` at load time, so no resolved
   secret plaintext can ever reach the body.
+* ``ha_mcp_tools/blueprint_validate``, ``ha_mcp_tools/blueprint_consumers``,
+  ``ha_mcp_tools/blueprint_domains`` and ``ha_mcp_tools/blueprint_yaml`` — Core's
+  compatibility check of a blueprint before ``blueprint/save``, which skips it,
+  the entities built on a blueprint, which ``search/related`` cannot list for a
+  template blueprint, the domains Core keeps blueprint stores for, and a
+  blueprint as Core has loaded it (Core's dump: ``!include`` and ``!env_var``
+  already resolved, unlike ``blueprint_get``). See ``blueprint_checks.py``.
 * ``ha_mcp_tools/device_get`` — one device registry entry by id
   (``{device: <DeviceEntry.dict_repr> | None}``), so a single-device lookup no
   longer pulls the entire device registry. The body is core's
@@ -143,7 +150,7 @@ the info handshake carries no capability entry:
 * ``ha_mcp_tools/flow_format`` — a flow step as Home Assistant 2026.12's
   ``llm.flow.format_result`` formats it (titles, field labels and help, errors,
   menu labels, progress, create-entry and abort texts), with the translations
-  Core's own config and repairs tools use; ``supported: false`` before 2026.12.
+  Core's own config and repairs tools use.
   See ``flow_format.py``.
 * ``ha_mcp_tools/flow_record`` — what a config, options, subentry or Repairs
   fix flow in progress was started for (its handler, source, entry and issue
@@ -408,7 +415,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .. import (
+    app_ingress,
     automation_config,
+    blueprint_checks,
     config_entry_health,
     config_file_items,
     config_keys,
@@ -636,6 +645,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *config_file_items.command_specs(vol),
         *loaded_config.command_specs(vol),
         *recorder_status.command_specs(vol),
+        *blueprint_checks.command_specs(vol),
         *registry_name_search.command_specs(),
         *dashboard_cards_ws.command_specs(vol),
         *_oauth_callback_specs(),
@@ -645,6 +655,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *core_log_window.command_specs(vol),
         *core_log_records.command_specs(vol),
         *supervisor_log.command_specs(vol),
+        *app_ingress.command_specs(vol),
         *log_time_window.command_specs(vol),
     ]
 

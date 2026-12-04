@@ -12,6 +12,7 @@ from ...client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
+from ...core_floor import core_floor_warning
 from ..component_api import (
     DEVICE_REGISTRY_CHILD_SEMANTICS,
     component_supports,
@@ -294,6 +295,8 @@ class OverviewMixin(SearchToolsBase):
                     }
                 )
             result["system_info"] = system_info
+            if floor_warning := core_floor_warning(config.get("version")):
+                result.setdefault("warnings", []).append(floor_warning)
             if "system_summary" in result:
                 result["system_summary"]["version"] = config.get("version") or "unknown"
         except Exception as e:

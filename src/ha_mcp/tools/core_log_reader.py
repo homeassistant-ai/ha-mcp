@@ -168,15 +168,10 @@ async def core_log_window(
         if reason := (config.get("logging") or {}).get("log_file_disabled_reason"):
             return CoreLogWindow("", False, warning=warning, disabled_reason=reason)
         raise
-    headers = None
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    if reply and reply.get("journal") and records:
-        headers = await _record_headers(client, page.text)
     return CoreLogWindow(
         page.text,
         page.has_more,
         page.first_cursor,
         warning=warning,
-        headers=headers,
         requested_lines=requested,
     )

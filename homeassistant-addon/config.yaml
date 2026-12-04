@@ -1,8 +1,10 @@
 name: "Home Assistant MCP Server"
 description: "AI assistant integration for Home Assistant via Model Context Protocol (MCP)"
-version: "9.3.0"
+version: "9.4.0"
 slug: "ha_mcp"
 url: "https://github.com/homeassistant-ai/ha-mcp"
+# Level with hacs.json: Supervisor offers no install or update below it.
+homeassistant: "2026.12.0b0"
 arch:
   - aarch64 # 64-bit ARM (Raspberry Pi 4+, modern ARM devices)
   - amd64 # 64-bit x86 (most PCs and servers)
@@ -29,7 +31,7 @@ hassio_api: true
 # via live test — `default` returns 403 for both. See #1116.
 hassio_role: manager
 # Announces this server to Home Assistant's Model Context Protocol
-# integration (Core 2026.10+); src/ha_mcp/app_discovery.py posts the URL to
+# integration; src/ha_mcp/app_discovery.py posts the URL to
 # /discovery when the server starts.
 discovery:
   - mcp

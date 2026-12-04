@@ -3,6 +3,229 @@
 <!-- version list -->
 
 
+## v9.4.0 (2026-12-03)
+
+### Added
+
+- Require Home Assistant 2026.12 and use its native Core paths
+  ([#3282](https://github.com/homeassistant-ai/ha-mcp/pull/3282))
+- Deprecate the Local stdio installation method
+  ([#3259](https://github.com/homeassistant-ai/ha-mcp/pull/3259))
+- **search**: Use Core search and find entity references in integration settings
+  ([#3266](https://github.com/homeassistant-ai/ha-mcp/pull/3266))
+- Require config_hash to replace an existing dashboard, automation, script or scene
+  ([#3257](https://github.com/homeassistant-ai/ha-mcp/pull/3257))
+- **addon**: Check the Cloudflare Access JWT on requests through Cloudflare
+  ([#3260](https://github.com/homeassistant-ai/ha-mcp/pull/3260))
+- Run single automation actions and wait for a trigger, as the automation editor does (#2632)
+  ([#3239](https://github.com/homeassistant-ai/ha-mcp/pull/3239))
+- **panel**: Let a shortcut focus the pending approvals list
+  ([#3254](https://github.com/homeassistant-ai/ha-mcp/pull/3254))
+- Integration flows in progress, manifest, entry settings and entry health
+  ([#3242](https://github.com/homeassistant-ai/ha-mcp/pull/3242))
+- Read raw logs through the component with bounded pages, journal selectors and exact time windows
+  ([#3232](https://github.com/homeassistant-ai/ha-mcp/pull/3232))
+- Page every Logbook read in the recorder and return Core's fields (#2632)
+  ([#3229](https://github.com/homeassistant-ai/ha-mcp/pull/3229))
+- Page recorded history inside Core and close the history, logs-manage and trace gaps (#2632)
+  ([#3227](https://github.com/homeassistant-ai/ha-mcp/pull/3227))
+- Serve bundled skills through the MCP Skills extension
+  ([#3237](https://github.com/homeassistant-ai/ha-mcp/pull/3237))
+- Native Energy preferences and Settings > Energy meter suggestions in ha_manage_energy_prefs
+  ([#3235](https://github.com/homeassistant-ai/ha-mcp/pull/3235))
+- Add compact automation config hash read
+  ([#3202](https://github.com/homeassistant-ai/ha-mcp/pull/3202))
+- Flow texts from Home Assistant's own flow formatter, and what can be created
+  ([#3225](https://github.com/homeassistant-ai/ha-mcp/pull/3225))
+- Hidden and enabled for entity lists in ha_set_entity, an opt-in compact reply, and per-entity backups for lists
+  ([#3197](https://github.com/homeassistant-ai/ha-mcp/pull/3197))
+- **i18n**: Add Turkish (tr) translation
+  ([#3222](https://github.com/homeassistant-ai/ha-mcp/pull/3222))
+- Use Home Assistant 2026.12's new Core paths in the existing tools
+  ([#3219](https://github.com/homeassistant-ai/ha-mcp/pull/3219))
+- Add Read Only Mode switch for embedded server
+  ([#3102](https://github.com/homeassistant-ai/ha-mcp/pull/3102))
+- **i18n**: Add Brazilian Portuguese (pt-BR) translation
+  ([#3160](https://github.com/homeassistant-ai/ha-mcp/pull/3160))
+- **component**: Report a pending server install in ha_dev_manage_server info
+  ([#3195](https://github.com/homeassistant-ai/ha-mcp/pull/3195))
+- Warn when issue reports come through Home Assistant’s LLM API
+  ([#3215](https://github.com/homeassistant-ai/ha-mcp/pull/3215))
+
+### Changed
+
+- **i18n**: Clarify reader-addressing samples for new locales
+  ([#3224](https://github.com/homeassistant-ai/ha-mcp/pull/3224))
+- Clarify which MCP endpoint external clients should use
+  ([#3214](https://github.com/homeassistant-ai/ha-mcp/pull/3214))
+
+### Fixed
+
+- Send a forwarded LLM API result's structured content once
+  ([#3255](https://github.com/homeassistant-ai/ha-mcp/pull/3255))
+- Name exposed entities as Home Assistant shows them
+  ([#3248](https://github.com/homeassistant-ai/ha-mcp/pull/3248))
+- Refuse file and backup tool calls on a file that defines a hidden item, and give ha_delete_file a post-action (#2632)
+  ([#3196](https://github.com/homeassistant-ai/ha-mcp/pull/3196))
+- Read YAML-defined automations and scripts from Home Assistant's loaded config (#3192)
+  ([#3236](https://github.com/homeassistant-ai/ha-mcp/pull/3236))
+- **scripts**: Let Core judge script configs and keep config ids in their path (#2632)
+  ([#3204](https://github.com/homeassistant-ai/ha-mcp/pull/3204))
+- Reach Supervisor through Core from the embedded server and over the app's socket
+  ([#3226](https://github.com/homeassistant-ai/ha-mcp/pull/3226))
+- Support Home Assistant 2026.12 and run the beta Docker lane on PRs
+  ([#3212](https://github.com/homeassistant-ai/ha-mcp/pull/3212))
+- Clarify the embedded startup notification and link to integration settings
+  ([#3211](https://github.com/homeassistant-ai/ha-mcp/pull/3211))
+
+---
+<details>
+<summary>Internal Changes</summary>
+
+
+### Changed
+
+- Resolve the server pip spec through one rule
+  ([#3223](https://github.com/homeassistant-ai/ha-mcp/pull/3223))
+
+### Fixed
+
+- **ci**: Keep the app's option sections in the HAOS bake and key the image on them
+  ([#3267](https://github.com/homeassistant-ai/ha-mcp/pull/3267))
+- **deps**: Require uncalled-for 0.6.3 and free each finished test's Home Assistant and MCP server
+  ([#3252](https://github.com/homeassistant-ai/ha-mcp/pull/3252))
+- **i18n**: Accept Turkish prefix percentages during locale sync
+  ([#3233](https://github.com/homeassistant-ai/ha-mcp/pull/3233))
+
+### Chores
+
+- Sync tool docs after merge [skip ci]
+  ([`e0912fb`](https://github.com/homeassistant-ai/ha-mcp/commit/e0912fbaea1a26f10a8e8a92d375960199d07fc7))
+- Sync ratchet baselines after merge [skip ci]
+  ([`0d1416d`](https://github.com/homeassistant-ai/ha-mcp/commit/0d1416d62d6a53ab0bcbda16158ed1a98bf60f27))
+- **deps**: Update ghcr.io/home-assistant/home-assistant docker tag to v2026.12.0
+  ([#3287](https://github.com/homeassistant-ai/ha-mcp/pull/3287))
+- Machine-translate locale updates
+  ([`e055e1e`](https://github.com/homeassistant-ai/ha-mcp/commit/e055e1ee74c59f3a9df564b8de9dddc9ed9fd9cb))
+- Sync ratchet baselines after merge [skip ci]
+  ([`7446232`](https://github.com/homeassistant-ai/ha-mcp/commit/7446232a15b939ea7263d49f4326a4e19e462ae3))
+- Machine-translate locale updates
+  ([`559cd24`](https://github.com/homeassistant-ai/ha-mcp/commit/559cd241381f1dbfeb4142b3d6670c1d317d4840))
+- Sync tool docs after merge [skip ci]
+  ([`8e1c659`](https://github.com/homeassistant-ai/ha-mcp/commit/8e1c65913bbb57f47705d1f2e514c6d40e08ab34))
+- Sync ratchet baselines after merge [skip ci]
+  ([`f73fd14`](https://github.com/homeassistant-ai/ha-mcp/commit/f73fd149e1c96f6d6c5d90dfa1b3cc40b3ea6968))
+- Sync tool docs after merge [skip ci]
+  ([`64a0587`](https://github.com/homeassistant-ai/ha-mcp/commit/64a05870ef9742019739edc466d72a0a8c1a5a1a))
+- Sync ratchet baselines after merge [skip ci]
+  ([`95e07e6`](https://github.com/homeassistant-ai/ha-mcp/commit/95e07e6c302221363cf77aa1a18809e569553194))
+- Sync ratchet baselines after merge [skip ci]
+  ([`096223d`](https://github.com/homeassistant-ai/ha-mcp/commit/096223dbd1700b02a86214f928dee40c167c56fa))
+- Sync ratchet baselines after merge [skip ci]
+  ([`cccc740`](https://github.com/homeassistant-ai/ha-mcp/commit/cccc7403cda785518d6a40ef0738d6a63e8f0dfe))
+- Sync tool docs after merge [skip ci]
+  ([`7c69732`](https://github.com/homeassistant-ai/ha-mcp/commit/7c69732bf54324c44c96218a45092aeda1d24ce9))
+- Machine-translate locale updates
+  ([`fd8ce35`](https://github.com/homeassistant-ai/ha-mcp/commit/fd8ce356224ed567a235201f8affe48057dd14a8))
+- Sync tool docs after merge [skip ci]
+  ([`54742a2`](https://github.com/homeassistant-ai/ha-mcp/commit/54742a2ea188d3f416531f85be25742f0dcf4964))
+- Sync ratchet baselines after merge [skip ci]
+  ([`b23f06c`](https://github.com/homeassistant-ai/ha-mcp/commit/b23f06ca1e324741cc9e60b244257e4e242eb744))
+- Sync tool docs after merge [skip ci]
+  ([`3877230`](https://github.com/homeassistant-ai/ha-mcp/commit/38772308a635afc4f5dfeb409ce4124d66cf5080))
+- **deps**: Update dependency fastmcp-slim to v4.2.4
+  ([#3246](https://github.com/homeassistant-ai/ha-mcp/pull/3246))
+- **deps**: Update src/ha_mcp/resources/skills-vendor digest to 5fd2fd3
+  ([#3245](https://github.com/homeassistant-ai/ha-mcp/pull/3245))
+- **deps**: Update dependency renovatebot/renovate to v44.257.9
+  ([#3247](https://github.com/homeassistant-ai/ha-mcp/pull/3247))
+- Sync tool docs after merge [skip ci]
+  ([`3fa2ebd`](https://github.com/homeassistant-ai/ha-mcp/commit/3fa2ebd7f3fd43964aefbfd136a1d400096baee2))
+- Sync tool docs after merge [skip ci]
+  ([`6f68ffd`](https://github.com/homeassistant-ai/ha-mcp/commit/6f68ffda96f29c18760face2e5166ae366134715))
+- Sync tool docs after merge [skip ci]
+  ([`286cdb0`](https://github.com/homeassistant-ai/ha-mcp/commit/286cdb0a4140fe5a64723c6d5bb4daa02d577f15))
+- Sync ratchet baselines after merge [skip ci]
+  ([`1a80f90`](https://github.com/homeassistant-ai/ha-mcp/commit/1a80f90d124ba5b3468e07ba9842e4e6919700a2))
+- Sync ratchet baselines after merge [skip ci]
+  ([`7324f84`](https://github.com/homeassistant-ai/ha-mcp/commit/7324f8414da01683340d994557836d14395a46b4))
+- Sync tool docs after merge [skip ci]
+  ([`c26d868`](https://github.com/homeassistant-ai/ha-mcp/commit/c26d868fbb60eb2ee41676df654b24dae68a6e89))
+- Machine-translate locale updates
+  ([`1ced2f9`](https://github.com/homeassistant-ai/ha-mcp/commit/1ced2f9181857edf94cb5df901b465cb148bbed7))
+- Sync tool docs after merge [skip ci]
+  ([`3b1819d`](https://github.com/homeassistant-ai/ha-mcp/commit/3b1819ddfaf350e578d5d8d4b6fca3bc0a9b1fe7))
+- Sync ratchet baselines after merge [skip ci]
+  ([`56be8b8`](https://github.com/homeassistant-ai/ha-mcp/commit/56be8b8fa2c19eab8d69c999085f470f0c40135e))
+- **deps**: Update dependency fastmcp-slim to v4.2.3
+  ([#3231](https://github.com/homeassistant-ai/ha-mcp/pull/3231))
+- Sync tool docs after merge [skip ci]
+  ([`6edcece`](https://github.com/homeassistant-ai/ha-mcp/commit/6edcece7be3d04939a800b8419832b4e1f38c885))
+- Sync ratchet baselines after merge [skip ci]
+  ([`3d2c89b`](https://github.com/homeassistant-ai/ha-mcp/commit/3d2c89bcbd1de96ce83d721820ce4c170275fe86))
+- Sync ratchet baselines after merge [skip ci]
+  ([`dd37fae`](https://github.com/homeassistant-ai/ha-mcp/commit/dd37fae3a6316d70127a4a93d129fda77bb7c5c8))
+- Sync tool docs after merge [skip ci]
+  ([`3d15285`](https://github.com/homeassistant-ai/ha-mcp/commit/3d152856db27e008bc9967776ccd51baba7594d7))
+- Sync ratchet baselines after merge [skip ci]
+  ([`89594a6`](https://github.com/homeassistant-ai/ha-mcp/commit/89594a65a11c50919a738f0f98965e299164b456))
+- Sync tool docs after merge [skip ci]
+  ([`5e11623`](https://github.com/homeassistant-ai/ha-mcp/commit/5e116232d37c2557ae9f7bb7148b678e2331a932))
+- **addon**: Promote webhook-proxy dev -> stable 3.0.6
+  ([#3228](https://github.com/homeassistant-ai/ha-mcp/pull/3228))
+- Sync ratchet baselines after merge [skip ci]
+  ([`edba5b2`](https://github.com/homeassistant-ai/ha-mcp/commit/edba5b263cd2bcc798451c3be529f4e577a00106))
+- Sync tool docs after merge [skip ci]
+  ([`4a8fea1`](https://github.com/homeassistant-ai/ha-mcp/commit/4a8fea1aed1f2661ca5ae0a6fbc6922e341d9716))
+- Sync ratchet baselines after merge [skip ci]
+  ([`e346e28`](https://github.com/homeassistant-ai/ha-mcp/commit/e346e28deb6b0fa29ba95a89ca631db26bb7375c))
+- Machine-translate locale updates
+  ([`a74c062`](https://github.com/homeassistant-ai/ha-mcp/commit/a74c062760a64b470a4e9a184897058e9473b569))
+- Sync tool docs after merge [skip ci]
+  ([`413defc`](https://github.com/homeassistant-ai/ha-mcp/commit/413defc2c7e4d2cd8cab814c2877aa79a30f9e0e))
+- Sync ratchet baselines after merge [skip ci]
+  ([`4657c25`](https://github.com/homeassistant-ai/ha-mcp/commit/4657c25ee77547a5a7aa78b911f62f7266ec93c5))
+- Sync ratchet baselines after merge [skip ci]
+  ([`9af804f`](https://github.com/homeassistant-ai/ha-mcp/commit/9af804fa54a2c01bf71a127986764d92fd83668c))
+- Sync ratchet baselines after merge [skip ci]
+  ([`193aa15`](https://github.com/homeassistant-ai/ha-mcp/commit/193aa15874f77d6c0dc286675a814c410aa7dabf))
+- **server**: Remove unreachable handler around policy middleware registration
+  ([#3220](https://github.com/homeassistant-ai/ha-mcp/pull/3220))
+- Sync tool docs after merge [skip ci]
+  ([`57856e6`](https://github.com/homeassistant-ai/ha-mcp/commit/57856e6923fdb5b82740efd493a4c5a2035fabee))
+- Sync ratchet baselines after merge [skip ci]
+  ([`d36612f`](https://github.com/homeassistant-ai/ha-mcp/commit/d36612f260021b21e2ecf2e5a2a8cc1c6a97eb23))
+- Sync ratchet baselines after merge [skip ci]
+  ([`ce55f3e`](https://github.com/homeassistant-ai/ha-mcp/commit/ce55f3ee5069f47221b2ad0bb802c7da53ed3edc))
+- **addon**: Publish version 9.3.0 [skip ci]
+  ([`b264612`](https://github.com/homeassistant-ai/ha-mcp/commit/b2646124658caa13acf70daf167c4d7ea2457a61))
+
+### Continuous Integration
+
+- Move the ARM64 lanes and mirror job off Ubuntu 24.04
+  ([#3278](https://github.com/homeassistant-ai/ha-mcp/pull/3278))
+- **deps**: Bump the github-actions group with 3 updates
+  ([#3277](https://github.com/homeassistant-ai/ha-mcp/pull/3277))
+
+### Testing
+
+- Scan only this checkout and run unit tests with worksteal
+  ([#3279](https://github.com/homeassistant-ai/ha-mcp/pull/3279))
+- Fail the scan on the server-answer rule; trim tests/AGENTS.md
+  ([#3264](https://github.com/homeassistant-ai/ha-mcp/pull/3264))
+- Log at INFO in the unit suite
+  ([#3265](https://github.com/homeassistant-ai/ha-mcp/pull/3265))
+- Scan custom_components once per hass setup
+  ([#3261](https://github.com/homeassistant-ai/ha-mcp/pull/3261))
+- Fail a test that leaves a job running in Core's executor
+  ([#3258](https://github.com/homeassistant-ai/ha-mcp/pull/3258))
+- Settle scene reloads and use a distinctive approval PIN
+  ([#3250](https://github.com/homeassistant-ai/ha-mcp/pull/3250))
+- Turn asyncio debug mode off for unit tests outside the cross-thread modules
+  ([#3241](https://github.com/homeassistant-ai/ha-mcp/pull/3241))
+</details>
+
+
 ## v9.3.0 (2026-11-25)
 
 ### Added

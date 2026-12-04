@@ -273,6 +273,22 @@ def _files(tmp_path: Path, files: dict[str, str]) -> Path:
         ),
         pytest.param(
             {
+                "src/ha_mcp/a.py": "def probe():\n    pass\n",
+                "worktree/other/scripts/run.sh": "python -c probe\n",
+            },
+            True,
+            id="named-only-in-another-checkout",
+        ),
+        pytest.param(
+            {
+                "src/ha_mcp/a.py": "def probe():\n    pass\n",
+                "scripts/local/run.sh": "python -c probe\n",
+            },
+            False,
+            id="named-in-a-nested-folder-called-local",
+        ),
+        pytest.param(
+            {
                 "src/ha_mcp/a.py": "class Tool(Base):\n    def probe(self):\n        pass\n"
             },
             False,

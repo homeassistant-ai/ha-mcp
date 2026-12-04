@@ -38,9 +38,8 @@ loopback streamable HTTP with Home Assistant's shared ``mcp`` SDK (the manifest
 requires ``mcp>=1.24.0``, so 1.x or 2.x), never ha-mcp's vendored copy. Every SDK import here
 is lazy and the first one runs on the executor.
 
-The tool list is fetched on every ``async_get_api_instance`` call. Before Home
-Assistant 2026.11 that is every conversation turn; from 2026.11 Core keeps the
-instance for the whole conversation, so a newly exposed or registered tool
+The tool list is fetched on every ``async_get_api_instance`` call. Core keeps
+the instance for the whole conversation, so a newly exposed or registered tool
 shows up in the next conversation. Each tool call opens a short-lived
 stateless session (the in-process server serves ``stateless_http=True``) and
 checks the tool is still exposed before calling it, so hiding a tool takes
@@ -655,8 +654,8 @@ async def _forward_tool_call(
 ) -> JsonObjectType | None:
     """Forward one tool call over loopback and dump the result for the agent.
 
-    The tool list the agent holds can be a conversation old (Core 2026.11+
-    keeps the API instance), so exposure is read again here: None means the
+    The tool list the agent holds can be a conversation old (Core keeps the
+    API instance), so exposure is read again here: None means the
     tool is no longer exposed.
     """
     try:
@@ -759,8 +758,8 @@ class HaMcpLlmApi(llm.API):
     ) -> llm.APIInstance:
         """Fetch the current tool list and return an API instance.
 
-        Core asks once per turn, or from 2026.11 once per conversation (see
-        the module docstring); the server's own initialize ``instructions``
+        Core asks once per conversation (see the module docstring); the
+        server's own initialize ``instructions``
         become the API prompt, so the agent gets the same guidance every MCP
         client gets.
         """

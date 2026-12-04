@@ -102,12 +102,12 @@ class TestWithoutTheMarketplace:
     async def test_a_core_without_the_marketplace_is_a_missing_component(
         self, tools: HacsTools
     ) -> None:
-        """Core older than 2026.11 has no ``marketplace/*`` command; nothing
-        falls back to the HACS integration."""
+        """With the Marketplace not loaded, Core has no ``marketplace/*``
+        command; nothing falls back to the HACS integration."""
         body = await rejected_call_body(tools.ha_get_hacs_info(action="search"))
         assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
         assert body["ha_error_code"] == "unknown_command"
-        assert any("2026.11" in s for s in suggestions(body))
+        assert any("why the Marketplace is not loaded" in s for s in suggestions(body))
 
     async def test_an_unloaded_marketplace_keeps_cores_answer(
         self,

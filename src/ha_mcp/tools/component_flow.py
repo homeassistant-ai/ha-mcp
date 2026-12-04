@@ -109,11 +109,10 @@ async def core_flow_step(
     abort text as ``description``. ``path`` is the flow's place in
     ``strings.json`` (``config``, ``options``, ``config_subentries.<type>`` or
     ``issues.<key>.fix_flow``) and ``placeholders`` a fix flow's issue
-    placeholders. ``None`` whenever the component does not format it: Home
-    Assistant before 2026.12, no component or one without ``flow_format``,
-    a failed or unanswered command (a failed component read counts as no
-    component), a flow no longer at that form or menu, or a flow whose
-    integration Core does not know."""
+    placeholders. ``None`` whenever the component does not format it: no
+    component or one without ``flow_format``, a failed or unanswered command
+    (a failed component read counts as no component), a flow no longer at
+    that form or menu, or a flow whose integration Core does not know."""
     head, _, rest = path.partition(".")
     manager = _MANAGER_OF_PATH.get(head)
     if manager is None or not isinstance(step.get("flow_id"), str):

@@ -123,8 +123,8 @@ async def flow_client(
     core_client: HomeAssistantClient,
 ) -> HomeAssistantClient:
     """``core_client``, once as is and once on a ``hass`` that also answers
-    ``ha_mcp_tools/*``. On Home Assistant 2026.12 the component formats a
-    flow's texts with Core's own formatter, so a flow test covers both routes."""
+    ``ha_mcp_tools/*``. The component formats a flow's texts with Core's own
+    formatter, so a flow test covers both routes."""
     if request.param == "with_component":
         from custom_components.ha_mcp_tools import websocket_api
 
@@ -134,14 +134,10 @@ async def flow_client(
 
 def formats_flow_texts(hass: HomeAssistant) -> bool:
     """Whether a flow's texts come from Core's own formatter here: the
-    component's commands are registered and Core ships ``llm.flow``
-    (Home Assistant 2026.12)."""
+    component's commands are registered."""
     from homeassistant.components import websocket_api
-    from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 
-    return (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12) and (
-        "ha_mcp_tools/flow_format" in hass.data[websocket_api.DOMAIN]
-    )
+    return "ha_mcp_tools/flow_format" in hass.data[websocket_api.DOMAIN]
 
 
 @pytest.fixture

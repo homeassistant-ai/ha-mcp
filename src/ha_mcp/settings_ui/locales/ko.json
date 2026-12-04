@@ -268,6 +268,8 @@
     "common.none": "(없음)",
     "notice.restart.addon": "⚠ 변경 사항이 저장되었습니다. 적용하려면 \"Restart app (add-on)\"을 클릭하세요. 비활성화된 도구는 다음 시작 시 MCP 도구 목록에서 제거됩니다. 그 후 AI 클라이언트에서 도구 목록을 새로고침하고(Claude Desktop 커스텀 커넥터의 경우 연결 해제 후 재연결, claude_desktop_config.json의 서버의 경우 Claude Desktop을 종료 후 다시 실행) 새 대화를 시작하세요. 앱만 다시 시작해서는 클라이언트의 캐시된 목록이 새로고침되지 않습니다.",
     "notice.restart.embedded": "⚠ 변경 사항이 저장되었습니다. 프로세스 내 통합을 다시 불러오려면 \"Restart HA-MCP Server\"를 클릭하세요. 그 후 AI 클라이언트에서 MCP 도구 목록을 새로고침하고(Claude Desktop 커스텀 커넥터의 경우 연결 해제 후 재연결, claude_desktop_config.json의 서버의 경우 Claude Desktop을 종료 후 다시 실행) 새 대화를 시작하세요.",
+    "notice.stdio.deprecated": "로컬 stdio는 더 이상 권장되지 않으며 지원되지 않습니다. 설정을 내보낸 후 HA-MCP 통합(권장) 또는 기타 지원되는 설치 방식으로 전환하세요.",
+    "notice.stdio.migrate": "마이그레이션 가이드",
     "notice.restart.sidecar": "⚠ 변경 사항이 저장되었습니다. 적용하려면 MCP 클라이언트를 완전히 종료 후 다시 실행하세요. 비활성화된 도구는 다음 시작 시 MCP 도구 목록에서 제거됩니다. 그 후 새 대화를 시작하세요.",
     "notice.restart.standalone": "⚠ 변경 사항이 저장되었습니다. ha-mcp 프로세스를 다시 시작한 후 AI 클라이언트에서 MCP 도구 목록을 새로고침하고(Claude Desktop 커스텀 커넥터의 경우 연결 해제 후 재연결, claude_desktop_config.json의 서버의 경우 Claude Desktop을 종료 후 다시 실행) 새 대화를 시작하세요.",
     "server.sidecar.confirm_disable": "⚠ 설정 서버를 영구히 비활성화할까요?\n\n서버를 중지하고 다시 시작하지 못하도록 표시 파일을 기록합니다. 다시 사용하려면 ~/.ha-mcp/settings_ui_disabled를 삭제하고 HA_MCP_DISABLE_SETTINGS_UI를 해제하세요. 계속할까요?",

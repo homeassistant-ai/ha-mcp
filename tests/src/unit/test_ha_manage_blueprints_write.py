@@ -3,30 +3,28 @@
 Core's ``blueprint/save`` and ``blueprint/import`` write and read blueprint
 files in the test's config directory; ``import`` downloads through Core's own
 importer, with the URLs it fetches served by ``aioclient_mock``. The tool maps
-Core's failures onto its error codes, applies the ``min_version`` gate ``save``
-skips, and captures a snapshot before a write replaces an installed file.
+Core's failures onto its error codes, asks Core through the component for the
+compatibility check ``save`` skips, and captures a snapshot before a write
+replaces an installed file.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
-from ha_mcp.client.rest_client import (
-    HomeAssistantClient,
-    HomeAssistantConnectionError,
-)
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
 from ._blueprint_actions_core import (
-    BARE_YAML,
     BEDTIME,
     BEDTIME_V2,
+    FUTURE,
     MOTION,
     MOTION_V2,
     PATH,
@@ -43,8 +41,6 @@ _URL = "https://example.com/motion.yaml"
 _URL_PATH = "example.com/motion.yaml"
 _SCRIPT_URL = "https://example.com/bedtime.yaml"
 _SCRIPT_URL_PATH = "example.com/bedtime.yaml"
-_FUTURE = BARE_YAML + "  homeassistant:\n    min_version: 9999.1.0\n"
-_PAST = BARE_YAML + "  homeassistant:\n    min_version: 2020.1.0\n"
 
 
 async def _save(client: HomeAssistantClient, **params: Any) -> dict[str, Any]:
@@ -92,14 +88,11 @@ async def test_save_new_path_sends_neither_source_url_nor_override(
 
     result = await _save(core_client, path=PATH, yaml=MOTION)
 
-    assert result == {
-        "success": True,
-        "data": {
-            "domain": "automation",
-            "path": PATH,
-            "overrides_existing": False,
-            "message": "Blueprint saved.",
-        },
+    assert result["data"] == {
+        "domain": "automation",
+        "path": PATH,
+        "overrides_existing": False,
+        "message": "Blueprint saved.",
     }
     assert frames(sent, "blueprint/save") == [
         {"type": "blueprint/save", "domain": "automation", "path": PATH, "yaml": MOTION}
@@ -221,13 +214,15 @@ async def test_save_core_cannot_write_is_service_call_failed(
 
 
 async def test_save_refuses_a_blueprint_this_home_assistant_cannot_run(
-    hass: HomeAssistant, core_client: HomeAssistantClient, sent: AsyncMock
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, sent: AsyncMock
 ) -> None:
-    """blueprint/save skips the min_version gate import applies, so the tool
-    applies it itself, with Core's wording."""
+    """blueprint/save skips the check blueprint/import reports, so the tool
+    asks Core for it through the component and refuses with Core's verdict."""
     await set_up_core(hass)
 
-    body = await rejected_call_body(_save(core_client, path=PATH, yaml=_FUTURE))
+    body = await rejected_call_body(
+        _save(component_core_client, path=PATH, yaml=FUTURE)
+    )
 
     assert body["error"]["code"] == "VALIDATION_FAILED"
     assert "Requires at least Home Assistant 9999.1.0" in body["error"]["message"]
@@ -235,45 +230,47 @@ async def test_save_refuses_a_blueprint_this_home_assistant_cannot_run(
     assert await installed_text(hass, "automation", PATH) is None
 
 
-async def test_save_proceeds_when_min_version_is_satisfied(
-    hass: HomeAssistant, core_client: HomeAssistantClient, sent: AsyncMock
-) -> None:
-    await set_up_core(hass)
-    with patch.object(core_client, "get_config", wraps=core_client.get_config) as asked:
-        result = await _save(core_client, path=PATH, yaml=_PAST)
-
-    assert result["success"] is True
-    asked.assert_awaited_once()
-    assert len(frames(sent, "blueprint/save")) == 1
-
-
-async def test_save_without_min_version_never_asks_for_the_version(
+async def test_without_the_component_a_save_is_unchecked_and_says_so(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
+    """Core's API has no check before a save: the blueprint is saved as
+    blueprint/save accepts it, and the response names what was not checked."""
     await set_up_core(hass)
-    with patch.object(core_client, "get_config", wraps=core_client.get_config) as asked:
-        result = await _save(core_client, path=PATH, yaml=MOTION)
 
-    assert result["success"] is True
-    asked.assert_not_awaited()
-
-
-async def test_save_proceeds_when_the_version_lookup_fails(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """The min_version check exists to refuse a blueprint this Home Assistant
-    cannot run; a transport failure while asking for the version must not block
-    a save Core itself would accept."""
-    await set_up_core(hass)
-    with patch.object(
-        core_client,
-        "get_config",
-        AsyncMock(side_effect=HomeAssistantConnectionError("socket gone")),
-    ):
-        result = await _save(core_client, path=PATH, yaml=_FUTURE)
+    result = await _save(core_client, path=PATH, yaml=FUTURE)
 
     assert result["success"] is True
     assert await installed_text(hass, "automation", PATH) is not None
+    assert any("min_version" in warning for warning in result["warnings"])
+
+
+async def test_without_the_component_a_save_to_a_domain_without_blueprints_carries_cores_refusal(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Nothing could check the domain first; Core's own text names it."""
+    await set_up_core(hass)
+
+    body = await rejected_call_body(
+        _save(core_client, domain="automations", path=PATH, yaml=MOTION)
+    )
+
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert "Unsupported domain" in body["error"]["message"]
+
+
+async def test_a_refused_save_under_a_valid_domain_does_not_blame_the_domain(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The domain was checked first; a script blueprint saved as automation is
+    wrong YAML for the domain."""
+    await set_up_core(hass)
+
+    body = await rejected_call_body(
+        _save(component_core_client, domain="automation", path=PATH, yaml=BEDTIME)
+    )
+
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert not [s for s in body["error"]["suggestions"] if "domain 'automation'" in s]
 
 
 # ---------------------------------------------------------------------- import
@@ -475,6 +472,20 @@ async def test_import_without_overwrite_captures_nothing(
     await _import(component_core_client)
 
     assert manager.list_snapshots() == []
+    assert await installed_text(hass, "automation", _URL_PATH) is not None
+
+
+async def test_import_ignores_the_domain_argument(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """The blueprint file declares its own domain, so none is checked."""
+    aioclient_mock.get(_URL, text=MOTION)
+    await set_up_core(hass)
+
+    await _import(component_core_client, domain="automations")
+
     assert await installed_text(hass, "automation", _URL_PATH) is not None
 
 

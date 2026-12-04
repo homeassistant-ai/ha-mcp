@@ -14,7 +14,6 @@ from ...utilities.assertions import (
 from ...utilities.cleanup import (
     TestEntityCleaner as EntityCleaner,
 )
-from ...utilities.core_version import core_at_least
 
 logger = logging.getLogger(__name__)
 
@@ -652,10 +651,10 @@ class TestSetEntityNegativeInputs:
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
 
     async def test_set_entity_unknown_area_rejected(
-        self, mcp_client, ha_client
+        self,
+        mcp_client,
     ) -> None:
-        """Rejects an unknown area instead of leaving a dangling assignment:
-        Core refuses it itself from 2026.12, HA-MCP before."""
+        """Core refuses an unknown area on the registry write."""
         async with MCPAssertions(mcp_client) as mcp:
             data = await mcp.call_tool_failure(
                 "ha_set_entity",
@@ -664,13 +663,8 @@ class TestSetEntityNegativeInputs:
             )
 
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        if await core_at_least(ha_client, (2026, 12)):
-            assert data["ha_error_code"] == "invalid_info"
-            assert any(
-                "ha_list_floors_areas" in s for s in data["error"]["suggestions"]
-            )
-        else:
-            assert data["area_id"] == "unknown_area_id"
+        assert data["ha_error_code"] == "invalid_info"
+        assert any("ha_list_floors_areas" in s for s in data["error"]["suggestions"])
 
     async def test_set_entity_invalid_label_rejected(self, mcp_client) -> None:
         """Rejects unknown labels: Core drops them and answers success."""

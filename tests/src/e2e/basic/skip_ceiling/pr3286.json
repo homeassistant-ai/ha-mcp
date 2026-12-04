@@ -1,0 +1,15 @@
+{
+  "reason": "#3286 adds four inaddon_only items to tests/src/e2e/haos_only/test_manage_addon_modes.py: the own-app refusals (stop, configure), in-app Ingress through the component (requires_component_surface) and its refusal without the component (no_tools_only). They skip at collection on every non-inaddon lane; each in-app lane skips the one of the last two its topology does not serve.",
+  "deltas": {
+    "container": 4,
+    "haos": 4,
+    "haos_stdio": 4,
+    "embedded": 4,
+    "haos_embedded": 4,
+    "container_no_tools": 4,
+    "embedded_no_tools": 4,
+    "haos_embedded_no_tools": 4,
+    "haos_inaddon": 1,
+    "haos_inaddon_no_tools": 1
+  }
+}

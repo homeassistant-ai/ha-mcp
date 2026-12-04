@@ -19,18 +19,16 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components import websocket_api
-from homeassistant.components.trace.const import DATA_TRACE, DATA_TRACE_STORE
+from homeassistant.components.trace.const import (
+    DATA_TRACE,
+    DATA_TRACE_STORE,
+    TRACE_DOMAINS,
+)
 from homeassistant.components.trace.util import async_restore_traces
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import ExtendedJSONEncoder
 
 from .seam import PreSerializedResult
-
-try:
-    from homeassistant.components.trace.const import TRACE_DOMAINS  # type: ignore[attr-defined]
-except ImportError:
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    from homeassistant.components.trace.websocket_api import TRACE_DOMAINS
 
 CAPABILITIES = ("trace_context",)
 

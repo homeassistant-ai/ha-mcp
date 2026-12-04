@@ -216,7 +216,9 @@ async def test_remove_script_confirms_removal_only_when_asked(
     wait: bool,
 ) -> None:
     tools = await script_tools(hass, core_client, monkeypatch)
-    await tools.ha_config_set_script(script_id="test_script", config=SCRIPT, wait=False)
+    created = await tools.ha_config_set_script(script_id="test_script", config=SCRIPT)
+    assert created["success"] and "warnings" not in created, created
+    assert hass.states.get("script.test_script") is not None
 
     with removal_waits() as waiter:
         result = await tools.ha_config_remove_script(script_id="test_script", wait=wait)

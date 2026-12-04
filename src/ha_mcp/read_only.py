@@ -131,7 +131,14 @@ def _backup_write(args: dict[str, Any]) -> str | None:
 
 # ha_manage_app parameters that, set to anything but None, make the call an
 # app (add-on) configuration change, which the read-only middleware blocks.
-_ADDON_CONFIG_WRITE_PARAMS = ("options", "network", "boot", "auto_update", "watchdog")
+_ADDON_CONFIG_WRITE_PARAMS = (
+    "configuration",
+    "options",
+    "network",
+    "boot",
+    "auto_update",
+    "watchdog",
+)
 
 
 def _addon_write(args: dict[str, Any]) -> str | None:

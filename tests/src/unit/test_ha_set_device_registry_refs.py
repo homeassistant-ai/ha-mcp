@@ -2,21 +2,18 @@
 
 ``config/device_registry/update`` stores whatever ``area_id`` / ``labels`` it is
 handed, so a typo or a since-deleted ID left the device pointing at registry
-entries that do not exist while the tool reported success. The write now
-preflights both against their registries, and fails closed when a registry
-cannot be read — a degraded lookup must not let a dangling reference through.
-From 2026.12 Core refuses an unknown area itself, and its refusal reaches the
-caller; it still drops an unknown label, so labels stay checked here.
+entries that do not exist while the tool reported success. Core refuses an
+unknown area itself, and its refusal reaches the caller; it still drops an
+unknown label, so the write preflights labels against their registry and fails
+closed when it cannot be read — a degraded lookup must not let a dangling
+reference through.
 """
 
 from __future__ import annotations
 
 import json
-from typing import cast
-from unittest.mock import AsyncMock
 
 import pytest
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -25,15 +22,10 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from ._client_spies import sent_messages
-
-CORE_CHECKS_AREA = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12)
-precheck_only = pytest.mark.skipif(
-    CORE_CHECKS_AREA, reason="Core checks the area itself since 2026.12"
-)
 
 
 @pytest.fixture
@@ -55,27 +47,8 @@ def tools(core_client: HomeAssistantClient) -> RegistryTools:
 
 
 class TestSetDeviceRegistryReferences:
-    """Unknown area/label IDs must be rejected before the registry write."""
-
-    @precheck_only
-    async def test_unknown_area_rejected(
-        self,
-        tools: RegistryTools,
-        device: dr.DeviceEntry,
-        device_registry: dr.DeviceRegistry,
-        area_registry: ar.AreaRegistry,
-    ) -> None:
-        area_registry.async_create("Living Room")
-
-        with pytest.raises(ToolError) as exc_info:
-            await tools.ha_set_device(device_id=device.id, area_id="ghost_area")
-
-        error_data = json.loads(str(exc_info.value))
-        assert error_data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert error_data["area_id"] == "ghost_area"
-        stored = device_registry.async_get(device.id)
-        assert stored is not None
-        assert stored.area_id is None
+    """Unknown label IDs are rejected before the registry write; Core refuses
+    an unknown area."""
 
     async def test_unknown_label_rejected(
         self,
@@ -95,36 +68,6 @@ class TestSetDeviceRegistryReferences:
         stored = device_registry.async_get(device.id)
         assert stored is not None
         assert stored.labels == set()
-
-    @precheck_only
-    async def test_registry_lookup_failure_fails_closed(
-        self,
-        tools: RegistryTools,
-        core_client: HomeAssistantClient,
-        device: dr.DeviceEntry,
-        device_registry: dr.DeviceRegistry,
-        area_registry: ar.AreaRegistry,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        area_registry.async_create("Living Room")
-        monkeypatch.setattr(
-            core_client,
-            "send_websocket_message",
-            AsyncMock(side_effect=HomeAssistantConnectionError("no answer")),
-        )
-
-        with pytest.raises(ToolError) as exc_info:
-            await tools.ha_set_device(device_id=device.id, area_id="living_room")
-
-        error_data = json.loads(str(exc_info.value))
-        assert error_data["error"]["code"] == "CONNECTION_FAILED"
-        send = cast(AsyncMock, core_client.send_websocket_message)
-        assert [c.args[0]["type"] for c in send.call_args_list] == [
-            "config/area_registry/list"
-        ]
-        stored = device_registry.async_get(device.id)
-        assert stored is not None
-        assert stored.area_id is None
 
     async def test_existing_area_and_labels_pass_through(
         self,
@@ -172,9 +115,6 @@ class TestSetDeviceRegistryReferences:
         assert stored.labels == set()
 
 
-@pytest.mark.skipif(
-    not CORE_CHECKS_AREA, reason="Core checks the area itself since 2026.12"
-)
 async def test_core_refuses_an_unknown_area_itself(
     tools: RegistryTools,
     core_client: HomeAssistantClient,

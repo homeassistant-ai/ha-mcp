@@ -8,6 +8,7 @@ from homeassistant.generated.config_flows import FLOWS
 
 from .. import (
     automation_config,
+    blueprint_checks,
     card_definitions,
     config_entry_health,
     config_file_items,
@@ -33,7 +34,6 @@ from . import trace_context as _trace_context
 
 __all__ = [
     "ALL_SEARCH_TYPES",
-    "BLUEPRINT_DOMAINS",
     "CALL_SERVICE_DEFAULT_TIMEOUT",
     "CALL_SERVICE_MAX_TIMEOUT",
     "CAPABILITIES",
@@ -161,6 +161,7 @@ CAPABILITIES: list[str] = [
     # advertised, so an older build simply serves the parsed body and the server
     # looks for the text elsewhere.
     "blueprint_text",
+    *blueprint_checks.CAPABILITIES,
     # A flag on the read_file service: gates its ``keep_line_endings`` field,
     # which returns CRLF as stored. The server's file auto-backup asks for it
     # only when this is advertised; an older build rejects the unknown field.
@@ -289,17 +290,13 @@ CAPABILITIES: list[str] = [
     "core_log_records",
     "supervisor_log",
     "log_time_window",
+    "app_ingress",
 ]
 
 # The registry kinds ``ha_mcp_tools/registries`` can serve. The WS schema gates
 # on this so an out-of-range kind never reaches the reader; ``category`` also
 # requires ``category_scopes`` (categories are scoped).
 REGISTRY_KINDS = ("area", "floor", "label", "category")
-
-# Blueprint domains this component will read a body for. Mirrors core's blueprint
-# domains; the WS schema gates on it so an out-of-range domain never reaches the
-# path jail. Kept next to the blueprint command it governs.
-BLUEPRINT_DOMAINS = ("automation", "script")
 
 # Advisory caps advertised in ``info.limits`` so no single WS frame balloons.
 MAX_RESULTS = 500

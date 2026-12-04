@@ -984,7 +984,7 @@ async def test_blueprint_script_lifecycle(
             {"action": "get", "path": blueprint_path, "domain": "script"},
         )
 
-        inputs = detail_result["data"].get("inputs", {})
+        inputs = detail_result["data"].get("metadata", {}).get("input", {})
         logger.info(f"Blueprint has {len(inputs)} inputs")
 
         # Step 3: Create script from blueprint (no sequence field)

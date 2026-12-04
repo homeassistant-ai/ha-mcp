@@ -1,8 +1,9 @@
 """Tiered acquisition of an installed blueprint's YAML text.
 
 Home Assistant core's ``blueprint/list`` returns metadata only — never the file
-body — so every consumer that needs a blueprint's actual YAML (``get``'s round
-trip, and the pre-delete auto-backup snapshot) has to find it somewhere else.
+body — so every consumer that needs a blueprint's file (the pre-write
+auto-backup snapshot, and ``get`` for a blueprint Core could not load or when
+the component cannot serve Core's loaded copy) has to find it somewhere else.
 Four places can serve it, and which ones exist depends entirely on how this
 server was installed. This module is the single ladder both consumers walk, and
 it reports which rung answered so callers can be honest about the copy they got:
@@ -104,8 +105,9 @@ def parse_blueprint_body(text: str) -> dict[str, Any] | None:
     Mirrors the component's ``_BlueprintLoader`` exactly so the same file yields
     the same body whichever rung of the ladder produced the text: ``!input`` is
     preserved as a JSON-safe marker and every other custom tag (``!secret`` /
-    ``!include`` / …) resolves to ``None``, so no secret plaintext can enter the
-    parsed body.
+    ``!include`` / …) resolves to ``None``, so no tag of the text resolves to
+    plaintext. Core's own dump (the ``core`` text of ``get``) arrives with
+    ``!include`` and ``!env_var`` already resolved.
     """
     # Instance form (not yaml.load) mirrors the component's own loader usage;
     # _BlueprintLoader is a SafeLoader subclass, so no !!python/object tag can
@@ -127,9 +129,13 @@ def parse_blueprint_body(text: str) -> dict[str, Any] | None:
 def _read_jailed_blueprint(config_dir: str, domain: str, path: str) -> str | None:
     """Read ``<config_dir>/blueprints/<domain>/<path>``, or ``None``.
 
-    The jail mirrors the component's ``_read_blueprint_file``: resolve the RAW
-    candidate (following symlinks) and the base, then require containment, so a
-    symlink inside the blueprints directory cannot point out of it. An absolute
+    The containment check mirrors the component's ``_read_blueprint_file``:
+    resolve the RAW candidate (following symlinks) and the base, then require
+    containment, so a symlink inside the blueprints directory cannot point out
+    of it. Unlike the component's, the base is built from ``domain``: the one
+    ``get`` found the blueprint listed under, or a backup handler's own, which
+    is unchecked without the component but always word characters, so the
+    base stays inside ``blueprints/``. An absolute
     ``path`` is rejected before any resolution. A missing file, a non-file
     target, or an unreadable one yields ``None`` — the caller falls to the next
     tier rather than raising.

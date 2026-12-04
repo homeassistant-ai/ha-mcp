@@ -46,7 +46,7 @@
   {
     "name": "ha_manage_app",
     "title": "Manage App (add-on)",
-    "description": "Manage Home Assistant apps (add-ons) or proxy an app API.\n\nFor app inventory, status, and Supervisor metadata, call ``ha_get_app``\nfirst; use proxy mode here for documented app-specific read APIs, and\ndo not infer private app API schemas.\n\nUse exactly one mode: lifecycle/store action, configuration fields,\n``path`` proxy, or ``path`` with ``array_patch``.\n\nRequires Home Assistant OS or Supervised. When ha-mcp itself runs as an\napp it cannot update its own running slug; update ha-mcp from the Home\nAssistant Apps UI. ``options`` merges top-level keys and one nested\nmapping level; supply complete values for deeper nested mappings\nbecause they are replaced. Prefer Ingress: direct-port access requires\na shared container network and may require weakening the target app\nauthentication. If a Supervisor lifecycle, configuration, or repository\nwrite has an unknown outcome, verify durable state with ``ha_get_app``\nbefore retrying. That cannot prove whether ``restart`` or ``rebuild``\nran; inspect Supervisor jobs and logs and do not automatically replay\nthem. For a proxy or array-patch write, query the target app's own read\nAPI before retrying.",
+    "description": "Manage Home Assistant apps (add-ons) or proxy an app API.\n\nFor app inventory, status, and Supervisor metadata, call ``ha_get_app``\nfirst; use proxy mode here for documented app-specific APIs and forms, and\ndo not infer private app API schemas.\n\nUse exactly one mode: lifecycle/store action, configuration fields,\n``path`` proxy, or ``path`` with ``array_patch``.\n\nRequires Home Assistant OS or Supervised. When ha-mcp runs as an app, it\ndoes not change, stop or update the app it runs in (use the Apps UI, or\nha_manage_updates for its update), and it reaches another app's Ingress\nonly through the ha_mcp_tools component. ``options`` merges top-level keys and one nested\nmapping level; supply complete values for deeper nested mappings\nbecause they are replaced. Prefer Ingress: direct-port access requires\na shared container network and may require weakening the target app\nauthentication. If a Supervisor lifecycle, configuration, or repository\nwrite has an unknown outcome, verify durable state with ``ha_get_app``\nbefore retrying. That cannot prove whether ``restart`` or ``rebuild``\nran; inspect Supervisor jobs and logs and do not automatically replay\nthem. For a proxy or array-patch write, query the target app's own read\nAPI before retrying.",
     "inputSchema": {
       "properties": {
         "slug": {
@@ -65,8 +65,8 @@
           "default": "GET"
         },
         "body": {
-          "type": "dict[str, Any] | str | None",
-          "description": "Proxy mode only. Request body for POST/PUT/PATCH — or, with websocket=True, the initial WebSocket message. Pass a JSON object or JSON string.",
+          "type": "dict[str, Any] | list[dict[str, Any]] | str | None",
+          "description": "Proxy mode only. Request body for POST/PUT/PATCH — or, with websocket=True, the initial WebSocket message. Pass a JSON object, a list of objects, or pre-encoded text. For other arrays pass a JSON string. For HTTP set a custom media type in request_headers.",
           "default": null
         },
         "debug": {
@@ -119,9 +119,14 @@
           "description": "Proxy mode only. Sandboxed Python expression that post-processes the response. Variable `response` is exposed — a list[dict | str] for WebSocket (parsed JSON or raw text), or dict/list/str for HTTP (parsed body). Supports in-place mutation (response.append(...)) or reassignment (response = [...]). Example: response = [m for m in response if 'ERROR' in str(m)].",
           "default": null
         },
+        "configuration": {
+          "type": "dict[str, Any] | None",
+          "description": "Config mode: app settings as the Apps page saves them; give only the settings to change. 'options' here replaces the app's whole options object, so an optional key left out is unset, and options=null restores the defaults. Also takes network, boot, auto_update, watchdog, ingress_panel, audio_input, audio_output and protected (protection mode; Supervisor lets only its admin role change it, so it refuses the HA-MCP app's manager role). Not combined with the options, network, boot, auto_update or watchdog parameters. ha_get_app(slug) shows the schema, its translations and boot_config.",
+          "default": null
+        },
         "options": {
           "type": "dict[str, Any] | None",
-          "description": "Config mode: App (add-on) configuration values (the 'Configuration' tab in the UI).",
+          "description": "Partial app options. A null top-level option removes that key. Read the app's schema and translated option help with ha_get_app(slug).",
           "default": null
         },
         "network": {
@@ -131,7 +136,7 @@
         },
         "boot": {
           "type": "str | None",
-          "description": "Config mode: Boot strategy — 'auto' (start with HA) or 'manual'.",
+          "description": "Config mode: Supervisor boot setting. Read this app's boot and boot_config with ha_get_app(slug) for its current setting and restrictions.",
           "default": null
         },
         "auto_update": {
@@ -151,7 +156,12 @@
         },
         "request_headers": {
           "type": "dict[str, str] | None",
-          "description": "Proxy/array-patch mode: extra HTTP headers for the app (add-on) API. Useful for app-specific requirements such as Node-RED's `Node-RED-Deployment-Type: full`. Ingress routing headers override caller values on Ingress routes; direct-port calls have no internal routing headers. `Content-Type` is derived from the body when supplied. Not valid in config or websocket mode.",
+          "description": "Proxy/array-patch mode: extra HTTP headers for the app (add-on) API. Useful for app-specific requirements such as Node-RED's `Node-RED-Deployment-Type: full`. Ingress routing headers override caller values on Ingress routes; direct-port calls have no internal routing headers. `Content-Type` is JSON for structured bodies and defaults to JSON for strings unless explicitly supplied. Not valid in config or websocket mode.",
+          "default": null
+        },
+        "action_options": {
+          "type": "dict[str, Any] | None",
+          "description": "Payload for a lifecycle action, sent to Supervisor's action endpoint as given; Supervisor refuses keys the action does not take. update: backup=true backs the app up first. uninstall: remove_config=true also deletes the app's own config folder (/addon_configs/<slug>) when it uses one; the app's data is always removed. rebuild: force=true. Actions wait for completion, so background=true is refused.",
           "default": null
         },
         "action": {
@@ -498,7 +508,7 @@
       "properties": {
         "config": {
           "type": "dict[str, Any] | None",
-          "description": "Complete automation configuration, written as given. Purpose-specific triggers/conditions (HA 2026.7+ default: 'trigger': '<domain>.<name>' with 'target'/'options') are valid config. Mutually exclusive with python_transform.",
+          "description": "Complete automation configuration, written as given. Purpose-specific triggers/conditions (the default: 'trigger': '<domain>.<name>' with 'target'/'options') are valid config. Mutually exclusive with python_transform.",
           "default": null
         },
         "entity_id": {
@@ -579,7 +589,7 @@
   {
     "name": "ha_manage_blueprints",
     "title": "Manage Blueprints",
-    "description": "Manage Home Assistant blueprints — list, read, import, save, delete, or render a standalone config.\n\nOne interface for the whole blueprint lifecycle in the ``automation``\nand ``script`` domains.\n\nDO NOT use this to create an automation or script FROM a blueprint —\nthat is ``ha_config_set_automation`` / ``ha_config_set_script`` with a\n``use_blueprint`` config.\n\nTo duplicate a blueprint, ``get`` it and ``save`` its ``yaml`` under a\nnew ``path``; to edit one in place, ``get`` it, change the text, and\n``save`` it back to the same ``path`` with ``overwrite=True``.\n\n``get`` also reports ``used_by``: the automations or scripts built on\nthe blueprint, which is the UI's \"Show automations using this\nblueprint\". Check it before deleting — Home Assistant refuses to delete a\nblueprint anything still uses (the error lists the consumers), and it\ngoes on counting a consumer that has since taken control of its own\nconfig until that consumer is removed.\n\nCAVEATS: ``get`` returns the on-disk YAML only when something can read\nit — an in-process server, the ha_mcp_tools component, the File & YAML\nTools entry, or the blueprint's ``source_url``; ``yaml_source`` names\nwhich one answered, and ``source_url`` text is a fresh download that can\ndiffer from the installed file. Core's blueprint API alone exposes\nmetadata only, so a locally authored blueprint on a bare install has no\nreadable text. Both writes are snapshotted first when a copy can be\nread, so ``ha_manage_backup(scope=\"edits\")`` can restore the previous\nfile. ``substitute`` only renders — it writes nothing, so pass the\nreturned config to ``ha_config_set_automation`` /\n``ha_config_set_script`` to persist it. To convert an automation or\nscript that ALREADY exists, prefer those tools' ``take_control_of_blueprint=True``:\nit renders with that item's own current inputs and saves the result over\nitself in one call.\n\nEXAMPLES:\n- Get one (with its consumers in ``used_by``): ha_manage_blueprints(action=\"get\", path=\"homeassistant/motion_light.yaml\")\n- Import: ha_manage_blueprints(action=\"import\", url=\"https://example.com/bp.yaml\")\n- Edit in place: ha_manage_blueprints(action=\"save\", path=\"user/motion.yaml\", yaml=<edited text>, overwrite=True)\n- Delete: ha_manage_blueprints(action=\"delete\", path=\"user/motion.yaml\", confirm=True)\n- Render standalone: ha_manage_blueprints(action=\"substitute\", path=\"user/motion.yaml\", input={\"motion_sensor\": \"binary_sensor.hall\"})\n\nRELATED TOOLS: ``ha_config_remove_automation`` / ``ha_config_remove_script``\nto clear consumers blocking a delete, ``ha_search`` to find them.",
+    "description": "Manage Home Assistant blueprints — list, read, import, save, delete, or render a standalone config.\n\nOne interface for the whole blueprint lifecycle.\n\nDO NOT use this to create an automation or script FROM a blueprint —\nthat is ``ha_config_set_automation`` / ``ha_config_set_script`` with a\n``use_blueprint`` config. Template entities built on a blueprint are\nconfigured in YAML.\n\nTo duplicate a blueprint, ``get`` it and ``save`` its ``yaml`` under a\nnew ``path``; to edit one in place, ``get`` it, change the text, and\n``save`` it back to the same ``path`` with ``overwrite=True``.\n\n``get`` also reports ``used_by``: the entities built on the blueprint,\nthe list the UI shows for it. Check it before deleting — Home Assistant\nrefuses to delete a blueprint anything still uses (the error lists the\nconsumers), and it goes on counting an automation or script that has\nsince taken control of its own config until that item is removed.\n\nCAVEATS: with the ha_mcp_tools component, ``get`` returns the YAML of\nthe blueprint Home Assistant has loaded (``yaml_source`` 'core'): its\nown dump, as every ``save`` writes it, without the file's comments and\nwith ``!include`` / ``!env_var`` already resolved. An edit made to the\nfile outside Home Assistant shows only after the owning integration\nreloads (e.g. ``automation.reload``); saving the returned text back\nbefore that overwrites the edit. For a blueprint Home Assistant could\nnot load, or when the component cannot serve its copy, the file is read\nwhen something can — an in-process server, the component's file read,\nthe File & YAML Tools entry — or else the blueprint's ``source_url`` is\ndownloaded again, which can differ from the installed file;\n``yaml_source`` names which one answered. Core's blueprint API alone\nexposes metadata only, so a locally authored blueprint on a bare\ninstall has no readable text. Both writes are snapshotted first when a\ncopy can be read, so ``ha_manage_backup(scope=\"edits\")`` can restore\nthe previous file. ``substitute`` only renders — it writes nothing, so pass the\nreturned config to ``ha_config_set_automation`` /\n``ha_config_set_script`` to persist it; a template result goes into the\ntemplate entity's YAML configuration. To convert an automation or\nscript that ALREADY exists, prefer those tools' ``take_control_of_blueprint=True``:\nit renders with that item's own current inputs and saves the result over\nitself in one call.\n\nEXAMPLES:\n- List every store: ha_manage_blueprints(action=\"list\")\n- Get one (with its consumers in ``used_by``): ha_manage_blueprints(action=\"get\", path=\"homeassistant/motion_light.yaml\")\n- Import: ha_manage_blueprints(action=\"import\", url=\"https://example.com/bp.yaml\")\n- Edit in place: ha_manage_blueprints(action=\"save\", path=\"user/motion.yaml\", yaml=<edited text>, overwrite=True)\n- Delete: ha_manage_blueprints(action=\"delete\", path=\"user/motion.yaml\", confirm=True)\n- Render standalone: ha_manage_blueprints(action=\"substitute\", path=\"user/motion.yaml\", input={\"motion_sensor\": \"binary_sensor.hall\"})\n\nRELATED TOOLS: ``ha_config_remove_automation`` / ``ha_config_remove_script``\nto clear consumers blocking a delete, ``ha_reload_core`` after editing\nthe YAML of a template consumer, ``ha_search`` to find them.",
     "inputSchema": {
       "properties": {
         "action": {
@@ -587,9 +597,9 @@
           "description": "'list' installed blueprints, 'get' one blueprint's metadata/inputs/YAML, 'import' one from a URL, 'save' YAML text to a blueprint path, 'delete' an installed one, or 'substitute' to render a standalone config (the UI's \"Take control\")"
         },
         "domain": {
-          "type": "str",
-          "description": "Blueprint domain: 'automation' or 'script'. Ignored by action='import' — the blueprint file declares its own domain.",
-          "default": "automation"
+          "type": "str | None",
+          "description": "Domain of the Home Assistant blueprint store to use. Omitted, 'list' lists every store (only automation, with a warning, when the ha_mcp_tools component cannot name them) and the other actions use automation. With the ha_mcp_tools component, a domain it keeps no blueprints for is refused with the ones it has; without it the domain goes unchecked and Home Assistant's own answer stands. Ignored by action='import' — the blueprint file declares its own domain.",
+          "default": null
         },
         "path": {
           "type": "str | None",
@@ -613,7 +623,7 @@
         },
         "overwrite": {
           "type": "bool",
-          "description": "Write over an already-installed blueprint (action='import' / 'save'). Home Assistant reloads every automation/script using it.",
+          "description": "Write over an already-installed blueprint (action='import' / 'save'). Home Assistant reloads everything built on it.",
           "default": false
         },
         "input": {
@@ -1549,7 +1559,7 @@
         },
         "include_suggestions": {
           "type": "bool",
-          "description": "With mode='get', include the energy, gas and water meters Settings > Energy suggests adding (energy_suggestions): each statisticId with the slots it can fill, and editors, which names the source or device kind and field each slot fills. Dismissing is per person in Settings > Energy; the read leaves out the meters dismissed by the Home Assistant account HA-MCP connects as (dismissed_by), which may not be the person using the panel. Computed by the installed frontend through the component; Home Assistant 2026.12 and later.",
+          "description": "With mode='get', include the energy, gas and water meters Settings > Energy suggests adding (energy_suggestions): each statisticId with the slots it can fill, and editors, which names the source or device kind and field each slot fills. Dismissing is per person in Settings > Energy; the read leaves out the meters dismissed by the Home Assistant account HA-MCP connects as (dismissed_by), which may not be the person using the panel. Computed by the installed frontend through the component.",
           "default": false
         }
       },
@@ -2963,7 +2973,7 @@
         },
         "include_health": {
           "type": "bool",
-          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog (Home Assistant 2026.12+): its state, enabled entities that are unavailable, Repairs issues, log errors and warnings, flows needing attention and setup time. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
+          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog: its state, enabled entities that are unavailable, Repairs issues, log errors and warnings, flows needing attention and setup time. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
           "default": false
         },
         "include_reconfigure_schema": {
@@ -2992,7 +3002,7 @@
       "properties": {
         "include": {
           "type": "str | None",
-          "description": "Comma-separated extra sections: 'repairs' (Repair items with the title, description and data the Repairs page shows, active only unless include_dismissed_repairs=True); 'zha_network' (ZHA devices with radio signal summary: name, LQI, RSSI); 'zha_network_full' (all ZHA device details; large on 100+ device networks); 'zwave_network' (Z-Wave JS driver connection, controller and node status); 'thread_network' (the Thread datasets Home Assistant knows, and its OTBR border routers; no network keys); 'matter_network' (what the Matter panel reads: Core's Matter config entry and network topology, nodes and connections capped at 50 each); 'supervisor' (Supervisor installs: resolution info with the unhealthy and unsupported reasons, and the Core and Supervisor container stats); 'integration_startup' (each integration's setup time in seconds, slowest first); 'database_usage' (Home Assistant 2026.12+: the recorder database size per table, entity and statistic, as the Storage card shows it, the 50 largest entities and statistics); 'config_check' (validate the HA configuration, the pre-restart check ha_restart runs automatically; returns Core's {result: valid|invalid, errors, warnings}, the messages as one string or null; warnings alone stay valid); 'dead_entities' (orphaned/stale entity-registry entries: config_entry_orphans whose owning integration instance is gone, and stale_restored entries HA restored on startup that the loaded integration no longer provides, each with entity_id + platform for cleanup via ha_remove_entity; unknown-state entities and merely-offline devices are excluded); 'config_flows' (the config flows no user started: discovered devices and re-authentication requests); 'config_entry_health' (Home Assistant 2026.12+, with the HA-MCP component: each entry the integration health dialog rates other than ok, with its rating: state, unavailable entities, Repairs issues, log errors and warnings, flows needing attention).",
+          "description": "Comma-separated extra sections: 'repairs' (Repair items with the title, description and data the Repairs page shows, active only unless include_dismissed_repairs=True); 'zha_network' (ZHA devices with radio signal summary: name, LQI, RSSI); 'zha_network_full' (all ZHA device details; large on 100+ device networks); 'zwave_network' (Z-Wave JS driver connection, controller and node status); 'thread_network' (the Thread datasets Home Assistant knows, and its OTBR border routers; no network keys); 'matter_network' (what the Matter panel reads: Core's Matter config entry and network topology, nodes and connections capped at 50 each); 'supervisor' (Supervisor installs: resolution info with the unhealthy and unsupported reasons, and the Core and Supervisor container stats); 'integration_startup' (each integration's setup time in seconds, slowest first); 'database_usage' (the recorder database size per table, entity and statistic, as the Storage card shows it, the 50 largest entities and statistics); 'config_check' (validate the HA configuration, the pre-restart check ha_restart runs automatically; returns Core's {result: valid|invalid, errors, warnings}, the messages as one string or null; warnings alone stay valid); 'dead_entities' (orphaned/stale entity-registry entries: config_entry_orphans whose owning integration instance is gone, and stale_restored entries HA restored on startup that the loaded integration no longer provides, each with entity_id + platform for cleanup via ha_remove_entity; unknown-state entities and merely-offline devices are excluded); 'config_flows' (the config flows no user started: discovered devices and re-authentication requests); 'config_entry_health' (with the HA-MCP component: each entry the integration health dialog rates other than ok, with its rating: state, unavailable entities, Repairs issues, log errors and warnings, flows needing attention).",
           "default": null
         },
         "include_dismissed_repairs": {
@@ -4625,7 +4635,7 @@
         },
         "language": {
           "type": "str | None",
-          "description": "For get: the language of the messages Home Assistant adds to the release notes, such as 'de' (Home Assistant 2026.12+; default: its configured language).",
+          "description": "For get: the language of the messages Home Assistant adds to the release notes, such as 'de' (default: its configured language).",
           "default": null
         }
       }

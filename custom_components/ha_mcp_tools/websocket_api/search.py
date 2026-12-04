@@ -462,8 +462,6 @@ def search_entities(
     # compare is case-insensitive (e.g. an input_select holding "Vacation"
     # matches state_filter="vacation").
     state_filter_lower = state_filter.lower() if state_filter is not None else None
-    # 2026.11 has no rank_name_match. Remove once the hacs.json minimum is 2026.12.
-    rank_name_match = getattr(llm, "rank_name_match", None)
     query_folded = query_lower.casefold()
     for state in _entity_candidates(hass, view, include_disabled):
         rec = _entity_record(state, view, include_membership=include_membership)
@@ -484,13 +482,12 @@ def search_entities(
             score: int | None = _apply_hidden_penalty(100, rec["_hidden"])
             match_type = "match_all"
         else:
-            if rank_name_match is not None:
-                rank = rank_name_match(
-                    query_folded,
-                    (rec["name"], rec["friendly_name"]),
-                    rec["aliases"],
-                    (rec["entity_id"],),
-                )
+            rank = llm.rank_name_match(
+                query_folded,
+                (rec["name"], rec["friendly_name"]),
+                rec["aliases"],
+                (rec["entity_id"],),
+            )
             tier = _text_tier(query_lower, rec["_match_texts"], fuzzy=not exact)
             if tier is None and rank is None:
                 continue

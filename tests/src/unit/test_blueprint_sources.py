@@ -73,8 +73,10 @@ def _write_blueprint(config_dir: Path, domain: str, path: str, text: str) -> Pat
     return target
 
 
-def _installed(hass: HomeAssistant, text: str, path: str = _PATH) -> None:
-    """``text`` as an installed automation blueprint in Core's config directory."""
+async def _installed(hass: HomeAssistant, text: str, path: str = _PATH) -> None:
+    """``text`` as an installed automation blueprint in Core's config directory,
+    with the automation integration whose blueprint store the component reads."""
+    assert await async_setup_component(hass, "automation", {})
     _write_blueprint(Path(hass.config.config_dir), "automation", path, text)
 
 
@@ -333,7 +335,7 @@ class TestComponentTier:
     async def test_text_capability_serves_the_file_text_and_its_body(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
 
         found = await _resolve(component_core_client)
 
@@ -354,7 +356,7 @@ class TestComponentTier:
         body only: it is kept while the ladder finds the text somewhere else."""
         older_component(monkeypatch, "blueprint_text")
         await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
 
         with _calls(core_client, socket) as calls:
             found = await _resolve(core_client)
@@ -377,7 +379,7 @@ class TestComponentTier:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         older_component(monkeypatch, "blueprint_get", "blueprint_text")
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
 
         with _calls(component_core_client, socket) as calls:
             found = await _resolve(component_core_client)
@@ -393,7 +395,7 @@ class TestComponentTier:
     ) -> None:
         """A downgraded component must not keep routing to a dead command:
         Core answers ``unknown_command`` for one it no longer registers."""
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
         monkeypatch.delitem(hass.data["websocket_api"], _BLUEPRINT_GET)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)
         monkeypatch.setattr(blueprint_sources, "invalidate_caps", invalidated)
@@ -413,7 +415,7 @@ class TestComponentTier:
         late (or with an error other than ``unknown_command``, the same branch)
         says nothing about whether the command still exists; dropping the caps
         would re-probe a component that never stopped advertising it."""
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)
         monkeypatch.setattr(blueprint_sources, "invalidate_caps", invalidated)
 
@@ -434,7 +436,7 @@ class TestComponentTier:
     ) -> None:
         """The connection itself failing degrades, it does not raise, and keeps
         the capability."""
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
         drop_connection_on(hass, _BLUEPRINT_GET, socket)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)
         monkeypatch.setattr(blueprint_sources, "invalidate_caps", invalidated)
@@ -470,7 +472,7 @@ class TestComponentTier:
         body; the tools entry then reads its text."""
         older_component(monkeypatch, "blueprint_text")
         await set_up_tools_entry(hass)
-        _installed(hass, "key: [unclosed")
+        await _installed(hass, "key: [unclosed")
 
         found = await _resolve(core_client)
 
@@ -599,7 +601,7 @@ class TestTierOrder:
     ) -> None:
         """The file on disk is the authoritative copy."""
         await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML, _URL_PATH)
+        await _installed(hass, _FILE_YAML, _URL_PATH)
         _embed(monkeypatch, Path(hass.config.config_dir))
         importer.get(_SOURCE_URL, text=_URL_YAML)
 
@@ -620,7 +622,7 @@ class TestTierOrder:
         importer: AiohttpClientMocker,
     ) -> None:
         await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML, _URL_PATH)
+        await _installed(hass, _FILE_YAML, _URL_PATH)
         importer.get(_SOURCE_URL, text=_URL_YAML)
 
         with _calls(core_client, socket) as calls:
@@ -641,7 +643,7 @@ class TestTierOrder:
     ) -> None:
         older_component(monkeypatch, "blueprint_get", "blueprint_text")
         await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML, _URL_PATH)
+        await _installed(hass, _FILE_YAML, _URL_PATH)
         importer.get(_SOURCE_URL, text=_URL_YAML)
 
         with _calls(core_client, socket) as calls:

@@ -23,7 +23,7 @@ env:
   PYTHON_VERSION: "3.14"
   UV_CACHE_DIR: /tmp/.uv-cache
   # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.11.3"
+  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.12.0"
   # Disable Testcontainers' Ryuk reaper: it has been reported to leave
   # zombie containers on GHA runners (see #366, Ilya0527 2026-05-18).
   # The E2E fixture in tests/src/e2e/conftest.py relies instead on the
@@ -319,7 +319,7 @@ jobs:
       # forever while it checked nothing.
       run: |
         minimum=$(python3 -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')
-        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]
+        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+(b[0-9]+)?$ ]]
         failed=0
         image="${HA_IMAGE_GHCR##*:}"
         for ha_version in "$image" "$minimum"; do
@@ -546,7 +546,7 @@ jobs:
       # `logical` uses all 4 CPUs.
       env:
         UNIT_TEST_SHARD: ${{ matrix.shard }}
-      run: uv run pytest tests/src/unit/ -n logical --tb=short -v
+      run: uv run pytest tests/src/unit/ -n logical --dist worksteal --tb=short -v
 
     - name: Run BAT runner tests
       if: matrix.shard == '1/2'
@@ -588,7 +588,7 @@ jobs:
       # nowhere in CI. Excludes test_addon_startup.py, which spins up real
       # Docker containers (testcontainers) this lint/unit runner doesn't have.
       run: >-
-        uv run pytest tests/addon/ -n logical --tb=short -v
+        uv run pytest tests/addon/ -n logical --dist worksteal --tb=short -v
         --ignore=tests/addon/test_addon_startup.py
 
     - name: Check app tests left no local state
@@ -735,12 +735,12 @@ jobs:
         # Tells the pin-sync tests that the Core differs from the pin on purpose.
         BETA_CORE: ${{ steps.beta.outputs.version }}
         UNIT_TEST_SHARD: ${{ matrix.shard }}
-      run: uv run --no-sync pytest tests/src/unit/ -n logical --tb=short -q -rf
+      run: uv run --no-sync pytest tests/src/unit/ -n logical --dist worksteal --tb=short -q -rf
 
     - name: Run app tests on the beta Core
       if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == '1/2' }}
       run: >-
-        uv run --no-sync pytest tests/addon/ -n logical --tb=short -q -rf
+        uv run --no-sync pytest tests/addon/ -n logical --dist worksteal --tb=short -q -rf
         --ignore=tests/addon/test_addon_startup.py
 
   # The external Docker E2E job against the current beta Core, while one is
@@ -775,12 +775,12 @@ jobs:
       matrix:
         os:
           - ubuntu-latest           # Linux x64
-          - ubuntu-24.04-arm        # Linux ARM64
+          - ubuntu-26.04-arm        # Linux ARM64
         include:
           - os: ubuntu-latest
             pytest_workers: 3
             combine_topologies: '1'
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-26.04-arm
             pytest_workers: 4
             combine_topologies: '0'
 
@@ -884,12 +884,12 @@ jobs:
       matrix:
         os:
           - ubuntu-latest           # Linux x64
-          - ubuntu-24.04-arm        # Linux ARM64
+          - ubuntu-26.04-arm        # Linux ARM64
         include:
           - os: ubuntu-latest
             pytest_workers: 2
             combine_topologies: '1'
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-26.04-arm
             pytest_workers: 3
             combine_topologies: '0'
 

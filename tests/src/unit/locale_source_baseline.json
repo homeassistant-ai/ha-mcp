@@ -634,6 +634,8 @@
     "messages.notice.restart.standalone": "35516706cbd6da4f",
     "messages.notice.restart_required": "8eee9d0dfc34ff32",
     "messages.notice.shared_settings": "c304f0949c161269",
+    "messages.notice.stdio.deprecated": "cee7c0fab5ca9c2b",
+    "messages.notice.stdio.migrate": "8615f89fbf99262f",
     "messages.oauth_callbacks.allow_any": "9f3b9ef36e8f6a7b",
     "messages.oauth_callbacks.default": "29f98c4992869227",
     "messages.oauth_callbacks.help": "6b4844c41c0d3807",

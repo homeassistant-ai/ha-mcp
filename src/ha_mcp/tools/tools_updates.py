@@ -795,8 +795,8 @@ class UpdateTools:
             str | None,
             Field(
                 description="For get: the language of the messages Home Assistant "
-                "adds to the release notes, such as 'de' (Home Assistant "
-                "2026.12+; default: its configured language).",
+                "adds to the release notes, such as 'de' (default: its "
+                "configured language).",
                 default=None,
             ),
         ] = None,

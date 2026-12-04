@@ -102,8 +102,8 @@ in the web settings UI or via the env vars.
 
 This is a leash on the dev tools' settings surfaces, **not a sandbox**. Dev
 mode's `update_source` / `restart` can still replace the running server
-build, and in app (add-on) deployments `ha_manage_app` can reach the app's own
-options and ingress. `read_only_mode` likewise stays dev-tool-writable **by
+build, and `ha_manage_app` can change other apps, including the HA-MCP app
+from a server that runs outside it. `read_only_mode` likewise stays dev-tool-writable **by
 design** — developer mode is expected to be able to lift it. Where that
 boundary matters, gate those tools with policy rules — or keep dev mode off;
 it remains a trusted-operator feature.
