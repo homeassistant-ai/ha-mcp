@@ -13,8 +13,10 @@ Covers:
   ``core_client``: a keyless, wrong, stale or malformed key blocks a gated
   write before it reaches Core; the current or previous hour's key lets it
   through with the key taken out of the arguments the tool is logged with;
-  every other tool passes; the gate passes an unregistered gate-map tool
-  through and gates when its catalog lookup fails or comes back empty.
+  every other tool passes and ignores a key sent to it, except a call proxy,
+  which still rejects one sent beside ``name`` and ``arguments``; the gate
+  passes an unregistered gate-map tool through and gates when its catalog
+  lookup fails or comes back empty.
 * For each gated write, the round trip a model makes: the block error names a
   file, ``ha_get_skill_guide`` serves the key with it, and the write that
   carries the key delivers that file in its ``skill_content``.
@@ -328,6 +330,13 @@ class TestAckKeyShape:
         assert STRICT_BPS_KEY_PARAM in line
         assert "not a secret" in line.lower()
 
+    def test_ack_line_names_every_gated_tool(self) -> None:
+        """An agent must be able to tell from the guide which tools take the
+        key, rather than learning it per tool from rejections."""
+        line = strict_bps_ack_line()
+        for tool in STRICT_BPS_GATED_TOOLS:
+            assert tool in line
+
 
 # ---------------------------------------------------------------------------
 # The gate on a real server
@@ -366,10 +375,13 @@ def _server(
     parent: bool = True,
     child: bool = True,
     yaml_editing: bool = True,
+    tool_search: bool = False,
 ) -> Server:
     """The server started with the two flags, on ``client``."""
     monkeypatch.setenv("HOMEASSISTANT_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("HOMEASSISTANT_TOKEN", "unused")
+    if tool_search:
+        monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
     # YAML editing is a beta feature: the beta master switch has to be on too.
     monkeypatch.setenv("ENABLE_BETA_FEATURES", str(yaml_editing).lower())
     monkeypatch.setenv("ENABLE_YAML_CONFIG_EDITING", str(yaml_editing).lower())
@@ -571,6 +583,57 @@ class TestTheGateOnTheServer:
         )
 
         assert not result.is_error, result
+
+    async def test_a_tool_outside_the_gate_ignores_the_key(
+        self, hass: HomeAssistant, strict_server: Server
+    ) -> None:
+        """The guide tells agents to send the key to gated write tools; one
+        that sends it to an ungated tool as well must not get an
+        unknown-parameter rejection."""
+        hass.states.async_set("light.kitchen", "on")
+
+        result = await _call(
+            strict_server,
+            "ha_get_state",
+            {
+                "entity_id": "light.kitchen",
+                STRICT_BPS_KEY_PARAM: current_strict_bps_ack_key(),
+            },
+        )
+
+        assert not result.is_error, result
+
+    async def test_a_key_beside_a_call_proxys_arguments_is_rejected_not_dropped(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        """With tool search on, a gated write goes through
+        ``ha_call_write_tool``. A key sent next to ``name`` and ``arguments``
+        must get the proxy's rejection, which names where arguments go.
+        Dropped silently, the inner write is blocked for a missing key however
+        often the agent re-reads the guide and retries."""
+        await _gated_core(hass, monkeypatch)
+        _patch_skills_dir(monkeypatch, _best_practices_skills_dir(tmp_path))
+        server = _server(monkeypatch, core_client, tool_search=True)
+
+        result = await _call(
+            server,
+            "ha_call_write_tool",
+            {
+                "name": "ha_config_set_helper",
+                "arguments": GATED_WRITES["ha_config_set_helper"],
+                STRICT_BPS_KEY_PARAM: current_strict_bps_ack_key(),
+            },
+        )
+
+        assert result.is_error, result
+        body = _body(result)
+        assert body["error"]["code"] == ErrorCode.VALIDATION_FAILED.value, body
+        assert body["valid_parameters"] == ["name", "arguments"]
+        assert hass.states.async_entity_ids("input_boolean") == []
 
     async def test_with_strict_mode_off_a_keyless_write_goes_through(
         self,
