@@ -1,7 +1,8 @@
 """A Matter Server and a virtual light, with no radio, for the testcontainer lanes.
 
-``tests/matter_device`` is a matter.js on/off light that is commissioned over
-IP; the Matter Server is the image of the Home Assistant Matter Server app.
+The dev environment's ``.github/dev-ha-env/emulators/matter_device`` is a
+matter.js on/off light that is commissioned over IP; the Matter Server is
+``MATTER_SERVER_IMAGE``.
 Matter finds devices through mDNS and talks IPv6, which Docker's default bridge
 does not carry, so both containers use ``network_mode="host"`` and see each
 other on the runner's own interfaces (Linux only; ``container_only`` tests).
@@ -28,7 +29,13 @@ from .zwave_mock import pulled_image
 
 logger = logging.getLogger(__name__)
 
-_SOURCE = Path(__file__).resolve().parents[3] / "matter_device"
+_SOURCE = (
+    Path(__file__).resolve().parents[4]
+    / ".github"
+    / "dev-ha-env"
+    / "emulators"
+    / "matter_device"
+)
 _RUN = (
     "cp -r /rig /srv/matter && cd /srv/matter "
     "&& npm ci --no-audit --no-fund && exec node device.mjs"

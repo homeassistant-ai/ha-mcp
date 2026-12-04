@@ -37,7 +37,6 @@ ELSEWHERE = {
     "tests/test-env",
     "tests/test-env/src",
     "tests/test-env/src/hamcp_test_env",
-    "tests/matter_device",
     "tests/test_docker",
     "tests/zwave_mock",
 }

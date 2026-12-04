@@ -13,8 +13,9 @@ Without one, this suite verifies over the real MCP/WebSocket/REST plumbing:
 Stored Thread datasets are also tested without radio hardware.
 
 ``TestZwaveNetwork`` sends Z-Wave commands to Core's ``zwave_js`` integration,
-connected to a Z-Wave JS server on zwave-js's mock controller
-(``tests/zwave_mock``), where a device joins and leaves by itself. Matter is in
+connected to the dev environment's Z-Wave emulator on zwave-js's mock
+controller (``..utilities.zwave_mock``), where a device joins and leaves by
+itself. Matter is in
 ``test_radio_matter.py``. Zigbee and the Thread border router commands are
 exercised by the unit tests only.
 """
@@ -180,12 +181,12 @@ _SECURITY_S2 = 4
 # zwave_js_server.const.SecurityClass.S2_AUTHENTICATED
 _S2_AUTHENTICATED = 1
 # The joining device appears 2 s after an inclusion starts (JOIN_DELAY_MS in
-# server.mjs); these windows leave room for a slow runner.
+# the emulator's server.mjs); these windows leave room for a slow runner.
 _JOIN_WINDOW = 15
 _PROMPT_WINDOW = 20
-# The line server.mjs logs once for the joining device's fixed DSK and PIN.
+# The line the emulator logs once for the joining device's fixed DSK and PIN.
 _S2_LOG_LINE = re.compile(r"S2 DSK ([\d-]+), PIN (\d+)")
-# The parameters ``tests/zwave_mock/server.mjs`` gives its switch.
+# The parameters the emulator gives its switch.
 _LED_BRIGHTNESS = 1
 _REPORT_INTERVAL = 2
 
