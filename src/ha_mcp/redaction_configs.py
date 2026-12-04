@@ -9,7 +9,7 @@ encryption key; Core's backup diagnostics redact it too.
 Each is replaced where the config's own shape names it. A config built from a
 blueprint holds a webhook id only as an input, so Core renders the blueprint
 (``blueprint/substitute``) to say which inputs become one; when Core cannot
-render it, every input of that config is withheld. The backup key joins the
+render it, or a template builds the id, every input of that config is withheld. The backup key joins the
 known-value scrub. Webhook ids do not: people choose readable ones, and
 scrubbing ``doorbell`` from every response would hide ``binary_sensor.doorbell``.
 """
@@ -89,6 +89,17 @@ def _webhook_ids(obj: Any) -> set[str]:
     }
 
 
+def _strings(value: Any) -> set[str]:
+    """Every string in a JSON-shaped value."""
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return set().union(*map(_strings, value))
+    return set()
+
+
 def _render_key(path: str, blueprint_input: dict[str, Any]) -> str:
     return json.dumps([path, blueprint_input], sort_keys=True, default=str)
 
@@ -104,8 +115,8 @@ def _is_not_found(err: ToolError) -> bool:
 async def _rendered_webhook_ids(
     client: Any, path: str, blueprint_input: dict[str, Any]
 ) -> set[str] | str:
-    """The webhook ids Core renders the blueprint's inputs into, or why it
-    could not.
+    """The webhook ids Core renders the blueprint's inputs into, or why they
+    cannot be told from the other inputs.
 
     A config does not say which domain its blueprint belongs to, and the same
     path can name a blueprint in each. So a domain that has the blueprint and
@@ -128,7 +139,12 @@ async def _rendered_webhook_ids(
             logger.exception("Rendering blueprint %s for redaction failed", path)
             failed.append(f"{domain}: Home Assistant did not answer")
         else:
-            ids |= _webhook_ids(rendered)
+            found = _webhook_ids(rendered)
+            # Core renders a template in a webhook id only when it attaches the
+            # trigger, so an id that is no input value hides the input it uses.
+            if found - _strings(blueprint_input):
+                failed.append(f"{domain}: a webhook id is not an input as it stands")
+            ids |= found
     if failed or len(absent) == len(_BLUEPRINT_DOMAINS):
         return "; ".join(failed or absent)
     return ids
@@ -167,7 +183,7 @@ class ConfigCredentialRedactor:
         """Copy of ``obj`` with its config credentials sentinel-replaced.
 
         A top-level ``warnings`` entry names each blueprint whose inputs were
-        withheld because Core could not render it.
+        withheld because its render did not show which are webhook ids.
         """
         for node in _dicts(obj):
             reference = _blueprint_reference(node)
@@ -233,9 +249,9 @@ class ConfigCredentialRedactor:
         self.changed = self.changed or hit
         if only is None and hit:
             warning = (
-                f"redact_secrets: blueprint '{path}' could not be rendered "
-                f"({rendered}), so the input values of the config built from it "
-                "were redacted"
+                f"redact_secrets: blueprint '{path}' does not show which inputs "
+                f"are webhook ids ({rendered}), so the input values of the config "
+                "built from it were redacted"
             )
             if warning not in warnings:
                 warnings.append(warning)
@@ -275,7 +291,10 @@ async def _patched_webhook_ids(
         if not isinstance(rendered, str):
             ids |= rendered
             continue
-        reason = f"blueprint '{reference[0]}' could not be rendered ({rendered})"
+        reason = (
+            f"blueprint '{reference[0]}' does not show which inputs are webhook "
+            f"ids ({rendered})"
+        )
         # The backup and the live config usually name the same blueprint.
         if reason not in reasons:
             reasons.append(reason)
@@ -293,7 +312,8 @@ async def redact_blueprint_input_patches(
     backed-up and the live config (``read_configs``) say which blueprint to
     render. They are read only for a patch that has such an op, and only while
     the flag is on. Returns the warnings for inputs that were all withheld
-    because a blueprint could not be rendered or the configs not read.
+    because a blueprint's render did not show which are webhook ids, or the
+    configs could not be read.
     """
     ops = _blueprint_input_ops(patch)
     if not ops or not redaction_enabled():

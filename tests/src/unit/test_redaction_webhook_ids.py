@@ -231,7 +231,34 @@ async def test_only_the_blueprint_input_that_becomes_a_webhook_id_is_redacted(
         "hook": REDACTED_SET,
         "light": LIGHT,
     }
-    assert not any("rendered" in w for w in structured.get("warnings", []))
+    assert not any("test/webhook.yaml" in w for w in structured.get("warnings", []))
+    assert WEBHOOK_ID not in text
+
+
+async def test_inputs_are_withheld_when_a_template_builds_the_webhook_id(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core's render leaves the template in place, so it does not show which
+    input the id comes from."""
+    templated = _AUTOMATION_BLUEPRINT.replace(
+        "triggers:\n", "trigger_variables:\n  hook: !input hook\ntriggers:\n"
+    ).replace("webhook_id: !input hook", 'webhook_id: "{{ hook }}"')
+    await _write(hass, "blueprints/automation/test/webhook.yaml", templated)
+    entity_id = await _load(
+        hass, core_client, monkeypatch, [_from_blueprint("test/webhook.yaml")]
+    )
+
+    text, structured = await _call(
+        core_client, monkeypatch, "ha_config_get_automation", {"entity_id": entity_id}
+    )
+
+    assert structured["config"]["use_blueprint"]["input"] == {
+        "hook": REDACTED_SET,
+        "light": REDACTED_SET,
+    }
+    assert any("test/webhook.yaml" in w for w in structured["warnings"])
     assert WEBHOOK_ID not in text
 
 
