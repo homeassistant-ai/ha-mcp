@@ -25,6 +25,7 @@ from zigpy.zcl.clusters.general import OnOff
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.redaction import REDACTED_SET
 from ha_mcp.tools.tools_radio import RadioTools
 
 from ._command_faults import received
@@ -213,6 +214,20 @@ async def test_a_topology_scan_with_data_is_refused_by_cores_schema(
 
     assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
     scan.assert_not_called()
+
+
+async def test_a_redaction_placeholder_in_the_data_is_refused(
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
+) -> None:
+    """A placeholder from a redacted read would become the group's name."""
+    with received(hass, "zha/group/add") as core, pytest.raises(ToolError) as exc:
+        await radio.ha_manage_radio(
+            radio="zigbee", command="zha/group/add", data={"group_name": REDACTED_SET}
+        )
+
+    assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "group_name" in error_of(exc)["message"]
+    assert core["zha/group/add"] == []
 
 
 async def test_a_device_is_removed_through_zhas_service_with_confirm(
