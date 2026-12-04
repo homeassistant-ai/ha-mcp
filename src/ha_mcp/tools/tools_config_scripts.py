@@ -26,7 +26,6 @@ from ..utils.python_sandbox import (
     PythonSandboxError,
     format_sandbox_error,
     get_security_documentation,
-    safe_execute,
 )
 from .auto_backup import with_auto_backup
 from .automation_errors import raise_if_core_rejected
@@ -58,6 +57,7 @@ from .config_write_helpers import (
     merge_validation_meta,
     refuse_write_by_bare_id_of_another_key,
     reject_malformed_config,
+    transform_config,
 )
 from .entity_registration import (
     LOOKUP_ERRORS,
@@ -911,7 +911,7 @@ class ConfigScriptTools:
 
         # Apply Python transformation on the actual script config
         try:
-            transformed_config = safe_execute(python_transform, actual_config)
+            transformed_config, held = transform_config(python_transform, actual_config)
         except PythonSandboxError as e:
             message, suggestions = format_sandbox_error(e, python_transform)
             raise_tool_error(
@@ -930,6 +930,7 @@ class ConfigScriptTools:
             transformed_config,
             ("sequence",),
             {"action": "python_transform", "script_id": script_id},
+            held=held,
             source="python_transform",
         )
         return transformed_config, resolved_id

@@ -743,3 +743,89 @@ async def test_a_config_breaking_two_rules_is_told_both(
 
     assert "triggers.item.webhook_id" in text
     assert "'triggers' as {" in text
+
+
+async def test_cores_list_of_registered_webhooks_carries_no_webhook_id(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``webhook/list`` names every enabled automation's webhook id in one reply."""
+    await _load(hass, core_client, monkeypatch, [_automation()])
+
+    text, structured = await _call(
+        core_client,
+        monkeypatch,
+        "ha_call_service",
+        {"ws_command": "webhook/list", "data": {}},
+    )
+
+    assert [hook["webhook_id"] for hook in structured["result"]] == [REDACTED_SET]
+    assert WEBHOOK_ID not in text
+
+
+async def test_the_variable_a_template_reads_the_webhook_id_from_is_withheld(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    hass_client_no_auth: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The id then sits in the trigger variables, in the config and in a run's trace."""
+    item = _automation("{{ hook }}")
+    item["trigger_variables"] = {"hook": WEBHOOK_ID}
+    entity_id = await _load(hass, core_client, monkeypatch, [item])
+    http = await hass_client_no_auth()
+    assert (await http.post(f"/api/webhook/{WEBHOOK_ID}")).status == 200
+    await hass.async_block_till_done()
+
+    config_text, read = await _call(
+        core_client, monkeypatch, "ha_config_get_automation", {"entity_id": entity_id}
+    )
+    _, listing = await _call(
+        core_client, monkeypatch, "ha_get_automation_traces", {"entity_id": entity_id}
+    )
+    (run,) = listing["traces"]
+    trace_text, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_get_automation_traces",
+        {"entity_id": entity_id, "run_id": run["run_id"]},
+    )
+
+    assert read["config"]["trigger_variables"] == {"hook": REDACTED_SET}
+    assert any("trigger variables" in w for w in read["warnings"])
+    assert WEBHOOK_ID not in config_text
+    assert WEBHOOK_ID not in trace_text
+
+
+async def test_python_transform_keeps_placeholder_text_the_stored_config_holds(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An automation whose own text reads like a placeholder must stay editable."""
+    item = _automation()
+    item["description"] = "token=<redacted>"
+    entity_id = await _load(hass, core_client, monkeypatch, [item])
+    _, read = await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_get_automation",
+        {"entity_id": entity_id, "hash_only": True},
+        redact=False,
+    )
+
+    await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_set_automation",
+        {
+            "entity_id": entity_id,
+            "config_hash": read["config_hash"],
+            "python_transform": "config['alias'] = 'Renamed'",
+            "MandatoryBPS": False,
+        },
+        redact=False,
+    )
+
+    assert (await _stored(core_client))["alias"] == "Renamed"

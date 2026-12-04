@@ -83,13 +83,13 @@ configuration:
     description: 'Redacts secrets from tool responses before they reach the AI assistant.
       These are replaced with a set/empty marker (so "is this credential configured?"
       stays answerable): app (add-on) options and integration fields marked as passwords,
-      private keys in app options, the app option names listed below, webhook trigger
-      ids and the Home Assistant backup encryption key. No other secret is detected.
-      A password or key redacted this way is also removed from every later tool response
+      private keys in app options, the app option names listed below, webhook ids
+      and the Home Assistant backup encryption key. No other secret is detected. A
+      password or key redacted this way is also removed from every later tool response
       (values shorter than 6 characters are skipped, since replacing tiny fragments
       would corrupt unrelated output). Direct file access tools may not honor Redact
       Secrets or entity visibility consistently, as they are considered escape-hatch
-      style tools. A file read returns file text as stored, webhook trigger ids included,
+      style tools. A file read returns file text as stored, webhook ids included,
       minus the passwords and keys the server has already redacted. Off by default.'
   redact_app_option_keys:
     name: Extra app option keys to redact

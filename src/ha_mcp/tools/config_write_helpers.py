@@ -10,7 +10,7 @@ a redaction placeholder.
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -25,6 +25,7 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from ..redaction import sentinel_option_keys
+from ..utils.python_sandbox import safe_execute
 from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
 )
@@ -39,10 +40,24 @@ from .ws_waiters import _get_waiter_ws_client, _ws_cleanup, _ws_subscribe_all
 logger = logging.getLogger(__name__)
 
 
+def transform_config(
+    expression: str, config: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Run a python_transform on the stored config.
+
+    Returns the result and where the stored config already held placeholder
+    text, read first because the transform edits the config in place.
+    """
+    held = sentinel_option_keys(config)
+    return safe_execute(expression, config), held
+
+
 def reject_malformed_config(
     config: dict[str, Any],
     list_keys: tuple[str, ...],
     context: dict[str, Any],
+    *,
+    held: Sequence[str] = (),
     **source: Any,
 ) -> None:
     """Refuse malformed list fields, and values carrying a redaction placeholder.
@@ -50,9 +65,10 @@ def reject_malformed_config(
     A config read under redact_secrets holds a placeholder where a webhook
     trigger's id was; written back, it would replace the id (#3293). Refused
     whether the flag is on or off, like the other redaction write guards. A
-    config that breaks both rules is told both.
+    config that breaks both rules is told both. ``held`` are the places where
+    the stored config already had such text, which a python_transform keeps.
     """
-    paths = sentinel_option_keys(config)
+    paths = [path for path in sentinel_option_keys(config) if path not in held]
     try:
         reject_malformed_list_fields(config, list_keys, context, **source)
     except ToolError as malformed:

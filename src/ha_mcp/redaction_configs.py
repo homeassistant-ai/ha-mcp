@@ -2,7 +2,8 @@
 
 A webhook trigger's id lets whoever knows it run the automation. Core keeps it
 as ``webhook_id`` beside ``trigger: webhook`` or ``platform: webhook``: in a
-config, in a run's trigger variables, and in the edit backups' JSON-Patch ops.
+config, in a run's trigger variables, in the edit backups' JSON-Patch ops, and
+in Core's own list of registered webhooks (``webhook/list``).
 The automatic-backup settings' ``create_backup.password`` is the backup
 encryption key; Core's backup diagnostics redact it too.
 
@@ -60,6 +61,11 @@ def _is_webhook_trigger(node: dict[str, Any]) -> bool:
     )
 
 
+def _is_registered_webhook(node: dict[str, Any]) -> bool:
+    """An entry of Core's ``webhook/list``, which names every registered webhook."""
+    return "webhook_id" in node and "domain" in node and "allowed_methods" in node
+
+
 def _is_webhook_id_patch(node: dict[str, Any]) -> bool:
     """A JSON-Patch op on a ``webhook_id`` key, which only a webhook trigger has."""
     path = node.get("path")
@@ -98,6 +104,12 @@ def _has_non_text_webhook_id(obj: Any) -> bool:
         and node["webhook_id"] is not None
         and not isinstance(node["webhook_id"], str)
         for node in _dicts(obj)
+    )
+
+
+def _has_templated_webhook_id(obj: Any) -> bool:
+    return any(
+        marker in text for text in _webhook_ids(obj) for marker in _TEMPLATE_MARKERS
     )
 
 
@@ -235,10 +247,11 @@ class ConfigCredentialRedactor:
         if not isinstance(obj, dict):
             return obj
         out = {key: self._replace(value, ids, warnings) for key, value in obj.items()}
-        if _is_webhook_trigger(obj):
+        if _is_webhook_trigger(obj) or _is_registered_webhook(obj):
             self._set(out, "webhook_id")
         if _is_webhook_id_patch(obj):
             self._set(out, "value")
+        self._variables(obj, out, warnings)
         backup = out.get("create_backup")
         if isinstance(backup, dict) and "password" in backup:
             # A nested tool call's answer was redacted on its own way out.
@@ -255,6 +268,34 @@ class ConfigCredentialRedactor:
                 warnings,
             )
         return out
+
+    def _variables(
+        self, obj: dict[str, Any], out: dict[str, Any], warnings: list[str]
+    ) -> None:
+        """Withhold the variables a template builds a webhook id from.
+
+        Core renders a templated id from the config's ``trigger_variables``
+        when it attaches the trigger, so they hold the id. A run's trigger
+        step lists them among its ``changed_variables``, beside the rendered id.
+        """
+        variables = out.get("trigger_variables")
+        if isinstance(variables, dict) and _has_templated_webhook_id(obj):
+            out["trigger_variables"], hit = _redact_values(variables, None)
+            warning = (
+                "redact_secrets: a template builds a webhook id from the trigger "
+                "variables, so the trigger variables were redacted"
+            )
+            if hit and warning not in warnings:
+                warnings.append(warning)
+            self.changed = self.changed or hit
+        step = obj.get("changed_variables")
+        trigger = step.get("trigger") if isinstance(step, dict) else None
+        if isinstance(trigger, dict) and _is_webhook_trigger(trigger):
+            fired = {trigger["webhook_id"]} - {None}
+            out["changed_variables"], hit = _redact_values(
+                out["changed_variables"], {str(value) for value in fired}
+            )
+            self.changed = self.changed or hit
 
     def _set(self, node: dict[str, Any], key: str) -> None:
         replaced = sentinel_replacement(node[key])
