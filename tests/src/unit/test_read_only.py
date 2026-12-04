@@ -135,6 +135,8 @@ class TestExemptionRules:
             ({"slug": "a0d7b954_nodered", "path": "/flows"}, True),
             ({"slug": "x", "path": "/api", "method": "GET"}, True),
             ({"slug": "x", "path": "/api", "method": "get"}, True),
+            ({"slug": "x", "path": "/api", "method": "HEAD"}, True),
+            ({"slug": "x", "path": "/api", "method": "options"}, True),
             ({"slug": "x", "path": "/api", "method": "POST"}, False),
             ({"slug": "x", "path": "/api", "method": "DELETE"}, False),
             ({"slug": "x", "action": "install"}, False),
@@ -760,25 +762,17 @@ _EXEMPT_GATED_OR_READ_ARGS = {
     },
     "ha_manage_app": {
         # Read-path selectors/modifiers of the allowed GET proxy.
-        "slug",
-        "path",
-        "debug",
-        "port",
-        "offset",
-        "limit",
-        "summarize",
-        "python_transform",
-        "request_headers",
-        # Sent only on POST/PUT/PATCH (method check) or as the WS initial
-        # message (websocket check) — both inspected and blocked.
-        "body",
+        *("slug", "path", "debug", "port", "offset", "limit", "summarize"),
+        *("python_transform", "request_headers", "timeout"),
+        # The request body: the method check blocks every method but the safe
+        # ones (GET, HEAD, OPTIONS), and the websocket check its use as the
+        # initial message.
+        *("body", "body_base64"),
         # WebSocket-only modifiers, gated by the inspected websocket flag.
-        "wait_for_close",
-        "message_limit",
-        "message_offset",
-        # Lifecycle and store payloads require a corresponding action.
-        "action_options",
-        "repository",
+        *("wait_for_close", "message_limit", "message_offset", "subprotocols"),
+        "send_messages",
+        # Lifecycle, store and registry payloads require a corresponding action.
+        *("action_options", "repository", "registry"),
     },
     "ha_manage_energy_prefs": {
         # Get-mode inspection and write payloads gated by mode/dry_run.

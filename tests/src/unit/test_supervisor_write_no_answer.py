@@ -137,7 +137,7 @@ async def _restart(client: HomeAssistantClient) -> None:
         wait_for_close=True,
         message_limit=None,
         message_offset=0,
-        summarize=True,
+        summarize=False,
         python_transform=None,
         options=None,
         network=None,

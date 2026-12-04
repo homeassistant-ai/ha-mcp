@@ -461,6 +461,10 @@ class TestConfigMode:
             ({"path": ""}, "'path' must not be empty"),
             ({"path": "/flows", "method": "INVALID"}, "Invalid HTTP method"),
             ({"path": "/flows", "message_limit": 10}, "WebSocket mode"),
+            ({"path": "/flows", "subprotocols": ["tty"]}, "subprotocols"),
+            ({"path": "/flows", "send_messages": ["x"]}, "send_messages"),
+            ({"path": "/flows", "summarize": True}, "summarize=True"),
+            ({"path": "/flows", "wait_for_close": False}, "wait_for_close=False"),
             ({"auto_update": False, "method": "DELETE"}, "method="),
         ],
         ids=[
@@ -469,6 +473,10 @@ class TestConfigMode:
             "empty-path",
             "bad-method",
             "ws-param",
+            "ws-subprotocols",
+            "ws-send-messages",
+            "ws-summarize",
+            "ws-wait-for-close",
             "proxy-param",
         ],
     )
@@ -631,10 +639,10 @@ class TestConfigMode:
     @pytest.mark.parametrize(
         ("call", "said"),
         [
-            ({"action_options": {"backup": True}}, "lifecycle action"),
+            ({"action_options": {"backup": True}}, "only to these actions"),
             (
                 {"action": "check_updates", "action_options": {"backup": True}},
-                "lifecycle action",
+                "only to these actions",
             ),
             (
                 {"action": "update", "action_options": {"background": True}},

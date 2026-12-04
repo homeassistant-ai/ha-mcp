@@ -2,10 +2,9 @@
 
 The HAOS bake provides a real Supervisor and app set. Lifecycle and config
 cases assert live state changes, while HTTP probes require real responses over
-Ingress and direct-port routes. The WebSocket proxy remains unit-tested because
-the baked ESPHome dashboard has no stable, version-current test endpoint. Unit
-tests in ``tests/src/unit/test_tools_addons*.py`` cover the remaining call
-shapes against a stubbed Supervisor.
+Ingress and direct-port routes, and the WebSocket proxy runs a command in the
+terminal app. Unit tests in ``tests/src/unit/test_tools_addons*.py`` cover the
+remaining call shapes against a stubbed Supervisor.
 
 Modes and options covered:
 
@@ -20,9 +19,12 @@ Modes and options covered:
 * **Proxy HTTP** — a ``GET`` smoke check requires a successful Node-RED
   response through Ingress. In the in-app tier it goes through the component;
   without the component the call names it.
+* **Proxy WebSocket** — a command typed into Advanced SSH & Web Terminal's
+  ttyd, which answers only on the ``tty`` subprotocol and in binary frames.
 * **Proxy with ``port=``** — only meaningful in the in-app tier, where the
   ha-mcp server under test runs on Supervisor's app network. Marked
   ``inaddon_only`` so other tiers skip it cleanly.
+* **Registry mode** — a container registry login is added, listed and removed.
 * **Array-patch** — no live mutation round-trip is covered. The E2E test pins
   structured validation for an empty operation list; mutation is unit-tested.
 * **``python_transform``** — applies a filter expression on the response
@@ -39,6 +41,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from typing import Any
 
 import pytest
@@ -66,6 +69,7 @@ _ADDON_RUNNING_POLL_S = 2.0
 NODERED_NAME = "Node-RED"
 MATTER_NAME = "Matter Server"
 APPDAEMON_NAME = "AppDaemon"
+SSH_NAME = "Advanced SSH & Web Terminal"
 
 
 async def _resolve_slug(mcp_client: Any, display_name: str) -> str:
@@ -358,10 +362,13 @@ async def test_action_stop_start_restart_roundtrip(mcp_client: Any) -> None:
                 failure_states=_UNHEALTHY_ADDON_STATES,
             )
 
-            await _action("start")
+            # A start and a restart say which state they left the app in.
+            started = await _action("start")
+            assert started.get("state") == "started", started
             await _wait_addon_state(mcp_client, slug, frozenset({"started"}))
 
-            await _action("restart")
+            restarted = await _action("restart")
+            assert restarted.get("state") == "started", restarted
             await _wait_addon_state(mcp_client, slug, frozenset({"started"}))
         finally:
             # Restore the app's original run state so sibling tests (and reruns)
@@ -395,6 +402,42 @@ async def test_proxy_http_get_returns_successful_response(mcp_client: Any) -> No
     if is_haos_inaddon_mode():
         pytest.skip("In the app, Ingress goes through the component (tested below)")
     await _assert_nodered_answers_through_ingress(mcp_client)
+
+
+@pytest.mark.requires_component_surface
+async def test_proxy_websocket_runs_a_terminal_command(mcp_client: Any) -> None:
+    """A command typed into the terminal app runs and its output comes back.
+
+    ttyd answers only on the ``tty`` subprotocol, in binary frames, and takes
+    the command as a second message (#3291).
+    """
+    slug = await _resolve_slug(mcp_client, SSH_NAME)
+    await _wait_addon_running(mcp_client, slug)
+    head, tail = uuid.uuid4().hex[:6], uuid.uuid4().hex[:6]
+    async with MCPAssertions(mcp_client) as mcp:
+        payload = await mcp.call_tool_success(
+            "ha_manage_app",
+            {
+                "slug": slug,
+                "path": "/ws",
+                "websocket": True,
+                "subprotocols": ["tty"],
+                "body": {"AuthToken": "", "columns": 120, "rows": 30},
+                # The shell computes the middle, so the echo of the typed
+                # line cannot match.
+                "send_messages": [f"0echo {head}$((40+2)){tail}\r"],
+                "wait_for_close": False,
+            },
+        )
+    assert payload.get("subprotocol") == "tty", payload
+    assert payload.get("messages_sent") == 1, payload
+    # Each frame is ttyd's one-character type followed by the terminal bytes.
+    output = "".join(
+        message["binary"][1:]
+        for message in payload["messages"]
+        if isinstance(message, dict) and "binary" in message
+    )
+    assert f"{head}42{tail}" in output, payload
 
 
 @pytest.mark.inaddon_only
@@ -608,3 +651,46 @@ async def test_python_transform_sandbox_error_surfaced(mcp_client: Any) -> None:
         await mcp.call_tool_failure(
             "ha_manage_app", request, expected_error="Expression validation failed"
         )
+
+
+# ---------------------------------------------------------------------------
+# Registry mode
+# ---------------------------------------------------------------------------
+
+
+async def test_registry_login_roundtrip(mcp_client: Any) -> None:
+    """A container registry login is saved, listed without its password and
+    removed, as on the Apps page's Registries tab."""
+    hostname = f"registry-{uuid.uuid4().hex[:8]}.example.com"
+    removed = False
+    try:
+        async with MCPAssertions(mcp_client) as mcp:
+            added = await mcp.call_tool_success(
+                "ha_manage_app",
+                {
+                    "action": "add_registry",
+                    "registry": hostname,
+                    "action_options": {
+                        "username": "builder",
+                        "password": uuid.uuid4().hex,
+                    },
+                },
+            )
+            assert added.get("registry") == hostname, added
+            listed = await mcp.call_tool_success("ha_get_app", {"source": "registries"})
+            assert listed["registries"].get(hostname) == {"username": "builder"}, listed
+
+            await mcp.call_tool_success(
+                "ha_manage_app", {"action": "remove_registry", "registry": hostname}
+            )
+            removed = True
+            after = await mcp.call_tool_success("ha_get_app", {"source": "registries"})
+            assert hostname not in after["registries"], after
+    finally:
+        with CleanupSteps() as cleanup, cleanup.step():
+            if not removed:
+                await safe_call_tool(
+                    mcp_client,
+                    "ha_manage_app",
+                    {"action": "remove_registry", "registry": hostname},
+                )

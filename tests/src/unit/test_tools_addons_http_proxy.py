@@ -12,18 +12,21 @@ runs for both.
 
 from __future__ import annotations
 
+import asyncio
+import base64
 from typing import Any
 
-import httpx
 import pytest
 from aiohasupervisor.models import AddonState
 from aiohasupervisor.models.ingress import Session
+from homeassistant.core import HomeAssistant
 
 from ha_mcp.redaction import REDACTED_SET
 
 from ._core_client import free_port
+from ._core_client import routed_client as routed_client
 from ._tool_errors import rejected_call_body
-from ._tools_addons_core import SLUG, Route, manage
+from ._tools_addons_core import SLUG, Route, manage, outwait, timers
 from ._tools_addons_core import app_route as app_route
 from ._tools_addons_core import bridge_route as bridge_route
 from ._tools_addons_core import core_route as core_route
@@ -113,19 +116,149 @@ class TestTheRoute:
 
         assert result["response"] == "first part, second part"
 
-    async def test_inside_the_app_a_binary_answer_arrives_as_on_the_direct_route(
-        self, bridge_route: Route
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_an_answer_that_is_not_text_comes_back_as_base64(
+        self, routed_client: Route
     ) -> None:
         data = bytes(range(256))
-        bridge_route.supervisor.running()
-        bridge_route.target.body = data
+        route = routed_client
+        route.supervisor.running()
+        route.target.body = data
 
-        result = await manage(bridge_route.client, slug=SLUG, path="/x")
+        result = await manage(route.client, slug=SLUG, path="/x")
 
-        expected = httpx.Response(
-            200, content=data, headers={"content-type": "application/octet-stream"}
+        assert result["response"] == base64.b64encode(data).decode()
+        assert result["response_encoding"] == "base64"
+
+    async def test_text_in_its_declared_charset_stays_text(
+        self, core_route: Route
+    ) -> None:
+        """Straight to the app's port: Core's ingress view drops the charset."""
+        core_route.supervisor.running()
+        core_route.target.body = "café".encode("latin-1")
+        core_route.target.content_type = "text/plain; charset=latin-1"
+
+        result = await manage(
+            core_route.client, slug=SLUG, path="/x", port=core_route.target.port
         )
-        assert result["response"] == expected.text
+
+        assert result["response"] == "café"
+        assert "response_encoding" not in result
+
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_a_caller_cookie_arrives_beside_the_ingress_session(
+        self, routed_client: Route
+    ) -> None:
+        route = routed_client
+        route.supervisor.running()
+
+        await manage(
+            route.client,
+            slug=SLUG,
+            path="/x",
+            request_headers={"Cookie": "app_session=s1"},
+        )
+
+        [seen] = route.target.requests
+        assert seen.headers["Cookie"] == (
+            f"ingress_session={route.supervisor.sessions[0]}; app_session=s1"
+        )
+
+    async def test_a_direct_port_request_keeps_the_callers_cookie(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running()
+
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            path="/x",
+            port=core_route.target.port,
+            request_headers={"Cookie": "app_session=s1"},
+        )
+
+        [seen] = core_route.target.requests
+        assert seen.headers["Cookie"] == "app_session=s1"
+
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_body_base64_reaches_the_app_unchanged(
+        self, routed_client: Route
+    ) -> None:
+        """Without a media type from the caller it is not sent as JSON."""
+        data = bytes(range(256))
+        route = routed_client
+        route.supervisor.running()
+
+        await manage(
+            route.client,
+            slug=SLUG,
+            path="/upload",
+            method="POST",
+            body_base64=base64.b64encode(data).decode(),
+        )
+
+        [seen] = route.target.requests
+        assert seen.body == data
+        assert seen.headers.get("Content-Type") != "application/json"
+
+    @pytest.mark.parametrize(
+        ("overrides", "parameter"),
+        [
+            ({"body": "a", "body_base64": "YQ=="}, "body_base64"),
+            ({"body_base64": "not base64!"}, "body_base64"),
+        ],
+        ids=["with-body", "bad-base64"],
+    )
+    async def test_a_body_base64_that_cannot_be_sent_is_refused(
+        self, core_route: Route, overrides: dict[str, Any], parameter: str
+    ) -> None:
+        body = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, path="/x", method="POST", **overrides)
+        )
+
+        assert body["error"]["code"] == "VALIDATION_FAILED"
+        assert body["parameter"] == parameter
+        assert core_route.supervisor.requests == []
+
+    @pytest.mark.parametrize("method", ["HEAD", "OPTIONS"])
+    async def test_head_and_options_reach_the_app(
+        self, core_route: Route, method: str
+    ) -> None:
+        core_route.supervisor.running()
+
+        result = await manage(core_route.client, slug=SLUG, path="/x", method=method)
+
+        assert result["status_code"] == 200
+        assert [seen.method for seen in core_route.target.requests] == [method]
+
+    async def test_inside_the_app_a_component_without_frames_keeps_http_only(
+        self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A component without the capability does not know the new command
+        keys, so a WebSocket call asks for the component update."""
+        from custom_components.ha_mcp_tools.websocket_api import system
+
+        monkeypatch.setattr(
+            system,
+            "CAPABILITIES",
+            [c for c in system.CAPABILITIES if c != "app_ingress_frames"],
+        )
+        bridge_route.supervisor.running()
+
+        assert (await manage(bridge_route.client, slug=SLUG, path="/x"))["success"]
+        body = await rejected_call_body(
+            manage(bridge_route.client, slug=SLUG, path="/ws", websocket=True)
+        )
+
+        assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        assert "Update it" in body["error"]["message"]
+        assert [seen.path for seen in bridge_route.target.requests] == ["/x"]
 
     async def test_inside_the_app_an_oversized_answer_is_refused(
         self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
@@ -391,10 +524,36 @@ class TestUnreachableApp:
         core_route.supervisor.running()
         core_route.target.hang = True
 
-        body = await rejected_call_body(manage(core_route.client, slug=SLUG, path="/x"))
+        body = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, path="/x", timeout=5)
+        )
 
         assert body["error"]["code"] == "TIMEOUT_OPERATION"
+        assert body["timeout_seconds"] == 5
         assert "check its status before retrying" in body["error"]["suggestion"]
+
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_timeout_bounds_a_slow_answer(
+        self, hass: HomeAssistant, routed_client: Route
+    ) -> None:
+        """The wait itself ends at the caller's timeout, not only the number
+        the error reports."""
+        bridge_route = routed_client
+        bridge_route.supervisor.running()
+        bridge_route.target.hang = True
+        before = timers(hass)
+        call = asyncio.create_task(
+            manage(bridge_route.client, slug=SLUG, path="/x", timeout=5)
+        )
+        await bridge_route.target.arrived.wait()
+
+        await outwait(hass, 3, 5, before)
+
+        body = await rejected_call_body(call)
+        assert body["error"]["code"] == "TIMEOUT_OPERATION"
+        assert body["timeout_seconds"] == 5
 
 
 class TestRefusedRequests:

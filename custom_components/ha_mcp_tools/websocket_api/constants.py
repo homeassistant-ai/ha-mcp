@@ -291,6 +291,9 @@ CAPABILITIES: list[str] = [
     "supervisor_log",
     "log_time_window",
     "app_ingress",
+    # app_ingress's WebSocket (every frame both ways, subprotocols, queued
+    # sends) and a raw-bytes HTTP body.
+    "app_ingress_frames",
 ]
 
 # The registry kinds ``ha_mcp_tools/registries`` can serve. The WS schema gates
