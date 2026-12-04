@@ -24,8 +24,8 @@ from tests.test_constants import ZWAVE_MOCK_IMAGE
 logger = logging.getLogger(__name__)
 
 _REPO = Path(__file__).resolve().parents[4]
-_PACKAGES = _REPO / "tests" / "zwave_mock"
-_SERVER = _REPO / ".github" / "dev-ha-env" / "emulators" / "zwave_mock" / "server.mjs"
+PACKAGES = _REPO / "tests" / "zwave_mock"
+SERVER = _REPO / ".github" / "dev-ha-env" / "emulators" / "zwave_mock" / "server.mjs"
 # The sources are mounted read-only; the install needs a directory of its own.
 _RUN = (
     "cp -r /rig /srv/zwave && cp /emulator.mjs /srv/zwave/server.mjs "
@@ -67,8 +67,8 @@ def start_zwave_mock() -> tuple[DockerContainer, str]:
     """Start the server; return its container and the URL Home Assistant uses."""
     container = (
         DockerContainer(pulled_image())
-        .with_volume_mapping(str(_PACKAGES), "/rig", "ro")
-        .with_volume_mapping(str(_SERVER), "/emulator.mjs", "ro")
+        .with_volume_mapping(str(PACKAGES), "/rig", "ro")
+        .with_volume_mapping(str(SERVER), "/emulator.mjs", "ro")
         .with_command(["sh", "-c", _RUN])
         # The install happens inside this wait.
         .waiting_for(LogMessageWaitStrategy(_READY).with_startup_timeout(300))

@@ -142,12 +142,13 @@ class TestWsCommandRefusedBeforeSending:
             "SUBSCRIBE_EVENTS",
             "history/stream",
             "template/start_preview",
+            "zwave_js/backup_nvm",
         ],
     )
     async def test_streaming_command_is_refused(
         self, tools: ServiceTools, sent: AsyncMock, command: str
     ) -> None:
-        """A streaming command would leave its subscription open on the socket."""
+        """A streaming command's events would never come back."""
         error = await refusal(tools, ws_command=command)
 
         message = error["error"]["message"]

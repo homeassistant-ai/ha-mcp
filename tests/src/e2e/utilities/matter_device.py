@@ -29,13 +29,8 @@ from .zwave_mock import pulled_image
 
 logger = logging.getLogger(__name__)
 
-_SOURCE = (
-    Path(__file__).resolve().parents[4]
-    / ".github"
-    / "dev-ha-env"
-    / "emulators"
-    / "matter_device"
-)
+_REPO = Path(__file__).resolve().parents[4]
+SOURCE = _REPO / ".github" / "dev-ha-env" / "emulators" / "matter_device"
 _RUN = (
     "cp -r /rig /srv/matter && cd /srv/matter "
     "&& npm ci --no-audit --no-fund && exec node device.mjs"
@@ -88,7 +83,7 @@ def start_matter_rig() -> MatterRig:
     device = (
         DockerContainer(pulled_image())
         .with_kwargs(network_mode="host")
-        .with_volume_mapping(str(_SOURCE), "/rig", "ro")
+        .with_volume_mapping(str(SOURCE), "/rig", "ro")
         .with_command(["sh", "-c", _RUN])
         # The install happens inside this wait.
         .waiting_for(LogMessageWaitStrategy(_PAIRING_CODE).with_startup_timeout(300))

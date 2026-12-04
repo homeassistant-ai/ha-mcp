@@ -125,18 +125,26 @@ class TestMatterNetwork:
     async def test_the_device_carries_the_nodes_diagnostics(
         self, mcp_client: Client, matter_network: MatterNetwork
     ) -> None:
-        """``ha_get_device`` adds the node's diagnostics, its IP addresses under
-        their correct name although the server spells the field ``ip_adresses``."""
+        """``ha_get_device`` adds the node's diagnostics as the server reports
+        them, its IP addresses under their correct name although the server
+        spells the field ``ip_adresses``."""
         async with MCPAssertions(mcp_client) as mcp:
             out = await mcp.call_tool_success(
                 "ha_get_device", {"device_id": matter_network.device_id}
             )
+        server = await _matter(
+            mcp_client,
+            "node_diagnostics",
+            data={"device_id": matter_network.device_id},
+        )
 
         device = out["device"]
         assert device["integration_type"] == "matter"
         diagnostics = device["node_diagnostics"]
         assert diagnostics["available"] is True
         assert diagnostics["ip_addresses"]
+        server["ip_addresses"] = server.pop("ip_adresses")
+        assert diagnostics == {key: server[key] for key in diagnostics}
 
     async def test_a_commissioned_node_answers_a_ping(
         self, mcp_client: Client, matter_network: MatterNetwork

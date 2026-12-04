@@ -110,6 +110,21 @@ async def test_the_entry_in_data_is_the_one_core_acts_on(
     assert "entry_id" not in body
 
 
+async def test_a_command_holding_no_subscription_comes_back_bare(
+    radio: RadioTools, entry: MockConfigEntry
+) -> None:
+    """Core's result in the tool's reply, with no events, warnings or entry
+    the tool adds."""
+    out = await radio.ha_manage_radio(
+        radio="zwave",
+        command="zwave_js/network_status",
+        data={"entry_id": entry.entry_id},
+    )
+
+    assert out["result"]["controller"]["home_id"] == HOME_ID
+    assert not {"events", "warnings", "entry_id"} & set(out)
+
+
 async def test_a_command_core_does_not_know_points_to_the_listing(
     radio: RadioTools, entry: MockConfigEntry
 ) -> None:
