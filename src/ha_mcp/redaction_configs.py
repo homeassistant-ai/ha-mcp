@@ -272,12 +272,13 @@ async def _patched_webhook_ids(
         if reference is None:
             continue
         rendered = await _rendered_webhook_ids(client, *reference)
-        if isinstance(rendered, str):
-            reasons.append(
-                f"blueprint '{reference[0]}' could not be rendered ({rendered})"
-            )
-        else:
+        if not isinstance(rendered, str):
             ids |= rendered
+            continue
+        reason = f"blueprint '{reference[0]}' could not be rendered ({rendered})"
+        # The backup and the live config usually name the same blueprint.
+        if reason not in reasons:
+            reasons.append(reason)
     return (None if reasons else ids), reasons
 
 
