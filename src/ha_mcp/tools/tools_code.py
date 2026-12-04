@@ -834,9 +834,9 @@ class _SandboxBridge:
         below converts that into an error dict.
 
         Commands that ``raw_ws_refusal`` refuses are rejected: writes with no
-        sandbox use case or that skip their wrapping tool's validation, and
-        credential, user and host SSH-key management. Full-snapshot backup
-        commands follow the backup controls.
+        sandbox use case or that skip their wrapping tool's validation,
+        credential, user and host SSH-key management, and data carrying a
+        redaction placeholder. Full-snapshot backup commands follow the backup controls.
         """
         if self._over_invocation_limit():
             return {

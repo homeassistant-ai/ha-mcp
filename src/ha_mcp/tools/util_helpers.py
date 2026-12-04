@@ -292,6 +292,7 @@ class WsRefusal(NamedTuple):
 
     message: str
     suggestions: list[str]
+    parameter: str = "ws_command"
 
     def as_text(self) -> str:
         return " ".join([self.message, *self.suggestions])
@@ -320,7 +321,8 @@ def raw_ws_refusal(
     One rule set for ha_call_service's ``ws_command`` (``sandbox=False``) and the
     Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface.
     ``params`` are the message fields besides ``type``; ``supervisor/api`` is
-    judged by its ``endpoint``.
+    judged by its ``endpoint``, and fields carrying a redaction placeholder are
+    refused for any command.
     """
     if command.strip().lower() in BLOCKED_WS_WRITE_COMMANDS:
         if sandbox:
@@ -362,9 +364,11 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
         "data carries redaction placeholders at: "
         f"{', '.join(paths)}. Home Assistant would store them over the real values.",
         [
-            "Leave those fields out: Home Assistant keeps a stored value the "
-            "command does not name."
+            "Send the real values, or leave those fields out where the command "
+            "keeps the stored value of a field it does not name, as "
+            "backup/config/update does."
         ],
+        "data",
     )
 
 

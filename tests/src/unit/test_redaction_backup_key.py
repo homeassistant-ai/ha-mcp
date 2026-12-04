@@ -84,8 +84,12 @@ def _reply(route: str, structured: dict[str, Any]) -> Any:
     return structured["result"]
 
 
-@pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
+# Every route with redaction on, and one with it off: off is one passthrough
+# for all of them.
+CASES = [*((route, True) for route in ROUTES), ("ha_call_service", False)]
+
+
+@pytest.mark.parametrize(("route", "redact"), CASES)
 async def test_the_backup_key_is_shown_only_with_redaction_off(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
@@ -103,8 +107,7 @@ async def test_the_backup_key_is_shown_only_with_redaction_off(
     assert (KEY in text) is not redact
 
 
-@pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
+@pytest.mark.parametrize(("route", "redact"), CASES)
 async def test_a_redacted_backup_key_is_not_written_back(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
@@ -130,3 +133,24 @@ async def test_a_redacted_backup_key_is_not_written_back(
     assert "create_backup.password" in text
     stored = await backup.command("backup/config/info")
     assert stored["config"]["create_backup"]["password"] == KEY
+
+
+async def test_an_update_that_leaves_the_key_out_applies_and_keeps_it(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    backup: BackupInstall,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the refusal tells the caller to send instead."""
+    await _send(
+        hass,
+        core_client,
+        monkeypatch,
+        "ha_call_service",
+        "backup/config/update",
+        {"retention": {"copies": 5, "days": None}},
+    )
+
+    stored = (await backup.command("backup/config/info"))["config"]
+    assert stored["retention"]["copies"] == 5
+    assert stored["create_backup"]["password"] == KEY

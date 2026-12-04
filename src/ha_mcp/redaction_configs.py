@@ -1,0 +1,223 @@
+"""Credentials in Home Assistant's own configs, redacted under ``redact_secrets`` (#3293, #3298).
+
+A webhook trigger's id lets whoever knows it run the automation. Core keeps it
+as ``webhook_id`` beside ``trigger: webhook`` or ``platform: webhook``: in a
+config, in a run's trigger variables, and in the edit backups' JSON-Patch ops.
+The automatic-backup settings' ``create_backup.password`` is the backup
+encryption key; Core's backup diagnostics redact it too.
+
+Each is replaced where the config's own shape names it. A config built from a
+blueprint holds a webhook id only as an input, so Core renders the blueprint
+(``blueprint/substitute``) to say which inputs become one; when Core cannot
+render it, every input of that config is withheld. The backup key joins the
+known-value scrub. Webhook ids do not: people choose readable ones, and
+scrubbing ``doorbell`` from every response would hide ``binary_sensor.doorbell``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Iterator
+from typing import Any
+
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
+from .redaction import (
+    harvest_secret_strings,
+    is_sentinel,
+    sentinel_for,
+    sentinel_replacement,
+)
+
+logger = logging.getLogger(__name__)
+
+# The domains whose blueprints can hold a webhook trigger.
+_BLUEPRINT_DOMAINS = ("automation", "script")
+
+
+def _dicts(obj: Any) -> Iterator[dict[str, Any]]:
+    """Every dict in a JSON-shaped object."""
+    stack = [obj]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            yield item
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+
+
+def _is_webhook_trigger(node: dict[str, Any]) -> bool:
+    return "webhook_id" in node and "webhook" in (
+        node.get("trigger"),
+        node.get("platform"),
+    )
+
+
+def _is_webhook_id_patch(node: dict[str, Any]) -> bool:
+    """A JSON-Patch op on a ``webhook_id`` key, which only a webhook trigger has."""
+    path = node.get("path")
+    return (
+        "op" in node
+        and "value" in node
+        and isinstance(path, str)
+        and path.endswith("/webhook_id")
+    )
+
+
+def _blueprint_reference(node: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """``(path, input)`` of a config built from a blueprint that takes inputs."""
+    use_blueprint = node.get("use_blueprint")
+    if not isinstance(use_blueprint, dict):
+        return None
+    path, blueprint_input = use_blueprint.get("path"), use_blueprint.get("input")
+    if isinstance(path, str) and isinstance(blueprint_input, dict):
+        return path, blueprint_input
+    return None
+
+
+def _webhook_ids(obj: Any) -> set[str]:
+    return {
+        node["webhook_id"]
+        for node in _dicts(obj)
+        if _is_webhook_trigger(node)
+        and isinstance(node["webhook_id"], str)
+        and not is_sentinel(node["webhook_id"])
+    }
+
+
+def _render_key(path: str, blueprint_input: dict[str, Any]) -> str:
+    return json.dumps([path, blueprint_input], sort_keys=True, default=str)
+
+
+async def _rendered_webhook_ids(
+    client: Any, path: str, blueprint_input: dict[str, Any]
+) -> set[str] | str:
+    """The webhook ids Core renders the blueprint's inputs into, or why it
+    could not render it in any domain."""
+    # Local imports: the tools package imports this module's package first.
+    from .tools.blueprint_substitute import substitute_blueprint
+    from .tools.helpers import extract_tool_error_message
+
+    ids: set[str] = set()
+    failures: list[str] = []
+    for domain in _BLUEPRINT_DOMAINS:
+        try:
+            rendered = await substitute_blueprint(client, domain, path, blueprint_input)
+        except ToolError as err:
+            failures.append(f"{domain}: {extract_tool_error_message(err)}")
+        except Exception:
+            logger.exception("Rendering blueprint %s for redaction failed", path)
+            failures.append(f"{domain}: Home Assistant did not answer")
+        else:
+            ids |= _webhook_ids(rendered)
+    if len(failures) == len(_BLUEPRINT_DOMAINS):
+        return "; ".join(failures)
+    return ids
+
+
+def _redact_strings(value: Any, only: set[str] | None) -> tuple[Any, bool]:
+    """``value`` with its strings in ``only`` (all of them when None) replaced."""
+    if isinstance(value, str):
+        hit = bool(value) and not is_sentinel(value) and (only is None or value in only)
+        return (sentinel_for(value), True) if hit else (value, False)
+    if isinstance(value, dict):
+        pairs = {key: _redact_strings(item, only) for key, item in value.items()}
+        return (
+            {key: item for key, (item, _) in pairs.items()},
+            any(hit for _, hit in pairs.values()),
+        )
+    if isinstance(value, list):
+        items = [_redact_strings(item, only) for item in value]
+        return [item for item, _ in items], any(hit for _, hit in items)
+    return value, False
+
+
+class ConfigCredentialRedactor:
+    """Redacts the config credentials of one tool response.
+
+    A blueprint config is rendered once however often the response holds it.
+    ``changed`` says whether anything was replaced.
+    """
+
+    def __init__(self, get_client: Callable[[], Any]) -> None:
+        self._get_client = get_client
+        self._rendered: dict[str, set[str] | str] = {}
+        self.changed = False
+
+    async def redact(self, obj: Any) -> Any:
+        """Copy of ``obj`` with its config credentials sentinel-replaced.
+
+        A top-level ``warnings`` entry names each blueprint whose inputs were
+        withheld because Core could not render it.
+        """
+        for node in _dicts(obj):
+            reference = _blueprint_reference(node)
+            if reference is not None:
+                key = _render_key(*reference)
+                if key not in self._rendered:
+                    self._rendered[key] = await _rendered_webhook_ids(
+                        self._get_client(), *reference
+                    )
+        warnings: list[str] = []
+        out = self._replace(obj, _webhook_ids(obj), warnings)
+        if warnings and isinstance(out, dict):
+            existing = out.get("warnings")
+            out["warnings"] = [
+                *(existing if isinstance(existing, list) else []),
+                *warnings,
+            ]
+        return out
+
+    def _replace(self, obj: Any, ids: set[str], warnings: list[str]) -> Any:
+        if isinstance(obj, list):
+            return [self._replace(item, ids, warnings) for item in obj]
+        if not isinstance(obj, dict):
+            return obj
+        out = {key: self._replace(value, ids, warnings) for key, value in obj.items()}
+        if _is_webhook_trigger(obj):
+            self._set(out, "webhook_id")
+        if _is_webhook_id_patch(obj):
+            self._set(out, "value")
+        backup = out.get("create_backup")
+        if isinstance(backup, dict) and "password" in backup:
+            harvest_secret_strings(backup["password"])
+            self._set(backup, "password")
+        reference = _blueprint_reference(obj)
+        if reference is not None:
+            out["use_blueprint"]["input"] = self._inputs(
+                reference[0],
+                out["use_blueprint"]["input"],
+                self._rendered[_render_key(*reference)],
+                ids,
+                warnings,
+            )
+        return out
+
+    def _set(self, node: dict[str, Any], key: str) -> None:
+        replaced = sentinel_replacement(node[key])
+        self.changed = self.changed or replaced != node[key]
+        node[key] = replaced
+
+    def _inputs(
+        self,
+        path: str,
+        blueprint_input: Any,
+        rendered: set[str] | str,
+        ids: set[str],
+        warnings: list[str],
+    ) -> Any:
+        """The inputs with those that become a webhook id replaced."""
+        only = ids | rendered if isinstance(rendered, set) else None
+        redacted, hit = _redact_strings(blueprint_input, only)
+        self.changed = self.changed or hit
+        if only is None and hit:
+            warning = (
+                f"redact_secrets: blueprint '{path}' could not be rendered "
+                f"({rendered}), so the input values of the config built from it "
+                "were redacted"
+            )
+            if warning not in warnings:
+                warnings.append(warning)
+        return redacted

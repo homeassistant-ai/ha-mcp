@@ -2,8 +2,8 @@
 
 Whoever can reach Home Assistant and knows the id can run the automation the
 webhook triggers. The server is the real one, called over MCP as a client calls
-it; Core loads the automation from automations.yaml and records its trace
-from a real request to Core's webhook view.
+it; Core loads the automations and scripts from its YAML files, renders the
+blueprints and records a trace from a real request to its webhook view.
 """
 
 from __future__ import annotations
@@ -22,12 +22,45 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_SET
 
 from ._automation_core import entity_id_of, load_automations_file
-from ._config_writes import automation_tools
+from ._config_writes import automation_tools, script_tools
 from ._real_server import build_server
 from ._redaction_registry import clean_registry as clean_registry
 
 WEBHOOK_ID = "a-webhook-id-only-its-caller-may-know"
 CONFIG_ID = "webhook_demo"
+LIGHT = "light.hall_light"
+
+_AUTOMATION_BLUEPRINT = (
+    "blueprint:\n"
+    "  name: Webhook\n"
+    "  domain: automation\n"
+    "  input:\n"
+    "    hook:\n"
+    "      name: Hook\n"
+    "    light:\n"
+    "      name: Light\n"
+    "triggers:\n"
+    "  - trigger: webhook\n"
+    "    webhook_id: !input hook\n"
+    "    local_only: false\n"
+    "actions:\n"
+    "  - action: light.turn_on\n"
+    "    target:\n"
+    "      entity_id: !input light\n"
+)
+_SCRIPT_BLUEPRINT = (
+    "blueprint:\n"
+    "  name: Wait for webhook\n"
+    "  domain: script\n"
+    "  input:\n"
+    "    hook:\n"
+    "      name: Hook\n"
+    "sequence:\n"
+    "  - wait_for_trigger:\n"
+    "      - trigger: webhook\n"
+    "        webhook_id: !input hook\n"
+    "        local_only: false\n"
+)
 
 
 def _automation(webhook_id: str = WEBHOOK_ID) -> dict[str, Any]:
@@ -37,8 +70,24 @@ def _automation(webhook_id: str = WEBHOOK_ID) -> dict[str, Any]:
         "triggers": [
             {"trigger": "webhook", "webhook_id": webhook_id, "local_only": False}
         ],
-        "actions": [{"stop": "done"}],
+        "actions": [{"action": "light.turn_on", "target": {"entity_id": LIGHT}}],
     }
+
+
+def _from_blueprint(path: str) -> dict[str, Any]:
+    return {
+        "id": CONFIG_ID,
+        "alias": "Blueprint webhook",
+        "use_blueprint": {"path": path, "input": {"hook": WEBHOOK_ID, "light": LIGHT}},
+    }
+
+
+async def _write(hass: HomeAssistant, name: str, text: str) -> None:
+    path = Path(hass.config.path(name))
+    await hass.async_add_executor_job(
+        lambda: path.parent.mkdir(parents=True, exist_ok=True)
+    )
+    await hass.async_add_executor_job(path.write_text, text)
 
 
 async def _load(
@@ -65,11 +114,16 @@ async def _call(
     """``tool`` over MCP: the text the client reads, and the structured content."""
     monkeypatch.setenv("REDACT_SECRETS", "true" if redact else "false")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
+    monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "false")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         result = await client.call_tool(tool, arguments, raise_on_error=False)
     (block,) = result.content
     return block.text, result.structured_content
+
+
+async def _stored(core_client: HomeAssistantClient) -> dict[str, Any]:
+    return await core_client.get_automation_config(CONFIG_ID)
 
 
 @pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
@@ -94,20 +148,25 @@ async def test_an_automations_webhook_id_is_shown_only_with_redaction_off(
     assert (WEBHOOK_ID in text) is not redact
 
 
-async def test_a_short_webhook_id_is_redacted_where_it_triggers(
+async def test_a_webhook_id_named_like_an_entity_leaves_the_entity_readable(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An id too short for the known-value scrub is still the trigger's credential."""
-    entity_id = await _load(hass, core_client, monkeypatch, [_automation("hook")])
+    """People pick readable ids; only the trigger's own field is the credential."""
+    hass.states.async_set(LIGHT, "on")
+    entity_id = await _load(hass, core_client, monkeypatch, [_automation("hall_light")])
 
-    text, structured = await _call(
+    _, read = await _call(
         core_client, monkeypatch, "ha_config_get_automation", {"entity_id": entity_id}
     )
+    _, state = await _call(
+        core_client, monkeypatch, "ha_get_state", {"entity_id": LIGHT}
+    )
 
-    assert structured["config"]["triggers"][0]["webhook_id"] == REDACTED_SET
-    assert '"hook"' not in text
+    assert read["config"]["triggers"][0]["webhook_id"] == REDACTED_SET
+    assert read["config"]["actions"][0]["target"]["entity_id"] == LIGHT
+    assert state["data"]["entity_id"] == LIGHT
 
 
 async def test_a_webhook_runs_trace_carries_no_webhook_id(
@@ -141,66 +200,124 @@ async def test_a_webhook_runs_trace_carries_no_webhook_id(
     assert WEBHOOK_ID not in json.dumps(structured)
 
 
-async def test_a_blueprint_input_that_becomes_a_webhook_id_is_redacted(
+async def test_only_the_blueprint_input_that_becomes_a_webhook_id_is_redacted(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The stored config holds the id only as an input; Core's render places it."""
-    blueprint = Path(hass.config.path("blueprints/automation/test/webhook.yaml"))
-    await hass.async_add_executor_job(
-        lambda: blueprint.parent.mkdir(parents=True, exist_ok=True)
+    await _write(hass, "blueprints/automation/test/webhook.yaml", _AUTOMATION_BLUEPRINT)
+    entity_id = await _load(
+        hass, core_client, monkeypatch, [_from_blueprint("test/webhook.yaml")]
     )
-    await hass.async_add_executor_job(
-        blueprint.write_text,
-        "blueprint:\n"
-        "  name: Webhook\n"
-        "  domain: automation\n"
-        "  input:\n"
-        "    hook:\n"
-        "      name: Hook\n"
-        "triggers:\n"
-        "  - trigger: webhook\n"
-        "    webhook_id: !input hook\n"
-        "    local_only: false\n"
-        "actions:\n"
-        "  - stop: done\n",
-    )
-    item = {
-        "id": CONFIG_ID,
-        "alias": "Blueprint webhook",
-        "use_blueprint": {"path": "test/webhook.yaml", "input": {"hook": WEBHOOK_ID}},
-    }
-    entity_id = await _load(hass, core_client, monkeypatch, [item])
 
     text, structured = await _call(
         core_client, monkeypatch, "ha_config_get_automation", {"entity_id": entity_id}
+    )
+
+    assert structured["config"]["use_blueprint"]["input"] == {
+        "hook": REDACTED_SET,
+        "light": LIGHT,
+    }
+    assert not any("rendered" in w for w in structured.get("warnings", []))
+    assert WEBHOOK_ID not in text
+
+
+async def test_a_script_blueprints_webhook_input_is_redacted(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A script waits for a webhook the same way an automation is triggered by one."""
+    await _write(hass, "blueprints/script/test/hook.yaml", _SCRIPT_BLUEPRINT)
+    await script_tools(hass, core_client, monkeypatch)
+    assert await async_setup_component(hass, "webhook", {})
+    script = {
+        "use_blueprint": {"path": "test/hook.yaml", "input": {"hook": WEBHOOK_ID}}
+    }
+    await _write(hass, "scripts.yaml", json.dumps({"wait_for_hook": script}))
+    await hass.services.async_call("script", "reload", blocking=True)
+
+    text, structured = await _call(
+        core_client, monkeypatch, "ha_config_get_script", {"script_id": "wait_for_hook"}
     )
 
     assert structured["config"]["use_blueprint"]["input"]["hook"] == REDACTED_SET
     assert WEBHOOK_ID not in text
 
 
-async def test_every_input_is_withheld_when_the_blueprint_cannot_be_rendered(
+async def test_inputs_of_a_blueprint_core_cannot_render_are_withheld_in_that_answer_only(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Without Core's render nothing tells which input becomes a webhook id."""
-    item = {
-        "id": CONFIG_ID,
-        "alias": "Missing blueprint",
-        "use_blueprint": {"path": "test/missing.yaml", "input": {"hook": WEBHOOK_ID}},
-    }
+    """Nothing tells which input becomes a webhook id, and most are entity ids
+    that later answers must still show."""
+    hass.states.async_set(LIGHT, "on")
     await automation_tools(hass, core_client, monkeypatch)
-    await load_automations_file(hass, "automations.yaml", [item])
+    await load_automations_file(
+        hass, "automations.yaml", [_from_blueprint("test/missing.yaml")]
+    )
 
     text, structured = await _call(
         core_client, monkeypatch, "ha_config_get_automation", {"entity_id": CONFIG_ID}
     )
+    _, state = await _call(
+        core_client, monkeypatch, "ha_get_state", {"entity_id": LIGHT}
+    )
 
-    assert structured["config"]["use_blueprint"]["input"]["hook"] == REDACTED_SET
+    assert structured["config"]["use_blueprint"]["input"] == {
+        "hook": REDACTED_SET,
+        "light": REDACTED_SET,
+    }
     assert any("test/missing.yaml" in w for w in structured["warnings"])
+    assert WEBHOOK_ID not in text
+    assert state["data"]["entity_id"] == LIGHT
+
+
+async def test_an_edit_backups_diff_carries_no_webhook_id(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The diff names the backed-up id as the value a restore would put back."""
+    monkeypatch.setenv("ENABLE_AUTO_BACKUP", "true")
+    monkeypatch.setenv("HAMCP_BACKUP_DIR", str(tmp_path / "backups"))
+    entity_id = await _load(hass, core_client, monkeypatch, [_automation()])
+    _, read = await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_get_automation",
+        {"entity_id": entity_id, "hash_only": True},
+    )
+    await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_set_automation",
+        {
+            "entity_id": entity_id,
+            "config_hash": read["config_hash"],
+            "python_transform": "config['triggers'][0]['webhook_id'] = 'the-new-id'",
+            "MandatoryBPS": False,
+        },
+    )
+    _, listed = await _call(
+        core_client,
+        monkeypatch,
+        "ha_manage_backup",
+        {"scope": "edits", "action": "list"},
+    )
+    (backup,) = listed["data"]["backups"]
+
+    text, diff = await _call(
+        core_client,
+        monkeypatch,
+        "ha_manage_backup",
+        {"scope": "edits", "action": "diff", "backup_name": backup["name"]},
+    )
+
+    assert [op["path"] for op in diff["data"]["patch"]] == ["/triggers/0/webhook_id"]
     assert WEBHOOK_ID not in text
 
 
@@ -213,7 +330,6 @@ async def test_a_config_carrying_a_redacted_webhook_id_is_not_written(
 ) -> None:
     """Writing back a redacted read would replace the id with the marker,
     also after redact_secrets is turned off again."""
-    monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "false")
     entity_id = await _load(hass, core_client, monkeypatch, [_automation()])
     _, read = await _call(
         core_client, monkeypatch, "ha_config_get_automation", {"entity_id": entity_id}
@@ -235,6 +351,98 @@ async def test_a_config_carrying_a_redacted_webhook_id_is_not_written(
     )
 
     assert "triggers[0].webhook_id" in text
-    stored = await core_client.get_automation_config(CONFIG_ID)
+    assert await _stored(core_client) == _automation()
+
+
+@pytest.mark.parametrize(
+    ("transform", "written"),
+    [
+        ("config['alias'] = 'Renamed'", True),
+        ("config['triggers'][0]['webhook_id'] = '<redacted: set>'", False),
+    ],
+    ids=["an edit elsewhere", "the marker itself"],
+)
+async def test_python_transform_edits_a_webhook_automation_but_writes_no_marker(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    transform: str,
+    written: bool,
+) -> None:
+    """It is the one way to edit an automation whose read is redacted, so its
+    refusal must not send the caller back to python_transform."""
+    entity_id = await _load(hass, core_client, monkeypatch, [_automation()])
+    _, read = await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_get_automation",
+        {"entity_id": entity_id, "hash_only": True},
+    )
+
+    text, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_set_automation",
+        {
+            "entity_id": entity_id,
+            "config_hash": read["config_hash"],
+            "python_transform": transform,
+            "MandatoryBPS": False,
+        },
+    )
+
+    stored = await _stored(core_client)
     assert stored["triggers"][0]["webhook_id"] == WEBHOOK_ID
-    assert stored["alias"] == "Webhook demo"
+    assert (stored["alias"] == "Renamed") is written
+    assert ("triggers[0].webhook_id" in text) is not written
+    assert "Edit the stored config with python_transform" not in text
+
+
+async def test_a_script_config_carrying_a_redacted_webhook_id_is_not_written(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await script_tools(hass, core_client, monkeypatch)
+    wait = {"trigger": "webhook", "webhook_id": REDACTED_SET}
+
+    text, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_set_script",
+        {
+            "script_id": "wait_for_hook",
+            "config": {"alias": "Wait", "sequence": [{"wait_for_trigger": [wait]}]},
+            "MandatoryBPS": False,
+        },
+    )
+
+    assert "sequence[0].wait_for_trigger[0].webhook_id" in text
+    assert hass.states.get("script.wait_for_hook") is None
+
+
+async def test_a_config_breaking_two_rules_is_told_both(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One round trip each would make the caller fix the list, then be refused again."""
+    await automation_tools(hass, core_client, monkeypatch)
+    trigger = {"trigger": "webhook", "webhook_id": REDACTED_SET}
+
+    text, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_config_set_automation",
+        {
+            "config": {
+                "alias": "Two problems",
+                "triggers": {"item": trigger},
+                "actions": [{"stop": "done"}],
+            },
+            "MandatoryBPS": False,
+        },
+    )
+
+    assert "triggers.item.webhook_id" in text
+    assert "'triggers' as {" in text

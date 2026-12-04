@@ -13,15 +13,8 @@ from __future__ import annotations
 import logging
 from typing import Any, NamedTuple, NoReturn
 
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
-
 from ..error_wording import blueprint_missing_input, blueprint_not_loaded
 from ..errors import ErrorCode, create_error_response
-from ..redaction import (
-    config_credentials,
-    redact_config_credentials,
-    redaction_enabled,
-)
 from .blueprint_write import error_code, error_text
 from .helpers import raise_tool_error
 
@@ -143,43 +136,6 @@ def _blueprint_reference(config: dict[str, Any]) -> tuple[str, dict[str, Any]] |
         return None
     blueprint_input = use_blueprint.get("input")
     return path, blueprint_input if isinstance(blueprint_input, dict) else {}
-
-
-async def redact_webhook_inputs(
-    client: Any, config: dict[str, Any], warnings: list[str]
-) -> dict[str, Any]:
-    """``config`` with each blueprint input Core renders into a webhook id redacted.
-
-    Only while redact_secrets is on (#3293). The stored config names the id as
-    an input; Core's own render shows which input lands in a webhook trigger.
-    """
-    reference = _blueprint_reference(config)
-    if reference is None or not redaction_enabled():
-        return config
-    path, blueprint_input = reference
-    try:
-        rendered = await substitute_blueprint(
-            client, "automation", path, blueprint_input
-        )
-    except ToolError:
-        # Without Core's render the inputs that become a webhook id cannot be
-        # told apart, so all of them are withheld.
-        warnings.append(
-            f"redact_secrets: blueprint '{path}' could not be rendered, so every "
-            "input value was redacted"
-        )
-        return redact_config_credentials(config, _strings(blueprint_input))
-    return redact_config_credentials(config, config_credentials(rendered))
-
-
-def _strings(value: Any) -> set[str]:
-    if isinstance(value, str):
-        return {value} if value else set()
-    if isinstance(value, dict):
-        value = list(value.values())
-    if isinstance(value, list):
-        return set().union(*map(_strings, value))
-    return set()
 
 
 async def take_control_config(

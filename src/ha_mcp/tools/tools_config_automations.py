@@ -56,7 +56,6 @@ from .best_practice_checker import (
 )
 from .blueprint_substitute import (
     TakenControl,
-    redact_webhook_inputs,
     take_control_config,
     validate_write_modes,
 )
@@ -360,7 +359,6 @@ class AutomationConfigTools:
                     "automation_id": target.entity_id or entity_id,
                     "config_hash": config_hash,
                 }
-            config = await redact_webhook_inputs(self._client, config, warnings)
             entity, validation, references = await registry_details(
                 self._client, target.lookup, target.entity_id, warnings
             )

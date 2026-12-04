@@ -1,7 +1,7 @@
 """Schema-driven secret redaction behind the ``redact_secrets`` flag (#2157).
 
 When ``Settings.redact_secrets`` is on (``redact_secrets`` addon option,
-``REDACT_SECRETS`` env var, or the Server Settings web-UI toggle), three
+``REDACT_SECRETS`` env var, or the Server Settings web-UI toggle), four
 surfaces stop returning operator secrets verbatim:
 
 1. **Add-on options** (``ha_get_app`` detail form, ``ha_manage_app``'s
@@ -22,10 +22,11 @@ surfaces stop returning operator secrets verbatim:
    password field that only a later form declares is not detected in them.
 3. **Credentials in Home Assistant's own configs** (#3293, #3298): a webhook
    trigger's ``webhook_id`` and the automatic-backup settings'
-   ``create_backup.password``, wherever a tool response carries one. The
-   config's own shape names the field.
-4. **Every other tool response**: secret values seen while serving 1 to 3
-   are remembered in a process-local known-secrets set, and
+   ``create_backup.password``, in the structured content of any tool
+   response. The config's own shape names the field, not a schema; see
+   :mod:`ha_mcp.redaction_configs`.
+4. **Every other tool response**: the secret values seen while serving 1 and
+   2, and the backup key of 3, are remembered in a process-local known-secrets set, and
    :class:`RedactSecretsMiddleware` (registered just outside the
    entity-visibility outbound scan, which stays innermost) scrubs any
    occurrence in any tool response or tool error to ``<redacted>``.
@@ -52,13 +53,14 @@ import json
 import re
 import threading
 from collections.abc import Callable, Iterable, Sequence
-from typing import Any, cast
+from typing import Any
 
 from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
     CallNext,
     Middleware,
     MiddlewareContext,
 )
+from ha_mcp._vendor.fastmcp.tools.base import default_serializer
 
 from .config import get_global_settings
 
@@ -575,76 +577,6 @@ def _redact_nested_sections(out: dict[str, Any], data_schema: list[Any]) -> None
 
 
 # ---------------------------------------------------------------------------
-# Surface 3: credentials in Home Assistant's own configs (#3293, #3298)
-# ---------------------------------------------------------------------------
-#
-# A webhook trigger's id lets whoever knows it run the automation; Core keeps
-# it as ``webhook_id`` beside ``trigger: webhook`` in a stored config and
-# beside ``platform: webhook`` in a run's trigger variables. The automatic-
-# backup settings' ``create_backup.password`` decrypts every backup; Core's
-# backup diagnostics redact it too. Every string in a response equal to one of
-# these values is replaced (a blueprint input, a trace's ``blueprint_inputs``),
-# and the values join the known-secrets set for the scrub of other responses.
-
-
-def config_credentials(obj: Any) -> set[str]:
-    """Webhook trigger ids and backup keys anywhere in a JSON-shaped object."""
-    found: set[str] = set()
-    _collect_config_credentials(obj, found)
-    return found
-
-
-def _collect_config_credentials(obj: Any, found: set[str]) -> None:
-    if isinstance(obj, list):
-        for item in obj:
-            _collect_config_credentials(item, found)
-        return
-    if not isinstance(obj, dict):
-        return
-    for value in obj.values():
-        _collect_config_credentials(value, found)
-    values = []
-    if "webhook" in (obj.get("trigger"), obj.get("platform")):
-        values.append(obj.get("webhook_id"))
-    backup = obj.get("create_backup")
-    if isinstance(backup, dict):
-        values.append(backup.get("password"))
-    found.update(v for v in values if isinstance(v, str) and v and not is_sentinel(v))
-
-
-def _replace_values(obj: Any, values: set[str]) -> Any:
-    if isinstance(obj, str):
-        return REDACTED_SET if obj in values else obj
-    if isinstance(obj, dict):
-        return {key: _replace_values(value, values) for key, value in obj.items()}
-    if isinstance(obj, list):
-        return [_replace_values(item, values) for item in obj]
-    return obj
-
-
-def _replace_json_strings(text: str, values: set[str]) -> str:
-    """``text`` with each value written as a JSON string replaced by the sentinel."""
-    for value in sorted(values, key=len, reverse=True):
-        for quoted in {json.dumps(value), json.dumps(value, ensure_ascii=False)}:
-            text = text.replace(quoted, json.dumps(REDACTED_SET))
-    return text
-
-
-def redact_config_credentials[T](obj: T, extra: Iterable[str] = ()) -> T:
-    """Copy of ``obj`` with its config credentials, and ``extra``, sentinel-replaced.
-
-    Passthrough while the flag is off.
-    """
-    if not redaction_enabled():
-        return obj
-    values = config_credentials(obj) | set(extra)
-    if not values:
-        return obj
-    register_known_secret_values(values)
-    return cast(T, _replace_values(obj, values))
-
-
-# ---------------------------------------------------------------------------
 # Surface 4: known-value scrub across all tool responses
 # ---------------------------------------------------------------------------
 
@@ -747,8 +679,11 @@ def scrub_known_secrets(text: str) -> str:
 
 
 class RedactSecretsMiddleware(Middleware):
-    """Scrub known secret values from every tool response and tool error, and
-    the config credentials of surface 3 from every response.
+    """Redact config credentials in every tool response, and scrub known
+    secret values from every tool response and tool error.
+
+    Config credentials (:mod:`ha_mcp.redaction_configs`) are found in a
+    response's structured content, and in a text block that holds JSON.
 
     Registered immediately BEFORE the visibility outbound scan, which must
     stay innermost so it sees truly raw output (a secret value could embed a
@@ -756,6 +691,9 @@ class RedactSecretsMiddleware(Middleware):
     — never rewrites — this scrubber still sees the unmodified tool output.
     Consults the live flag per call and is a passthrough while it is off.
     """
+
+    def __init__(self, get_client: Callable[[], Any]) -> None:
+        self._get_client = get_client
 
     async def on_call_tool(
         self, context: MiddlewareContext, call_next: CallNext
@@ -777,27 +715,41 @@ class RedactSecretsMiddleware(Middleware):
             raise
         if not redaction_enabled():
             return result
-        structured = getattr(result, "structured_content", None)
-        credentials = config_credentials(structured)
-        if credentials:
-            register_known_secret_values(credentials)
-            structured = _replace_values(structured, credentials)
-            result.structured_content = structured
+        await self._redact_config_credentials(result)
         secrets = with_serialized_variants(known_secret_values())
-        if not secrets and not credentials:
+        if not secrets:
             return result
-        _scrub_text_blocks(result, credentials, secrets)
-        if structured is not None and secrets:
+        for block in getattr(result, "content", None) or []:
+            text = getattr(block, "text", None)
+            if isinstance(text, str):
+                scrubbed = scrub_text(text, secrets)
+                if scrubbed != text:
+                    block.text = scrubbed
+        structured = getattr(result, "structured_content", None)
+        if structured is not None:
             result.structured_content = scrub_obj(structured, secrets)
         return result
 
+    async def _redact_config_credentials(self, result: Any) -> None:
+        # Local import: redaction_configs imports this module.
+        from .redaction_configs import ConfigCredentialRedactor
 
-def _scrub_text_blocks(
-    result: Any, credentials: set[str], secrets: Sequence[str]
-) -> None:
-    for block in getattr(result, "content", None) or []:
-        text = getattr(block, "text", None)
-        if isinstance(text, str):
-            scrubbed = scrub_text(_replace_json_strings(text, credentials), secrets)
-            if scrubbed != text:
-                block.text = scrubbed
+        redactor = ConfigCredentialRedactor(self._get_client)
+        structured = getattr(result, "structured_content", None)
+        if structured is not None:
+            result.structured_content = await redactor.redact(structured)
+            if not redactor.changed:
+                # The text block is this content serialized.
+                return
+        for block in getattr(result, "content", None) or []:
+            text = getattr(block, "text", None)
+            if not isinstance(text, str):
+                continue
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                continue
+            redactor.changed = False
+            redacted = await redactor.redact(parsed)
+            if redactor.changed:
+                block.text = default_serializer(redacted)
