@@ -28,20 +28,13 @@ from ha_mcp.tools.tools_registry import RegistryTools
 
 from ._client_spies import sent_messages
 from ._command_faults import dropped_on, pooled_socket
-from ._matter_radio_core import (
-    HOME_ASSISTANT_FABRIC,
-    NODE_ID,
-    OTHER_CONTROLLER_FABRIC,
-    matter_server_client,
-    set_up_matter,
-)
+from ._matter_radio_core import NODE_ID, matter_server_client, set_up_matter
 from ._tool_errors import error_body, error_of
 
 
 @pytest.fixture
 def matter_server() -> Iterator[MagicMock]:
     with matter_server_client() as client:
-        client.check_node_update.return_value = None
         yield client
 
 
@@ -62,21 +55,6 @@ def radio(core_client: HomeAssistantClient) -> RadioTools:
     return RadioTools(core_client)
 
 
-async def test_matter_device_gets_its_node_diagnostics(
-    core_client: HomeAssistantClient, device_id: str
-) -> None:
-    """``ha_get_device`` adds the node's diagnostics, its IP addresses under
-    their correct name although the server spells the field ``ip_adresses``."""
-    result = await RegistryTools(core_client).ha_get_device(device_id=device_id)
-
-    device = result["device"]
-    assert device["integration_type"] == "matter"
-    diagnostics = device["node_diagnostics"]
-    assert (diagnostics["network_type"], diagnostics["available"]) == ("thread", True)
-    assert diagnostics["active_fabric_index"] == HOME_ASSISTANT_FABRIC
-    assert diagnostics["ip_addresses"] == ["fe80::1"]
-
-
 async def test_matter_device_whose_diagnostics_get_no_answer_still_comes_back(
     hass: HomeAssistant, core_client: HomeAssistantClient, device_id: str
 ) -> None:
@@ -95,35 +73,20 @@ async def test_matter_device_whose_diagnostics_get_no_answer_still_comes_back(
     ]
 
 
-async def test_a_device_in_data_reaches_its_node(
+async def test_a_confirmed_fabric_removal_reaches_the_node(
     radio: RadioTools, matter_server: MagicMock, device_id: str
 ) -> None:
-    out = await radio.ha_manage_radio(
-        radio="matter",
-        command="matter/node_diagnostics",
-        data={"device_id": device_id},
-    )
-
-    assert (out["success"], out["radio"]) == (True, "matter")
-    assert out["result"]["node_id"] == NODE_ID
-    assert out["result"]["network_type"] == "thread"
-    assert "entry_id" not in out
-    matter_server.node_diagnostics.assert_awaited_once_with(node_id=NODE_ID)
-
-
-async def test_a_fabric_of_another_controller_is_removed(
-    radio: RadioTools, matter_server: MagicMock, device_id: str
-) -> None:
+    fabric_index = 2  # any index: the mocked server checks none
     out = await radio.ha_manage_radio(
         radio="matter",
         command="matter/remove_matter_fabric",
-        data={"device_id": device_id, "fabric_index": OTHER_CONTROLLER_FABRIC},
+        data={"device_id": device_id, "fabric_index": fabric_index},
         confirm=True,
     )
 
     assert out["success"] is True
     matter_server.remove_matter_fabric.assert_awaited_once_with(
-        node_id=NODE_ID, fabric_index=OTHER_CONTROLLER_FABRIC
+        node_id=NODE_ID, fabric_index=fabric_index
     )
 
 

@@ -18,55 +18,26 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from homeassistant.components import matter
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from matter_server.client.models.node import (
-    MatterFabricData,
-    MatterNode,
-    NetworkType,
-    NodeDiagnostics,
-    NodeType,
-)
+from matter_server.client.models.node import MatterNode
 from matter_server.common.const import SCHEMA_VERSION
 from matter_server.common.models import MatterNodeData, ServerInfoMessage
 from pytest_homeassistant.common import MockConfigEntry
 
 NODE_ID = 1
 COMPRESSED_FABRIC_ID = 0xDEADBEEF
-HOME_ASSISTANT_FABRIC = 2
-OTHER_CONTROLLER_FABRIC = 1
 
-# Endpoint 0 of a light: root node device type, basic information and the OTA
-# requestor (idle, ready for an update), as the server reports them.
+# Endpoint 0 of a light: root node device type and basic information, as the
+# server reports them.
 _ATTRIBUTES = {
     "0/29/0": [{"0": 22, "1": 1}],
-    "0/29/1": [29, 40, 42],
+    "0/29/1": [29, 40],
     "0/40/1": "Acme",
     "0/40/2": 65521,
     "0/40/3": "Bulb",
     "0/40/4": 32768,
     "0/40/9": 1,
     "0/40/10": "1.0",
-    "0/42/1": True,
-    "0/42/2": 1,
-    "0/42/3": None,
 }
-
-
-def node_diagnostics() -> NodeDiagnostics:
-    """What the server reports for the node: on Thread, joined to two fabrics."""
-    return NodeDiagnostics(
-        node_id=NODE_ID,
-        network_type=NetworkType.THREAD,
-        node_type=NodeType.END_DEVICE,
-        network_name="my-thread",
-        ip_adresses=["fe80::1"],
-        mac_address="aa:bb:cc:dd:ee:ff:00:11",
-        available=True,
-        active_fabrics=[
-            MatterFabricData(fabric_id=99, vendor_id=4939, fabric_index=fabric)
-            for fabric in (OTHER_CONTROLLER_FABRIC, HOME_ASSISTANT_FABRIC)
-        ],
-        active_fabric_index=HOME_ASSISTANT_FABRIC,
-    )
 
 
 @contextmanager
@@ -93,10 +64,8 @@ def matter_server_client() -> Iterator[MagicMock]:
 
         client.connect = AsyncMock()
         client.start_listening = AsyncMock(side_effect=start_listening)
-        client.check_node_update = AsyncMock(return_value=None)
         client.get_nodes.return_value = [node]
         client.get_node.return_value = node
-        client.node_diagnostics = AsyncMock(return_value=node_diagnostics())
         client.server_info = ServerInfoMessage(
             fabric_id=1,
             compressed_fabric_id=COMPRESSED_FABRIC_ID,

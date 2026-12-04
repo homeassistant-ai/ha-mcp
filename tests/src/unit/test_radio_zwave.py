@@ -1,9 +1,10 @@
 """``ha_manage_radio`` sending Z-Wave commands to real Home Assistant Core.
 
 Core's own ``zwave_js`` integration answers every ``zwave_js/*`` command. Only the Z-Wave JS server below
-zwave-js-server-python is replaced (``_zwave_js``): its driver, controller and
-nodes are the library's real models built from the state the server sends, and
+zwave-js-server-python is replaced (``_zwave_js``): its driver and controller
+are the library's real models built from the state the server sends, and
 ``SERVER_ANSWERS`` is what the server answers each command the library sends.
+Commands to a device run in E2E, on zwave-js's mock controller.
 """
 
 from __future__ import annotations
@@ -15,15 +16,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
-from zwave_js_server.const import (
-    InclusionState,
-    InclusionStrategy,
-    NodeStatus,
-)
-from zwave_js_server.model.driver import Driver
+from zwave_js_server.const import InclusionState, InclusionStrategy
 from zwave_js_server.model.version import VersionInfo
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -33,13 +28,7 @@ from ha_mcp.tools.tools_radio import RadioTools
 
 from ._client_spies import sent_messages
 from ._tool_errors import error_body, error_of
-from ._zwave_js import (
-    HOME_ID,
-    NODE_ID,
-    node_state,
-    set_up_zwave_js,
-    zwave_js_server_connection,
-)
+from ._zwave_js import HOME_ID, set_up_zwave_js, zwave_js_server_connection
 
 CONTROLLER_STATE = {
     "homeId": HOME_ID,
@@ -54,20 +43,10 @@ SERVER_ANSWERS: dict[str, Any] = {
 
 
 @pytest.fixture
-def nodes() -> list[dict[str, Any]]:
-    """The network's nodes."""
-    return [node_state([])]
-
-
-@pytest.fixture
-def server(nodes: list[dict[str, Any]]) -> Iterator[MagicMock]:
-    """The Z-Wave JS server, holding ``nodes`` and answering ``SERVER_ANSWERS``."""
-    with zwave_js_server_connection(nodes[0]) as client:
-        client.driver = Driver(
-            client,
-            {"controller": CONTROLLER_STATE, "nodes": nodes},
-            {"enabled": True, "level": "info", "logToFile": False},
-        )
+def server() -> Iterator[MagicMock]:
+    """The Z-Wave JS server: a controller without nodes, answering
+    ``SERVER_ANSWERS``."""
+    with zwave_js_server_connection(controller=CONTROLLER_STATE) as client:
         client.version = VersionInfo(
             driver_version="15.0.0",
             server_version="3.0.0",
@@ -94,31 +73,8 @@ async def entry(hass: HomeAssistant, server: MagicMock) -> MockConfigEntry:
 
 
 @pytest.fixture
-def device_id(hass: HomeAssistant, entry: MockConfigEntry) -> str:
-    device = dr.async_get(hass).async_get_device_by_identifier(
-        ("zwave_js", f"{HOME_ID}-{NODE_ID}"), entry.entry_id
-    )
-    assert device is not None
-    return device.id
-
-
-@pytest.fixture
 def radio(core_client: HomeAssistantClient) -> RadioTools:
     return RadioTools(core_client)
-
-
-async def test_a_device_in_data_reaches_its_node(
-    radio: RadioTools, device_id: str
-) -> None:
-    out = await radio.ha_manage_radio(
-        radio="zwave", command="zwave_js/node_status", data={"device_id": device_id}
-    )
-
-    assert out["success"] is True
-    assert out["result"]["node_id"] == NODE_ID
-    assert out["result"]["status"] == NodeStatus.ALIVE
-    # The command sends no events and holds no subscription: nothing to report.
-    assert not {"events", "warnings"} & set(out)
 
 
 async def test_cores_refusal_of_the_data_comes_back(
