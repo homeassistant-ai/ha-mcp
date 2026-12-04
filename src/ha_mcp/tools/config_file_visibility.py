@@ -28,7 +28,7 @@ request stay refused.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
@@ -38,6 +38,9 @@ from .component_api import (
     get_component_caps,
 )
 from .helpers import raise_tool_error
+
+if TYPE_CHECKING:
+    from ..visibility.identifier_aliases import IdentifierAliases
 
 _CAPABILITY = "config_file_items"
 _LOAD_ERROR_SUGGESTIONS = [
@@ -120,7 +123,7 @@ async def refuse_reading_hidden_definitions(
         refuse_hidden_config_file(tool_name)
 
 
-def _hides(aliases: Any, domain: str, key: str) -> bool:
+def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
     """Whether a script's key, or a scene's or automation's config id, is a
     hidden item's."""
     if domain == "script":
@@ -131,7 +134,8 @@ def _hides(aliases: Any, domain: str, key: str) -> bool:
 async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) -> None:
     """Leave the items enforce mode hides out of a YAML write's
     ``config_check_invalid_items``, as collection reads omit them: the list
-    names them by key, which the outbound scan does not match."""
+    names them by key, which the outbound scan does not match. A ``warnings``
+    check left with nothing to report becomes ``ok``."""
     from ..visibility.enforcement import active_identifier_aliases
 
     items = (
@@ -142,11 +146,15 @@ async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) ->
     aliases = await active_identifier_aliases(client, tool_name)
     if aliases is None:
         return
-    kept = [i for i in items if not _hides(aliases, i["domain"], str(i["id"]))]
+    kept = [
+        item for item in items if not _hides(aliases, item["domain"], str(item["id"]))
+    ]
     if kept:
         result["config_check_invalid_items"] = kept
         return
     del result["config_check_invalid_items"]
+    # The component reports "warnings" for invalid items alone: with none left
+    # and no warnings text, the check passed.
     if (
         result.get("config_check") == "warnings"
         and "config_check_warnings" not in result

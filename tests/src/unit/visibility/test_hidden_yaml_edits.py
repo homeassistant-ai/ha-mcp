@@ -161,13 +161,36 @@ async def test_an_edit_of_a_file_defining_nothing_hidden_still_runs(
 BROKEN = "    sequence:\n      - delay: soon\n"
 PACKAGES = "homeassistant:\n  packages: !include_dir_named packages\n"
 HIDDEN_BROKEN = {"packages/doors.yaml": "script:\n  secret_door:\n" + BROKEN}
+FINE = "  other_door:\n    sequence: []\n"
 
 
 @pytest.mark.parametrize(
-    ("visible", "reported", "check"),
+    ("core", "scripts", "reported", "check"),
     [
-        pytest.param("  other_door:\n" + BROKEN, ["other_door"], "warnings", id="kept"),
-        pytest.param("  other_door:\n    sequence: []\n", None, "ok", id="only hidden"),
+        pytest.param(
+            "",
+            "script:\n  other_door:\n" + BROKEN,
+            ["other_door"],
+            "warnings",
+            id="kept",
+        ),
+        pytest.param("", "script:\n" + FINE, [], "ok", id="only hidden"),
+        pytest.param(
+            "",
+            "script:\n" + FINE + "rest_command:\n  ring: 5\n",
+            [],
+            "warnings",
+            id="only hidden, with a warning",
+        ),
+        # An invalid core section stops the packages from merging, so here the
+        # hidden script comes from scripts.yaml.
+        pytest.param(
+            "  unit_system: bogus\n",
+            "script: !include scripts.yaml\n",
+            [],
+            "errors",
+            id="only hidden, with an error",
+        ),
     ],
 )
 async def test_the_post_write_check_leaves_out_a_hidden_item(
@@ -177,15 +200,20 @@ async def test_the_post_write_check_leaves_out_a_hidden_item(
     backup_settings: Settings,
     set_config: Callable[..., VisibilityConfig],
     monkeypatch: pytest.MonkeyPatch,
-    visible: str,
-    reported: list[str] | None,
+    core: str,
+    scripts: str,
+    reported: list[str],
     check: str,
 ) -> None:
     """An edit of another file reports the items Core does not load by key,
     which the outbound scan does not match: the hidden one is left out."""
     await write_config_files(
         hass,
-        {"configuration.yaml": PACKAGES + "script:\n" + visible, **HIDDEN_BROKEN},
+        {
+            "configuration.yaml": PACKAGES + core + scripts,
+            "scripts.yaml": "secret_door:\n  sequence:\n    - delay: soon\n",
+            **HIDDEN_BROKEN,
+        },
     )
     monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
     enforce_hiding(set_config, HIDDEN)
@@ -196,8 +224,8 @@ async def test_the_post_write_check_leaves_out_a_hidden_item(
 
     assert result["written"] is True
     assert result["config_check"] == check, result
-    items = result.get("config_check_invalid_items")
-    assert ([item["id"] for item in items] if items else None) == reported
+    invalid = result.get("config_check_invalid_items", [])
+    assert [item["id"] for item in invalid] == reported
 
 
 async def test_a_restore_leaves_out_a_hidden_item(

@@ -117,10 +117,10 @@ def _package_reads(config_dir: str, path: str) -> bool:
     target = os.path.realpath(os.path.join(config_dir, path))
     # An empty package mapping (inline {} or an included file with no keys) is
     # named after the including file.
-    if _empty(target) and any(
+    if any(
         not package and hasattr(package, "__config_file__")
         for package in packages.values()
-    ):
+    ) and _empty(target):
         return True
     return any(
         os.path.realpath(getattr(key, "__config_file__", "")) == target
@@ -131,8 +131,9 @@ def _package_reads(config_dir: str, path: str) -> bool:
 
 
 def _empty(path: str) -> bool:
-    """Whether ``path`` is a file holding no keys: only blank and comment
-    lines, or an empty mapping (what removing a file's last key leaves)."""
+    """Whether ``path`` is a file holding no keys: one that loads as null
+    (blank, comments only) or as an empty mapping (what removing a file's last
+    key leaves)."""
     try:
         with open(path, encoding="utf-8") as handle:
             return yaml.safe_load(handle) in (None, {})

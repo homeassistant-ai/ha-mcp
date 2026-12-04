@@ -695,6 +695,13 @@ DOORS = "homeassistant:\n  packages:\n    doors: !include packages/doors.yaml\n"
         pytest.param(
             DOORS, "", CUSTOMIZE, "none found", id="filled file, empty one included"
         ),
+        pytest.param(
+            "homeassistant:\n  packages:\n    placeholder: {}\n",
+            CUSTOMIZE,
+            None,
+            "none found",
+            id="new file, empty package written inline",
+        ),
     ],
 )
 async def test_a_package_file_home_assistant_does_not_load_is_refused(
@@ -702,18 +709,14 @@ async def test_a_package_file_home_assistant_does_not_load_is_refused(
     tool: YamlConfigTools,
     configuration: str,
     doors: str,
-    lights: str,
+    lights: str | None,
     named: str,
 ) -> None:
     """Written there, the script would never load, whatever the reply said."""
-    await write_config_files(
-        hass,
-        {
-            "configuration.yaml": configuration,
-            "packages/doors.yaml": doors,
-            "packages/lights.yaml": lights,
-        },
-    )
+    files = {"configuration.yaml": configuration, "packages/doors.yaml": doors}
+    if lights is not None:
+        files["packages/lights.yaml"] = lights
+    await write_config_files(hass, files)
 
     with pytest.raises(ToolError) as refused:
         await tool.ha_config_set_yaml(
@@ -724,7 +727,35 @@ async def test_a_package_file_home_assistant_does_not_load_is_refused(
         )
 
     assert named in str(refused.value)
-    assert await _read(hass, "packages/lights.yaml") == lights
+    if lights is None:
+        assert not await _exists(hass, "packages/lights.yaml")
+    else:
+        assert await _read(hass, "packages/lights.yaml") == lights
+
+
+async def test_a_package_file_holding_a_tag_is_written(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """PyYAML cannot read a Home Assistant tag such as !secret: the file still
+    counts as loaded by its keys."""
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": "homeassistant:\n  packages:\n"
+            "    placeholder: {}\n    lights: !include packages/lights.yaml\n",
+            "packages/lights.yaml": "shell_command:\n  ring: !secret ring\n",
+            "secrets.yaml": "ring: echo ring\n",
+        },
+    )
+
+    result = await tool.ha_config_set_yaml(
+        file="packages/lights.yaml", yaml_path="script", action="add", content=SCRIPT
+    )
+
+    assert result["written"] is True
+    written = await _read(hass, "packages/lights.yaml")
+    assert "!secret ring" in written
+    assert "script:" in written
 
 
 async def test_a_file_a_package_includes_deeper_is_refused(
@@ -823,10 +854,12 @@ async def test_an_item_home_assistant_does_not_load_is_reported(
     key: str,
     content: str,
     at: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The file is written, but Home Assistant loads the broken item as an
     unavailable entity; its validation error names the field. The fine one is
-    not reported."""
+    not reported, and the log leaves the list out: enforce mode can omit a
+    hidden item from the reply, not from the log."""
     await write_config_files(hass, {"configuration.yaml": PACKAGES})
 
     result = await tool.ha_config_set_yaml(
@@ -839,6 +872,7 @@ async def test_an_item_home_assistant_does_not_load_is_reported(
     assert (invalid["domain"], invalid["id"]) == (key, "broken")
     assert invalid["validation_status"].startswith("failed_")
     assert at in invalid["validation_error"]
+    assert "config_check_invalid_items" not in caplog.text
 
 
 async def test_an_integration_configuration_home_assistant_refuses_is_reported(

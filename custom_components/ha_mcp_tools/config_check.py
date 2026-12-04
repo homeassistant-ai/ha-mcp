@@ -46,10 +46,12 @@ async def run_config_check(hass: HomeAssistant, rel_path: str) -> dict[str, Any]
         result["config_check_errors"] = res.error_str
     if res.warnings:
         result["config_check_warnings"] = res.warning_str
-    if invalid := _invalid_items(res):
-        result["config_check_invalid_items"] = invalid
     if result:
         _LOGGER.warning("Config check after editing %s: %s", rel_path, result)
+    # Not logged: the items name a script by key and an automation by config
+    # id, which the server can leave out of a reply but not out of the log.
+    if invalid := _invalid_items(res):
+        result["config_check_invalid_items"] = invalid
     if res.errors:
         result["config_check"] = "errors"
     elif result:
