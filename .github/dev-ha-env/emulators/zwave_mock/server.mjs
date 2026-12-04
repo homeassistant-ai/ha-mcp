@@ -10,6 +10,16 @@
 //                  validate the DSK / enter the PIN (logged at startup).
 //   insecure     - no security; joins without any user interaction.
 import {
+  ECDHProfiles,
+  KEXSchemes,
+  Security2CC,
+  Security2CCKEXReport,
+  Security2CCKEXSet,
+  Security2CCNonceGet,
+  Security2CCNonceReport,
+  Security2CCPublicKeyReport,
+} from "@zwave-js/cc";
+import {
   CommandClasses,
   SecurityClass,
   dskToString,
@@ -26,7 +36,12 @@ import {
   RemoveNodeType,
 } from "@zwave-js/serial/serialapi";
 import { ZwavejsServer } from "@zwave-js/server";
-import { MockController, MockNode } from "@zwave-js/testing";
+import {
+  MockController,
+  MockNode,
+  MockZWaveFrameType,
+  createMockZWaveRequestFrame,
+} from "@zwave-js/testing";
 import {
   createAndStartDriverWithMockPort,
   createDefaultMockControllerBehaviors,
@@ -158,6 +173,66 @@ const REMOVING_NODE = 2;
 
 const joinedNodes = [];
 
+const KEX_ECHO_INTERVAL_MS = 2000;
+// How long the driver waits for the PIN.
+const KEX_ECHO_WINDOW_MS = 240000;
+const KEX_ECHO_CONFIRMED = "kexEchoConfirmed";
+
+// The KEX Set echo of zwave-js's own mock node, after a new nonce exchange.
+async function sendKexSetEcho(controller, self) {
+  const toController = (cc) =>
+    self.sendToController(
+      createMockZWaveRequestFrame(cc, { ackRequested: false }),
+    );
+  self.securityManagers.securityManager2.deleteNonce(controller.ownNodeId);
+  await toController(new Security2CCNonceGet({ nodeId: controller.ownNodeId }));
+  await self.expectControllerFrame(
+    (frame) =>
+      frame.type === MockZWaveFrameType.Request &&
+      frame.payload instanceof Security2CCNonceReport &&
+      frame.payload.SOS,
+    { timeout: 1000 },
+  );
+  const echo = new Security2CCKEXSet({
+    nodeId: controller.ownNodeId,
+    echo: true,
+    selectedKEXScheme: KEXSchemes.KEXScheme1,
+    selectedECDHProfile: ECDHProfiles.Curve25519,
+    permitCSA: false,
+    grantedKeys: [...self.capabilities.securityClasses],
+  });
+  await toController(
+    Security2CC.encapsulate(echo, self.id, self.securityManagers),
+  );
+}
+
+// The driver sends its public key before the PIN is entered and, until the
+// PIN is, drops the KEX Set echo that answers it. zwave-js's mock node sends
+// that echo once, which only a PIN answered at once survives; this one sends
+// it again until the driver confirms it, so a person can type the PIN.
+const repeatKexSetEcho = {
+  handleCC(controller, self, receivedCC) {
+    if (receivedCC instanceof Security2CCKEXReport && receivedCC.echo) {
+      self.state.set(KEX_ECHO_CONFIRMED, true);
+    } else if (
+      receivedCC instanceof Security2CCPublicKeyReport &&
+      receivedCC.includingNode
+    ) {
+      const until = Date.now() + KEX_ECHO_WINDOW_MS;
+      const timer = setInterval(() => {
+        if (self.state.get(KEX_ECHO_CONFIRMED) || Date.now() > until) {
+          clearInterval(timer);
+          return;
+        }
+        sendKexSetEcho(controller, self).catch((e) =>
+          console.error("mock:", e.message),
+        );
+      }, KEX_ECHO_INTERVAL_MS);
+    }
+    return undefined;
+  },
+};
+
 async function joinNode(callbackId) {
   if (controller.state.get(INCLUSION_STATE) !== ADDING_NODE) return;
   const id = Math.max(...controller.nodes.keys()) + 1;
@@ -166,7 +241,7 @@ async function joinNode(callbackId) {
     controller,
     capabilities: JOIN_PROFILES[JOIN_PROFILE](),
   });
-  node.defineBehavior(...createDefaultMockNodeBehaviors());
+  node.defineBehavior(repeatKexSetEcho, ...createDefaultMockNodeBehaviors());
   node.ecdhKeyPair = s2KeyPair;
 
   const report = (status, extra) =>

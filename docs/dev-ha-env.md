@@ -227,7 +227,7 @@ lists their slugs.
 
 | App | What it runs | Set up Home Assistant |
 |---|---|---|
-| `zwave_mock` | A Z-Wave JS server on zwave-js's mock controller with one switch node. When inclusion starts, a device joins and runs the S2 key exchange; its DSK and PIN are in the app log. An exclusion removes the device that joined last. | `ha_set_integration(domain="zwave_js")`, answered with `intent_custom`, `use_addon: false` and `ws://127.0.0.1:3000` |
+| `zwave_mock` | A Z-Wave JS server on zwave-js's mock controller with one switch node. When inclusion starts, a device joins and runs the S2 key exchange; its DSK and PIN are in the app log. Left unanswered, it is included without security after four minutes. An exclusion removes the device that joined last. | `ha_set_integration(domain="zwave_js")`, answered with `intent_custom`, `use_addon: false` and `ws://127.0.0.1:3000` |
 | `zwave_mock_b` | The E2E suite's mock (`tests/zwave_mock`) unchanged, as a second controller. | The same, with `ws://127.0.0.1:3001` |
 | `matter_device`, `matter_device_b` | matter.js virtual on/off lights, commissionable over IP. The pairing code is in the app log. | Install the Matter Server app, set its `enable_test_net_dcl` option, add `matter`, then send `matter/commission` with the code and `network_only: true` |
 | `otbr_fake` | The OpenThread Border Router's REST API, with a network it keeps in memory. | `ha_set_integration(domain="otbr")` with `http://127.0.0.1:8081` |
@@ -240,7 +240,7 @@ the app.
 A Docker run has no apps. Start it with `-f emulators=true` and, once the URLs
 are published, the runner builds the same emulators in the background and runs
 them as containers, with the Matter Server (`enable_test_net_dcl` set) beside
-them; they answer a few minutes after the URLs arrive. Home Assistant reaches
+them; they answer about a minute after the URLs arrive. Home Assistant reaches
 them at Docker's bridge gateway, so the set-up column changes only in its
 addresses: `ws://172.17.0.1:3000` and `ws://172.17.0.1:3001` for Z-Wave (the
 flow asks for the URL at once), `ws://172.17.0.1:5580/ws` for `matter`,
