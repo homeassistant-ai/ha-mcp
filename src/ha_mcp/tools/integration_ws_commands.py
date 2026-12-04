@@ -269,15 +269,6 @@ async def send_ws_command(
                 suggestions=["Drop entry_id from the data, or give the same one"],
             )
         )
-    if refusal := redacted_values_refusal(payload):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                refusal.message,
-                context=context,
-                suggestions=refusal.suggestions,
-            )
-        )
     entry = await client.get_config_entry(entry_id)
     domain = entry.get("domain")
     refuse_component_entry(
@@ -418,6 +409,15 @@ async def send_integration_command(
     that the command belongs to the integration. A read (``RADIO_READS``) that
     gets no answer changed nothing, so it is safe to retry.
     """
+    if refusal := redacted_values_refusal(payload):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                refusal.message,
+                context=context,
+                suggestions=refusal.suggestions,
+            )
+        )
     message = _message(command, payload, confirm, context)
     if message["type"] == "call_service" and await _returns_response(
         client, message["domain"], message["service"]
