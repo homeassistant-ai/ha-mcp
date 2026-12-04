@@ -387,8 +387,8 @@ def _event_warnings(
         warnings.append(_UNCONFIRMED_RELEASE.format(command))
     elif held and command not in _LATE_ANSWER_COMMANDS:
         warnings.append(
-            f"{command} was still sending events when the {listen:g} s listen "
-            "window ended; later ones were not collected"
+            f"{command} still held its subscription when the {listen:g} s "
+            "listen window ended; events after that were not collected"
             if listen
             else f"{command} also sends events after its answer, and none of "
             "those were collected; pass listen=<seconds> (ws_listen in "
