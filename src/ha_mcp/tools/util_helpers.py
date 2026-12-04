@@ -16,6 +16,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from ..redaction import redacted_write_paths
 from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
@@ -345,7 +346,26 @@ def raw_ws_refusal(
             "lists or revokes credentials, manages users, or adds host SSH keys.",
             list(_POLICY_REFUSAL_SUGGESTIONS),
         )
-    return None
+    return redacted_values_refusal(params)
+
+
+def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | None:
+    """Refuse command data carrying a redaction placeholder (redact_secrets on).
+
+    Home Assistant would store the placeholder over the real value, such as
+    the backup encryption key.
+    """
+    paths = redacted_write_paths(dict(params or {}))
+    if not paths:
+        return None
+    return WsRefusal(
+        "data carries redaction placeholders at: "
+        f"{', '.join(paths)}. Home Assistant would store them over the real values.",
+        [
+            "Leave those fields out: Home Assistant keeps a stored value the "
+            "command does not name."
+        ],
+    )
 
 
 # Fields surfaced from each repair issue. Includes `ignored` / `dismissed_version`

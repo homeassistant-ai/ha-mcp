@@ -20,7 +20,11 @@ surfaces stop returning operator secrets verbatim:
    form's ``current`` values. Stored
    option values are checked against the flow's first form only, so a
    password field that only a later form declares is not detected in them.
-3. **Every other tool response**: secret values seen while serving 1 and 2
+3. **Credentials in Home Assistant's own configs** (#3293, #3298): a webhook
+   trigger's ``webhook_id`` and the automatic-backup settings'
+   ``create_backup.password``, wherever a tool response carries one. The
+   config's own shape names the field.
+4. **Every other tool response**: secret values seen while serving 1 to 3
    are remembered in a process-local known-secrets set, and
    :class:`RedactSecretsMiddleware` (registered just outside the
    entity-visibility outbound scan, which stays innermost) scrubs any
@@ -28,7 +32,10 @@ surfaces stop returning operator secrets verbatim:
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
-value. ``ha_manage_app`` and the config-entry flow writes reject
+value. While the flag is on, the automation and script writes and the raw
+WebSocket routes refuse a value carrying a sentinel, so a redacted read is
+never stored over a webhook id or the backup key. ``ha_manage_app`` and the
+config-entry flow writes reject
 submitted values that are (or contain) a sentinel, and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
@@ -47,7 +54,7 @@ import json
 import re
 import threading
 from collections.abc import Callable, Iterable, Sequence
-from typing import Any
+from typing import Any, cast
 
 from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
     CallNext,
@@ -569,7 +576,90 @@ def _redact_nested_sections(out: dict[str, Any], data_schema: list[Any]) -> None
 
 
 # ---------------------------------------------------------------------------
-# Surface 3: known-value scrub across all tool responses
+# Surface 3: credentials in Home Assistant's own configs (#3293, #3298)
+# ---------------------------------------------------------------------------
+#
+# A webhook trigger's id lets whoever knows it run the automation; Core keeps
+# it as ``webhook_id`` beside ``trigger: webhook`` in a stored config and
+# beside ``platform: webhook`` in a run's trigger variables. The automatic-
+# backup settings' ``create_backup.password`` decrypts every backup; Core's
+# backup diagnostics redact it too. Every string in a response equal to one of
+# these values is replaced (a blueprint input, a trace's ``blueprint_inputs``),
+# and the values join the known-secrets set for the scrub of other responses.
+
+
+def config_credentials(obj: Any) -> set[str]:
+    """Webhook trigger ids and backup keys anywhere in a JSON-shaped object."""
+    found: set[str] = set()
+    _collect_config_credentials(obj, found)
+    return found
+
+
+def _collect_config_credentials(obj: Any, found: set[str]) -> None:
+    if isinstance(obj, list):
+        for item in obj:
+            _collect_config_credentials(item, found)
+        return
+    if not isinstance(obj, dict):
+        return
+    for value in obj.values():
+        _collect_config_credentials(value, found)
+    values = []
+    if "webhook" in (obj.get("trigger"), obj.get("platform")):
+        values.append(obj.get("webhook_id"))
+    backup = obj.get("create_backup")
+    if isinstance(backup, dict):
+        values.append(backup.get("password"))
+    found.update(v for v in values if isinstance(v, str) and v and not is_sentinel(v))
+
+
+def _replace_values(obj: Any, values: set[str]) -> Any:
+    if isinstance(obj, str):
+        return REDACTED_SET if obj in values else obj
+    if isinstance(obj, dict):
+        return {key: _replace_values(value, values) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_replace_values(item, values) for item in obj]
+    return obj
+
+
+def _replace_json_strings(text: str, values: set[str]) -> str:
+    """``text`` with each value written as a JSON string replaced by the sentinel."""
+    for value in sorted(values, key=len, reverse=True):
+        for quoted in {json.dumps(value), json.dumps(value, ensure_ascii=False)}:
+            text = text.replace(quoted, json.dumps(REDACTED_SET))
+    return text
+
+
+def redact_config_credentials[T](obj: T, extra: Iterable[str] = ()) -> T:
+    """Copy of ``obj`` with its config credentials, and ``extra``, sentinel-replaced.
+
+    Passthrough while the flag is off.
+    """
+    if not redaction_enabled():
+        return obj
+    values = config_credentials(obj) | set(extra)
+    if not values:
+        return obj
+    register_known_secret_values(values)
+    return cast(T, _replace_values(obj, values))
+
+
+def redacted_write_paths(value: Any) -> list[str]:
+    """Paths of submitted values carrying a sentinel, while the flag is on.
+
+    A redacted read sent back would store the marker over the real webhook
+    id or backup key.
+    """
+    if not redaction_enabled():
+        return []
+    paths: list[str] = []
+    _collect_matching_paths(value, "", paths, carries_sentinel)
+    return [path.lstrip(".") for path in paths]
+
+
+# ---------------------------------------------------------------------------
+# Surface 4: known-value scrub across all tool responses
 # ---------------------------------------------------------------------------
 
 
@@ -671,14 +761,14 @@ def scrub_known_secrets(text: str) -> str:
 
 
 class RedactSecretsMiddleware(Middleware):
-    """Scrub known secret values from every tool response and tool error.
+    """Scrub known secret values from every tool response and tool error, and
+    the config credentials of surface 3 from every response.
 
     Registered immediately BEFORE the visibility outbound scan, which must
     stay innermost so it sees truly raw output (a secret value could embed a
     hidden entity id); since that middleware only refuses or passes through
     — never rewrites — this scrubber still sees the unmodified tool output.
-    Consults the live flag per call and is a passthrough while it is off or
-    no secret values are known.
+    Consults the live flag per call and is a passthrough while it is off.
     """
 
     async def on_call_tool(
@@ -701,16 +791,27 @@ class RedactSecretsMiddleware(Middleware):
             raise
         if not redaction_enabled():
             return result
-        secrets = with_serialized_variants(known_secret_values())
-        if not secrets:
-            return result
-        for block in getattr(result, "content", None) or []:
-            text = getattr(block, "text", None)
-            if isinstance(text, str):
-                scrubbed = scrub_text(text, secrets)
-                if scrubbed != text:
-                    block.text = scrubbed
         structured = getattr(result, "structured_content", None)
-        if structured is not None:
+        credentials = config_credentials(structured)
+        if credentials:
+            register_known_secret_values(credentials)
+            structured = _replace_values(structured, credentials)
+            result.structured_content = structured
+        secrets = with_serialized_variants(known_secret_values())
+        if not secrets and not credentials:
+            return result
+        _scrub_text_blocks(result, credentials, secrets)
+        if structured is not None and secrets:
             result.structured_content = scrub_obj(structured, secrets)
         return result
+
+
+def _scrub_text_blocks(
+    result: Any, credentials: set[str], secrets: Sequence[str]
+) -> None:
+    for block in getattr(result, "content", None) or []:
+        text = getattr(block, "text", None)
+        if isinstance(text, str):
+            scrubbed = scrub_text(_replace_json_strings(text, credentials), secrets)
+            if scrubbed != text:
+                block.text = scrubbed

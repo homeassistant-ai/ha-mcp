@@ -57,6 +57,7 @@ from .config_write_helpers import (
     entry_category,
     merge_validation_meta,
     refuse_write_by_bare_id_of_another_key,
+    reject_malformed_config,
 )
 from .entity_registration import (
     LOOKUP_ERRORS,
@@ -69,7 +70,6 @@ from .helpers import (
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
-    reject_malformed_list_fields,
     validate_identifier_not_empty,
 )
 from .loaded_config import (
@@ -436,9 +436,7 @@ class ConfigScriptTools:
             )
 
         config_dict = cast(dict[str, Any], parsed_config)
-        reject_malformed_list_fields(
-            config_dict, ("sequence",), {"script_id": script_id}
-        )
+        reject_malformed_config(config_dict, ("sequence",), {"script_id": script_id})
 
         # Extract category before sending to HA REST API (which rejects unknown keys).
         # Parameter takes precedence over config dict value.
@@ -928,7 +926,7 @@ class ConfigScriptTools:
                 )
             )
 
-        reject_malformed_list_fields(
+        reject_malformed_config(
             transformed_config,
             ("sequence",),
             {"action": "python_transform", "script_id": script_id},
