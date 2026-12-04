@@ -235,23 +235,30 @@ async def test_only_the_blueprint_input_that_becomes_a_webhook_id_is_redacted(
     assert WEBHOOK_ID not in text
 
 
+@pytest.mark.parametrize(
+    ("webhook_id", "light"),
+    [('"{{ hook }}"', LIGHT), ("!input light", "{{ hook }}")],
+    ids=["written in the blueprint", "given as another input"],
+)
 async def test_inputs_are_withheld_when_a_template_builds_the_webhook_id(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    webhook_id: str,
+    light: str,
 ) -> None:
     """Core's render leaves the template in place, so it does not show which
     input the id comes from."""
     templated = _AUTOMATION_BLUEPRINT.replace(
         "triggers:\n", "trigger_variables:\n  hook: !input hook\ntriggers:\n"
-    ).replace("webhook_id: !input hook", 'webhook_id: "{{ hook }}"')
+    ).replace("webhook_id: !input hook", f"webhook_id: {webhook_id}")
     await _write(hass, "blueprints/automation/test/webhook.yaml", templated)
-    entity_id = await _load(
-        hass, core_client, monkeypatch, [_from_blueprint("test/webhook.yaml")]
-    )
+    item = _from_blueprint("test/webhook.yaml")
+    item["use_blueprint"]["input"]["light"] = light
+    await _load(hass, core_client, monkeypatch, [item])
 
     text, structured = await _call(
-        core_client, monkeypatch, "ha_config_get_automation", {"entity_id": entity_id}
+        core_client, monkeypatch, "ha_config_get_automation", {"entity_id": CONFIG_ID}
     )
 
     assert structured["config"]["use_blueprint"]["input"] == {

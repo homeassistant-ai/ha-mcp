@@ -37,6 +37,9 @@ logger = logging.getLogger(__name__)
 # The domains whose blueprints can hold a webhook trigger.
 _BLUEPRINT_DOMAINS = ("automation", "script")
 
+# What makes Core read a string as a template (its ``is_template_string``).
+_TEMPLATE_MARKERS = ("{{", "{%", "{#")
+
 
 def _dicts(obj: Any) -> Iterator[dict[str, Any]]:
     """Every dict in a JSON-shaped object."""
@@ -152,7 +155,13 @@ async def _rendered_webhook_ids(
             # Core renders a template in a webhook id only when it attaches the
             # trigger, so an id that is no input value hides the input it uses.
             # An id that is not text (a number input) is matched to no input.
-            if found - _strings(blueprint_input) or _has_non_text_webhook_id(rendered):
+            # A template can also be an input's own value, so its markers count
+            # whether or not the text matches an input.
+            if (
+                found - _strings(blueprint_input)
+                or _has_non_text_webhook_id(rendered)
+                or any(marker in text for text in found for marker in _TEMPLATE_MARKERS)
+            ):
                 failed.append(
                     f"{domain}: a webhook id is not a text input as it stands"
                 )

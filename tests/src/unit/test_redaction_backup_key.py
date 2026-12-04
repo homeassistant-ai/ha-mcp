@@ -33,6 +33,9 @@ async def backup(hass: HomeAssistant, backup_install: BackupInstall) -> BackupIn
     """Core's backup integration, its automatic backups encrypted with ``KEY``."""
     assert await async_setup_component(hass, "config", {})
     await backup_install.core()
+    # Core creates the backup config entry from a discovery flow it starts as a
+    # background task, which a plain block_till_done does not wait for.
+    await hass.async_block_till_done(wait_background_tasks=True)
     await backup_install.configure(password=KEY)
     return backup_install
 
