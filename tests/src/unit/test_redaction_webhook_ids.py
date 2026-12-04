@@ -25,6 +25,7 @@ from ha_mcp.redaction import REDACTED_SET
 
 from ._automation_core import entity_id_of, load_automations_file
 from ._config_writes import automation_tools, script_tools
+from ._nabu_casa import log_in_to_nabu_casa
 from ._real_server import build_server
 from ._redaction_registry import clean_registry as clean_registry
 
@@ -774,6 +775,44 @@ async def test_cores_list_of_registered_webhooks_carries_no_webhook_id(
 
     assert [hook["webhook_id"] for hook in structured["result"]] == [REDACTED_SET]
     assert WEBHOOK_ID not in text
+
+
+async def test_home_assistant_clouds_links_to_webhooks_are_withheld(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``cloud/status`` lists each webhook Nabu Casa forwards to, by its id, with
+    the public URL that runs it."""
+    from homeassistant.components.cloud.const import DATA_CLOUD
+
+    url = "https://hooks.nabu.casa/a-public-link-that-runs-the-webhook"
+    # The account data reads the exposed entities, which this integration owns.
+    assert await async_setup_component(hass, "homeassistant", {})
+    await log_in_to_nabu_casa(hass, hass_storage, "https://abc.ui.nabu.casa")
+    await hass.data[DATA_CLOUD].client.async_cloudhooks_update(
+        {
+            WEBHOOK_ID: {
+                "webhook_id": WEBHOOK_ID,
+                "cloudhook_id": "a-cloudhook-id",
+                "cloudhook_url": url,
+                "managed": True,
+            }
+        }
+    )
+
+    text, structured = await _call(
+        core_client,
+        monkeypatch,
+        "ha_call_service",
+        {"ws_command": "cloud/status", "data": {}},
+    )
+
+    assert structured["result"]["prefs"]["cloudhooks"] == REDACTED_SET
+    assert structured["result"]["logged_in"] is True
+    assert WEBHOOK_ID not in text
+    assert url not in text
 
 
 async def test_the_variable_a_template_reads_the_webhook_id_from_is_withheld(

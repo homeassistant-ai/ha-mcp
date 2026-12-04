@@ -3,7 +3,9 @@
 A webhook trigger's id lets whoever knows it run the automation. Core keeps it
 as ``webhook_id`` beside ``trigger: webhook`` or ``platform: webhook``: in a
 config, in a run's trigger variables, in the edit backups' JSON-Patch ops, and
-in Core's own list of registered webhooks (``webhook/list``).
+in Core's own list of registered webhooks (``webhook/list``). Home Assistant
+Cloud's ``cloud/status`` lists the webhooks it forwards to by id, each with the
+public URL that runs it.
 The automatic-backup settings' ``create_backup.password`` is the backup
 encryption key; Core's backup diagnostics redact it too.
 
@@ -64,6 +66,14 @@ def _is_webhook_trigger(node: dict[str, Any]) -> bool:
 def _is_registered_webhook(node: dict[str, Any]) -> bool:
     """An entry of Core's ``webhook/list``, which names every registered webhook."""
     return "webhook_id" in node and "domain" in node and "allowed_methods" in node
+
+
+def _is_cloudhooks(value: Any) -> bool:
+    """The ``cloudhooks`` of Home Assistant Cloud's preferences: keyed by webhook
+    id, each entry with the public URL that runs the webhook."""
+    return isinstance(value, dict) and any(
+        isinstance(hook, dict) and "cloudhook_url" in hook for hook in value.values()
+    )
 
 
 def _is_webhook_id_patch(node: dict[str, Any]) -> bool:
@@ -251,6 +261,8 @@ class ConfigCredentialRedactor:
             self._set(out, "webhook_id")
         if _is_webhook_id_patch(obj):
             self._set(out, "value")
+        if _is_cloudhooks(obj.get("cloudhooks")):
+            self._set(out, "cloudhooks")
         self._variables(obj, out, warnings)
         backup = out.get("create_backup")
         if isinstance(backup, dict) and "password" in backup:
