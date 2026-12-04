@@ -2,14 +2,15 @@
 
 Covers skill content attached to write responses (the ``MandatoryBPS``
 parameter), entity category lookup and assignment, reference-validator
-metadata, the config reload waiter, and the refusal of a write by a bare id
-that names another storage key.
+metadata, the config reload waiter, the refusal of a write by a bare id
+that names another storage key, and of a config that is malformed or carries
+a redaction placeholder.
 """
 
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -23,14 +24,79 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
+from ..redaction import sentinel_option_keys
+from ..utils.python_sandbox import safe_execute
 from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
 )
 from .component_registries import category_list_reply
-from .helpers import raise_tool_error
+from .helpers import (
+    extract_tool_error_message,
+    raise_tool_error,
+    reject_malformed_list_fields,
+)
 from .ws_waiters import _get_waiter_ws_client, _ws_cleanup, _ws_subscribe_all
 
 logger = logging.getLogger(__name__)
+
+
+def transform_config(
+    expression: str, config: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Run a python_transform on the stored config.
+
+    Returns the result and where the stored config already held placeholder
+    text, read first because the transform edits the config in place.
+    """
+    held = sentinel_option_keys(config)
+    return safe_execute(expression, config), held
+
+
+def reject_malformed_config(
+    config: dict[str, Any],
+    list_keys: tuple[str, ...],
+    context: dict[str, Any],
+    *,
+    held: Sequence[str] = (),
+    **source: Any,
+) -> None:
+    """Refuse malformed list fields, and values carrying a redaction placeholder.
+
+    A config read under redact_secrets holds a placeholder where a webhook
+    trigger's id was; written back, it would replace the id (#3293). Refused
+    whether the flag is on or off, like the other redaction write guards. A
+    config that breaks both rules is told both. ``held`` are the places where
+    the stored config already had such text, which a python_transform keeps.
+    """
+    paths = [path for path in sentinel_option_keys(config) if path not in held]
+    try:
+        reject_malformed_list_fields(config, list_keys, context, **source)
+    except ToolError as malformed:
+        if not paths:
+            raise
+        also = f" Also: {extract_tool_error_message(malformed)}"
+    else:
+        also = ""
+    if not paths:
+        return
+    if source.get("source") == "python_transform":
+        suggestion = (
+            "Leave those values as the stored config has them: python_transform "
+            "edits the stored config, which holds the real values"
+        )
+    else:
+        suggestion = (
+            "Edit the stored config with python_transform, which keeps the real values"
+        )
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"config carries redaction placeholders at: {', '.join(paths)}. "
+            f"Home Assistant would store them over the real values.{also}",
+            context=context,
+            suggestions=[suggestion],
+        )
+    )
 
 
 def refuse_write_by_bare_id_of_another_key(

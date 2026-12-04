@@ -22,7 +22,11 @@ from .config_entry_flow import is_component_domain, refuse_component_entry
 from .config_entry_flow_errors import ReconfigureStatus
 from .core_contract import command_payload, integration_commands
 from .helpers import extract_tool_error_message, raise_tool_error, ws_failure_code
-from .util_helpers import is_streaming_ws_command, websocket_error_message
+from .util_helpers import (
+    is_streaming_ws_command,
+    redacted_values_refusal,
+    websocket_error_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +110,15 @@ async def send_ws_command(
                 f"ws_command '{command}' streams events or answers in two "
                 "phases; only one-shot request/response commands are sent.",
                 context=context,
+            )
+        )
+    if refusal := redacted_values_refusal(payload):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                refusal.message,
+                context=context,
+                suggestions=refusal.suggestions,
             )
         )
     message = command_payload(command, payload)

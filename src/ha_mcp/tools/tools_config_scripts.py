@@ -26,7 +26,6 @@ from ..utils.python_sandbox import (
     PythonSandboxError,
     format_sandbox_error,
     get_security_documentation,
-    safe_execute,
 )
 from .auto_backup import with_auto_backup
 from .automation_errors import raise_if_core_rejected
@@ -57,6 +56,8 @@ from .config_write_helpers import (
     entry_category,
     merge_validation_meta,
     refuse_write_by_bare_id_of_another_key,
+    reject_malformed_config,
+    transform_config,
 )
 from .entity_registration import (
     LOOKUP_ERRORS,
@@ -69,7 +70,6 @@ from .helpers import (
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
-    reject_malformed_list_fields,
     validate_identifier_not_empty,
 )
 from .loaded_config import (
@@ -436,9 +436,7 @@ class ConfigScriptTools:
             )
 
         config_dict = cast(dict[str, Any], parsed_config)
-        reject_malformed_list_fields(
-            config_dict, ("sequence",), {"script_id": script_id}
-        )
+        reject_malformed_config(config_dict, ("sequence",), {"script_id": script_id})
 
         # Extract category before sending to HA REST API (which rejects unknown keys).
         # Parameter takes precedence over config dict value.
@@ -913,7 +911,7 @@ class ConfigScriptTools:
 
         # Apply Python transformation on the actual script config
         try:
-            transformed_config = safe_execute(python_transform, actual_config)
+            transformed_config, held = transform_config(python_transform, actual_config)
         except PythonSandboxError as e:
             message, suggestions = format_sandbox_error(e, python_transform)
             raise_tool_error(
@@ -928,10 +926,11 @@ class ConfigScriptTools:
                 )
             )
 
-        reject_malformed_list_fields(
+        reject_malformed_config(
             transformed_config,
             ("sequence",),
             {"action": "python_transform", "script_id": script_id},
+            held=held,
             source="python_transform",
         )
         return transformed_config, resolved_id

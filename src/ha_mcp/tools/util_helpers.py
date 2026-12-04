@@ -16,6 +16,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from ..redaction import sentinel_option_keys
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .helpers import core_error_message
 
@@ -310,6 +311,7 @@ class WsRefusal(NamedTuple):
 
     message: str
     suggestions: list[str]
+    parameter: str = "ws_command"
 
     def as_text(self) -> str:
         return " ".join([self.message, *self.suggestions])
@@ -353,7 +355,8 @@ def raw_ws_refusal(
     One rule set for ha_call_service's ``ws_command`` (``sandbox=False``) and the
     Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface.
     ``params`` are the message fields besides ``type``; ``supervisor/api`` is
-    judged by its ``endpoint``.
+    judged by its ``endpoint``, and fields carrying a redaction placeholder are
+    refused for any command.
     """
     lowered = command.strip().lower()
     if alternative := _COMPONENT_PRIVILEGED_COMMANDS.get(lowered):
@@ -387,7 +390,28 @@ def raw_ws_refusal(
             "lists or revokes credentials, manages users, or adds host SSH keys.",
             list(_POLICY_REFUSAL_SUGGESTIONS),
         )
-    return None
+    return redacted_values_refusal(params)
+
+
+def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | None:
+    """Refuse command data carrying a redaction placeholder, flag on or off.
+
+    Home Assistant would store the placeholder over the real value, such as
+    the backup encryption key.
+    """
+    paths = sentinel_option_keys(dict(params or {}))
+    if not paths:
+        return None
+    return WsRefusal(
+        "data carries redaction placeholders at: "
+        f"{', '.join(paths)}. Home Assistant would store them over the real values.",
+        [
+            "Send the real values, or leave those fields out where the command "
+            "keeps the stored value of a field it does not name, as "
+            "backup/config/update does."
+        ],
+        "data",
+    )
 
 
 # Fields surfaced from each repair issue. Includes `ignored` / `dismissed_version`

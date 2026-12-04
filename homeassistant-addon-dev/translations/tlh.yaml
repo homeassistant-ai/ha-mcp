@@ -72,13 +72,17 @@ configuration:
       web UI janmey jIHDaq rap leQ. motlh chu'Ha'lu'. QapchoHmeH add-on Dataghqa'moHnIS.
   redact_secrets:
     name: Redact Secrets
-    description: Redacts secrets from tool responses before they reach the AI assistant.
-      App (add-on) options and integration fields marked as passwords are replaced
-      with a set/empty marker (so "is this credential configured?" stays answerable),
-      and other tool responses are scrubbed of secret values the server has already
-      seen (values shorter than 6 characters are skipped, since replacing tiny fragments
-      would corrupt unrelated output). Other fields are not detected, except private
-      keys in app options and the app option names listed below. Off by default.
+    description: 'Redacts secrets from tool responses before they reach the AI assistant.
+      These are replaced with a set/empty marker (so "is this credential configured?"
+      stays answerable): app (add-on) options and integration fields marked as passwords,
+      private keys in app options, the app option names listed below, webhook ids
+      and the Home Assistant backup encryption key. No other secret is detected. A
+      password or key redacted this way is also removed from every later tool response
+      (values shorter than 6 characters are skipped, since replacing tiny fragments
+      would corrupt unrelated output). Direct file access tools may not honor Redact
+      Secrets or entity visibility consistently, as they are considered escape-hatch
+      style tools. A file read returns file text as stored, webhook ids included,
+      minus the passwords and keys the server has already redacted. Off by default.'
   redact_app_option_keys:
     name: Extra app option keys to redact
     description: App (add-on) option names to redact like password fields, for apps

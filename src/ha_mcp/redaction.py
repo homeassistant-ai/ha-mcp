@@ -1,7 +1,7 @@
 """Schema-driven secret redaction behind the ``redact_secrets`` flag (#2157).
 
 When ``Settings.redact_secrets`` is on (``redact_secrets`` addon option,
-``REDACT_SECRETS`` env var, or the Server Settings web-UI toggle), three
+``REDACT_SECRETS`` env var, or the Server Settings web-UI toggle), four
 surfaces stop returning operator secrets verbatim:
 
 1. **Add-on options** (``ha_get_app`` detail form, ``ha_manage_app``'s
@@ -20,15 +20,21 @@ surfaces stop returning operator secrets verbatim:
    form's ``current`` values. Stored
    option values are checked against the flow's first form only, so a
    password field that only a later form declares is not detected in them.
-3. **Every other tool response**: secret values seen while serving 1 and 2
-   are remembered in a process-local known-secrets set, and
+3. **Credentials in Home Assistant's own configs** (#3293, #3298): a webhook
+   trigger's ``webhook_id`` and the automatic-backup settings'
+   ``create_backup.password``, in the structured content of any tool
+   response. The config's own shape names the field, not a schema; see
+   :mod:`ha_mcp.redaction_configs`.
+4. **Every other tool response**: the secret values seen while serving 1 and
+   2, and the backup key of 3, are remembered in a process-local known-secrets set, and
    :class:`RedactSecretsMiddleware` (registered just outside the
    entity-visibility outbound scan, which stays innermost) scrubs any
    occurrence in any tool response or tool error to ``<redacted>``.
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
-value. ``ha_manage_app`` and the config-entry flow writes reject
+value. ``ha_manage_app``, the automation and script writes, the raw
+WebSocket routes and the config-entry flow writes reject
 submitted values that are (or contain) a sentinel, and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
@@ -54,6 +60,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
     Middleware,
     MiddlewareContext,
 )
+from ha_mcp._vendor.fastmcp.tools.base import default_serializer
 
 from .config import get_global_settings
 
@@ -398,10 +405,11 @@ def _collect_stored(value: Any, listed: frozenset[str], secret: bool) -> set[str
 
 
 def sentinel_option_keys(options: Any) -> list[str]:
-    """Dotted paths of submitted option values that equal a redaction sentinel.
+    """Dotted paths of submitted values that carry a redaction sentinel.
 
-    Used by ``ha_manage_app`` config mode to reject round-tripping a
-    redacted read back into a live add-on config.
+    The write guards use it to reject round-tripping a redacted read back
+    into a live config: app options, automation and script configs, and raw
+    WebSocket command data.
     """
     return _matching_option_keys(options, carries_sentinel)
 
@@ -449,7 +457,8 @@ def _collect_matching_paths(
         keys.append(path)
     elif isinstance(value, dict):
         keys.extend(_matching_option_keys(value, match, path))
-    elif isinstance(value, list):
+    elif isinstance(value, (list, tuple)):
+        # A tuple too: python_transform may return one, sent on as a JSON array.
         for idx, item in enumerate(value):
             _collect_matching_paths(item, f"{path}[{idx}]", keys, match)
 
@@ -569,7 +578,7 @@ def _redact_nested_sections(out: dict[str, Any], data_schema: list[Any]) -> None
 
 
 # ---------------------------------------------------------------------------
-# Surface 3: known-value scrub across all tool responses
+# Surface 4: known-value scrub across all tool responses
 # ---------------------------------------------------------------------------
 
 
@@ -671,15 +680,21 @@ def scrub_known_secrets(text: str) -> str:
 
 
 class RedactSecretsMiddleware(Middleware):
-    """Scrub known secret values from every tool response and tool error.
+    """Redact config credentials in every tool response, and scrub known
+    secret values from every tool response and tool error.
+
+    Config credentials (:mod:`ha_mcp.redaction_configs`) are found in a
+    response's structured content, and in a text block that holds JSON.
 
     Registered immediately BEFORE the visibility outbound scan, which must
     stay innermost so it sees truly raw output (a secret value could embed a
     hidden entity id); since that middleware only refuses or passes through
     — never rewrites — this scrubber still sees the unmodified tool output.
-    Consults the live flag per call and is a passthrough while it is off or
-    no secret values are known.
+    Consults the live flag per call and is a passthrough while it is off.
     """
+
+    def __init__(self, get_client: Callable[[], Any]) -> None:
+        self._get_client = get_client
 
     async def on_call_tool(
         self, context: MiddlewareContext, call_next: CallNext
@@ -701,6 +716,7 @@ class RedactSecretsMiddleware(Middleware):
             raise
         if not redaction_enabled():
             return result
+        await self._redact_config_credentials(result)
         secrets = with_serialized_variants(known_secret_values())
         if not secrets:
             return result
@@ -714,3 +730,27 @@ class RedactSecretsMiddleware(Middleware):
         if structured is not None:
             result.structured_content = scrub_obj(structured, secrets)
         return result
+
+    async def _redact_config_credentials(self, result: Any) -> None:
+        # Local import: redaction_configs imports this module.
+        from .redaction_configs import ConfigCredentialRedactor
+
+        redactor = ConfigCredentialRedactor(self._get_client)
+        structured = getattr(result, "structured_content", None)
+        if structured is not None:
+            result.structured_content = await redactor.redact(structured)
+            if not redactor.changed:
+                # The text block is this content serialized.
+                return
+        for block in getattr(result, "content", None) or []:
+            text = getattr(block, "text", None)
+            if not isinstance(text, str):
+                continue
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                continue
+            redactor.changed = False
+            redacted = await redactor.redact(parsed)
+            if redactor.changed:
+                block.text = default_serializer(redacted)

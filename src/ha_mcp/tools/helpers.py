@@ -10,6 +10,7 @@ import logging
 import re
 import sys
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal, NoReturn, overload
 
 from ha_mcp._vendor.fastmcp import Context
@@ -29,7 +30,8 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..redaction import scrub_known_secrets
+from ..redaction import redaction_enabled, scrub_known_secrets
+from ..redaction_configs import ConfigCredentialRedactor
 from ..utils.usage_logger import log_tool_call
 from .coercion import UNSET, parse_json_param
 
@@ -736,3 +738,21 @@ def register_tool_methods(mcp: Any, instance: Any) -> None:
             count += 1
     if count == 0:
         logger.warning(f"No @tool-decorated methods found on {type(instance).__name__}")
+
+
+def redacting_replies(
+    call: Callable[..., Awaitable[Any]], client: Any
+) -> Callable[..., Awaitable[Any]]:
+    """``call`` with its reply's config credentials redacted (redact_secrets on).
+
+    For the Code Mode bridges: sandbox code reshapes their replies, so the
+    response middleware no longer finds a credential by its place in a config.
+    """
+
+    async def redacted(*args: Any, **kwargs: Any) -> Any:
+        reply = await call(*args, **kwargs)
+        if not redaction_enabled():
+            return reply
+        return await ConfigCredentialRedactor(lambda: client).redact(reply)
+
+    return redacted

@@ -39,6 +39,7 @@ from ..backup_todo import TodoListNotLoaded
 from ..client.rest_client import HomeAssistantClient
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
+from ..redaction_configs import redact_blueprint_input_patches
 from .auto_backup import raise_if_snapshot_path_refused
 from .backup_access import (
     gate_backup_combo as _gate_combo,
@@ -471,7 +472,17 @@ async def _dispatch_edits_action(
     if action == "view":
         return await _edits_view(mgr, scope, action, backup_name)
     if action == "diff":
-        return await _edits_diff(mgr, scope, action, backup_name)
+        response = await _edits_diff(mgr, scope, action, backup_name)
+
+        async def configs() -> tuple[Any, Any]:
+            snapshot, live = await mgr.snapshot_comparison(str(backup_name))
+            return snapshot["config"], live
+
+        if warnings := await redact_blueprint_input_patches(
+            client, response["data"].get("patch") or [], configs
+        ):
+            response["warnings"] = [*response.get("warnings", []), *warnings]
+        return response
     if action == "restore":
         return await _edits_restore(mgr, scope, action, backup_name)
     # action == "delete"
