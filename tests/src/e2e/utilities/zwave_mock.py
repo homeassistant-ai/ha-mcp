@@ -40,7 +40,7 @@ _SECONDS_BETWEEN_ROUNDS = 15
 NODE_ID = 2
 
 
-def _pulled_image() -> str:
+def pulled_image() -> str:
     """Pull the Node image from the first registry that serves it."""
     client = docker.from_env()
     failures: list[str] = []
@@ -61,7 +61,7 @@ def _pulled_image() -> str:
 def start_zwave_mock() -> tuple[DockerContainer, str]:
     """Start the server; return its container and the URL Home Assistant uses."""
     container = (
-        DockerContainer(_pulled_image())
+        DockerContainer(pulled_image())
         .with_volume_mapping(str(_SOURCE), "/rig", "ro")
         .with_command(["sh", "-c", _RUN])
         # The install happens inside this wait.
