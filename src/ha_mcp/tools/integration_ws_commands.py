@@ -441,7 +441,8 @@ async def send_integration_command(
                 "result": None,
                 "warnings": [
                     f"Home Assistant does not answer {command}; it raised no "
-                    f"error within {_NO_ANSWER_WAIT:g} s and runs in the background"
+                    f"error within {_NO_ANSWER_WAIT:g} s. The outcome is "
+                    "unverified; a later refusal is not reported."
                 ],
             }
         _raise_unanswered(command, lost, command in RADIO_READS, context)
