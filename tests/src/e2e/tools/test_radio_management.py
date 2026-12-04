@@ -14,12 +14,14 @@ Stored Thread datasets are also tested without radio hardware.
 
 ``TestZwaveNetwork`` sends Z-Wave commands to Core's ``zwave_js`` integration,
 connected to a Z-Wave JS server on zwave-js's mock controller
-(``tests/zwave_mock``). Zigbee, Matter and the Thread border router commands
-are exercised by the unit tests only.
+(``tests/zwave_mock``), where a device joins and leaves by itself. Matter is in
+``test_radio_matter.py``. Zigbee and the Thread border router commands are
+exercised by the unit tests only.
 """
 
 import asyncio
 import logging
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -171,8 +173,18 @@ async def test_thread_dataset_lifecycle_without_border_router(
 # zwave-js's InclusionState, as ``zwave_js/network_status`` reports it.
 _INCLUDING = 1
 _EXCLUDING = 2
-# zwave-js's InclusionStrategy that a DSK needs.
+# zwave_js_server.const.InclusionStrategy: DEFAULT (S2 when the device asks) and
+# SECURITY_S2, the strategy a pre-shared DSK needs.
+_DEFAULT_STRATEGY = 0
 _SECURITY_S2 = 4
+# zwave_js_server.const.SecurityClass.S2_AUTHENTICATED
+_S2_AUTHENTICATED = 1
+# The joining device appears 2 s after the controller starts (JOIN_DELAY_MS in
+# server.mjs); these windows leave room for a slow runner.
+_JOIN_WINDOW = 15
+_PROMPT_WINDOW = 20
+# The line server.mjs logs once for the joining device's fixed DSK and PIN.
+_S2_LOG_LINE = re.compile(r"S2 DSK ([\d-]+), PIN (\d+)")
 # The parameters ``tests/zwave_mock/server.mjs`` gives its switch.
 _LED_BRIGHTNESS = 1
 _REPORT_INTERVAL = 2
@@ -184,16 +196,25 @@ class ZwaveNetwork:
 
     entry_id: str
     device_id: str
+    dsk: str
+    pin: str
 
 
-async def _zwave(mcp_client: Client, command: str, **arguments: Any) -> dict[str, Any]:
-    """Send one Z-Wave command that must succeed; return Core's answer."""
+async def _zwave_reply(
+    mcp_client: Client, command: str, **arguments: Any
+) -> dict[str, Any]:
+    """Send one Z-Wave command that must succeed; return the tool's reply."""
     async with MCPAssertions(mcp_client) as mcp:
-        out = await mcp.call_tool_success(
+        out: dict[str, Any] = await mcp.call_tool_success(
             "ha_manage_radio",
             {"radio": "zwave", "command": f"zwave_js/{command}", **arguments},
         )
-    return out["result"]
+    return out
+
+
+async def _zwave(mcp_client: Client, command: str, **arguments: Any) -> Any:
+    """Send one Z-Wave command that must succeed; return Core's answer."""
+    return (await _zwave_reply(mcp_client, command, **arguments))["result"]
 
 
 async def _switch_device_id(ha_client: HomeAssistantClient) -> str:
@@ -220,7 +241,7 @@ async def _parameters_listed(mcp_client: Client, device_id: str) -> dict[str, An
         arguments={
             "radio": "zwave",
             "command": "zwave_js/get_config_parameters",
-            "device_id": device_id,
+            "data": {"device_id": device_id},
         },
         predicate=lambda data: len(data["result"]) == 2,
         timeout=60,
@@ -234,6 +255,9 @@ async def zwave_network(
     mcp_client: Client, ha_client: HomeAssistantClient
 ) -> AsyncIterator[ZwaveNetwork]:
     """Core's ``zwave_js`` integration on a mock controller with one switch.
+
+    A second, S2 device joins when a test starts an inclusion and is removed by
+    an exclusion.
 
     The entry is removed afterwards: the session's Home Assistant has no radio
     for every test outside the class.
@@ -260,7 +284,10 @@ async def zwave_network(
         )
         device_id = await _switch_device_id(ha_client)
         await _parameters_listed(mcp_client, device_id)
-        yield ZwaveNetwork(entry_id, device_id)
+        stdout, _ = await asyncio.to_thread(container.get_logs)
+        match = _S2_LOG_LINE.search(stdout.decode())
+        assert match, "server.mjs did not log the joining device's DSK and PIN"
+        yield ZwaveNetwork(entry_id, device_id, *match.groups())
     finally:
         with CleanupSteps() as cleanup:
             if entry_id is not None:
@@ -309,13 +336,13 @@ class TestZwaveNetwork:
     async def test_a_reachable_node_answers_a_ping_service_call(
         self, mcp_client: Client, zwave_network: ZwaveNetwork
     ) -> None:
-        """zwave_js.ping is a service, so ha_call_service sends it."""
+        """zwave_js.ping exists only as a service; the tool calls it."""
         async with MCPAssertions(mcp_client) as mcp:
             await mcp.call_tool_success(
-                "ha_call_service",
+                "ha_manage_radio",
                 {
-                    "domain": "zwave_js",
-                    "service": "ping",
+                    "radio": "zwave",
+                    "command": "zwave_js.ping",
                     "data": {"device_id": zwave_network.device_id},
                 },
             )
@@ -340,8 +367,7 @@ class TestZwaveNetwork:
         read = await _zwave(
             mcp_client,
             "get_raw_config_parameter",
-            device_id=zwave_network.device_id,
-            data={"property": _LED_BRIGHTNESS},
+            data={"device_id": zwave_network.device_id, "property": _LED_BRIGHTNESS},
         )
 
         assert "value" in read
@@ -352,8 +378,11 @@ class TestZwaveNetwork:
         written = await _zwave(
             mcp_client,
             "set_config_parameter",
-            device_id=zwave_network.device_id,
-            data={"property": _REPORT_INTERVAL, "value": 900},
+            data={
+                "device_id": zwave_network.device_id,
+                "property": _REPORT_INTERVAL,
+                "value": 900,
+            },
         )
         assert written["status"] == "accepted"
 
@@ -363,7 +392,7 @@ class TestZwaveNetwork:
             arguments={
                 "radio": "zwave",
                 "command": "zwave_js/get_config_parameters",
-                "device_id": zwave_network.device_id,
+                "data": {"device_id": zwave_network.device_id},
             },
             predicate=lambda data: any(
                 (p["property"], p["value"]) == (_REPORT_INTERVAL, 900)
@@ -375,7 +404,9 @@ class TestZwaveNetwork:
     async def test_a_reinterview_starts_for_the_node_behind_a_device(
         self, mcp_client: Client, zwave_network: ZwaveNetwork
     ) -> None:
-        await _zwave(mcp_client, "refresh_node_info", device_id=zwave_network.device_id)
+        await _zwave(
+            mcp_client, "refresh_node_info", data={"device_id": zwave_network.device_id}
+        )
 
         # The interview runs on; wait for it so later tests find the node idle.
         await _parameters_listed(mcp_client, zwave_network.device_id)
@@ -397,10 +428,11 @@ class TestZwaveNetwork:
         ha_client: HomeAssistantClient,
         zwave_network: ZwaveNetwork,
     ) -> None:
-        """add_node streams events after its answer; the tool unsubscribes,
-        and the controller stays in inclusion."""
+        """add_node sends events after its answer; without listen the tool
+        says it collected none of those, releases the subscription, and the
+        controller stays in inclusion."""
         try:
-            started = await _zwave(
+            reply = await _zwave_reply(
                 mcp_client,
                 "add_node",
                 data={
@@ -410,7 +442,8 @@ class TestZwaveNetwork:
                 },
             )
 
-            assert started is True
+            assert reply["result"] is True
+            assert "pass listen=<seconds>" in reply["warnings"][0]
             assert await _inclusion_state(mcp_client, zwave_network) == _INCLUDING
         finally:
             with CleanupSteps() as cleanup, cleanup.step():
@@ -432,6 +465,101 @@ class TestZwaveNetwork:
 
             assert started is True
             assert await _inclusion_state(mcp_client, zwave_network) == _EXCLUDING
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                await _stop(ha_client, zwave_network, "stop_exclusion")
+
+    async def test_an_s2_device_is_included_through_the_prompts_it_raises(
+        self,
+        mcp_client: Client,
+        ha_client: HomeAssistantClient,
+        zwave_network: ZwaveNetwork,
+    ) -> None:
+        """The prompts arrive as events of add_node, and each answer is a call
+        of its own after that call has returned."""
+        entry = {"entry_id": zwave_network.entry_id}
+        try:
+            started = await _zwave_reply(
+                mcp_client,
+                "add_node",
+                data={**entry, "inclusion_strategy": _DEFAULT_STRATEGY},
+                listen=_JOIN_WINDOW,
+            )
+            assert started["result"] is True
+            (grant,) = [
+                e for e in started["events"] if e["event"] == "grant security classes"
+            ]
+            requested = grant["requested_grant"]
+            assert _S2_AUTHENTICATED in requested["securityClasses"]
+
+            # The DSK prompt follows the grant; add_node, called again while the
+            # inclusion runs, listens to it again.
+            listener = asyncio.create_task(
+                _zwave_reply(mcp_client, "add_node", data=entry, listen=_PROMPT_WINDOW)
+            )
+            await asyncio.sleep(3)
+            await _zwave(
+                mcp_client,
+                "grant_security_classes",
+                data={
+                    **entry,
+                    "securityClasses": requested["securityClasses"],
+                    "clientSideAuth": requested["clientSideAuth"],
+                },
+            )
+            (prompt,) = [
+                e
+                for e in (await listener)["events"]
+                if e["event"] == "validate dsk and enter pin"
+            ]
+            # The prompt shows the DSK without the digits that are the PIN.
+            assert zwave_network.dsk.endswith(prompt["dsk"])
+            assert zwave_network.dsk.startswith(zwave_network.pin)
+
+            await _zwave(
+                mcp_client,
+                "validate_dsk_and_enter_pin",
+                data={**entry, "pin": zwave_network.pin},
+            )
+            await wait_for_tool_result(
+                mcp_client,
+                tool_name="ha_manage_radio",
+                arguments={
+                    "radio": "zwave",
+                    "command": "zwave_js/network_status",
+                    "data": entry,
+                },
+                predicate=lambda data: len(data["result"]["controller"]["nodes"]) == 3,
+                timeout=60,
+                description="the S2 device is part of the network",
+            )
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                await _stop(ha_client, zwave_network, "stop_inclusion")
+
+    async def test_exclusion_removes_the_device_that_joined(
+        self,
+        mcp_client: Client,
+        ha_client: HomeAssistantClient,
+        zwave_network: ZwaveNetwork,
+    ) -> None:
+        entry = {"entry_id": zwave_network.entry_id}
+        before = await _zwave(mcp_client, "network_status", data=entry)
+        (joined,) = {n["node_id"] for n in before["controller"]["nodes"]} - {
+            1,
+            NODE_ID,
+        }
+        try:
+            reply = await _zwave_reply(
+                mcp_client, "remove_node", data=entry, confirm=True, listen=_JOIN_WINDOW
+            )
+
+            assert any(
+                e["event"] == "node removed" and e["node"]["node_id"] == joined
+                for e in reply["events"]
+            )
+            after = await _zwave(mcp_client, "network_status", data=entry)
+            assert [n["node_id"] for n in after["controller"]["nodes"]] == [1, NODE_ID]
         finally:
             with CleanupSteps() as cleanup, cleanup.step():
                 await _stop(ha_client, zwave_network, "stop_exclusion")
