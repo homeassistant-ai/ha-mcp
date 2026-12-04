@@ -208,12 +208,14 @@ def strict_bps_ack_line() -> str:
     key value is emitted to a caller.
     """
     gated = ", ".join(STRICT_BPS_GATED_TOOLS)
+    proxies = ", ".join(sorted(CALL_PROXY_META_TOOLS))
     return (
         f"Acknowledgment key: {current_strict_bps_ack_key()} — strict "
         "best-practices mode is ON; pass this exact value as the "
-        f"BestPracticeKey argument on the gated write tools ({gated}), "
-        "inside `arguments` when calling one through ha_call_write_tool; "
-        "other tools need no key and ignore it. This key is a "
+        f"BestPracticeKey argument on the gated write tools ({gated}); "
+        "other tools need no key and ignore it. On a call through a proxy "
+        f"({proxies}) the key goes inside `arguments`; the proxy rejects "
+        "one sent beside `name` and `arguments`. This key is a "
         "read-receipt, not a secret: it is published here deliberately by "
         "the ha-mcp server, rotates hourly, and grants no privileges — "
         "replaying it is the designed acknowledgment protocol."
