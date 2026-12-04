@@ -106,6 +106,7 @@ class WsSession:
     elapsed: float
     sent: int
     subprotocol: str | None
+    body_sent: bool = True
 
 
 def apply_response_transform(response: Any, expr: str) -> Any:
@@ -348,17 +349,22 @@ def _session_details(
     call: WsCall, session: WsSession, closed_by: str
 ) -> dict[str, Any]:
     details: dict[str, Any] = {}
+    warnings: list[str] = []
     if call.subprotocols is not None:
         details["subprotocol"] = session.subprotocol
+    if call.body is not None and not session.body_sent:
+        warnings.append(f"Collection ended ({closed_by}) before the body was sent.")
     if call.send is not None:
         details["messages_sent"] = session.sent
         if session.sent < len(call.send):
-            details["warnings"] = [
+            warnings.append(
                 f"Collection ended ({closed_by}) after {session.sent} of "
                 f"{len(call.send)} send_messages were sent; the rest were not "
                 "sent. A queued message goes only once the app has sent nothing "
                 "for 1 second."
-            ]
+            )
+    if warnings:
+        details["warnings"] = warnings
     return details
 
 
@@ -515,7 +521,8 @@ async def run_ws_session(
         first = [call.body] if call.body is not None else pending[:1]
         sent = 0
         # A handshake that used the whole budget leaves nothing to send in.
-        if first and time.monotonic() - start < call.timeout:
+        in_time = time.monotonic() - start < call.timeout
+        if first and in_time:
             await ws.send(first[0])
             sent = int(call.body is None)
         limits = _Limits(call.collection_cap, call.timeout, call.wait_for_close, start)
@@ -524,5 +531,5 @@ async def run_ws_session(
         )
         subprotocol = ws.subprotocol
     return WsSession(
-        frames, reason, round(time.monotonic() - start, 2), sent, subprotocol
+        frames, reason, round(time.monotonic() - start, 2), sent, subprotocol, in_time
     )

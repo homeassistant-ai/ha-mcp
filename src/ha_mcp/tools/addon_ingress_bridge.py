@@ -167,6 +167,7 @@ async def ask_app_ingress_ws(
         send=send,
     )
     if "sent" in reply:
+        reply["body_sent"] = reply["sent"] >= len(first)
         reply["sent"] = max(0, reply["sent"] - len(first))
     return reply
 
@@ -183,4 +184,5 @@ def ingress_ws_session(result: dict[str, Any]) -> WsSession:
         result["elapsed"],
         result["sent"],
         result["protocol"],
+        result["body_sent"],
     )

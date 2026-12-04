@@ -169,6 +169,8 @@ class TargetApp:
     hold: asyncio.Event | None = None
     stay_open: bool = False
     ws_status: int | None = None
+    # Seconds it takes to answer the WebSocket handshake.
+    ws_delay: float = 0
     # The subprotocols it speaks; offered none of them, it closes silently.
     subprotocols: tuple[str, ...] = ()
     # While open, it answers each frame with what ``answer`` returns for it,
@@ -216,6 +218,7 @@ class TargetApp:
         if self.ws_status is not None:
             return web.Response(status=self.ws_status)
         ws = web.WebSocketResponse(protocols=self.subprotocols)
+        await asyncio.sleep(self.ws_delay)
         await ws.prepare(request)
         if self.subprotocols and ws.ws_protocol is None:
             await ws.close()

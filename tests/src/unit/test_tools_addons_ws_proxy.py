@@ -342,6 +342,30 @@ class TestSendMessages:
         assert "1 of 2" in warning
         assert "message_limit" in warning
 
+    async def test_a_body_the_handshake_left_no_time_for_is_reported_unsent(
+        self, core_route: Route
+    ) -> None:
+        """Otherwise an unsent command looks like one the app did not answer.
+        On a direct port: through Ingress, Core answers the handshake at once."""
+        core_route.supervisor.running()
+        core_route.target.stay_open = True
+        core_route.target.ws_delay = 1.2
+
+        result = await manage(
+            core_route.client,
+            slug=SLUG,
+            path="/ws",
+            websocket=True,
+            body="run",
+            timeout=1,
+            port=core_route.target.port,
+        )
+
+        assert core_route.target.received == []
+        assert result["warnings"] == [
+            "Collection ended (timeout) before the body was sent."
+        ]
+
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True
     )
