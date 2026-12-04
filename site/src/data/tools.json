@@ -2,12 +2,12 @@
   {
     "name": "ha_get_app",
     "title": "Get Apps (add-ons)",
-    "description": "Get installed or available Home Assistant apps (add-ons), or details for one.\n\nDo not use this tool to change app state or configuration; use\n``ha_manage_app``. Use ``slug`` for details, ``source=\"installed\"`` for an\ninventory, or ``source=\"available\"`` for store discovery.\n\nRequires Home Assistant OS or Supervised.",
+    "description": "Get installed or available Home Assistant apps (add-ons), or details for one.\n\nDo not use this tool to change app state or configuration; use\n``ha_manage_app``. Use ``slug`` for details, ``source=\"installed\"`` for an\ninventory, ``source=\"available\"`` for store discovery, or\n``source=\"registries\"`` for the container registry logins.\n\nRequires Home Assistant OS or Supervised.",
     "inputSchema": {
       "properties": {
         "source": {
-          "type": "Literal['installed', 'available'] | None",
-          "description": "App (add-on) source. With source='available', 'version' is the version you would get by installing (Supervisor's version_latest) and 'version_installed' is the running one, null when the app is not installed — so compare the two, not 'version' alone, to tell whether an installed app is current.",
+          "type": "Literal['installed', 'available', 'registries'] | None",
+          "description": "App (add-on) source. 'registries' lists the container registries Supervisor holds a login for (hostname and username). With source='available', 'version' is the version you would get by installing (Supervisor's version_latest) and 'version_installed' is the running one, null when the app is not installed — so compare the two, not 'version' alone, to tell whether an installed app is current.",
           "default": null
         },
         "slug": {
@@ -46,12 +46,12 @@
   {
     "name": "ha_manage_app",
     "title": "Manage App (add-on)",
-    "description": "Manage Home Assistant apps (add-ons) or proxy an app API.\n\nFor app inventory, status, and Supervisor metadata, call ``ha_get_app``\nfirst; use proxy mode here for documented app-specific APIs and forms, and\ndo not infer private app API schemas.\n\nUse exactly one mode: lifecycle/store action, configuration fields,\n``path`` proxy, or ``path`` with ``array_patch``.\n\nRequires Home Assistant OS or Supervised. When ha-mcp runs as an app, it\ndoes not change, stop or update the app it runs in (use the Apps UI, or\nha_manage_updates for its update), and it reaches another app's Ingress\nonly through the ha_mcp_tools component. ``options`` merges top-level keys and one nested\nmapping level; supply complete values for deeper nested mappings\nbecause they are replaced. Prefer Ingress: direct-port access requires\na shared container network and may require weakening the target app\nauthentication. If a Supervisor lifecycle, configuration, or repository\nwrite has an unknown outcome, verify durable state with ``ha_get_app``\nbefore retrying. That cannot prove whether ``restart`` or ``rebuild``\nran; inspect Supervisor jobs and logs and do not automatically replay\nthem. For a proxy or array-patch write, query the target app's own read\nAPI before retrying.",
+    "description": "Manage Home Assistant apps (add-ons) or proxy an app API.\n\nFor app inventory, status, and Supervisor metadata, call ``ha_get_app``\nfirst; use proxy mode here for documented app-specific APIs and forms, and\ndo not infer private app API schemas.\n\nUse exactly one mode: lifecycle/store/registry action, configuration fields,\n``path`` proxy, or ``path`` with ``array_patch``.\n\nRequires Home Assistant OS or Supervised. When ha-mcp runs as an app, it\ndoes not change, stop or update the app it runs in (use the Apps UI, or\nha_manage_updates for its update), and it reaches another app's Ingress\nonly through the ha_mcp_tools component. ``options`` merges top-level keys and one nested\nmapping level; supply complete values for deeper nested mappings\nbecause they are replaced. Prefer Ingress: direct-port access requires\na shared container network and may require weakening the target app\nauthentication. If a Supervisor lifecycle, configuration, or repository\nwrite has an unknown outcome, verify durable state with ``ha_get_app``\nbefore retrying. That cannot prove whether ``restart`` or ``rebuild``\nran; inspect Supervisor jobs and logs and do not automatically replay\nthem. For a proxy or array-patch write, query the target app's own read\nAPI before retrying. An HTTP answer that is not text comes back as base64\nwith ``response_encoding=\"base64\"``.",
     "inputSchema": {
       "properties": {
         "slug": {
           "type": "str",
-          "description": "App (add-on) slug (e.g., '<prefix>_nodered', '<prefix>_frigate'). Slug prefixes vary by app repository — call ha_get_app() to discover the actual installed slug. Required except for action='add_repository' / 'remove_repository' (which take 'repository' instead) and action='check_updates' (which takes neither).",
+          "description": "App (add-on) slug (e.g., '<prefix>_nodered', '<prefix>_frigate'). Slug prefixes vary by app repository — call ha_get_app() to discover the actual installed slug. Required except for action='add_repository' / 'remove_repository' (which take 'repository' instead), action='add_registry' / 'remove_registry' (which take 'registry') and action='check_updates' (which takes none of them).",
           "default": ""
         },
         "path": {
@@ -61,13 +61,27 @@
         },
         "method": {
           "type": "str",
-          "description": "Proxy mode only. HTTP method: GET, POST, PUT, DELETE, PATCH.",
+          "description": "Proxy mode only. HTTP method: GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS.",
           "default": "GET"
         },
         "body": {
           "type": "dict[str, Any] | list[dict[str, Any]] | str | None",
           "description": "Proxy mode only. Request body for POST/PUT/PATCH — or, with websocket=True, the initial WebSocket message. Pass a JSON object, a list of objects, or pre-encoded text. For other arrays pass a JSON string. For HTTP set a custom media type in request_headers.",
           "default": null
+        },
+        "body_base64": {
+          "type": "str | None",
+          "description": "Proxy mode only. The request body as base64 of its raw bytes, in place of 'body': an upload, or with websocket=True a binary first frame. HTTP sends it as application/octet-stream unless request_headers names a media type.",
+          "default": null
+        },
+        "timeout": {
+          "type": "int | None",
+          "description": "Proxy mode only. Seconds to wait: for the HTTP answer (default 30), or to collect WebSocket messages (default 120, or 10 with wait_for_close=False). Keep it under your client's own request timeout, or a stream that never closes is cancelled with nothing returned.",
+          "default": null,
+          "constraints": {
+            "ge": 1,
+            "le": 600
+          }
         },
         "debug": {
           "type": "bool",
@@ -91,7 +105,7 @@
         },
         "websocket": {
           "type": "bool",
-          "description": "Proxy mode only. Use WebSocket instead of HTTP for an app (add-on) WebSocket API. Sends 'body' as the initial message and collects responses; command names and body schemas are app/version-specific.",
+          "description": "Proxy mode only. Use WebSocket instead of HTTP for an app (add-on) WebSocket API. Sends 'body' as the initial message and collects responses; command names and body schemas are app/version-specific. Text frames come back as parsed JSON or text; a binary frame as {'binary': <UTF-8 text>}, or {'binary_base64': <base64>} when it is not UTF-8. Terminal escape sequences are stripped from text frames and from a binary frame's text.",
           "default": false
         },
         "wait_for_close": {
@@ -102,17 +116,23 @@
         "message_limit": {
           "type": "int | None",
           "description": "Proxy mode only. WebSocket: cap on messages collected from the wire, bounded by an internal safety ceiling. None = collect up to the ceiling.",
-          "default": null
+          "default": null,
+          "constraints": {
+            "ge": 0
+          }
         },
         "message_offset": {
           "type": "int",
           "description": "Proxy mode only. WebSocket: drop this many messages from the start of the collected list before returning.",
-          "default": 0
+          "default": 0,
+          "constraints": {
+            "ge": 0
+          }
         },
         "summarize": {
           "type": "bool",
-          "description": "Proxy mode only. WebSocket: when True, collapse runs of non-signal messages (typically YAML config dumps) into short elision markers. Set to False to return the raw stream.",
-          "default": true
+          "description": "Proxy mode only. WebSocket: when True, collapse runs of 10 or more messages that carry no log-level or result keyword (a long config dump) into short elision markers.",
+          "default": false
         },
         "python_transform": {
           "type": "str | None",
@@ -156,22 +176,37 @@
         },
         "request_headers": {
           "type": "dict[str, str] | None",
-          "description": "Proxy/array-patch mode: extra HTTP headers for the app (add-on) API. Useful for app-specific requirements such as Node-RED's `Node-RED-Deployment-Type: full`. Ingress routing headers override caller values on Ingress routes; direct-port calls have no internal routing headers. `Content-Type` is JSON for structured bodies and defaults to JSON for strings unless explicitly supplied. Not valid in config or websocket mode.",
+          "description": "Proxy/array-patch mode: extra HTTP headers for the app (add-on) API, also sent with a WebSocket handshake (Sec-WebSocket-* headers are refused; see subprotocols). Useful for app-specific requirements such as Node-RED's `Node-RED-Deployment-Type: full`. Ingress routing headers override caller values on Ingress routes, except that a caller `Cookie` is sent beside the ingress session cookie; direct-port calls have no internal routing headers. `Content-Type` is JSON for structured bodies and defaults to JSON for strings unless explicitly supplied. Not valid in config mode.",
+          "default": null
+        },
+        "subprotocols": {
+          "type": "list[str] | None",
+          "description": "Proxy mode, WebSocket only: subprotocols offered in the handshake, in order (e.g. ['tty'] for ttyd). An app whose own client offers a subprotocol may send nothing without it. The result's 'subprotocol' is the one the handshake selected, or null: the app's own choice on a direct port, and through Ingress the one Home Assistant accepted before it reached the app.",
+          "default": null
+        },
+        "send_messages": {
+          "type": "list[str | dict[str, str]] | None",
+          "description": "Proxy mode, WebSocket only: frames sent after 'body', in order (the first goes on connect when there is no body). A string is a text frame, {'binary': <text>} a binary frame of its UTF-8 bytes, {'binary_base64': <base64>} a binary frame of those bytes. Each goes once the app has been quiet for 1 second after the previous send, so its reply is collected first. 'messages_sent' counts the items sent; 'warnings' says when collection ended first.",
           "default": null
         },
         "action_options": {
           "type": "dict[str, Any] | None",
-          "description": "Payload for a lifecycle action, sent to Supervisor's action endpoint as given; Supervisor refuses keys the action does not take. update: backup=true backs the app up first. uninstall: remove_config=true also deletes the app's own config folder (/addon_configs/<slug>) when it uses one; the app's data is always removed. rebuild: force=true. Actions wait for completion, so background=true is refused.",
+          "description": "Payload of an action. A lifecycle action's goes to Supervisor's action endpoint as given; Supervisor refuses keys the action does not take. update: backup=true backs the app up first. uninstall: remove_config=true also deletes the app's own config folder (/addon_configs/<slug>) when it uses one; the app's data is always removed. rebuild: force=true. Actions wait for completion, so background=true is refused. stdin: the data of Core's hassio.app_stdin action, {'input': <object or string>}, which Core JSON-encodes before Supervisor writes it. add_registry: the login Supervisor stores, {'username': ..., 'password': ...}.",
           "default": null
         },
         "action": {
           "type": "str | None",
-          "description": "Lifecycle mode: run a Supervisor app (add-on) action. One of 'install', 'uninstall', 'start', 'stop', 'restart', 'rebuild', 'update'. 'install'/'update' require the app's repository to be registered (it appears in ha_get_app(source='available')); 'rebuild' is for a local app whose source changed but whose version did not. Store-repository mode: 'add_repository' / 'remove_repository' register or unregister a custom app store repository — these use the 'repository' param instead of 'slug'. Store-wide mode: 'check_updates' reloads the store so Supervisor re-scans its repositories (e.g. after editing a local app's config.yaml) — it takes neither 'slug' nor 'repository', refreshes available metadata only, and installs nothing; follow with action='update' for a newer version, or action='rebuild' for a local app whose source changed without a version change. Returns 'changed' and 'updates_available', null when the store could not be read (see 'warnings').",
+          "description": "Lifecycle mode: run a Supervisor app (add-on) action. One of 'install', 'uninstall', 'start', 'stop', 'restart', 'rebuild', 'update', 'stdin' (write action_options' input to the app's standard input). 'start' and 'restart' return the 'state' Supervisor reports right after. 'install'/'update' require the app's repository to be registered (it appears in ha_get_app(source='available')); 'rebuild' is for a local app whose source changed but whose version did not. Store-repository mode: 'add_repository' / 'remove_repository' register or unregister a custom app store repository — these use the 'repository' param instead of 'slug'. Registry mode: 'add_registry' / 'remove_registry' save or remove Supervisor's login for a container registry, named in 'registry'; ha_get_app(source='registries') lists them. Store-wide mode: 'check_updates' reloads the store so Supervisor re-scans its repositories (e.g. after editing a local app's config.yaml) — it takes neither 'slug' nor 'repository', refreshes available metadata only, and installs nothing; follow with action='update' for a newer version, or action='rebuild' for a local app whose source changed without a version change. Returns 'changed' and 'updates_available', null when the store could not be read (see 'warnings').",
           "default": null
         },
         "repository": {
           "type": "str | None",
           "description": "Store-repository mode only (action='add_repository' or 'remove_repository'). For add_repository: the repository URL (e.g., 'https://github.com/balloob/home-assistant-addons'). For remove_repository: the repository slug (e.g., '0f1cc410', as shown in ha_get_app(source='available')). Required for those actions; rejected otherwise.",
+          "default": null
+        },
+        "registry": {
+          "type": "str | None",
+          "description": "Registry mode only (action='add_registry' or 'remove_registry'): the container registry's hostname, e.g. 'ghcr.io'.",
           "default": null
         }
       }
