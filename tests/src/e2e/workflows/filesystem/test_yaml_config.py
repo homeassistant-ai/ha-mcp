@@ -1126,27 +1126,27 @@ class TestYamlModeDashboardRegistration:
 
     async def test_rejects_a_refused_entry(self, mcp_client_with_yaml_config):
         async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await mcp.call_tool_failure(
+            await mcp.call_tool_failure(
                 TOOL_NAME,
                 {
                     "yaml_path": "lovelace.dashboards.nohyphen",
                     "action": "add",
                     "content": "mode: yaml\ntitle: x\nfilename: dashboards/x.yaml\n",
                 },
+                expected_error="Home Assistant refuses this dashboard",
             )
-        assert "Home Assistant refuses this dashboard" in (data.get("error") or "")
 
     async def test_rejects_filename_traversal(self, mcp_client_with_yaml_config):
         async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await mcp.call_tool_failure(
+            await mcp.call_tool_failure(
                 TOOL_NAME,
                 {
                     "yaml_path": "lovelace.dashboards.bad-dash",
                     "action": "add",
                     "content": "mode: yaml\ntitle: x\nfilename: ../secrets.yaml\n",
                 },
+                expected_error="filename",
             )
-        assert "filename" in (data.get("error") or "").lower()
 
     async def test_rejects_lovelace_mode_dotted_path(self, mcp_client_with_yaml_config):
         """Confirm we did not unlock other lovelace.* keys."""
