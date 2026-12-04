@@ -18,8 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
+import re
 import time
+from collections.abc import AsyncIterator
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -261,6 +264,38 @@ def _echo(frame: str | bytes) -> str | bytes:
     return frame if isinstance(frame, bytes) else f"got {frame}"
 
 
+@pytest.fixture
+async def deaf_port() -> AsyncIterator[int]:
+    """The port of a WebSocket peer that answers the handshake and then reads
+    nothing, so a large frame fills the socket's buffers and blocks its sender."""
+    closing = asyncio.Event()
+
+    async def answer(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        request = (await reader.readuntil(b"\r\n\r\n")).decode()
+        key = re.findall(r"(?i)sec-websocket-key: (\S+)", request)[0]
+        digest = hashlib.sha1(  # the handshake's own digest
+            f"{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".encode(),
+            usedforsecurity=False,
+        ).digest()
+        writer.write(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+            b"Connection: Upgrade\r\nSec-WebSocket-Accept: "
+            + base64.b64encode(digest)
+            + b"\r\n\r\n"
+        )
+        await writer.drain()
+        await closing.wait()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    yield server.sockets[0].getsockname()[1]
+    closing.set()
+    server.close()
+    await server.wait_closed()
+
+
 class TestSendMessages:
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True
@@ -365,6 +400,37 @@ class TestSendMessages:
         assert result["warnings"] == [
             "Collection ended (timeout) before the body was sent."
         ]
+
+    @pytest.mark.parametrize(
+        "frames",
+        [
+            {"body": "x" * (32 * 1024 * 1024)},
+            {"body": "hello", "send_messages": ["x" * (32 * 1024 * 1024)]},
+        ],
+        ids=["body", "queued"],
+    )
+    async def test_an_app_that_stops_reading_cannot_hold_a_send_past_the_timeout(
+        self, core_route: Route, deaf_port: int, frames: dict[str, object]
+    ) -> None:
+        """The frame outgrows the socket's buffers, so its send waits on a
+        reader that never comes."""
+        core_route.supervisor.running()
+
+        result = await asyncio.wait_for(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                path="/ws",
+                websocket=True,
+                timeout=2,
+                port=deaf_port,
+                **frames,
+            ),
+            20,
+        )
+
+        assert result["closed_by"] == "timeout"
+        assert len(result["warnings"]) == 1
 
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True

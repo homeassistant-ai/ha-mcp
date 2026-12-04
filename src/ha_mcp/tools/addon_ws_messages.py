@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import re
 import ssl
@@ -451,17 +452,31 @@ class _Limits:
             return "size_limit"
         return None
 
+    def remaining(self) -> float:
+        return self.timeout - (time.monotonic() - self.start)
+
     def wait(self, sending: bool) -> float:
-        remaining = self.timeout - (time.monotonic() - self.start)
+        remaining = self.remaining()
         if sending:
             return min(remaining, _SEND_QUIET_SECONDS)
         return remaining if self.wait_for_close else min(remaining, _SILENCE_SECONDS)
 
 
-async def _sent(ws: ClientConnection, frame: Frame) -> bool:
-    """Send ``frame``; False when the app has closed the connection."""
+async def _send_in_time(ws: ClientConnection, frame: Frame, limits: _Limits) -> None:
+    """Send ``frame`` before the deadline. An app that stops reading blocks a
+    large send; past the deadline the connection is dropped, as a closing
+    handshake would wait behind the stuck frame, and TimeoutError raised."""
     try:
-        await ws.send(frame)
+        await asyncio.wait_for(ws.send(frame), limits.remaining())
+    except TimeoutError:
+        ws.transport.abort()
+        raise
+
+
+async def _sent(ws: ClientConnection, frame: Frame, limits: _Limits) -> bool:
+    """Send ``frame`` in time; False when the app has closed the connection."""
+    try:
+        await _send_in_time(ws, frame, limits)
     except websockets.exceptions.ConnectionClosed:
         return False
     return True
@@ -483,8 +498,11 @@ async def _collect_ws_messages_loop(
                 return frames, "timeout" if limits.wait_for_close else "silence", sent
             if limits.stop_reason(len(frames), size) is not None:
                 continue
-            if not await _sent(ws, pending[sent]):
-                return frames, "server_closed", sent
+            try:
+                if not await _sent(ws, pending[sent], limits):
+                    return frames, "server_closed", sent
+            except TimeoutError:
+                return frames, "timeout", sent
             sent += 1
             continue
         except websockets.exceptions.ConnectionClosed:
@@ -518,18 +536,19 @@ async def run_ws_session(
         close_timeout=5,
         ssl=ssl_context,
     ) as ws:
-        first = [call.body] if call.body is not None else pending[:1]
-        sent = 0
-        # A handshake that used the whole budget leaves nothing to send in.
-        in_time = time.monotonic() - start < call.timeout
-        if first and in_time:
-            await ws.send(first[0])
-            sent = int(call.body is None)
         limits = _Limits(call.collection_cap, call.timeout, call.wait_for_close, start)
+        first = [call.body] if call.body is not None else pending[:1]
+        delivered = False
+        # A handshake that used the whole budget leaves nothing to send in.
+        if first and limits.remaining() > 0:
+            with contextlib.suppress(TimeoutError):
+                await _send_in_time(ws, first[0], limits)
+                delivered = True
+        sent = int(delivered and call.body is None)
         frames, reason, sent = await _collect_ws_messages_loop(
             ws, limits, pending, sent
         )
         subprotocol = ws.subprotocol
     return WsSession(
-        frames, reason, round(time.monotonic() - start, 2), sent, subprotocol, in_time
+        frames, reason, round(time.monotonic() - start, 2), sent, subprotocol, delivered
     )

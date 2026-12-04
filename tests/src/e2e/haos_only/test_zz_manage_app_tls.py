@@ -66,8 +66,11 @@ async def _flows_request(
     direct port (CONNECTION_FAILED), and nginx binds before Node-RED itself
     listens on its upstream socket (502/503/504). Core Ingress can expose the
     same window after Core's TLS restart, so both routes share this readiness
-    gate. Retry only those transient shapes until the app answers with a
-    settled status; every other outcome goes back to the caller's assertions
+    gate. In that window Supervisor also answers Ingress with 403 for an app
+    whose panel is admin-only: it cannot fetch Core's user list yet, so it
+    falls back to the session's own record, which carries no admin flag.
+    Retry only those transient shapes until the app answers with a settled
+    status; every other outcome goes back to the caller's assertions
     unchanged.
     """
     deadline = time.monotonic() + _NODERED_HTTP_READY_TIMEOUT_S
@@ -89,10 +92,11 @@ async def _flows_request(
         )
         error = payload.get("error")
         code = error.get("code") if isinstance(error, dict) else None
-        transient = code == "CONNECTION_FAILED" or payload.get("status_code") in (
-            502,
-            503,
-            504,
+        status = payload.get("status_code")
+        transient = (
+            code == "CONNECTION_FAILED"
+            or status in (502, 503, 504)
+            or (status == 403 and port is None)
         )
         remaining = deadline - time.monotonic()
         if not transient or remaining <= 0:

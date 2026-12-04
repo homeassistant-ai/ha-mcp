@@ -9,6 +9,7 @@ command does, for the connection's user, and sends the request to Core's
 
 import asyncio
 import base64
+import contextlib
 import re
 import time
 from typing import Any
@@ -54,13 +55,16 @@ def _wait(msg: dict[str, Any], start: float, sending: bool) -> float:
     return remaining if msg["wait_for_close"] else min(remaining, SILENCE_SECONDS)
 
 
-async def _sent(ws: Any, frame: dict[str, str]) -> bool:
-    """Send one queued frame; False once the app has closed the connection."""
+async def _sent(ws: Any, frame: dict[str, str], seconds: float) -> bool:
+    """Send one queued frame; False once the app has closed the connection.
+    A peer that stops reading blocks a large send, so ``seconds`` bounds it
+    (TimeoutError)."""
     try:
-        if "text" in frame:
-            await ws.send_str(frame["text"])
-        else:
-            await ws.send_bytes(base64.b64decode(frame["base64"], validate=True))
+        async with asyncio.timeout(seconds):
+            if "text" in frame:
+                await ws.send_str(frame["text"])
+            else:
+                await ws.send_bytes(base64.b64decode(frame["base64"], validate=True))
     except ConnectionResetError:
         return False
     return True
@@ -82,9 +86,11 @@ async def _collect(ws: Any, msg: dict[str, Any], start: float) -> dict[str, Any]
 
     closed = (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.CLOSING, WSMsgType.ERROR)
     pending = msg["send"]
+    sent = 0
     # A handshake that used the whole budget leaves nothing to send in.
-    in_time = time.monotonic() - start < msg["timeout"]
-    sent = int(await _sent(ws, pending[0])) if pending and in_time else 0
+    if pending and (left := msg["timeout"] - (time.monotonic() - start)) > 0:
+        with contextlib.suppress(TimeoutError):
+            sent = int(await _sent(ws, pending[0], left))
     messages: list[dict[str, str]] = []
     size = 0
     while (reason := _stop_reason(msg, start, len(messages), size)) is None:
@@ -97,8 +103,13 @@ async def _collect(ws: Any, msg: dict[str, Any], start: float) -> dict[str, Any]
                 break
             if _stop_reason(msg, start, len(messages), size) is not None:
                 continue
-            if not await _sent(ws, pending[sent]):
-                reason = "server_closed"
+            try:
+                left = msg["timeout"] - (time.monotonic() - start)
+                if not await _sent(ws, pending[sent], left):
+                    reason = "server_closed"
+                    break
+            except TimeoutError:
+                reason = "timeout"
                 break
             sent += 1
             continue

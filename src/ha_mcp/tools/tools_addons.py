@@ -253,6 +253,11 @@ def _normalize_supervisor_rest_response(
 def _supervisor_unknown_outcome_suggestions(endpoint: str, method: str) -> list[str]:
     """Return verification guidance suited to the Supervisor operation."""
     action = endpoint.rstrip("/").rsplit("/", 1)[-1]
+    if action == "stdin":
+        return [
+            "The input may have reached the app; do not send it again automatically",
+            "Check the app's logs for whether it acted on the input",
+        ]
     if action in {"restart", "rebuild"}:
         return [
             f"The {action} request may have been accepted; do not replay it "
@@ -2325,8 +2330,19 @@ class AddOnTools:
                 raise HomeAssistantCommandError.from_reply(
                     reply, str(reply.get("error"))
                 )
-        except (HomeAssistantCommandError, HomeAssistantConnectionError) as exc:
+        except (HomeAssistantCommandError, HomeAssistantCommandNotSent) as exc:
             exception_to_structured_error(exc, context={"slug": slug})
+        except HomeAssistantConnectionError as exc:
+            # The command may have left, so the input may have reached the app.
+            _raise_supervisor_write_outcome_unknown(
+                ErrorCode.TIMEOUT_OPERATION
+                if exc.timed_out
+                else ErrorCode.CONNECTION_FAILED,
+                f"Home Assistant WebSocket returned no answer for hassio.app_stdin "
+                f"on {slug}; the request outcome is unknown: {exc}",
+                f"/addons/{slug}/stdin",
+                "POST",
+            )
         return {"success": True, "action": "stdin", "slug": slug}
 
     async def _execute_registry_action(
