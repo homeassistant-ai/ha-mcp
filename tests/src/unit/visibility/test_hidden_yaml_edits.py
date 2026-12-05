@@ -274,7 +274,7 @@ async def test_the_reload_report_leaves_out_what_names_a_hidden_item(
         },
     )
     hass.states.async_set(HIDDEN, "off", {"friendly_name": "Hidden Gate Opener"})
-    for domain in ("system_log", "sensor"):
+    for domain in ("system_log", "sensor", "repairs"):
         assert await async_setup_component(hass, domain, {})
     for issue_id, domain, issue_domain, name, _ in REPAIRS:
         ir.async_create_issue(
@@ -291,6 +291,10 @@ async def test_the_reload_report_leaves_out_what_names_a_hidden_item(
     async def _reload(call: object) -> None:
         for logger, message, _ in RELOAD_LOG:
             logging.getLogger(logger).error(message)
+        try:
+            raise RuntimeError("Script 'secret_door' broke")
+        except RuntimeError:  # named only in the entry's exception text
+            logging.getLogger("probe.exception").exception("A reload failed")
 
     hass.services.async_register("time_date", "reload", _reload)
     monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
@@ -473,6 +477,15 @@ async def test_a_hidden_automation_without_an_id_is_not_found(
                 ("probe.other", "Rule 'alarm_rule' broke", True),
             ],
             id="config id with a regex character",
+        ),
+        pytest.param(
+            HIDDEN_AUTOMATION,
+            "error",
+            [
+                ("probe.id", "Rule 'error' broke", False),
+                ("probe.other", "Rule 'front_door' broke", True),
+            ],
+            id="config id that is also a log level",
         ),
         pytest.param(
             "light.secret_lamp",

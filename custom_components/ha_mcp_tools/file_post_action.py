@@ -25,7 +25,6 @@ from homeassistant.components.system_log import DOMAIN as SYSTEM_LOG
 from homeassistant.const import SERVICE_RELOAD
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import LoaderError, async_get_integration
 
 from .custom_cards import _RESOURCE_PREFIXES
@@ -64,11 +63,12 @@ async def reload_yaml_key(
     ``platform: homeassistant`` scene by ``scene.reload``.
     When no candidate has a reload, or a changed platform has none, the edit
     waits for a restart, after the reloads that do exist. ``reload_error`` names each
-    reload that failed. ``repair_issues`` are the active repairs Core holds for
-    a candidate after the reload. ``reload_log`` holds the entries of Core's
-    log (warnings and errors, from any integration) that changed while the
-    reload ran; Core merges repeats of one source into one entry, so an entry
-    can carry earlier messages and the level of its first one.
+    reload that failed. ``repair_domains`` are the candidates, whose repairs
+    the server reads from Core's ``repairs/list_issues`` after the reload.
+    ``reload_log`` holds the ``system_log/list`` rows of Core's log (warnings
+    and errors, from any integration) that changed while the reload ran; Core
+    merges repeats of one source into one entry, so an entry can carry earlier
+    messages and the level of its first one.
     """
     domain = cv.domain_key(top_key)
     domains = [domain] + [
@@ -99,29 +99,13 @@ async def reload_yaml_key(
     result: dict[str, Any] = {
         "post_action": post_action,
         "reload_service": ", ".join(r["reload_service"] for r in results),
-        "repair_issues": [
-            {
-                "issue_id": issue.issue_id,
-                "domain": issue.domain,
-                "issue_domain": issue.issue_domain,
-                "severity": issue.severity,
-                "translation_key": issue.translation_key,
-                "translation_placeholders": issue.translation_placeholders,
-                "learn_more_url": issue.learn_more_url,
-            }
-            for issue in ir.async_get(hass).issues.values()
-            if issue.active
-            and issue.dismissed_version is None
-            and not {issue.domain, issue.issue_domain}.isdisjoint(domains)
-        ],
+        "repair_domains": domains,
     }
     if errors:
         result["reload_error"] = "; ".join(errors)
     if (log := hass.data.get(SYSTEM_LOG)) is not None:
         result["reload_log"] = [
-            {key: entry[key] for key in ("name", "level", "message")}
-            for entry in log.records.to_list()
-            if entry["timestamp"] >= started
+            entry for entry in log.records.to_list() if entry["timestamp"] >= started
         ]
     return result
 

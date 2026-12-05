@@ -7,13 +7,12 @@ is the test's ``tmp_path``.
 import json
 import logging
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
+from homeassistant.components.system_log import DOMAIN as SYSTEM_LOG
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools.file_post_action import reload_yaml_key
@@ -635,55 +634,16 @@ class TestHandleEditYamlConfigSingleKey:
         assert state.state == "ok"
 
     async def test_a_platform_core_refuses_at_setup_is_reported(
-        self,
-        hass: HomeAssistant,
-        hass_storage: dict[str, Any],
-        tmp_path: Path,
-        edit_yaml: EditYaml,
+        self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
     ) -> None:
         """The legacy template sensor passes the schema but not the setup: the
-        platform's reload runs, and Core's repair and log error come back."""
+        platform's reload runs, its log error comes back as Core's
+        ``system_log/list`` row, and the reloaded integrations are named for
+        the server's repairs read."""
         (tmp_path / "configuration.yaml").write_text("")
         for domain in ("homeassistant", "system_log", "sensor", "template"):
             assert await async_setup_component(hass, domain, {})
         logging.getLogger("before_the_write").error("an older error")
-        # A stored issue its integration has not raised again is inactive.
-        hass_storage[ir.STORAGE_KEY] = {
-            "version": ir.STORAGE_VERSION_MAJOR,
-            "minor_version": ir.STORAGE_VERSION_MINOR,
-            "key": ir.STORAGE_KEY,
-            "data": {
-                "issues": [
-                    {
-                        "config_entry_id": None,
-                        "config_subentry_id": None,
-                        "created": "2026-01-01T00:00:00+00:00",
-                        "dismissed_version": None,
-                        "domain": "template",
-                        "is_persistent": False,
-                        "issue_id": "inactive",
-                    }
-                ]
-            },
-        }
-        await ir.async_load(hass)
-        ir.async_create_issue(
-            hass,
-            "template",
-            "dismissed",
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key="dismissed",
-        )
-        ir.async_ignore_issue(hass, "template", "dismissed", True)
-        ir.async_create_issue(
-            hass,
-            "time_date",
-            "unrelated",
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key="unrelated",
-        )
 
         result = await edit_yaml(
             {
@@ -702,10 +662,11 @@ class TestHandleEditYamlConfigSingleKey:
 
         assert result["success"] is True, result
         assert result["reload_service"] == "template.reload"
-        assert [i["issue_id"] for i in result["repair_issues"]] == [
-            "platform_integration_no_support_sensor_template"
-        ]
+        assert set(result["repair_domains"]) == {"sensor", "template"}
+        assert "repair_issues" not in result
+        records = hass.data[SYSTEM_LOG].records.to_list()
         logged = result["reload_log"]
+        assert logged and all(entry in records for entry in logged), logged
         assert any("template" in " ".join(e["message"]) for e in logged), logged
         assert "before_the_write" not in [e["name"] for e in logged]
 

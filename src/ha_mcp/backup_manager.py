@@ -2386,6 +2386,7 @@ async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
     and can therefore be left off.
     """
     from .config import get_global_settings
+    from .tools.config_write_helpers import add_repair_issues
     from .tools.tools_filesystem import call_mcp_tools_service
     from .tools.util_helpers import unwrap_service_response
     from .tools.yaml_extra_keys import effective_extra_yaml_write_keys
@@ -2404,11 +2405,7 @@ async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
     extra_keys = await effective_extra_yaml_write_keys(client, get_global_settings())
     if extra_keys:
         service_data["extra_allowed_keys"] = extra_keys
-    result = await call_mcp_tools_service(
-        client,
-        "edit_yaml_config",
-        service_data,
-    )
+    result = await call_mcp_tools_service(client, "edit_yaml_config", service_data)
     if isinstance(result, dict):
         result = unwrap_service_response(result)
         if not result.get("success", False):
@@ -2416,6 +2413,7 @@ async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
                 f"edit_yaml_config restore failed for {entity_id!r}: "
                 f"{result.get('error')}"
             )
+        await add_repair_issues(client, result)
     return result
 
 

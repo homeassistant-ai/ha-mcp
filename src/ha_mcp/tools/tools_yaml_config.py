@@ -28,6 +28,7 @@ from .config_file_visibility import (
     refuse_editing_hidden_yaml,
 )
 from .config_write_helpers import (
+    add_repair_issues,
     attach_skill_content,
     augment_error_dict_with_skill_content,
     augment_tool_error_with_skill_content,
@@ -387,6 +388,7 @@ class YamlConfigTools:
                         result,
                         {"file": file, "yaml_path": yaml_path, "action": action},
                     )
+                await add_repair_issues(self._client, result)
                 await omit_hidden_invalid_items(
                     self._client, "ha_config_set_yaml", result
                 )
