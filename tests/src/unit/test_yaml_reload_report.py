@@ -1,7 +1,7 @@
 """The repairs ha_config_set_yaml reports after a reload are Core's own rows.
 
-``repair_issues`` are the rows of Core's ``repairs/list_issues`` for the
-reloaded integrations, with every field Core sends.
+``repair_issues`` are the rows of Core's ``repairs/list_issues`` raised by or
+about the integrations the edit touches, with every field Core sends.
 """
 
 from __future__ import annotations

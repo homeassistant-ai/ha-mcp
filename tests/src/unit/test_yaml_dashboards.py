@@ -638,8 +638,8 @@ class TestHandleEditYamlConfigSingleKey:
     ) -> None:
         """The legacy template sensor passes the schema but not the setup: the
         platform's reload runs, its log error comes back as Core's
-        ``system_log/list`` row, and the reloaded integrations are named for
-        the server's repairs read."""
+        ``system_log/list`` row, and the integrations the edit touches are
+        named for the server's repairs read."""
         (tmp_path / "configuration.yaml").write_text("")
         for domain in ("homeassistant", "system_log", "sensor", "template"):
             assert await async_setup_component(hass, domain, {})

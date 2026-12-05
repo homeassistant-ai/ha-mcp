@@ -303,12 +303,13 @@ class YamlConfigTools:
         ``reload_service``, with ``reload_error`` if one of them failed (the
         edit is on disk but not yet fully live; a YAML dashboard always needs
         a restart). After a key's reload,
-        ``repair_issues`` lists the active repairs Home Assistant holds for
-        those integrations and ``reload_log`` the warnings and errors its log
-        took in while the reload ran (from any integration; Home Assistant
-        merges repeats of one source into one entry, which keeps the level of
-        its first message): Home Assistant refuses some configurations only
-        when the integration sets up.
+        ``repair_issues`` lists Home Assistant's ``repairs/list_issues`` rows
+        raised by or about the key's integration or one of those platforms
+        (an ignored one with ``ignored: true``) and ``reload_log`` the
+        warnings and errors its log took in while the reload ran (from any
+        integration; Home Assistant merges repeats of one source into one
+        entry, which keeps the level of its first message): Home Assistant
+        refuses some configurations only when the integration sets up.
         Preserves YAML comments and HA tags
         (``!include``, ``!secret``) on round-trip; ``replace`` swaps the
         subtree as-is.
