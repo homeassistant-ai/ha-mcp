@@ -111,16 +111,29 @@ async def test_a_refusal_by_the_component_carries_an_error_code(
     )
 
 
+@pytest.mark.parametrize(
+    ("failure", "named"),
+    [
+        pytest.param(
+            OSError(28, "No space left on device"), "No space left", id="disk full"
+        ),
+        pytest.param(PermissionError(13, "denied"), "Permission denied", id="denied"),
+    ],
+)
 async def test_a_write_that_fails_is_no_refusal(
-    hass: HomeAssistant, tool: YamlConfigTools, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: OSError,
+    named: str,
 ) -> None:
     """A file Home Assistant cannot write is not the request's fault."""
     await write_config_files(hass, {"configuration.yaml": ""})
 
-    def _disk_full(*_args: Any) -> None:
-        raise OSError(28, "No space left on device")
+    def _fail(*_args: Any) -> None:
+        raise failure
 
-    monkeypatch.setattr("custom_components.ha_mcp_tools.write_text_atomic", _disk_full)
+    monkeypatch.setattr("custom_components.ha_mcp_tools.write_text_atomic", _fail)
     with pytest.raises(ToolError) as failed:
         await tool.ha_config_set_yaml(
             yaml_path="shell_command", action="add", content="ring: echo ring\n"
@@ -128,7 +141,7 @@ async def test_a_write_that_fails_is_no_refusal(
 
     error = error_body(failed)["error"]
     assert error["code"] == "SERVICE_CALL_FAILED"
-    assert "No space left on device" in error["message"]
+    assert named in error["message"]
 
 
 @pytest.mark.parametrize(

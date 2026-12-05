@@ -183,7 +183,8 @@ so it is not left out of those items, and the file that defines it is not
 refused. When the outbound name scan then catches its alias in a write's answer,
 the call is answered `ENTITY_VISIBILITY_ENFORCED` although the write was applied.
 A YAML write's `reload_log` and `repair_issues` leave out every entry that the
-domain of a hidden script, scene or automation logged or raised, because Home
+domain of a hidden script, scene or automation logged or raised (an
+integration's platform of that domain included), because Home
 Assistant names such an item by its alias, and every other entry that names a
 hidden item's key, config `id` or entity_id or a friendly name the outbound
 name scan matches.

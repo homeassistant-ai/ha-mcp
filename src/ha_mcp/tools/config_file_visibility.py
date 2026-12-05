@@ -28,7 +28,7 @@ request stay refused.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from ..errors import ErrorCode, create_error_response
@@ -149,8 +149,10 @@ def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
 _RELOAD_REPORT_FIELDS = ("repair_issues", "reload_log")
 
 
-def _names_hidden(aliases: IdentifierAliases, entry: dict[str, Any]) -> bool:
-    """Whether a reload report entry may name a hidden script, scene or
+def _reload_report_filter(
+    aliases: IdentifierAliases,
+) -> Callable[[dict[str, Any]], bool]:
+    """A test whether a reload report entry may name a hidden script, scene or
     automation.
 
     Core names such an item by its alias where it has one, and a one-word
@@ -161,27 +163,35 @@ def _names_hidden(aliases: IdentifierAliases, entry: dict[str, Any]) -> bool:
     """
     hidden_domains = {d for d, keys in aliases.object_ids.items() if keys}
     hidden_domains |= {d for d, keys in aliases.storage_keys.items() if keys}
-    # A logger is named homeassistant.components.<domain>[.<platform>].
-    origin = {entry.get("domain"), entry.get("issue_domain")}
-    origin.update(str(entry.get("name", "")).split(".")[2:])
-    if not origin.isdisjoint(hidden_domains):
-        return True
-    text = " ".join(
-        iter_strings(
-            [
-                entry.get("message"),
-                entry.get("issue_id"),
-                entry.get("translation_placeholders"),
-            ]
-        )
-    )
     keys = aliases.script_services.union(
         *aliases.storage_keys.values(), *aliases.object_ids.values()
     )
-    return any(
-        re.search(rf"(?<!\w){re.escape(key)}(?!\w)", text, re.IGNORECASE)
-        for key in keys
+    hidden_key = (
+        re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, keys))})(?!\w)", re.IGNORECASE)
+        if keys
+        else None
     )
+
+    def names_hidden(entry: dict[str, Any]) -> bool:
+        # A logger is named homeassistant.components.<domain>[.<platform>].
+        origin = {entry.get("domain"), entry.get("issue_domain")}
+        origin.update(str(entry.get("name", "")).split(".")[2:])
+        if not origin.isdisjoint(hidden_domains):
+            return True
+        if hidden_key is None:
+            return False
+        text = " ".join(
+            iter_strings(
+                [
+                    entry.get("message"),
+                    entry.get("issue_id"),
+                    entry.get("translation_placeholders"),
+                ]
+            )
+        )
+        return hidden_key.search(text) is not None
+
+    return names_hidden
 
 
 async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) -> None:
@@ -191,7 +201,7 @@ async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) ->
     names them by key, which the outbound scan does not match. A ``warnings``
     check left with nothing to report becomes ``ok``. For the same reason, an
     entry of a write's ``repair_issues`` or ``reload_log`` that may name a
-    hidden item is left out (see ``_names_hidden``), and so is one that
+    hidden item is left out (see ``_reload_report_filter``), and so is one that
     embeds a hidden entity_id or friendly name, which the outbound scan would
     otherwise answer by refusing the whole write."""
     from ..visibility.enforcement import (
@@ -208,12 +218,13 @@ async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) ->
     aliases = await active_identifier_aliases(client, tool_name)
     if aliases is None:
         return
-    if any(result.get(field) for field in _RELOAD_REPORT_FIELDS):
-        matcher = await active_hidden_matcher(client)
-        for field in _RELOAD_REPORT_FIELDS:
-            kept = [e for e in result.get(field, []) if not _names_hidden(aliases, e)]
-            if field in result:
-                result[field] = scrub_records(kept, matcher) if matcher else kept
+    reports = [field for field in _RELOAD_REPORT_FIELDS if result.get(field)]
+    if reports:
+        names_hidden = _reload_report_filter(aliases)
+        matcher = await active_hidden_matcher(client, [result[f] for f in reports])
+        for field in reports:
+            kept = [e for e in result[field] if not names_hidden(e)]
+            result[field] = scrub_records(kept, matcher) if matcher else kept
     items = result.get("config_check_invalid_items")
     if not items:
         return

@@ -934,25 +934,35 @@ class TestYamlConfigCustomPackagesFolder:
         automation/script/scene are rejected in configuration.yaml but allowed
         in a package file. Accepting automation here proves the folder is
         classified as a package folder (is_package), not merely path-allowed.
+        The reload loads the automation, so the key is removed afterwards.
         """
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await call_set_yaml_confirmed(
-                mcp,
-                {
-                    "yaml_path": "automation",
-                    "action": "add",
-                    "content": (
-                        "- alias: E2E Alt Folder Automation\n"
-                        "  triggers: []\n"
-                        "  actions: []\n"
-                    ),
-                    "file": "custom_packages/e2e_alt_automation.yaml",
-                },
-            )
-            assert data.get("success") is True, (
-                f"PACKAGES_ONLY key 'automation' should be accepted under the "
-                f"configured packages folder (#1854): {data}"
-            )
+        file = "custom_packages/e2e_alt_automation.yaml"
+        try:
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await call_set_yaml_confirmed(
+                    mcp,
+                    {
+                        "yaml_path": "automation",
+                        "action": "add",
+                        "content": (
+                            "- alias: E2E Alt Folder Automation\n"
+                            "  triggers: []\n"
+                            "  actions: []\n"
+                        ),
+                        "file": file,
+                    },
+                )
+                assert data.get("success") is True, (
+                    f"PACKAGES_ONLY key 'automation' should be accepted under the "
+                    f"configured packages folder (#1854): {data}"
+                )
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                    await call_set_yaml_confirmed(
+                        mcp,
+                        {"yaml_path": "automation", "action": "remove", "file": file},
+                    )
 
 
 # ---------------------------------------------------------------------------

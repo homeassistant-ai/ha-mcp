@@ -58,8 +58,8 @@ async def reload_yaml_key(
     """Run the reloads Core has for an edited YAML key and report what Home
     Assistant said while they ran.
 
-    The candidates are the key's integration and every platform the key named
-    before or after the edit whose integration provides that key's platform: a
+    The candidates are the key's integration and every platform the edit
+    writes or drops whose integration provides that key's platform: a
     template sensor under ``sensor:`` is reloaded by ``template.reload``.
     Without a reload the edit waits for a restart. ``reload_error`` names each
     reload that failed. ``repair_issues`` are the active repairs Core holds for

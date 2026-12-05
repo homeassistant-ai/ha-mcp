@@ -755,6 +755,38 @@ async def test_content_with_a_secret_that_does_not_exist_yet_is_written(
     assert result["written"] is True
 
 
+async def test_a_template_entry_core_skips_is_written_and_its_reload_reports_it(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """Core's template validator logs an invalid entry and skips it instead of
+    raising, so only the reload's log names it."""
+    for domain in ("system_log", "template"):
+        assert await async_setup_component(hass, domain, {})
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="template",
+        action="add",
+        content="- sensor:\n    - name: t\n      state: 'ok'\n      bogus: 1\n",
+    )
+
+    assert result["written"] is True
+    assert result["reload_service"] == "template.reload"
+    messages = [m for e in result["reload_log"] for m in e["message"]]
+    assert any("Invalid config for 'template'" in m for m in messages), messages
+
+
+async def test_add_without_content_is_refused(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(yaml_path="shell_command", action="add")
+
+    body = error_body(refused)
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "'content' is required for action 'add'" in body["error"]["message"]
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
 async def test_a_configuration_home_assistant_loads_checks_ok(
     hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
@@ -893,6 +925,24 @@ async def test_a_platform_entry_is_reloaded_only_by_an_integration_with_that_pla
     assert calls == []
 
 
+async def test_a_platform_the_key_keeps_is_not_reloaded(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """An ``add`` appends: the entries already there are not reloaded, so
+    their integrations keep their entities and any pending hand edits."""
+    await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: time_date\n"
+    )
+    calls = _record_reloads(hass, "time_date")
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: automation\n"
+    )
+
+    assert result["written"] is True
+    assert calls == []
+
+
 async def test_removing_a_platform_reloads_it_and_names_the_reload_that_failed(
     hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
@@ -911,18 +961,27 @@ async def test_removing_a_platform_reloads_it_and_names_the_reload_that_failed(
     assert any("time_date.reload: boom" in w for w in result["warnings"])
 
 
+@pytest.mark.parametrize(
+    ("key", "content"),
+    [
+        pytest.param("notes", "- platform: [a, b]\n", id="list"),
+        pytest.param("notes", "- platform: a.b\n", id="dotted"),
+        pytest.param("sensor", "- platform: a.b\n", id="dotted, validated key"),
+    ],
+)
 async def test_a_platform_that_is_not_a_name_does_not_break_the_write(
     hass: HomeAssistant,
     tool: YamlConfigTools,
     backup_settings: config.Settings,
     monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    content: str,
 ) -> None:
-    """Under a key Core does not validate, ``platform`` can hold anything."""
+    """Under a key Core does not validate, ``platform`` can hold anything, and
+    Core's loader raises ``ValueError`` for a name with a dot."""
     monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "notes")
 
-    result = await tool.ha_config_set_yaml(
-        yaml_path="notes", action="add", content="- platform: [a, b]\n"
-    )
+    result = await tool.ha_config_set_yaml(yaml_path=key, action="add", content=content)
 
     assert result["written"] is True
     assert result["post_action"] == "restart_required"

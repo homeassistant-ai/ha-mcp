@@ -17,7 +17,7 @@ from homeassistant.config import (
     format_homeassistant_error,
     format_schema_error,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, valid_domain
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import IntegrationNotFound
@@ -89,12 +89,15 @@ def unread_package_file(
 
 
 def content_platforms(content: Any) -> list[str]:
-    """The ``platform`` of every entry in a key's value."""
+    """The ``platform`` of every entry in a key's value that can name an
+    integration (Core's loader raises ``ValueError`` for one with a dot)."""
     entries = content if isinstance(content, list) else [content]
     return [
         entry["platform"]
         for entry in entries
-        if isinstance(entry, dict) and isinstance(entry.get("platform"), str)
+        if isinstance(entry, dict)
+        and isinstance(entry.get("platform"), str)
+        and valid_domain(entry["platform"])
     ]
 
 
@@ -151,9 +154,10 @@ async def core_refusal(
     integration or platform that is not installed, does not import or whose
     requirements cannot be installed, and a validator that crashes are left to
     the post-write check. Like Core's own check, this installs an
-    integration's missing requirements, and the automation and script
-    validators answer an invalid item by disabling it, not with an error: such
-    an item is written and reported in ``config_check_invalid_items``.
+    integration's missing requirements. Some validators answer an invalid
+    entry without an error: automation and script disable it (reported in
+    ``config_check_invalid_items``), template logs it and skips it (reported
+    in the reload's ``reload_log``); such an entry is written.
     """
     if kind not in ("single", "lovelace_dashboard") or action == "remove":
         return None
@@ -168,7 +172,10 @@ async def core_refusal(
     except (*_LOAD_ERRORS, IntegrationNotFound):
         return None
     conf = {top_key: loaded.get(top_key) or {}}
-    info = await async_process_component_config(hass, conf, integration)
+    try:
+        info = await async_process_component_config(hass, conf, integration)
+    except ValueError:  # a platform name Core's loader cannot look up
+        return None
     errors = [
         message
         for item in info.exception_info_list

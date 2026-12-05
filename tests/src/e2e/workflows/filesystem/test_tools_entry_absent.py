@@ -44,7 +44,7 @@ pytestmark = pytest.mark.no_tools_only
 # Minimal valid arguments per gated tool, each chosen to reach the component
 # availability check rather than tripping an earlier guard:
 # ``ha_delete_file`` needs ``confirm=True``, and ``ha_config_set_yaml`` uses
-# ``remove`` so it skips the storage-mode dashboard collision probe.
+# ``remove``, which needs no ``content``.
 _GATED_TOOL_CALLS: dict[str, dict[str, Any]] = {
     "ha_list_files": {"path": "www/"},
     "ha_read_file": {"path": "configuration.yaml"},

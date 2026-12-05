@@ -2041,8 +2041,8 @@ async def _apply_yaml_key_edit(
         # backups already on disk there stay readable; the separate
         # GHSA-g39v-cvjh-8fpf startup migration is unaffected.)
 
-        # A platform the edit drops needs its reload as much as one it adds.
-        platforms = content_platforms(data.get(path_parts[0]))
+        # Reload the platforms the edit writes or drops, not those it keeps.
+        old_platforms = content_platforms(data.get(path_parts[0]))
         apply_err = _apply_edit_action(
             data, action, kind, path_parts, parsed_content, rel_path
         )
@@ -2109,6 +2109,8 @@ async def _apply_yaml_key_edit(
             result["warnings"] = [_reindent_warning(reindent_count)]
 
         # Surface the post-edit action required to activate the change
+        kept = content_platforms(data.get(path_parts[0]))
+        platforms = [p for p in old_platforms if p not in kept]
         platforms += content_platforms(parsed_content)
         result.update(await _resolve_post_action(hass, kind, path_parts, platforms))
         result.update(await run_config_check(hass, rel_path))

@@ -133,9 +133,9 @@ configuration:
     name: Enable YAML config editing (beta)
     description: Beta feature. Allows AI assistants to add, replace, or remove top-level
       keys in configuration.yaml and package files. Only whitelisted keys are allowed
-      (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant,
-      http, and recorder are blocked. Each edit validates YAML syntax, runs a config
-      check, and creates an automatic backup. Each write runs the reloads Home Assistant
+      (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant
+      and http are blocked. Each edit validates YAML syntax, runs a config check,
+      and creates an automatic backup. Each write runs the reloads Home Assistant
       has for the key; a key without one needs a full HA restart. See docs/beta.md
       for known limitations. Dedicated tools (automations, scripts, scenes, helpers,
       template sensors) should be preferred when available. Direct file access tools

@@ -116,8 +116,9 @@ def _raise_component_failure(
     if code == "file_invalid":
         error = ErrorCode.CONFIG_INVALID
         suggestions = [
-            "Repair the file's YAML first: this tool edits only a file whose "
-            "content parses as a mapping"
+            "This tool edits only a file whose content parses as a mapping: "
+            'restore the file with ha_manage_backup(scope="edits"), or ask the '
+            "user to repair its YAML"
         ]
     elif code:
         error = ErrorCode.SERVICE_CALL_FAILED
@@ -288,15 +289,13 @@ class YamlConfigTools:
         Check ``post_action`` in the response. A write *performs* the reloads
         Home Assistant has for it: ``frontend.reload_themes`` for
         ``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's
-        integration and for every ``platform`` the key held before or after
-        the edit whose integration has a platform for that key (a ``sensor:``
-        entry with ``platform: template`` reloads ``template``).
-        ``post_action`` is then ``reload_performed`` with the
-        ``reload_service`` (or ``reload_available`` plus ``reload_error``
-        naming each reload that failed), and ``restart_required`` when no
-        reload exists (the
-        edit is on disk but not yet live; a YAML dashboard always needs a
-        restart). After a key's reload, ``repair_issues`` lists the active
+        integration and for every ``platform`` the edit writes or drops
+        whose integration has a platform for that key (a ``sensor:`` entry
+        with ``platform: template`` reloads ``template``). ``post_action`` is
+        then ``reload_performed`` with the ``reload_service`` (or
+        ``reload_available`` plus ``reload_error`` naming each reload that
+        failed), and ``restart_required`` when no reload exists (the edit is
+        on disk but not yet live; a YAML dashboard always needs a restart). After a key's reload, ``repair_issues`` lists the active
         repairs Home Assistant holds for those integrations and ``reload_log``
         the warnings and errors its log took in while the reload ran (from any
         integration; Home Assistant merges repeats of one source into one
@@ -308,8 +307,10 @@ class YamlConfigTools:
 
         Before anything is written, an ``add`` or ``replace`` runs the key's
         integration validation on the key's whole value as the file will
-        hold it, and is refused with Core's message when Home Assistant would
-        refuse it. An entry already in the file counts too: fix it with a
+        hold it, and is refused with Core's message when that validation
+        raises. Some integrations (template, automation, script) log an
+        invalid entry and skip it instead: such an entry is written, and
+        ``reload_log`` or ``config_check_invalid_items`` reports it. An entry already in the file counts too: fix it with a
         ``replace`` of the whole value or a ``remove``, which is never
         refused. Content Home Assistant cannot load yet (a ``!secret`` not
         defined yet), an integration that is not installed or does not load,

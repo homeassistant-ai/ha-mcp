@@ -243,6 +243,7 @@ RELOAD_LOG = [
     ("homeassistant.components.script", "Script with alias 'Gate' broke", False),
     ("probe.name", "Hidden Gate Opener broke", False),
     ("probe.longer", "Script 'secret_doorbell' broke", True),
+    ("probe.prefixed", "Script 'old_secret_door' broke", True),
     ("probe.other", "Script 'front_door' broke", True),
 ]
 REPAIRS = [
@@ -447,3 +448,65 @@ async def test_a_hidden_automation_without_an_id_is_not_found(
     assert result["written"] is True
     [reported] = result["config_check_invalid_items"]
     assert (reported["domain"], reported["id"]) == ("automation", None)
+
+
+@pytest.mark.parametrize(
+    ("hidden", "log"),
+    [
+        pytest.param(
+            HIDDEN_AUTOMATION,
+            [
+                ("homeassistant.components.automation", "'Secret alarm' failed", False),
+                ("probe.id", "Rule 'ALARM_RULE' broke", False),
+                ("probe.other", "Rule 'front_door' broke", True),
+            ],
+            id="automation",
+        ),
+        pytest.param(
+            "light.secret_lamp",
+            [
+                ("homeassistant.components.script", "Script 'x' broke", True),
+                ("probe.any", "Rule 'alarm_rule' broke", True),
+            ],
+            id="no script, scene or automation",
+        ),
+    ],
+)
+async def test_the_reload_report_leaves_out_only_what_names_the_hidden_item(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+    hidden: str,
+    log: list[tuple[str, str, bool]],
+) -> None:
+    """A hidden automation's domain and config id are left out, whatever the
+    case; while nothing with a key is hidden, every entry stays."""
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": PACKAGES,
+            "packages/alarm.yaml": "automation:\n" + ALARM,
+        },
+    )
+    _register_alarm(hass)
+    for domain in ("system_log", "sensor"):
+        assert await async_setup_component(hass, domain, {})
+
+    async def _reload(call: object) -> None:
+        for logger, message, _ in log:
+            logging.getLogger(logger).error(message)
+
+    hass.services.async_register("time_date", "reload", _reload)
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, hidden)
+
+    result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: time_date\n"
+    )
+
+    assert {e["name"] for e in result["reload_log"]} == {
+        logger for logger, _, kept in log if kept
+    }
