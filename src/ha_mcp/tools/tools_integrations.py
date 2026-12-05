@@ -154,11 +154,9 @@ async def fetch_entry_options_with_status(
     and whether that read succeeded.
 
     Core serves no read of ``ConfigEntry.options`` over REST or WebSocket; the
-    options form carries each persisted value in ``description.suggested_value``
-    (:func:`options_from_form_flow`, issue #1575). ``ok`` is ``False`` when the
-    flow raised or opened with something other than a form, so a failed probe
-    is not taken for an empty options form. The flow is aborted afterwards.
-    ``quiet=True`` logs failures at debug, for ``smart_search``'s fan-out.
+    form carries each value in ``description.suggested_value`` (#1575). ``ok`` is
+    ``False`` when the flow raised or did not open on a form; the flow is aborted
+    afterwards. ``quiet=True`` logs failures at debug, for smart_search's fan-out.
     """
     log_probe_failure = logger.debug if quiet else logger.warning
     flow_id: str | None = None

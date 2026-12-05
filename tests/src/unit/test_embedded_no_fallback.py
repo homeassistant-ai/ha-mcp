@@ -8,7 +8,6 @@ inside the component and ignores that setting.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -34,16 +33,6 @@ from ._component_frames import older_component
 from ._tool_errors import rejected_call_body
 
 pytestmark = pytest.mark.usefixtures("core_registries")
-
-
-@pytest.fixture
-def embedded(core_client: HomeAssistantClient) -> Iterator[None]:
-    """The server runs in-process, as the component's server entry starts it."""
-    config.set_embedded_connection(core_client.base_url, core_client.token)
-    try:
-        yield
-    finally:
-        config.reset_embedded_connection()
 
 
 def _refused(msg: dict[str, Any]) -> None:

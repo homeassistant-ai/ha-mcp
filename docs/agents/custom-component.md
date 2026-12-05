@@ -94,12 +94,15 @@ the error it explains or turns the saved write into a failure.
 
 The route for installations without the component runs when no component
 answers at all (it is not installed, or the user disabled it) on an app,
-Docker or standalone server. The embedded server is the component, so it
+Docker or standalone server. Right after a Home Assistant restart, a
+component that answered before may not have registered its commands yet: that
+call asks to try again, and later calls take the no-component route if it
+still does not answer. The embedded server is the component, so it
 never takes that route (see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 
-The `legacy_component_fallback` setting (off by default, ignored by the
-embedded server) is the one exception: with it on, an external server that
+The `legacy_component_fallback` setting (off by default; the embedded server
+does not offer it and ignores it) is the one exception: with it on, an external server that
 meets an outdated or failing component takes the no-component route with its
 notice instead of returning the error. It exists for a user who cannot update
 the component yet. It re-enables routes that already exist and is no reason

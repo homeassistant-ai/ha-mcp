@@ -3087,7 +3087,11 @@ async def _list_config_subentries(client: Any, entry_id: str) -> list[dict[str, 
             "subentry data cannot be read",
             "component_unavailable",
         )
-    component_supports(caps, "config_entries")
+    if not component_supports(caps, "config_entries"):
+        raise _FlowHelperReadError(
+            "The ha_mcp_tools component is outdated, so subentry data cannot be read",
+            "component_outdated",
+        )
     result = _require_dict(
         await _ws_send(
             client,

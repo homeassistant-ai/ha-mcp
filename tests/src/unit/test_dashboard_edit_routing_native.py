@@ -9,7 +9,7 @@ once the command may have run, so an edit is never written twice.
 from __future__ import annotations
 
 import asyncio
-from contextlib import nullcontext, suppress
+from contextlib import nullcontext
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -479,10 +479,12 @@ async def test_failed_discovery_refuses_the_edit_instead_of_saving_without_it(
         )
     )
     with fault as connect, received(hass, INFO, EDIT, SAVE) as seen:
-        if read_first:
-            # A refused user gets the refusal; a lost connection gives no caps.
-            with suppress(ToolError):
-                assert await get_component_caps(client) is None
+        if read_first and failure == "refused":
+            with pytest.raises(ToolError):
+                await get_component_caps(client)
+        elif read_first:
+            # A lost connection reaches no component: no caps.
+            assert await get_component_caps(client) is None
         for _ in range(2):
             body = await refused(
                 client, config_hash=DOCUMENT_HASH, **{mode: EDITS[mode]}

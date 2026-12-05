@@ -490,7 +490,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         )
         notes = _composed_name_notes(
             name_served=component_answered,
-            component_installed=served,
+            component_installed=caps is not None,
             name_requested=_COMPOSED_NAME_FIELD in (parsed_result_fields or ()),
             nothing_found=bool(req.query_text)
             and not response.get("count")

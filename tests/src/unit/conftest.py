@@ -20,11 +20,14 @@ import tempfile
 import threading
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.typing import WebSocketGenerator
+
+if TYPE_CHECKING:
+    from ha_mcp.client.rest_client import HomeAssistantClient
 
 # Core's own test plugin: the ``hass`` fixture, ``MockConfigEntry`` and its
 # socket/thread/task checks. pyproject.toml blocks its entry point so the E2E
@@ -117,6 +120,8 @@ def _unit_test_env(monkeypatch):
       the ``@with_auto_backup`` pre-write hook fails on their ``base_url``.
     - ``HA_MCP_DISABLE_UPDATE_CHECK=1``: the status tools would otherwise call
       pypi.org.
+    - ``LEGACY_COMPONENT_FALLBACK=false``: only the ``legacy_component_fallback``
+      marker turns the setting on, whatever the developer's shell exports.
     - No inherited ``GIT_*`` variables, and no global or system git config:
       lefthook runs the suite inside a git hook, whose variables would make
       git in ``tmp_path`` act on the contributor's repository (#2907), and a
@@ -134,6 +139,7 @@ def _unit_test_env(monkeypatch):
     monkeypatch.setenv("HA_MCP_DISABLE_SETTINGS_UI", "1")
     monkeypatch.setenv("ENABLE_AUTO_BACKUP", "false")
     monkeypatch.setenv("HA_MCP_DISABLE_UPDATE_CHECK", "1")
+    monkeypatch.setenv("LEGACY_COMPONENT_FALLBACK", "false")
     for name in [var for var in os.environ if var.startswith("GIT_")]:
         monkeypatch.delenv(name)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
@@ -419,9 +425,12 @@ def no_component_paths(no_component_guard: _NoComponentPathsTaken) -> list[str]:
 
 
 @pytest.fixture(autouse=True)
-def _no_component_path_with_component(request: pytest.FixtureRequest) -> Iterator[None]:
+def _no_component_path_with_component(
+    request: pytest.FixtureRequest, _unit_test_env: None
+) -> Iterator[None]:
     """Watch for no-component paths, or, under the ``legacy_component_fallback``
-    marker, turn that setting on for the test."""
+    marker, turn that setting on for the test (after ``_unit_test_env`` turns
+    it off)."""
     if not request.node.get_closest_marker("legacy_component_fallback"):
         request.getfixturevalue("no_component_paths")
         yield
@@ -434,6 +443,18 @@ def _no_component_path_with_component(request: pytest.FixtureRequest) -> Iterato
         yield
     # Settings are cached: read them again without the setting.
     reset_global_settings()
+
+
+@pytest.fixture
+def embedded(core_client: HomeAssistantClient) -> Iterator[None]:
+    """The server runs in-process, as the component's server entry starts it."""
+    from ha_mcp import config
+
+    config.set_embedded_connection(core_client.base_url, core_client.token)
+    try:
+        yield
+    finally:
+        config.reset_embedded_connection()
 
 
 @pytest.fixture

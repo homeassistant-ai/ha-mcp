@@ -231,6 +231,8 @@ async def test_enforce_mode_omits_the_same_automation_with_and_without_the_compo
     )
 
     with_component = await _search(client)
+    # The component served it: its search command was sent once.
+    assert len(with_component.frames) == 1
     # Core no longer answers the command: with the setting on (this test's
     # marker), the search reads Core instead.
     monkeypatch.delitem(hass.data["websocket_api"], SEARCH)
