@@ -555,3 +555,44 @@ def reject_reconfigure_conflicts(
                 context={"rejected_parameters": rejected},
             )
         )
+
+
+def reject_set_integration_mode_conflicts(
+    entry_id: str | None,
+    domain: str | None,
+    enabled: bool | None,
+    config: object,
+    *,
+    flow_args: list[str],
+) -> None:
+    """Reject ha_set_integration argument combinations that name two modes or none."""
+    if domain is not None and entry_id is not None:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "Pass either 'domain' (add a new integration) or "
+                "'entry_id' (modify an existing one), not both",
+                context={"entry_id": entry_id, "domain": domain},
+            )
+        )
+    if enabled is not None and (domain is not None or config is not None or flow_args):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "'enabled' is mutually exclusive with 'domain', 'config' and "
+                "the flow parameters — enable/disable is a separate call",
+                context={"entry_id": entry_id, "domain": domain},
+            )
+        )
+    if domain is None and entry_id is None:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "Nothing to do — provide 'domain' to add an "
+                "integration, or 'entry_id' (its options flow, or with "
+                "'enabled' to enable/disable it)",
+                suggestions=[
+                    "Use ha_get_integration() to find valid config entry IDs",
+                ],
+            )
+        )

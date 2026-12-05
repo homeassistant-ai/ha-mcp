@@ -42,7 +42,10 @@ from .config_entry_backup import (
     skip_unless_flow_helper,
 )
 from .config_entry_flow import refuse_component_entry
-from .config_entry_flow_errors import reject_reconfigure_conflicts
+from .config_entry_flow_errors import (
+    reject_reconfigure_conflicts,
+    reject_set_integration_mode_conflicts,
+)
 from .config_entry_flow_introspect import abort_probe_flow
 from .config_flows_in_progress import (
     flows_of_domain,
@@ -135,47 +138,6 @@ def _raise_registry_read_failure(
             ],
         )
     )
-
-
-def _reject_set_integration_mode_conflicts(
-    entry_id: str | None,
-    domain: str | None,
-    enabled: bool | None,
-    config: object,
-    *,
-    flow_args: list[str],
-) -> None:
-    """Reject ha_set_integration argument combinations that name two modes or none."""
-    if domain is not None and entry_id is not None:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Pass either 'domain' (add a new integration) or "
-                "'entry_id' (modify an existing one), not both",
-                context={"entry_id": entry_id, "domain": domain},
-            )
-        )
-    if enabled is not None and (domain is not None or config is not None or flow_args):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "'enabled' is mutually exclusive with 'domain', 'config' and "
-                "the flow parameters — enable/disable is a separate call",
-                context={"entry_id": entry_id, "domain": domain},
-            )
-        )
-    if domain is None and entry_id is None:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Nothing to do — provide 'domain' to add an "
-                "integration, or 'entry_id' (its options flow, or with "
-                "'enabled' to enable/disable it)",
-                suggestions=[
-                    "Use ha_get_integration() to find valid config entry IDs",
-                ],
-            )
-        )
 
 
 # ha_remove_helpers_integrations.helper_type: a storage helper type,
@@ -1390,6 +1352,18 @@ class IntegrationTools:
                 ),
             ),
         ] = 0,
+        ws_timeout: Annotated[
+            float | None,
+            Field(
+                default=None,
+                ge=1,
+                le=600,
+                description=(
+                    "Seconds to wait for the ws_command's answer (default 30); "
+                    "one that answers once its work is done can need minutes."
+                ),
+            ),
+        ] = None,
         confirm: Annotated[
             bool,
             Field(
@@ -1551,11 +1525,21 @@ class IntegrationTools:
                         "subentry_type": subentry_type,
                         "ws_command": ws_command,
                         "ws_data": ws_data is not None,
+                        "ws_listen": ws_listen,
+                        "ws_timeout": ws_timeout,
+                        "confirm": confirm,
                         "menu_choice": menu_choice,
                         "abort": abort,
                     },
                 )
-            if ws_command is not None or ws_data is not None or ws_listen:
+            ws_mode = (
+                ws_command,
+                ws_data,
+                ws_timeout,
+                ws_listen or None,
+                confirm or None,
+            )
+            if any(value is not None for value in ws_mode):
                 reject_ws_command_conflicts(
                     entry_id,
                     ws_command,
@@ -1574,6 +1558,7 @@ class IntegrationTools:
                     validate_identifier_not_empty(ws_command, "ws_command"),
                     ws_data,
                     listen=ws_listen,
+                    timeout=ws_timeout,
                     confirm=confirm,
                 )
             if subentry_type is not None or subentry_id is not None:
@@ -1624,7 +1609,7 @@ class IntegrationTools:
                     },
                 )
 
-            _reject_set_integration_mode_conflicts(
+            reject_set_integration_mode_conflicts(
                 entry_id,
                 domain,
                 enabled,

@@ -60,7 +60,7 @@ from .system_health_sections import (
 )
 from .system_restart import restart_home_assistant
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import filter_active_repairs
+from .util_helpers import filter_active_repairs, router_without_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -1162,7 +1162,7 @@ class SystemTools:
             try:
                 info_result = await ws_client.send_command("otbr/info")
                 thread_network["border_routers"] = [
-                    {k: v for k, v in info.items() if k != "active_dataset_tlvs"}
+                    router_without_credentials(info)
                     for info in (info_result.get("result") or {}).values()
                 ]
             except HomeAssistantCommandError as e:

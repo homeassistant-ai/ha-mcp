@@ -15,7 +15,6 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
     HomeAssistantCommandNotSent,
-    HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
 from ..client.service_identifiers import service_identifier_errors
@@ -25,28 +24,15 @@ from .backup_access import guard_snapshot_route
 from .config_entry_flow import is_component_domain, refuse_component_entry
 from .config_entry_flow_errors import ReconfigureStatus
 from .core_contract import command_payload, integration_commands, transport_keys
-from .helpers import extract_tool_error_message, raise_tool_error, ws_failure_code
+from .helpers import (
+    extract_tool_error_message,
+    raise_core_refusal,
+    raise_tool_error,
+    ws_failure_code,
+)
 from .util_helpers import redacted_values_refusal, websocket_error_message
 
 logger = logging.getLogger(__name__)
-
-#: Commands Core starts and never answers. A refusal (schema, admin, entry not
-#: loaded) comes back at once, so they get a short wait; silence is success.
-_NO_ANSWER_COMMANDS = frozenset({"zha/topology/update"})
-_NO_ANSWER_WAIT = 3.0
-
-#: Commands Core answers only once the work is done, given a longer wait than
-#: the client's default (HA-MCP policy). Their events all come before the
-#: answer, so a held subscription drops nothing.
-_LATE_ANSWER_COMMANDS = frozenset(
-    {
-        "matter/commission",
-        "matter/commission_on_network",
-        "zwave_js/backup_nvm",
-        "zwave_js/restore_nvm",
-    }
-)
-_LATE_ANSWER_WAIT = 300.0
 
 #: Commands that run only with confirm=True (HA-MCP policy); the confirm
 #: Fields of ha_manage_radio and ha_set_integration name their kinds.
@@ -83,24 +69,14 @@ CONFIRM_SERVICES = frozenset(
     }
 )
 
-#: Inclusions whose S2 prompts arrive as events, and the data fields that
-#: include a device with a pre-shared S2 credential instead (Core's names).
-_S2_PROMPTING_COMMANDS = frozenset(
-    {"zwave_js/add_node", "zwave_js/replace_failed_node"}
-)
-_S2_PROVISIONING_FIELDS = frozenset(
-    {"planned_provisioning_entry", "qr_provisioning_information", "qr_code_string"}
-)
+#: The Z-Wave JS events Core forwards while an inclusion waits for an answer.
+_S2_PROMPTS = frozenset({"grant security classes", "validate dsk and enter pin"})
 _S2_HINT = (
-    "An S2 device asks for its security classes, then its DSK, through events. "
-    "Run this command with listen to collect the grant prompt; while the "
-    "inclusion waits, run it again with listen (it attaches to the running "
-    "inclusion) and send zwave_js/grant_security_classes, so the second call "
-    "collects the DSK prompt; answer that with "
-    "zwave_js/validate_dsk_and_enter_pin. Or include the device with a "
-    "pre-shared credential: planned_provisioning_entry, "
-    "qr_provisioning_information or qr_code_string in data, or "
-    "zwave_js/provision_smart_start_node"
+    "The device waits for an S2 answer: send zwave_js/grant_security_classes "
+    "for its security classes, zwave_js/validate_dsk_and_enter_pin for its "
+    "DSK. The DSK prompt follows the grant as an event: to collect it, run "
+    "zwave_js/add_node again with listen while you send the grant (it attaches "
+    "to the running inclusion)."
 )
 _UNCONFIRMED_RELEASE = (
     "the release of {}'s subscription could not be confirmed: it may still be "
@@ -110,6 +86,11 @@ _UNCONFIRMED_RELEASE = (
 _LIST_SUGGESTION = (
     "List the entry's commands with "
     "ha_get_integration(entry_id=..., include_ws_commands=True)"
+)
+_OWN_FABRIC_REFUSAL = (
+    "fabric_index {} is Home Assistant's own fabric on this node; "
+    "matter/remove_matter_fabric removes another controller's fabric. To "
+    "detach the device from Home Assistant, delete it with ha_remove_device."
 )
 
 
@@ -195,19 +176,32 @@ def refuse_unconfirmed(command: str, confirm: bool, context: dict[str, Any]) -> 
 _NO_CONFIRM_HERE = "runs only with confirm=True, which ha_call_service does not take"
 
 
-def held_subscription_warning(command: str, result: dict[str, Any]) -> str | None:
-    """ha_call_service's warning after it released a command's subscription."""
+def _dropped_warning(result: dict[str, Any]) -> list[str]:
+    dropped = result.get("events_dropped")
+    return (
+        [
+            f"{dropped} earlier events were dropped; the newest "
+            f"{len(result['events'])} are kept"
+        ]
+        if dropped
+        else []
+    )
+
+
+def released_command_warnings(command: str, result: dict[str, Any]) -> list[str]:
+    """ha_call_service's warnings after it released a command's subscription."""
+    warnings = _dropped_warning(result)
     held = result.get("held_subscription", False)
     if held is None:
-        return _UNCONFIRMED_RELEASE.format(command)
-    if held:
-        return (
-            f"{command} sends events, which this tool does not collect; the "
-            "subscription was closed. ha_manage_radio and "
-            "ha_set_integration(ws_command=...) collect an integration "
-            "command's events with a listen window."
+        warnings.append(_UNCONFIRMED_RELEASE.format(command))
+    elif held:
+        warnings.append(
+            f"{command} still held its subscription after its answer; it was "
+            "closed, and events it sends later were not collected. "
+            "ha_manage_radio and ha_set_integration(ws_command=...) collect an "
+            "integration command's later events with a listen window."
         )
-    return None
+    return warnings
 
 
 def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
@@ -252,6 +246,7 @@ async def send_ws_command(
     data: dict[str, Any] | None,
     *,
     listen: float = 0,
+    timeout: float | None = None,
     confirm: bool = False,
 ) -> dict[str, Any]:
     """Send one of the entry's own commands; Core validates it against its schema."""
@@ -285,7 +280,13 @@ async def send_ws_command(
             )
         )
     out = await send_integration_command(
-        client, command, payload, listen=listen, confirm=confirm, context=context
+        client,
+        command,
+        payload,
+        listen=listen,
+        timeout=timeout,
+        confirm=confirm,
+        context=context,
     )
     return {"entry_id": entry_id, **out}
 
@@ -320,11 +321,40 @@ def _message(
         }
     if command in CONFIRM_COMMANDS or command in CONFIRM_SERVICES:
         refuse_unconfirmed(command, confirm, context)
-    if command in _NO_ANSWER_COMMANDS:
-        message["_wait_timeout"] = _NO_ANSWER_WAIT
-    elif command in _LATE_ANSWER_COMMANDS:
-        message["_wait_timeout"] = _LATE_ANSWER_WAIT
     return message
+
+
+async def _refuse_own_matter_fabric(
+    client: Any, payload: dict[str, Any], context: dict[str, Any]
+) -> None:
+    """Refuse removing Home Assistant's own fabric, read from the node's
+    diagnostics as the Matter panel reads it; a failed read sends nothing."""
+    if "device_id" not in payload:
+        return  # Core refuses the removal's schema
+    try:
+        diagnostics = await client.send_websocket_message(
+            {"type": "matter/node_diagnostics", "device_id": payload["device_id"]}
+        )
+    except HomeAssistantCommandNotSent:
+        raise
+    except HomeAssistantConnectionError as lost:
+        _raise_unanswered("matter/node_diagnostics", lost, True, context)
+    if not diagnostics.get("success"):
+        raise_core_refusal(
+            "matter/node_diagnostics failed, so the fabric removal was not sent",
+            diagnostics,
+            context,
+        )
+    active = (diagnostics.get("result") or {}).get("active_fabric_index")
+    if payload.get("fabric_index") == active:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                _OWN_FABRIC_REFUSAL.format(active),
+                context={**context, "active_fabric_index": active},
+                suggestions=["Pass another controller's fabric_index"],
+            )
+        )
 
 
 async def _returns_response(client: Any, domain: str, service: str) -> bool:
@@ -363,31 +393,24 @@ def _raise_unanswered(
     )
 
 
-def _event_warnings(
-    command: str, payload: dict[str, Any], result: dict[str, Any], listen: float
-) -> list[str]:
+def _event_warnings(command: str, result: dict[str, Any], listen: float) -> list[str]:
     """What the reply should say about events it does not carry."""
-    warnings = []
-    if dropped := result.get("events_dropped"):
-        warnings.append(
-            f"{dropped} earlier events were dropped; the newest "
-            f"{len(result['events'])} are kept"
-        )
+    warnings = _dropped_warning(result)
     held = result.get("held_subscription", False)
     if held is None:
         warnings.append(_UNCONFIRMED_RELEASE.format(command))
-    elif held and command not in _LATE_ANSWER_COMMANDS:
+    elif held:
         warnings.append(
             f"{command} still held its subscription when the {listen:g} s "
             "listen window ended; events after that were not collected"
             if listen
-            else f"{command} also sends events after its answer, and none of "
-            "those were collected; pass listen=<seconds> (ws_listen in "
-            "ha_set_integration) to collect them"
+            else f"{command} still held its subscription after its answer; "
+            "events it sends later were not collected. Pass listen=<seconds> "
+            "(ws_listen in ha_set_integration) to collect them"
         )
-    if (
-        command in _S2_PROMPTING_COMMANDS
-        and not _S2_PROVISIONING_FIELDS & payload.keys()
+    if any(
+        isinstance(event, dict) and event.get("event") in _S2_PROMPTS
+        for event in result.get("events", [])
     ):
         warnings.append(_S2_HINT)
     return warnings
@@ -399,15 +422,19 @@ async def send_integration_command(
     payload: dict[str, Any],
     *,
     listen: float = 0,
+    timeout: float | None = None,
     confirm: bool = False,
     context: dict[str, Any],
+    list_suggestion: str = _LIST_SUGGESTION,
 ) -> dict[str, Any]:
     """Send an integration's own command, collect its events, then release it.
 
     A ``domain.service`` is called with ``payload`` as its service data, asking
     for its response when Core describes one. The caller has checked
-    that the command belongs to the integration. A read (``RADIO_READS``) that
-    gets no answer changed nothing, so it is safe to retry.
+    that the command belongs to the integration. ``timeout`` is how many
+    seconds to wait for Core's answer (the client's default when None). A read
+    (``RADIO_READS``) that gets no answer changed nothing, so it is safe to
+    retry; ``list_suggestion`` points a refused call to the caller's listing.
     """
     if refusal := redacted_values_refusal(payload):
         raise_tool_error(
@@ -419,32 +446,24 @@ async def send_integration_command(
             )
         )
     message = _message(command, payload, confirm, context)
+    if command == "matter/remove_matter_fabric":
+        await _refuse_own_matter_fabric(client, payload, context)
     if message["type"] == "call_service" and await _returns_response(
         client, message["domain"], message["service"]
     ):
         # Core refuses a service that only returns data unless asked for it.
         message["return_response"] = True
-    no_answer = command in _NO_ANSWER_COMMANDS
-    # A service call or a no-answer command opens no subscription to release.
-    collect = "/" in command and not no_answer
+    if timeout is not None:
+        message["_wait_timeout"] = timeout
+    # A service call opens no subscription to release.
+    collect = "/" in command
     try:
         result = await client.send_websocket_message(
-            message, listen=listen if collect else None, unanswered=no_answer
+            message, listen=listen if collect else None
         )
     except HomeAssistantCommandNotSent:
         raise
     except HomeAssistantConnectionError as lost:
-        if no_answer and isinstance(lost.__cause__, HomeAssistantCommandTimeout):
-            return {
-                "success": True,
-                "ws_command": command,
-                "result": None,
-                "warnings": [
-                    f"Home Assistant does not answer {command}; it raised no "
-                    f"error within {_NO_ANSWER_WAIT:g} s. The outcome is "
-                    "unverified; a later refusal is not reported."
-                ],
-            }
         _raise_unanswered(command, lost, command in RADIO_READS, context)
     if not result.get("success"):
         code = ws_failure_code(result)
@@ -453,7 +472,7 @@ async def send_integration_command(
                 code,
                 websocket_error_message(result.get("error", "Operation failed")),
                 context={**context, "ha_error_code": result.get("error_code")},
-                suggestions=[_LIST_SUGGESTION]
+                suggestions=[list_suggestion]
                 if code is ErrorCode.VALIDATION_INVALID_PARAMETER
                 or result.get("error_code") == "unknown_command"
                 else None,
@@ -466,6 +485,6 @@ async def send_integration_command(
     }
     if collect and (listen or result.get("events")):
         out["events"] = result.get("events", [])
-    if collect and (warnings := _event_warnings(command, payload, result, listen)):
+    if collect and (warnings := _event_warnings(command, result, listen)):
         out["warnings"] = warnings
     return out

@@ -60,9 +60,9 @@ from .helpers import (
     register_tool_methods,
 )
 from .integration_ws_commands import (
-    held_subscription_warning,
     refuse_gated_service,
     refuse_raw_ws_data,
+    released_command_warnings,
 )
 from .response_helpers import compact_service_result, project_entity_record
 from .service_response import (
@@ -76,7 +76,6 @@ from .tool_hints import read_only_hints, write_hints
 from .util_helpers import (
     _SERVICE_TO_STATE,
     is_single_entity_target,
-    is_streaming_ws_command,
     raw_ws_refusal,
 )
 from .ws_waiters import wait_for_state_change
@@ -1143,11 +1142,12 @@ class ServiceTools(EventCallMixin):
         domain: str | None,
         service: str | None,
     ) -> dict[str, Any]:
-        """Send a one-shot WebSocket command via ha_call_service's escape hatch.
+        """Send a WebSocket command via ha_call_service's escape hatch.
 
         Reaches Home Assistant WebSocket commands that are not registered
-        services. Only one-shot request/response commands are supported —
-        streaming / subscription commands are rejected up front.
+        services. The events a command sends before its answer come back; a
+        subscription it still holds is released, and Core's answer to the
+        release decides the warning.
         """
         command_type = ws_command.strip()
         if domain is not None or service is not None:
@@ -1163,18 +1163,6 @@ class ServiceTools(EventCallMixin):
                 create_validation_error(
                     "ws_command must be a non-empty WebSocket command type "
                     "(the message's 'type' field).",
-                    parameter="ws_command",
-                )
-            )
-        if is_streaming_ws_command(command_type):
-            raise_tool_error(
-                create_validation_error(
-                    f"ws_command '{command_type}' is a streaming or two-phase "
-                    "command; ha_call_service only sends one-shot "
-                    "request/response commands. For template rendering or "
-                    "waiting for a trigger (subscribe_trigger) use ha_eval_template; "
-                    "an integration's commands collect their events through "
-                    "ha_manage_radio or ha_set_integration(ws_listen=...).",
                     parameter="ws_command",
                 )
             )
@@ -1241,8 +1229,10 @@ class ServiceTools(EventCallMixin):
             "result": result.get("result"),
             "message": f"Successfully executed WebSocket command '{command_type}'",
         }
-        if warning := held_subscription_warning(command_type, result):
-            out["warnings"] = [warning]
+        if result.get("events"):
+            out["events"] = result["events"]
+        if warnings := released_command_warnings(command_type, result):
+            out["warnings"] = warnings
         return out
 
     async def _call_service_via_component(
@@ -1823,19 +1813,19 @@ class ServiceTools(EventCallMixin):
             Field(
                 default=None,
                 description=(
-                    "Advanced escape hatch: send a raw one-shot Home Assistant "
+                    "Advanced escape hatch: send a raw Home Assistant "
                     "WebSocket command that is NOT a registered service and that "
                     "no dedicated tool covers. When set, "
                     "omit domain/service and the other service params. "
-                    "Streaming/two-phase, "
-                    "service-invoking (call_service, execute_script) and "
-                    "confirm-gated radio commands are rejected; a command's "
-                    "events are not returned."
+                    "Service-invoking (call_service, execute_script) and "
+                    "confirm-gated radio commands are rejected. Events sent "
+                    "before the answer come back under events; a subscription "
+                    "is closed after the answer, with a warning."
                 ),
             ),
         ] = None,
     ) -> dict[str, Any]:
-        """Call any Home Assistant service or one-shot WebSocket command: the catch-all escape hatch.
+        """Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 
         When NOT to use: a dedicated tool that covers the job. It validates the
         request, reports the outcome in its own terms, and stays available where
@@ -1866,9 +1856,9 @@ class ServiceTools(EventCallMixin):
         Some Home Assistant operations are WebSocket-only commands, not
         registered services. Pass ``ws_command`` (instead of domain/service) to
         send one no dedicated tool covers, with its parameters in ``data``:
-        ha_call_service(ws_command="<command type>", data={...}). Only one-shot
-        request/response commands are supported, and the other service
-        parameters (entity_id, return_response, etc.) don't apply.
+        ha_call_service(ws_command="<command type>", data={...}). Events after
+        the answer are not collected, and the other service parameters
+        (entity_id, return_response, etc.) don't apply.
 
         Unavailable in Read Only Mode, including read-like services and WebSocket
         commands. Use dedicated read tools while that mode is enabled.
@@ -1877,8 +1867,8 @@ class ServiceTools(EventCallMixin):
         # direct dispatch must never reach either transport in read-only mode.
         require_write_access("ha_call_service")
 
-        # WebSocket-command escape hatch (issue #1839): reach one-shot WS
-        # commands that aren't registered services.
+        # WebSocket-command escape hatch (issue #1839): reach WS commands that
+        # aren't registered services.
         if ws_command is not None:
             self._reject_incompatible_ws_params(
                 entity_id,

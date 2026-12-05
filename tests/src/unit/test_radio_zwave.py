@@ -19,12 +19,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from zwave_js_server.const import InclusionState, InclusionStrategy
+from zwave_js_server.event import Event
 from zwave_js_server.model.version import VersionInfo
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_collect import MAX_COLLECTED_EVENTS
 from ha_mcp.tools.tools_radio import RadioTools
+from ha_mcp.tools.tools_service import ServiceTools
 
 from ._client_spies import sent_messages
 from ._tool_errors import error_body, error_of
@@ -132,7 +134,7 @@ async def test_a_command_core_does_not_know_points_to_the_listing(
         await radio.ha_manage_radio(radio="zwave", command="zwave_js/no_such_command")
 
     assert error_body(exc)["ha_error_code"] == "unknown_command"
-    assert "include_ws_commands=True" in error_of(exc)["suggestion"]
+    assert "ha_manage_radio(radio='zwave')" in error_of(exc)["suggestion"]
 
 
 async def test_a_command_of_another_radio_is_not_sent(
@@ -150,7 +152,8 @@ async def test_a_backup_returns_its_progress_and_data_as_events(
     radio: RadioTools, entry: MockConfigEntry, server: MagicMock
 ) -> None:
     """Core sends the progress and then the backup as events, all before its
-    answer, so they come back without listen and without a warning."""
+    answer, so they come back without listen. Core keeps the subscription
+    after its answer, and the reply says so."""
     answer = server.async_send_command.side_effect
     progress = {"event": "nvm backup progress", "bytesRead": 1, "total": 2}
 
@@ -167,7 +170,38 @@ async def test_a_backup_returns_its_progress_and_data_as_events(
     )
 
     assert out["events"] == [progress, {"event": "finished", "data": "AAEC"}]
-    assert "warnings" not in out
+    [held] = out["warnings"]
+    assert "zwave_js/backup_nvm still held its subscription after its answer" in held
+
+
+async def test_ha_call_service_returns_a_backups_events_too(
+    core_client: HomeAssistantClient, entry: MockConfigEntry, server: MagicMock
+) -> None:
+    """The escape hatch sends the same command and returns the events Core
+    sent before its answer, the newest past the cap."""
+    answer = server.async_send_command.side_effect
+
+    async def backup(message: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        if message["command"] != "controller.backup_nvm_raw":
+            return await answer(message, *args, **kwargs)
+        for read in range(MAX_COLLECTED_EVENTS):
+            server.driver.controller.emit(
+                "nvm backup progress",
+                {"event": "nvm backup progress", "bytesRead": read, "total": 1},
+            )
+        return {"nvmData": "AAEC"}
+
+    server.async_send_command.side_effect = backup
+
+    out = await ServiceTools(core_client, None).ha_call_service(
+        ws_command="zwave_js/backup_nvm", data={"entry_id": entry.entry_id}
+    )
+
+    assert len(out["events"]) == MAX_COLLECTED_EVENTS
+    assert out["events"][-1] == {"event": "finished", "data": "AAEC"}
+    dropped, held = out["warnings"]
+    assert dropped.startswith("1 earlier events were dropped")
+    assert "still held its subscription" in held
 
 
 async def test_without_a_loaded_entry_the_listing_says_why(
@@ -187,7 +221,7 @@ async def test_without_a_loaded_entry_the_listing_says_why(
         "ignore",
     )
     assert out["commands"] == {"zwave_js": []}
-    assert out["warnings"] == ["zwave_js has no commands: no config entry is loaded"]
+    assert out["warnings"] == ["Core has no zwave_js/ commands registered"]
 
 
 async def test_the_listing_gives_the_radios_commands_and_their_warnings(
@@ -233,38 +267,48 @@ async def test_a_refused_inclusion_still_releases_its_subscription(
 
 
 @pytest.mark.parametrize(
-    ("credential", "hinted"),
+    ("event", "hinted"),
     [
-        ({}, True),
         (
             {
-                "inclusion_strategy": InclusionStrategy.SECURITY_S2,
-                "planned_provisioning_entry": {
-                    "dsk": "12345-12345-12345-12345-12345-12345-12345-12345",
-                    "securityClasses": [1],
-                },
+                "event": "grant security classes",
+                "requested": {"securityClasses": [0, 1], "clientSideAuth": False},
             },
-            False,
+            True,
         ),
+        ({"event": "inclusion started", "strategy": InclusionStrategy.DEFAULT}, False),
     ],
-    ids=["prompts", "pre_shared"],
+    ids=["prompt", "other_event"],
 )
-async def test_an_inclusion_says_how_its_s2_prompts_are_answered(
+async def test_an_s2_hint_follows_cores_prompt_event(
     radio: RadioTools,
     entry: MockConfigEntry,
-    credential: dict[str, Any],
+    server: MagicMock,
+    event: dict[str, Any],
     hinted: bool,
 ) -> None:
-    """The prompts come as events after the answer; a pre-shared credential
-    in the data needs none, so it gets no hint."""
+    """The hint comes only with Core's own prompt among the collected events,
+    not with any other event of the inclusion."""
+    answer = server.async_send_command.side_effect
+
+    async def begin(message: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        if message["command"] == "controller.begin_inclusion":
+            server.driver.controller.receive_event(
+                Event(event["event"], {"source": "controller", **event})
+            )
+        return await answer(message, *args, **kwargs)
+
+    server.async_send_command.side_effect = begin
+
     out = await radio.ha_manage_radio(
         radio="zwave",
         command="zwave_js/add_node",
-        data={"entry_id": entry.entry_id, **credential},
+        data={"entry_id": entry.entry_id},
     )
 
     assert out["result"] is True
-    assert "pass listen=<seconds>" in out["warnings"][0]
+    assert [e["event"] for e in out["events"]] == [event["event"]]
+    assert "Pass listen=<seconds>" in out["warnings"][0]
     assert any("grant_security_classes" in w for w in out["warnings"]) is hinted
 
 
@@ -294,6 +338,6 @@ async def test_events_past_the_cap_are_dropped_oldest_first(
 
     assert len(out["events"]) == MAX_COLLECTED_EVENTS
     assert out["events"][-1] == {"event": "finished", "data": "AAEC"}
-    assert out["warnings"] == [
+    assert out["warnings"][0] == (
         f"4 earlier events were dropped; the newest {MAX_COLLECTED_EVENTS} are kept"
-    ]
+    )

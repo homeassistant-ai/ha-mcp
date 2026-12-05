@@ -1797,14 +1797,13 @@ class HomeAssistantClient:
         *,
         expected_error_codes: frozenset[str] = frozenset(),
         listen: float | None = None,
-        unanswered: bool = False,
     ) -> dict[str, Any]:
         """Send message via WebSocket and wait for response.
 
         A Home Assistant error whose code is in ``expected_error_codes`` is an
-        answer the caller handles, so it is logged at debug, not error, as is the
-        timeout of an ``unanswered`` command. With ``listen`` the command's events
-        are collected and its id is released (``send_command_collecting``).
+        answer the caller handles, so it is logged at debug, not error. With
+        ``listen`` the command's events are collected and its id is released
+        (``send_command_collecting``).
         """
         from .websocket_client import get_websocket_client
 
@@ -1837,9 +1836,7 @@ class HomeAssistantClient:
             # One error channel for "no answer came back" (#1947): the caller
             # decides the policy. A raw close during send can carry the same
             # size error as a close observed by the socket reader.
-            quiet = unanswered and isinstance(e, HomeAssistantCommandTimeout)
-            log = logger.debug if quiet else logger.error
-            log(f"WebSocket transport failed ({message.get('type')}): {e}")
+            logger.error(f"WebSocket transport failed ({message.get('type')}): {e}")
             if isinstance(e, HomeAssistantConnectionError):
                 # Re-raised unchanged so subtypes and the traceback survive.
                 raise

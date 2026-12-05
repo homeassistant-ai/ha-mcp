@@ -417,6 +417,13 @@ class TestSend:
             ),
             ("knx", {"ws_data": {"a": 1}}, "needs ws_command"),
             ("knx", {"ws_listen": 5}, "needs ws_command"),
+            ("knx", {"ws_timeout": 5}, "needs ws_command"),
+            ("knx", {"confirm": True}, "needs ws_command"),
+            (
+                "knx",
+                {"entry_settings": {"pref_disable_polling": True}, "confirm": True},
+                "drop confirm",
+            ),
             (
                 "knx",
                 {"ws_command": "knx/get_base_data", "entry_id": None},
@@ -454,7 +461,7 @@ class TestSend:
     @pytest.mark.parametrize(
         ("listen", "warning"),
         [
-            (0, "pass listen=<seconds> (ws_listen in ha_set_integration)"),
+            (0, "Pass listen=<seconds> (ws_listen in ha_set_integration)"),
             (0.2, "still held its subscription when the 0.2 s listen window ended"),
         ],
     )

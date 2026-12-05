@@ -133,29 +133,6 @@ class TestWsCommandRefusedBeforeSending:
         assert "non-empty" in error["error"]["message"]
         sent.assert_not_awaited()
 
-    @pytest.mark.parametrize(
-        "command",
-        [
-            "render_template",
-            "system_health/info",
-            "assist_pipeline/run",
-            "SUBSCRIBE_EVENTS",
-            "history/stream",
-            "template/start_preview",
-            "zwave_js/backup_nvm",
-        ],
-    )
-    async def test_streaming_command_is_refused(
-        self, tools: ServiceTools, sent: AsyncMock, command: str
-    ) -> None:
-        """A streaming command's events would never come back."""
-        error = await refusal(tools, ws_command=command)
-
-        message = error["error"]["message"]
-        assert "streaming or two-phase" in message
-        assert "ha_eval_template" in message
-        sent.assert_not_awaited()
-
     async def test_a_command_that_needs_confirm_is_refused(
         self, tools: ServiceTools, sent: AsyncMock
     ) -> None:
@@ -332,7 +309,7 @@ async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
     hass: HomeAssistant, tools: ServiceTools, mock_async_zeroconf: MagicMock
 ) -> None:
     """``thread/discover_routers`` keeps scanning mDNS until its subscription
-    is released; the reply says its events were not collected."""
+    is released; the reply says its later events were not collected."""
     assert await async_setup_component(hass, "thread", {})
     await hass.async_block_till_done()
 
@@ -341,7 +318,7 @@ async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
 
     mock_async_zeroconf.async_add_service_listener.assert_awaited_once()
     mock_async_zeroconf.async_remove_service_listener.assert_awaited_once()
-    assert "does not collect" in result["warnings"][0]
+    assert "still held its subscription after its answer" in result["warnings"][0]
 
 
 async def test_a_release_without_an_answer_is_reported(

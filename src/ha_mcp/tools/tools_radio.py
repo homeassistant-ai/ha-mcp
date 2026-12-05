@@ -28,6 +28,7 @@ from .helpers import (
 )
 from .integration_ws_commands import list_ws_commands, send_integration_command
 from .tool_hints import write_hints
+from .util_helpers import router_without_credentials
 
 #: The integrations whose commands each radio sends.
 _RADIO_DOMAINS: dict[str, tuple[str, ...]] = {
@@ -63,19 +64,6 @@ async def _entries(client: Any, domain: str) -> list[dict[str, Any]]:
     return list(rows or [])
 
 
-def _without_thread_credentials(result: Any) -> Any:
-    """``otbr/info`` without each router's active dataset, which holds the
-    Thread network key and PSKc (as ``ha_get_system_health``'s thread_network)."""
-    if not isinstance(result, dict):
-        return result
-    return {
-        router: {k: v for k, v in info.items() if k != "active_dataset_tlvs"}
-        if isinstance(info, dict)
-        else info
-        for router, info in result.items()
-    }
-
-
 class RadioTools:
     """``ha_manage_radio``."""
 
@@ -102,8 +90,7 @@ class RadioTools:
                 out["commands"][domain] = listing["commands"]
                 warnings = listing["warnings"]
                 if not listing["commands"]:
-                    # Z-Wave JS, ZHA and Matter register theirs once an entry loads.
-                    warnings = [f"{domain} has no commands: no config entry is loaded"]
+                    warnings = [f"Core has no {domain}/ commands registered"]
             else:
                 warnings = [f"{domain} commands not listed: {listing['reason']}"]
             if warnings:
@@ -169,6 +156,21 @@ class RadioTools:
                 le=600,
             ),
         ] = 0,
+        timeout: Annotated[
+            float | None,
+            Field(
+                description=(
+                    "Seconds to wait for the answer (default 30). A command "
+                    "that answers once its work is done, such as a "
+                    "commissioning or an NVM backup or restore, can need "
+                    "minutes. A command that changes something and gets no "
+                    "answer in time is reported as unverified."
+                ),
+                default=None,
+                ge=1,
+                le=600,
+            ),
+        ] = None,
         confirm: Annotated[
             bool,
             Field(
@@ -212,9 +214,7 @@ class RadioTools:
         listen collects the grant prompt; while the inclusion waits, run
         zwave_js/add_node again with listen (it attaches to the running
         inclusion) and send zwave_js/grant_security_classes, so the second call
-        collects the DSK prompt for zwave_js/validate_dsk_and_enter_pin. A
-        planned_provisioning_entry, qr_provisioning_information or
-        qr_code_string in data includes the device without prompts. Most
+        collects the DSK prompt for zwave_js/validate_dsk_and_enter_pin. Most
         commands need a Home Assistant administrator.
 
         Examples:
@@ -249,11 +249,16 @@ class RadioTools:
                 command,
                 data or {},
                 listen=listen,
+                timeout=timeout,
                 confirm=confirm,
                 context=context,
+                list_suggestion=f"List them with ha_manage_radio(radio='{radio}')",
             )
-            if command == "otbr/info":
-                out["result"] = _without_thread_credentials(out["result"])
+            if command == "otbr/info" and isinstance(out["result"], dict):
+                out["result"] = {
+                    router: router_without_credentials(info)
+                    for router, info in out["result"].items()
+                }
             return {"radio": radio, **out}
         except ToolError:
             raise

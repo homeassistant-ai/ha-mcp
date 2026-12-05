@@ -8,8 +8,6 @@ out on the air.
 
 from __future__ import annotations
 
-import asyncio
-import logging
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -101,7 +99,7 @@ async def test_permit_through_the_coordinator_says_its_events_were_dropped(
         )
 
     assert out["success"] is True
-    assert "pass listen=<seconds>" in out["warnings"][0]
+    assert "Pass listen=<seconds>" in out["warnings"][0]
     assert len(core["unsubscribe_events"]) == 1
     assert [
         (msg["duration"], str(msg["ieee"])) for msg in core["zha/devices/permit"]
@@ -133,39 +131,28 @@ async def test_a_network_backup_restores_as_core_returned_it(
     ]
 
 
-async def test_a_topology_scan_returns_without_an_answer(
-    hass: HomeAssistant,
-    radio: RadioTools,
-    zha_entry: MockConfigEntry,
-    caplog: pytest.LogCaptureFixture,
+async def test_a_topology_scan_core_never_answers_is_unverified(
+    radio: RadioTools, zha_entry: MockConfigEntry
 ) -> None:
-    """Core starts the scan and never answers ``zha/topology/update``; no
-    release is sent for a command that opens no subscription, and the
-    expected silence is not logged as an error."""
+    """Core starts the scan and never answers ``zha/topology/update``: once
+    the wait ends the scan may be running, so the outcome is unverified."""
     with (
         patch.object(Topology, "scan", AsyncMock()) as scan,
-        received(hass, "unsubscribe_events") as core,
+        pytest.raises(ToolError) as exc,
     ):
-        async with asyncio.timeout(5):
-            out = await radio.ha_manage_radio(
-                radio="zigbee", command="zha/topology/update"
-            )
+        await radio.ha_manage_radio(
+            radio="zigbee", command="zha/topology/update", timeout=1
+        )
 
-    assert out["success"] is True
-    assert "raised no error within" in out["warnings"][0]
+    assert error_of(exc)["code"] == "SERVICE_CALL_FAILED"
+    assert error_body(exc)["status"] == "applied_but_unverified"
     scan.assert_awaited_once()
-    assert core["unsubscribe_events"] == []
-    assert [
-        r
-        for r in caplog.records
-        if r.name.startswith("ha_mcp") and r.levelno >= logging.ERROR
-    ] == []
 
 
 async def test_a_topology_scan_whose_connection_drops_may_have_started(
     radio: RadioTools, core_client: HomeAssistantClient, zha_entry: MockConfigEntry
 ) -> None:
-    """Only the expected silence counts as success; a lost connection does not."""
+    """A connection lost after the send leaves the scan's outcome unverified."""
     with (
         patch.object(
             core_client,
@@ -185,11 +172,9 @@ async def test_a_topology_scan_core_refuses_is_its_refusal(
     read_only_client: HomeAssistantClient,
     zha_entry: MockConfigEntry,
 ) -> None:
-    """Core refuses the scan at once, so the short wait reads its answer; no
-    release is sent for a command that opens no subscription."""
+    """Core refuses the scan at once, and its refusal comes back."""
     with (
         patch.object(Topology, "scan", AsyncMock()) as scan,
-        received(hass, "unsubscribe_events") as core,
         pytest.raises(ToolError) as exc,
     ):
         await RadioTools(read_only_client).ha_manage_radio(
@@ -198,7 +183,6 @@ async def test_a_topology_scan_core_refuses_is_its_refusal(
 
     assert error_of(exc)["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     scan.assert_not_called()
-    assert core["unsubscribe_events"] == []
 
 
 async def test_a_topology_scan_with_data_is_refused_by_cores_schema(

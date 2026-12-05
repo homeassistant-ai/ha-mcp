@@ -255,33 +255,6 @@ def is_credential_ws_command(
     return normalized.startswith(_CREDENTIAL_WS_PREFIXES)
 
 
-# WebSocket commands that stream events or reply in two phases (an initial ack
-# then the real payload as a follow-up event) rather than resolving to a single
-# terminal result. ha_call_service's ws_command returns no events, so these
-# are rejected there (ha_manage_radio and ha_set_integration(ws_command=...)
-# collect an integration command's events instead): the
-# "subscribe" substring catches subscription commands, and the set names known
-# two-phase / streaming commands whose names don't contain "subscribe". The set
-# is a floor, not an exhaustive list -- HA's WS command naming isn't consistent
-# enough for a name check alone to be fully reliable.
-_WS_COMMAND_EVENT_BLOCKLIST = frozenset(
-    {
-        "render_template",  # event-based; use ha_eval_template instead
-        "system_health/info",  # two-phase (see tools_system._fetch_health_info)
-        "assist_pipeline/run",  # streams pipeline events
-        "zwave_js/backup_nvm",  # the backup arrives as an event before the answer
-    }
-)
-
-# Substrings that mark a WS command as streaming / subscription-based even when
-# its name isn't in the blocklist above. Such commands ack once and then push
-# follow-up events on the same id, which a one-shot send never returns. "subscribe"
-# covers subscribe_* and */subscribe;
-# "stream" covers history/stream, logbook/event_stream, camera/stream, ...;
-# "start_preview" covers template/start_preview and the config-flow preview family.
-_WS_STREAMING_SUBSTRINGS = ("subscribe", "stream", "start_preview")
-
-
 # ha_mcp_tools commands Code Mode may not send, with what to use instead. The
 # component's reads stay reachable, and its call_service bridges refuse the
 # ha_mcp_tools domain themselves.
@@ -300,12 +273,12 @@ _FILE_TOOLS_ALTERNATIVE = (
 )
 
 
-def is_streaming_ws_command(command_type: str) -> bool:
-    """Return True for subscription / streaming / two-phase WS commands."""
-    lowered = command_type.lower()
-    if lowered in _WS_COMMAND_EVENT_BLOCKLIST:
-        return True
-    return any(sub in lowered for sub in _WS_STREAMING_SUBSTRINGS)
+def router_without_credentials(info: Any) -> Any:
+    """One ``otbr/info`` border router without its active dataset, which holds
+    the Thread network key and PSKc."""
+    if not isinstance(info, dict):
+        return info
+    return {k: v for k, v in info.items() if k != "active_dataset_tlvs"}
 
 
 class WsRefusal(NamedTuple):

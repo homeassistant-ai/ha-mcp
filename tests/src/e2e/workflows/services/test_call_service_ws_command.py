@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 @pytest.mark.asyncio
 @pytest.mark.services
 class TestWsCommandRoundTrip:
-    """Positive path: a real one-shot WS command reaches Home Assistant."""
+    """Positive path: a real WS command reaches Home Assistant."""
 
     async def test_repairs_list_issues_round_trips(self, mcp_client):
         """repairs/list_issues is a safe, read-only one-shot WS command.
@@ -78,25 +78,21 @@ class TestWsCommandRoundTrip:
             f"{len(result['issues'])} issue(s) found"
         )
 
+    async def test_subscribe_events_is_sent_and_released(self, mcp_client):
+        """A subscription is answered, then released: the reply says its
+        later events were not collected."""
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_success(
+                "ha_call_service", {"ws_command": "subscribe_events"}
+            )
+
+        assert "still held its subscription" in data["warnings"][0], data
+
 
 @pytest.mark.asyncio
 @pytest.mark.services
 class TestWsCommandRefusals:
     """Validation refusals fire against the live server."""
-
-    async def test_subscribe_events_refused_as_streaming(self, mcp_client):
-        """Subscription commands are rejected — ha_call_service only supports
-        one-shot request/response WS commands."""
-        result = await safe_call_tool(
-            mcp_client,
-            "ha_call_service",
-            {"ws_command": "subscribe_events"},
-        )
-
-        error_msg = extract_error_message(result)
-        assert "streaming or two-phase" in error_msg, (
-            f"Expected streaming/two-phase refusal; got: {error_msg!r}"
-        )
 
     async def test_ha_mcp_tools_prefix_refused(self, mcp_client):
         """The reserved ha_mcp_tools/* WebSocket namespace is refused,
