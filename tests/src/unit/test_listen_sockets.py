@@ -68,7 +68,7 @@ def test_wildcard_host_accepts_ipv4_and_ipv6_clients() -> None:
 
 def test_port_in_use_is_reported_not_skipped() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as taken:
-        taken.bind(("127.0.0.1", 0))
+        taken.bind(("0.0.0.0", 0))
         taken.listen()
         with pytest.raises(OSError):
             listen_sockets.wildcard_listen_sockets("0.0.0.0", taken.getsockname()[1])
@@ -263,14 +263,28 @@ def test_a_failed_family_releases_the_one_already_bound(
 
 
 @pytest.mark.usefixtures("ipv6_loopback")
+@pytest.mark.parametrize(
+    "ipv6_listed_first", [False, True], ids=["ipv4-listed-first", "ipv6-listed-first"]
+)
 def test_port_held_on_ipv6_only_keeps_the_ipv4_listener(
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    ipv6_listed_first: bool,
 ) -> None:
     # Before IPv6 was added the server bound IPv4 alone; another process
     # holding the port on IPv6 must not stop it from starting.
+    getaddrinfo = socket.getaddrinfo
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args: sorted(
+            getaddrinfo(*args),
+            key=lambda info: (info[0] == socket.AF_INET) == ipv6_listed_first,
+        ),
+    )
     with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as taken:
         taken.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-        taken.bind(("::1", 0))
+        taken.bind(("::", 0))
         taken.listen()
         port = taken.getsockname()[1]
         sockets = listen_sockets.wildcard_listen_sockets("0.0.0.0", port)
