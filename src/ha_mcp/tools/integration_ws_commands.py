@@ -214,7 +214,8 @@ def released_command_warnings(command: str, result: dict[str, Any]) -> list[str]
 
 
 def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
-    """Refuse transport-owned data keys and the confirm-gated commands."""
+    """Refuse transport-owned data keys, the confirm-gated commands and
+    ``assist_pipeline/run``."""
     if reserved := transport_keys(params):
         raise_tool_error(
             create_validation_error(
@@ -232,6 +233,20 @@ def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
                 "or ha_set_integration(entry_id=..., ws_command=...) with "
                 "confirm=True.",
                 parameter="ws_command",
+            )
+        )
+    if command == "assist_pipeline/run":
+        raise_tool_error(
+            create_validation_error(
+                "ws_command 'assist_pipeline/run' is refused: Core stops the "
+                "run when its subscription is released, and ha_call_service "
+                "releases it as soon as Core answers, before the run is done.",
+                parameter="ws_command",
+                suggestions=[
+                    "Run a sentence through a pipeline's conversation agent with "
+                    "ha_manage_pipeline("
+                    "action='process', sentence=..., pipeline_id=...)."
+                ],
             )
         )
 

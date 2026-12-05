@@ -253,8 +253,10 @@ def _logs_write(args: dict[str, Any]) -> str | None:
 # look like reads but are not: zwave_js/network_neighbors (Core turns the radio
 # off for it), zwave_js/subscribe_log_updates (starts the driver's log
 # forwarding), zha/network/backups/create (stores a new network backup) and
-# thread/discover_routers (starts an mDNS scan). thread/get_dataset_tlv is a
-# read, but it returns the network key, so it stays blocked too.
+# thread/discover_routers (starts an mDNS scan). thread/get_dataset_tlv and
+# zha/network/backups/list are reads, but they return the network key, so they
+# stay blocked too; zha/network/settings returns it as well and stays allowed,
+# as on master.
 RADIO_READS = frozenset(
     {
         "zwave_js/node_status",
@@ -291,7 +293,6 @@ RADIO_READS = frozenset(
         "zha/groups",
         "zha/configuration",
         "zha/network/settings",
-        "zha/network/backups/list",
         "zha/devices/clusters",
         "zha/devices/clusters/attributes",
         "zha/devices/clusters/attributes/value",

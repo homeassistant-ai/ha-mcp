@@ -144,6 +144,17 @@ class TestWsCommandRefusedBeforeSending:
         assert "ha_manage_radio" in error["error"]["message"]
         sent.assert_not_awaited()
 
+    async def test_a_pipeline_run_its_release_would_stop_is_refused(
+        self, tools: ServiceTools, sent: AsyncMock
+    ) -> None:
+        error = await refusal(
+            tools, ws_command="assist_pipeline/run", data={"start_stage": "intent"}
+        )
+
+        assert "stops the run" in error["error"]["message"]
+        assert "ha_manage_pipeline" in error["error"]["suggestion"]
+        sent.assert_not_awaited()
+
     @pytest.mark.parametrize(
         "command", ["call_service", "execute_script", "Call_Service"]
     )
