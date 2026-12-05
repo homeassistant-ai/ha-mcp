@@ -60,6 +60,7 @@ async def test_a_rule_on_a_retired_argument_holds_every_call() -> None:
     assert is_error
     assert '"USER_APPROVAL_REQUIRED"' in text
     assert "args.action" in text
+    assert "no longer takes the argument 'action'" in text
     assert ran == []
 
 

@@ -28,6 +28,7 @@ from .evaluator import (
     find_matching_rule,
     has_dynamic_selector_targets,
     has_unresolved_scene_members,
+    matched_rule_payload,
     normalize_stringified_containers,
 )
 from .events import emit_approval_requested
@@ -805,10 +806,7 @@ class PolicyMiddleware(Middleware):
         # glance WHY the call was gated. Critical for "I added a
         # specific condition but every call is still gated" diagnostics.
         if rule is not None:
-            context["matched_rule"] = {
-                "tool_name": rule.tool_name,
-                "when": [p.model_dump() for p in rule.when],
-            }
+            context["matched_rule"] = matched_rule_payload(rule)
         if dynamic_targets:
             # No expires_in_seconds here: the caller already removed this
             # entry from the queue before raising, so there is no live
