@@ -79,14 +79,19 @@ configuration:
       Zahteva ponovno pokretanje da bi stupilo na snagu.
   redact_secrets:
     name: Cenzuriši tajne podatke
-    description: Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
-      asistenta. Opcije aplikacije (add-on) i polja integracije označena kao lozinke
-      zamenjuju se oznakom set/empty (tako da pitanje "da li je ovaj akreditiv podešen?"
-      ostaje odgovorno), a drugi odgovori alata se čiste od tajnih vrednosti koje
-      je server već video (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamenjivanje
-      malih fragmenata oštetilo nepovezani izlaz). Ostala polja se ne detektuju, osim
-      privatnih ključeva u opcijama aplikacije i imena opcija aplikacije navedenih
-      u nastavku. Isključeno po defaultu.
+    description: 'Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
+      asistenta. Oni se zamenjuju oznakom za podešeno/prazno (tako da pitanje „da
+      li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on)
+      i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
+      imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje
+      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Lozinka
+      ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
+      alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata
+      oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće
+      dosledno poštovati opciju „Redact Secrets” ili vidljivost entiteta, jer se smatraju
+      alatima tipa „izlaz u nuždi” (escape-hatch). Čitanje datoteke vraća tekst datoteke
+      kakav je uskladišten, uključujući ID-jeve webhook-ova, minus lozinke i ključeve
+      koje je server već uklonio. Isključeno po defaultu.'
   redact_app_option_keys:
     name: Dodatni ključevi opcija aplikacije za cenzurisanje
     description: Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja

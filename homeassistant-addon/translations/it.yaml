@@ -85,16 +85,21 @@ configuration:
       il riavvio per avere effetto.
   redact_secrets:
     name: Rimuovi Segreti
-    description: Rimuove i dati sensibili dalle risposte degli strumenti prima che
-      raggiungano l'assistente IA. Le opzioni dell'app (add-on) e i campi di integrazione
-      contrassegnati come password vengono sostituiti con un indicatore di impostato/vuoto
-      (in modo che sia comunque possibile rispondere a "questa credenziale è configurata?"),
-      e le altre risposte degli strumenti vengono ripulite dai valori segreti che
-      il server ha già visto (i valori più corti di 6 caratteri vengono ignorati,
-      poiché la sostituzione di frammenti minuscoli corromperebbe output non correlati).
-      Altri campi non vengono rilevati, ad eccezione delle chiavi private nelle opzioni
-      dell'app e dei nomi di opzione dell'app elencati di seguito. Disattivato per
-      impostazione predefinita.
+    description: 'Rimuove i dati sensibili dalle risposte degli strumenti prima che
+      raggiungano l''assistente IA. Questi vengono sostituiti con un marcatore di
+      impostato/vuoto (in modo che "questa credenziale è configurata?" rimanga verificabile):
+      opzioni di app (add-on) e campi di integrazione contrassegnati come password,
+      chiavi private nelle opzioni di app, i nomi delle opzioni di app elencati di
+      seguito, gli ID dei webhook e la chiave di cifratura del backup di Home Assistant.
+      Nessun altro segreto viene rilevato. Una password o una chiave oscurata in questo
+      modo viene rimossa anche da ogni successiva risposta dello strumento (i valori
+      più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti
+      piccolissimi corromperebbe output non correlati). Gli strumenti di accesso diretto
+      ai file potrebbero non rispettare in modo coerente la rimozione dei dati sensibili
+      o la visibilità delle entità, poiché sono considerati strumenti di tipo via
+      di fuga. La lettura di un file restituisce il testo del file così come memorizzato,
+      inclusi gli ID dei webhook, al netto delle password e delle chiavi che il server
+      ha già oscurato. Disattivato per impostazione predefinita.'
   redact_app_option_keys:
     name: Chiavi opzione app extra da oscurare
     description: Nomi di opzioni dell'app (add-on) da oscurare come i campi password,

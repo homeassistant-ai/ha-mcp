@@ -90,15 +90,21 @@ configuration:
       einen Neustart, um wirksam zu werden.
   redact_secrets:
     name: Geheimnisse schwärzen
-    description: Entfernt Geheimnisse aus Werkzeugantworten, bevor sie den KI-Assistenten
-      erreichen. App- (Add-on-)Optionen und Integrationsfelder, die als Passwörter
-      markiert sind, werden durch eine Markierung für gesetzt/leer ersetzt (damit
-      „ist diese Zugangsmarke konfiguriert?“ beantwortet werden kann), und andere
-      Werkzeugantworten werden von Geheimnissen bereinigt, die der Server bereits
-      gesehen hat (Werte, die kürzer als 6 Zeichen sind, werden übersprungen, da das
-      Ersetzen kleiner Fragmente unrelated Ausgaben beschädigen würde). Andere Felder
-      werden nicht erkannt, außer privaten Schlüsseln in App-Optionen und den unten
-      aufgeführten App-Optionennamen. Standardmäßig aus.
+    description: 'Entfernt Geheimnisse aus Werkzeugantworten, bevor sie den KI-Assistenten
+      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (sodass
+      „Ist diese Zugangsdatum konfiguriert?“ beantwortbar bleibt): Add-on-Optionen
+      und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
+      in Add-on-Optionen, die unten aufgeführten Namen von Add-on-Optionen, Webhook-IDs
+      und der Verschlüsselungsschlüssel für Home Assistant-Backups. Es werden keine
+      anderen Geheimnisse erkannt. Ein auf diese Weise anonymisiertes Passwort oder
+      ein solcher Schlüssel wird auch aus jeder späteren Werkzeugantwort entfernt
+      (Werte, die kürzer als 6 Zeichen sind, werden übersprungen, da das Ersetzen
+      kleiner Fragmente unrelated Ausgaben beschädigen würde). Werkzeuge für den direkten
+      Dateizugriff berücksichtigen möglicherweise Redact Secrets oder die Sichtbarkeit
+      von Entitäten nicht konsistent, da sie als Werkzeuge im Notfallstil gelten.
+      Ein Dateilesevorgang gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich
+      der Webhook-IDs, abzüglich der Passwörter und Schlüssel, die der Server bereits
+      entfernt hat. Standardmäßig deaktiviert.'
   redact_app_option_keys:
     name: Zusätzliche App-Optionsschlüssel zum Schwärzen
     description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,
@@ -143,18 +149,21 @@ configuration:
       ist. Erfordert Neustart, um wirksam zu werden.'
   enable_yaml_config_editing:
     name: YAML-Konfigurations-Bearbeitung aktivieren (Beta)
-    description: Beta-Funktion. Ermöglicht KI-Assistenten, Schlüssel der obersten
-      Ebene in configuration.yaml und packages/*.yaml hinzuzufügen, zu ersetzen oder
-      zu entfernen. Nur auf die Whitelist gesetzte Schlüssel sind erlaubt (z. B. template,
-      sensor, command_line, mqtt, knx); Kernschlüssel wie homeassistant, http und
-      recorder sind blockiert. Jede Bearbeitung validiert YAML-Syntax, führt eine
-      Konfigurationsprüfung durch und erstellt ein automatisches Backup. Änderungen
-      an den meisten Schlüsseln erfordern einen vollständigen HA-Neustart, um wirksam
-      zu werden. Siehe docs/beta.md für bekannte Einschränkungen. Dedizierte Tools
-      (Automatisierungen, Skripte, Szenen, Helfer, Template-Sensoren) sollten bevorzugt
-      werden, wenn verfügbar. ERFORDERT, dass der Master-Schalter Beta-Funktionen
-      aktivieren oben (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses
-      Unter-Flag zur Laufzeit ignoriert, unabhängig von seinem Wert hier.
+    description: Beta-Funktion. Ermöglicht KI-Assistenten das Hinzufügen, Ersetzen
+      oder Entfernen von Schlüsseln der obersten Ebene in configuration.yaml und packages/*.yaml.
+      Es sind nur auf der Whitelist stehende Schlüssel erlaubt (z. B. template, sensor,
+      command_line, mqtt, knx); Kernschlüssel wie homeassistant, http und recorder
+      sind blockiert. Jede Bearbeitung validiert die YAML-Syntax, führt eine Konfigurationsprüfung
+      durch und erstellt ein automatisches Backup. Änderungen an den meisten Schlüsseln
+      erfordern einen vollständigen HA-Neustart, um wirksam zu werden. Siehe docs/beta.md
+      für bekannte Einschränkungen. Spezifische Werkzeuge (Automatisierungen, Skripte,
+      Szenen, Helfer, Vorlagensensoren) sollten bevorzugt werden, wenn sie verfügbar
+      sind. Werkzeuge für den direkten Dateizugriff berücksichtigen möglicherweise
+      Redact Secrets oder die Sichtbarkeit von Entitäten nicht konsistent, da sie
+      als Werkzeuge im Notfallstil gelten. ERFORDERLICHE Voraussetzung ist, dass der
+      Hauptschalter „Enable beta features“ oben (und in der Web-UI) eingeschaltet
+      ist – andernfalls wird dieses Unter-Flag zur Laufzeit unabhängig von seinem
+      Wert hier ignoriert.
   enable_yaml_edit_confirm:
     name: Bestätigung für YAML-Bearbeitungen erfordern (Diff-Vorschau)
     description: 'Unter-Toggle der YAML-Konfigurationsbearbeitung, standardmäßig EIN
@@ -209,29 +218,33 @@ configuration:
       von seinem Wert hier ignoriert.'
   enable_filesystem_tools:
     name: Dateisystem-Tools aktivieren (Beta)
-    description: 'Setzt HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiviert direkten Dateilese-/-schreibzugriff
-      auf dein Home-Assistant-Dateisystem. WARNUNG: Dies gibt dem MCP-Server sensiblen
-      direkten Dateizugriff auf dein System. Aktiviere nur, wenn du dem KI-Assistenten
-      bei Dateioperationen vertraust. Erfordert Neustart, um wirksam zu werden. ERFORDERT,
-      dass der Master-Schalter Beta-Funktionen aktivieren oben (und in der Web-UI)
-      eingeschaltet ist – andernfalls wird dieses Unter-Flag zur Laufzeit ignoriert,
-      unabhängig von seinem Wert hier.'
+    description: 'Setzt HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiviert den direkten
+      Lese-/Schreibzugriff auf dein Home Assistant-Dateisystem. WARNUNG: Dies gibt
+      dem MCP-Server einen sensiblen direkten Dateizugriff auf dein System. Aktiviere
+      dies nur, wenn du dem KI-Assistenten bei Dateioperationen vertraust. Werkzeuge
+      für den direkten Dateizugriff berücksichtigen möglicherweise Redact Secrets
+      oder die Sichtbarkeit von Entitäten nicht konsistent, da sie als Werkzeuge im
+      Notfallstil gelten. Erfordert einen Neustart, um wirksam zu werden. ERFORDERLICHE
+      Voraussetzung ist, dass der Hauptschalter „Enable beta features“ oben (und in
+      der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag zur Laufzeit
+      unabhängig von seinem Wert hier ignoriert.'
   enable_code_mode:
     name: Benutzerdefinierte Tool-Sandbox aktivieren (Beta)
-    description: Beta-Funktion. Aktiviert das ha_manage_custom_tool-Tool, mit dem
-      KI-Assistenten benutzerdefinierten Python-Code in einer sicheren Sandbox erstellen,
-      ausführen, speichern und löschen können, wenn kein integriertes Tool die Anfrage
-      verarbeiten kann. Code läuft in einem isolierten Interpreter ohne Dateisystem
-      oder beliebigen Netzwerkzugriff. Sandbox-Code kann die HA REST API aufrufen
-      (api_get/api_post), WebSocket-Befehle senden (ws_send), bestehende MCP-Tools
-      aufrufen (call_tool) oder ein gespeichertes Tool löschen (delete_saved_tool).
-      Gespeicherte Tools bleiben standardmäßig in /data/saved_tools.json erhalten,
-      sodass sie Neustarts der App (Add-on) überstehen, und sind für jeden Client
-      sichtbar, der eine Verbindung herstellen kann. Bekannte Einschränkungen findest
-      du in docs/beta.md. Erfordert einen Neustart, um wirksam zu werden. ERFORDERT,
-      dass der Hauptschalter "Beta-Funktionen aktivieren" oben (und im Web-UI) eingeschaltet
-      ist — andernfalls wird dieses Unterflag zur Laufzeit unabhängig von seinem Wert
-      hier ignoriert.
+    description: 'Beta-Funktion: Erfordert, dass der Hauptschalter „Enable beta features“
+      eingeschaltet ist, und einen Neustart, um wirksam zu werden. Aktiviert das Werkzeug
+      ha_manage_custom_tool, mit dem KI-Assistenten benutzerdefinierte Python-Werkzeuge
+      erstellen, ausführen, speichern und löschen können, wenn kein integriertes Werkzeug
+      die Anfrage verarbeiten kann. Der Code läuft in einer eingeschränkten, sicheren
+      Sandbox ohne eigenen Datei- oder Netzzugriff. Die Werkzeuge selbst haben denselben
+      Zugriff, den HA-MCP selbst auf die HA REST API (api_get/api_post), WebSocket-Befehle
+      (ws_send) und bestehende MCP-Werkzeuge (call_tool) hat, und können ein gespeichertes
+      Werkzeug entfernen (delete_saved_tool). Gespeicherte Werkzeuge werden standardmäßig
+      unter /data/saved_tools.json gespeichert und sind für jeden Client sichtbar,
+      der eine Verbindung herstellen kann. WARNUNG: Dieses Werkzeug ist bewusst breit
+      gefasst und dazu gedacht, als Notausgang zu dienen. Es kann fast alles tun,
+      was ein Administrator in der Home Assistant-Oberfläche tun kann, einschließlich
+      des Änderns von HA-MCP-Einstellungen. Es ist nicht für die unbeaufsichtigte
+      Verwendung gedacht. Siehe docs/beta.md für bekannte Einschränkungen.'
   enable_dashboard_screenshot:
     name: Dashboard-Screenshot-Modus aktivieren (Beta)
     description: 'Beta-Funktion — standardmäßig deaktiviert. Fügt das ha_get_dashboard_screenshot-Tool

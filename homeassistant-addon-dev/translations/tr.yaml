@@ -87,14 +87,20 @@ configuration:
       için yeniden başlatma gerektirir.
   redact_secrets:
     name: Gizli Bilgileri Maskele
-    description: AI asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri
-      (secrets) gizler. App (add-on) seçenekleri ve parola olarak işaretlenmiş entegrasyon
-      alanları bir ayarla/boş işaretçisiyle değiştirilir (böylece "bu kimlik bilgisi
-      yapılandırılmış mı?" sorusu yanıtlanabilir kalır) ve diğer araç yanıtları sunucunun
-      zaten gördüğü gizli değerlerden arındırılır (küçük parçaların değiştirilmesi
-      ilgili olmayan çıktıyı bocheceği için 6 karakterden kısa değerler atlanır).
-      Uygulama seçeneklerindeki özel anahtarlar ve aşağıda listelenen uygulama seçeneği
-      adları dışında diğer alanlar algılanmaz. Varsayılan olarak kapalıdır.
+    description: 'Yapay zeka asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri
+      (secrets) maskeler. Bunlar, bir dolu/boş işaretçisiyle değiştirilir (böylece
+      "bu kimlik bilgisi yapılandırılmış mı?" sorusu yanıtlanabilir kalır): uygulama
+      (eklenti) seçenekleri, parola olarak işaretlenmiş entegrasyon alanları, uygulama
+      seçeneklerindeki özel anahtarlar, aşağıda listelenen uygulama seçeneği adları,
+      webhook id''leri ve Home Assistant yedekleme şifreleme anahtarı. Başka hiçbir
+      gizli bilgi algılanmaz. Bu şekilde maskelenen bir parola veya anahtar, sonraki
+      her araç yanıtından da kaldırılır (küçük parçaları değiştirmek ilişkisiz çıktıyı
+      boşa çıkaracağından, 6 karakterden kısa değerler atlanır). Doğrudan dosya erişim
+      araçları kaçış kapısı (escape-hatch) tarzı araçlar olarak kabul edildiğinden,
+      Gizli Bilgileri Maskele (Redact Secrets) veya varlık görünürlüğünü tutarlı bir
+      şekilde desteklemeyebilir. Dosya okuma, sunucunun zaten maskelediği parola ve
+      anahtarlar hariç, webhook id''leri dahil olmak üzere depolandığı şekliyle dosya
+      metnini döndürür. Varsayılan olarak kapalıdır.'
   redact_app_option_keys:
     name: Gizlenecek ekstra uygulama seçenek anahtarları
     description: Şeması bir sırrı düz metin olarak saklayan uygulamalar için (örneğin
@@ -139,18 +145,20 @@ configuration:
       gerektirir.'
   enable_yaml_config_editing:
     name: YAML yapılandırma düzenlemeyi etkinleştir (beta)
-    description: Beta özelliği. AI asistanlarının configuration.yaml ve packages/*.yaml
-      dosyalarındaki en üst düzey anahtarları eklemesine, değiştirmesine veya kaldırmasına
+    description: Beta özelliği. Yapay zeka asistanlarının configuration.yaml ve packages/*.yaml
+      dosyalarında üst düzey anahtarlar eklemesine, değiştirmesine veya kaldırmasına
       izin verir. Yalnızca beyaz listedeki anahtarlara izin verilir (örn. template,
       sensor, command_line, mqtt, knx); homeassistant, http ve recorder gibi çekirdek
       anahtarlar engellenmiştir. Her düzenleme YAML sözdizimini doğrular, bir yapılandırma
       kontrolü çalıştırır ve otomatik bir yedekleme oluşturur. Çoğu anahtardaki değişikliklerin
-      etkili olması için tam bir HA yeniden başlatması gerekir. Bilinen sınırlamalar
-      için docs/beta.md dosyasına bakın. Mümkün olduğunda özel araçlar (otomasyonlar,
-      betikler, sahneler, yardımcılar, şablon sensörler) tercih edilmelidir. Yukarıdaki
-      (ve web arayüzündeki) "Enable beta features" ana anahtarının AÇIK olmasını GEREKTİRİR
-      — aksi takdirde bu alt bayrak buradaki değerinden bağımsız olarak çalışma zamanında
-      yok sayılır.
+      geçerli olması için tam bir HA yeniden başlatması gerekir. Bilinen sınırlamalar
+      için docs/beta.md dosyasına bakın. Mevcut olduğunda özel araçlar (otomasyonlar,
+      betikler, sahneler, yardımcılar, şablon sensörler) tercih edilmelidir. Doğrudan
+      dosya erişim araçları kaçış kapısı (escape-hatch) tarzı araçlar olarak kabul
+      edildiğinden, Gizli Bilgileri Maskele veya varlık görünürlüğünü tutarlı bir
+      şekilde desteklemeyebilir. Yukarıdaki (ve web arayüzündeki) ana "Beta özelliklerini
+      etkinleştir" anahtarının açık olmasını GEREKTİRİR — aksi takdirde bu alt bayrak,
+      buradaki değerinden bağımsız olarak çalışma zamanında yok sayılır.
   enable_yaml_edit_confirm:
     name: YAML düzenlemeleri için onay iste (fark önizlemesi)
     description: 'YAML yapılandırma düzenlemesinin alt geçişi, varsayılan olarak AÇIK
@@ -205,28 +213,32 @@ configuration:
   enable_filesystem_tools:
     name: Dosya sistemi araçlarını etkinleştir (beta)
     description: 'HAMCP_ENABLE_FILESYSTEM_TOOLS=true ayarını yapar. Home Assistant
-      dosya sisteminize doğrudan dosya okuma/yazma erişimi sağlar. UYARI: Bu, MCP
-      sunucusuna sisteminiz üzerinde hassas ve doğrudan dosya erişimi verir. Yalnızca
-      yapay zeka asistanına dosya işlemlerinde güveniyorsanız etkinleştirin. Geçerli
-      olması için yeniden başlatma gerektirir. Üstteki (ve web arayüzündeki) ana "Enable
-      beta features" anahtarının açık olmasını GEREKTİRİR; aksi takdirde bu alt bayrak,
-      buradaki değerinden bağımsız olarak çalışma zamanında yok sayılır.'
+      dosya sisteminize doğrudan dosya okuma/yazma erişimini etkinleştirir. UYARI:
+      Bu, MCP sunucusuna sisteminize hassas doğrudan dosya erişimi sağlar. Yalnızca
+      yapay zeka asistanına dosya işlemlerinde güveniyorsanız etkinleştirin. Doğrudan
+      dosya erişim araçları kaçış kapısı (escape-hatch) tarzı araçlar olarak kabul
+      edildiğinden, Gizli Bilgileri Maskele veya varlık görünürlüğünü tutarlı bir
+      şekilde desteklemeyebilir. Etkili olması için yeniden başlatma gerektirir. Yukarıdaki
+      (ve web arayüzündeki) ana "Beta özelliklerini etkinleştir" anahtarının açık
+      olmasını GEREKTİRİR — aksi takdirde bu alt bayrak, buradaki değerinden bağımsız
+      olarak çalışma zamanında yok sayılır.'
   enable_code_mode:
     name: Özel araç korumalı alanını etkinleştir (beta)
-    description: Beta özelliği. Yerleşik hiçbir aracın isteği karşılayamadığı durumlarda
-      yapay zeka asistanlarının güvenli bir korumalı alanda (sandbox) özel Python
-      kodu oluşturmasına, çalıştırmasına, kaydetmesine ve silmesine olanak tanıyan
-      ha_manage_custom_tool aracını etkinleştirir. Kod, dosya sistemi veya rastgele
-      ağ erişimi olmayan izole bir yorumlayıcıda çalışır. Korumalı alan kodu HA REST
-      API'sini (api_get/api_post) çağırabilir, WebSocket komutları (ws_send) gönderebilir,
-      mevcut MCP araçlarını (call_tool) çağırabilir veya kaydedilmiş bir aracı (delete_saved_tool)
-      silebilir. Kaydedilen araçlar varsayılan olarak /data/saved_tools.json dosyasına
-      kalıcı olarak kaydedilir, böylece uygulama (eklenti) yeniden başlatmalarından
-      sağ kurtulur ve bağlanabilen tüm istemciler tarafından görülebilir. Bilinen
-      sınırlamalar için docs/beta.md dosyasına bakın. Geçerli olması için yeniden
-      başlatma gerektirir. Üstteki (ve web arayüzündeki) ana "Enable beta features"
-      anahtarının açık olmasını GEREKTİRİR; aksi takdirde bu alt bayrak, buradaki
-      değerinden bağımsız olarak çalışma zamanında yok sayılır.
+    description: 'Beta özelliği: ana "Beta özelliklerini etkinleştir" anahtarının
+      açık olmasını ve etkili olması için yeniden başlatmayı gerektirir. Yerleşik
+      hiçbir aracın isteği karşılayamadığı durumlarda yapay zeka asistanlarının özel
+      Python araçları oluşturmasına, çalıştırmasına, kaydetmesine ve silmesine olanak
+      tanıyan ha_manage_custom_tool aracını etkinleştirir. Kod, kendi dosya sistemi
+      veya ağ erişimi olmayan, sınırlı ve güvenli bir korumalı alanda (sandbox) çalışır.
+      Araçların kendisi, HA-MCP''nin HA REST API''sine (api_get/api_post), WebSocket
+      komutlarına (ws_send) ve mevcut MCP araçlarına (call_tool) sahip olduğu erişimin
+      aynısına sahiptir ve kaydedilmiş bir aracı silebilir (delete_saved_tool). Kaydedilen
+      araçlar varsayılan olarak /data/saved_tools.json konumunda kalıcı olur ve bağlanabilen
+      tüm istemciler tarafından görülebilir. UYARI: Bu araç, bir kaçış kapısı olarak
+      çalışması amaçlanan, bilinçli olarak geniş kapsamlıdır. HA-MCP ayarlarını değiştirmek
+      dahil, bir yöneticinin Home Assistant arayüzünde yapabileceği hemen her şeyi
+      yapabilir. Gözetimsiz olarak kullanılması amaçlanmamıştır. Bilinen sınırlamalar
+      için docs/beta.md dosyasına bakın.'
   enable_dashboard_screenshot:
     name: Pano ekran görüntüsü modunu etkinleştir (beta)
     description: 'Beta özelliği — varsayılan olarak devre dışıdır. Yapay zeka asistanlarının

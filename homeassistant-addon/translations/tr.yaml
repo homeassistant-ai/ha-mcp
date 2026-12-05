@@ -79,14 +79,20 @@ configuration:
       için yeniden başlatma gerektirir.
   redact_secrets:
     name: Gizli Bilgileri Maskele
-    description: AI asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri
-      (secrets) gizler. App (add-on) seçenekleri ve parola olarak işaretlenmiş entegrasyon
-      alanları bir ayarla/boş işaretçisiyle değiştirilir (böylece "bu kimlik bilgisi
-      yapılandırılmış mı?" sorusu yanıtlanabilir kalır) ve diğer araç yanıtları sunucunun
-      zaten gördüğü gizli değerlerden arındırılır (küçük parçaların değiştirilmesi
-      ilgili olmayan çıktıyı bocheceği için 6 karakterden kısa değerler atlanır).
-      Uygulama seçeneklerindeki özel anahtarlar ve aşağıda listelenen uygulama seçeneği
-      adları dışında diğer alanlar algılanmaz. Varsayılan olarak kapalıdır.
+    description: 'Yapay zeka asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri
+      (secrets) maskeler. Bunlar, bir dolu/boş işaretçisiyle değiştirilir (böylece
+      "bu kimlik bilgisi yapılandırılmış mı?" sorusu yanıtlanabilir kalır): uygulama
+      (eklenti) seçenekleri, parola olarak işaretlenmiş entegrasyon alanları, uygulama
+      seçeneklerindeki özel anahtarlar, aşağıda listelenen uygulama seçeneği adları,
+      webhook id''leri ve Home Assistant yedekleme şifreleme anahtarı. Başka hiçbir
+      gizli bilgi algılanmaz. Bu şekilde maskelenen bir parola veya anahtar, sonraki
+      her araç yanıtından da kaldırılır (küçük parçaları değiştirmek ilişkisiz çıktıyı
+      boşa çıkaracağından, 6 karakterden kısa değerler atlanır). Doğrudan dosya erişim
+      araçları kaçış kapısı (escape-hatch) tarzı araçlar olarak kabul edildiğinden,
+      Gizli Bilgileri Maskele (Redact Secrets) veya varlık görünürlüğünü tutarlı bir
+      şekilde desteklemeyebilir. Dosya okuma, sunucunun zaten maskelediği parola ve
+      anahtarlar hariç, webhook id''leri dahil olmak üzere depolandığı şekliyle dosya
+      metnini döndürür. Varsayılan olarak kapalıdır.'
   redact_app_option_keys:
     name: Gizlenecek ekstra uygulama seçenek anahtarları
     description: Şeması bir sırrı düz metin olarak saklayan uygulamalar için (örneğin

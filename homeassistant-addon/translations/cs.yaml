@@ -78,14 +78,19 @@ configuration:
       vypnuto. K projevům změn je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: Odstraní citlivé údaje z odpovědí nástrojů před jejich odesláním
-      AI asistentovi. Možnosti aplikace (doplňku) a pole integrací označená jako hesla
-      jsou nahrazena značkou pro nastaveno/prázdno (aby bylo možné odpovědět na otázku
-      „je toto pověření nakonfigurováno?“), a z ostatních odpovědí nástrojů jsou odstraněny
-      tajné hodnoty, které server již zaznamenal (hodnoty kratší než 6 znaků se přeskočí,
-      protože nahrazování drobných fragmentů by poškodilo nesouvisející výstup). Ostatní
-      pole se nerozpoznávají, s výjimkou privátních klíčů v možnostech aplikací a
-      níže uvedených názvů možností aplikací. Ve výchozím nastavení vypnuto.
+    description: 'Skrývá citlivé údaje (secrets) z odpovědí nástrojů předtím, než
+      se dostanou k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno
+      (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků
+      (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech
+      doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy
+      Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Heslo nebo klíč
+      takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty
+      kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by
+      poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí
+      konzistentně dodržovat skrývání citlivých údajů (Redact Secrets) ani viditelnost
+      entit, protože jsou považovány za nástroje typu únikového východu (escape-hatch).
+      Čtení souborů vrací text souboru v uloženém stavu, včetně ID webhooků, mínus
+      hesla a klíče, které již server skryl. Ve výchozím nastavení vypnuto.'
   redact_app_option_keys:
     name: Další klíče možností aplikace k utajení
     description: Názvy možností aplikace (doplňku), které se mají utajit podobně jako

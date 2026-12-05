@@ -82,15 +82,20 @@ configuration:
       zacząć obowiązywać.
   redact_secrets:
     name: Redaguj sekrety
-    description: Usuwa poufne dane (sekrety) z odpowiedzi narzędzi przed ich dotarciem
-      do asystenta AI. Opcje aplikacji (dodatku) oraz pola integracji oznaczone jako
-      hasła są zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu nadal
-      można odpowiedzieć na pytanie „czy te poświadczenia są skonfigurowane?”), a
-      pozostałe odpowiedzi narzędzi są czyszczone z poufnych wartości, które serwer
-      już widział (wartości krótsze niż 6 znaków są pomijane, ponieważ zastępowanie
-      małych fragmentów mogłoby uszkodzić niezwiązane z nimi dane wyjściowe). Inne
-      pola nie są wykrywane, z wyjątkiem kluczy prywatnych w opcjach aplikacji oraz
-      nazw opcji aplikacji wymienionych poniżej. Domyślnie wyłączone.
+    description: 'Usuwa dane poufne z odpowiedzi narzędzi, zanim dotrą one do asystentów
+      AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu
+      pytanie „czy ten poświadczenie jest skonfigurowane?” pozostaje aktualne): opcje
+      aplikacji (dodatku) i pola integracji oznaczone jako hasła, klucze prywatne
+      w opcjach aplikacji, wymienione poniżej nazwy opcji aplikacji, identyfikatory
+      webhooków oraz klucz szyfrowania kopii zapasowych Home Assistant. Żadne inne
+      dane poufne nie są wykrywane. Hasło lub klucz ukryte w ten sposób są również
+      usuwane z każdej późniejszej odpowiedzi narzędzia (wartości krótsze niż 6 znaków
+      są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić powiązane
+      dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie uwzględniać
+      konsekwentnie ukrywania sekretów lub widoczności encji, ponieważ są uważane
+      za narzędzia typu awaryjnego. Odczyt pliku zwraca jego treść w zapisanej formie,
+      uwzględniając identyfikatory webhooków, z pominięciem haseł i kluczy, które
+      serwer już ukrył. Domyślnie wyłączone.'
   redact_app_option_keys:
     name: Dodatkowe klucze opcji aplikacji do ukrycia
     description: Nazwy opcji aplikacji (dodatku) do ukrycia, tak jak pola haseł, dla

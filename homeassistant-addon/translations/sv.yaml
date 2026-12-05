@@ -77,13 +77,18 @@ configuration:
       omstart för att träda i kraft.
   redact_secrets:
     name: Redigera hemligheter
-    description: Döljer hemligheter från verktygsrespons innan de når AI-assistenten.
-      Appalternativ (tillägg) och integreringsfält markerade som lösenord ersätts
-      med en satt/tom-markör (så att "är denna uppgift konfigurerad?" kan besvaras),
-      och annan verktygsrespons rensas från hemliga värden som servern redan har sett
-      (värden kortare än 6 tecken hoppas över, eftersom utbyte av små fragment skulle
-      skada orelaterad utdata. Andra fält upptäcks inte, förutom privata nycklar i
-      appalternativ och de appalternativnamn som listas nedan. Av som standard.
+    description: 'Döljer hemligheter i verktygssvar innan de når AI-assistenten. Dessa
+      ersätts med en markör för satt/tom (så att "är denna angiivelse konfigurerad?"
+      kan besvaras): tilläggsalternativ och integreringsfält markerade som lösenord,
+      privata nycklar i tilläggsalternativ, de tilläggsalternativ som listas nedan,
+      webhook-id:n och krypteringsnyckeln för Home Assistant-säkerhetskopior. Inga
+      andra hemligheter upptäcks. Ett lösenord eller en nyckel som döljs på detta
+      sätt tas också bort från alla senare verktygssvar (värden kortare än 6 tecken
+      hoppas över, eftersom ersättning av små fragment skulle förstöra orelaterad
+      utdata). Verktyg för direkt filåtkomst kanske inte följer Redigera hemligheter
+      eller entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen
+      utväg. En filavläsning returnerar filtext som den är lagrad, inklusive webhook-id:n,
+      minus de lösenord och nycklar som servern redan har döljt. Av som standard.'
   redact_app_option_keys:
     name: Extra appalternativnycklar att dölja
     description: Appalternativnamn (tillägg) att dölja som lösenordsfält, för appar

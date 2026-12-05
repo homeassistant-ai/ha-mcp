@@ -87,14 +87,19 @@ configuration:
       vypnuto. K projevům změn je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: Odstraní citlivé údaje z odpovědí nástrojů před jejich odesláním
-      AI asistentovi. Možnosti aplikace (doplňku) a pole integrací označená jako hesla
-      jsou nahrazena značkou pro nastaveno/prázdno (aby bylo možné odpovědět na otázku
-      „je toto pověření nakonfigurováno?“), a z ostatních odpovědí nástrojů jsou odstraněny
-      tajné hodnoty, které server již zaznamenal (hodnoty kratší než 6 znaků se přeskočí,
-      protože nahrazování drobných fragmentů by poškodilo nesouvisející výstup). Ostatní
-      pole se nerozpoznávají, s výjimkou privátních klíčů v možnostech aplikací a
-      níže uvedených názvů možností aplikací. Ve výchozím nastavení vypnuto.
+    description: 'Skrývá citlivé údaje (secrets) z odpovědí nástrojů předtím, než
+      se dostanou k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno
+      (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků
+      (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech
+      doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy
+      Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Heslo nebo klíč
+      takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty
+      kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by
+      poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí
+      konzistentně dodržovat skrývání citlivých údajů (Redact Secrets) ani viditelnost
+      entit, protože jsou považovány za nástroje typu únikového východu (escape-hatch).
+      Čtení souborů vrací text souboru v uloženém stavu, včetně ID webhooků, mínus
+      hesla a klíče, které již server skryl. Ve výchozím nastavení vypnuto.'
   redact_app_option_keys:
     name: Další klíče možností aplikace k utajení
     description: Názvy možností aplikace (doplňku), které se mají utajit podobně jako
@@ -139,16 +144,18 @@ configuration:
   enable_yaml_config_editing:
     name: Povolit úpravy YAML konfigurace (beta)
     description: Beta funkce. Umožňuje AI asistentům přidávat, nahrazovat nebo odstraňovat
-      klíče nejvyšší úrovně v configuration.yaml a packages/*.yaml. Povoleny jsou
-      pouze klíče na bílé listině (např. template, sensor, command_line, mqtt, knx);
-      základní klíče jako homeassistant, http a recorder jsou blokovány. Každá úprava
-      ověřuje syntaxi YAML, spouští kontrolu konfigurace a vytváří automatickou zálohu.
-      Změny většiny klíčů vyžadují úplný restart HA, aby se projevily. Viz docs/beta.md
-      pro známá omezení. Pokud jsou k dispozici, měly by být preferovány vyhrazené
-      nástroje (automatizace, skripty, scény, pomocníci, šablonové senzory). VYŽADUJE,
-      aby byl hlavní přepínač „Povolit beta funkce“ výše (a ve webovém rozhraní) zapnutý
-      — jinak je tento podřízený příznak za běhu ignorován bez ohledu na jeho zdejší
-      hodnotu.
+      klíče nejvyšší úrovně v souborech configuration.yaml a packages/*.yaml. Povoleny
+      jsou pouze klíče z bílé listiny (např. template, sensor, command_line, mqtt,
+      knx); hlavní klíče jako homeassistant, http a recorder jsou blokovány. Každá
+      úprava ověřuje syntaxi YAML, provádí kontrolu konfigurace a vytváří automatickou
+      zálohu. Změny většiny klíčů vyžadují pro projevení účinku úplný restart HA.
+      Známá omezení naleznete v docs/beta.md. Pokud jsou k dispozici, je třeba upřednostnit
+      vyhrazené nástroje (automatizace, skripty, scény, pomocníky, šablonové senzory).
+      Nástroje pro přímý přístup k souborům nemusí konzistentně dodržovat skrývání
+      citlivých údajů (Redact Secrets) ani viditelnost entit, protože jsou považovány
+      za nástroje typu únikového východu (escape-hatch). VYŽADUJE, aby hlavní přepínač
+      „Enable beta features“ výše (a ve webovém rozhraní) byl zapnutý – jinak je tento
+      dílčí příznak za běhu ignorován bez ohledu na svou hodnotu.
   enable_yaml_edit_confirm:
     name: Vyžadovat potvrzení pro úpravy YAML (náhled rozdílů)
     description: 'Podpřepínač úprav konfigurace YAML, VE VÝCHOZÍM NASTAVENÍ ZAPNUTO
@@ -198,28 +205,30 @@ configuration:
       hodnotu zde.'
   enable_filesystem_tools:
     name: Povolit nástroje souborového systému (beta)
-    description: 'Nastaví HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Povoluje přímý přístup
-      pro čtení/zápis souborů do vašeho souborového systému Home Assistant. VAROVÁNÍ:
-      Tímto získá MCP server citlivý přímý přístup k souborům ve vašem systému. Povolte
-      pouze v případě, že důvěřujete AI asistentovi s operacemi se soubory. Vyžaduje
-      restart, aby se změny projevily. VYŽADUJE, aby byl zapnut hlavní přepínač „Enable
-      beta features“ výše (a ve webovém rozhraní) — jinak je tento podřízený příznak
-      za běhu ignorován bez ohledu na jeho hodnotu zde.'
+    description: 'Nastavuje HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Povoluje přímý přístup
+      pro čtení/zápis k souborovému systému Home Assistant. VAROVÁNÍ: Toto dává MCP
+      serveru citlivý přímý přístup k souborům vašeho systému. Povolujte pouze v případě,
+      že AI asistentovi důvěřujete v operacích se soubory. Nástroje pro přímý přístup
+      k souborům nemusí konzistentně dodržovat skrývání citlivých údajů (Redact Secrets)
+      ani viditelnost entit, protože jsou považovány za nástroje typu únikového východu
+      (escape-hatch). Vyžaduje restart, aby se projevilo. VYŽADUJE, aby hlavní přepínač
+      „Enable beta features“ výše (a ve webovém rozhraní) byl zapnutý – jinak je tento
+      dílčí příznak za běhu ignorován bez ohledu na svou hodnotu.'
   enable_code_mode:
     name: Povolit sandbox vlastních nástrojů (beta)
-    description: Funkce v beta verzi. Povoluje nástroj ha_manage_custom_tool, který
-      umožňuje AI asistentům vytvářet, spouštět, ukládat a mazat vlastní kód v Pythonu
-      v zabezpečeném sandboxu, když žádný vestavěný nástroj nedokáže požadavek zpracovat.
-      Kód běží v izolovaném interpretu bez přístupu k souborovému systému nebo libovolné
-      síti. Kód v sandboxu může přistupovat k REST API HA (api_get/api_post), odesílat
-      příkazy WebSocket (ws_send), volat existující nástroje MCP (call_tool) nebo
+    description: 'Beta funkce: vyžaduje zapnutý hlavní přepínač „Enable beta features“
+      a restart, aby se projevila. Povoluje nástroj ha_manage_custom_tool, který umožňuje
+      AI asistentům vytvářet, spouštět, ukládat a mazat vlastní nástroje v jazyce
+      Python, když požadavek nezvládne žádný vestavěný nástroj. Kód běží v omezeném,
+      zabezpečeném sandboxu bez vlastního přístupu k souborovému systému nebo síti.
+      Samotné nástroje mají stejný přístup, jaký má samotný HA-MCP k HA REST API (api_get/api_post),
+      příkazům WebSocket (ws_send) a existujícím nástrojům MCP (call_tool), a mohou
       odstranit uložený nástroj (delete_saved_tool). Uložené nástroje se ve výchozím
-      nastavení ukládají do /data/saved_tools.json, takže přežijí restarty aplikace
-      (doplňku) a jsou viditelné pro každého klienta, který se může připojit. Známá
-      omezení naleznete v docs/beta.md. K projevům změn je vyžadován restart. VYŽADUJE,
-      aby byl výše uvedený hlavní přepínač „Enable beta features“ zapnutý (a to i
-      ve webovém rozhraní) – v opačném případě bude tento dílčí příznak za běhu ignorován
-      bez ohledu na jeho hodnotu zde.
+      nastavení ukládají do /data/saved_tools.json a jsou viditelné pro každého klienta,
+      který se může připojit. VAROVÁNÍ: Tento nástroj je záměrně široký a je navržen
+      tak, aby fungoval jako únikový východ. Dokáže téměř cokoliv, co správce může
+      provést v rozhraní Home Assistant, včetně změny nastavení HA-MCP. Není určen
+      k použití bez dozoru. Známá omezení naleznete v docs/beta.md.'
   enable_dashboard_screenshot:
     name: Povolit režim snímání obrazovky dashboardu (beta)
     description: 'BETA funkce — ve výchozím nastavení zakázána. Přidává nástroj ha_get_dashboard_screenshot

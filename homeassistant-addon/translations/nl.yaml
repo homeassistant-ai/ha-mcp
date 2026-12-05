@@ -79,15 +79,20 @@ configuration:
       Vereist herstart om van kracht te worden.
   redact_secrets:
     name: Geheimen redigeren
-    description: Verbergt geheimen in toolreacties voordat ze de AI-assistent bereiken.
-      App-optie (add-on) velden en integratievelden die als wachtwoord zijn gemarkeerd,
-      worden vervangen door een marker voor ingesteld/leeg (zodat "is dit credential
-      geconfigureerd?" beantwoordbaar blijft), en andere toolreacties worden opgeschoond
-      van geheime waarden die de server al heeft gezien (waarden korter dan 6 tekens
-      worden overgeslagen, omdat het vervangen van kleine fragmenten ongerelateerde
-      uitvoer zou beschadigen. Andere velden worden niet gedetecteerd, met uitzondering
-      van privésleutels in app-opties en de hieronder vermelde app-optienamen. Standaard
-      uitgeschakeld.
+    description: 'Verbergt geheimen in toolresponsen voordat ze de AI-assistent bereiken.
+      Deze worden vervangen door een ingesteld/leeg-markering (zodat "is deze inloggegevens
+      geconfigureerd?" beantwoordbaar blijft): app-optie (add-on) en integratievelden
+      die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
+      vermelde app-optienamen, webhook-ids en de encryptiesleutel van de Home Assistant-back-up.
+      Er worden geen andere geheimen gedetecteerd. Een op deze manier verborgen wachtwoord
+      of sleutel wordt ook verwijderd uit elke latere toolrespons (waarden korter
+      dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten
+      niet-gerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang
+      respecteren "Redact Secrets" of zichtbaarheid van entiteiten mogelijk niet consistent,
+      aangezien ze worden beschouwd als tools in de stijl van een nooduitgang. Een
+      gelezen bestand retourneert de bestands-tekst zoals opgeslagen, inclusief webhook-ids,
+      minus de wachtwoorden en sleutels die de server al heeft verborgen. Standaard
+      uitgeschakeld.'
   redact_app_option_keys:
     name: Extra app-optiesleutels om te verbergen
     description: Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden,

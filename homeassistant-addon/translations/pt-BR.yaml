@@ -82,15 +82,20 @@ configuration:
       Desativado por padrão. Requer reinício para ter efeito.
   redact_secrets:
     name: Ocultar Segredos
-    description: Oculta segredos das respostas de ferramentas antes que cheguem ao
-      assistente de IA. Opções do aplicativo (add-on) e campos de integração marcados
-      como senhas são substituídos por um marcador de definido/vazio (para que "esta
-      credencial está configurada?" continue respondível), e outras respostas de ferramentas
-      têm seus valores secretos limpos caso o servidor já os tenha visto (valores
-      com menos de 6 caracteres são ignorados, pois substituir fragmentos minúsculos
-      corromperia saídas não relacionadas). Outros campos não são detectados, exceto
-      chaves privadas em opções do aplicativo e os nomes de opções de aplicativo listados
-      abaixo. Desativado por padrão.
+    description: 'Oculta segredos nas respostas das ferramentas antes que cheguem
+      ao assistente de IA. Eles são substituídos por um marcador de definidos/vazios
+      (para que "esta credencial está configurada?" continue respondendo): opções
+      de app (add-on) e campos de integração marcados como senhas, chaves privadas
+      em opções de app, os nomes de opções de app listados abaixo, IDs de webhook
+      e a chave de criptografia de backup do Home Assistant. Nenhum outro segredo
+      é detectado. Uma senha ou chave ocultada dessa forma também é removida de todas
+      as respostas de ferramentas posteriores (valores com menos de 6 caracteres são
+      ignorados, pois substituir pequenos fragmentos corromperia saídas não relacionadas).
+      Ferramentas de acesso direto a arquivos podem não respeitar a Ocultação de Segredos
+      ou a visibilidade de entidades de forma consistente, pois são consideradas ferramentas
+      estilo válvula de escape. A leitura de arquivos retorna o texto do arquivo como
+      armazenado, incluindo IDs de webhook, menos as senhas e chaves que o servidor
+      já ocultou. Desativado por padrão.'
   redact_app_option_keys:
     name: Chaves de opção de aplicativo extras para ocultar
     description: Nomes de opções de aplicativo (add-on) para ocultar, como campos

@@ -83,15 +83,21 @@ configuration:
       Désactivé par défaut. Nécessite un redémarrage pour prendre effet.
   redact_secrets:
     name: Masquer les secrets
-    description: Masque les secrets dans les réponses des outils avant qu'ils n'atteignent
-      l'assistant IA. Les options de l'application (add-on) et les champs d'intégration
-      marqués comme mots de passe sont remplacés par un marqueur défini/vide (afin
-      que la question « ce identifiant est-il configuré ? » reste traitable), et les
-      autres réponses d'outils sont nettoyées des valeurs secrètes déjà vues par le
-      serveur (les valeurs de moins de 6 caractères sont ignorées, car le remplacement
-      de minuscules fragments corromprait des sorties sans rapport). Les autres champs
-      ne sont pas détectés, à l'exception des clés privées dans les options de l'application
-      et des noms d'options d'application listés ci-dessous. Désactivé par défaut.
+    description: 'Masque les secrets des réponses des outils avant qu''ils n''atteignent
+      l''assistant IA. Ceux-ci sont remplacés par un marqueur défini/vide (afin que
+      « ce mot de passe est-il configuré ? » reste traitable) : les options d''app
+      (add-on) et les champs d''intégration marqués comme mots de passe, les clés
+      privées dans les options d''app, les noms d''options d''app listés ci-dessous,
+      les identifiants de webhook et la clé de chiffrement des sauvegardes Home Assistant.
+      Aucun autre secret n''est détecté. Un mot de passe ou une clé ainsi masqué est
+      également supprimé de toutes les réponses d''outils ultérieures (les valeurs
+      de moins de 6 caractères sont ignorées, car le remplacement de minuscules fragments
+      corromprait des sorties sans rapport). Les outils d''accès direct aux fichiers
+      peuvent ne pas respecter de manière cohérente le masquage des secrets ou la
+      visibilité des entité, car ils sont considérés comme des outils de type porte
+      de secours. Une lecture de fichier renvoie le texte du fichier tel qu''il est
+      stocké, identifiants de webhook compris, moins les mots de passe et les clés
+      que le serveur a déjà masqués. Désactivé par défaut.'
   redact_app_option_keys:
     name: Clés d'options d'application supplémentaires à masquer
     description: Noms d'options de l'application (add-on) à masquer comme les champs

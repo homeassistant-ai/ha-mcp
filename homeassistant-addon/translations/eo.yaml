@@ -77,15 +77,19 @@ configuration:
       Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
-      Opcioj de la aplikaĵo (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj
-      estas anstataŭigitaj per indikilo pri difinita/malplena valoro (por ke la demando
-      "ĉu ĉi tiu akreditaĵo estas agordita?" restu respondo-kapabla), kaj aliaj ilaj
-      respondoj estas purigitaj de sekretaj valoroj jam viditaj de la servilo (valoroj
-      pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn
-      koruptus nerilatan eliron). Aliaj kampoj ne estas detektitaj, krom privataj
-      ŝlosiloj en aplikaĵaj opcioj kaj la nomoj de aplikaĵaj opcioj listigitaj sube.
-      Malŝaltita defaŭlte.
+    description: 'Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
+      Ĉi tiuj estas anstataŭigitaj per agordita/malplena indikilo (do "ĉu ĉi tiu akreditaĵo
+      estas agordita?" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj
+      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de
+      app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home
+      Assistant-sekurkopio. Neniu alia sekreto estas detektita. Pasvorto aŭ ŝlosilo
+      kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo (valoroj pli
+      mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn
+      difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne konsekvence
+      observas kaŝadon de sekretoj aŭ videblecon de entoj, ĉar ili estas konsiderataj
+      kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran tekston kiel stokitan,
+      inkluzive de webhook-identigiloj, minus la pasvortoj kaj ŝlosiloj kiujn la servilo
+      jam kaŝis. Malŝaltita defaŭlte.'
   redact_app_option_keys:
     name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
     description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,
