@@ -128,26 +128,27 @@ class TestRefusedBeforeDispatch:
         assert token_calls == []
         assert _state_listeners(hass) == before
 
-    async def test_one_unknown_service_stops_the_whole_batch(
+    async def test_an_unknown_service_fails_only_its_own_op(
         self, hass: HomeAssistant, component_ws: Any
     ) -> None:
-        """An unknown service anywhere in the batch is reported as not found
-        and nothing in the batch runs."""
+        """Core refuses an unknown service for that op alone: the other ops in
+        the batch still run, and each reports its own outcome."""
         devices = await set_up_devices(hass, {"light.a": "off"})
         before = _state_listeners(hass)
 
-        reply = await ws_call(
+        res = await _bulk(
             component_ws,
-            WS_BULK_CALL_SERVICE,
             operations=[
                 _turn_on("light.a"),
                 {"domain": "light", "service": "does_not_exist"},
             ],
         )
 
-        assert not reply["success"]
-        assert reply["error"]["translation_key"] == "service_not_found"
-        assert devices.calls == []
+        assert len(devices.calls) == 1
+        ran, refused = res["operations"]
+        assert ran["dispatched"] is True
+        assert refused["dispatched"] is False
+        assert "ServiceNotFound" in refused["error"]
         assert _state_listeners(hass) == before
 
 

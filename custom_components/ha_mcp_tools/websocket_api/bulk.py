@@ -11,9 +11,9 @@ from homeassistant.core import HomeAssistant
 from .call_service import (
     _call_service_transition,
     _confirmable_entity_ids,
-    _guard_call_service_target,
     _match_immediate,
     _post_state,
+    _refuse_reserved_domain,
     _register_transition_waiter,
 )
 from .constants import CALL_SERVICE_DEFAULT_TIMEOUT
@@ -32,8 +32,8 @@ def _do_bulk_call_service(
 ) -> dict[str, Any]:
     """Pure sync formatter for ``bulk_call_service``.
 
-    Like :func:`_do_call_service`, ALL of the work — the per-op D1 domain block,
-    the ``ServiceNotFound`` checks, the expected-aware register-before-fire pass, the
+    Like :func:`_do_call_service`, ALL of the work — the D1 domain block, the
+    expected-aware register-before-fire pass, the
     dispatches, the per-op immediate-match, and the one bounded batch wait — happens
     in the async :func:`_bulk_call_service_prep`, which hands the finished envelope in
     as ``result``. This function only returns it, so no awaiting / blocking work runs
@@ -53,12 +53,12 @@ async def _bulk_call_service_prep(
     load-bearing:
 
     1. **D1 batch fail-closed (security-critical).** Run
-       :func:`_guard_call_service_target` for EVERY operation FIRST — before any
+       :func:`_refuse_reserved_domain` for EVERY operation FIRST — before any
        pre-state read, listener, or dispatch. A single op targeting the
-       ``ha_mcp_tools`` domain (or an unknown service) makes the WHOLE frame raise:
-       no partial batch is dispatched, so no ``ha_mcp_tools.*`` op can ever slip
-       through in a batch (register-before-fire + all-guards-first means a refused
-       op aborts before any real write lands).
+       ``ha_mcp_tools`` domain makes the WHOLE frame raise: no partial batch is
+       dispatched, so no ``ha_mcp_tools.*`` op can ever slip through in a batch.
+       An unknown service is Core's ``ServiceNotFound`` from that op's own
+       ``async_call``, recorded on the op like any other per-op failure.
     2. Pre-state capture for every op's ``entity_ids`` (synchronous in-memory).
     3. Register ALL expected-aware confirmation listeners in one pass BEFORE any
        dispatch (each op's ``expected_state`` hint governs its waiter); every
@@ -66,7 +66,7 @@ async def _bulk_call_service_prep(
     4. Dispatch: ``parallel`` fans the ``async_call``s out through
        :func:`asyncio.gather` with ``return_exceptions=True`` so one op's failure
        does not abort the others (its exception is recorded on that op, NOT raised —
-       UNLIKE the step-1 guards, which DO raise the whole frame pre-dispatch);
+       UNLIKE the step-1 guard, which DOES raise the whole frame pre-dispatch);
        ``parallel=False`` awaits them in order. Each op flips its own ``dispatched``
        flag the moment its ``async_call`` returns.
     5. Immediate-match per dispatched op (:func:`_bulk_match_immediate`) — an
@@ -82,10 +82,9 @@ async def _bulk_call_service_prep(
     timeout = msg.get("timeout", CALL_SERVICE_DEFAULT_TIMEOUT)
 
     # 1. D1 batch fail-closed: guard EVERY op before ANY pre-state / listener /
-    #    dispatch. A refused op (``ha_mcp_tools`` domain or unknown service) raises
-    #    the whole frame here, so nothing in the batch is ever dispatched partially.
+    #    dispatch. An ``ha_mcp_tools`` op raises the whole frame here.
     for op in operations:
-        _guard_call_service_target(hass, op["domain"], op["service"])
+        _refuse_reserved_domain(op["domain"])
 
     # 2. Normalize + pre-state capture (synchronous in-memory reads) per op.
     ops = [_bulk_op_record(hass, op, wait=wait) for op in operations]
@@ -227,7 +226,7 @@ async def _bulk_dispatch_all(
     op (``error`` set, ``dispatched`` left ``False``) and the others still run;
     ``parallel=False`` awaits them in order, catching each op's failure the same way.
     Neither mode propagates a per-op dispatch error — that is the whole point of the
-    batch (UNLIKE the pre-dispatch D1/ServiceNotFound guards, which DO raise).
+    batch (UNLIKE the pre-dispatch D1 guard, which DOES raise).
     """
     import asyncio
 
