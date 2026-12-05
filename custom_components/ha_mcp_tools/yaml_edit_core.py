@@ -21,10 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import IntegrationNotFound
-from homeassistant.requirements import (
-    RequirementsNotFound,
-    async_get_integration_with_requirements,
-)
+from homeassistant.requirements import async_get_integration_with_requirements
 
 from .config_file_items import _LOAD_ERRORS
 from .websocket_api.flow_domains import _flow_helper_domains
@@ -167,7 +164,8 @@ async def core_refusal(
         integration = await async_get_integration_with_requirements(
             hass, cv.domain_key(top_key)
         )
-    except (*_LOAD_ERRORS, IntegrationNotFound, RequirementsNotFound):
+    # RequirementsNotFound is a HomeAssistantError, one of _LOAD_ERRORS.
+    except (*_LOAD_ERRORS, IntegrationNotFound):
         return None
     conf = {top_key: loaded.get(top_key) or {}}
     info = await async_process_component_config(hass, conf, integration)

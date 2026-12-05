@@ -673,6 +673,14 @@ class TestHandleEditYamlConfigSingleKey:
             translation_key="dismissed",
         )
         ir.async_ignore_issue(hass, "template", "dismissed", True)
+        ir.async_create_issue(
+            hass,
+            "time_date",
+            "unrelated",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="unrelated",
+        )
 
         result = await edit_yaml(
             {

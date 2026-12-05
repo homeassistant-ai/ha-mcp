@@ -22,6 +22,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.requirements import RequirementsNotFound
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools import yaml_edit_core
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -765,25 +766,66 @@ async def test_a_configuration_home_assistant_loads_checks_ok(
     assert "config_check_warnings" not in result
 
 
-async def test_a_platform_whose_requirements_do_not_install_is_written(
-    hass: HomeAssistant, tool: YamlConfigTools, monkeypatch: pytest.MonkeyPatch
+async def test_a_key_with_a_label_is_validated_by_its_integration(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Core records a requirement that does not install as a load failure, not
-    a validation error; it is left to the post-write check."""
-    real = hass_config.async_get_integration_with_requirements
+    """Core reads the platforms under ``sensor extra:`` as ``sensor:`` ones."""
+    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "sensor extra")
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            yaml_path="sensor extra",
+            action="add",
+            content="- platform: statistics\n  name: no_source\n",
+        )
+
+    assert "Home Assistant refuses this configuration" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("module", "missing", "key", "content"),
+    [
+        pytest.param(
+            hass_config,
+            "time_date",
+            "sensor",
+            "- platform: time_date\n",
+            id="platform",
+        ),
+        pytest.param(
+            yaml_edit_core,
+            "shell_command",
+            "shell_command",
+            "ring: echo ring\n",
+            id="integration",
+        ),
+    ],
+)
+async def test_an_integration_whose_requirements_do_not_install_is_written(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    monkeypatch: pytest.MonkeyPatch,
+    module: Any,
+    missing: str,
+    key: str,
+    content: str,
+) -> None:
+    """A requirement that does not install is a load failure, not a
+    validation error; it is left to the post-write check."""
+    real = module.async_get_integration_with_requirements
 
     async def _no_requirements(hass: HomeAssistant, domain: str) -> Any:
-        if domain == "time_date":
+        if domain == missing:
             raise RequirementsNotFound(domain, ["unreachable==1"])
         return await real(hass, domain)
 
     monkeypatch.setattr(
-        hass_config, "async_get_integration_with_requirements", _no_requirements
+        module, "async_get_integration_with_requirements", _no_requirements
     )
 
-    result = await tool.ha_config_set_yaml(
-        yaml_path="sensor", action="add", content="- platform: time_date\n"
-    )
+    result = await tool.ha_config_set_yaml(yaml_path=key, action="add", content=content)
 
     assert result["written"] is True
 
@@ -804,6 +846,36 @@ def _record_reloads(hass: HomeAssistant, domain: str, fail: bool = False) -> lis
 
     hass.services.async_register(domain, "reload", _reload)
     return calls
+
+
+@pytest.mark.parametrize(
+    ("key", "content"),
+    [
+        pytest.param("sensor", "platform: time_date\n", id="single entry"),
+        pytest.param(
+            "sensor extra",
+            "- platform: time_date\n- platform: time_date\n  display_options: [date]\n",
+            id="labelled key, platform twice",
+        ),
+    ],
+)
+async def test_each_platform_the_key_names_is_reloaded_once(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    content: str,
+) -> None:
+    """Core reads a single entry as a list of one, and a labelled key (an
+    operator's extra key) as the key itself."""
+    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", key)
+    calls = _record_reloads(hass, "time_date")
+
+    result = await tool.ha_config_set_yaml(yaml_path=key, action="add", content=content)
+
+    assert result["reload_service"] == "time_date.reload"
+    assert calls == ["reload"]
 
 
 async def test_a_platform_entry_is_reloaded_only_by_an_integration_with_that_platform(
