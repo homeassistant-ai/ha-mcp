@@ -287,16 +287,17 @@ integration's entry is matched on its title, its config is withheld as
 `options_withheld: custom_integration` (the component's own marker), and the
 result is `partial`.
 
-Where Core ships its own presentation of something a tool returns, the
-component runs it instead of the server copying how Core looks the texts
-up: a flow step's title, field labels and help, errors, menu labels and
-progress, create-entry and abort texts come from Core's flow formatter
-(`homeassistant.components.llm.flow.format_result`) through the
-`ha_mcp_tools/flow_format` bridge (capability `flow_format`), called in
-process and never through Core's LLM API. What it does not present (a
-submit label, menu option descriptions, a select's option labels) is added
-from Core's strings, and an install without the component gets the strings
-lookup it had before.
+Where Core ships its own tool or presentation for something a tool does, the
+component calls it instead of the server rebuilding it. Core's LLM tools are
+called in process through Core's LLM API (`llm.async_get_api` with
+`LLM_API_HOME_ASSISTANT`, then `async_call_tool`), which works with no
+`mcp_server` entry and no conversation agent. What must never be required is
+Home Assistant's own MCP server being set up: a tool does not reach Core
+through it. Core's answer is returned whole. What Core does not present is
+added beside its keys by the component, from Core's translations; nothing of
+Core's is renamed, flattened or filtered on the way. An installation without
+the component gets what Core's REST or WebSocket API serves, as served, and a
+warning that the rest needs the component.
 
 Home Assistant's flows (config, options, reconfigure, subentry) are answered
 one step per tool call, as the frontend's dialog runs them: the tool returns

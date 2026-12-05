@@ -20,6 +20,22 @@ from ...utilities.wait_helpers import wait_for_tool_result
 logger = logging.getLogger(__name__)
 
 
+def _stored_fields(fields: list[dict]) -> dict[str, dict]:
+    """A described form's fields by the config key ha-form stores each under:
+    an unnamed or ``flatten`` group's fields sit beside its siblings, a named
+    group's under its own name."""
+    stored: dict[str, dict] = {}
+    for field in fields:
+        children = field.get("schema")
+        if isinstance(children, list) and (
+            not field.get("name") or field.get("flatten")
+        ):
+            stored.update(_stored_fields(children))
+        elif field.get("name"):
+            stored[field["name"]] = field
+    return stored
+
+
 @pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_card_fields_come_from_the_card_editor(mcp_client):
@@ -42,8 +58,8 @@ async def test_card_fields_come_from_the_card_editor(mcp_client):
         timeout=90,
         description="built-in card production first-use initialization",
     )
-    fields = {f["name"]: f for f in tile["fields"]}
-    assert fields["entity"]["type"] == "entity"
+    fields = _stored_fields(tile["fields"])
+    assert "entity" in fields["entity"]["selector"]
     assert fields["color"]["description"], fields["color"]
     assert tile["description"]
 
@@ -187,7 +203,7 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
             {"card_type": "custom:e2e-custom-card", "describe": True},
         )
         assert card["fields"] == [
-            {"name": "entity", "required": True, "type": "entity"}
+            {"name": "entity", "required": True, "selector": {"entity": {}}}
         ]
         assert card["field_coverage"] == "partial"
         assert "editor-only" in card["note"]
@@ -462,7 +478,7 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
             "ha_config_get_dashboard", {"describe": True, "card_type": card_type}
         )
         assert result["fields"], card_type
-        descriptions[card_type] = {field["name"]: field for field in result["fields"]}
+        descriptions[card_type] = _stored_fields(result["fields"])
     for card_type in ("tile", "shortcut"):
         assert (
             not {"content", "interactions", "content_layout"}
@@ -472,20 +488,20 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
     assert "text_only" in descriptions["markdown"]
     assert not {"style", "actions_warning"} & descriptions["markdown"].keys()
     assert "show_severity" not in descriptions["gauge"]
-    assert {field["name"] for field in descriptions["gauge"]["severity"]["fields"]} == {
+    assert {field["name"] for field in descriptions["gauge"]["severity"]["schema"]} == {
         "green",
         "yellow",
         "red",
     }
     assert "entity" in descriptions["entity"]
     alarm = descriptions["alarm-panel"]
-    assert alarm["entity"]["required"] and alarm["entity"]["type"] == "entity"
-    assert alarm["entity"]["domain"] == "alarm_control_panel"
-    assert alarm["states"]["type"] == "select" and alarm["states"]["options"]
+    assert alarm["entity"]["required"]
+    assert alarm["entity"]["selector"]["entity"]["domain"] == "alarm_control_panel"
+    assert alarm["states"]["selector"]["select"]["options"]
     sensor = descriptions["sensor"]
-    assert sensor["detail"]["type"] == "number"
+    assert "number" in sensor["detail"]["selector"]
     assert "min" not in sensor and "max" not in sensor
-    assert {field["name"] for field in sensor["limits"]["fields"]} == {"min", "max"}
+    assert {field["name"] for field in sensor["limits"]["schema"]} == {"min", "max"}
     path = "card-fields-" + uuid4().hex[:8]
     try:
         result = await mcp.call_tool_success(
@@ -553,7 +569,7 @@ async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage
         result = await mcp.call_tool_success(
             "ha_config_get_dashboard", {"describe": True, "card_type": card_type}
         )
-        assert names <= {field["name"] for field in result["fields"]}, result
+        assert names <= _stored_fields(result["fields"]).keys(), result
         assert result["field_coverage"] == "partial"
         assert "additional options" in result["note"]
     for card_type in (

@@ -33,6 +33,7 @@ from ha_mcp.config_registry import (
     ADVANCED_SETTINGS_FIELDS as ADVANCED_SETTINGS_FIELDS,
     BACKUP_OVERRIDE_FIELDS as BACKUP_OVERRIDE_FIELDS,
     BETA_FEATURE_FIELDS as BETA_FEATURE_FIELDS,
+    EXTERNAL_ONLY_FEATURE_FIELDS as EXTERNAL_ONLY_FEATURE_FIELDS,
     FEATURE_FLAG_FIELDS as FEATURE_FLAG_FIELDS,
     BackupOverrideField as BackupOverrideField,
     FeatureFlagField as FeatureFlagField,
@@ -68,6 +69,7 @@ __all__ = [
     "_settings",
     "get_backup_setting_origin",
     "get_embedded_config_dir",
+    "offered_feature_flags",
     "get_feature_flag_origin",
     "get_global_settings",
     "get_settings",
@@ -179,6 +181,18 @@ def is_embedded_mode() -> bool:
     app (add-on) build.
     """
     return bool(_EMBEDDED_CONNECTION)
+
+
+def offered_feature_flags() -> tuple[FeatureFlagField, ...]:
+    """The feature flags this server offers for reading and saving. The
+    embedded server leaves out the ones only an external server has."""
+    if not is_embedded_mode():
+        return FEATURE_FLAG_FIELDS
+    return tuple(
+        row
+        for row in FEATURE_FLAG_FIELDS
+        if row.field not in EXTERNAL_ONLY_FEATURE_FIELDS
+    )
 
 
 def get_embedded_config_dir() -> str | None:
