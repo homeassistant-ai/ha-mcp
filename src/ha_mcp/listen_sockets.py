@@ -33,8 +33,11 @@ def wildcard_listen_sockets(host: str, port: int) -> list[ListenSocket] | None:
         return None
     sockets: list[ListenSocket] = []
     try:
-        for family, kind, proto, _name, address in socket.getaddrinfo(
-            None, port, socket.AF_UNSPEC, socket.SOCK_STREAM, 0, socket.AI_PASSIVE
+        for family, kind, proto, _name, address in sorted(
+            socket.getaddrinfo(
+                None, port, socket.AF_UNSPEC, socket.SOCK_STREAM, 0, socket.AI_PASSIVE
+            ),
+            key=lambda info: info[0] != socket.AF_INET,
         ):
             try:
                 sock = ListenSocket(family, kind, proto)

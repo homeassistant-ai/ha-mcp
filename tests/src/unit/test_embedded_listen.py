@@ -196,7 +196,7 @@ async def test_busy_port_reads_as_a_startup_exit(
 ) -> None:
     _require_ipv6_loopback()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as taken:
-        taken.bind(("127.0.0.1", 0))
+        taken.bind(("0.0.0.0", 0))
         taken.listen()
         options = {
             OPT_BIND_HOST: BIND_HOST_ALL,
