@@ -2,8 +2,8 @@
 
 Turns Home Assistant's answers to a flow submit (a 400/422 body, a form
 with ``errors``, an ``abort`` step) into structured ``ToolError``s, and holds
-the reconfigure outcome vocabulary those errors carry and the check of the
-reconfigure arguments.
+the reconfigure outcome vocabulary those errors carry, and the checks of
+ha_set_integration's reconfigure and mode arguments.
 """
 
 import logging

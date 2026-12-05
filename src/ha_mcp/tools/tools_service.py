@@ -31,7 +31,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..read_only import require_write_access
+from ..read_only import RADIO_READS, require_write_access
 from ..utils.entity_membership import normalize_member_entity_ids
 from .backup_access import guard_snapshot_route
 from .bulk_selector import (
@@ -60,6 +60,7 @@ from .helpers import (
     register_tool_methods,
 )
 from .integration_ws_commands import (
+    raise_unanswered,
     refuse_gated_service,
     refuse_raw_ws_data,
     released_command_warnings,
@@ -664,7 +665,7 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # confirmation hint.
 
 
-# One-shot WS commands that re-enter Home Assistant's service invocation. Through
+# WS commands that re-enter Home Assistant's service invocation. Through
 # the escape hatch they would bypass the service-mode guards (notably the reserved
 # ha_mcp_tools domain block), so they are rejected; the refusal names the tools.
 _WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
@@ -1124,6 +1125,17 @@ class ServiceTools(EventCallMixin):
         except ToolError:
             raise
         except Exception as e:
+            if isinstance(e, HomeAssistantConnectionError) and not isinstance(
+                e, HomeAssistantCommandNotSent
+            ):  # sent, but no answer
+                raise_unanswered(
+                    command_type,
+                    e,
+                    command_type in RADIO_READS,
+                    {"ws_command": command_type},
+                    "A radio command that answers once its work is done "
+                    "takes ha_manage_radio(timeout=<seconds>)",
+                )
             exception_to_structured_error(
                 e,
                 context={"ws_command": command_type},
@@ -1856,9 +1868,7 @@ class ServiceTools(EventCallMixin):
         Some Home Assistant operations are WebSocket-only commands, not
         registered services. Pass ``ws_command`` (instead of domain/service) to
         send one no dedicated tool covers, with its parameters in ``data``:
-        ha_call_service(ws_command="<command type>", data={...}). Events after
-        the answer are not collected, and the other service parameters
-        (entity_id, return_response, etc.) don't apply.
+        ha_call_service(ws_command="<command type>", data={...}).
 
         Unavailable in Read Only Mode, including read-like services and WebSocket
         commands. Use dedicated read tools while that mode is enabled.

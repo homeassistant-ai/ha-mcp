@@ -262,6 +262,30 @@ class TestSend:
         await tools.ha_set_integration(entry_id=entry.entry_id, enabled=False)
         assert manager.list_snapshots() != []
 
+    async def test_ws_timeout_is_the_commands_wait(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        entry = await _add_entry(hass, monkeypatch)
+
+        with patch.object(
+            core_client,
+            "send_websocket_message",
+            wraps=core_client.send_websocket_message,
+        ) as send:
+            await IntegrationTools(core_client).ha_set_integration(
+                entry_id=entry.entry_id, ws_command="knx/get_base_data", ws_timeout=7
+            )
+
+        [sent] = [
+            call.args[0]
+            for call in send.await_args_list
+            if call.args[0]["type"] == "knx/get_base_data"
+        ]
+        assert sent["_wait_timeout"] == 7
+
     @pytest.mark.parametrize(
         "ws_data",
         [{"type": "call_service"}, {"id": 1}, {"_wait_timeout": 0}],
@@ -423,6 +447,16 @@ class TestSend:
                 "knx",
                 {"entry_settings": {"pref_disable_polling": True}, "confirm": True},
                 "drop confirm",
+            ),
+            (
+                "knx",
+                {"entry_settings": {"pref_disable_polling": True}, "ws_listen": 5},
+                "drop ws_listen",
+            ),
+            (
+                "knx",
+                {"entry_settings": {"pref_disable_polling": True}, "ws_timeout": 5},
+                "drop ws_timeout",
             ),
             (
                 "knx",

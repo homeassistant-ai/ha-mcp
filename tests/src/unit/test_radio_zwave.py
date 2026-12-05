@@ -267,28 +267,32 @@ async def test_a_refused_inclusion_still_releases_its_subscription(
 
 
 @pytest.mark.parametrize(
-    ("event", "hinted"),
+    ("event", "hint"),
     [
         (
             {
                 "event": "grant security classes",
                 "requested": {"securityClasses": [0, 1], "clientSideAuth": False},
             },
-            True,
+            "zwave_js/grant_security_classes",
         ),
-        ({"event": "inclusion started", "strategy": InclusionStrategy.DEFAULT}, False),
+        (
+            {"event": "validate dsk and enter pin", "dsk": "12345"},
+            "zwave_js/validate_dsk_and_enter_pin",
+        ),
+        ({"event": "inclusion started", "strategy": InclusionStrategy.DEFAULT}, None),
     ],
-    ids=["prompt", "other_event"],
+    ids=["grant_prompt", "dsk_prompt", "other_event"],
 )
 async def test_an_s2_hint_follows_cores_prompt_event(
     radio: RadioTools,
     entry: MockConfigEntry,
     server: MagicMock,
     event: dict[str, Any],
-    hinted: bool,
+    hint: str | None,
 ) -> None:
-    """The hint comes only with Core's own prompt among the collected events,
-    not with any other event of the inclusion."""
+    """Each of Core's prompts among the collected events brings the hint
+    that answers it, and no other; any other event of the inclusion none."""
     answer = server.async_send_command.side_effect
 
     async def begin(message: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
@@ -309,7 +313,9 @@ async def test_an_s2_hint_follows_cores_prompt_event(
     assert out["result"] is True
     assert [e["event"] for e in out["events"]] == [event["event"]]
     assert "Pass listen=<seconds>" in out["warnings"][0]
-    assert any("grant_security_classes" in w for w in out["warnings"]) is hinted
+    hints = [w for w in out["warnings"] if w.startswith("The device waits")]
+    assert len(hints) == (hint is not None)
+    assert all(hint in w for w in hints)
 
 
 async def test_events_past_the_cap_are_dropped_oldest_first(

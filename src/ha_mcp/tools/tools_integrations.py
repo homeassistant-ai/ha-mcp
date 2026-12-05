@@ -1359,8 +1359,9 @@ class IntegrationTools:
                 ge=1,
                 le=600,
                 description=(
-                    "Seconds to wait for the ws_command's answer (default 30); "
-                    "one that answers once its work is done can need minutes."
+                    "Seconds to wait for the ws_command's answer (default 30). "
+                    "One that answers once its work is done can need minutes; "
+                    "a change with no answer in time is reported as unverified."
                 ),
             ),
         ] = None,
@@ -1422,7 +1423,7 @@ class IntegrationTools:
         - Log level: log_level + domain (or entry_id) — sets how much the
           integration logs; read it back with ha_get_integration's log_level.
         - Integration command: entry_id + ws_command (+ ws_data, ws_listen,
-          confirm) — what the integration's panel sends (KNX project, entities, telegrams).
+          ws_timeout, confirm) — what the integration's panel sends (KNX project, entities, telegrams).
           Home Assistant marks none of these commands as read-only, so a read
           such as knx/get_knx_project goes through this tool too.
         - Entry settings: entry_id (+ subentry_id) + entry_settings.
@@ -1532,14 +1533,13 @@ class IntegrationTools:
                         "abort": abort,
                     },
                 )
-            ws_mode = (
-                ws_command,
-                ws_data,
-                ws_timeout,
-                ws_listen or None,
-                confirm or None,
-            )
-            if any(value is not None for value in ws_mode):
+            if (
+                ws_command is not None
+                or ws_data is not None
+                or ws_timeout is not None
+                or ws_listen
+                or confirm
+            ):
                 reject_ws_command_conflicts(
                     entry_id,
                     ws_command,

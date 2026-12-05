@@ -321,6 +321,37 @@ async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
     assert "still held its subscription after its answer" in result["warnings"][0]
 
 
+async def test_cores_own_warnings_come_back(tools: ServiceTools) -> None:
+    """render_template reports an undefined variable as a warning of its own."""
+    result = await tools.ha_call_service(
+        ws_command="render_template",
+        data={"template": "{{ foo }}x", "report_errors": True},
+    )
+
+    assert result["result"] == "x"
+    assert any("'foo' is undefined" in w for w in result["warnings"])
+
+
+async def test_a_command_core_does_not_answer_in_time_is_unverified(
+    hass: HomeAssistant,
+    tools: ServiceTools,
+    issues: ir.IssueRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sent, but no answer: the change may have been made, so the reply says
+    so and does not suggest a retry."""
+    data = {"domain": "sun", "issue_id": "stale", "ignore": True}
+
+    async with unanswered(hass, "repairs/ignore_issue", monkeypatch):
+        with pytest.raises(ToolError) as excinfo:
+            await tools.ha_call_service(ws_command="repairs/ignore_issue", data=data)
+
+    body = error_body(excinfo)
+    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["status"] == "applied_but_unverified"
+    assert not any("Retry" in s for s in body["error"]["suggestions"])
+
+
 async def test_a_release_without_an_answer_is_reported(
     hass: HomeAssistant,
     tools: ServiceTools,

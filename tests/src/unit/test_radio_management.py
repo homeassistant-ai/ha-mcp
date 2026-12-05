@@ -94,18 +94,27 @@ def _diagnostics(active_fabric_index: int) -> NodeDiagnostics:
     )
 
 
+async def _remove_fabric(
+    radio: RadioTools, device_id: str, **kwargs: Any
+) -> dict[str, Any]:
+    """A confirmed removal of fabric 2 from the node."""
+    result: dict[str, Any] = await radio.ha_manage_radio(
+        radio="matter",
+        command="matter/remove_matter_fabric",
+        data={"device_id": device_id, "fabric_index": 2},
+        confirm=True,
+        **kwargs,
+    )
+    return result
+
+
 async def test_a_confirmed_fabric_removal_reaches_the_node(
     radio: RadioTools, matter_server: MagicMock, device_id: str
 ) -> None:
     """Another controller's fabric: Core removes it."""
     matter_server.node_diagnostics = AsyncMock(return_value=_diagnostics(1))
 
-    out = await radio.ha_manage_radio(
-        radio="matter",
-        command="matter/remove_matter_fabric",
-        data={"device_id": device_id, "fabric_index": 2},
-        confirm=True,
-    )
+    out = await _remove_fabric(radio, device_id)
 
     assert out["success"] is True
     matter_server.remove_matter_fabric.assert_awaited_once_with(
@@ -121,12 +130,7 @@ async def test_removing_home_assistants_own_fabric_is_refused(
     matter_server.node_diagnostics = AsyncMock(return_value=_diagnostics(2))
 
     with pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(
-            radio="matter",
-            command="matter/remove_matter_fabric",
-            data={"device_id": device_id, "fabric_index": 2},
-            confirm=True,
-        )
+        await _remove_fabric(radio, device_id)
 
     assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
     assert "ha_remove_device" in error_of(exc)["message"]
@@ -140,14 +144,73 @@ async def test_a_fabric_removal_without_diagnostics_is_not_sent(
     matter_server.node_diagnostics = AsyncMock(side_effect=RuntimeError("offline"))
 
     with pytest.raises(ToolError) as exc:
+        await _remove_fabric(radio, device_id)
+
+    assert "fabric removal was not sent" in error_of(exc)["message"]
+    matter_server.remove_matter_fabric.assert_not_awaited()
+
+
+@pytest.mark.parametrize("missing", ["device_id", "fabric_index"])
+async def test_a_removal_missing_a_key_is_cores_schema_error(
+    radio: RadioTools, matter_server: MagicMock, device_id: str, missing: str
+) -> None:
+    """Without either key: no diagnostics read, Core names the missing key."""
+    matter_server.node_diagnostics = AsyncMock(return_value=_diagnostics(1))
+    data = {"device_id": device_id, "fabric_index": 2}
+    del data[missing]
+
+    with pytest.raises(ToolError) as exc:
         await radio.ha_manage_radio(
             radio="matter",
             command="matter/remove_matter_fabric",
-            data={"device_id": device_id, "fabric_index": 2},
+            data=data,
             confirm=True,
         )
 
+    assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert missing in error_of(exc)["message"]
+    matter_server.node_diagnostics.assert_not_awaited()
+
+
+async def test_an_unread_fabric_index_sends_nothing(
+    radio: RadioTools, matter_server: MagicMock, device_id: str
+) -> None:
+    """An unread fabric attribute reads as its default 0: the own fabric is
+    unknown, so nothing is sent."""
+    matter_server.node_diagnostics = AsyncMock(return_value=_diagnostics(0))
+
+    with pytest.raises(ToolError) as exc:
+        await _remove_fabric(radio, device_id)
+
     assert "fabric removal was not sent" in error_of(exc)["message"]
+    matter_server.remove_matter_fabric.assert_not_awaited()
+
+
+async def test_unanswered_diagnostics_send_nothing_and_get_the_callers_wait(
+    radio: RadioTools,
+    core_client: HomeAssistantClient,
+    matter_server: MagicMock,
+    device_id: str,
+) -> None:
+    """The diagnostics read waits as long as the removal would, and without
+    its answer the removal is not sent."""
+    answer = asyncio.Event()
+
+    async def unanswered(**_: Any) -> None:
+        await answer.wait()
+
+    matter_server.node_diagnostics.side_effect = unanswered
+    try:
+        with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
+            await _remove_fabric(radio, device_id, timeout=1.0)
+    finally:
+        answer.set()
+
+    assert error_of(exc)["code"] == "TIMEOUT_OPERATION"
+    assert "fabric removal was not sent" in error_of(exc)["message"]
+    [read] = [call.args[0] for call in sent.await_args_list]
+    assert read["type"] == "matter/node_diagnostics"
+    assert read["_wait_timeout"] == 1.0
     matter_server.remove_matter_fabric.assert_not_awaited()
 
 
@@ -226,38 +289,48 @@ async def test_a_write_that_gets_no_answer_may_have_been_applied(
     body = error_body(exc)
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert body["status"] == "applied_but_unverified"
+    assert any("timeout=<seconds>" in s for s in body["error"]["suggestions"])
 
 
-@pytest.mark.parametrize("timeout", [None, 1.0], ids=["default", "longer"])
-async def test_a_commissioning_answers_within_the_wait_it_gets(
-    radio: RadioTools,
-    matter_server: MagicMock,
-    device_id: str,
-    monkeypatch: pytest.MonkeyPatch,
-    timeout: float | None,
-) -> None:
-    """Core answers matter/commission only once the device is commissioned:
-    past the default wait the outcome is unverified, a longer wait gets it."""
+@pytest.fixture
+def slow_commissioning(
+    matter_server: MagicMock, device_id: str, monkeypatch: pytest.MonkeyPatch
+) -> MagicMock:
+    """Core answers matter/commission only once the device is commissioned,
+    here after 0.3 s, past a default wait cut to 0.1 s (matter set up)."""
     monkeypatch.setattr(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 0.1)
 
     async def commission(*_: Any, **__: Any) -> None:
         await asyncio.sleep(0.3)
 
     matter_server.commission_with_code.side_effect = commission
-    commission_args: dict[str, Any] = {
-        "radio": "matter",
-        "command": "matter/commission",
-        "data": {"code": "MT:Y.K90"},
-        "timeout": timeout,
-    }
+    return matter_server
 
-    if timeout is None:
-        with pytest.raises(ToolError) as exc:
-            await radio.ha_manage_radio(**commission_args)
-        assert error_body(exc)["status"] == "applied_but_unverified"
-    else:
-        assert (await radio.ha_manage_radio(**commission_args))["success"] is True
-    matter_server.commission_with_code.assert_awaited_once()
+
+async def test_a_commissioning_past_the_default_wait_is_unverified(
+    radio: RadioTools, slow_commissioning: MagicMock
+) -> None:
+    with pytest.raises(ToolError) as exc:
+        await radio.ha_manage_radio(
+            radio="matter", command="matter/commission", data={"code": "MT:Y.K90"}
+        )
+
+    assert error_body(exc)["status"] == "applied_but_unverified"
+    slow_commissioning.commission_with_code.assert_awaited_once()
+
+
+async def test_a_commissioning_with_a_longer_timeout_gets_its_answer(
+    radio: RadioTools, slow_commissioning: MagicMock
+) -> None:
+    out = await radio.ha_manage_radio(
+        radio="matter",
+        command="matter/commission",
+        data={"code": "MT:Y.K90"},
+        timeout=1.0,
+    )
+
+    assert out["success"] is True
+    slow_commissioning.commission_with_code.assert_awaited_once()
 
 
 async def test_a_refused_admin_command_says_so(

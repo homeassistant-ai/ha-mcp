@@ -1199,7 +1199,9 @@ A link that does carry a `token` still scrolls to that request's card; `focus`
 only applies when no token is given.
 
 The event data carries `token`, `tool_name`, `args`, `created_at` and
-`expires_at`, plus `matched_rule` whenever a rule matched the call. A policy
+`expires_at`, plus `matched_rule` whenever a rule matched the call: the rule's
+`tool_name` and `when`, and a `reason` when the rule reads an argument its tool
+no longer takes, so it holds every call of that tool. A policy
 can also gate a call no rule matched — through one of the fail-safes for raw
 WebSocket commands, for selector-based bulk calls and for scene writes with
 `capture_entities` or `capture_devices` — and then there is no

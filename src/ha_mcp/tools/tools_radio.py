@@ -160,10 +160,9 @@ class RadioTools:
             float | None,
             Field(
                 description=(
-                    "Seconds to wait for the answer (default 30). A command "
-                    "that answers once its work is done, such as a "
-                    "commissioning or an NVM backup or restore, can need "
-                    "minutes. A command that changes something and gets no "
+                    "Seconds to wait for the answer (default 30). One that "
+                    "answers once its work is done (a commissioning, an NVM "
+                    "backup or restore) can need minutes; a change with no "
                     "answer in time is reported as unverified."
                 ),
                 default=None,
@@ -206,16 +205,12 @@ class RadioTools:
         listing in data; the tool does not fill it in. ha_get_device gives a
         Zigbee device's ieee.
 
-        Caveats: a command's events come back under events. Without listen,
-        those sent after the answer are dropped and a warning says so; either
-        way the command's subscription is closed when the call returns, so an
-        inclusion keeps running in the integration, while
-        thread/discover_routers stops. S2 inclusion: zwave_js/add_node with
-        listen collects the grant prompt; while the inclusion waits, run
-        zwave_js/add_node again with listen (it attaches to the running
-        inclusion) and send zwave_js/grant_security_classes, so the second call
-        collects the DSK prompt for zwave_js/validate_dsk_and_enter_pin. Most
-        commands need a Home Assistant administrator.
+        Caveats: the command's subscription is closed when the call returns,
+        so an inclusion keeps running in the integration, while
+        thread/discover_routers stops; a command that still held it gets a
+        warning that later events were not collected. S2 inclusion: run
+        zwave_js/add_node with listen; the reply says how to answer Core's
+        prompts. Most commands need a Home Assistant administrator.
 
         Examples:
         - ha_manage_radio(radio="zwave")

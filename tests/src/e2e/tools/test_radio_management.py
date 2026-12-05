@@ -445,8 +445,7 @@ class TestZwaveNetwork:
             )
 
             assert reply["result"] is True
-            assert "pass listen=<seconds>" in reply["warnings"][0]
-            assert any("planned_provisioning_entry" in w for w in reply["warnings"])
+            assert "Pass listen=<seconds>" in reply["warnings"][0]
             assert await _inclusion_state(mcp_client, zwave_network) == _INCLUDING
         finally:
             with CleanupSteps() as cleanup, cleanup.step():

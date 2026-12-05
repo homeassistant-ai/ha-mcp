@@ -76,7 +76,12 @@ async def matter_network(
                 "ha_set_integration", {"domain": "matter", "config": {"url": rig.url}}
             )
         entry_id = created["entry_id"]
-        await _matter(mcp_client, "commission", data={"code": rig.pairing_code})
+        await _matter(
+            mcp_client,
+            "commission",
+            data={"code": rig.pairing_code},
+            timeout=_COMMISSIONING_SECONDS,
+        )
         device_id = None
 
         async def registered() -> bool:

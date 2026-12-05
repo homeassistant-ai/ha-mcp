@@ -4,7 +4,7 @@ import logging
 import re
 from collections.abc import Collection, Iterable, Iterator
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
 from .model import Policy, Predicate, Rule
@@ -387,12 +387,14 @@ class RetiredArgumentRule(Rule):
     retired_argument: str
 
 
-def matched_rule_payload(rule: Rule, **dump: Any) -> dict[str, Any]:
+def matched_rule_payload(
+    rule: Rule, *, mode: Literal["python", "json"] = "python"
+) -> dict[str, Any]:
     """The ``matched_rule`` an approval names, with the reason a stale rule
-    gated the call; ``dump`` goes to each predicate's ``model_dump``."""
+    gated the call; ``mode`` is each predicate's ``model_dump`` mode."""
     payload: dict[str, Any] = {
         "tool_name": rule.tool_name,
-        "when": [p.model_dump(**dump) for p in rule.when],
+        "when": [p.model_dump(mode=mode) for p in rule.when],
     }
     if isinstance(rule, RetiredArgumentRule):
         payload["reason"] = (
