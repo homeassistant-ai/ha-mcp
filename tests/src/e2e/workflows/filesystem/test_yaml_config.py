@@ -1142,7 +1142,7 @@ class TestYamlModeDashboardRegistration:
                     "action": "add",
                     "content": "mode: yaml\ntitle: x\nfilename: dashboards/x.yaml\n",
                 },
-                expected_error="Home Assistant refuses this dashboard",
+                expected_error="Home Assistant refuses this configuration",
             )
 
     async def test_rejects_filename_traversal(self, mcp_client_with_yaml_config):

@@ -290,6 +290,11 @@ class YamlConfigTools:
         live. Preserves YAML comments and HA tags (``!include``,
         ``!secret``) on round-trip; ``replace`` swaps the subtree as-is.
 
+        Before anything is written, an ``add`` or ``replace`` runs the key's
+        integration validation on the key's whole value as the file will
+        hold it, and is refused with Core's message when Home Assistant would
+        refuse it (an entry already in the file counts too).
+
         Every applied write then runs Home Assistant's configuration check:
         ``config_check`` is ``ok``, ``warnings``, ``errors`` or
         ``unavailable``, with Core's messages in ``config_check_warnings`` /

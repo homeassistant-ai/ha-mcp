@@ -2,14 +2,30 @@
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
+from io import StringIO
+from pathlib import Path, PurePosixPath
 from typing import Any
 
-import voluptuous as vol
+import probatio
+from annotatedyaml import Secrets
+from annotatedyaml.loader import parse_yaml
 from homeassistant.components.frontend import DATA_PANELS
+from homeassistant.config import (
+    ConfigExceptionInfo,
+    async_process_component_config,
+    format_homeassistant_error,
+    format_schema_error,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.loader import IntegrationNotFound
+from homeassistant.requirements import (
+    RequirementsNotFound,
+    async_get_integration_with_requirements,
+)
 
+from .config_file_items import _LOAD_ERRORS
 from .websocket_api.flow_domains import _flow_helper_domains
 
 
@@ -66,7 +82,7 @@ def unread_package_file(
     if folder in named_dirs:
         try:
             cv.slug(path.stem)
-        except vol.Invalid as err:
+        except probatio.Invalid as err:
             return (
                 f"File '{normalized}' would not be loaded: Home Assistant names "
                 f"the package after the file and refuses the name ({err})."
@@ -97,3 +113,64 @@ async def helper_equivalent(
         if isinstance(entry, dict) and entry.get("platform") in flows:
             return {"helper_equivalent": entry["platform"]}
     return {}
+
+
+def _load_as_core(config_dir: Path, target: Path, content: str) -> Any:
+    """``content`` as Core's loader reads it from ``target``: includes resolve
+    beside the file and ``!secret`` from the secrets.yaml files up to
+    ``config_dir``."""
+    stream = StringIO(content)
+    stream.name = str(target)
+    return parse_yaml(stream, Secrets(config_dir))
+
+
+async def core_refusal(
+    hass: HomeAssistant,
+    kind: str,
+    action: str,
+    top_key: str,
+    target: Path,
+    new_content: str,
+) -> str | None:
+    """Why Home Assistant would refuse the edited key's configuration, or None.
+
+    Runs the integration's own validation (``async_process_component_config``:
+    its config validator, ``CONFIG_SCHEMA`` or platform schemas) on the key's
+    whole value as the file will hold it, so an entry already in the file that
+    Core refuses is reported as well. Only a validation error refuses: content
+    Core's loader cannot read yet (a missing ``!secret`` or include), an
+    integration that is not installed or does not import, and a validator that
+    crashes are left to the post-write check.
+    """
+    if kind not in ("single", "lovelace_dashboard") or action == "remove":
+        return None
+    try:
+        loaded = await hass.async_add_executor_job(
+            _load_as_core, Path(hass.config.config_dir), target, new_content
+        )
+        integration = await async_get_integration_with_requirements(
+            hass, cv.domain_key(top_key)
+        )
+    except (*_LOAD_ERRORS, IntegrationNotFound, RequirementsNotFound):
+        return None
+    conf = {top_key: loaded.get(top_key) or {}}
+    info = await async_process_component_config(hass, conf, integration)
+    errors = [
+        message
+        for item in info.exception_info_list
+        if (message := _validation_error(hass, item))
+    ]
+    if not errors:
+        return None
+    return "Home Assistant refuses this configuration: " + "; ".join(errors)
+
+
+def _validation_error(hass: HomeAssistant, item: ConfigExceptionInfo) -> str | None:
+    """A validation error worded as Core's check_config words it, or None for
+    any other failure."""
+    exc = item.exception
+    if isinstance(exc, probatio.Invalid):
+        return format_schema_error(hass, exc, item.platform_path, item.config)
+    if isinstance(exc, HomeAssistantError):
+        return format_homeassistant_error(hass, exc, item.platform_path, item.config)
+    return None

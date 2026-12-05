@@ -28,6 +28,7 @@ from ha_mcp.tools.tools_yaml_config import YAML_PACKAGES_FLAG_BY_KEY, YamlConfig
 
 from ._backup_core import backup_settings as backup_settings
 from ._config_dir_yaml import setup_from_configuration, write_config_files
+from ._tool_errors import error_body
 from ._yaml_config_tool import (
     CONFIGURATION,
     PACKAGES,
@@ -705,20 +706,50 @@ async def test_an_item_home_assistant_does_not_load_is_reported(
     assert "config_check_invalid_items" not in caplog.text
 
 
-async def test_an_integration_configuration_home_assistant_refuses_is_reported(
+async def test_an_integration_configuration_home_assistant_refuses_is_not_written(
     hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
-    """Core reports it as a warning: the integration does not set up."""
+    """The integration's own validation runs before the write, in Core's words."""
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            yaml_path="shell_command", action="add", content="ring: [echo]\n"
+        )
+
+    assert (
+        "Home Assistant refuses this configuration: Invalid config for "
+        "'shell_command' at configuration.yaml, line 4: value should be a string "
+        "for dictionary value 'shell_command->ring'"
+    ) in str(refused.value)
+    assert error_body(refused)["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
+async def test_a_platform_home_assistant_refuses_is_not_written(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """A platform entry is validated against the platform's own schema."""
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            yaml_path="sensor",
+            action="add",
+            content="- platform: statistics\n  name: no_source\n",
+        )
+
+    assert "Home Assistant refuses this configuration" in str(refused.value)
+    assert "statistics" in str(refused.value)
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
+async def test_content_with_a_secret_that_does_not_exist_yet_is_written(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """Core's loader cannot read it before secrets.yaml has the entry, so the
+    post-write check reports it instead of a refusal."""
     result = await tool.ha_config_set_yaml(
-        yaml_path="shell_command", action="add", content="ring: [echo]\n"
+        yaml_path="shell_command", action="add", content="ring: !secret ring_cmd\n"
     )
 
     assert result["written"] is True
-    assert result["config_check"] == "warnings"
-    assert (
-        "Invalid config for 'shell_command' at configuration.yaml, line 4: value "
-        "should be a string for dictionary value 'shell_command->ring'"
-    ) in result["config_check_warnings"]
 
 
 async def test_a_configuration_home_assistant_loads_checks_ok(

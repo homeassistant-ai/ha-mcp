@@ -403,7 +403,8 @@ class TestHandleEditYamlConfigDashboards:
             (
                 "no-title",
                 "",
-                "required key not provided at 'lovelace.dashboards.no-title.title'",
+                "Invalid config for 'lovelace' at configuration.yaml, line 4: "
+                "required key 'title' not provided",
             ),
         ],
     )
@@ -431,11 +432,13 @@ class TestHandleEditYamlConfigDashboards:
     async def test_removes_an_entry_home_assistant_refuses(
         self, tmp_path: Path, edit_yaml: EditYaml
     ) -> None:
-        """Removing the entry is how that configuration gets repaired."""
+        """Removing the entry is how that configuration gets repaired, one
+        refused entry at a time."""
         cfg = tmp_path / "configuration.yaml"
         cfg.write_text(
             "lovelace:\n  dashboards:\n    single:\n"
             "      mode: yaml\n      filename: dashboards/x.yaml\n"
+            "    other:\n      mode: yaml\n      filename: dashboards/y.yaml\n"
         )
 
         result = await edit_yaml(
@@ -448,7 +451,9 @@ class TestHandleEditYamlConfigDashboards:
         )
 
         assert result["success"] is True, result
-        assert "lovelace" not in (yaml.safe_load(cfg.read_text()) or {})
+        assert list(yaml.safe_load(cfg.read_text())["lovelace"]["dashboards"]) == [
+            "other"
+        ]
 
     async def test_remove_dashboard_entry_only(
         self, tmp_path: Path, edit_yaml: EditYaml

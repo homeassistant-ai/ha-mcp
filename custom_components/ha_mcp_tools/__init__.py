@@ -28,7 +28,6 @@ import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML
 from homeassistant.bootstrap import ERROR_LOG_FILENAME
 from homeassistant.components import persistent_notification
-from homeassistant.components.lovelace import CONFIG_SCHEMA as LOVELACE_CONFIG_SCHEMA
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import SERVICE_RELOAD
 from homeassistant.core import (
@@ -97,7 +96,12 @@ from .tools_settings_store import (
 )
 from .volume_mounts import PARENT_ERRORS, on_mounted_volume, os_error_text
 from .websocket_api import async_register_commands
-from .yaml_edit_core import dashboard_url_taken, helper_equivalent, unread_package_file
+from .yaml_edit_core import (
+    core_refusal,
+    dashboard_url_taken,
+    helper_equivalent,
+    unread_package_file,
+)
 from .yaml_find import SERVICE_FIND_YAML_KEY, register_find_yaml_key
 from .yaml_rt import (
     apply_seq_indent,
@@ -1823,25 +1827,9 @@ def _apply_lovelace_dashboard_edit(
     )
     if walk_err is not None:
         return walk_err
-    action_err = _apply_lovelace_dashboard_action(
+    return _apply_lovelace_dashboard_action(
         data, lovelace, dashboards, action, url_path, parsed_content
     )
-    if action_err is not None:
-        return action_err
-    if action == "remove":
-        return None
-    # Core's own schema: an entry it refuses fails the lovelace setup and the
-    # frontend with it.
-    try:
-        LOVELACE_CONFIG_SCHEMA(
-            {"lovelace": {"dashboards": {url_path: dashboards[url_path]}}}
-        )
-    except probatio.Invalid as err:
-        return {
-            "success": False,
-            "error": f"Home Assistant refuses this dashboard: {err}",
-        }
-    return None
 
 
 def _apply_single_key_edit(
@@ -2067,6 +2055,11 @@ async def _apply_yaml_key_edit(
         )
         if ser_err is not None:
             return ser_err
+        top = path_parts[0]
+        if refused := await core_refusal(
+            hass, kind, action, top, target_file, new_content
+        ):
+            return {"success": False, "error": refused}
 
         diff_text = _unified_diff(raw_content, new_content, rel_path)
         reindent_count = _count_reindented_lines(diff_text)
