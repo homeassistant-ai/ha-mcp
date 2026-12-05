@@ -97,6 +97,7 @@ async def test_without_the_component_every_entry_is_probed_and_the_wrong_one_clo
     hass.config_entries.options.async_abort(flow["flow_id"])
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_downgraded_component_is_dropped_and_the_entries_probed(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -112,6 +113,7 @@ async def test_a_downgraded_component_is_dropped_and_the_entries_probed(
     invalidate.assert_called_once_with(component_core_client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_read_core_never_answers_falls_back_and_keeps_the_component(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -125,6 +127,7 @@ async def test_a_read_core_never_answers_falls_back_and_keeps_the_component(
     invalidate.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_dropped_socket_falls_back_and_keeps_the_component(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

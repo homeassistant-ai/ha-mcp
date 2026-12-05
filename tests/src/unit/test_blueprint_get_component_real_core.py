@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -23,16 +23,15 @@ from homeassistant.setup import async_setup_component
 from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
-    HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools import blueprint_sources, tools_blueprints
+from ha_mcp.tools import tools_blueprints
 from ha_mcp.tools.blueprint_sources import COMPONENT_BODY_WARNING
-from ha_mcp.tools.component_api import invalidate_caps
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
 from ._client_spies import sent_commands
 from ._component_frames import pooled
+from ._tool_errors import rejected_call_body
 
 _PATH = "user/motion.yaml"
 _BLUEPRINT_GET = "ha_mcp_tools/blueprint_get"
@@ -105,7 +104,7 @@ async def _reloaded(hass: HomeAssistant) -> None:
 @pytest.fixture
 def without_blueprint_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
     """A component that does not advertise ``blueprint_yaml``, as one that
-    predates it: the server never asks for an unadvertised command."""
+    predates it."""
     monkeypatch.setattr(
         system,
         "CAPABILITIES",
@@ -155,20 +154,17 @@ async def test_a_file_edited_since_core_loaded_it_is_served_as_core_runs_it(
     assert after["config"]["blueprint"]["name"] == "Edited Light"
 
 
-async def test_a_component_without_blueprint_yaml_reads_the_file(
+async def test_a_component_without_blueprint_yaml_is_refused(
     component_core_client: HomeAssistantClient,
     blueprint: Path,
     without_blueprint_yaml: None,
 ) -> None:
-    result = await _get(component_core_client)
+    body = await rejected_call_body(_get(component_core_client))
 
-    data = result["data"]
-    assert data["metadata"]["name"] == "Motion Light"
-    assert data["config"]["actions"] == [{"action": "light.turn_on"}]
-    assert (data["yaml"], data["yaml_source"]) == (_MOTION, "component")
-    assert _file_warned(result)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_failed_blueprint_yaml_call_serves_the_file_and_says_so(
     component_core_client: HomeAssistantClient, blueprint: Path
 ) -> None:
@@ -244,62 +240,6 @@ async def test_text_that_does_not_parse_is_still_returned(
     assert not _body_warned(result)
     # Core loaded nothing, so the file is the only copy there is.
     assert not _file_warned(result)
-
-
-async def test_a_command_core_no_longer_knows_drops_the_cached_capabilities(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    blueprint: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    without_blueprint_yaml: None,
-) -> None:
-    """A component downgraded since the probe: metadata only, and the next
-    call probes again instead of asking for the command on stale caps."""
-    assert "config" in (await _get(component_core_client))["data"]
-    monkeypatch.delitem(hass.data["websocket_api"], _BLUEPRINT_GET)
-
-    with patch.object(
-        blueprint_sources, "invalidate_caps", wraps=invalidate_caps
-    ) as invalidate:
-        result = await _get(component_core_client)
-
-    assert result["data"]["metadata"]["name"] == "Motion Light"
-    assert "config" not in result["data"]
-    invalidate.assert_called_once_with(component_core_client)
-
-
-async def test_a_body_read_that_times_out_serves_metadata(
-    component_core_client: HomeAssistantClient,
-    blueprint: Path,
-    without_blueprint_yaml: None,
-) -> None:
-    with patch.object(
-        blueprint_sources,
-        "get_websocket_client",
-        AsyncMock(side_effect=HomeAssistantCommandTimeout("timeout")),
-    ):
-        result = await _get(component_core_client)
-
-    assert result["data"]["metadata"]["name"] == "Motion Light"
-    assert "config" not in result["data"]
-
-
-async def test_a_body_read_without_a_socket_serves_metadata(
-    component_core_client: HomeAssistantClient,
-    blueprint: Path,
-    without_blueprint_yaml: None,
-) -> None:
-    """Without Core's copy there is no other full-body read, so a dropped
-    socket leaves the metadata already fetched rather than failing the call."""
-    with patch.object(
-        blueprint_sources,
-        "get_websocket_client",
-        AsyncMock(side_effect=HomeAssistantConnectionError("socket closed")),
-    ):
-        result = await _get(component_core_client)
-
-    assert result["data"]["metadata"]["name"] == "Motion Light"
-    assert "config" not in result["data"]
 
 
 async def test_listing_blueprints_asks_the_component_only_for_the_domains(

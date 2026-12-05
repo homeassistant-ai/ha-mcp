@@ -7,6 +7,8 @@ import json
 import logging
 from typing import Any
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantConnectionError,
@@ -14,13 +16,14 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
-    DEVICE_REGISTRY_CHILD_SEMANTICS,
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
 )
 from .component_registry_lookup import resolve_entities_via_component
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 CONFIG_SCAN_TIMEOUT = 10.0
@@ -32,10 +35,7 @@ async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
     """Enumerate scenes through the existing capability-gated search command."""
     try:
         caps = await get_component_caps(client)
-        if not (
-            component_supports(caps, "search")
-            and component_supports(caps, DEVICE_REGISTRY_CHILD_SEMANTICS)
-        ):
+        if not component_supports(caps, "search"):
             return None
         assert caps is not None
         advertised = caps.limits.get("max_results", 500)
@@ -52,13 +52,18 @@ async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
                 token=client.token,
                 verify_ssl=getattr(client, "verify_ssl", None),
             )
-            return await _component_inventory_pages(ws, limit)
+            pages = await _component_inventory_pages(ws, limit)
+    except ToolError:
+        raise
     except Exception as exc:  # noqa: BLE001
-        # Optional component reads always retain the independent REST fallback.
+        # The component's failure; the REST read only under the fallback setting.
         if is_unknown_command(exc):
             invalidate_caps(client)
-        logger.debug("Scene inventory component read fell back to REST: %r", exc)
+        component_failed("ha_mcp_tools/search", f"not answered: {exc!r}", exc)
         return None
+    if pages is None:
+        component_failed("ha_mcp_tools/search", "incomplete scene inventory")
+    return pages
 
 
 async def _component_inventory_pages(
@@ -108,27 +113,36 @@ async def _registry_rows(
             client, entity_ids[start : start + REGISTRY_CHUNK_SIZE]
         )
         if result is None:
-            raw = await client.send_websocket_message(
-                {"type": "config/entity_registry/list"}
-            )
-            if raw.get("success") is False or not isinstance(raw.get("result"), list):
-                raise HomeAssistantAPIError("Could not read the scene entity registry")
-            rows = raw["result"]
+            rows = await _core_registry_rows(client)
             break
         rows.extend(result["entities"])
     requested = set(entity_ids)
     return {row["entity_id"]: row for row in rows if row.get("entity_id") in requested}
 
 
+@no_component_only
+async def _core_registry_rows(client: Any) -> list[dict[str, Any]]:
+    raw = await client.send_websocket_message({"type": "config/entity_registry/list"})
+    if raw.get("success") is False or not isinstance(raw.get("result"), list):
+        raise HomeAssistantAPIError("Could not read the scene entity registry")
+    rows: list[dict[str, Any]] = raw["result"]
+    return rows
+
+
+@no_component_only
+async def _core_scene_states(client: Any) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in await client.get_states()
+        if row["entity_id"].startswith("scene.")
+    ]
+
+
 async def _inventory(client: Any) -> list[dict[str, Any]]:
     """Join names and owning platforms without treating vendor IDs as storage IDs."""
     states = await _component_inventory(client)
     if states is None:
-        states = [
-            row
-            for row in await client.get_states()
-            if row["entity_id"].startswith("scene.")
-        ]
+        states = await _core_scene_states(client)
     registry = await _registry_rows(client, [row["entity_id"] for row in states])
     rows = []
     for state in states:

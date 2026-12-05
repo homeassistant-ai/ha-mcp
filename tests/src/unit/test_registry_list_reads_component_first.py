@@ -48,7 +48,6 @@ from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
 
 from ._command_faults import received
-from ._component_frames import older_component
 from ._search_tool import _visibility
 
 _AREAS = "config/area_registry/list"
@@ -166,14 +165,16 @@ async def test_an_area_search_reads_areas_and_floors_from_the_component(
 async def without_overview(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A component from before its ``overview`` command: ``ha_get_overview``
-    reads the states and registries itself, next to the notifications and
-    repairs it reports."""
-    older_component(monkeypatch, "overview")
+    """Core no longer answers the component's ``overview`` command: under the
+    ``legacy_component_fallback`` marker ``ha_get_overview`` reads the states
+    and registries itself, next to the notifications and repairs it reports;
+    without it the tool says to update the component."""
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/overview")
     for domain in ("persistent_notification", "repairs"):
         assert await async_setup_component(hass, domain, {})
 
 
+@pytest.mark.legacy_component_fallback
 async def test_the_overview_of_a_component_without_its_overview_command_reads_areas_from_it(
     hass: HomeAssistant,
     client: HomeAssistantClient,
@@ -192,40 +193,21 @@ async def test_the_overview_of_a_component_without_its_overview_command_reads_ar
 
 
 @pytest.fixture
-def without_search(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A component from before its ``search`` command: ``ha_search`` reads the
-    states and registries itself."""
-    older_component(monkeypatch, "search")
+def without_search(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core no longer answers the component's ``search`` command: under the
+    ``legacy_component_fallback`` marker ``ha_search`` reads the states and
+    registries itself; without it the tool says to update the component."""
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/search")
 
 
-@pytest.mark.parametrize(
-    ("device_list", "core_lists", "asked"),
-    [
-        pytest.param(
-            True, [], ["area", "device", "floor", "label"], id="all_from_component"
-        ),
-        pytest.param(
-            False,
-            [_DEVICES],
-            ["area", "floor", "label"],
-            id="devices_from_core_without_device_list",
-        ),
-    ],
-)
+@pytest.mark.legacy_component_fallback
 async def test_a_search_for_names_reads_the_registries_from_the_component(
     hass: HomeAssistant,
     client: HomeAssistantClient,
     unfiltered: None,
     without_search: None,
-    monkeypatch: pytest.MonkeyPatch,
-    device_list: bool,
-    core_lists: list[str],
-    asked: list[str],
 ) -> None:
-    """The names come from the component; devices from Core only when the
-    component does not offer its device list."""
-    if not device_list:
-        older_component(monkeypatch, "device_list")
+    """The names and the devices come from the component."""
     tools = SearchTools(client, SmartSearchTools(client=client))
 
     with _reads(hass) as seen:
@@ -239,8 +221,8 @@ async def test_a_search_for_names_reads_the_registries_from_the_component(
         "Ground",
         ["Bright"],
     )
-    assert _core_lists(seen) == core_lists
-    assert _asked(seen) == asked
+    assert _core_lists(seen) == []
+    assert _asked(seen) == ["area", "device", "floor", "label"]
 
 
 @pytest.fixture
@@ -282,6 +264,7 @@ async def test_a_fuzzy_search_reports_a_device_held_twice(
     assert found["warnings"] == [resolver.DEVICE_REGISTRY_CONFLICT_WARNING]
 
 
+@pytest.mark.legacy_component_fallback
 async def test_the_overview_reports_a_device_held_twice(
     client: HomeAssistantClient,
     by_area: None,
@@ -295,6 +278,7 @@ async def test_the_overview_reports_a_device_held_twice(
     assert overview["warnings"] == [resolver.DEVICE_REGISTRY_CONFLICT_WARNING]
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_exact_search_reports_a_device_held_twice(
     client: HomeAssistantClient,
     by_area: None,
@@ -308,6 +292,7 @@ async def test_an_exact_search_reports_a_device_held_twice(
     assert resolver.DEVICE_REGISTRY_CONFLICT_WARNING in found["warnings"]
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_domain_listing_reports_a_device_held_twice(
     client: HomeAssistantClient,
     by_area: None,

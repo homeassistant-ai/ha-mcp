@@ -48,7 +48,6 @@ from ha_mcp.tools.config_entry_backup import (
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from ._component_core import ws_result
-from ._component_frames import older_component
 from ._core_setup import write_secrets
 
 _DOMAIN = "subentry_planes"
@@ -282,22 +281,6 @@ async def test_a_capture_without_the_component_is_refused(
     cause = await _refusal(_manager(core_client, tmp_path))
 
     assert "not installed or did not answer" in cause
-
-
-@pytest.mark.usefixtures("planes")
-async def test_a_capture_by_a_component_that_cannot_read_subentries_is_refused(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A component older than the subentry-data read."""
-    older_component(monkeypatch, "config_entries_subentry_data")
-    _entry(hass, s1=("Kitchen", PLANE))
-
-    cause = await _refusal(_manager(component_core_client, tmp_path))
-
-    assert "can read subentry data" in cause
 
 
 @pytest.mark.usefixtures("planes")

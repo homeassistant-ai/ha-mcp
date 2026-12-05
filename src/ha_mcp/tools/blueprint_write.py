@@ -19,6 +19,7 @@ from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
     ask_component,
+    component_failed,
     component_unusable_warning,
     get_component_caps,
 )
@@ -152,21 +153,25 @@ async def _check_save_compatible(
     """Refuse YAML Core's own check finds this Home Assistant cannot run.
 
     ``blueprint/import`` reports ``Blueprint.validate()`` and ``blueprint/save``
-    skips it, so the component runs it for the save. When the component cannot
-    answer (absent, too old, the call failed, or its reply is malformed) the
-    save goes on unchecked, and the returned warning says so.
+    skips it, so the component runs it for the save. Without a component the
+    save goes on unchecked, and the returned warning says so. An outdated or
+    failing component is the tool's error (``component_failed``), raised
+    before the save; with ``legacy_component_fallback`` on it counts as none.
     """
     try:
         verdict = await ask_component(
             client, "blueprint_validate", domain=domain, yaml=yaml_text
         )
-    except HomeAssistantConnectionError:
-        # A failing check counts as a missing component (custom-component.md).
+    except HomeAssistantConnectionError as exc:
+        # The component's failure; no component only under the fallback setting.
+        component_failed("ha_mcp_tools/blueprint_validate", repr(exc), exc)
         verdict = None
     # ``validation_errors`` is a list of errors, or None for none; anything
-    # else, a missing key included, is malformed and counts as no component.
+    # else, a missing key included, is malformed: the component's failure.
     errors = verdict.get("validation_errors", False) if verdict else False
     if not isinstance(errors, list | None):
+        if verdict is not None:
+            component_failed("ha_mcp_tools/blueprint_validate", "malformed reply")
         return component_unusable_warning(
             await get_component_caps(client),
             "the blueprint was saved without Home Assistant's compatibility "

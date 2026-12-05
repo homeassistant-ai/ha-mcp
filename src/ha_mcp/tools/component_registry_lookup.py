@@ -55,6 +55,7 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -98,27 +99,18 @@ async def fetch_entities_for_config_entry_via_component(
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-        else:
-            logger.warning(
-                "%s failed; fell back to legacy: %r", WS_REGISTRY_LOOKUP, exc
-            )
+        component_failed(WS_REGISTRY_LOOKUP, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
         # HomeAssistantConnectionError or any other error → legacy (the
         # legacy entity_registry/list dump rides the bridge; see module
         # docstring). Never propagate a transport failure out of the read.
-        logger.warning(
-            "%s connection error; falling back to legacy: %r", WS_REGISTRY_LOOKUP, exc
-        )
+        component_failed(WS_REGISTRY_LOOKUP, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
     entities = result.get("entities") if isinstance(result, dict) else None
     if not isinstance(entities, list):
-        logger.debug(
-            "%s (config_entry_id) returned a malformed result (no 'entities' list); "
-            "falling back to legacy",
-            WS_REGISTRY_LOOKUP,
-        )
+        component_failed(WS_REGISTRY_LOOKUP, "malformed result")
         return None
     return entities
 
@@ -153,25 +145,16 @@ async def resolve_entities_via_component(
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-        else:
-            logger.warning(
-                "%s failed; fell back to legacy: %r", WS_REGISTRY_LOOKUP, exc
-            )
+        component_failed(WS_REGISTRY_LOOKUP, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
         # HomeAssistantConnectionError or any other error → legacy. The
         # simple-delete consumer's legacy per-id retry loop only runs when this
         # returns None, so an escaping transport failure would skip it entirely.
-        logger.warning(
-            "%s connection error; falling back to legacy: %r", WS_REGISTRY_LOOKUP, exc
-        )
+        component_failed(WS_REGISTRY_LOOKUP, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
     if not isinstance(result, dict) or not isinstance(result.get("entities"), list):
-        logger.debug(
-            "%s (entity_ids) returned a malformed result (no 'entities' list); "
-            "falling back to legacy",
-            WS_REGISTRY_LOOKUP,
-        )
+        component_failed(WS_REGISTRY_LOOKUP, "malformed result")
         return None
     return result

@@ -29,11 +29,8 @@ from ..utils.registry_update_lock import registry_update_locks
 from .auto_backup import back_up_entities, with_auto_backup
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
-    COMPONENT_VIA_MARKETPLACE,
-    DEVICE_REGISTRY_CHILD_SEMANTICS,
-    ENTITY_ENRICH_FULL_NAME,
     ComponentDiscoveryError,
-    component_serves,
+    component_failed,
     component_supports,
     component_unasked_warning,
     component_unusable_warning,
@@ -126,21 +123,14 @@ async def fetch_entity_enrichment_via_component(
 
     Returns ``{id: {area, floor, labels, aliases, full_name}}``: resolved
     area/floor/label NAMES the raw registry entry lacks (it carries
-    ``area_id`` / label *ids*) and, with ``entity_enrich_full_name``, the name
-    Home Assistant shows. ``None`` when the component does not advertise the
-    command or no longer knows it (``unknown_command`` → invalidate the cached
-    caps), or when the command fails, gets no answer, loses its connection or
-    answers with a malformed result: the rows then stay as Core serves them.
-
-    The ids are split into ``GET_ENTRIES_CHUNK_SIZE`` chunks (the same bound the
-    sibling ``config/entity_registry/get_entries`` read uses) so a large bulk
-    request cannot produce an over-cap WebSocket frame.
+    ``area_id`` / label *ids*) and the name Home Assistant shows. ``None``
+    when no component answers: the rows then stay as Core serves them. An
+    outdated or failing component is the tool's error (``component_failed``),
+    or ``None`` too with ``legacy_component_fallback`` on. The ids go in
+    ``GET_ENTRIES_CHUNK_SIZE`` chunks, so no frame passes the WebSocket cap.
     """
     caps = await get_component_caps(client)
-    if not (
-        component_supports(caps, "entity_enrich")
-        and component_supports(caps, DEVICE_REGISTRY_CHILD_SEMANTICS)
-    ):
+    if not component_supports(caps, "entity_enrich"):
         return None
     merged: dict[str, dict[str, Any]] = {}
     try:
@@ -155,25 +145,25 @@ async def fetch_entity_enrichment_via_component(
             result = raw.get("result")
             entities = result.get("entities") if isinstance(result, dict) else None
             if not isinstance(entities, dict):
+                component_failed(WS_ENTITY_ENRICH, "malformed result")
                 return None
             merged.update(entities)
     except (HomeAssistantCommandError, *_NO_ANSWER_ERRORS) as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-        else:
-            logger.warning("%s failed; skipped enrichment: %r", WS_ENTITY_ENRICH, exc)
+        component_failed(WS_ENTITY_ENRICH, f"not answered: {exc!r}", exc)
         return None
     return merged
 
 
 def _merge_entity_enrichment(
-    record: dict[str, Any], enrichment: dict[str, Any] | None, with_full_name: bool
+    record: dict[str, Any], enrichment: dict[str, Any] | None
 ) -> None:
     """Attach the component's resolved names without overwriting a base key.
 
     Adds ``area`` / ``floor`` / ``label_names`` (device-inherited NAMES; the base
-    record carries ``area_id`` and label ids) and, with ``with_full_name``,
-    ``full_name``, the name Home Assistant shows. ``aliases`` is not re-added:
+    record carries ``area_id`` and label ids) and ``full_name``, the name Home
+    Assistant shows. ``aliases`` is not re-added:
     the base record carries the same set (the component sorts it) and is
     authoritative. A ``None`` / empty enrichment is a no-op.
     """
@@ -182,8 +172,7 @@ def _merge_entity_enrichment(
     record["area"] = enrichment.get("area")
     record["floor"] = enrichment.get("floor")
     record["label_names"] = enrichment.get("labels") or []
-    if with_full_name:
-        record["full_name"] = enrichment["full_name"]
+    record["full_name"] = enrichment["full_name"]
 
 
 def _single_entity_target(kw: dict[str, Any]) -> str:
@@ -1531,10 +1520,9 @@ class EntityTools:
         exposed, or nothing is stored yet and Home Assistant applies its own
         default when an assistant first asks (it depends on the assistant's
         expose-new-entities flag and on the entity). When the ha_mcp_tools component
-        advertises it, `entity_info` names each listed entity: full_name (as above; an
-        older component omits it, with a warning), domain, area, floor and labels (plus
-        friendly_name and state when it has a state). Without it there is no
-        `entity_info`, and a warning says whether to install or update the component.
+        answers, `entity_info` names each listed entity: full_name (as above), domain,
+        area, floor and labels (plus friendly_name and state when it has a state).
+        Without it there is no `entity_info`, and a warning says to install it.
 
         RELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()
         for current state/attributes; ha_search() to find entities.
@@ -1687,10 +1675,8 @@ class EntityTools:
     async def _enrich_entries(self, entity_entries: list[dict[str, Any]]) -> str | None:
         """Add the component's entity_enrich fields to the found entries.
 
-        Returns a warning whenever the entries come without some of them: no
-        component answered (install it), the component is too old for the
-        command, its command failed, or it predates ``full_name`` (update it),
-        or it could not be asked.
+        Returns a warning whenever the entries come without them: no component
+        answered (install it), its command failed, or it could not be asked.
         """
         found_ids = [e["entity_id"] for e in entity_entries]
         if not found_ids:
@@ -1704,17 +1690,9 @@ class EntityTools:
         enriched = await fetch_entity_enrichment_via_component(self._client, found_ids)
         if enriched is None:
             return component_unusable_warning(caps, _WITHOUT_ENRICHMENT)
-        with_full_name = await component_serves(self._client, ENTITY_ENRICH_FULL_NAME)
         for entry in entity_entries:
-            _merge_entity_enrichment(
-                entry, enriched.get(entry["entity_id"]), with_full_name
-            )
-        if with_full_name:
-            return None
-        return (
-            "The ha_mcp_tools component predates full_name, so the entries come "
-            f"without it. Update it {COMPONENT_VIA_MARKETPLACE}"
-        )
+            _merge_entity_enrichment(entry, enriched.get(entry["entity_id"]))
+        return None
 
     async def _bulk_remove_entities(self, entity_ids: list[str]) -> dict[str, Any]:
         """Validate the id list, back up each entity (auto-backup on), then

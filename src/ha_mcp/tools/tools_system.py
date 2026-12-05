@@ -28,6 +28,7 @@ from ..client.rest_client import (
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -922,18 +923,12 @@ class SystemTools:
         or malformed slice falls back to the legacy per-section fetches for
         EVERY consuming section in this call — never a partial hybrid where
         one section reads the snapshot and a sibling reads legacy data from a
-        different instant. ``unknown_command`` invalidates the cached caps
-        (component downgraded mid-session); any other command error/timeout
-        just logs and falls back, leaving caps cached. A
-        ``HomeAssistantConnectionError`` - a pooled-WS drop, or a failed
-        (re)connect - is caught here and mapped to ``None``: the consuming
-        sections' legacy fetches run on a DEDICATED health WS client
-        (zwave) plus REST ``get_states()`` and the
-        ``send_websocket_message`` bridge (dead_entities), so a component-side
-        fault degrades per-section rather than failing the WHOLE
-        ``ha_get_system_health``. A genuinely dead transport is a different
-        case and deliberately does NOT degrade: the bridge raises (#1947) and
-        the dead-entities detector fails loud rather than answer while blind.
+        different instant. ``unknown_command`` invalidates the cached caps. A
+        connection error falls back too: the sections' legacy fetches use a
+        dedicated health WS client, REST and the bridge, which fails loud on a
+        dead transport (#1947). Each fallback runs when no component answers
+        or with ``legacy_component_fallback`` on; by default an outdated or
+        failing component is the tool's error (``component_failed``).
 
         Only the ``include_*`` flags the caller actually needs are requested
         (``dead_entities`` alone needs entities and states), so a call
@@ -959,24 +954,15 @@ class SystemTools:
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
-            else:
-                logger.warning(
-                    "%s failed; fell back to legacy: %r", WS_SYSTEM_SNAPSHOT, exc
-                )
+            component_failed(WS_SYSTEM_SNAPSHOT, f"refused: {exc!r}", exc)
             return None
         except Exception as exc:  # noqa: BLE001
-            # HomeAssistantConnectionError: a pooled-WS drop or a failed
-            # (re)connect. The legacy sections degrade individually (dedicated
-            # health WS + REST + the bridge), so fall back rather than fail the
-            # whole tool on a component-side fault. A genuinely dead transport
-            # still fails loud from the bridge itself (#1947).
-            logger.warning(
-                "%s connection error; falling back to legacy: %r",
-                WS_SYSTEM_SNAPSHOT,
-                exc,
-            )
+            component_failed(WS_SYSTEM_SNAPSHOT, f"not answered: {exc!r}", exc)
             return None
-        return _build_system_snapshot_slices(raw.get("result") or {})
+        slices = _build_system_snapshot_slices(raw.get("result") or {})
+        if slices is None:
+            component_failed(WS_SYSTEM_SNAPSHOT, "malformed slices")
+        return slices
 
     async def _fetch_repairs(
         self, ws_client: Any, *, include_dismissed: bool = False

@@ -13,6 +13,7 @@ from typing import Any
 from ..client.rest_client import HomeAssistantCommandError, HomeAssistantCommandTimeout
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -55,18 +56,20 @@ async def fetch_server_entry_via_component(client: Any) -> dict[str, Any] | None
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-        else:
-            logger.warning("%s failed; fell back to legacy: %r", WS_SERVER_ENTRY, exc)
+        component_failed(WS_SERVER_ENTRY, f"refused: {exc!r}", exc)
         return None
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
         # HomeAssistantConnectionError or any other error → legacy probe
         # (which rides the send_websocket_message bridge).
-        logger.warning("%s failed; fell back to legacy", WS_SERVER_ENTRY, exc_info=True)
+        component_failed(WS_SERVER_ENTRY, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
-    if not isinstance(result, dict) or "entry_id" not in result:
-        return None
-    if result.get("entry_id") == "":
+    if (
+        not isinstance(result, dict)
+        or "entry_id" not in result
+        or result.get("entry_id") == ""
+    ):
+        component_failed(WS_SERVER_ENTRY, "malformed result")
         return None
     return result
 
@@ -77,21 +80,15 @@ async def install_pending(
     """Whether the component has yet to install the server entry's configured spec.
 
     ``server_entry`` is the ``fetch_server_entry_via_component`` result ``info``
-    already read. ``None`` when that is unknown: a component without the
-    ``server_entry_install_pending`` flag, or one whose read failed or did not
-    return a boolean or ``None`` ``install_pending``, adds a warning to update
-    it; one that cannot tell (it returned ``None``: Home Assistant runs with
+    already read. ``None`` when that is unknown: a read that failed or did not
+    return a boolean or ``None`` ``install_pending`` adds a warning to update
+    the component; one that cannot tell (it returned ``None``: Home Assistant runs with
     ``skip_pip``) adds none. True adds a warning that the in-process server
     does not run the configured spec, whatever ``pip_spec`` says.
     """
-    caps = await get_component_caps(client)
     entry = server_entry or {}
     pending = entry.get("install_pending")
-    if not (
-        component_supports(caps, "server_entry_install_pending")
-        and "install_pending" in entry
-        and isinstance(pending, bool | None)
-    ):
+    if not ("install_pending" in entry and isinstance(pending, bool | None)):
         warnings.append(
             "Update the ha_mcp_tools component to see whether the server "
             "entry's pip_spec is installed yet."

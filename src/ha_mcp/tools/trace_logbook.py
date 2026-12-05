@@ -7,6 +7,7 @@ from typing import Any, Literal
 from .component_api import component_unusable_warning, get_component_caps
 from .log_sources_logbook import LogbookLogSourceMixin
 from .logbook_cursor import fill_logbook_page
+from .no_component import no_component_only
 
 LOGBOOK_ROW_LIMIT = 50
 
@@ -89,6 +90,12 @@ async def fetch_trace_logbook(
             bool(result.get("after")),
             None if result["total"] is not None else result["lower_bound"],
         )
+    return await _rest_trace_logbook(client, command)
+
+
+@no_component_only
+async def _rest_trace_logbook(client: Any, command: dict[str, Any]) -> TraceLogbook:
+    """The trace's rows from Core's REST logbook."""
     rows = await client.get_logbook(**command)
     warnings = [
         component_unusable_warning(

@@ -23,7 +23,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api import system as component_system
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.search import component as search_component
 from ha_mcp.tools.tools_config_dashboards import WS_DASHBOARDS
@@ -85,17 +84,6 @@ async def _store_second_dashboard(client: HomeAssistantClient) -> None:
     assert created["success"], created
 
 
-def _component_without_doc_search(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A component from before the dashboards document search: the dashboards
-    leg walks each dashboard's config itself, one ``lovelace/config`` read per
-    dashboard, side by side."""
-    monkeypatch.setattr(
-        component_system,
-        "CAPABILITIES",
-        [c for c in component_system.CAPABILITIES if c != "dashboards_doc_search"],
-    )
-
-
 def _dashboard_legs() -> list[asyncio.Task[Any]]:
     """The dashboards leg tasks still running."""
     return [
@@ -125,6 +113,7 @@ async def _until_the_leg_is_being_cancelled() -> None:
 class TestDashboardSplitComponentLegFailure:
     """The component leg's failure taxonomy is unchanged by the split."""
 
+    @pytest.mark.legacy_component_fallback
     async def test_command_error_falls_back_once(
         self,
         hass: HomeAssistant,
@@ -154,6 +143,7 @@ class TestDashboardSplitComponentLegFailure:
         # split leg's copy was dropped rather than merged on top.
         assert [d["url_path"] for d in resp["dashboards"]] == [_DASHBOARD_PATH]
 
+    @pytest.mark.legacy_component_fallback
     async def test_component_error_cancels_slow_dashboard_leg(
         self,
         hass: HomeAssistant,
@@ -193,13 +183,12 @@ class TestDashboardSplitComponentLegFailure:
         leg BEFORE the call completes: the leg task must not outlive the
         parent with an unobserved cancellation."""
         _setup_visibility_disabled(tmp_path, monkeypatch)
-        _component_without_doc_search(monkeypatch)
         await _store_energy_dashboard(hass, component_core_client)
         await _store_second_dashboard(component_core_client)
         ha_search = _build_ha_search(component_core_client)
 
         async with (
-            held_command(hass, "lovelace/config") as dashboards,
+            held_command(hass, WS_DASHBOARDS) as dashboards,
             held_command(hass, _COMPONENT_SEARCH) as search,
         ):
             call = asyncio.ensure_future(ha_search(**_QUERY))
@@ -211,6 +200,7 @@ class TestDashboardSplitComponentLegFailure:
                 await call
             assert not _dashboard_leg_pending()
 
+    @pytest.mark.legacy_component_fallback
     async def test_parent_cancellation_during_fallback_settle_propagates(
         self,
         hass: HomeAssistant,
@@ -222,14 +212,13 @@ class TestDashboardSplitComponentLegFailure:
         the leg must propagate — not be consumed right before the legacy
         fallback runs uncancellably (human review on #2291)."""
         _setup_visibility_disabled(tmp_path, monkeypatch)
-        _component_without_doc_search(monkeypatch)
         await _store_energy_dashboard(hass, component_core_client)
         await _store_second_dashboard(component_core_client)
         _fail_component_search(monkeypatch)
         ha_search = _build_ha_search(component_core_client)
 
         async with (
-            held_command(hass, "lovelace/config") as dashboards,
+            held_command(hass, WS_DASHBOARDS) as dashboards,
             held_command(hass, _COMPONENT_SEARCH) as search,
         ):
             call = asyncio.ensure_future(ha_search(**_QUERY))
@@ -242,6 +231,7 @@ class TestDashboardSplitComponentLegFailure:
                 with pytest.raises(asyncio.CancelledError):
                     await call
 
+    @pytest.mark.legacy_component_fallback
     async def test_unknown_command_falls_back_silently(
         self,
         hass: HomeAssistant,

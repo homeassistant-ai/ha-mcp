@@ -70,19 +70,21 @@ async def test_real_component_normalizes_literal_clear_pip_spec(
     await applied(entry, "")
 
 
-async def test_no_server_entry_is_component_not_installed(
+async def test_no_server_entry_is_the_components_refusal(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The component refuses the write when it holds no server entry and the
-    legacy lookup finds none either: the consumer reports the component as not
-    installed. A refusal is not ``unknown_command``, so the capability stays."""
+    """The component is installed and refuses the write because it holds no
+    server entry: its own text is the error, with no legacy lookup after it. A
+    refusal is not ``unknown_command``, so the capability stays."""
     assert await async_setup_component(hass, "config", {})
     invalidated = MagicMock(wraps=tools_dev.invalidate_caps)
     monkeypatch.setattr(tools_dev, "invalidate_caps", invalidated)
 
-    with pytest.raises(ToolError, match="server entry"):
+    with pytest.raises(
+        ToolError, match="no ha_mcp_tools in-process server config entry to update"
+    ):
         await update_source(component_core_client, PIP_SPEC)
 
     invalidated.assert_not_called()

@@ -37,6 +37,7 @@ from .config_entry_flow_errors import (
 )
 from .config_flows_in_progress import read_flows_in_progress
 from .flow_target import FlowOutcome, FlowTarget, flow_ended, record_matches
+from .no_component import no_component_only
 
 NO_COMPONENT_FLOW_WARNING = (
     "Home Assistant's flow step is returned as its REST API serves it: field "
@@ -185,12 +186,14 @@ class RestFlowRoute:
             json={"handler": target.domain, "issue_id": target.issue_id},
         )
 
+    @no_component_only
     async def start(self) -> FlowOutcome:
         outcome = await self._write(self._start, flow_id=None, submitted={})
         if outcome.flow_id is not None:
             opened_flows[outcome.flow_id] = _anchor(self._target)
         return outcome
 
+    @no_component_only
     async def check(self, flow_id: str) -> None:
         if opened_flows.get(flow_id) == _anchor(self._target):
             return
@@ -206,6 +209,7 @@ class RestFlowRoute:
             unreadable=record is None and flow_id not in opened_flows,
         )
 
+    @no_component_only
     async def inspect(self, flow_id: str) -> FlowOutcome:
         """Core answers a GET by running the step again without input, so
         it is classified like an answer."""
@@ -216,6 +220,7 @@ class RestFlowRoute:
             submitted={},
         )
 
+    @no_component_only
     async def answer(
         self,
         flow_id: str,
@@ -246,6 +251,7 @@ class RestFlowRoute:
                 )
         return outcome
 
+    @no_component_only
     async def abort(self, flow_id: str) -> None:
         try:
             await self._client._request("DELETE", self._url(flow_id))

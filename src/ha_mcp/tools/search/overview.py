@@ -14,12 +14,13 @@ from ...client.rest_client import (
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
 from ..component_api import (
-    DEVICE_REGISTRY_CHILD_SEMANTICS,
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
 )
+from ..no_component import no_component_only
 from ..util_helpers import filter_active_repairs, project_repair_fields
 from .base import SearchToolsBase
 
@@ -437,12 +438,15 @@ class OverviewMixin(SearchToolsBase):
         identically on both paths.
         """
         caps = await get_component_caps(self._client)
-        if component_supports(caps, "overview") and component_supports(
-            caps, DEVICE_REGISTRY_CHILD_SEMANTICS
-        ):
+        if component_supports(caps, "overview"):
             component_result = await self._overview_via_component(inputs)
             if component_result is not None:
                 return component_result
+        return await self._legacy_overview(inputs)
+
+    @no_component_only
+    async def _legacy_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
+        """The overview from Core's REST and WebSocket reads."""
         return await self._assemble_overview(inputs, None)
 
     async def _overview_via_component(
@@ -472,21 +476,28 @@ class OverviewMixin(SearchToolsBase):
           pooled-WS drop; a transport failure must not escape. A token HA
           rejects (``HomeAssistantAuthError``) takes this branch too, but the
           legacy reads use the same token and fail with it.
+
+        Each fallback named here runs when no component answers or with
+        ``legacy_component_fallback`` on; by default an outdated or failing component
+        is the tool's error (``component_failed``).
         """
         try:
             raw = await self._send_component_overview(inputs)
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
+                component_failed("ha_mcp_tools/overview", repr(exc), exc)
                 return None
-            legacy = await self._assemble_overview(inputs, None)
+            component_failed("ha_mcp_tools/overview", f"refused: {exc!r}", exc)
+            legacy = await self._legacy_overview(inputs)
             legacy.setdefault("warnings", []).append(
                 f"component overview path failed ({exc}); served via legacy path"
             )
             logger.warning("ha_mcp_tools/overview failed; fell back to legacy: %r", exc)
             return legacy
         except Exception as exc:  # noqa: BLE001
-            legacy = await self._assemble_overview(inputs, None)
+            component_failed("ha_mcp_tools/overview", f"not answered: {exc!r}", exc)
+            legacy = await self._legacy_overview(inputs)
             legacy.setdefault("warnings", []).append(
                 f"component overview connection error ({exc}); served via legacy path"
             )
@@ -496,7 +507,8 @@ class OverviewMixin(SearchToolsBase):
             return legacy
         slices = _build_overview_slices(raw.get("result") or {})
         if slices is None:
-            legacy = await self._assemble_overview(inputs, None)
+            component_failed("ha_mcp_tools/overview", "malformed slices")
+            legacy = await self._legacy_overview(inputs)
             legacy.setdefault("warnings", []).append(
                 "component overview returned malformed slices; served via legacy path"
             )
