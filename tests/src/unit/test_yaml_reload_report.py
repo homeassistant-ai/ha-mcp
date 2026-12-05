@@ -99,21 +99,18 @@ async def test_the_reload_report_is_cores_rows(
     }
 
 
-@pytest.mark.parametrize("lost", [False, True], ids=["refused", "connection lost"])
+@pytest.mark.usefixtures("manager")
 async def test_unreadable_repairs_leave_the_applied_write_with_a_warning(
-    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
-    manager: bm.BackupManager,
-    lost: bool,
 ) -> None:
-    """Without Core's repairs integration ``repairs/list_issues`` is refused,
-    and a lost connection answers nothing: either way the applied write still
-    reports success and says why it has no repairs."""
-    if lost:  # the write goes over REST, the repairs read over the WebSocket
-        assert await async_setup_component(hass, "repairs", {})
-        component_core_client.send_websocket_message = AsyncMock(  # type: ignore[method-assign]
-            side_effect=HomeAssistantConnectionError("connection lost")
-        )
+    """A connection lost before ``repairs/list_issues`` answers leaves the
+    applied write reporting success and saying why it has no repairs. (The
+    component depends on Core's repairs integration, so the read is never
+    refused for want of it.)"""
+    # The write goes over REST, the repairs read over the WebSocket.
+    component_core_client.send_websocket_message = AsyncMock(  # type: ignore[method-assign]
+        side_effect=HomeAssistantConnectionError("connection lost")
+    )
     result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
         yaml_path="sensor", action="add", content=LEGACY_TEMPLATE
     )
