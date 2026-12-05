@@ -132,6 +132,36 @@ async def test_a_write_that_fails_is_no_refusal(
 
 
 @pytest.mark.parametrize(
+    ("held", "named"),
+    [
+        pytest.param("lights: [\n", "Cannot parse existing file", id="broken YAML"),
+        pytest.param("- lights\n", "root is not a YAML mapping", id="a list"),
+    ],
+)
+async def test_a_file_whose_yaml_is_not_a_mapping_is_no_refusal(
+    hass: HomeAssistant, tool: YamlConfigTools, held: str, named: str
+) -> None:
+    """The request is fine; the file it targets must be repaired first."""
+    await write_config_files(
+        hass, {"configuration.yaml": PACKAGES, "packages/lights.yaml": held}
+    )
+
+    with pytest.raises(ToolError) as failed:
+        await tool.ha_config_set_yaml(
+            file="packages/lights.yaml",
+            yaml_path="script",
+            action="add",
+            content=SCRIPT,
+        )
+
+    body = error_body(failed)
+    assert body["error"]["code"] == "CONFIG_INVALID"
+    assert named in body["error"]["message"]
+    assert body["component_error_code"] == "file_invalid"
+    assert await _read(hass, "packages/lights.yaml") == held
+
+
+@pytest.mark.parametrize(
     ("file", "named"),
     [
         pytest.param("packages/.lights.yaml", "starts with a dot", id="dot file"),

@@ -15,9 +15,11 @@ from typing import Any
 
 import pytest
 import yaml
+from homeassistant import config as hass_config
 from homeassistant.components import frontend
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceNotFound
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
+from homeassistant.requirements import RequirementsNotFound
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import config
@@ -588,10 +590,10 @@ async def test_theme_reload_failure_is_reported_beside_the_written_theme(
     )
 
     assert (await _loaded(hass, "themes/dark.yaml")) == {"dark": yaml.safe_load(THEME)}
-    failure = (
-        f"frontend.reload_themes failed: {ServiceNotFound('frontend', 'reload_themes')}"
+    failure = f"a reload failed: {ServiceNotFound('frontend', 'reload_themes')}"
+    assert any(
+        failure in w and "frontend.reload_themes" in w for w in result["warnings"]
     )
-    assert any(failure in w for w in result["warnings"])
 
 
 async def test_key_the_operator_allowed_is_writable(
@@ -761,3 +763,95 @@ async def test_a_configuration_home_assistant_loads_checks_ok(
 
     assert result["config_check"] == "ok"
     assert "config_check_warnings" not in result
+
+
+async def test_a_platform_whose_requirements_do_not_install_is_written(
+    hass: HomeAssistant, tool: YamlConfigTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Core records a requirement that does not install as a load failure, not
+    a validation error; it is left to the post-write check."""
+    real = hass_config.async_get_integration_with_requirements
+
+    async def _no_requirements(hass: HomeAssistant, domain: str) -> Any:
+        if domain == "time_date":
+            raise RequirementsNotFound(domain, ["unreachable==1"])
+        return await real(hass, domain)
+
+    monkeypatch.setattr(
+        hass_config, "async_get_integration_with_requirements", _no_requirements
+    )
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: time_date\n"
+    )
+
+    assert result["written"] is True
+
+
+# ---------------------------------------------------------------------------
+# The reloads a write runs
+# ---------------------------------------------------------------------------
+
+
+def _record_reloads(hass: HomeAssistant, domain: str, fail: bool = False) -> list[str]:
+    """Register ``domain``.reload; the list fills with each call."""
+    calls: list[str] = []
+
+    async def _reload(call: ServiceCall) -> None:
+        calls.append(call.service)
+        if fail:
+            raise HomeAssistantError("boom")
+
+    hass.services.async_register(domain, "reload", _reload)
+    return calls
+
+
+async def test_a_platform_entry_is_reloaded_only_by_an_integration_with_that_platform(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """``automation`` has no sensor platform, so a sensor entry naming it must
+    not reload every automation."""
+    calls = _record_reloads(hass, "automation")
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: automation\n"
+    )
+
+    assert result["post_action"] == "restart_required"
+    assert calls == []
+
+
+async def test_removing_a_platform_reloads_it_and_names_the_reload_that_failed(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """The removed entry's integration still holds its entities until it
+    reloads; a failed reload is named in the reply and the warning."""
+    await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: time_date\n"
+    )
+    calls = _record_reloads(hass, "time_date", fail=True)
+
+    result = await tool.ha_config_set_yaml(yaml_path="sensor", action="remove")
+
+    assert calls == ["reload"]
+    assert result["post_action"] == "reload_available"
+    assert result["reload_error"] == "time_date.reload: boom"
+    assert any("time_date.reload: boom" in w for w in result["warnings"])
+
+
+async def test_a_platform_that_is_not_a_name_does_not_break_the_write(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under a key Core does not validate, ``platform`` can hold anything."""
+    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "notes")
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="notes", action="add", content="- platform: [a, b]\n"
+    )
+
+    assert result["written"] is True
+    assert result["post_action"] == "restart_required"
+    assert "helper_equivalent" not in result

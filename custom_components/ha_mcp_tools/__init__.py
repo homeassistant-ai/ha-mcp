@@ -102,6 +102,7 @@ from .tools_settings_store import (
 from .volume_mounts import PARENT_ERRORS, on_mounted_volume, os_error_text
 from .websocket_api import async_register_commands
 from .yaml_edit_core import (
+    content_platforms,
     core_refusal,
     dashboard_url_taken,
     helper_equivalent,
@@ -539,9 +540,10 @@ def _reindent_warning(count: int) -> str:
     )
 
 
-# Marks an edit_yaml_config failure that is not a refusal of the request: the
-# file could not be read or written. Every other failure is a refusal.
+# Mark an edit_yaml_config failure that is not the request's fault: the file
+# could not be read or written, or what it holds does not parse as a mapping.
 EDIT_WRITE_FAILED = "write_failed"
+EDIT_FILE_INVALID = "file_invalid"
 
 
 def _unauthorized_response(service_name: str, **extra: Any) -> dict[str, Any]:
@@ -1018,7 +1020,8 @@ async def _detect_package_dirs(
     With ``default`` the built-in ``"packages"`` folder is always included. The
     YAML editor passes ``default=False`` and checks that folder with Core's loader
     instead (``package_file_loaded``). ``named_only`` keeps the folders bound
-    with ``!include_dir_named``, where Core names each package after its file.
+    with ``!include_dir_named``, where Core names each package after its file
+    (``default`` still adds ``"packages"``).
     """
     dirs = {"packages"} if default else set()
     config_path = hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
@@ -1622,14 +1625,10 @@ async def _apply_replace_file(
         )
     except PermissionError:
         _LOGGER.error("Permission denied editing: %s", rel_path)
-        return {
-            "success": False,
-            "error_code": EDIT_WRITE_FAILED,
-            "error": f"Permission denied: {rel_path}",
-        }
+        return file_read_error(EDIT_WRITE_FAILED, f"Permission denied: {rel_path}")
     except OSError as err:
         _LOGGER.error("Error editing YAML config %s: %s", rel_path, err)
-        return {"success": False, "error_code": EDIT_WRITE_FAILED, "error": str(err)}
+        return file_read_error(EDIT_WRITE_FAILED, str(err))
 
     _LOGGER.info("YAML config restored whole-file: %s", rel_path)
     restore_result: dict[str, Any] = {
@@ -1706,19 +1705,17 @@ async def _load_edit_target_data(
             return (
                 {},
                 "",
-                {
-                    "success": False,
-                    "error": f"Cannot parse existing file '{rel_path}': {err}",
-                },
+                file_read_error(
+                    EDIT_FILE_INVALID, f"Cannot parse existing file '{rel_path}': {err}"
+                ),
             )
         if not isinstance(data, dict):
             return (
                 {},
                 "",
-                {
-                    "success": False,
-                    "error": f"File '{rel_path}' root is not a YAML mapping.",
-                },
+                file_read_error(
+                    EDIT_FILE_INVALID, f"File '{rel_path}' root is not a YAML mapping."
+                ),
             )
     else:
         if action == "remove":
@@ -2003,7 +2000,7 @@ def _maybe_build_confirm_preview(
 
 
 async def _resolve_post_action(
-    hass: HomeAssistant, kind: str, path_parts: tuple[str, ...], content: Any
+    hass: HomeAssistant, kind: str, path_parts: tuple[str, ...], platforms: list[str]
 ) -> dict[str, Any]:
     """Make the edit live: the reloads Core has for it, or a restart."""
     if kind == "theme":
@@ -2011,7 +2008,7 @@ async def _resolve_post_action(
     # Core registers a YAML dashboard at start-up only, whatever lovelace reloads.
     if kind == "lovelace_dashboard":
         return {"post_action": "restart_required"}
-    return await reload_yaml_key(hass, path_parts[0], content)
+    return await reload_yaml_key(hass, path_parts[0], platforms)
 
 
 async def _apply_yaml_key_edit(
@@ -2044,7 +2041,8 @@ async def _apply_yaml_key_edit(
         # backups already on disk there stay readable; the separate
         # GHSA-g39v-cvjh-8fpf startup migration is unaffected.)
 
-        # Perform the action — branch on kind
+        # A platform the edit drops needs its reload as much as one it adds.
+        platforms = content_platforms(data.get(path_parts[0]))
         apply_err = _apply_edit_action(
             data, action, kind, path_parts, parsed_content, rel_path
         )
@@ -2056,9 +2054,8 @@ async def _apply_yaml_key_edit(
         )
         if ser_err is not None:
             return ser_err
-        top = path_parts[0]
         if refused := await core_refusal(
-            hass, kind, action, top, target_file, new_content
+            hass, kind, action, path_parts[0], target_file, new_content
         ):
             return {"success": False, "error": refused}
 
@@ -2112,22 +2109,17 @@ async def _apply_yaml_key_edit(
             result["warnings"] = [_reindent_warning(reindent_count)]
 
         # Surface the post-edit action required to activate the change
-        result.update(
-            await _resolve_post_action(hass, kind, path_parts, parsed_content)
-        )
+        platforms += content_platforms(parsed_content)
+        result.update(await _resolve_post_action(hass, kind, path_parts, platforms))
         result.update(await run_config_check(hass, rel_path))
         return result
 
     except PermissionError:
         _LOGGER.error("Permission denied editing: %s", rel_path)
-        return {
-            "success": False,
-            "error_code": EDIT_WRITE_FAILED,
-            "error": f"Permission denied: {rel_path}",
-        }
+        return file_read_error(EDIT_WRITE_FAILED, f"Permission denied: {rel_path}")
     except OSError as err:
         _LOGGER.error("Error editing YAML config %s: %s", rel_path, err)
-        return {"success": False, "error_code": EDIT_WRITE_FAILED, "error": str(err)}
+        return file_read_error(EDIT_WRITE_FAILED, str(err))
 
 
 def _build_edit_yaml_config_handler(

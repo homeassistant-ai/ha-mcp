@@ -106,44 +106,49 @@ def _raise_component_failure(
 ) -> NoReturn:
     """Raise the component's failure as a structured error.
 
-    A failure with an ``error_code`` (the file could not be written, the
-    caller token was refused) is not the request's fault; every other one is
-    the component refusing the request.
+    A failure with an ``error_code`` is not the request's fault: the file
+    holds YAML that does not parse as a mapping (``file_invalid``), could not
+    be written, or the caller token was refused. Every other one is the
+    component refusing the request.
     """
     message = str(result.get("error") or "edit_yaml_config failed")
-    if result.get("error_code"):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                message,
-                suggestions=["Check the Home Assistant logs for the detailed error"],
-                context=context,
-            )
-        )
+    code = result.get("error_code")
+    if code == "file_invalid":
+        error = ErrorCode.CONFIG_INVALID
+        suggestions = [
+            "Repair the file's YAML first: this tool edits only a file whose "
+            "content parses as a mapping"
+        ]
+    elif code:
+        error = ErrorCode.SERVICE_CALL_FAILED
+        suggestions = ["Check the Home Assistant logs for the detailed error"]
+    else:
+        error, suggestions = ErrorCode.VALIDATION_INVALID_PARAMETER, None
     raise_tool_error(
         create_error_response(
-            ErrorCode.VALIDATION_INVALID_PARAMETER, message, context=context
+            error,
+            message,
+            suggestions=suggestions,
+            context={**context, "component_error_code": code} if code else context,
         )
     )
 
 
 def _append_yaml_result_warnings(result: dict[str, Any]) -> None:
-    """Append any post-write advisory warnings to ``result`` in place.
+    """Append the advisory warnings of a preview or a write to ``result`` in place.
 
     Split out of ``ha_config_set_yaml`` purely to keep the caller's
     complexity down.
     """
     if "reload_error" in result:
-        # Theme edits trigger frontend.reload_themes in the
-        # component; the file write succeeded even when that
-        # reload failed, so degrade to a warning instead of
-        # masking the partial failure behind a bare success.
+        # The write succeeded even when a reload the component ran after it
+        # failed, so degrade to a warning instead of masking the partial
+        # failure behind a bare success.
         result.setdefault("warnings", []).append(
-            "The file was updated, but "
-            f"{result.get('reload_service', 'the reload service')} "
-            f"failed: {result['reload_error']}. Re-run the reload "
-            '(e.g. ha_reload_core(target="themes")) or restart '
-            "Home Assistant to apply the change."
+            f"The file was updated, but a reload failed: {result['reload_error']} "
+            f"(reloads run: {result.get('reload_service')}). Fix the cause and "
+            "call that reload service again, or restart Home Assistant to apply "
+            "the change."
         )
     # The component names the helper flow Home Assistant offers for what was
     # added: deliberately not blocked (git-managed YAML configs are
@@ -283,24 +288,32 @@ class YamlConfigTools:
         Check ``post_action`` in the response. A write *performs* the reloads
         Home Assistant has for it: ``frontend.reload_themes`` for
         ``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's
-        integration and for every ``platform`` the content names (a
-        ``sensor:`` entry with ``platform: template`` reloads ``template``).
+        integration and for every ``platform`` the key held before or after
+        the edit whose integration has a platform for that key (a ``sensor:``
+        entry with ``platform: template`` reloads ``template``).
         ``post_action`` is then ``reload_performed`` with the
-        ``reload_service`` (or ``reload_available`` plus ``reload_error`` if a
-        reload failed), and ``restart_required`` when no reload exists (the
+        ``reload_service`` (or ``reload_available`` plus ``reload_error``
+        naming each reload that failed), and ``restart_required`` when no
+        reload exists (the
         edit is on disk but not yet live; a YAML dashboard always needs a
         restart). After a key's reload, ``repair_issues`` lists the active
         repairs Home Assistant holds for those integrations and ``reload_log``
         the warnings and errors its log took in while the reload ran (from any
-        integration): Home Assistant refuses some configurations only when the
-        integration sets up. Preserves YAML comments and HA tags
+        integration; Home Assistant merges repeats of one source into one
+        entry, which keeps the level of its first message): Home Assistant
+        refuses some configurations only when the integration sets up.
+        Preserves YAML comments and HA tags
         (``!include``, ``!secret``) on round-trip; ``replace`` swaps the
         subtree as-is.
 
         Before anything is written, an ``add`` or ``replace`` runs the key's
         integration validation on the key's whole value as the file will
         hold it, and is refused with Core's message when Home Assistant would
-        refuse it (an entry already in the file counts too).
+        refuse it. An entry already in the file counts too: fix it with a
+        ``replace`` of the whole value or a ``remove``, which is never
+        refused. Content Home Assistant cannot load yet (a ``!secret`` not
+        defined yet), an integration that is not installed or does not load,
+        and theme files are not validated before the write.
 
         Every applied write then runs Home Assistant's configuration check:
         ``config_check`` is ``ok``, ``warnings``, ``errors`` or

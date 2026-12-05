@@ -50,7 +50,8 @@ async def run_config_check(hass: HomeAssistant, rel_path: str) -> dict[str, Any]
         _LOGGER.warning("Config check after editing %s: %s", rel_path, result)
     # Left out of the line above: the items name a script by key and an
     # automation by config id. Core's own validation still logs the items it
-    # refuses (e.g. "Script with object id ... has been disabled").
+    # refuses (e.g. "Script with object id ... has been disabled", or "Script
+    # with alias ..." when the item has one).
     if invalid := _invalid_items(res):
         result["config_check_invalid_items"] = invalid
     if res.errors:

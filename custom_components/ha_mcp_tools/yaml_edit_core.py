@@ -11,6 +11,7 @@ from annotatedyaml import Secrets
 from annotatedyaml.loader import parse_yaml
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config import (
+    ConfigErrorTranslationKey,
     ConfigExceptionInfo,
     async_process_component_config,
     format_homeassistant_error,
@@ -90,6 +91,16 @@ def unread_package_file(
     return None
 
 
+def content_platforms(content: Any) -> list[str]:
+    """The ``platform`` of every entry in a key's value."""
+    entries = content if isinstance(content, list) else [content]
+    return [
+        entry["platform"]
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("platform"), str)
+    ]
+
+
 async def helper_equivalent(
     hass: HomeAssistant,
     kind: str,
@@ -100,18 +111,19 @@ async def helper_equivalent(
     """The helper flow Home Assistant offers for what this edit adds, as
     ``{"helper_equivalent": <domain>}``, or an empty dict.
 
-    Core's helper flows cover a top-level key such as ``utility_meter`` and
-    platforms written under ``sensor:`` or ``binary_sensor:`` such as
-    ``statistics``; a platform entry is matched by its ``platform``.
+    The helper flows (Core's and those of installed custom integrations)
+    cover a top-level key such as ``utility_meter`` and platforms such as
+    ``statistics``, written under ``sensor:`` or ``binary_sensor:``; an
+    entry under any key is matched by its ``platform``.
     """
     if kind != "single" or action not in ("add", "replace"):
         return {}
     flows = (await _flow_helper_domains(hass))["flow_domains"]
     if path_parts[0] in flows:
         return {"helper_equivalent": path_parts[0]}
-    for entry in content if isinstance(content, list) else [content]:
-        if isinstance(entry, dict) and entry.get("platform") in flows:
-            return {"helper_equivalent": entry["platform"]}
+    for platform in content_platforms(content):
+        if platform in flows:
+            return {"helper_equivalent": platform}
     return {}
 
 
@@ -139,8 +151,12 @@ async def core_refusal(
     whole value as the file will hold it, so an entry already in the file that
     Core refuses is reported as well. Only a validation error refuses: content
     Core's loader cannot read yet (a missing ``!secret`` or include), an
-    integration that is not installed or does not import, and a validator that
-    crashes are left to the post-write check.
+    integration or platform that is not installed, does not import or whose
+    requirements cannot be installed, and a validator that crashes are left to
+    the post-write check. Like Core's own check, this installs an
+    integration's missing requirements, and the automation and script
+    validators answer an invalid item by disabling it, not with an error: such
+    an item is written and reported in ``config_check_invalid_items``.
     """
     if kind not in ("single", "lovelace_dashboard") or action == "remove":
         return None
@@ -165,9 +181,17 @@ async def core_refusal(
     return "Home Assistant refuses this configuration: " + "; ".join(errors)
 
 
+_VALIDATION_ERRORS = {
+    ConfigErrorTranslationKey.CONFIG_VALIDATION_ERR,
+    ConfigErrorTranslationKey.PLATFORM_CONFIG_VALIDATION_ERR,
+}
+
+
 def _validation_error(hass: HomeAssistant, item: ConfigExceptionInfo) -> str | None:
     """A validation error worded as Core's check_config words it, or None for
     any other failure."""
+    if item.translation_key not in _VALIDATION_ERRORS:
+        return None
     exc = item.exception
     if isinstance(exc, probatio.Invalid):
         return format_schema_error(hass, exc, item.platform_path, item.config)

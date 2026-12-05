@@ -27,11 +27,12 @@ request stay refused.
 
 from __future__ import annotations
 
-import json
+import re
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from ..errors import ErrorCode, create_error_response
+from ..visibility.hidden_matcher import iter_strings
 from .component_api import (
     ComponentDiscoveryError,
     ask_component,
@@ -52,8 +53,8 @@ _LOAD_ERROR_SUGGESTIONS = [
     ),
     "Or turn off enforce mode in the ha-mcp settings UI (Entity Visibility tab)",
 ]
-# ha_write_file and ha_delete_file cannot reach configuration.yaml or package
-# files, the files this tool writes.
+# By default ha_write_file and ha_delete_file cannot reach configuration.yaml
+# or package files, the files this tool writes.
 _YAML_LOAD_ERROR_SUGGESTIONS = [
     (
         "Fix the error in details by restoring the file from a backup: a "
@@ -144,18 +145,43 @@ def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
     return key in aliases.storage_keys.get(domain, frozenset())
 
 
-# What a YAML write's reload reports in Core's own words, which name a script
-# by its key and an automation by its config id.
+# What a YAML write's reload reports in Core's own words.
 _RELOAD_REPORT_FIELDS = ("repair_issues", "reload_log")
 
 
-def _names_hidden(aliases: IdentifierAliases, entry: Any) -> bool:
-    """Whether ``entry``'s text names a hidden item's key or config id."""
-    text = json.dumps(entry).casefold()
+def _names_hidden(aliases: IdentifierAliases, entry: dict[str, Any]) -> bool:
+    """Whether a reload report entry may name a hidden script, scene or
+    automation.
+
+    Core names such an item by its alias where it has one, and a one-word
+    alias cannot be told from ordinary text: with one of them hidden, every
+    entry its domain logged or raised goes. Elsewhere a hidden key or config
+    id counts as a whole word in the entry's text (deliberately looser than
+    the tools' exact key lookup: a dropped entry is the safe side here).
+    """
+    hidden_domains = {d for d, keys in aliases.object_ids.items() if keys}
+    hidden_domains |= {d for d, keys in aliases.storage_keys.items() if keys}
+    # A logger is named homeassistant.components.<domain>[.<platform>].
+    origin = {entry.get("domain"), entry.get("issue_domain")}
+    origin.update(str(entry.get("name", "")).split(".")[2:])
+    if not origin.isdisjoint(hidden_domains):
+        return True
+    text = " ".join(
+        iter_strings(
+            [
+                entry.get("message"),
+                entry.get("issue_id"),
+                entry.get("translation_placeholders"),
+            ]
+        )
+    )
     keys = aliases.script_services.union(
         *aliases.storage_keys.values(), *aliases.object_ids.values()
     )
-    return any(key.casefold() in text for key in keys)
+    return any(
+        re.search(rf"(?<!\w){re.escape(key)}(?!\w)", text, re.IGNORECASE)
+        for key in keys
+    )
 
 
 async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) -> None:
@@ -164,9 +190,15 @@ async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) ->
     collection reads omit them: the list
     names them by key, which the outbound scan does not match. A ``warnings``
     check left with nothing to report becomes ``ok``. For the same reason, an
-    entry of a write's ``repair_issues`` or ``reload_log`` whose text names a
-    hidden item's key or config id is left out."""
-    from ..visibility.enforcement import active_identifier_aliases
+    entry of a write's ``repair_issues`` or ``reload_log`` that may name a
+    hidden item is left out (see ``_names_hidden``), and so is one that
+    embeds a hidden entity_id or friendly name, which the outbound scan would
+    otherwise answer by refusing the whole write."""
+    from ..visibility.enforcement import (
+        active_hidden_matcher,
+        active_identifier_aliases,
+        scrub_records,
+    )
 
     if not isinstance(result, dict) or not any(
         result.get(field)
@@ -176,9 +208,12 @@ async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) ->
     aliases = await active_identifier_aliases(client, tool_name)
     if aliases is None:
         return
-    for field in _RELOAD_REPORT_FIELDS:
-        if field in result:
-            result[field] = [e for e in result[field] if not _names_hidden(aliases, e)]
+    if any(result.get(field) for field in _RELOAD_REPORT_FIELDS):
+        matcher = await active_hidden_matcher(client)
+        for field in _RELOAD_REPORT_FIELDS:
+            kept = [e for e in result.get(field, []) if not _names_hidden(aliases, e)]
+            if field in result:
+                result[field] = scrub_records(kept, matcher) if matcher else kept
     items = result.get("config_check_invalid_items")
     if not items:
         return
