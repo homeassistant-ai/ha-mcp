@@ -732,19 +732,25 @@ async def test_an_integration_configuration_home_assistant_refuses_is_not_writte
     assert await _read(hass, "configuration.yaml") == CONFIGURATION
 
 
+@pytest.mark.parametrize(
+    ("content", "named"),
+    [
+        ("- platform: statistics\n  name: no_source\n", "statistics"),
+        ("- platform: template.sensor\n", "template.sensor"),
+        ("- platform: 1.5\n", "Home Assistant refuses"),
+    ],
+    ids=["schema", "dotted", "number"],
+)
 async def test_a_platform_home_assistant_refuses_is_not_written(
-    hass: HomeAssistant, tool: YamlConfigTools
+    hass: HomeAssistant, tool: YamlConfigTools, content: str, named: str
 ) -> None:
-    """A platform entry is validated against the platform's own schema."""
+    """A platform entry is validated against the platform's own schema; a
+    platform name with a dot is one Core's loader cannot look up."""
     with pytest.raises(ToolError) as refused:
-        await tool.ha_config_set_yaml(
-            yaml_path="sensor",
-            action="add",
-            content="- platform: statistics\n  name: no_source\n",
-        )
+        await tool.ha_config_set_yaml(yaml_path="sensor", action="add", content=content)
 
     assert "Home Assistant refuses this configuration" in str(refused.value)
-    assert "statistics" in str(refused.value)
+    assert named in str(refused.value)
     assert await _read(hass, "configuration.yaml") == CONFIGURATION
 
 
@@ -967,26 +973,22 @@ async def test_removing_a_platform_reloads_it_and_names_the_reload_that_failed(
 
 
 @pytest.mark.parametrize(
-    ("key", "content"),
-    [
-        pytest.param("notes", "- platform: [a, b]\n", id="list"),
-        pytest.param("notes", "- platform: a.b\n", id="dotted"),
-        pytest.param("sensor", "- platform: a.b\n", id="dotted, validated key"),
-    ],
+    "content", ["- platform: [a, b]\n", "- platform: a.b\n"], ids=["list", "dotted"]
 )
 async def test_a_platform_that_is_not_a_name_does_not_break_the_write(
     hass: HomeAssistant,
     tool: YamlConfigTools,
     backup_settings: config.Settings,
     monkeypatch: pytest.MonkeyPatch,
-    key: str,
     content: str,
 ) -> None:
     """Under a key Core does not validate, ``platform`` can hold anything, and
     Core's loader raises ``ValueError`` for a name with a dot."""
     monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "notes")
 
-    result = await tool.ha_config_set_yaml(yaml_path=key, action="add", content=content)
+    result = await tool.ha_config_set_yaml(
+        yaml_path="notes", action="add", content=content
+    )
 
     assert result["written"] is True
     assert result["post_action"] == "restart_required"

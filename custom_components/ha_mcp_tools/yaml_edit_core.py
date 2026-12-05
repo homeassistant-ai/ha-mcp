@@ -149,15 +149,19 @@ async def core_refusal(
     Runs the integration's own validation (``async_process_component_config``:
     its config validator, ``CONFIG_SCHEMA`` or platform schemas) on the key's
     whole value as the file will hold it, so an entry already in the file that
-    Core refuses is reported as well. Only a validation error refuses: content
-    Core's loader cannot read yet (a missing ``!secret`` or include), an
-    integration or platform that is not installed, does not import or whose
-    requirements cannot be installed, and a validator that crashes are left to
-    the post-write check. Like Core's own check, this installs an
-    integration's missing requirements. Some validators answer an invalid
-    entry without an error: automation and script disable it (reported in
-    ``config_check_invalid_items``), template logs it and skips it (reported
-    in the reload's ``reload_log``); such an entry is written.
+    Core refuses is reported as well. A validation error refuses, and so does
+    a ``ValueError`` or ``TypeError`` validation lets through, since Core's
+    own config check fails on it as well: Core's loader raises one for a
+    platform name with a dot (``Invalid domain template.sensor``) or a
+    platform that is a number or a boolean. Content Core's loader cannot read
+    yet (a missing ``!secret`` or include), an integration or platform that is
+    not installed, does not import or whose requirements cannot be installed,
+    and a validator that crashes are left to the post-write check. Like Core's
+    own check, this installs an integration's missing requirements. Some
+    validators answer an invalid entry without an error: automation and script
+    disable it (reported in ``config_check_invalid_items``), template logs it
+    and skips it (reported in the reload's ``reload_log``); such an entry is
+    written.
     """
     if kind not in ("single", "lovelace_dashboard") or action == "remove":
         return None
@@ -174,13 +178,14 @@ async def core_refusal(
     conf = {top_key: loaded.get(top_key) or {}}
     try:
         info = await async_process_component_config(hass, conf, integration)
-    except ValueError:  # a platform name Core's loader cannot look up
-        return None
-    errors = [
-        message
-        for item in info.exception_info_list
-        if (message := _validation_error(hass, item))
-    ]
+    except (ValueError, TypeError) as err:  # Core's check_config lets them through
+        errors = [str(err)]
+    else:
+        errors = [
+            message
+            for item in info.exception_info_list
+            if (message := _validation_error(hass, item))
+        ]
     if not errors:
         return None
     return "Home Assistant refuses this configuration: " + "; ".join(errors)
