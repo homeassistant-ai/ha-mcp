@@ -139,6 +139,7 @@ class TestIntegrationSetupSchema:
         # Only an open flow can be aborted.
         assert aborted and aborted.get("success") is True, aborted
 
+    @pytest.mark.component_topology
     async def test_unknown_domain_fails_the_setup_form(self, mcp_client):
         """A domain Core has no config flow for has no setup form to describe.
         Core's flow tool names the domain; its REST route answers 404 without

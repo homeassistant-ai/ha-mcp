@@ -594,6 +594,7 @@ class TestIntegrationManagement:
             field: before_entry.get(field) for field in stable_fields
         }
 
+    @pytest.mark.component_topology
     async def test_reconfigure_applies_through_the_flow(self, mcp_client):
         """A call with config answers HA's real reconfigure flow end to end.
 
