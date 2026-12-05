@@ -17,10 +17,16 @@ from __future__ import annotations
 import logging
 import os
 import posixpath
+import time
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from homeassistant.components.system_log import DOMAIN as SYSTEM_LOG
+from homeassistant.const import SERVICE_RELOAD
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.loader import LoaderError, async_get_integration
 
 from .custom_cards import _RESOURCE_PREFIXES
 
@@ -44,6 +50,90 @@ async def reload_after_edit(
             "reload_error": str(err),
         }
     return {"post_action": "reload_performed", "reload_service": reload_service}
+
+
+async def reload_yaml_key(
+    hass: HomeAssistant, top_key: str, platforms: list[str]
+) -> dict[str, Any]:
+    """Run the reloads Core has for an edited YAML key and report what Home
+    Assistant said while they ran.
+
+    The candidates are the key's integration and every platform the edit
+    writes or drops whose integration provides that key's platform: a
+    template sensor under ``sensor:`` is reloaded by ``template.reload``, a
+    ``platform: homeassistant`` scene by ``scene.reload``.
+    When no candidate has a reload, or a changed platform has none, the edit
+    waits for a restart, after the reloads that do exist. ``reload_error`` names each
+    reload that failed. ``repair_issues`` are the active repairs Core holds for
+    a candidate after the reload. ``reload_log`` holds the entries of Core's
+    log (warnings and errors, from any integration) that changed while the
+    reload ran; Core merges repeats of one source into one entry, so an entry
+    can carry earlier messages and the level of its first one.
+    """
+    domain = cv.domain_key(top_key)
+    domains = [domain] + [
+        p for p in dict.fromkeys(platforms) if await _provides(hass, p, domain)
+    ]
+    reloads = [d for d in domains if hass.services.has_service(d, SERVICE_RELOAD)]
+    if not reloads:
+        return {"post_action": "restart_required"}
+    started = time.time()
+    results = [await reload_after_edit(hass, d, SERVICE_RELOAD) for d in reloads]
+    errors = [
+        f"{r['reload_service']}: {r['reload_error']}"
+        for r in results
+        if "reload_error" in r
+    ]
+    # A changed platform without a reload stays inactive until a restart.
+    # Core has no homeassistant.reload: the key's own reload (scene.reload)
+    # reloads its ``platform: homeassistant`` entries.
+    if any(
+        d not in reloads and not (d == "homeassistant" and domain in reloads)
+        for d in domains[1:]
+    ):
+        post_action = "restart_required"
+    elif errors:
+        post_action = "reload_available"
+    else:
+        post_action = "reload_performed"
+    result: dict[str, Any] = {
+        "post_action": post_action,
+        "reload_service": ", ".join(r["reload_service"] for r in results),
+        "repair_issues": [
+            {
+                "issue_id": issue.issue_id,
+                "domain": issue.domain,
+                "issue_domain": issue.issue_domain,
+                "severity": issue.severity,
+                "translation_key": issue.translation_key,
+                "translation_placeholders": issue.translation_placeholders,
+                "learn_more_url": issue.learn_more_url,
+            }
+            for issue in ir.async_get(hass).issues.values()
+            if issue.active
+            and issue.dismissed_version is None
+            and not {issue.domain, issue.issue_domain}.isdisjoint(domains)
+        ],
+    }
+    if errors:
+        result["reload_error"] = "; ".join(errors)
+    if (log := hass.data.get(SYSTEM_LOG)) is not None:
+        result["reload_log"] = [
+            {key: entry[key] for key in ("name", "level", "message")}
+            for entry in log.records.to_list()
+            if entry["timestamp"] >= started
+        ]
+    return result
+
+
+async def _provides(hass: HomeAssistant, integration: str, domain: str) -> bool:
+    """Whether ``integration`` has a ``domain`` platform, as a ``platform:``
+    entry under ``domain`` needs (a wrong one must not reload that integration)."""
+    try:
+        found = await async_get_integration(hass, integration)
+    except LoaderError:
+        return False
+    return bool(found.platforms_exists((domain,)))
 
 
 def _max_custom_template_size() -> int | None:

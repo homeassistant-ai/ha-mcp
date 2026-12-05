@@ -171,11 +171,23 @@ automation addressed by its bare storage key or config `id` (the registry
 `unique_id`) rather than its entity_id is concealed the same way, including
 its traces. A `script.<storage key>` service call is concealed, and a config
 body or result that names one is refused. A config-file read (`ha_read_file`,
-`ha_config_get_yaml`), an `ha_write_file` write or an `ha_delete_file` delete
-is refused when the file holds part of a hidden script, scene or automation's
-definition as Home Assistant's loader reads the configuration, `!include`,
-`!include_dir_*` and packages included (judged per file, whatever slice was
-asked for); the write and delete are refused before their auto-backup is taken.
+`ha_config_get_yaml`), an `ha_write_file` or `ha_config_set_yaml` write or an
+`ha_delete_file` delete is refused when the file holds part of a hidden script,
+scene or automation's definition as Home Assistant's loader reads the
+configuration, `!include`, `!include_dir_*` and packages included (judged per
+file, whatever slice was asked for); the write and delete are refused before
+their auto-backup is taken. The configuration check that answers a YAML write
+or restore leaves a hidden script or automation out of the items it reports.
+An automation without an `id` is the exception: it has no config `id` to match,
+so it is not left out of those items, and the file that defines it is not
+refused. When the outbound name scan then catches its alias in a write's answer,
+the call is answered `ENTITY_VISIBILITY_ENFORCED` although the write was applied.
+A YAML write's `reload_log` and `repair_issues` leave out every entry that the
+domain of a hidden script, scene or automation logged or raised (an
+integration's platform of that domain included), because Home
+Assistant names such an item by its alias, and every other entry that names a
+hidden item's key, config `id` or entity_id or a friendly name the outbound
+name scan matches.
 A copy Home Assistant does not load defines nothing and passes this check. That
 includes a file an agent makes into such a copy by rewriting the file that
 includes it: the check reads the files on disk, not the configuration Home
@@ -190,10 +202,9 @@ backup of a file while the file defines a hidden item, and, while enforce mode
 hides a script, scene or automation, a backup whose file it cannot tell (a
 legacy backup that could not be read, or whose name does not map to exactly one
 file). The check judges the file as it is now: any backup whose file no longer
-defines the item stays readable, including one taken by an `ha_config_set_yaml`
-write, which is not checked. Those enforced paths fail closed when registry data
-or the configuration cannot be loaded, or the component cannot be reached or
-lacks the check. One exception keeps a broken configuration repairable: while
+defines the item stays readable. Those enforced paths fail closed when registry
+data or the configuration cannot be loaded, or the component cannot be reached
+or lacks the check. One exception keeps a broken configuration repairable: while
 the configuration does not load, a whole-file `ha_write_file`, a confirmed
 `ha_delete_file` and a backup `restore` still run, so the backup such a write,
 delete or restore takes is not checked and can hold a hidden definition.

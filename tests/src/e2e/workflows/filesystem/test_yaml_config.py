@@ -163,36 +163,32 @@ class TestYamlConfigSecurity:
     async def test_path_traversal_blocked(self, mcp_client_with_yaml_config):
         """Path traversal attempts must be rejected."""
 
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": "- sensor:\n    - name: test\n      state: 'ok'",
-                "file": "../etc/passwd",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, f"Path traversal should fail: {data}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": "- sensor:\n    - name: test\n      state: 'ok'",
+                    "file": "../etc/passwd",
+                },
+            )
         logger.info("Correctly blocked path traversal")
 
     async def test_disallowed_file_rejected(self, mcp_client_with_yaml_config):
         """Files outside the allowlist must be rejected."""
 
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": "- sensor:\n    - name: test\n      state: 'ok'",
-                "file": "automations.yaml",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, f"Disallowed file should fail: {data}"
-        assert "not allowed" in extract_error_message(inner).lower()
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": "- sensor:\n    - name: test\n      state: 'ok'",
+                    "file": "automations.yaml",
+                },
+                expected_error="not allowed",
+            )
         logger.info("Correctly rejected disallowed file")
 
     async def test_blocked_key_rejected(self, mcp_client_with_yaml_config):
@@ -200,19 +196,17 @@ class TestYamlConfigSecurity:
 
         # An unknown key: not in ALLOWED_YAML_KEYS and not denylisted, so it
         # gets the generic allowlist rejection.
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "zigbee2mqtt",
-                "action": "replace",
-                "content": "permit_join: true",
-                "file": "configuration.yaml",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, f"Blocked key should fail: {data}"
-        assert "not in the allowed list" in extract_error_message(inner).lower()
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "zigbee2mqtt",
+                    "action": "replace",
+                    "content": "permit_join: true",
+                    "file": "configuration.yaml",
+                },
+                expected_error="not in the allowed list",
+            )
         logger.info("Correctly rejected blocked key")
 
     async def test_denylisted_key_rejected_with_floor_message(
@@ -227,17 +221,16 @@ class TestYamlConfigSecurity:
         """
 
         for key in ("homeassistant", "http", "frontend", "lovelace"):
-            data = await safe_call_tool(
-                mcp_client_with_yaml_config,
-                TOOL_NAME,
-                {
-                    "yaml_path": key,
-                    "action": "replace",
-                    "content": "name: Hacked",
-                    "file": "configuration.yaml",
-                },
-            )
-            assert data.get("success") is False, f"{key} must be refused: {data}"
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await mcp.call_tool_failure(
+                    TOOL_NAME,
+                    {
+                        "yaml_path": key,
+                        "action": "replace",
+                        "content": "name: Hacked",
+                        "file": "configuration.yaml",
+                    },
+                )
             message = extract_error_message(data).lower()
             assert "can never be edited" in message, f"{key}: {message}"
             assert "cannot be lifted" in message, f"{key}: {message}"
@@ -247,7 +240,7 @@ class TestYamlConfigSecurity:
     async def test_packages_only_key_still_rejected_in_configuration_yaml(
         self, mcp_client_with_yaml_config
     ):
-        """automation/script/scene stay confined to packages/*.yaml (#1887).
+        """automation/script/scene stay confined to package files (#1887).
 
         The operator extra-key setting widens the allowlist, but it must not
         reach these: they have storage-mode equivalents, and the per-key
@@ -256,19 +249,20 @@ class TestYamlConfigSecurity:
         """
 
         for key in ("automation", "script", "scene"):
-            data = await safe_call_tool(
-                mcp_client_with_yaml_config,
-                TOOL_NAME,
-                {
-                    "yaml_path": key,
-                    "action": "add",
-                    "content": "[]",
-                    "file": "configuration.yaml",
-                },
-            )
-            assert data.get("success") is False, f"{key} must stay rejected: {data}"
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await mcp.call_tool_failure(
+                    TOOL_NAME,
+                    {
+                        "yaml_path": key,
+                        "action": "add",
+                        "content": "[]",
+                        "file": "configuration.yaml",
+                    },
+                )
             message = extract_error_message(data).lower()
-            assert "packages/*.yaml" in message, f"{key}: {message}"
+            assert "homeassistant: packages: !include_dir_named" in message, (
+                f"{key}: {message}"
+            )
         logger.info("Packages-only keys remain rejected in configuration.yaml")
 
     async def test_helper_keys_not_allowed(self, mcp_client_with_yaml_config):
@@ -287,20 +281,16 @@ class TestYamlConfigSecurity:
         ]
 
         for key in helper_keys:
-            data = await safe_call_tool(
-                mcp_client_with_yaml_config,
-                TOOL_NAME,
-                {
-                    "yaml_path": key,
-                    "action": "add",
-                    "content": "test: true",
-                    "file": "configuration.yaml",
-                },
-            )
-            inner = data
-            assert inner.get("success") is False, (
-                f"Helper key '{key}' should be rejected: {data}"
-            )
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                await mcp.call_tool_failure(
+                    TOOL_NAME,
+                    {
+                        "yaml_path": key,
+                        "action": "add",
+                        "content": "test: true",
+                        "file": "configuration.yaml",
+                    },
+                )
         logger.info("All helper-manageable keys correctly rejected")
 
 
@@ -317,51 +307,45 @@ class TestYamlConfigValidation:
         """Empty/null YAML content must be rejected."""
 
         # "null" parses to None via yaml.safe_load
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": "null",
-                "file": "packages/_test_null.yaml",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, f"Null content should be rejected: {data}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": "null",
+                    "file": "custom_packages/test_null.yaml",
+                },
+            )
         logger.info("Correctly rejected null content")
 
     async def test_invalid_yaml_rejected(self, mcp_client_with_yaml_config):
         """Invalid YAML syntax must be rejected."""
 
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": "  bad:\n yaml: [\n  unclosed",
-                "file": "packages/_test_invalid.yaml",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, f"Invalid YAML should be rejected: {data}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": "  bad:\n yaml: [\n  unclosed",
+                    "file": "custom_packages/test_invalid.yaml",
+                },
+            )
         logger.info("Correctly rejected invalid YAML")
 
     async def test_missing_content_for_add(self, mcp_client_with_yaml_config):
         """add/replace actions require content."""
 
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "file": "packages/_test_no_content.yaml",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, f"Missing content should fail: {data}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "file": "custom_packages/test_no_content.yaml",
+                },
+            )
         logger.info("Correctly rejected missing content")
 
 
@@ -386,7 +370,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "packages/_e2e_test_add.yaml",
+                    "file": "custom_packages/e2e_test_add.yaml",
                 },
             )
             inner = data
@@ -412,7 +396,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "knx",
                     "action": "add",
                     "content": content,
-                    "file": "packages/_e2e_test_knx.yaml",
+                    "file": "custom_packages/e2e_test_knx.yaml",
                 },
             )
             inner = data
@@ -461,7 +445,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "alert2",
                     "action": "add",
                     "content": content,
-                    "file": "packages/_e2e_extra_key_alert2.yaml",
+                    "file": "custom_packages/e2e_extra_key_alert2.yaml",
                 },
             )
             assert data.get("success") is True, (
@@ -520,43 +504,50 @@ class TestYamlConfigOperations:
     async def test_add_packages_only_key_to_package_file(
         self, mcp_client_with_yaml_config, key, content, reload_service
     ):
-        """automation/script/scene each accepted in packages/*.yaml with native reload."""
+        """automation/script/scene each accepted in a package file and reloaded.
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await call_set_yaml_confirmed(
-                mcp,
-                {
-                    "yaml_path": key,
-                    "action": "add",
-                    "content": content,
-                    "file": f"packages/_e2e_test_{key}.yaml",
-                },
-            )
-            assert data.get("success") is True, (
-                f"{key} add to package should succeed: {data}"
-            )
-            assert data.get("action") == "add"
-            assert data.get("post_action") == "reload_available", (
-                f"{key} should be reload_available: {data}"
-            )
-            assert data.get("reload_service") == reload_service, (
-                f"reload_service should be {reload_service}: {data}"
-            )
-            logger.info("Successfully added %s to package file", key)
+        The reload loads the item, so the key is removed afterwards.
+        """
+
+        file = f"custom_packages/e2e_test_{key}.yaml"
+        try:
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await call_set_yaml_confirmed(
+                    mcp,
+                    {
+                        "yaml_path": key,
+                        "action": "add",
+                        "content": content,
+                        "file": file,
+                    },
+                )
+                assert data.get("success") is True, (
+                    f"{key} add to package should succeed: {data}"
+                )
+                assert data.get("action") == "add"
+                assert data.get("post_action") == "reload_performed", (
+                    f"{key} should be reloaded: {data}"
+                )
+                assert data.get("reload_service") == reload_service, (
+                    f"reload_service should be {reload_service}: {data}"
+                )
+                logger.info("Successfully added %s to package file", key)
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                    await call_set_yaml_confirmed(
+                        mcp, {"yaml_path": key, "action": "remove", "file": file}
+                    )
 
     async def test_add_automation_to_nested_package_path(
         self, mcp_client_with_yaml_config
     ):
-        """Nested ``packages/<subdir>/*.yaml`` is accepted.
+        """A file in a subfolder of the bound folder is accepted.
 
-        ``is_package`` matches via ``fnmatch.fnmatch(normalized,
-        "packages/*.yaml")``. ``fnmatch``'s ``*`` matches ``/`` too,
-        so the single pattern covers both flat
-        ``packages/foo.yaml`` and nested
-        ``packages/sub/foo.yaml``. This test pins the nested-path
-        behaviour so a future tightening to "flat only" (which
-        ``fnmatch`` can't express directly — would need explicit
-        segment checks) can't silently break nested user configs.
+        ``!include_dir_named`` walks subfolders and names each package after
+        its file, so Core loads this one as package ``automations``. The key is
+        removed afterwards: ha_delete_file cannot reach a package folder, and
+        a loaded automation must not linger for later tests.
         """
 
         content = (
@@ -571,22 +562,31 @@ class TestYamlConfigOperations:
             "        message: hi\n"
         )
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await call_set_yaml_confirmed(
-                mcp,
-                {
-                    "yaml_path": "automation",
-                    "action": "add",
-                    "content": content,
-                    "file": "packages/_e2e_nested/automations.yaml",
-                },
-            )
-            assert data.get("success") is True, (
-                f"automation add to nested package path should succeed: {data}"
-            )
-            assert data.get("post_action") == "reload_available"
-            assert data.get("reload_service") == "automation.reload"
-            logger.info("Successfully added automation to nested package path")
+        nested = "custom_packages/e2e_nested/automations.yaml"
+        try:
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await call_set_yaml_confirmed(
+                    mcp,
+                    {
+                        "yaml_path": "automation",
+                        "action": "add",
+                        "content": content,
+                        "file": nested,
+                    },
+                )
+                assert data.get("success") is True, (
+                    f"automation add to nested package path should succeed: {data}"
+                )
+                assert data.get("post_action") == "reload_performed"
+                assert data.get("reload_service") == "automation.reload"
+                logger.info("Successfully added automation to nested package path")
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                    await call_set_yaml_confirmed(
+                        mcp,
+                        {"yaml_path": "automation", "action": "remove", "file": nested},
+                    )
 
     async def test_packages_only_keys_rejected_in_configuration_yaml(
         self, mcp_client_with_yaml_config
@@ -599,27 +599,22 @@ class TestYamlConfigOperations:
         """
 
         for key in ("automation", "script", "scene"):
-            data = await safe_call_tool(
-                mcp_client_with_yaml_config,
-                TOOL_NAME,
-                {
-                    "yaml_path": key,
-                    "action": "add",
-                    "content": "- id: x\n  alias: x\n",
-                    "file": "configuration.yaml",
-                },
-            )
-            assert data.get("success") is False, (
-                f"{key} in configuration.yaml should be rejected: {data}"
-            )
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await mcp.call_tool_failure(
+                    TOOL_NAME,
+                    {
+                        "yaml_path": key,
+                        "action": "add",
+                        "content": "- id: x\n  alias: x\n",
+                        "file": "configuration.yaml",
+                    },
+                )
             msg = extract_error_message(data)
-            # Pin the actionable path-form (``packages/*.yaml``) rather
-            # than a generic ``packages`` substring so a future
-            # readability-driven reword (e.g. "package files") can't
-            # silently drop the technically-specific guidance users
-            # need to act on.
-            assert "packages/*.yaml" in msg, (
-                f"{key} error message should mention packages/*.yaml: {data}"
+            # Pin the binding that makes a file a package rather than a
+            # generic ``packages`` substring, so a reword can't silently
+            # drop the guidance users need to act on.
+            assert "`homeassistant: packages: !include_dir_named`" in msg, (
+                f"{key} error message should name the packages binding: {data}"
             )
             # Spell out each tool name individually — an agent reading
             # the rejection would otherwise see the combined slash-form
@@ -656,7 +651,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "add",
                     "content": initial,
-                    "file": "packages/_e2e_test_replace.yaml",
+                    "file": "custom_packages/e2e_test_replace.yaml",
                 },
             )
 
@@ -666,7 +661,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "replace",
                     "content": replacement,
-                    "file": "packages/_e2e_test_replace.yaml",
+                    "file": "custom_packages/e2e_test_replace.yaml",
                 },
             )
             inner = data
@@ -687,7 +682,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "packages/_e2e_test_remove.yaml",
+                    "file": "custom_packages/e2e_test_remove.yaml",
                 },
             )
 
@@ -697,7 +692,7 @@ class TestYamlConfigOperations:
                 {
                     "yaml_path": "template",
                     "action": "remove",
-                    "file": "packages/_e2e_test_remove.yaml",
+                    "file": "custom_packages/e2e_test_remove.yaml",
                 },
             )
             inner = data
@@ -716,24 +711,19 @@ class TestYamlConfigOperations:
                     "yaml_path": "sensor",
                     "action": "add",
                     "content": "- platform: template\n  sensors:\n    test:\n      value_template: 'ok'",
-                    "file": "packages/_e2e_test_remove_missing.yaml",
+                    "file": "custom_packages/e2e_test_remove_missing.yaml",
                 },
             )
 
-        # Now attempt to remove a key that doesn't exist — expect failure
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "remove",
-                "file": "packages/_e2e_test_remove_missing.yaml",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, (
-            f"Removing nonexistent key should fail: {data}"
-        )
+            # Now attempt to remove a key that doesn't exist — expect failure
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "remove",
+                    "file": "custom_packages/e2e_test_remove_missing.yaml",
+                },
+            )
         logger.info("Correctly rejected removing nonexistent key")
 
     async def test_add_type_mismatch_errors(self, mcp_client_with_yaml_config):
@@ -747,24 +737,21 @@ class TestYamlConfigOperations:
                     "yaml_path": "sensor",
                     "action": "add",
                     "content": "- platform: template\n  sensors:\n    test:\n      value_template: 'ok'",
-                    "file": "packages/_e2e_test_mismatch.yaml",
+                    "file": "custom_packages/e2e_test_mismatch.yaml",
                 },
             )
 
-        # Try to add a dict to the existing list — expect failure
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "sensor",
-                "action": "add",
-                "content": "key: value",
-                "file": "packages/_e2e_test_mismatch.yaml",
-            },
-        )
-        inner = data
-        assert inner.get("success") is False, f"Type mismatch should error: {data}"
-        assert "type mismatch" in extract_error_message(inner).lower()
+            # Try to add a dict to the existing list — expect failure
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "sensor",
+                    "action": "add",
+                    "content": "key: value",
+                    "file": "custom_packages/e2e_test_mismatch.yaml",
+                },
+                expected_error="type mismatch",
+            )
         logger.info("Correctly errored on type mismatch")
 
 
@@ -795,24 +782,27 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "packages/_e2e_test_config_check.yaml",
+                    "file": "custom_packages/e2e_test_config_check.yaml",
                 },
             )
             inner = data
             assert inner.get("success") is True, f"Add should succeed: {data}"
-            # The seeded config is valid, so the guard must actually run and
-            # report "ok" — asserting mere presence accepts "unavailable" and
-            # would stay green if the check regressed to the silently-dead mode
-            # (#1660). This is the only test that exercises the real HA
-            # config-check path; the unit tests stub async_check_ha_config_file.
-            assert inner.get("config_check") == "ok", (
-                f"Config check should be 'ok' for a valid seeded config "
-                f"(behavioral regression guard for #1660): {data}"
+            # The guard must actually run: asserting mere presence accepts
+            # "unavailable" and would stay green if the check regressed to the
+            # silently-dead mode (#1660). The check covers the whole
+            # configuration, so a warning may come from another test's file,
+            # never from this valid one.
+            assert inner.get("config_check") in ("ok", "warnings"), (
+                f"Config check should run (behavioral regression guard for "
+                f"#1660): {data}"
             )
+            assert "e2e_test_config_check" not in str(
+                inner.get("config_check_warnings", "")
+            ), f"Core should load this file without a warning: {data}"
             logger.info(f"Config check result: {inner.get('config_check')}")
 
     async def test_post_action_reload_for_template(self, mcp_client_with_yaml_config):
-        """Template key should return post_action=reload_available."""
+        """A template key is reloaded by the write."""
 
         content = "- sensor:\n    - name: Post Action Test\n      state: 'ok'"
 
@@ -823,16 +813,16 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "packages/_e2e_test_post_action_reload.yaml",
+                    "file": "custom_packages/e2e_test_post_action_reload.yaml",
                 },
             )
             inner = data
             assert inner.get("success") is True, f"Add should succeed: {data}"
-            assert inner.get("post_action") == "reload_available", (
-                f"template should have post_action=reload_available: {data}"
+            assert inner.get("post_action") == "reload_performed", (
+                f"template should be reloaded: {data}"
             )
-            assert "reload_service" in inner, (
-                f"reload_service should be present for reloadable keys: {data}"
+            assert inner.get("reload_service") == "template.reload", (
+                f"template.reload should have run: {data}"
             )
             logger.info(
                 f"post_action={inner.get('post_action')}, "
@@ -851,7 +841,7 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "shell_command",
                     "action": "add",
                     "content": "test_cmd: echo hello",
-                    "file": "packages/_e2e_test_post_action_restart.yaml",
+                    "file": "custom_packages/e2e_test_post_action_restart.yaml",
                 },
             )
             inner = data
@@ -878,7 +868,7 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "recorder",
                     "action": "add",
                     "content": "purge_keep_days: 5",
-                    "file": "packages/_e2e_test_recorder.yaml",
+                    "file": "custom_packages/e2e_test_recorder.yaml",
                 },
             )
             assert data.get("success") is True, f"recorder add should succeed: {data}"
@@ -928,7 +918,7 @@ class TestYamlConfigCustomPackagesFolder:
                         "    - name: E2E Alt Folder Sensor\n"
                         '      state: "{{ 1 }}"\n'
                     ),
-                    "file": "custom_packages/_e2e_alt_folder.yaml",
+                    "file": "custom_packages/e2e_alt_folder.yaml",
                 },
             )
             assert data.get("success") is True, (
@@ -944,25 +934,35 @@ class TestYamlConfigCustomPackagesFolder:
         automation/script/scene are rejected in configuration.yaml but allowed
         in a package file. Accepting automation here proves the folder is
         classified as a package folder (is_package), not merely path-allowed.
+        The reload loads the automation, so the key is removed afterwards.
         """
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await call_set_yaml_confirmed(
-                mcp,
-                {
-                    "yaml_path": "automation",
-                    "action": "add",
-                    "content": (
-                        "- alias: E2E Alt Folder Automation\n"
-                        "  triggers: []\n"
-                        "  actions: []\n"
-                    ),
-                    "file": "custom_packages/_e2e_alt_automation.yaml",
-                },
-            )
-            assert data.get("success") is True, (
-                f"PACKAGES_ONLY key 'automation' should be accepted under the "
-                f"configured packages folder (#1854): {data}"
-            )
+        file = "custom_packages/e2e_alt_automation.yaml"
+        try:
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await call_set_yaml_confirmed(
+                    mcp,
+                    {
+                        "yaml_path": "automation",
+                        "action": "add",
+                        "content": (
+                            "- alias: E2E Alt Folder Automation\n"
+                            "  triggers: []\n"
+                            "  actions: []\n"
+                        ),
+                        "file": file,
+                    },
+                )
+                assert data.get("success") is True, (
+                    f"PACKAGES_ONLY key 'automation' should be accepted under the "
+                    f"configured packages folder (#1854): {data}"
+                )
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                    await call_set_yaml_confirmed(
+                        mcp,
+                        {"yaml_path": "automation", "action": "remove", "file": file},
+                    )
 
 
 # ---------------------------------------------------------------------------
@@ -977,12 +977,12 @@ class TestYamlConfigCommentPreservation:
     async def test_comments_preserved_after_add(self, mcp_client_with_yaml_config):
         """Comments and !secret tags in one key survive when a different key is added."""
 
-        test_file = "packages/_e2e_test_comments.yaml"
+        test_file = "custom_packages/e2e_test_comments.yaml"
         initial_content = (
             "# Sensor configuration\n"
             "- sensor:\n"
             "    - name: Commented Sensor  # inline comment\n"
-            "      api_key: !secret sensor_api_key\n"
+            "      api_key: !secret some_password\n"
             "      state: 'ok'"
         )
 
@@ -1030,7 +1030,7 @@ class TestYamlConfigCommentPreservation:
             f"Inline comment lost after add: {content!r}"
         )
         assert "!secret" in content, f"!secret tag lost after add: {content!r}"
-        assert "sensor_api_key" in content, (
+        assert "some_password" in content, (
             f"Secret key name lost after add: {content!r}"
         )
         logger.info("Comments and !secret tags preserved after adding a second key")
@@ -1038,9 +1038,9 @@ class TestYamlConfigCommentPreservation:
     async def test_ha_tags_preserved_after_edit(self, mcp_client_with_yaml_config):
         """HA-specific YAML tags like !secret must survive when a different key is edited."""
 
-        test_file = "packages/_e2e_test_tags.yaml"
+        test_file = "custom_packages/e2e_test_tags.yaml"
         initial_content = (
-            "api_key: !secret my_api_key\nname: Tagged Sensor\nstate: 'active'"
+            "api_key: !secret some_password\nname: Tagged Sensor\nstate: 'active'"
         )
 
         async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
@@ -1083,7 +1083,7 @@ class TestYamlConfigCommentPreservation:
         assert "!secret" in content, (
             f"!secret tag lost after editing different key: {content!r}"
         )
-        assert "my_api_key" in content, (
+        assert "some_password" in content, (
             f"Secret key name lost after editing different key: {content!r}"
         )
         logger.info("HA !secret tags preserved after editing a different key")
@@ -1128,20 +1128,16 @@ class TestYamlModeDashboardRegistration:
                     "file": "configuration.yaml",
                 },
             )
-        assert add_data.get("success") is True, add_data
-        assert add_data.get("post_action") == "restart_required"
+            assert add_data.get("success") is True, add_data
+            assert add_data.get("post_action") == "restart_required"
 
-        read = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            READ_TOOL,
-            {"path": "configuration.yaml"},
-        )
-        assert read.get("success") is True
-        assert f"{self.URL_PATH}:" in read["content"]
-        # lovelace.mode must NOT be introduced as a sibling of dashboards
-        assert "lovelace:\n  mode:" not in read["content"]
+            read = await mcp.call_tool_success(
+                READ_TOOL, {"path": "configuration.yaml"}
+            )
+            assert f"{self.URL_PATH}:" in read["content"]
+            # lovelace.mode must NOT be introduced as a sibling of dashboards
+            assert "lovelace:\n  mode:" not in read["content"]
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
             remove_data = await call_set_yaml_confirmed(
                 mcp,
                 {
@@ -1150,55 +1146,49 @@ class TestYamlModeDashboardRegistration:
                     "file": "configuration.yaml",
                 },
             )
-        assert remove_data.get("success") is True, remove_data
+            assert remove_data.get("success") is True, remove_data
 
-        # Verify the entry is removed from the file (mirrors the post-add read-back).
-        read_after = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            READ_TOOL,
-            {"path": "configuration.yaml"},
-        )
-        assert read_after.get("success") is True
-        assert f"{self.URL_PATH}:" not in read_after["content"]
+            # Verify the entry is removed from the file (mirrors the post-add read-back).
+            read_after = await mcp.call_tool_success(
+                READ_TOOL, {"path": "configuration.yaml"}
+            )
+            assert f"{self.URL_PATH}:" not in read_after["content"]
 
-    async def test_rejects_reserved_url_path(self, mcp_client_with_yaml_config):
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "lovelace.dashboards.lovelace",
-                "action": "add",
-                "content": "mode: yaml\ntitle: x\nfilename: dashboards/x.yaml\n",
-            },
-        )
-        assert data.get("success") is False
-        assert "reserved" in (data.get("error") or "").lower()
+    async def test_rejects_a_refused_entry(self, mcp_client_with_yaml_config):
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "lovelace.dashboards.nohyphen",
+                    "action": "add",
+                    "content": "mode: yaml\ntitle: x\nfilename: dashboards/x.yaml\n",
+                },
+                expected_error="Home Assistant refuses this configuration",
+            )
 
     async def test_rejects_filename_traversal(self, mcp_client_with_yaml_config):
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "lovelace.dashboards.bad-dash",
-                "action": "add",
-                "content": "mode: yaml\ntitle: x\nfilename: ../secrets.yaml\n",
-            },
-        )
-        assert data.get("success") is False
-        assert "filename" in (data.get("error") or "").lower()
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "lovelace.dashboards.bad-dash",
+                    "action": "add",
+                    "content": "mode: yaml\ntitle: x\nfilename: ../secrets.yaml\n",
+                },
+                expected_error="filename",
+            )
 
     async def test_rejects_lovelace_mode_dotted_path(self, mcp_client_with_yaml_config):
         """Confirm we did not unlock other lovelace.* keys."""
-        data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "lovelace.mode",
-                "action": "replace",
-                "content": "yaml\n",
-            },
-        )
-        assert data.get("success") is False
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_failure(
+                TOOL_NAME,
+                {
+                    "yaml_path": "lovelace.mode",
+                    "action": "replace",
+                    "content": "yaml\n",
+                },
+            )
 
 
 @pytest.mark.filesystem
@@ -1218,31 +1208,22 @@ class TestDashboardsDirectoryAllowlist:
         """
         path = "dashboards/ha_mcp_test_view.yaml"
 
-        write_data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            "ha_write_file",
-            {
-                "path": path,
-                "content": "title: HA MCP Test\nviews:\n  - title: Home\n    cards: []\n",
-                "overwrite": True,
-            },
-        )
-        assert write_data.get("success") is True, write_data
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            await mcp.call_tool_success(
+                "ha_write_file",
+                {
+                    "path": path,
+                    "content": "title: HA MCP Test\nviews:\n  - title: Home\n    cards: []\n",
+                    "overwrite": True,
+                },
+            )
 
-        read_data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            READ_TOOL,
-            {"path": path},
-        )
-        assert read_data.get("success") is True
-        assert "HA MCP Test" in read_data["content"]
+            read_data = await mcp.call_tool_success(READ_TOOL, {"path": path})
+            assert "HA MCP Test" in read_data["content"]
 
-        delete_data = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            "ha_delete_file",
-            {"path": path, "confirm": True},
-        )
-        assert delete_data.get("success") is True, delete_data
+            await mcp.call_tool_success(
+                "ha_delete_file", {"path": path, "confirm": True}
+            )
 
 
 @pytest.mark.filesystem
@@ -1293,17 +1274,14 @@ class TestYamlConfigThemesIntegration:
 
                 logger.info(f"Created theme {theme_name} via ha_config_set_yaml")
 
-            # Verify the theme appears in ha_manage_theme list.
-            list_result = await safe_call_tool(
-                mcp_client_with_yaml_config, "ha_manage_theme", {"action": "list"}
-            )
-            assert list_result.get("success") is True, (
-                f"List themes after add failed: {list_result}"
-            )
-            theme_names = list_result["data"]["themes"]
-            assert theme_name in theme_names, (
-                f"{theme_name} should appear after add+reload: {theme_names}"
-            )
+                # Verify the theme appears in ha_manage_theme list.
+                list_result = await mcp.call_tool_success(
+                    "ha_manage_theme", {"action": "list"}
+                )
+                theme_names = list_result["data"]["themes"]
+                assert theme_name in theme_names, (
+                    f"{theme_name} should appear after add+reload: {theme_names}"
+                )
             logger.info(f"Verified {theme_name} appears in theme list")
 
         finally:
@@ -1351,17 +1329,16 @@ class TestYamlConfigSkillContentDelivery:
     async def test_default_on_attaches_skill_content(self, mcp_client_with_yaml_config):
         """MandatoryBPS defaults to True → template-guidelines.md ships
         under skill_content with the hint as the first response key."""
-        result = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": self._TEMPLATE_SENSOR,
-                "file": "packages/_e2e_skill_bps_on.yaml",
-            },
-        )
-        assert result.get("success") is True, f"yaml add failed: {result}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            result = await mcp.call_tool_success(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": self._TEMPLATE_SENSOR,
+                    "file": "custom_packages/e2e_skill_bps_on.yaml",
+                },
+            )
 
         keys = list(result.keys())
         assert keys[0] == "skill_content_hint", (
@@ -1378,18 +1355,17 @@ class TestYamlConfigSkillContentDelivery:
     ):
         """Explicit MandatoryBPS=False suppresses both skill_content and the
         hint on the yaml tool."""
-        result = await safe_call_tool(
-            mcp_client_with_yaml_config,
-            TOOL_NAME,
-            {
-                "yaml_path": "template",
-                "action": "add",
-                "content": self._TEMPLATE_SENSOR,
-                "file": "packages/_e2e_skill_bps_off.yaml",
-                "MandatoryBPS": False,
-            },
-        )
-        assert result.get("success") is True, f"yaml add failed: {result}"
+        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+            result = await mcp.call_tool_success(
+                TOOL_NAME,
+                {
+                    "yaml_path": "template",
+                    "action": "add",
+                    "content": self._TEMPLATE_SENSOR,
+                    "file": "custom_packages/e2e_skill_bps_off.yaml",
+                    "MandatoryBPS": False,
+                },
+            )
         assert "skill_content" not in result, (
             "MandatoryBPS=False must suppress skill_content"
         )
@@ -1433,15 +1409,15 @@ class TestYamlConfigAutoBackup:
     list/diff/restore-able like every other auto-backed-up write."""
 
     async def test_yaml_edit_captures_and_restores(self, mcp_client_with_yaml_config):
-        mcp = mcp_client_with_yaml_config
+        mcp_client = mcp_client_with_yaml_config
         marker = uuid.uuid4().hex[:8]
-        file = f"packages/_e2e_backup_{marker}.yaml"
+        file = f"custom_packages/e2e_backup_{marker}.yaml"
         ypath = "template"
 
         # Create the key — no prior value, so capture is skipped.
-        async with MCPAssertions(mcp) as asserts:
+        async with MCPAssertions(mcp_client) as mcp:
             add = await call_set_yaml_confirmed(
-                asserts,
+                mcp,
                 {
                     "yaml_path": ypath,
                     "action": "add",
@@ -1452,10 +1428,10 @@ class TestYamlConfigAutoBackup:
         assert add.get("success") is True, add
 
         try:
-            # Replace — captures the prior (V1) subtree as a yaml snapshot.
-            async with MCPAssertions(mcp) as asserts:
+            async with MCPAssertions(mcp_client) as mcp:
+                # Replace — captures the prior (V1) subtree as a yaml snapshot.
                 replace = await call_set_yaml_confirmed(
-                    asserts,
+                    mcp,
                     {
                         "yaml_path": ypath,
                         "action": "replace",
@@ -1463,42 +1439,37 @@ class TestYamlConfigAutoBackup:
                         "file": file,
                     },
                 )
-            assert replace.get("success") is True, replace
+                assert replace.get("success") is True, replace
 
-            name = await _wait_backup_name(mcp, domain="yaml", marker=marker)
+                name = await _wait_backup_name(mcp_client, domain="yaml", marker=marker)
 
-            # Diff: stored (V1) vs current (V2) — text kind, non-empty.
-            diff = await safe_call_tool(
-                mcp,
-                "ha_manage_backup",
-                {"scope": "edits", "action": "diff", "backup_name": name},
-            )
-            assert diff.get("success") is True, diff
-            assert diff["data"]["kind"] == "text", diff
-            assert diff["data"]["unchanged"] is False, diff
+                # Diff: stored (V1) vs current (V2) — text kind, non-empty.
+                diff = await mcp.call_tool_success(
+                    "ha_manage_backup",
+                    {"scope": "edits", "action": "diff", "backup_name": name},
+                )
+                assert diff["data"]["kind"] == "text", diff
+                assert diff["data"]["unchanged"] is False, diff
 
-            # Restore → reverts the key to V1.
-            restore = await safe_call_tool(
-                mcp,
-                "ha_manage_backup",
-                {"scope": "edits", "action": "restore", "backup_name": name},
-            )
-            assert restore.get("success") is True, restore
+                # Restore → reverts the key to V1.
+                await mcp.call_tool_success(
+                    "ha_manage_backup",
+                    {"scope": "edits", "action": "restore", "backup_name": name},
+                )
 
-            read = await safe_call_tool(mcp, READ_TOOL, {"path": file})
-            assert read.get("success") is True, read
-            assert "V1" in read["content"], read["content"]
+                read = await mcp.call_tool_success(READ_TOOL, {"path": file})
+                assert "V1" in read["content"], read["content"]
         finally:
             # Removes the key this test added to its own package file, so
             # ``safe_call_tool`` is enough (tests/AGENTS.md "Test Patterns").
             rm = await safe_call_tool(
-                mcp,
+                mcp_client,
                 TOOL_NAME,
                 {"yaml_path": ypath, "action": "remove", "file": file},
             )
             if rm.get("preview"):
                 await safe_call_tool(
-                    mcp,
+                    mcp_client,
                     TOOL_NAME,
                     {
                         "yaml_path": ypath,
@@ -1527,7 +1498,7 @@ class TestYamlConfirmFlow:
     async def test_preview_then_confirm(self, mcp_client_with_yaml_config):
         """First call previews (writes nothing); repeating with the token writes."""
         mcp_client = mcp_client_with_yaml_config
-        fname = f"packages/confirm_{uuid.uuid4().hex[:8]}.yaml"
+        fname = f"custom_packages/confirm_{uuid.uuid4().hex[:8]}.yaml"
         args = {
             "file": fname,
             "action": "add",
@@ -1536,31 +1507,42 @@ class TestYamlConfirmFlow:
                 '- sensor:\n    name: e2e_confirm_probe\n    command: "echo 1"\n'
             ),
         }
-        async with MCPAssertions(mcp_client) as mcp:
-            preview = await mcp.call_tool_success(TOOL_NAME, args)
-            assert preview["preview"] is True, preview
-            assert preview["written"] is False, preview
-            assert "+command_line:" in preview["diff"], preview
-            assert preview["confirm_token"], preview
+        try:
+            async with MCPAssertions(mcp_client) as mcp:
+                preview = await mcp.call_tool_success(TOOL_NAME, args)
+                assert preview["preview"] is True, preview
+                assert preview["written"] is False, preview
+                assert "+command_line:" in preview["diff"], preview
+                assert preview["confirm_token"], preview
 
-            # The preview must not have touched disk (asserting NOT-success is
-            # robust whether the read fails because the file is missing or
-            # because ha_read_file isn't functional for packages).
-            read = await safe_call_tool(mcp_client, READ_TOOL, {"path": fname})
-            assert not read.get("success", False), (
-                f"preview must not write the file: {read}"
-            )
+                # The preview must not have touched disk (the read fails
+                # whether the file is missing or ha_read_file isn't functional
+                # for packages).
+                await mcp.call_tool_failure(READ_TOOL, {"path": fname})
 
-            done = await mcp.call_tool_success(
-                TOOL_NAME, {**args, "confirm_token": preview["confirm_token"]}
-            )
-            assert done["written"] is True, done
-            assert "+command_line:" in done["diff"], done
+                done = await mcp.call_tool_success(
+                    TOOL_NAME, {**args, "confirm_token": preview["confirm_token"]}
+                )
+                assert done["written"] is True, done
+                assert "+command_line:" in done["diff"], done
+        finally:
+            # The session's Home Assistant would keep loading the sensor.
+            # ha_delete_file cannot reach a package folder, so remove the key.
+            with CleanupSteps() as cleanup, cleanup.step():
+                async with MCPAssertions(mcp_client) as mcp:
+                    await call_set_yaml_confirmed(
+                        mcp,
+                        {
+                            "yaml_path": "command_line",
+                            "action": "remove",
+                            "file": fname,
+                        },
+                    )
 
     async def test_wrong_token_re_previews(self, mcp_client_with_yaml_config):
         """A bogus confirm_token re-previews (mismatch flagged) and writes nothing."""
         mcp_client = mcp_client_with_yaml_config
-        fname = f"packages/confirm_{uuid.uuid4().hex[:8]}.yaml"
+        fname = f"custom_packages/confirm_{uuid.uuid4().hex[:8]}.yaml"
         args = {
             "file": fname,
             "action": "add",
@@ -1577,11 +1559,8 @@ class TestYamlConfirmFlow:
             assert result["confirm_token_mismatch"] is True, result
             assert result["written"] is False, result
 
-        # A wrong token must not have written anything either.
-        read = await safe_call_tool(mcp_client, READ_TOOL, {"path": fname})
-        assert not read.get("success", False), (
-            f"wrong-token preview must not write the file: {read}"
-        )
+            # A wrong token must not have written anything either.
+            await mcp.call_tool_failure(READ_TOOL, {"path": fname})
 
 
 # ---------------------------------------------------------------------------
@@ -1622,9 +1601,9 @@ class TestExtraYamlKeysStorePathLive:
         """
         base_url = ha_container_with_fresh_config["base_url"]
         token = await bootstrap_caller_token(base_url)
-        # Session-scoped container: delete the package in finally so it does not
-        # linger for later tests (parity with test_custom_paths.py).
-        fname = f"packages/_e2e_store_key_{uuid.uuid4().hex[:8]}.yaml"
+        # Session-scoped container: remove the key in finally so it does not
+        # linger for later tests (ha_delete_file cannot reach a package folder).
+        fname = f"custom_packages/e2e_store_key_{uuid.uuid4().hex[:8]}.yaml"
         try:
             sr = await set_extra_yaml_keys(base_url, token, ["alert2_store"])
             assert sr.get("keys") == ["alert2_store"], sr
@@ -1652,11 +1631,15 @@ class TestExtraYamlKeysStorePathLive:
         finally:
             with CleanupSteps() as cleanup:
                 with cleanup.step():
-                    await safe_call_tool(
-                        mcp_client_with_yaml_config,
-                        "ha_delete_file",
-                        {"path": fname, "confirm": True},
-                    )
+                    async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                        await call_set_yaml_confirmed(
+                            mcp,
+                            {
+                                "yaml_path": "alert2_store",
+                                "action": "remove",
+                                "file": fname,
+                            },
+                        )
                 with cleanup.step():
                     await set_extra_yaml_keys(base_url, token, [])
 
@@ -1683,19 +1666,16 @@ class TestExtraYamlKeysStorePathLive:
 
             # Even after the attempt, the denied key takes the categorical floor
             # message at the write, not the generic allowlist dump.
-            data = await safe_call_tool(
-                mcp_client_with_yaml_config,
-                TOOL_NAME,
-                {
-                    "yaml_path": "homeassistant",
-                    "action": "replace",
-                    "content": "name: Hacked",
-                    "file": "configuration.yaml",
-                },
-            )
-            assert data.get("success") is False, (
-                f"homeassistant must be refused: {data}"
-            )
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await mcp.call_tool_failure(
+                    TOOL_NAME,
+                    {
+                        "yaml_path": "homeassistant",
+                        "action": "replace",
+                        "content": "name: Hacked",
+                        "file": "configuration.yaml",
+                    },
+                )
             message = extract_error_message(data).lower()
             assert "can never be edited" in message, message
             assert "cannot be lifted" in message, message
