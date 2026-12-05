@@ -20,7 +20,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceNotFound
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.yaml_edit_core import unread_package_file
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -29,11 +28,15 @@ from ha_mcp.tools.tools_yaml_config import YAML_PACKAGES_FLAG_BY_KEY, YamlConfig
 
 from ._backup_core import backup_settings as backup_settings
 from ._config_dir_yaml import setup_from_configuration, write_config_files
-from ._core_setup import set_up_tools_entry
-from ._tool_errors import error_body
+from ._yaml_config_tool import (
+    CONFIGURATION,
+    PACKAGES,
+    _exists,
+    _loaded,
+    _read,
+)
+from ._yaml_config_tool import tool as tool
 
-CONFIGURATION = "homeassistant:\n  name: Home\n"
-PACKAGES = "homeassistant:\n  packages: !include_dir_named packages\n"
 DASHBOARD = "mode: yaml\ntitle: Energy\nfilename: dashboards/energy.yaml\n"
 TEMPLATE = "- sensor:\n    - name: Doubled\n      state: '{{ 2 * 2 }}'\n"
 COMMAND_LINE = "- sensor:\n    name: Uptime\n    command: uptime\n"
@@ -44,36 +47,6 @@ PACKAGE_CONTENT = {
     "script": "lights:\n  sequence: []\n",
     "scene": "- name: Evening\n  entities: {}\n",
 }
-
-
-@pytest.fixture
-async def tool(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    backup_settings: config.Settings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> YamlConfigTools:
-    """The tool on a ``hass`` with the File & YAML Tools entry: one-call edits,
-    every package key allowed, no extra write keys."""
-    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
-    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "")
-    for flag in YAML_PACKAGES_FLAG_BY_KEY.values():
-        monkeypatch.setattr(backup_settings, flag, True)
-    await write_config_files(hass, {"configuration.yaml": CONFIGURATION})
-    await set_up_tools_entry(hass)
-    return YamlConfigTools(core_client)
-
-
-async def _read(hass: HomeAssistant, name: str) -> str:
-    return await hass.async_add_executor_job(Path(hass.config.path(name)).read_text)
-
-
-async def _loaded(hass: HomeAssistant, name: str) -> Any:
-    return yaml.safe_load(await _read(hass, name))
-
-
-async def _exists(hass: HomeAssistant, name: str) -> bool:
-    return await hass.async_add_executor_job(Path(hass.config.path(name)).exists)
 
 
 def _yaml_files(folder: Path) -> list[Path]:
@@ -386,6 +359,50 @@ async def test_key_a_helper_can_replace_points_at_the_helper_tool(
     )
 
 
+async def test_preview_points_at_the_helper_tool(
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The advice reaches the caller before anything is written."""
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", True)
+
+    preview = await tool.ha_config_set_yaml(
+        yaml_path="utility_meter", action="add", content=UTILITY_METER
+    )
+
+    assert preview["written"] is False
+    assert any(
+        "ha_config_set_helper(helper_type='utility_meter')" in w
+        for w in _helper_advice(preview)
+    )
+
+
+async def test_platform_a_helper_can_replace_points_at_the_helper_tool(
+    tool: YamlConfigTools,
+) -> None:
+    """Core lists statistics among its helper flows; YAML writes it as a
+    ``sensor:`` platform, so the entry is matched by its ``platform``."""
+    result = await tool.ha_config_set_yaml(
+        yaml_path="sensor",
+        action="add",
+        content=(
+            "- platform: statistics\n"
+            "  name: mean_power\n"
+            "  entity_id: sensor.power\n"
+            "  state_characteristic: mean\n"
+            "  max_age:\n"
+            "    hours: 1\n"
+        ),
+    )
+
+    assert result["written"] is True
+    assert any(
+        "ha_config_set_helper(helper_type='statistics')" in w
+        for w in _helper_advice(result)
+    )
+
+
 @pytest.mark.parametrize(
     ("file", "yaml_path", "action", "content"),
     [
@@ -638,252 +655,8 @@ async def test_remove_keeps_the_comment_block_above_the_next_key(
 
 
 # ---------------------------------------------------------------------------
-# Package files Home Assistant loads
-# ---------------------------------------------------------------------------
-
-SCRIPT = "lights:\n  sequence: []\n"
-INCLUDED = "homeassistant:\n  packages:\n    lights: !include packages/lights.yaml\n"
-CUSTOMIZE = "homeassistant:\n  customize: {}\n"
-
-
-DOORS = "homeassistant:\n  packages:\n    doors: !include packages/doors.yaml\n"
-
-
-@pytest.mark.parametrize(
-    ("configuration", "doors", "lights", "named"),
-    [
-        pytest.param(CONFIGURATION, CUSTOMIZE, "", "none found", id="no packages"),
-        pytest.param(
-            "homeassistant:\n  packages: !include_dir_named rooms\n",
-            CUSTOMIZE,
-            "",
-            "rooms/*.yaml",
-            id="another folder",
-        ),
-        pytest.param(DOORS, CUSTOMIZE, "", "none found", id="another included file"),
-        pytest.param(
-            "homeassistant:\n  packages:\n    placeholder:\n",
-            CUSTOMIZE,
-            "",
-            "none found",
-            id="empty package written inline",
-        ),
-        pytest.param(
-            DOORS, "", CUSTOMIZE, "none found", id="filled file, empty one included"
-        ),
-        pytest.param(
-            "homeassistant:\n  packages:\n    placeholder: {}\n",
-            CUSTOMIZE,
-            None,
-            "none found",
-            id="new file, empty package written inline",
-        ),
-    ],
-)
-async def test_a_package_file_home_assistant_does_not_load_is_refused(
-    hass: HomeAssistant,
-    tool: YamlConfigTools,
-    configuration: str,
-    doors: str,
-    lights: str | None,
-    named: str,
-) -> None:
-    """Written there, the script would never load, whatever the reply said."""
-    files = {"configuration.yaml": configuration, "packages/doors.yaml": doors}
-    if lights is not None:
-        files["packages/lights.yaml"] = lights
-    await write_config_files(hass, files)
-
-    with pytest.raises(ToolError) as refused:
-        await tool.ha_config_set_yaml(
-            file="packages/lights.yaml",
-            yaml_path="script",
-            action="add",
-            content=SCRIPT,
-        )
-
-    assert named in str(refused.value)
-    if lights is None:
-        assert not await _exists(hass, "packages/lights.yaml")
-    else:
-        assert await _read(hass, "packages/lights.yaml") == lights
-
-
-async def test_a_refusal_by_the_component_carries_an_error_code(
-    hass: HomeAssistant, tool: YamlConfigTools
-) -> None:
-    """The component refuses the file; the agent gets the code and the call."""
-    await write_config_files(
-        hass, {"configuration.yaml": "homeassistant:\n  packages: {}\n"}
-    )
-
-    with pytest.raises(ToolError) as refused:
-        await tool.ha_config_set_yaml(
-            file="packages/lights.yaml",
-            yaml_path="script",
-            action="add",
-            content=SCRIPT,
-        )
-
-    body = error_body(refused)
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "packages/lights.yaml" in body["error"]["message"]
-    assert (body["file"], body["yaml_path"], body["action"]) == (
-        "packages/lights.yaml",
-        "script",
-        "add",
-    )
-
-
-async def test_a_write_that_fails_is_no_refusal(
-    hass: HomeAssistant, tool: YamlConfigTools, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A file Home Assistant cannot write is not the request's fault."""
-    await write_config_files(hass, {"configuration.yaml": ""})
-
-    def _disk_full(*_args: Any) -> None:
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(
-        "custom_components.ha_mcp_tools.write_text_atomic", _disk_full
-    )
-    with pytest.raises(ToolError) as failed:
-        await tool.ha_config_set_yaml(
-            yaml_path="shell_command", action="add", content="ring: echo ring\n"
-        )
-
-    error = error_body(failed)["error"]
-    assert error["code"] == "SERVICE_CALL_FAILED"
-    assert "No space left on device" in error["message"]
-
-
-@pytest.mark.parametrize(
-    ("file", "named"),
-    [
-        pytest.param("packages/.lights.yaml", "starts with a dot", id="dot file"),
-        pytest.param(
-            "packages/.old/lights.yaml", "starts with a dot", id="dot folder"
-        ),
-        pytest.param("packages/_lights.yaml", "invalid slug", id="leading underscore"),
-        pytest.param("packages/Lights.yaml", "invalid slug", id="capital letter"),
-    ],
-)
-async def test_a_file_in_a_bound_folder_home_assistant_skips_is_refused(
-    hass: HomeAssistant, tool: YamlConfigTools, file: str, named: str
-) -> None:
-    """Core's loader would never read it, so nothing written there loads."""
-    await write_config_files(hass, {"configuration.yaml": PACKAGES})
-
-    with pytest.raises(ToolError) as refused:
-        await tool.ha_config_set_yaml(
-            file=file, yaml_path="shell_command", action="add", content="ring: echo\n"
-        )
-
-    assert "would not be loaded" in str(refused.value)
-    assert named in str(refused.value)
-    assert not await _exists(hass, file)
-
-
-def test_a_file_name_is_no_package_name_in_a_merged_folder() -> None:
-    """``!include_dir_merge_named`` takes the package names from the keys."""
-    assert unread_package_file("packages/_lights.yaml", {"packages"}, set()) is None
-    assert unread_package_file("packages/_lights.yaml", {"packages"}, {"packages"})
-
-
-async def test_a_package_file_holding_a_tag_is_written(
-    hass: HomeAssistant, tool: YamlConfigTools
-) -> None:
-    """PyYAML cannot read a Home Assistant tag such as !secret: the file still
-    counts as loaded by its keys."""
-    await write_config_files(
-        hass,
-        {
-            "configuration.yaml": "homeassistant:\n  packages:\n"
-            "    placeholder: {}\n    lights: !include packages/lights.yaml\n",
-            "packages/lights.yaml": "shell_command:\n  ring: !secret ring\n",
-            "secrets.yaml": "ring: echo ring\n",
-        },
-    )
-
-    result = await tool.ha_config_set_yaml(
-        file="packages/lights.yaml", yaml_path="script", action="add", content=SCRIPT
-    )
-
-    assert result["written"] is True
-    written = await _read(hass, "packages/lights.yaml")
-    assert "!secret ring" in written
-    assert "script:" in written
-
-
-async def test_a_file_a_package_includes_deeper_is_refused(
-    hass: HomeAssistant, tool: YamlConfigTools
-) -> None:
-    """The file holds a package's customize section, not a package: a top-level
-    key written there is not read."""
-    customize = "light.desk:\n  icon: mdi:lamp\n"
-    await write_config_files(
-        hass,
-        {
-            "configuration.yaml": "homeassistant:\n  packages:\n    lights:\n"
-            "      homeassistant:\n        customize: !include packages/lights.yaml\n",
-            "packages/lights.yaml": customize,
-        },
-    )
-
-    with pytest.raises(ToolError) as refused:
-        await tool.ha_config_set_yaml(
-            file="packages/lights.yaml",
-            yaml_path="script",
-            action="add",
-            content=SCRIPT,
-        )
-
-    assert "File 'packages/lights.yaml' is not allowed" in str(refused.value)
-    assert await _read(hass, "packages/lights.yaml") == customize
-
-
-@pytest.mark.parametrize(
-    ("configuration", "package"),
-    [
-        pytest.param(
-            PACKAGES,
-            CUSTOMIZE,
-            id="bound folder",
-        ),
-        pytest.param(INCLUDED, CUSTOMIZE, id="included file"),
-        pytest.param(INCLUDED, "# to fill\n", id="empty included file"),
-        pytest.param(INCLUDED, "{}\n", id="included file left with no keys"),
-        pytest.param(
-            INCLUDED + "broken: [\n",
-            CUSTOMIZE,
-            id="configuration that does not load",
-        ),
-    ],
-)
-async def test_a_package_file_home_assistant_loads_is_written(
-    hass: HomeAssistant, tool: YamlConfigTools, configuration: str, package: str
-) -> None:
-    """A bound folder and a file a package includes are loaded, an empty one
-    too. A configuration that does not load cannot tell, so the write runs as
-    before and can repair the file."""
-    await write_config_files(
-        hass, {"configuration.yaml": configuration, "packages/lights.yaml": package}
-    )
-
-    result = await tool.ha_config_set_yaml(
-        file="packages/lights.yaml", yaml_path="script", action="add", content=SCRIPT
-    )
-
-    assert result["written"] is True
-    assert (await _loaded(hass, "packages/lights.yaml"))["script"] == yaml.safe_load(
-        SCRIPT
-    )
-
-
-# ---------------------------------------------------------------------------
 # What Home Assistant loads after the write
 # ---------------------------------------------------------------------------
-
 
 
 @pytest.mark.parametrize(

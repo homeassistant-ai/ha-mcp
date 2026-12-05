@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+from typing import Any
 
 import voluptuous as vol
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 
+from .websocket_api.flow_domains import _flow_helper_domains
 
-def dashboard_url_path_taken(hass: HomeAssistant, url_path: str) -> str | None:
+
+def dashboard_url_taken(hass: HomeAssistant, url_path: str) -> str | None:
     """Why Home Assistant would not register a YAML dashboard on ``url_path``,
     or None.
 
@@ -69,3 +72,28 @@ def unread_package_file(
                 f"the package after the file and refuses the name ({err})."
             )
     return None
+
+
+async def helper_equivalent(
+    hass: HomeAssistant,
+    kind: str,
+    action: str,
+    path_parts: tuple[str, ...],
+    content: Any,
+) -> dict[str, str]:
+    """The helper flow Home Assistant offers for what this edit adds, as
+    ``{"helper_equivalent": <domain>}``, or an empty dict.
+
+    Core's helper flows cover a top-level key such as ``utility_meter`` and
+    platforms written under ``sensor:`` or ``binary_sensor:`` such as
+    ``statistics``; a platform entry is matched by its ``platform``.
+    """
+    if kind != "single" or action not in ("add", "replace"):
+        return {}
+    flows = (await _flow_helper_domains(hass))["flow_domains"]
+    if path_parts[0] in flows:
+        return {"helper_equivalent": path_parts[0]}
+    for entry in content if isinstance(content, list) else [content]:
+        if isinstance(entry, dict) and entry.get("platform") in flows:
+            return {"helper_equivalent": entry["platform"]}
+    return {}

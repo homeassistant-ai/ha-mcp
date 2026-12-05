@@ -11,10 +11,8 @@ The tools will gracefully fail with installation instructions if the component i
 Feature Flag: Set ENABLE_YAML_CONFIG_EDITING=true to enable.
 """
 
-import fnmatch
 import logging
-import os
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
 
@@ -66,17 +64,6 @@ YAML_PACKAGES_FLAG_BY_KEY = {
     "scene": "enable_yaml_packages_scene",
 }
 
-# Keys editable here that ALSO have a storage-mode helper equivalent.
-# Deliberately NOT blocked (git-managed YAML configs are legitimate) —
-# the response instead carries a reactive routing warning, since this
-# exact entry point (utility_meter via raw YAML when the helper tool
-# covered it) is how the #1720 corruption reached a production config.
-_HELPER_EQUIVALENT_KEYS: dict[str, str] = {
-    "template": "template",
-    "utility_meter": "utility_meter",
-    "group": "group",
-}
-
 
 def _is_preview_only_call(kwargs: dict[str, Any]) -> bool:
     """True when this ha_config_set_yaml call can only return a preview.
@@ -114,10 +101,10 @@ def _disabled_packages_keys(settings: Any) -> list[str]:
     )
 
 
-def _component_failure(
+def _raise_component_failure(
     result: dict[str, Any], context: dict[str, Any]
-) -> dict[str, Any]:
-    """The component's failure as a structured error.
+) -> NoReturn:
+    """Raise the component's failure as a structured error.
 
     A failure with an ``error_code`` (the file could not be written, the
     caller token was refused) is not the request's fault; every other one is
@@ -125,24 +112,26 @@ def _component_failure(
     """
     message = str(result.get("error") or "edit_yaml_config failed")
     if result.get("error_code"):
-        return create_error_response(
-            ErrorCode.SERVICE_CALL_FAILED,
-            message,
-            suggestions=["Check the Home Assistant logs for the detailed error"],
-            context=context,
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.SERVICE_CALL_FAILED,
+                message,
+                suggestions=["Check the Home Assistant logs for the detailed error"],
+                context=context,
+            )
         )
-    return create_error_response(
-        ErrorCode.VALIDATION_INVALID_PARAMETER, message, context=context
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER, message, context=context
+        )
     )
 
 
-def _append_yaml_result_warnings(
-    result: dict[str, Any], *, action: str, top_key: str, normalized_target: str
-) -> None:
+def _append_yaml_result_warnings(result: dict[str, Any]) -> None:
     """Append any post-write advisory warnings to ``result`` in place.
 
     Split out of ``ha_config_set_yaml`` purely to keep the caller's
-    complexity down; behavior and messages are unchanged.
+    complexity down.
     """
     if "reload_error" in result:
         # Theme edits trigger frontend.reload_themes in the
@@ -156,18 +145,16 @@ def _append_yaml_result_warnings(
             '(e.g. ha_reload_core(target="themes")) or restart '
             "Home Assistant to apply the change."
         )
-    # themes/*.yaml guard: there the top_key is a THEME NAME, so
-    # a theme that happens to be called 'template'/'group'/
-    # 'utility_meter' must not draw the helper-routing warning.
-    if (
-        action in ("add", "replace")
-        and top_key in _HELPER_EQUIVALENT_KEYS
-        and not fnmatch.fnmatch(normalized_target, "themes/*.yaml")
-    ):
+    # The component names the helper flow Home Assistant offers for what was
+    # added: deliberately not blocked (git-managed YAML configs are
+    # legitimate), since this entry point (utility_meter via raw YAML when the
+    # helper tool covered it) is how the #1720 corruption reached a
+    # production config.
+    if helper := result.get("helper_equivalent"):
         result.setdefault("warnings", []).append(
-            f"Best practice: '{top_key}' has a storage-mode "
+            f"Best practice: '{helper}' has a storage-mode "
             f"equivalent — ha_config_set_helper(helper_type="
-            f"'{_HELPER_EQUIVALENT_KEYS[top_key]}') — which avoids "
+            f"'{helper}') — which avoids "
             "raw YAML file rewrites entirely. Prefer it unless "
             "this configuration is deliberately YAML-managed "
             "(e.g. git-tracked packages)."
@@ -363,21 +350,14 @@ class YamlConfigTools:
             if isinstance(result, dict):
                 result = unwrap_service_response(result)
                 if not result.get("success", True):
-                    raise_tool_error(
-                        _component_failure(
-                            result,
-                            {"file": file, "yaml_path": yaml_path, "action": action},
-                        )
+                    _raise_component_failure(
+                        result,
+                        {"file": file, "yaml_path": yaml_path, "action": action},
                     )
                 await omit_hidden_invalid_items(
                     self._client, "ha_config_set_yaml", result
                 )
-                _append_yaml_result_warnings(
-                    result,
-                    action=action,
-                    top_key=yaml_path.split(".", 1)[0],
-                    normalized_target=os.path.normpath(file),
-                )
+                _append_yaml_result_warnings(result)
                 attach_skill_content(
                     result,
                     # The confirm leg (token supplied) skips the bulky skill

@@ -97,7 +97,7 @@ from .tools_settings_store import (
 )
 from .volume_mounts import PARENT_ERRORS, on_mounted_volume, os_error_text
 from .websocket_api import async_register_commands
-from .yaml_edit_core import dashboard_url_path_taken, unread_package_file
+from .yaml_edit_core import dashboard_url_taken, helper_equivalent, unread_package_file
 from .yaml_find import SERVICE_FIND_YAML_KEY, register_find_yaml_key
 from .yaml_rt import (
     apply_seq_indent,
@@ -807,10 +807,9 @@ def _matches_extra_dir(normalized: str, extra_dirs: list[str] | None) -> bool:
 
 
 class _PackagesDir(str):
-    """Marker for the folder argument of a packages ``!include_dir_*named``;
-    ``named`` when the tag names each package after its file."""
+    """Marker for the folder argument of a packages ``!include_dir_*named``."""
 
-    named = False
+    named: bool  # !include_dir_named: Core names each package after its file
 
 
 def _capture_packages_dir(loader: yaml.Loader, node: yaml.nodes.Node) -> _PackagesDir:
@@ -993,7 +992,9 @@ def _package_folder_relative_to_config(raw: str, config_dir: str) -> str | None:
     return None
 
 
-async def _detect_package_dirs(hass: HomeAssistant, default: bool = True) -> set[str]:
+async def _detect_package_dirs(
+    hass: HomeAssistant, default: bool = True, named_only: bool = False
+) -> set[str]:
     """Return the config-relative folder name(s) HA loads packages from.
 
     Home Assistant binds packages via ``homeassistant: packages:
@@ -1007,7 +1008,8 @@ async def _detect_package_dirs(hass: HomeAssistant, default: bool = True) -> set
 
     With ``default`` the built-in ``"packages"`` folder is always included. The
     YAML editor passes ``default=False`` and checks that folder with Core's loader
-    instead (``package_file_loaded``).
+    instead (``package_file_loaded``). ``named_only`` keeps the folders bound
+    with ``!include_dir_named``, where Core names each package after its file.
     """
     dirs = {"packages"} if default else set()
     config_path = hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
@@ -1018,23 +1020,9 @@ async def _detect_package_dirs(hass: HomeAssistant, default: bool = True) -> set
     )
     for raw in markers:
         folder = _package_folder_relative_to_config(raw, config_dir)
-        if folder:
+        if folder and (not named_only or getattr(raw, "named", False)):
             dirs.add(folder)
     return dirs
-
-
-async def _named_package_dirs(hass: HomeAssistant) -> set[str]:
-    """The bound package folders whose files Core names each package after."""
-    config_dir = os.path.normpath(hass.config.config_dir)  # noqa: ASYNC240
-    markers = await hass.async_add_executor_job(
-        _package_dir_markers_cached, hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
-    )
-    return {
-        folder
-        for raw in markers
-        if getattr(raw, "named", False)
-        and (folder := _package_folder_relative_to_config(raw, config_dir))
-    }
 
 
 def _path_in_package_dir(normalized: str, package_dirs: set[str] | None) -> bool:
@@ -1486,9 +1474,8 @@ async def _classify_edit_yaml_target(
     # An empty set would make _path_in_package_dir fall back to packages/.
     package_dirs = await _detect_package_dirs(hass, default=False)
     if package_dirs and _path_in_package_dir(normalized, package_dirs):
-        if unread := unread_package_file(
-            normalized, package_dirs, await _named_package_dirs(hass)
-        ):
+        named_dirs = await _detect_package_dirs(hass, False, named_only=True)
+        if unread := unread_package_file(normalized, package_dirs, named_dirs):
             return False, False, {"success": False, "error": unread}
         return True, False, None
     in_default_folder = _path_in_package_dir(normalized, {"packages"})
@@ -2083,6 +2070,7 @@ async def _apply_yaml_key_edit(
 
         diff_text = _unified_diff(raw_content, new_content, rel_path)
         reindent_count = _count_reindented_lines(diff_text)
+        helper = await helper_equivalent(hass, kind, action, path_parts, parsed_content)
 
         preview = _maybe_build_confirm_preview(
             call,
@@ -2095,7 +2083,7 @@ async def _apply_yaml_key_edit(
             reindent_count,
         )
         if preview is not None:
-            return preview
+            return {**preview, **helper}
 
         # Create parent directories if needed (for new package files).
         # mkdir(exist_ok=True) is idempotent so no pre-check is required.
@@ -2124,6 +2112,7 @@ async def _apply_yaml_key_edit(
             "modified": modified_dt.isoformat(),
             "written": True,
             "diff": diff_text,
+            **helper,
         }
         if reindent_count:
             result["warnings"] = [_reindent_warning(reindent_count)]
@@ -2207,7 +2196,7 @@ def _build_edit_yaml_config_handler(
         if (
             kind == "lovelace_dashboard"
             and action != "remove"
-            and (taken := dashboard_url_path_taken(hass, path_parts[2]))
+            and (taken := dashboard_url_taken(hass, path_parts[2]))
         ):
             return {"success": False, "error": taken}
 

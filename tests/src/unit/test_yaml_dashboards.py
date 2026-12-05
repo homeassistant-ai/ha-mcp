@@ -25,7 +25,9 @@ async def edit_yaml(hass: HomeAssistant) -> EditYaml:
 def packages_bound(tmp_path: Path) -> None:
     """A configuration.yaml whose packages are the files in ``packages/``: a
     package file write is checked against the folder Core loads."""
-    (tmp_path / "configuration.yaml").write_text("homeassistant:\n  packages: !include_dir_named packages\n")
+    (tmp_path / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
     (tmp_path / "packages").mkdir()
 
 
@@ -702,10 +704,10 @@ class TestHandleEditYamlConfigPathTraversal:
 
 @pytest.mark.usefixtures("packages_bound")
 class TestHandleEditYamlConfigPackagesGate:
-    """Server-side per-key gate: the component independently refuses a
-    PACKAGES_ONLY key when the caller passes it in ``disabled_packages_keys``,
-    even if the wrapper's client-side gate were bypassed (defense in depth).
-    Mirrors the wrapper-side coverage in test_yaml_config_tool.py."""
+    """Per-key gate: the component refuses a PACKAGES_ONLY key the caller
+    passes in ``disabled_packages_keys``. The server sends the keys whose
+    toggle is off and leaves the refusal to the component; its side is
+    covered in test_yaml_config_tool.py."""
 
     @pytest.mark.parametrize("key", ["automation", "script", "scene"])
     async def test_disabled_key_rejected_server_side(

@@ -270,7 +270,9 @@ async def test_a_restore_leaves_out_a_hidden_item(
 
 
 HIDDEN_AUTOMATION = "automation.secret_alarm"
-ALARM = "  - id: alarm_rule\n    alias: Secret alarm\n    triggers: []\n    actions: []\n"
+ALARM = (
+    "  - id: alarm_rule\n    alias: Secret alarm\n    triggers: []\n    actions: []\n"
+)
 BROKEN_ALARM = (
     "  - id: alarm_rule\n    alias: Secret alarm\n"
     "    triggers:\n      - trigger: state\n    actions: []\n"

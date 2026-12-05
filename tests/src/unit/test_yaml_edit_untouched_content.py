@@ -375,7 +375,10 @@ class TestMixedStyleReindent:
         monkeypatch.setattr("custom_components.ha_mcp_tools.make_yaml", lambda: shared)
         cfg = tmp_path / "configuration.yaml"
         # HA-docs style -> (4, 2); the binding makes compact.yaml a package.
-        cfg.write_text(ISSUE_1720_CONFIG + "homeassistant:\n  packages: !include_dir_named packages\n")
+        cfg.write_text(
+            ISSUE_1720_CONFIG
+            + "homeassistant:\n  packages: !include_dir_named packages\n"
+        )
         pkg = tmp_path / "packages" / "compact.yaml"
         pkg.parent.mkdir(parents=True)
         pkg.write_text("sensor:\n- platform: rest\n")  # compact -> (2, 0)

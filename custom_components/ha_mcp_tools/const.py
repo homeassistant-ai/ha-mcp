@@ -158,9 +158,8 @@ ALLOWED_YAML_CONFIG_FILES = [YAML_CONFIG_FILE]
 # (configuration.yaml or a package file).
 # The bar is "YAML is a legitimate way to manage this key", not "this key
 # has no UI alternative": template, utility_meter and group do have helper
-# equivalents and stay allowed for git-managed YAML configs (the caller
-# attaches a routing warning instead – see _HELPER_EQUIVALENT_KEYS in
-# src/ha_mcp/tools/tools_yaml_config.py).
+# equivalents and stay allowed for git-managed YAML configs (the edit names
+# the helper flow instead – see yaml_edit_core.helper_equivalent).
 # Keys manageable via ha_config_set_helper (input_*, counter, timer, schedule)
 # are intentionally excluded. automation/script/scene live in
 # PACKAGES_ONLY_YAML_KEYS below — they have storage-mode equivalents
