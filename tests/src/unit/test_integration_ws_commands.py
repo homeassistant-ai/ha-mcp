@@ -34,6 +34,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import core_contract, integration_ws_commands
+from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from ._command_faults import unanswered
@@ -166,7 +167,8 @@ class TestListing:
         assert "ws_commands" not in result
         assert [w for w in result["warnings"] if "ws_commands" in w] == [
             "ws_commands not listed: Could not obtain the listing "
-            "of an integration's own WebSocket commands: ws down"
+            "of an integration's own WebSocket commands: ws down. "
+            f"{COMPONENT_INSTALL_HINT}"
         ]
         listing_logs = [
             record.exc_info is not None
