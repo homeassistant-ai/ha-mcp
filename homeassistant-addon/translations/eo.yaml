@@ -97,6 +97,12 @@ configuration:
       Disigu nomojn per komoj aŭ novaj linioj. Nomo aplikiĝas al ĉiu aplikaĵo; skribu
       app_slug:name por limigi ĝin al unu aplikaĵo. Nomi opciogrupon kovras ĉiun opcion
       en ĝi. Uzata nur dum "Redact Secrets" estas ŝaltita. Malplena defaŭlte.
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: 'When the ha_mcp_tools component is installed but outdated or fails
+      a command, fall back to the routes for installations without the component instead
+      of returning an error. Off by default: update the component instead. Has no
+      effect on the in-Home-Assistant server.'
   ipv6_allowed_networks:
     name: Kromaj permesitaj retoj IPv6
     description: 'Klientoj IPv6 atingas la propran pordon de ĉi tiu servilo nur el

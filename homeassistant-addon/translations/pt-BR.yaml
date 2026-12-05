@@ -104,6 +104,12 @@ configuration:
       Um nome se aplica a cada aplicativo; escreva app_slug:name para limitá-lo a
       um aplicativo. Nomear um grupo de opções cobre todas as opções nele. Usado apenas
       enquanto Ocultar Segredos estiver ativado. Vazio por padrão.
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: 'When the ha_mcp_tools component is installed but outdated or fails
+      a command, fall back to the routes for installations without the component instead
+      of returning an error. Off by default: update the component instead. Has no
+      effect on the in-Home-Assistant server.'
   ipv6_allowed_networks:
     name: Redes IPv6 extras permitidas
     description: 'Clientes IPv6 alcançam a própria porta deste servidor apenas da

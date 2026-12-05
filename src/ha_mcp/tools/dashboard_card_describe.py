@@ -1,7 +1,7 @@
 """Describe Lovelace card types from Home Assistant's own frontend (issue #2632).
 
 The ``ha_mcp_tools`` component reads each card editor's form from the frontend
-Home Assistant serves; this module compacts it the way helper ``describe`` does.
+Home Assistant serves; its answer is returned as the frontend defines the form.
 """
 
 from __future__ import annotations
@@ -16,26 +16,9 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
-from .config_helpers.describe import compact_field
 from .helpers import exception_to_structured_error, raise_tool_error
 
 WS_DASHBOARD_CARDS = "ha_mcp_tools/dashboard_cards"
-
-
-def _flatten(schema: list[Any]) -> list[dict[str, Any]]:
-    """Match ha-form storage: named nodes nest unless explicitly flattened."""
-    fields: list[dict[str, Any]] = []
-    for node in schema:
-        if not isinstance(node, dict) or node.get("type") == "divider":
-            continue
-        children = node.get("schema") if isinstance(node.get("schema"), list) else None
-        if children is not None and node.get("name") and not node.get("flatten"):
-            fields.append({**node, "schema": _flatten(children)})
-        elif children is not None:
-            fields.extend(_flatten(children))
-        elif node.get("name"):
-            fields.append(node)
-    return fields
 
 
 def _raise_describe_error(result: dict[str, Any], card_type: str | None) -> NoReturn:
@@ -110,7 +93,8 @@ def _raise_describe_error(result: dict[str, Any], card_type: str | None) -> NoRe
 
 
 async def describe_card_response(client: Any, card_type: str | None) -> dict[str, Any]:
-    """The card type list, or one card type's fields as its UI editor defines them."""
+    """The component's answer: the card type list, or one card type's editor
+    form as the installed frontend defines it."""
     card_type = card_type or None
     caps = await get_component_caps(client)
     if not component_supports(caps, "dashboard_cards"):
@@ -145,38 +129,11 @@ async def describe_card_response(client: Any, card_type: str | None) -> dict[str
         result = {}
     if result.get("success") is not True:
         _raise_describe_error(result, card_type)
-    if card_type is None:
-        return {
-            "success": True,
-            "card_types": result.get("card_types", []),
-            **(
-                {"custom_status": result["custom_status"]}
-                if "custom_status" in result
-                else {}
-            ),
-        }
-    fields = result.get("fields")
-    response: dict[str, Any] = {
-        "success": True,
-        "card_type": card_type,
-        "name": result.get("name"),
-        "description": result.get("description"),
-        "fields": [compact_field(f) for f in _flatten(fields)]
-        if isinstance(fields, list)
-        else None,
-    }
-    response.update(
-        {
-            key: value
-            for key, value in result.items()
-            if key in ("field_coverage", "note")
-        }
-    )
-    if response["fields"] is None:
-        response["note"] = " ".join(
-            filter(None, (response.get("note"), _no_fields_note(card_type)))
+    if card_type is not None and result.get("fields") is None:
+        result["note"] = " ".join(
+            filter(None, (result.get("note"), _no_fields_note(card_type)))
         )
-    return response
+    return result
 
 
 def _no_fields_note(card_type: str) -> str:

@@ -83,6 +83,12 @@ configuration:
       names with commas or new lines. A name applies to every app; write app_slug:name
       to limit it to one app. Naming an option group covers every option in it. Used
       only while Redact Secrets is on. Empty by default.
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: 'When the ha_mcp_tools component is installed but outdated or fails
+      a command, fall back to the routes for installations without the component instead
+      of returning an error. Off by default: update the component instead. Has no
+      effect on the in-Home-Assistant server.'
   ipv6_allowed_networks:
     name: Extra IPv6 networks allowed
     description: 'IPv6 clients reach this server''s own port only from the local network:

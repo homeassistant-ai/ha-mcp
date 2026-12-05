@@ -333,7 +333,7 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "dashboard. For known JSON Pointer paths, use "
         "ha_config_set_dashboard(patch=..., config_hash=...). (4) "
         "describe — `describe=True` with `card_type` returns that "
-        "card's fields from Home Assistant's card editor; omit "
+        "card's editor form from Home Assistant's frontend; omit "
         "`card_type` to list the card types. Describe requires the "
         "ha_mcp_tools component with dashboard-card support. Without it, "
         "use ha_get_skill_guide(file='references/dashboard-cards.md') "

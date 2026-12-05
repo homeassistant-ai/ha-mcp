@@ -158,6 +158,12 @@ the info handshake carries no capability entry:
   do not report it, and the server binds a ``flow_id`` it did not open itself
   (it restarted, or Core opened the flow, as it opens a reauth flow) to a
   call's target with it. See ``flow_record.py``.
+* ``ha_mcp_tools/flow_step`` — starts, inspects, answers or aborts a config,
+  options, reconfigure, subentry or Repairs fix flow through Core's own flow
+  tools of its Home Assistant LLM API, called in process as the connection's
+  user, with full ids and the texts Core's formatter does not present (submit
+  label, menu option descriptions, select option and object field labels).
+  See ``flow_step.py``.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,
@@ -432,6 +438,7 @@ from .. import (
     flow_format,
     flow_outline,
     flow_record,
+    flow_step,
     helper_collections,
     history_page,
     loaded_config,
@@ -636,6 +643,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *flow_record.command_specs(vol),
         *flow_format.command_specs(vol),
         *flow_outline.command_specs(vol),
+        *flow_step.command_specs(vol),
         *scene_editor.command_specs(vol),
         *config_keys.command_specs(vol),
         *energy_suggestions.command_specs(vol),

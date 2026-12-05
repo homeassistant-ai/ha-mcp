@@ -1664,7 +1664,7 @@ class DashboardConfigTools:
         ] = None,
         describe: Annotated[
             bool,
-            Field(description="Return card_type's fields from HA's card editor"),
+            Field(description="Return card_type's editor form from HA's frontend"),
         ] = False,
     ) -> dict[str, Any] | ToolResult:
         """Get Lovelace dashboards: list them, read one config, or search their cards.
