@@ -358,7 +358,7 @@ async def advance_flow(
     for index, (choice, values) in enumerate(pending):
         open_id, current = outcome.flow_id, outcome.step
         if open_id is None:
-            # The warning counts config answers, not a pending menu choice.
+            # Counts config answers, not a pending menu choice (as below).
             outcome.unsent = sum(1 for kept, _ in pending[index:] if kept is None)
             break
         try:
@@ -372,7 +372,8 @@ async def advance_flow(
                     raise_rejected_answer(open_id, outcome.step)
             _judged(target, outcome)
         except ToolError as refused:
-            _raise_with_progress(refused, applied=index, step=current)
+            applied = sum(1 for kept, _ in pending[:index] if kept is None)
+            _raise_with_progress(refused, applied=applied, step=current)
     outcome.warnings = [*route.warnings, *outcome.warnings]
     outcome.step = redacted_step(outcome.step)
     return outcome

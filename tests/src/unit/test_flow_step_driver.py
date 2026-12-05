@@ -673,6 +673,24 @@ async def test_a_refusal_after_earlier_answers_says_how_many_were_applied(
     assert body["flow_id"] in open_flow_ids(hass)
 
 
+async def test_a_menu_choice_is_not_counted_as_an_applied_answer(
+    hass: HomeAssistant, flow_client: HomeAssistantClient
+) -> None:
+    """A refused first form answer after a menu choice is Core's refusal
+    unchanged: no config answer was applied."""
+    with pytest.raises(ToolError) as refused:
+        await advance_flow(
+            flow_client,
+            FlowTarget("config", "group"),
+            menu_choice="light",
+            config=[{"bogus": 1}],
+        )
+
+    body = error_body(refused)
+    assert "answers_applied" not in body
+    assert body["flow_id"] in open_flow_ids(hass)
+
+
 async def test_a_step_that_raises_inside_home_assistant_points_at_its_log(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, probe: None
 ) -> None:
