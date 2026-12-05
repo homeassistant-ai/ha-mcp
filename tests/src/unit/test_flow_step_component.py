@@ -203,13 +203,13 @@ async def test_core_s_refusal_comes_back_unchanged_with_the_open_flow(
 async def test_a_finished_config_flow_names_the_entry_it_created(
     hass: HomeAssistant, ws: Any
 ) -> None:
-    """Core's tool names the new entry by a short id; the reply carries the
-    entry's full id, and no record of the ended flow."""
+    """Core's tool names the new entry by a short id; the reply and its step
+    carry the entry's full id, and no record of the ended flow."""
     reply = await _create_derivative(hass, ws)
 
     (entry,) = hass.config_entries.async_entries("derivative")
     assert reply["step"]["type"] == "create_entry"
-    assert reply["entry_id"] == entry.entry_id
+    assert reply["entry_id"] == reply["step"]["entry_id"] == entry.entry_id
     assert "flow" not in reply
 
 

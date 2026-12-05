@@ -519,18 +519,18 @@ class DevTools:
             _FEATURE_FLAG_INT_BOUNDS,
             ADVANCED_SETTINGS_BOUNDS,
             ADVANCED_SETTINGS_FIELDS,
-            FEATURE_FLAG_FIELDS,
             OAUTH_MODE_TOKEN,
             _read_feature_flag_override_file,
             get_feature_flag_origin,
             get_global_settings,
+            offered_feature_flags,
         )
 
         settings = get_global_settings()
         overrides = _read_feature_flag_override_file()
         rows: list[dict[str, Any]] = []
         bounds: tuple[float, float] | None
-        for fname, env_name, ftype in FEATURE_FLAG_FIELDS:
+        for fname, env_name, ftype in offered_feature_flags():
             origin = get_feature_flag_origin(env_name)
             row: dict[str, Any] = {
                 "setting": fname,
@@ -942,12 +942,12 @@ class DevTools:
             _FEATURE_FLAG_INT_BOUNDS,
             ADVANCED_SETTINGS_BOUNDS,
             ADVANCED_SETTINGS_FIELDS,
-            FEATURE_FLAG_FIELDS,
             _read_feature_flag_override_file,
             get_feature_flag_origin,
+            offered_feature_flags,
         )
 
-        features = {f: (e, t) for f, e, t in FEATURE_FLAG_FIELDS}
+        features = {f: (e, t) for f, e, t in offered_feature_flags()}
         advanced = {f: (e, t, s, ed) for f, e, t, s, ed in ADVANCED_SETTINGS_FIELDS}
         bounds: tuple[float, float] | None
         sentinel: int | None
