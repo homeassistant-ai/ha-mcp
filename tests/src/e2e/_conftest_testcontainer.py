@@ -44,6 +44,7 @@ from ._conftest_readiness import (
 from ._conftest_seed import (
     _collect_manifest_requirements,
     _install_custom_component,
+    _seed_bracketed_file,
     _seed_legacy_yaml_backups,
     _seed_non_yaml_package_file,
     _seed_yaml_package_scene,
@@ -254,6 +255,9 @@ def _prepare_testcontainer_config(
     # A non-YAML file in the bound packages folder for the glob warn-and-continue
     # e2e (#1788): same pre-boot reason, and no tool can write it there.
     _seed_non_yaml_package_file(config_path)
+    # A file whose name carries a bracket class for the exact-name read e2e:
+    # same pre-boot reason, and no tool can write it.
+    _seed_bracketed_file(config_path)
 
     # A YAML-package scene with an ``id`` for the not-storage-scene e2e (#1971):
     # registers in the registry yet 404s on the config API. Same pre-boot reason.

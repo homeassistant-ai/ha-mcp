@@ -22,12 +22,12 @@ from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import probatio
 import voluptuous as vol
 import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML
 from homeassistant.bootstrap import ERROR_LOG_FILENAME
 from homeassistant.components import persistent_notification
-from homeassistant.config import async_check_ha_config_file
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import SERVICE_RELOAD
 from homeassistant.core import (
@@ -42,6 +42,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 from ruamel.yaml import YAMLError
 
+from .config_check import run_config_check
+from .config_file_items import package_file_loaded
 from .const import (
     ALLOWED_READ_DIRS,
     ALLOWED_READ_FILES,
@@ -52,7 +54,6 @@ from .const import (
     COMPONENT_VERSION,
     CONF_ENTRY_TYPE,
     CUSTOM_COMPONENTS_READ_PATTERN,
-    DASHBOARD_URL_PATH_PATTERN,
     DEFAULT_LOG_TAIL_LINES,
     DENY_PATH_SEGMENTS,
     DENY_READ_BASENAMES,
@@ -60,7 +61,6 @@ from .const import (
     ENTRY_TYPE_SERVER,
     ENTRY_TYPE_TOOLS,
     PACKAGES_ONLY_YAML_KEYS,
-    RESERVED_DASHBOARD_URL_PATHS,
     TAILED_LOG_FILES,
     TOOLS_ENTRY_LEGACY_TITLE,
     TOOLS_ENTRY_TITLE,
@@ -85,7 +85,12 @@ from .file_ops import (
     run_locked,
     write_text_atomic,
 )
-from .file_post_action import after_file_delete, after_file_write, reload_after_edit
+from .file_post_action import (
+    after_file_delete,
+    after_file_write,
+    reload_after_edit,
+    reload_yaml_key,
+)
 from .tools_settings_store import (
     ALLOWED_PATHS_KEY,
     EXTRA_YAML_KEYS_KEY,
@@ -96,6 +101,13 @@ from .tools_settings_store import (
 )
 from .volume_mounts import PARENT_ERRORS, on_mounted_volume, os_error_text
 from .websocket_api import async_register_commands
+from .yaml_edit_core import (
+    content_platforms,
+    core_refusal,
+    dashboard_url_taken,
+    helper_equivalent,
+    unread_package_file,
+)
 from .yaml_find import SERVICE_FIND_YAML_KEY, register_find_yaml_key
 from .yaml_rt import (
     apply_seq_indent,
@@ -528,6 +540,12 @@ def _reindent_warning(count: int) -> str:
     )
 
 
+# Mark an edit_yaml_config failure that is not the request's fault: the file
+# could not be read or written, or what it holds does not parse as a mapping.
+EDIT_WRITE_FAILED = "write_failed"
+EDIT_FILE_INVALID = "file_invalid"
+
+
 def _unauthorized_response(service_name: str, **extra: Any) -> dict[str, Any]:
     """Structured 'unauthorized' response.
 
@@ -802,10 +820,14 @@ def _matches_extra_dir(normalized: str, extra_dirs: list[str] | None) -> bool:
 class _PackagesDir(str):
     """Marker for the folder argument of a packages ``!include_dir_*named``."""
 
+    named: bool  # !include_dir_named: Core names each package after its file
+
 
 def _capture_packages_dir(loader: yaml.Loader, node: yaml.nodes.Node) -> _PackagesDir:
     """Construct a packages include-dir tag as its folder-name argument."""
-    return _PackagesDir(str(node.value))
+    folder = _PackagesDir(str(node.value))
+    folder.named = node.tag == "!include_dir_named"
+    return folder
 
 
 def _follow_include(loader: yaml.Loader, node: yaml.nodes.Node) -> Any:
@@ -881,7 +903,7 @@ def _extract_package_dir_markers(data: object) -> set[str]:
         markers.append(packages)
     elif isinstance(packages, dict):
         markers.extend(v for v in packages.values() if isinstance(v, _PackagesDir))
-    return {str(m) for m in markers}
+    return set(markers)
 
 
 def _load_package_dir_markers_tracked(config_path: str) -> tuple[set[str], list[str]]:
@@ -900,7 +922,8 @@ def _load_package_dir_markers_tracked(config_path: str) -> tuple[set[str], list[
                 data = loader.get_single_data()
             finally:
                 loader.dispose()
-    except OSError, yaml.YAMLError:
+    except (OSError, yaml.YAMLError) as err:
+        _LOGGER.debug("Cannot read the packages folder from %s: %s", config_path, err)
         return set(), opened
     return _extract_package_dir_markers(data), opened
 
@@ -980,7 +1003,9 @@ def _package_folder_relative_to_config(raw: str, config_dir: str) -> str | None:
     return None
 
 
-async def _detect_package_dirs(hass: HomeAssistant) -> set[str]:
+async def _detect_package_dirs(
+    hass: HomeAssistant, default: bool = True, named_only: bool = False
+) -> set[str]:
     """Return the config-relative folder name(s) HA loads packages from.
 
     Home Assistant binds packages via ``homeassistant: packages:
@@ -992,10 +1017,13 @@ async def _detect_package_dirs(hass: HomeAssistant) -> set[str]:
     package is about to be created), a nested layout resolves to the configured
     include root, and an in-config absolute include is relativized.
 
-    Always includes the built-in ``"packages"`` default, and degrades to just
-    that if configuration.yaml can't be read.
+    With ``default`` the built-in ``"packages"`` folder is always included. The
+    YAML editor passes ``default=False`` and checks that folder with Core's loader
+    instead (``package_file_loaded``). ``named_only`` keeps the folders bound
+    with ``!include_dir_named``, where Core names each package after its file
+    (``default`` still adds ``"packages"``).
     """
-    dirs = {"packages"}
+    dirs = {"packages"} if default else set()
     config_path = hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
     # normpath is a pure string transform (no I/O), so ASYNC240 doesn't apply.
     config_dir = os.path.normpath(hass.config.config_dir)  # noqa: ASYNC240
@@ -1004,7 +1032,7 @@ async def _detect_package_dirs(hass: HomeAssistant) -> set[str]:
     )
     for raw in markers:
         folder = _package_folder_relative_to_config(raw, config_dir)
-        if folder:
+        if folder and (not named_only or getattr(raw, "named", False)):
             dirs.add(folder)
     return dirs
 
@@ -1430,36 +1458,6 @@ def _read_legacy_backup_sync(target_file: Path) -> dict[str, Any]:
     return _read_file_sync(target_file)
 
 
-async def _run_config_check(hass: HomeAssistant, rel_path: str) -> dict[str, Any]:
-    """Validate the whole HA config after a write and return fields to merge
-    into the write response.
-
-    Uses ``async_check_ha_config_file``, which returns an error string when the
-    resulting config is invalid (and ``None`` when it is valid). The
-    ``homeassistant.check_config`` *service* is deliberately not used: it is
-    registered with ``SupportsResponse.NONE`` and signals errors only by
-    raising, so a response-returning call to it always failed and the check
-    never actually ran (#1660).
-
-    Never raises: a check that cannot run surfaces as
-    ``config_check: "unavailable"`` rather than failing an already-completed
-    write.
-    """
-    try:
-        errors = await async_check_ha_config_file(hass)
-    except Exception as check_err:  # noqa: BLE001
-        _LOGGER.warning(
-            "Config check unavailable after editing %s: %s", rel_path, check_err
-        )
-        return {"config_check": "unavailable", "config_check_error": str(check_err)}
-    if errors:
-        _LOGGER.warning(
-            "Config check found errors after editing %s: %s", rel_path, errors
-        )
-        return {"config_check": "errors", "config_check_errors": errors}
-    return {"config_check": "ok"}
-
-
 async def _classify_edit_yaml_target(
     hass: HomeAssistant, rel_path: str, normalized: str
 ) -> tuple[bool, bool, dict[str, Any] | None]:
@@ -1468,7 +1466,6 @@ async def _classify_edit_yaml_target(
     Returns (is_package, is_theme, error). On rejection the bools are False and
     error is the response dict; on success error is None.
     """
-    # Validate file path — only configuration.yaml, packages/*.yaml, and themes/*.yaml
     if normalized.startswith("..") or normalized.startswith("/"):
         return (
             False,
@@ -1479,33 +1476,38 @@ async def _classify_edit_yaml_target(
             },
         )
 
-    is_config_yaml = normalized in ALLOWED_YAML_CONFIG_FILES
     is_theme = fnmatch.fnmatch(normalized, "themes/*.yaml")
-    # Package files may live under any folder the user binds via
-    # ``homeassistant: packages: !include_dir_named <folder>`` — not just the
-    # default ``packages`` (issue #1854). The configured folder(s) are
-    # detected at runtime (parsing configuration.yaml), so only do that work
-    # when the target isn't already a config-root or theme file. The set
-    # always includes ``"packages"`` as a fallback.
-    package_dirs: set[str] = set()
-    is_package = False
-    if not is_config_yaml and not is_theme:
-        package_dirs = await _detect_package_dirs(hass)
-        is_package = _path_in_package_dir(normalized, package_dirs)
-    if not is_config_yaml and not is_package and not is_theme:
-        allowed_pkg = ", ".join(f"{folder}/*.yaml" for folder in sorted(package_dirs))
-        return (
-            False,
-            False,
-            {
-                "success": False,
-                "error": (
-                    f"File '{rel_path}' is not allowed. "
-                    f"Only {', '.join(ALLOWED_YAML_CONFIG_FILES)}, {allowed_pkg}, and themes/*.yaml are supported."
-                ),
-            },
-        )
-    return is_package, is_theme, None
+    if normalized in ALLOWED_YAML_CONFIG_FILES or is_theme:
+        return False, is_theme, None
+    # Package files are the ones Home Assistant loads: any file under a folder
+    # configuration.yaml binds with ``!include_dir_*named`` (issue #1854), and
+    # a file under packages/ that is itself a package, or any file there while
+    # configuration.yaml does not load (the write may repair it).
+    # An empty set would make _path_in_package_dir fall back to packages/.
+    package_dirs = await _detect_package_dirs(hass, default=False)
+    if package_dirs and _path_in_package_dir(normalized, package_dirs):
+        named_dirs = await _detect_package_dirs(hass, False, named_only=True)
+        if unread := unread_package_file(normalized, package_dirs, named_dirs):
+            return False, False, {"success": False, "error": unread}
+        return True, False, None
+    in_default_folder = _path_in_package_dir(normalized, {"packages"})
+    if in_default_folder and await package_file_loaded(hass, normalized):
+        return True, False, None
+    bound = ", ".join(f"{folder}/*.yaml" for folder in sorted(package_dirs))
+    return (
+        False,
+        False,
+        {
+            "success": False,
+            "error": f"File '{rel_path}' is not allowed. Only "
+            f"{', '.join(ALLOWED_YAML_CONFIG_FILES)}, themes/*.yaml and the "
+            "package files Home Assistant loads are supported: those in a "
+            "folder `homeassistant: packages: !include_dir_*named` binds "
+            f"({bound or 'none found in configuration.yaml'}), and a file under "
+            "packages/ that is itself a package (`<name>: !include "
+            "packages/<file>`).",
+        },
+    )
 
 
 def _check_edit_yaml_containment(
@@ -1556,7 +1558,7 @@ def _check_packages_key_gate(
 ) -> dict[str, Any] | None:
     """Reject a package-only yaml_path key disabled by the caller's runtime config.
 
-    Returns an error response when the top-level key of a packages/*.yaml write
+    Returns an error response when the top-level key of a package file write
     is in the caller's disabled set, else None.
     """
     # Caller-provided per-key opt-out for PACKAGES_ONLY_YAML_KEYS.
@@ -1568,7 +1570,7 @@ def _check_packages_key_gate(
         for key in call.data.get("disabled_packages_keys", [])
         if key in PACKAGES_ONLY_YAML_KEYS
     }
-    # Per-key gate fires only for packages/*.yaml writes. Writes to
+    # Per-key gate fires only for package file writes. Writes to
     # configuration.yaml fall through to ``_parse_and_validate_yaml_path``
     # which rejects PACKAGES_ONLY_YAML_KEYS with the storage-mode-
     # tools advisory regardless of this flag.
@@ -1580,7 +1582,7 @@ def _check_packages_key_gate(
                 f"yaml_path key {top_segment!r} is disabled by the "
                 f"caller's runtime configuration. Re-enable it in the "
                 f"caller (the ha-mcp Server Settings → YAML config "
-                f"editing → 'Allow {top_segment} in packages/*.yaml' "
+                f"editing → 'Allow {top_segment} in package files' "
                 f"toggle), or use the storage-mode equivalent."
             ),
         }
@@ -1623,13 +1625,10 @@ async def _apply_replace_file(
         )
     except PermissionError:
         _LOGGER.error("Permission denied editing: %s", rel_path)
-        return {
-            "success": False,
-            "error": f"Permission denied: {rel_path}",
-        }
+        return file_read_error(EDIT_WRITE_FAILED, f"Permission denied: {rel_path}")
     except OSError as err:
         _LOGGER.error("Error editing YAML config %s: %s", rel_path, err)
-        return {"success": False, "error": str(err)}
+        return file_read_error(EDIT_WRITE_FAILED, str(err))
 
     _LOGGER.info("YAML config restored whole-file: %s", rel_path)
     restore_result: dict[str, Any] = {
@@ -1646,7 +1645,7 @@ async def _apply_replace_file(
         # is the always-correct activation path.
         "post_action": "restart_required",
     }
-    restore_result.update(await _run_config_check(hass, rel_path))
+    restore_result.update(await run_config_check(hass, rel_path))
     return restore_result
 
 
@@ -1706,19 +1705,17 @@ async def _load_edit_target_data(
             return (
                 {},
                 "",
-                {
-                    "success": False,
-                    "error": f"Cannot parse existing file '{rel_path}': {err}",
-                },
+                file_read_error(
+                    EDIT_FILE_INVALID, f"Cannot parse existing file '{rel_path}': {err}"
+                ),
             )
         if not isinstance(data, dict):
             return (
                 {},
                 "",
-                {
-                    "success": False,
-                    "error": f"File '{rel_path}' root is not a YAML mapping.",
-                },
+                file_read_error(
+                    EDIT_FILE_INVALID, f"File '{rel_path}' root is not a YAML mapping."
+                ),
             )
     else:
         if action == "remove":
@@ -2003,19 +2000,15 @@ def _maybe_build_confirm_preview(
 
 
 async def _resolve_post_action(
-    hass: HomeAssistant, kind: str, path_parts: tuple[str, ...]
+    hass: HomeAssistant, kind: str, path_parts: tuple[str, ...], platforms: list[str]
 ) -> dict[str, Any]:
-    """What makes the edit live: a reload Core has for the key, or a restart."""
+    """Make the edit live: the reloads Core has for it, or a restart."""
     if kind == "theme":
         return await reload_after_edit(hass, "frontend", "reload_themes")
-    # Core registers ``<domain>.reload`` while the key's integration is loaded.
-    # It registers a YAML dashboard at start-up only, whatever lovelace reloads.
-    if kind != "lovelace_dashboard" and hass.services.has_service(
-        path_parts[0], SERVICE_RELOAD
-    ):
-        reload_service = f"{path_parts[0]}.{SERVICE_RELOAD}"
-        return {"post_action": "reload_available", "reload_service": reload_service}
-    return {"post_action": "restart_required"}
+    # Core registers a YAML dashboard at start-up only, whatever lovelace reloads.
+    if kind == "lovelace_dashboard":
+        return {"post_action": "restart_required"}
+    return await reload_yaml_key(hass, path_parts[0], platforms)
 
 
 async def _apply_yaml_key_edit(
@@ -2048,7 +2041,9 @@ async def _apply_yaml_key_edit(
         # backups already on disk there stay readable; the separate
         # GHSA-g39v-cvjh-8fpf startup migration is unaffected.)
 
-        # Perform the action — branch on kind
+        # Reload the platforms the edit writes or drops, not those it keeps
+        # (a mapping's one platform is always written, see below).
+        old_platforms = content_platforms(path_parts[0], data.get(path_parts[0]))
         apply_err = _apply_edit_action(
             data, action, kind, path_parts, parsed_content, rel_path
         )
@@ -2060,9 +2055,14 @@ async def _apply_yaml_key_edit(
         )
         if ser_err is not None:
             return ser_err
+        if refused := await core_refusal(
+            hass, kind, action, path_parts[0], target_file, new_content
+        ):
+            return {"success": False, "error": refused}
 
         diff_text = _unified_diff(raw_content, new_content, rel_path)
         reindent_count = _count_reindented_lines(diff_text)
+        helper = await helper_equivalent(hass, kind, action, path_parts, parsed_content)
 
         preview = _maybe_build_confirm_preview(
             call,
@@ -2075,7 +2075,7 @@ async def _apply_yaml_key_edit(
             reindent_count,
         )
         if preview is not None:
-            return preview
+            return {**preview, **helper}
 
         # Create parent directories if needed (for new package files).
         # mkdir(exist_ok=True) is idempotent so no pre-check is required.
@@ -2104,27 +2104,28 @@ async def _apply_yaml_key_edit(
             "modified": modified_dt.isoformat(),
             "written": True,
             "diff": diff_text,
+            **helper,
         }
         if reindent_count:
             result["warnings"] = [_reindent_warning(reindent_count)]
 
         # Surface the post-edit action required to activate the change
-        result.update(await _resolve_post_action(hass, kind, path_parts))
-        result.update(await _run_config_check(hass, rel_path))
+        value = data.get(path_parts[0])
+        kept = content_platforms(path_parts[0], value)
+        platforms = [p for p in old_platforms if p not in kept]
+        # A mapping names at most one platform, and any edit of it changes that one.
+        written = value if isinstance(value, dict) else parsed_content
+        platforms += content_platforms(path_parts[0], written)
+        result.update(await _resolve_post_action(hass, kind, path_parts, platforms))
+        result.update(await run_config_check(hass, rel_path))
         return result
 
     except PermissionError:
         _LOGGER.error("Permission denied editing: %s", rel_path)
-        return {
-            "success": False,
-            "error": f"Permission denied: {rel_path}",
-        }
+        return file_read_error(EDIT_WRITE_FAILED, f"Permission denied: {rel_path}")
     except OSError as err:
         _LOGGER.error("Error editing YAML config %s: %s", rel_path, err)
-        return {
-            "success": False,
-            "error": str(err),
-        }
+        return file_read_error(EDIT_WRITE_FAILED, str(err))
 
 
 def _build_edit_yaml_config_handler(
@@ -2184,6 +2185,14 @@ def _build_edit_yaml_config_handler(
         )
         if path_err is not None:
             return {"success": False, "error": path_err}
+        # Skipped on remove: removing the entry is how a dashboard migrated to
+        # storage mode drops its YAML half.
+        if (
+            kind == "lovelace_dashboard"
+            and action != "remove"
+            and (taken := dashboard_url_taken(hass, path_parts[2]))
+        ):
+            return {"success": False, "error": taken}
 
         parsed_content, content_err = await _parse_edit_content(
             hass, action, content, kind
@@ -2285,23 +2294,6 @@ def _validate_lovelace_dashboard_path(
             (
                 f"Dotted yaml_path '{yaml_path}' is not supported. "
                 "The only accepted dotted form is 'lovelace.dashboards.<url_path>'."
-            ),
-        )
-
-    url_path = parts[2]
-    if url_path in RESERVED_DASHBOARD_URL_PATHS:
-        return (
-            "",
-            (),
-            f"url_path '{url_path}' is reserved by Home Assistant and cannot be used.",
-        )
-    if not DASHBOARD_URL_PATH_PATTERN.fullmatch(url_path):
-        return (
-            "",
-            (),
-            (
-                f"url_path '{url_path}' is invalid. Must be lowercase letters/digits "
-                "separated by hyphens (e.g., 'energy-dashboard')."
             ),
         )
     return "lovelace_dashboard", parts, None
@@ -2411,7 +2403,7 @@ def _parse_and_validate_yaml_path(
             return "single", parts, None
         # Operator extra keys widen ALLOWED_YAML_KEYS only. They deliberately
         # do NOT lift the packages-only restriction: those keys reach
-        # packages/*.yaml through the branch above (still governed by their
+        # package files through the branch above (still governed by their
         # per-key toggle) and stay rejected in configuration.yaml, so the
         # storage-mode/YAML-mode collision guarantee holds however the
         # operator fills the setting.
@@ -2428,9 +2420,10 @@ def _parse_and_validate_yaml_path(
                 "",
                 (),
                 (
-                    f"Key '{yaml_path}' is only allowed in packages/*.yaml "
-                    "files, not in configuration.yaml. Move the edit to a "
-                    "package file (e.g., packages/automations.yaml) or use "
+                    f"Key '{yaml_path}' is only allowed in package files, not "
+                    "in configuration.yaml. Move the edit to a package file "
+                    "Home Assistant loads (one in the folder `homeassistant: "
+                    "packages: !include_dir_named` binds) or use "
                     "ha_config_set_automation, ha_config_set_script, or "
                     "ha_config_set_scene for storage-mode."
                 ),

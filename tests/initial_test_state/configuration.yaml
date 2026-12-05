@@ -5,9 +5,8 @@ default_config:
 homeassistant:
   # Bind YAML packages under a NON-default folder name ("custom_packages",
   # not "packages") so the e2e suite exercises ha_config_set_yaml's runtime
-  # packages-folder detection (#1854) instead of the hardcoded default. The
-  # tool keeps "packages" as a fallback, so tests writing to packages/*.yaml
-  # still pass.
+  # packages-folder detection (#1854). The tool refuses packages/*.yaml here:
+  # Home Assistant would not load a file written there.
   packages: !include_dir_named custom_packages
 
 # Load frontend themes from the themes folder

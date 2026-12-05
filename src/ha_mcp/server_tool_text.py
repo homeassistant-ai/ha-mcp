@@ -366,7 +366,7 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "see ha_get_skill_guide."
     ),
     "ha_config_set_yaml": (
-        "Update raw YAML in configuration.yaml, packages/*.yaml or "
+        "Update raw YAML in configuration.yaml, package files or "
         "themes/*.yaml via add / replace / remove on a single top-level key "
         "(LAST RESORT). By default the first call returns a diff "
         "preview plus confirm_token; repeat with confirm_token to "
@@ -376,12 +376,12 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "ha_config_set_helper) cover almost every use case and "
         "should be preferred. Use this only for YAML-only "
         "integrations (command_line, rest, shell_command, notify), "
-        "YAML-heavy integrations like knx (in packages/*.yaml), "
+        "YAML-heavy integrations like knx (in package files), "
         "registering YAML-mode dashboards via "
         "`lovelace.dashboards.<url_path>`, or editing theme files in "
-        "themes/*.yaml (reloaded automatically). Most edits require a "
-        "full HA restart; template, mqtt, and group support "
-        "reload.\n\n"
+        "themes/*.yaml. A write runs the reloads Home Assistant has "
+        "for it (template, mqtt, group and others) and reports in "
+        "post_action whether a restart is still needed.\n\n"
         "For routing guidance and the full allowlist, see "
         "ha_get_skill_guide or your locally installed skills."
     ),

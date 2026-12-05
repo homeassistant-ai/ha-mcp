@@ -637,3 +637,29 @@ def note_reload_outcome(
         f"Home Assistant {reason}; the requested runtime change may be "
         "reverted or lost when the reload completes."
     )
+
+
+async def add_repair_issues(client: Any, result: dict[str, Any]) -> None:
+    """Replace the ``repair_domains`` of a YAML write's component answer with
+    ``repair_issues``: the rows of Core's ``repairs/list_issues`` raised by or
+    about one of those integrations (its ``domain`` or ``issue_domain``), as
+    Core sends them. The write is already applied, so a failed read becomes a
+    warning."""
+    if "repair_domains" not in result:
+        return
+    domains = set(result.pop("repair_domains"))
+    try:
+        reply = await client.send_websocket_message({"type": "repairs/list_issues"})
+    except HomeAssistantConnectionError as e:
+        reply = {"success": False, "error": str(e)}
+    if not reply.get("success"):
+        result.setdefault("warnings", []).append(
+            f"Home Assistant's repairs could not be read after the reload "
+            f"({reply.get('error')}), so the answer has no repair_issues."
+        )
+        return
+    result["repair_issues"] = [
+        issue
+        for issue in (reply.get("result") or {}).get("issues") or []
+        if issue.get("domain") in domains or issue.get("issue_domain") in domains
+    ]

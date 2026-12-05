@@ -71,6 +71,9 @@ class TestReplaceFileAction:
         self, tmp_path: Path, edit_yaml: EditYaml
     ) -> None:
         """packages/*.yaml is in the write allowlist and restorable."""
+        (tmp_path / "configuration.yaml").write_text(
+            "homeassistant:\n  packages: !include_dir_named packages\n"
+        )
         pkg = tmp_path / "packages" / "lights.yaml"
         pkg.parent.mkdir(parents=True)
         pkg.write_text("light: []\n")
@@ -174,14 +177,13 @@ class TestReplaceFileAction:
     ) -> None:
         """A config check that cannot run surfaces as "unavailable" while the
         (already atomic) write still stands. Behavioral guard for the #1660
-        locus — the swallowed-exception branch that the source-string guard
-        below cannot catch.
+        locus, the swallowed-exception branch.
 
         Core's check reports a broken file as errors rather than raising, so the
         failure is raised here.
         """
         monkeypatch.setattr(
-            "custom_components.ha_mcp_tools.async_check_ha_config_file",
+            "homeassistant.helpers.check_config.async_check_ha_config_file",
             AsyncMock(side_effect=HomeAssistantError("check boom")),
         )
         cfg = tmp_path / "configuration.yaml"
