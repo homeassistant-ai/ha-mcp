@@ -633,9 +633,13 @@ class TestIntegrationManagement:
                 )
 
                 assert result["step"]["reason"] == "reconfigure_successful", result
-                # The reload Home Assistant runs after the reconfigure was seen.
-                assert result["entry_updated"] is True, result
-                assert result["entry_state"] == "loaded", result
+                if component_surface_available():
+                    # The reload Home Assistant runs after the reconfigure,
+                    # read in process.
+                    assert result["entry_updated"] is True, result
+                    assert result["entry_state"] == "loaded", result
+                else:
+                    assert "entry_state" not in result, result
                 changed = await mcp.call_tool_success(
                     "ha_get_integration", {"entry_id": self.RECONFIGURE_ENTRY_ID}
                 )

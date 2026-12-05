@@ -140,13 +140,18 @@ class TestIntegrationSetupSchema:
         assert aborted and aborted.get("success") is True, aborted
 
     async def test_unknown_domain_fails_the_setup_form(self, mcp_client):
-        """A domain Core has no config flow for has no setup form to describe."""
+        """A domain Core has no config flow for has no setup form to describe.
+        Core's flow tool names the domain; its REST route answers 404 without
+        it."""
+        formatted = component_surface_available()
         async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
+            failed = await mcp.call_tool_failure(
                 "ha_set_integration",
                 {"domain": "no_such_integration_xyz"},
-                expected_error="no_such_integration_xyz",
+                expected_error="no_such_integration_xyz" if formatted else None,
             )
+        if not formatted:
+            assert failed["core_error"]["status_code"] == 404, failed
 
     @pytest.mark.slow
     @pytest.mark.flaky(reruns=2, reruns_delay=10)

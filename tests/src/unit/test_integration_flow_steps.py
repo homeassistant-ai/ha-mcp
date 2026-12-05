@@ -10,6 +10,7 @@ step, an abort): test_flow_step_driver.py; this file covers what
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -107,10 +108,11 @@ async def test_a_key_the_form_does_not_declare_is_left_to_core_to_refuse(
 ) -> None:
     """Core's schema decides what a form takes: the key is sent, Core refuses
     it, and the flow stays open."""
-    await rejected_call_body(
+    refused = await rejected_call_body(
         flow_tools.ha_set_integration(domain=SINGLE, config={"host": "h", "port": 1})
     )
 
+    assert "port" in json.dumps(refused["core_error"]), refused
     assert len(config_flow_ids(hass)) == 1
     assert hass.config_entries.async_entries(SINGLE) == []
 

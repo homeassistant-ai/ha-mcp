@@ -3,9 +3,9 @@
 Core's Marketplace options flow is one form whose select names the download
 profiles, the panel's "Download source". The read opens that flow, returns
 Core's form as ``flow_preview`` and ends it; the write answers it one step per
-call. A saved source returns the entry's state after the reload Core runs and
-the form read again, as Core's answer to a finished options flow does not
-carry what it saved.
+call. A saved source returns the form read again, as Core's answer to a
+finished options flow does not carry what it saved, and, with the
+ha_mcp_tools component, the entry's state after the reload Core runs.
 """
 
 from typing import Any

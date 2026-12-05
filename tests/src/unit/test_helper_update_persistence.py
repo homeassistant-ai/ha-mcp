@@ -9,6 +9,8 @@ connected to a real ``hass``, and each check reads back what Core stored.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -349,7 +351,7 @@ async def test_a_blank_name_does_not_name_a_new_flow_helper(
         )
 
     # Core names the missing field (on REST, in its 400 body under core_error).
-    assert "required key not provided" in str(exc_info.value)
+    assert re.search(r"name\W{1,6}required key not provided", str(exc_info.value))
     assert hass.config_entries.async_entries("min_max") == []
 
 

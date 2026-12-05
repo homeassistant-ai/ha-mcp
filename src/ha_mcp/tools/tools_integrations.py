@@ -1298,7 +1298,8 @@ class IntegrationTools:
         wrong host or credential takes it offline, and there is no automatic
         rollback. A reconfigure or reauth flow that ends reports the entry's
         state after the reload Home Assistant runs (entry_state) and whether
-        the entry changed (entry_updated).
+        the entry changed (entry_updated); both are read through the
+        ha_mcp_tools component.
 
         EXAMPLES:
         - Add: ha_set_integration(domain="local_calendar", config={"calendar_name": "Chores"})

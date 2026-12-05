@@ -28,6 +28,7 @@ from ...utilities.assertions import (
     tool_error_to_result,
 )
 from ...utilities.cleanup import CleanupSteps
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -504,6 +505,18 @@ class TestWrites:
                 "ha_manage_hacs",
                 {"action": "set_download_source", "config": {"profile": current}},
             )
+            if not component_surface_available():
+                # Saving reloads the Marketplace; without the component the
+                # tool returns before that reload ends, and the store answers
+                # again once it is loaded.
+                await wait_for_tool_result(
+                    mcp_client,
+                    "ha_get_hacs_info",
+                    {"action": "search", "max_results": 1},
+                    lambda data: True,
+                    timeout=60,
+                    description="the Marketplace after its reload",
+                )
             after = await mcp.call_tool_success(
                 "ha_get_hacs_info", {"action": "download_source"}
             )

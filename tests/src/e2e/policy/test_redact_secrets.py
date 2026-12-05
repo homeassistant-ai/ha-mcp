@@ -196,10 +196,19 @@ async def test_stored_integration_secret_stays_out_of_options_form_reads(
             field = next(f for f in fields if f["name"] == "password")
             assert field["default"] == REDACTED_SET, field
 
+            # The form read above recognised the field; start from nothing again.
+            clear_known_secret_values()
             described = await mcp.call_tool_success(
                 "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
             )
             assert password not in json.dumps(described), described
+            preview = described["flow_preview"]
+            shown = next(
+                f
+                for f in preview.get("fields", preview.get("data_schema"))
+                if f["name"] == "password"
+            )
+            assert shown["default"] == REDACTED_SET, shown
         finally:
             if flow_id:
                 target = {"entry_id": entry_id} if entry_id else {"domain": "mjpeg"}

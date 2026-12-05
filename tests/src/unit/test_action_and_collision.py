@@ -70,7 +70,8 @@ async def test_name_with_helper_id_renames_the_helper(
 
 def _says_second_beside(result: dict[str, Any], existing_id: str) -> bool:
     return any(
-        existing_id in w and "second one" in w for w in result.get("warnings", [])
+        f"'{existing_id}'" in w and "second one" in w
+        for w in result.get("warnings", [])
     )
 
 

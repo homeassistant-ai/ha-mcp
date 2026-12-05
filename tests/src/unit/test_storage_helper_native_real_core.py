@@ -117,7 +117,9 @@ async def test_a_name_core_numbers_after_an_existing_helper_is_reported(
     created = await tools.ha_config_set_helper(**second)
 
     existing_id = existing.get("entry_id") or existing["data"]["id"]
-    assert any(existing_id in w and "second one" in w for w in created["warnings"])
+    assert any(
+        f"'{existing_id}'" in w and "second one" in w for w in created["warnings"]
+    )
     domain = "sensor" if first["helper_type"] == "template" else "input_boolean"
     assert len(hass.states.async_entity_ids(domain)) == 2
 
@@ -144,6 +146,8 @@ async def test_a_helper_that_is_not_stored_is_found_as_a_duplicate(
     stored helpers, and the warning says this tool cannot update it."""
     assert await async_setup_component(hass, domain, {domain: yaml})
 
+    before = hass.states.async_entity_ids(domain)
+
     created = await HelperConfigTools(component_core_client).ha_config_set_helper(
         helper_type=domain, name=name, config=config
     )
@@ -152,6 +156,8 @@ async def test_a_helper_that_is_not_stored_is_found_as_a_duplicate(
     assert any(
         "second one" in w and "defined in YAML" in w for w in created["warnings"]
     )
+    after = hass.states.async_entity_ids(domain)
+    assert set(before) < set(after) and len(after) == len(before) + 1, after
 
 
 async def test_an_id_core_has_reserved_is_found_after_its_entity_was_renamed(
@@ -174,6 +180,9 @@ async def test_an_id_core_has_reserved_is_found_after_its_entity_was_renamed(
     await hass.async_block_till_done()
 
     assert any("defined in YAML" in w for w in created["warnings"])
+    assert sorted(hass.states.async_entity_ids("input_boolean")) == sorted(
+        [created["entity_id"], "input_boolean.renamed"]
+    ), created
 
 
 async def test_without_the_component_a_create_says_what_went_unchecked(

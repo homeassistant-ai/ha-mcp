@@ -41,6 +41,8 @@ from ha_mcp.tools.config_entry_flow import (
 )
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
+from ._tool_errors import rejected_call_body
+
 _SOURCES = ["sensor.a", "sensor.b"]
 _MIN_MAX = {"name": "Lowest", "entity_ids": _SOURCES, "type": "min"}
 _THERMOSTAT = {
@@ -263,8 +265,8 @@ async def test_a_refused_answer_of_a_list_leaves_the_flow_at_its_form(
         )
 
     error = json.loads(str(exc_info.value))
-    # Core's refusal names the key (its REST text rides in core_error).
-    assert "bogus" in json.dumps(error)
+    # Core's refusal names the key.
+    assert "bogus" in json.dumps(error["core_error"]), error
     assert hass.config_entries.async_entries("generic_thermostat") == []
 
     created = await tools.ha_config_set_helper(
@@ -355,18 +357,23 @@ async def test_a_create_flow_is_not_continued_for_another_target(
         helper_type="template", menu_choice="sensor"
     )
 
-    with pytest.raises(ToolError):
-        await component_tools.ha_config_set_helper(
+    as_options = await rejected_call_body(
+        component_tools.ha_config_set_helper(
             helper_type="template",
             helper_id=entry_id,
             flow_id=shown["flow_id"],
             config={"name": "Other", "state": "{{ 3 }}"},
         )
-    with pytest.raises(ToolError):
-        await component_tools.ha_config_set_helper(
-            helper_type="min_max", flow_id=shown["flow_id"], config=dict(_MIN_MAX)
+    )
+    # flow_id alone: without the check, the template form would come back.
+    as_other_type = await rejected_call_body(
+        component_tools.ha_config_set_helper(
+            helper_type="min_max", flow_id=shown["flow_id"]
         )
+    )
 
+    assert as_options["flow_kind"] == "options", as_options
+    assert as_other_type["flow_kind"] == "config", as_other_type
     assert len(hass.config_entries.async_entries("template")) == 1
     assert hass.config_entries.async_entries("min_max") == []
 
@@ -421,7 +428,8 @@ async def test_a_null_for_a_key_the_edit_form_lacks_is_cores_to_refuse(
             config={"unit_of_measurment": None},
         )
 
-    assert "unit_of_measurment" in str(exc_info.value)
+    refused = json.loads(str(exc_info.value))
+    assert "unit_of_measurment" in json.dumps(refused["core_error"]), refused
     assert _options(hass, entry_id)["unit_of_measurement"] == "W"
 
 
@@ -460,8 +468,8 @@ async def test_a_key_the_form_lacks_is_refused_by_core_and_the_flow_stays_open(
         )
 
     error = json.loads(str(exc_info.value))
-    # Core's refusal names the key (its REST text rides in core_error).
-    assert "bogus" in json.dumps(error)
+    # Core's refusal names the key.
+    assert "bogus" in json.dumps(error["core_error"]), error
     assert hass.config_entries.async_entries("min_max") == []
 
     created = await tools.ha_config_set_helper(
