@@ -600,6 +600,24 @@ async def test_a_config_flow_that_aborts_raises_with_cores_reason(
     assert open_flow_ids(hass) == []
 
 
+async def test_an_abort_after_an_applied_answer_does_not_ask_for_the_rest(
+    hass: HomeAssistant, flow_client: HomeAssistantClient, probe: None
+) -> None:
+    """The flow Core ended takes no more answers: the refusal counts the
+    applied one without telling the caller to send the rest with flow_id."""
+    with pytest.raises(ToolError) as refused:
+        await advance_flow(
+            flow_client,
+            FlowTarget("config", _PROBE),
+            config=[{"host": "first"}, {"host": "abort"}],
+        )
+
+    body = error_body(refused)
+    assert (body["answers_applied"], body["reason"]) == (1, "gone")
+    assert "flow_id" not in body["error"]["suggestion"]
+    assert open_flow_ids(hass) == []
+
+
 async def test_a_reconfigure_flows_abort_is_its_outcome(
     hass: HomeAssistant, flow_client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
@@ -731,8 +749,11 @@ async def test_a_preview_returns_cores_abort_without_raising(
 async def test_a_flow_core_opened_during_the_call_is_reported(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, probe: None
 ) -> None:
+    """Reported after the answers that follow the one that opened it too."""
     outcome = await advance_flow(
-        component_core_client, FlowTarget("config", _PROBE), config={"host": "spawn"}
+        component_core_client,
+        FlowTarget("config", _PROBE),
+        config=[{"host": "spawn"}, {"host": "again"}],
     )
 
     opened = [flow["flow_id"] for flow in outcome.new_flows]

@@ -317,9 +317,11 @@ def _raise_with_progress(
         raise refused
     progress = (
         f"The first {applied} of this call's answers were applied; the refused "
-        f"one was sent to step {step.get('step_id')!r}. With flow_id, send only "
-        "the answers from that one on."
+        f"one was sent to step {step.get('step_id')!r}."
     )
+    ended = body.get("step")
+    if not (isinstance(ended, dict) and flow_ended(ended)):
+        progress += " With flow_id, send only the answers from that one on."
     error = body["error"]
     error["suggestions"] = [
         progress,
@@ -355,6 +357,8 @@ async def advance_flow(
     ]
     if menu_choice is not None:
         pending.insert(0, (menu_choice, {}))
+    # Each reply names only the flows its own command opened.
+    opened = list(outcome.new_flows)
     for index, (choice, values) in enumerate(pending):
         open_id, current = outcome.flow_id, outcome.step
         if open_id is None:
@@ -370,10 +374,16 @@ async def advance_flow(
                 )
                 if _rejected_on_submit(outcome.step, current):
                     raise_rejected_answer(open_id, outcome.step)
+            opened += [
+                new
+                for new in outcome.new_flows
+                if all(new.get("flow_id") != seen.get("flow_id") for seen in opened)
+            ]
             _judged(target, outcome)
         except ToolError as refused:
             applied = sum(1 for kept, _ in pending[:index] if kept is None)
             _raise_with_progress(refused, applied=applied, step=current)
+    outcome.new_flows = opened
     outcome.warnings = [*route.warnings, *outcome.warnings]
     outcome.step = redacted_step(outcome.step)
     return outcome
