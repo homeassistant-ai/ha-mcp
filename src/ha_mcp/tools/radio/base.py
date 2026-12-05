@@ -24,6 +24,7 @@ from ...errors import ErrorCode, create_error_response
 from ..component_config_entries import fetch_config_entries
 from ..component_devices import fetch_device_entities_via_component
 from ..helpers import raise_tool_error
+from ..no_component import no_component_only
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,12 @@ async def ws_call(
     return result.get("result")
 
 
+@no_component_only
+async def _core_rows(client: Any, command: str, *, context: dict[str, Any]) -> Any:
+    """Core's whole list, for the caller to filter."""
+    return await ws_call(client, command, context=context)
+
+
 async def resolve_entry_id(client: Any, domain: str) -> str | None:
     """Return the config entry_id for a single-instance integration ``domain``.
 
@@ -138,7 +145,7 @@ async def resolve_entry_id(client: Any, domain: str) -> str | None:
     if read is not None:
         entries = read.rows
     else:
-        entries = await ws_call(
+        entries = await _core_rows(
             client, "config_entries/get", context={"domain": domain}
         )
     for entry in entries or []:
@@ -165,7 +172,7 @@ async def resolve_update_entity(
     """
     entities = await fetch_device_entities_via_component(client, device_id)
     if entities is None:
-        entities = await ws_call(
+        entities = await _core_rows(
             client, "config/entity_registry/list", context={"device_id": device_id}
         )
     candidates = [

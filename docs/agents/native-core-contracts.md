@@ -49,16 +49,16 @@ Core logic. Use Core's REST or WebSocket endpoint directly when it already
 provides the same behaviour and a new bridge would only relay the response.
 
 Gate component bridges on the component's `capabilities` handshake. Update
-the component producer, server consumer, capability gate and any fallback in
-the same pull request, on both component entry topologies.
+the component producer, server consumer and capability gate in the same pull
+request, on both component entry topologies.
 
-What a tool already does without the component keeps working when the tool
-changes: its REST/WebSocket path stays as the fallback. That fallback may grow
-when Core's native REST/WebSocket endpoints already serve the new behaviour,
-but not by adding handwritten server code. A new feature or option that needs
-the component does not need a fallback. If Core's native endpoints serve it
-directly, it may get one; otherwise an installation without the component
-gets a hint or warning that the feature needs the component. A path can also be
+The routes for installations without the component are frozen. What a tool
+already does without the component keeps working, but such a route gets no new
+behaviour, option or refinement, and no tool gets a new one. A new feature or
+option is built on the component only; an installation without the component
+gets a hint or warning that the feature needs the component. Touch a
+no-component route only to keep it working when the tool around it changes, or
+to remove it. A path can also be
 component-only by design when the fallback would be a copy of Core's rules:
 the reference check on automation, script and scene writes is one, since
 Core's API validates a config's trigger, condition and action lists and serves
@@ -84,11 +84,11 @@ bridge to the actual Core schema, collection or flow, not a tidier copy. Do not
 translate Core's validator into another handwritten validator, and do not keep
 one because the WebSocket API cannot express what Core accepts: that is exactly
 the case the component exists for. "It works without the component" does not
-justify the copy; an installation without the component may get less, and the
-fallback says so. A fallback that says what it could not judge is finished: do
-not refine it case by case (more fields compared, more of what it missed
-named). Bringing the fallback up to the component case by case is the churn
-the component exists to end.
+justify the copy; an installation without the component gets less, and its
+route says so. Do not refine such a route case by case (more fields compared,
+more of what it missed named): bringing it up to the component is the churn
+the component exists to end. The answer for a user who wants more is to
+install the component.
 
 Component and server releases are paired: every release stamps both with one
 version and the component pins the server build it runs. A bridge and its
@@ -96,6 +96,18 @@ consumer therefore ship together. For an external server that meets another
 component version, the capability handshake is the gate for every bridge; only
 the filesystem and YAML path adds its `MIN_COMPONENT_VERSION` floor. Version
 skew is the gate's job, never a reason to avoid the component.
+
+The embedded server is the component, so it never takes the route built for
+installations without it. When a bridge command is missing or refused there,
+the tool fails and names the command; it does not answer from Core's REST or
+WebSocket API instead. A function that exists only for installations without
+the component carries `no_component_only` (`tools/no_component.py`), which
+raises in embedded mode, and the unit suite fails a test in which such a
+function runs while the component is served. A standalone, Docker or app
+server takes that route only when no component answers at all, with the
+install warning; an installed component that is outdated or fails a command
+is an error there too (see the
+[component guide](custom-component.md#compatibility)).
 
 Both routes are native, in this order: the component bridge when its
 capability is advertised, Core's REST/WebSocket API otherwise, and either one
@@ -251,9 +263,10 @@ are). Each entity target also goes to Core's `async_get_services_for_target` /
 `async_get_triggers_for_target` / `async_get_conditions_for_target`, the
 lookups behind the editor's target pickers, and an entity Core does not offer
 for its item is reported with what Core does offer (`offered`). The server
-keeps no copy of these rules: when the component is absent or outdated, the
-check fails, or Core refuses the config, `validation.references_unchecked`
-says why nothing was checked. The tools' own checks are HA-MCP
+keeps no copy of these rules, and the check is advisory: when no component
+answers, the check or its command fails, or Core refuses the config,
+`validation.references_unchecked` says why nothing was checked and the write
+goes on. An outdated component is the tool's error. The tools' own checks are HA-MCP
 policies, not Core rules: the `config_hash` optimistic lock (required to
 replace an existing item, with `force_replace` to opt out), the guard
 against a config `id` passed without an entity_id, the config-`id` mismatch guard, write-mode exclusivity, keeping
@@ -378,8 +391,10 @@ and a stack keeps child cards under `cards`.
 
 ## Preserve independent safeguards
 
-Keep read-only gates, optimistic hashes, duplicate guards, query bounds,
-pagination and protected command envelopes. An empty statistics-type list is
+Keep read-only gates, optimistic hashes, query bounds, pagination and
+protected command envelopes. A duplicate guard never refuses what Core
+accepts: where Core creates a second item under a name already in use, the
+tool lets it and warns that a duplicate now exists. An empty statistics-type list is
 rejected by the wrapper because it requests timestamps without any values. Name these as HA-MCP policies,
 not Core validation rules. Generic native options must not override the entity,
 time or response-size inputs that the wrapper has already bounded.

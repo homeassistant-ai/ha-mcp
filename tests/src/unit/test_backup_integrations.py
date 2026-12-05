@@ -377,6 +377,7 @@ async def test_capture_without_the_component_keeps_cores_row_and_says_why_no_opt
     assert "options" not in snapshot
 
 
+@pytest.mark.legacy_component_fallback
 async def test_capture_whose_component_read_got_no_answer_says_the_read_failed(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, planes: _Planes
 ) -> None:

@@ -25,6 +25,7 @@ from ._search_tool import _build_ha_search, _setup_visibility_disabled
 
 
 @pytest.mark.asyncio
+@pytest.mark.legacy_component_fallback
 async def test_a_requested_name_is_explained_when_a_current_component_fails(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

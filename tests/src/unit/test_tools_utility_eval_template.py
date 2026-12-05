@@ -242,7 +242,7 @@ class TestTemplateResults:
 
         invalidated.assert_called_once_with(component_core_client)
         assert "division by zero" in error["error"]["message"]
-        assert "line_unavailable" not in error
+        assert "Update" in error["line_unavailable"]
 
     async def test_no_verdict_uses_the_component_error(
         self,

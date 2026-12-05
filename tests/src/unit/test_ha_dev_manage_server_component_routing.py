@@ -158,6 +158,7 @@ async def test_embedded_component_absent_falls_back_to_options_flow(
     assert frames(sent, tools_dev.WS_SERVER_ENTRY_UPDATE) == []
 
 
+@pytest.mark.legacy_component_fallback
 async def test_embedded_unknown_command_invalidates_caps_and_falls_back(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -179,6 +180,7 @@ async def test_embedded_unknown_command_invalidates_caps_and_falls_back(
     invalidated.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_embedded_connection_drop_falls_back(
     hass: HomeAssistant,
     client: HomeAssistantClient,

@@ -34,8 +34,9 @@ from ha_mcp.tools.tools_config_dashboards import (
 )
 
 from ._command_faults import dropped_on, pooled_socket, received, unanswered
+from ._component_frames import BOTH_SETTINGS
 from ._config_dir_yaml import write_config_files
-from ._tool_errors import error_of
+from ._tool_errors import error_of, rejected_call_body
 
 DASHBOARDS = "ha_mcp_tools/dashboards"
 LIST = "lovelace/dashboards/list"
@@ -182,49 +183,71 @@ async def test_without_the_component_the_list_is_cores(
     assert len(seen[LIST]) == 1
 
 
-async def test_a_downgraded_component_is_dropped_and_cores_list_serves(
-    hass: HomeAssistant, component: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+async def _listed(
+    hass: HomeAssistant, call: Any, *, fallback: bool
+) -> dict[str, Any] | list[dict[str, Any]]:
+    """The listing, through Core's own list with the setting on; the
+    component's error with it off, Core's list unread."""
+    with received(hass, LIST) as seen:
+        if not fallback:
+            body = await rejected_call_body(call)
+            assert body["component_path"] == DASHBOARDS
+            assert seen[LIST] == []
+            return body
+        listed: dict[str, Any] | list[dict[str, Any]] = await call
+    assert len(seen[LIST]) == 1
+    rows = listed["dashboards"] if isinstance(listed, dict) else listed
+    assert HOME in _by_url(rows)
+    return listed
+
+
+@BOTH_SETTINGS
+async def test_a_downgraded_component_is_dropped_and_told_to_update(
+    hass: HomeAssistant,
+    component: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
 ) -> None:
     assert await get_component_caps(component) is not None
     monkeypatch.delitem(hass.data["websocket_api"], DASHBOARDS)
 
     with _spy_invalidate() as drop, received(hass, LIST) as seen:
-        resp = await _get(component)(list_only=True)
-
-    assert HOME in _by_url(resp["dashboards"])
-    assert len(seen[LIST]) == 1
+        if fallback:
+            resp = await _get(component)(list_only=True)
+            assert HOME in _by_url(resp["dashboards"])
+            assert len(seen[LIST]) == 1
+        else:
+            body = await rejected_call_body(_get(component)(list_only=True))
+            assert body["error"]["code"] == "COMPONENT_OUTDATED"
+            assert seen[LIST] == []
     drop.assert_called_once_with(component)
 
 
-async def test_a_list_core_never_answers_falls_back_and_keeps_the_component(
-    hass: HomeAssistant, component: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+@BOTH_SETTINGS
+async def test_a_list_core_never_answers_fails_and_keeps_the_component(
+    hass: HomeAssistant,
+    component: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
 ) -> None:
-    with _spy_invalidate() as drop, received(hass, LIST) as seen:
+    with _spy_invalidate() as drop:
         async with unanswered(hass, DASHBOARDS, monkeypatch):
-            resp = await _get(component)(list_only=True)
+            await _listed(hass, _get(component)(list_only=True), fallback=fallback)
 
-    assert HOME in _by_url(resp["dashboards"])
-    assert len(seen[LIST]) == 1
     drop.assert_not_called()
 
 
-async def test_a_dropped_socket_falls_back_and_keeps_the_component(
-    hass: HomeAssistant, component: HomeAssistantClient
+@BOTH_SETTINGS
+async def test_a_dropped_socket_fails_and_keeps_the_component(
+    hass: HomeAssistant, component: HomeAssistantClient, fallback: bool
 ) -> None:
-    """The legacy reads reconnect, and the auto-backup capture of a write that
-    funnels through this list must not be blocked by an escaping error."""
+    """With the setting on the legacy reads reconnect."""
     assert await get_component_caps(component) is not None
     socket = await pooled_socket(component)
 
-    with (
-        _spy_invalidate() as drop,
-        dropped_on(hass, DASHBOARDS, socket),
-        received(hass, LIST) as seen,
-    ):
-        rows = await fetch_dashboards_list(component)
+    with _spy_invalidate() as drop, dropped_on(hass, DASHBOARDS, socket):
+        await _listed(hass, fetch_dashboards_list(component), fallback=fallback)
 
-    assert rows is not None and HOME in _by_url(rows)
-    assert len(seen[LIST]) == 1
     drop.assert_not_called()
 
 
@@ -434,12 +457,12 @@ async def test_a_search_names_a_broken_dashboard_but_not_an_unconfigured_one(
 async def test_a_search_without_lovelace_says_the_list_could_not_be_read(
     component_core_client: HomeAssistantClient,
 ) -> None:
-    """The component reports no dashboards to read; Core refuses its own list
-    too. That is no clean "no matches"."""
+    """The component reports that Lovelace is not set up: no clean "no
+    matches", and no read of Core's own list, which is not there either."""
     resp = await _get(component_core_client)(query="light.kitchen")
 
     assert resp["match_count"] == 0
-    assert any("dashboards list could not be read" in w for w in resp["warnings"])
+    assert any("has not set up Lovelace" in w for w in resp["warnings"])
 
 
 async def test_a_badge_cannot_be_searched_by_heading(

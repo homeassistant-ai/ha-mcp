@@ -24,6 +24,8 @@ from ha_mcp.client.rest_client import (
 from ha_mcp.tools import component_automation, component_config_reads
 
 from ._component_core import ws_call, ws_result
+from ._component_frames import BOTH_SETTINGS
+from ._tool_errors import rejected_call_body
 
 
 @pytest.fixture
@@ -35,6 +37,7 @@ def invalidated(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 class TestFallbacks:
+    @pytest.mark.legacy_component_fallback
     async def test_lost_answer_falls_back(
         self,
         component_core_client: HomeAssistantClient,
@@ -52,19 +55,27 @@ class TestFallbacks:
             is None
         )
 
-    async def test_failed_command_falls_back_and_keeps_the_capability(
-        self, component_core_client: HomeAssistantClient, invalidated: MagicMock
+    @BOTH_SETTINGS
+    async def test_failed_command_is_the_error_and_keeps_the_capability(
+        self,
+        component_core_client: HomeAssistantClient,
+        invalidated: MagicMock,
+        fallback: bool,
     ) -> None:
         """Only ``unknown_command`` means the component lacks the command;
         dropping the cached capabilities on any failure would re-probe on
         every call."""
         # A lookup that names no automation: the component refuses it, and
         # Core answers with an error that is not unknown_command.
-        assert (
-            await component_automation.automation_lookup(component_core_client) is None
-        )
+        lookup = component_automation.automation_lookup(component_core_client)
+        if fallback:
+            assert await lookup is None
+        else:
+            body = await rejected_call_body(lookup)
+            assert body["component_path"] == component_automation.WS_AUTOMATION_CONFIG
         invalidated.assert_not_called()
 
+    @pytest.mark.legacy_component_fallback
     async def test_reply_that_is_not_an_object_falls_back(
         self,
         component_core_client: HomeAssistantClient,
@@ -79,6 +90,7 @@ class TestFallbacks:
             is None
         )
 
+    @pytest.mark.legacy_component_fallback
     async def test_lookup_without_a_found_verdict_falls_back(
         self,
         component_core_client: HomeAssistantClient,
@@ -96,6 +108,7 @@ class TestFallbacks:
         )
         assert got is None
 
+    @pytest.mark.legacy_component_fallback
     async def test_unavailable_falls_back_and_logs_why(
         self,
         component_core_client: HomeAssistantClient,

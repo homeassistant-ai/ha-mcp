@@ -28,12 +28,11 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api import system as component_system
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.tools.smart_search import SmartSearchTools
 
-from ._component_frames import frames, older_component, pooled
+from ._component_frames import frames, pooled
 from ._search_routing import DASHBOARDS, SEARCH, bridge_types, fell_back, routes
 from ._search_tool import _build_ha_search, _setup_visibility_disabled
 
@@ -203,121 +202,6 @@ class TestDashboardSplitRoute:
             "search"
         ]
         assert _lovelace_reads(spies) == []
-
-
-class TestComponentWithoutDocSearch:
-    """A component without ``dashboards_doc_search``: the legacy walk serves
-    the dashboard bucket."""
-
-    async def test_dashboard_only_search_walks_cleanly_past_an_auto_generated_dashboard(
-        self,
-        hass: HomeAssistant,
-        client: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The issue #2008 repro through the real tool: an auto-generated
-        (never taken control of) dashboard answers ``config_not_found``, which
-        must not flag the envelope partial; the route stays silent."""
-        older_component(monkeypatch, "dashboards_doc_search")
-        await _lovelace(hass)
-        await _storage_dashboard(client, "auto-gen", None)
-
-        with routes(client, socket) as spies:
-            resp = await _search(client, search_types=["dashboard"])
-
-        assert not resp.get("partial"), resp.get("partial_reason")
-        assert not fell_back(resp)
-        assert len(resp["warnings"]) == 1
-        assert "entity search skipped" in resp["warnings"][0]
-        assert frames(spies.component, SEARCH) == []
-        # The walk read both dashboards: the auto-generated one and the default.
-        assert _lovelace_reads(spies).count("lovelace/config") == 2
-
-    async def test_mixed_search_types_keep_the_component_fast_path(
-        self,
-        hass: HomeAssistant,
-        client: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The component search still serves the surfaces it has, and the
-        dashboard bucket comes from the legacy walk. Sending the whole call to
-        legacy instead cost every such search the per-config REST fetches."""
-        older_component(monkeypatch, "dashboards_doc_search")
-        await _automations(hass)
-        await _lovelace(hass)
-
-        with routes(client, socket) as spies:
-            resp = await _search(client, search_types=_MIXED)
-
-        (request,) = frames(spies.component, SEARCH)
-        assert request["search_types"] == ["automation"]
-        spies.states.assert_not_called()
-        # The legacy walk read the default dashboard's config.
-        assert "lovelace/config" in _lovelace_reads(spies)
-        assert resp["dashboards"] == []
-        assert not resp.get("partial")
-        assert not fell_back(resp)
-
-
-class TestComponentWithoutUnifiedSearch:
-    """An older component's ``limits.max_results`` caps the window fetch the
-    merge needs; a window past it takes the legacy path whole."""
-
-    @pytest.mark.parametrize(
-        ("max_results", "offset", "limit"),
-        [(None, 460, 50), (3, 0, 4)],
-        ids=["past-the-default-ceiling", "past-an-advertised-smaller-ceiling"],
-    )
-    async def test_window_beyond_the_ceiling_stays_legacy(
-        self,
-        hass: HomeAssistant,
-        client: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-        max_results: int | None,
-        offset: int,
-        limit: int,
-    ) -> None:
-        """Past the ceiling the component's schema would reject the window
-        frame outright; the gate reads the component's own limit."""
-        older_component(monkeypatch, "search_unified")
-        if max_results is not None:
-            monkeypatch.setattr(
-                component_system,
-                "LIMITS",
-                {**component_system.LIMITS, "max_results": max_results},
-            )
-        await _automations(hass)
-        await _lovelace(hass)
-
-        with routes(client, socket) as spies:
-            resp = await _search(
-                client, search_types=_MIXED, offset=offset, limit=limit
-            )
-
-        assert frames(spies.component, SEARCH) == []
-        assert not fell_back(resp)
-        spies.states.assert_awaited_once()
-
-    async def test_window_at_the_ceiling_still_merges(
-        self,
-        hass: HomeAssistant,
-        client: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """500 is the inclusive maximum the component's schema accepts."""
-        older_component(monkeypatch, "search_unified")
-        await _automations(hass)
-        await _lovelace(hass)
-
-        with routes(client, socket) as spies:
-            await _search(client, search_types=_MIXED, offset=450, limit=50)
-
-        (request,) = frames(spies.component, SEARCH)
-        assert request["limit"] == 500
 
 
 class TestDashboardSplitPagination:

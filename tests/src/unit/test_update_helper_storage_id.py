@@ -107,7 +107,6 @@ async def _update(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
         ("stored id", "component", True, False),
         ("entity_id", "component", True, True),
         ("entity_id", "no component", False, False),
-        ("entity_id", "no collection", False, False),
     ],
 )
 async def test_only_an_entity_id_the_component_misses_is_read_by_its_entity(
@@ -121,16 +120,14 @@ async def test_only_an_entity_id_the_component_misses_is_read_by_its_entity(
     found: bool,
     read_by_entity: bool,
 ) -> None:
-    """A failed read is not "no such item" (without the component, or with
-    a component that has no input_boolean collection), so only the
-    component's not_found for an entity_id leads to the entity read."""
+    """No answer is not "no such item", so only the component's not_found for
+    an entity_id leads to the entity read."""
     if world != "no component":
         from custom_components.ha_mcp_tools import websocket_api
 
         websocket_api.async_register_commands(hass)
-    if world != "no collection":
-        await _create(hass, core_client, mine, other)
-        await _rename(hass, entity_registry, (other, f"{mine}_x"))
+    await _create(hass, core_client, mine, other)
+    await _rename(hass, entity_registry, (other, f"{mine}_x"))
     helper_id = mine if target == "stored id" else f"input_boolean.{mine}_x"
 
     # ha_config_set_helper passes the helper_id as the entity_id too.
@@ -145,6 +142,18 @@ async def test_only_an_entity_id_the_component_misses_is_read_by_its_entity(
     assert [c.kwargs.get("entity_id") for c in spy.await_args_list] == (
         [helper_id] if read_by_entity else []
     )
+
+
+async def test_a_component_without_the_collection_is_its_own_error(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The component's refusal is the error, not a reason to read elsewhere."""
+    with pytest.raises(ToolError) as refused:
+        await chc.read_stored_helper_item(
+            component_core_client, "input_boolean", "input_boolean.x", "input_boolean.x"
+        )
+
+    assert "No input_boolean storage collection" in str(refused.value)
 
 
 def _spy_entity_reads(mp: pytest.MonkeyPatch) -> AsyncMock:

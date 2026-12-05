@@ -219,6 +219,7 @@ async def test_the_component_reads_only_the_zones_states(
 
 
 @pytest.mark.parametrize("core_client", ["component"], indirect=True)
+@pytest.mark.legacy_component_fallback
 async def test_a_dropped_state_read_still_lists_who_is_in_each_zone(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:

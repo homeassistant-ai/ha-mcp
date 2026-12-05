@@ -39,7 +39,7 @@ from ha_mcp.tools import tools_system
 from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
 from ha_mcp.tools.tools_system import WS_SYSTEM_SNAPSHOT, SystemTools
 
-from ._component_frames import dropped, held, observed, older_component, pooled
+from ._component_frames import dropped, held, observed, pooled
 
 ENTRIES = "config_entries/get"
 REGISTRY = "config/entity_registry/list"
@@ -152,6 +152,7 @@ def _orphans(resp: dict[str, Any]) -> set[str]:
 # --- the snapshot and Core's own reads agree ----------------------------------
 
 
+@pytest.mark.legacy_component_fallback
 async def test_the_snapshot_and_cores_own_reads_give_the_same_sections(
     hass: HomeAssistant,
     client: HomeAssistantClient,
@@ -161,8 +162,10 @@ async def test_the_snapshot_and_cores_own_reads_give_the_same_sections(
     """A field the snapshot carries differently from Core's own reads would
     change these sections for every install with the component."""
     tools = SystemTools(client)
-    with monkeypatch.context() as older:
-        older_component(older, "system_snapshot")
+    with monkeypatch.context() as without:
+        # Core no longer answers the snapshot: with the setting on (this
+        # test's marker), each section reads Core itself.
+        without.delitem(hass.data["websocket_api"], WS_SYSTEM_SNAPSHOT)
         core = await tools.ha_get_system_health(include=INCLUDE_ALL)
     invalidate_caps(client)
 
@@ -225,29 +228,7 @@ async def test_a_zwave_only_call_asks_the_snapshot_for_config_entries_only(
     assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
 
 
-async def test_without_the_snapshot_each_section_reads_core_itself(
-    hass: HomeAssistant,
-    client: HomeAssistantClient,
-    stale: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Z-Wave reads the config entries and dead entities reads them again:
-    the reads the snapshot collapses."""
-    older_component(monkeypatch, "system_snapshot")
-
-    with _reads(hass, client) as reads:
-        resp = await SystemTools(client).ha_get_system_health(include=INCLUDE_ALL)
-
-    assert reads.counts() == {
-        WS_SYSTEM_SNAPSHOT: 0,
-        ENTRIES: 2,
-        REGISTRY: 1,
-        "get_states": 1,
-    }
-    assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
-    assert _orphans(resp) == {ORPHAN}
-
-
+@pytest.mark.legacy_component_fallback
 async def test_a_downgraded_component_sends_the_section_to_core(
     hass: HomeAssistant,
     client: HomeAssistantClient,
@@ -268,6 +249,7 @@ async def test_a_downgraded_component_sends_the_section_to_core(
     drop.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unanswered_snapshot_sends_the_section_to_core_and_keeps_the_component(
     hass: HomeAssistant,
     client: HomeAssistantClient,
@@ -288,6 +270,7 @@ async def test_an_unanswered_snapshot_sends_the_section_to_core_and_keeps_the_co
     drop.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_snapshot_whose_socket_drops_sends_the_section_to_core(
     hass: HomeAssistant, client: HomeAssistantClient, stale: str
 ) -> None:
@@ -308,6 +291,7 @@ async def test_a_snapshot_whose_socket_drops_sends_the_section_to_core(
     drop.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_snapshot_with_no_socket_sends_the_section_to_core(
     hass: HomeAssistant, client: HomeAssistantClient, stale: str
 ) -> None:

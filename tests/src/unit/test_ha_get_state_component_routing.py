@@ -160,6 +160,7 @@ async def test_without_the_component_each_id_is_read_over_rest(
     _warns_only_of_last_reported(resp)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_downgraded_component_falls_back_to_rest_and_is_dropped(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -184,6 +185,7 @@ async def test_a_downgraded_component_falls_back_to_rest_and_is_dropped(
     assert not any("states failed" in r.getMessage() for r in caplog.records)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_frame_core_never_answers_falls_back_and_keeps_the_component(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -192,7 +194,7 @@ async def test_a_frame_core_never_answers_falls_back_and_keeps_the_component(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A timeout is no downgrade: REST serves, the capabilities stay, the log
-    says the frame failed."""
+    says the setting hid the failed frame."""
     tools = _tools(component_core_client, tmp_path, monkeypatch)
 
     with (
@@ -207,11 +209,13 @@ async def test_a_frame_core_never_answers_falls_back_and_keeps_the_component(
     _warns_only_of_last_reported(resp)
     drop.assert_not_called()
     assert any(
-        r.levelno == logging.WARNING and "states failed" in r.getMessage()
+        r.levelno == logging.WARNING
+        and "ha_mcp_tools/states (refused" in r.getMessage()
         for r in caplog.records
     )
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_dropped_socket_falls_back_to_rest(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -235,6 +239,7 @@ async def test_a_dropped_socket_falls_back_to_rest(
     assert rest.await_count == 2
     _warns_only_of_last_reported(resp)
     assert any(
-        r.levelno == logging.WARNING and "connection error" in r.getMessage()
+        r.levelno == logging.WARNING
+        and "ha_mcp_tools/states (not answered" in r.getMessage()
         for r in caplog.records
     )

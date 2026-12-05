@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import yaml
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceNotFound
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools.websocket_api.constants import WS_DASHBOARDS
@@ -28,9 +28,10 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_yaml_config import YAML_PACKAGES_FLAG_BY_KEY, YamlConfigTools
 
 from ._backup_core import backup_settings as backup_settings
-from ._command_faults import dropped_on, pooled_socket, received
+from ._command_faults import before_handling, dropped_on, pooled_socket, received
 from ._config_dir_yaml import setup_from_configuration, write_config_files
 from ._core_setup import set_up_tools_entry
+from ._tool_errors import rejected_call_body
 
 DASHBOARDS_LIST = "lovelace/dashboards/list"
 CONFIGURATION = "homeassistant:\n  name: Home\n"
@@ -170,6 +171,30 @@ async def test_yaml_dashboard_on_the_same_url_path_is_not_a_collision(
     assert written["lovelace"]["dashboards"]["energy-dash"]["title"] == "Energy"
 
 
+def _refused(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("dashboards unavailable")
+
+
+async def test_a_dashboard_lookup_the_component_refuses_stops_the_write(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """The collision check did not run, so the dashboard is not registered."""
+    assert await async_setup_component(hass, "lovelace", {})
+
+    with before_handling(hass, WS_DASHBOARDS, _refused):
+        body = await rejected_call_body(
+            tool.ha_config_set_yaml(
+                yaml_path="lovelace.dashboards.energy-dash",
+                action="add",
+                content=DASHBOARD,
+            )
+        )
+
+    assert "dashboards unavailable" in body["error"]["message"]
+    assert "lovelace" not in ((await _loaded(hass, "configuration.yaml")) or {})
+
+
+@pytest.mark.legacy_component_fallback
 async def test_dashboard_lookup_that_gets_no_answer_does_not_block_the_write(
     hass: HomeAssistant,
     tool: YamlConfigTools,

@@ -29,7 +29,11 @@ from .blueprint_write import (
     write_blueprint,
 )
 from .coercion import JSON_STRING_COERCION
-from .component_api import COMPONENT_INSTALL_HINT, ask_component
+from .component_api import (
+    COMPONENT_INSTALL_HINT,
+    ask_component,
+    component_failed,
+)
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -111,11 +115,12 @@ def _store_domain(domain: str | None) -> str:
 async def _ask_component_safely(
     client: Any, command: str, **params: Any
 ) -> dict[str, Any] | None:
-    """``ask_component``, with a failed call read as no answer."""
+    """``ask_component``, with a lost reply as the component's failure."""
     try:
         return await ask_component(client, command, **params)
-    except HomeAssistantConnectionError:
-        # A failing read counts as a missing component (custom-component.md).
+    except HomeAssistantConnectionError as exc:
+        # No answer only under the fallback setting.
+        component_failed(f"ha_mcp_tools/{command}", repr(exc), exc)
         return None
 
 

@@ -349,6 +349,7 @@ async def test_an_assistant_the_backup_holds_nothing_for_is_reset(
     assert told == []
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreadable_area_registry_refuses_the_restore(
     hass: HomeAssistant,
     monkeypatch: pytest.MonkeyPatch,

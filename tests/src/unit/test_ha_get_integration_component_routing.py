@@ -62,7 +62,7 @@ from ha_mcp.tools.tools_integrations import IntegrationTools
 from ._client_spies import sent_commands
 from ._mock_flow_integration import answer_translations, loaded
 from ._routing_core import held_command, invalidations, pooled_socket, sent_frames
-from ._tool_errors import error_of
+from ._tool_errors import error_of, rejected_call_body
 
 OPTIONS = "flow_opts"  # an options flow that shows the stored options
 STALE = "flow_stale"  # an options flow whose form suggests discovery=False
@@ -357,6 +357,7 @@ async def test_without_the_component_an_entry_comes_from_core_and_its_form(
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_command_is_invalidated_and_core_serves(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -375,6 +376,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_serves(
     invalidate.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -392,6 +394,7 @@ async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
     invalidate.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreachable_component_socket_falls_back_to_the_rest_read(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -486,7 +489,7 @@ async def test_without_the_component_core_lists_the_entries(
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 
-async def test_a_component_without_the_capability_is_never_sent_the_read(
+async def test_a_component_without_the_capability_is_refused_and_never_sent_the_read(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _without_capability(monkeypatch, "config_entries")
@@ -494,8 +497,11 @@ async def test_a_component_without_the_capability_is_never_sent_the_read(
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent:
-        assert await fetch_config_entries(client, entry_id=entry.entry_id) is None
+        body = await rejected_call_body(
+            fetch_config_entries(client, entry_id=entry.entry_id)
+        )
 
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 
@@ -574,37 +580,6 @@ async def test_the_legacy_list_passes_the_integration_type_to_core(
     assert [e["entry_id"] for e in resp["entries"]] == [service.entry_id]
 
 
-@pytest.mark.parametrize("by_domain", [False, True], ids=["all", "domain"])
-async def test_an_older_component_list_keeps_the_rows_core_matches_for_a_type(
-    hass: HomeAssistant,
-    client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    by_domain: bool,
-) -> None:
-    """A component without ``config_entries_type_filter`` gets no type; Core's
-    REST answer decides which rows stay, and their options are the component's."""
-    _without_capability(monkeypatch, "config_entries_type_filter")
-    _entry(hass, domain=PLAIN)
-    service = _entry(hass, domain=SERVICE, options={"elevation": 1})
-    domain = SERVICE if by_domain else None
-    socket = await pooled_socket(client)
-
-    with _spies(client, hass) as spies, sent_commands(socket) as sent:
-        resp = await _get(
-            client, domain=domain, integration_type="service", include_options=True
-        )
-
-    expected = (
-        {"domain": SERVICE, "type": "service"} if by_domain else {"type": "service"}
-    )
-    assert spies.rest_lists() == [expected]
-    assert "type_filter" not in sent_frames(sent, WS_CONFIG_ENTRIES)[0]
-    assert [e["entry_id"] for e in resp["entries"]] == [service.entry_id]
-    assert resp["entries"][0]["options"] == {"elevation": 1}
-    assert resp["total_count"] == 1
-    spies.start_flow.assert_not_awaited()
-
-
 @pytest.mark.parametrize(
     ("integration_type", "kept"), [("service", True), ("helper", False)]
 )
@@ -617,7 +592,6 @@ async def test_a_component_list_keeps_what_core_keeps_for_an_unknown_integration
 ) -> None:
     """Core keeps an entry whose integration it cannot find for every type
     but helper; ha-mcp passes that answer on."""
-    _without_capability(monkeypatch, "config_entries_type_filter")
     _entry(hass, domain=PLAIN)
     service = _entry(hass, domain=SERVICE)
     gone = _entry(hass, domain="flow_removed")

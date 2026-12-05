@@ -13,8 +13,8 @@ component:
   on a failed read, for the script get, run and remove and for a standalone
   scene activation by a bare id. ``scenes_with_id`` asks ``entity_lookup``,
   for the REST client's ``_resolve_scene``, which ``homeassistant`` scene Core
-  registered under a bare id and whether Core loaded it (``loaded``, flag
-  ``entity_lookup_loaded``); without it that resolution falls back to the
+  registered under a bare id and whether Core loaded it (``loaded``);
+  without a component that resolution falls back to the
   registry entry of ``scene.<id>`` and the config API. The component's
   ``entity_lookup`` returns only matching rows instead of a full
   registry/state listing. A hit is authoritative at once,
@@ -68,8 +68,8 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
-    ENTITY_LOOKUP_LOADED,
-    component_serves,
+    component_failed,
+    component_outdated,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -94,7 +94,7 @@ async def fetch_entity_lookup_via_component(
     Returns the component's ``matches`` list — every entity-registry entry whose
     ``unique_id`` equals ``unique_id`` (each ``{entity_id, unique_id, platform,
     domain, config_entry_id, categories, disabled_by, hidden_by, loaded}``;
-    ``loaded`` behind the ``entity_lookup_loaded`` flag), optionally
+    ``loaded`` says whether Core loaded it), optionally
     narrowed by the entity's own ``domain``. Multiple matches (one ``unique_id``
     across platforms) are all returned — the caller picks. An AUTHORITATIVE empty
     list (no registry entry with that unique_id) is kept distinct from the
@@ -107,6 +107,10 @@ async def fetch_entity_lookup_via_component(
     failure must fall back rather than abort a landed write), or a shape-drift
     payload (no ``matches`` list). Same error-taxonomy and silent fallback as
     ``component_devices.fetch_device_via_component``.
+
+    Each fallback named here runs when no component answers or with
+    ``legacy_component_fallback`` on; by default an outdated or failing component is
+    the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
     if not component_supports(caps, "entity_lookup"):
@@ -124,41 +128,35 @@ async def fetch_entity_lookup_via_component(
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-        else:
-            logger.warning("%s failed; fell back to legacy: %r", WS_ENTITY_LOOKUP, exc)
+        component_failed(WS_ENTITY_LOOKUP, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
         # HomeAssistantConnectionError (a pooled-WS drop or a failed
         # (re)connect) or any other error.
         # The resolvers' legacy paths do NOT die identically (see module docstring),
         # so route to legacy rather than escape.
-        logger.warning(
-            "%s connection error; falling back to legacy: %r", WS_ENTITY_LOOKUP, exc
-        )
+        component_failed(WS_ENTITY_LOOKUP, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
     matches = result.get("matches") if isinstance(result, dict) else None
     if not isinstance(matches, list):
-        logger.debug(
-            "%s returned a malformed result (no 'matches' list); falling back to legacy",
-            WS_ENTITY_LOOKUP,
-        )
+        component_failed(WS_ENTITY_LOOKUP, "malformed result")
         return None
     return matches
 
 
 async def scenes_with_id(client: Any, scene_id: str) -> list[dict[str, Any]] | None:
     """The ``homeassistant`` scenes Core registered under ``scene_id``, each
-    with ``loaded``; None when the component does not answer or lacks
-    ``entity_lookup_loaded``, also when a scene row of the answer lacks
-    ``loaded`` (an older component on a connection opened after the check)."""
-    if not await component_serves(client, ENTITY_LOOKUP_LOADED):
-        return None
+    with ``loaded``; None when no component answers or a scene row lacks
+    ``loaded``."""
     matches = await fetch_entity_lookup_via_component(client, scene_id, domain="scene")
     if matches is None:
         return None
     rows = [m for m in matches if m.get("platform") == "homeassistant"]
-    return None if any("loaded" not in m for m in rows) else rows
+    if any("loaded" not in m for m in rows):
+        component_failed(WS_ENTITY_LOOKUP, "a scene row lacks loaded")
+        return None
+    return rows
 
 
 _INSTALL_HINT = (
@@ -209,9 +207,10 @@ async def fetch_config_references_via_component(
     lookups. It answers ``{"status": "ok", "missing": [...], "mismatches":
     [...]}``, ``{"status": "invalid", "error": ...}`` when Core's validator
     refuses the config, or ``{"status": "unavailable", "error": ...}``. An
-    absent or outdated component, a command or transport failure and an answer
-    of the wrong shape are answered the same unavailable way, naming the cause:
-    the write goes on and the caller reports the references as unchecked. There
+    absent component, a command or transport failure and an answer of the
+    wrong shape are answered the same unavailable way, naming the cause: the
+    check is advisory, so the write goes on and the caller reports the
+    references as unchecked. An outdated component is the tool's error. There
     is no REST/WebSocket fallback by design: Core serves the target lookups,
     ``validate_config`` for a config's trigger, condition and action lists, and
     the registries over its API, but does not collect an unsaved config's
@@ -225,12 +224,11 @@ async def fetch_config_references_via_component(
             "ha_mcp_tools component, which is not installed or did not answer; "
             + _INSTALL_HINT
         )
-    outdated = _unavailable(
-        "references were not checked: the installed ha_mcp_tools component "
-        "predates the reference check; update it via the Marketplace"
-    )
     if not component_supports(caps, CONFIG_REFERENCES):
-        return outdated
+        return _unavailable(
+            "references were not checked: the installed ha_mcp_tools component "
+            "is outdated"
+        )
     try:
         ws = await get_websocket_client(
             url=client.base_url,
@@ -240,12 +238,13 @@ async def fetch_config_references_via_component(
         raw = await ws.send_command(WS_CONFIG_REFERENCES, kind=kind, config=config)
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
+            # Advertised and unknown to Core: another component version runs.
             invalidate_caps(client)
-            return outdated
+            component_outdated(CONFIG_REFERENCES)
         logger.warning("%s failed: %r", WS_CONFIG_REFERENCES, exc)
         return _unavailable(str(exc) or type(exc).__name__)
     except Exception as exc:
-        # A soft check must never abort the write it accompanies.
+        # An advisory check never aborts the write it accompanies.
         logger.warning("%s connection error", WS_CONFIG_REFERENCES, exc_info=True)
         return _unavailable(str(exc) or type(exc).__name__)
     result = raw.get("result")

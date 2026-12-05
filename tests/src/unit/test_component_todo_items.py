@@ -642,6 +642,7 @@ class TestClient:
         )
         assert await component_todo.todo_item(core_client, LIST, "resolve") is None
 
+    @pytest.mark.legacy_component_fallback
     async def test_not_sent_falls_back(
         self,
         component_core_client: HomeAssistantClient,
@@ -717,6 +718,7 @@ class TestClient:
         assert body["write_outcome_unknown"] is True
         assert len(tasks.rows) == 3
 
+    @pytest.mark.legacy_component_fallback
     async def test_command_the_component_no_longer_has_falls_back(
         self,
         hass: HomeAssistant,
@@ -735,6 +737,7 @@ class TestClient:
         assert got is None
         invalidated.assert_called_once_with(component_core_client)
 
+    @pytest.mark.legacy_component_fallback
     async def test_core_without_todo_parts_falls_back(
         self,
         component_core_client: HomeAssistantClient,

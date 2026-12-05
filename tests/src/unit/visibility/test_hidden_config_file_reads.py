@@ -421,7 +421,7 @@ async def test_a_log_stays_readable_while_the_configuration_does_not_load(
     assert "Segmentation fault" in result.content[0].text
 
 
-async def test_a_component_without_the_check_refuses_the_read(
+async def test_a_component_without_the_check_refuses_the_read_as_outdated(
     client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     advertised = [c for c in system.CAPABILITIES if c != "config_file_items"]
@@ -431,9 +431,10 @@ async def test_a_component_without_the_check_refuses_the_read(
         await _call_through_enforcement(
             client, _read_file_tool, {"path": "www/presence.yaml"}
         )
-    assert error_code(exc) == "COMPONENT_NOT_INSTALLED"
+    assert error_code(exc) == "COMPONENT_OUTDATED"
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_read_while_the_component_cannot_be_reached_is_refused(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -445,6 +446,7 @@ async def test_a_read_while_the_component_cannot_be_reached_is_refused(
     assert error_code(exc) == "CONNECTION_FAILED"
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_read_the_component_cannot_answer_is_refused(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:

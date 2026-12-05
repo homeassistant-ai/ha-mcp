@@ -8,7 +8,6 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantAPIError
-from ..component_api import component_supports, get_component_caps
 from ..dashboard_read_errors import no_stored_config
 from ..helpers import exception_to_structured_error, safe_progress
 from ..tools_config_dashboards import (
@@ -986,12 +985,10 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         dashboard is skipped in-process (nothing to scan), consistent with
         :func:`no_stored_config`.
 
-        ``None`` ⇒ run the legacy per-dashboard walk instead: the component
-        lacks the ``dashboards_doc_search`` capability (older components
-        emit only the card-scoped ``matches``, which would silently narrow
-        coverage), any ``_dashboards_via_component`` fallback (capability
-        miss / command error / lovelace unavailable), an empty query, a
-        malformed ``document_matches`` — or a non-zero ``yaml_skipped``.
+        ``None`` ⇒ run the legacy per-dashboard walk instead: any
+        ``_dashboards_via_component`` fallback (no component, or a failing one
+        with ``legacy_component_fallback`` on), Lovelace not set up, an empty
+        query — or a non-zero ``yaml_skipped``.
         The component never reads YAML-mode dashboard bodies, but the legacy
         walk this path replaces does (``lovelace/config`` loads them, and the
         fuzzy / ``include_config`` routes still read the same resolved
@@ -1003,9 +1000,6 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         follow-up on issue #2008).
         """
         if not query_lower:
-            return None
-        caps = await get_component_caps(self.client)
-        if not component_supports(caps, "dashboards_doc_search"):
             return None
         result = await _dashboards_via_component(
             self.client, "search", query=query_lower
