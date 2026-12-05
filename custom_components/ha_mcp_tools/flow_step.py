@@ -20,6 +20,7 @@ agent.
 from __future__ import annotations
 
 import asyncio
+import weakref
 from typing import TYPE_CHECKING, Any, cast
 
 from .const import DOMAIN
@@ -204,6 +205,23 @@ def _subentry_parent(
     if held is None or held[0] != "subentries":
         return None
     return str(held[1]["handler"][0])
+
+
+# The subentry a call adds is named by comparing the parent's subentries
+# before and after it, so the calls for one parent run one at a time.
+_PARENT_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def _parent_lock(hass: HomeAssistant, parent: str | None) -> asyncio.Lock:
+    entry = _entry(hass, parent)
+    if entry is None:
+        return asyncio.Lock()
+    lock = _PARENT_LOCKS.get(entry.entry_id)
+    if lock is None:
+        lock = _PARENT_LOCKS[entry.entry_id] = asyncio.Lock()
+    return lock
 
 
 def _subentry_ids(hass: HomeAssistant, entry_id: str | None) -> set[str]:
@@ -439,6 +457,21 @@ async def async_flow_step(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
         held = _open_flow(hass, flow_id, managers)
         tool, args = _continue_call(hass, msg, held)
     parent = _subentry_parent(msg, held)
+    async with _parent_lock(hass, parent):
+        return await _send(hass, msg, held, flow_id, managers, (tool, args), parent)
+
+
+async def _send(
+    hass: HomeAssistant,
+    msg: dict[str, Any],
+    held: tuple[str, dict[str, Any]] | None,
+    flow_id: str | None,
+    managers: tuple[str, ...],
+    call: tuple[str, dict[str, Any]],
+    parent: str | None,
+) -> dict[str, Any]:
+    """Send the step to Core's tool and build the reply."""
+    tool, args = call
     before = _subentry_ids(hass, parent)
     open_before = _open_flow_ids(hass)
     entry = _flow_entry(hass, held) or _start_entry(hass, msg)
