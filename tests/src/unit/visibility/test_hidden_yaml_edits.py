@@ -247,9 +247,10 @@ RELOAD_LOG = [
     ("probe.other", "Script 'front_door' broke", True),
 ]
 REPAIRS = [
-    ("names_it", "time_date", "secret_door", False),
-    ("raised_for_scripts", "script", "anything", False),
-    ("other", "time_date", "front_door", True),
+    ("names_it", "time_date", "time_date", "secret_door", False),
+    ("raised_for_scripts", "time_date", "script", "anything", False),
+    ("script_owns_it", "script", "time_date", "anything", False),
+    ("other", "time_date", "time_date", "front_door", True),
 ]
 
 
@@ -275,10 +276,10 @@ async def test_the_reload_report_leaves_out_what_names_a_hidden_item(
     hass.states.async_set(HIDDEN, "off", {"friendly_name": "Hidden Gate Opener"})
     for domain in ("system_log", "sensor"):
         assert await async_setup_component(hass, domain, {})
-    for issue_id, issue_domain, name, _ in REPAIRS:
+    for issue_id, domain, issue_domain, name, _ in REPAIRS:
         ir.async_create_issue(
             hass,
-            "time_date",
+            domain,
             issue_id,
             issue_domain=issue_domain,
             is_fixable=False,
@@ -451,10 +452,11 @@ async def test_a_hidden_automation_without_an_id_is_not_found(
 
 
 @pytest.mark.parametrize(
-    ("hidden", "log"),
+    ("hidden", "alarm_id", "log"),
     [
         pytest.param(
             HIDDEN_AUTOMATION,
+            "alarm_rule",
             [
                 ("homeassistant.components.automation", "'Secret alarm' failed", False),
                 ("probe.id", "Rule 'ALARM_RULE' broke", False),
@@ -463,7 +465,17 @@ async def test_a_hidden_automation_without_an_id_is_not_found(
             id="automation",
         ),
         pytest.param(
+            HIDDEN_AUTOMATION,
+            "alarm(rule",
+            [
+                ("probe.id", "Rule 'alarm(rule' broke", False),
+                ("probe.other", "Rule 'alarm_rule' broke", True),
+            ],
+            id="config id with a regex character",
+        ),
+        pytest.param(
             "light.secret_lamp",
+            "alarm_rule",
             [
                 ("homeassistant.components.script", "Script 'x' broke", True),
                 ("probe.any", "Rule 'alarm_rule' broke", True),
@@ -480,6 +492,7 @@ async def test_the_reload_report_leaves_out_only_what_names_the_hidden_item(
     set_config: Callable[..., VisibilityConfig],
     monkeypatch: pytest.MonkeyPatch,
     hidden: str,
+    alarm_id: str,
     log: list[tuple[str, str, bool]],
 ) -> None:
     """A hidden automation's domain and config id are left out, whatever the
@@ -488,10 +501,13 @@ async def test_the_reload_report_leaves_out_only_what_names_the_hidden_item(
         hass,
         {
             "configuration.yaml": PACKAGES,
-            "packages/alarm.yaml": "automation:\n" + ALARM,
+            "packages/alarm.yaml": "automation:\n"
+            + ALARM.replace("alarm_rule", alarm_id),
         },
     )
-    _register_alarm(hass)
+    er.async_get(hass).async_get_or_create(
+        "automation", "automation", alarm_id, suggested_object_id="secret_alarm"
+    )
     for domain in ("system_log", "sensor"):
         assert await async_setup_component(hass, domain, {})
 

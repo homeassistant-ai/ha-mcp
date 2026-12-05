@@ -18,7 +18,7 @@ import yaml
 from homeassistant import config as hass_config
 from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.requirements import RequirementsNotFound
 from homeassistant.setup import async_setup_component
 
@@ -585,15 +585,20 @@ async def test_theme_reload_failure_is_reported_beside_the_written_theme(
     hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
     """The file is written but Home Assistant still shows the old theme; the
-    user needs to know the reload did not happen."""
+    user needs to know the reload did not happen and which one it was."""
+
+    async def _fail(call: ServiceCall) -> None:
+        raise HomeAssistantError("boom")
+
+    hass.services.async_register("frontend", "reload_themes", _fail)
     result = await tool.ha_config_set_yaml(
         file="themes/dark.yaml", yaml_path="dark", action="add", content=THEME
     )
 
     assert (await _loaded(hass, "themes/dark.yaml")) == {"dark": yaml.safe_load(THEME)}
-    failure = f"a reload failed: {ServiceNotFound('frontend', 'reload_themes')}"
     assert any(
-        failure in w and "frontend.reload_themes" in w for w in result["warnings"]
+        "a reload failed: boom (reloads run: frontend.reload_themes)" in w
+        for w in result["warnings"]
     )
 
 

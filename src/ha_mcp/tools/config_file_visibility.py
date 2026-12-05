@@ -173,7 +173,8 @@ def _reload_report_filter(
     )
 
     def names_hidden(entry: dict[str, Any]) -> bool:
-        # A logger is named homeassistant.components.<domain>[.<platform>].
+        # A logger is named homeassistant.components.<domain>[.<platform>];
+        # any later segment counts, so homeassistant.helpers.script does too.
         origin = {entry.get("domain"), entry.get("issue_domain")}
         origin.update(str(entry.get("name", "")).split(".")[2:])
         if not origin.isdisjoint(hidden_domains):
