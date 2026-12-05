@@ -11,9 +11,12 @@ from typing import Any
 
 import pytest
 import yaml
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
+
+from custom_components.ha_mcp_tools.file_post_action import reload_yaml_key
 
 from ._edit_yaml import EditYaml, make_edit_yaml
 
@@ -705,6 +708,86 @@ class TestHandleEditYamlConfigSingleKey:
         logged = result["reload_log"]
         assert any("template" in " ".join(e["message"]) for e in logged), logged
         assert "before_the_write" not in [e["name"] for e in logged]
+
+    async def test_an_edit_of_a_mapping_reloads_its_platform(
+        self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
+    ) -> None:
+        """A key that holds one platform's mapping: an ``add`` merges into it
+        and changes that platform, although the content names no platform."""
+        (tmp_path / "configuration.yaml").write_text(
+            "sensor:\n  platform: template\n  sensors:\n"
+            "    a:\n      value_template: 'a'\n"
+        )
+        for domain in ("homeassistant", "template"):
+            assert await async_setup_component(hass, domain, {})
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "sensor",
+                "content": "sensors:\n  b:\n    value_template: 'b'\n",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert result["post_action"] == "reload_performed"
+        assert result["reload_service"] == "template.reload"
+
+    @pytest.mark.parametrize("fails", [False, True], ids=["reloads", "reload fails"])
+    async def test_a_platform_without_a_reload_needs_a_restart_after_the_others(
+        self, fails: bool, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
+    ) -> None:
+        """time_date has no reload: template's reload runs, the edit still waits
+        for a restart, and a failed reload is still named."""
+        (tmp_path / "configuration.yaml").write_text("")
+        for domain in ("homeassistant", "template"):
+            assert await async_setup_component(hass, domain, {})
+        assert not hass.services.has_service("time_date", "reload")
+        if fails:
+
+            async def _fail(call: ServiceCall) -> None:
+                raise HomeAssistantError("boom")
+
+            hass.services.async_register("template", "reload", _fail)
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "sensor",
+                "content": (
+                    "- platform: time_date\n"
+                    "- platform: template\n"
+                    "  sensors:\n"
+                    "    t:\n"
+                    "      value_template: 'ok'\n"
+                ),
+                "backup": False,
+            }
+        )
+
+        assert result["post_action"] == "restart_required", result
+        assert result["reload_service"] == "template.reload"
+        assert result.get("reload_error") == (
+            "template.reload: boom" if fails else None
+        )
+
+    async def test_a_scene_naming_its_homeassistant_platform_needs_no_restart(
+        self, hass: HomeAssistant, tmp_path: Path
+    ) -> None:
+        """Core has no homeassistant.reload: scene.reload reloads a scene's
+        ``platform: homeassistant``, so that platform is not left unreloaded."""
+        (tmp_path / "configuration.yaml").write_text("")
+        for domain in ("homeassistant", "scene"):
+            assert await async_setup_component(hass, domain, {})
+        assert not hass.services.has_service("homeassistant", "reload")
+
+        result = await reload_yaml_key(hass, "scene", ["homeassistant"])
+
+        assert result["post_action"] == "reload_performed", result
+        assert result["reload_service"] == "scene.reload"
 
     async def test_a_key_whose_integration_is_not_loaded_needs_a_restart(
         self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml

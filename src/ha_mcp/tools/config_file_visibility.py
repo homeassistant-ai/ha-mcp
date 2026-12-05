@@ -229,8 +229,11 @@ async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) ->
     items = result.get("config_check_invalid_items")
     if not items:
         return
+    # An item without an id names nothing hidden, not an item whose id is "None".
     kept = [
-        item for item in items if not _hides(aliases, item["domain"], str(item["id"]))
+        item
+        for item in items
+        if item["id"] is None or not _hides(aliases, item["domain"], str(item["id"]))
     ]
     if kept:
         result["config_check_invalid_items"] = kept

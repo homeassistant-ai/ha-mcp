@@ -355,11 +355,11 @@ BROKEN_ALARM = (
 )
 
 
-def _register_alarm(hass: HomeAssistant) -> None:
-    """The registry row that names the YAML automation ``alarm_rule``: hiding
+def _register_alarm(hass: HomeAssistant, config_id: str = "alarm_rule") -> None:
+    """The registry row that names the YAML automation ``config_id``: hiding
     its entity_id hides that config id."""
     er.async_get(hass).async_get_or_create(
-        "automation", "automation", "alarm_rule", suggested_object_id="secret_alarm"
+        "automation", "automation", config_id, suggested_object_id="secret_alarm"
     )
 
 
@@ -426,7 +426,8 @@ async def test_a_hidden_automation_without_an_id_is_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The documented exception: with no config id to match, the file that
-    defines the automation is edited and the check reports the automation."""
+    defines the automation is edited and the check reports the automation,
+    even though the hidden automation's config id is the string ``None``."""
     without_id = "  - alias: Secret alarm\n    triggers:\n      - trigger: state\n"
     await write_config_files(
         hass,
@@ -435,7 +436,7 @@ async def test_a_hidden_automation_without_an_id_is_not_found(
             "packages/alarm.yaml": "automation:\n" + without_id + "    actions: []\n",
         },
     )
-    _register_alarm(hass)
+    _register_alarm(hass, "None")
     monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
     enforce_hiding(set_config, HIDDEN_AUTOMATION)
 

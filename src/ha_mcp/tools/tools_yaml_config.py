@@ -291,18 +291,23 @@ class YamlConfigTools:
         ``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's
         integration and for every ``platform`` the edit writes or drops
         whose integration has a platform for that key (a ``sensor:`` entry
-        with ``platform: template`` reloads ``template``). ``post_action`` is
+        with ``platform: template`` reloads ``template``; a ``scene:`` entry
+        with ``platform: homeassistant`` is covered by ``scene.reload``, as
+        Home Assistant has no ``homeassistant.reload``). ``post_action`` is
         then ``reload_performed`` with the ``reload_service`` (or
         ``reload_available`` plus ``reload_error``, which for a key names each
         reload that failed as ``<service>: <error>``), and
-        ``restart_required`` when no reload exists (the edit is on disk but
-        not yet live; a YAML dashboard always needs a restart). After a key's
-        reload, ``repair_issues`` lists the active
-        repairs Home Assistant holds for those integrations and ``reload_log``
-        the warnings and errors its log took in while the reload ran (from any
-        integration; Home Assistant merges repeats of one source into one
-        entry, which keeps the level of its first message): Home Assistant
-        refuses some configurations only when the integration sets up.
+        ``restart_required`` when no reload exists, or when one such
+        platform has none while the others run and are named in
+        ``reload_service``, with ``reload_error`` if one of them failed (the
+        edit is on disk but not yet fully live; a YAML dashboard always needs
+        a restart). After a key's reload,
+        ``repair_issues`` lists the active repairs Home Assistant holds for
+        those integrations and ``reload_log`` the warnings and errors its log
+        took in while the reload ran (from any integration; Home Assistant
+        merges repeats of one source into one entry, which keeps the level of
+        its first message): Home Assistant refuses some configurations only
+        when the integration sets up.
         Preserves YAML comments and HA tags
         (``!include``, ``!secret``) on round-trip; ``replace`` swaps the
         subtree as-is.

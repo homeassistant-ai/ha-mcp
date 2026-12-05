@@ -60,8 +60,10 @@ async def reload_yaml_key(
 
     The candidates are the key's integration and every platform the edit
     writes or drops whose integration provides that key's platform: a
-    template sensor under ``sensor:`` is reloaded by ``template.reload``.
-    Without a reload the edit waits for a restart. ``reload_error`` names each
+    template sensor under ``sensor:`` is reloaded by ``template.reload``, a
+    ``platform: homeassistant`` scene by ``scene.reload``.
+    When no candidate has a reload, or a changed platform has none, the edit
+    waits for a restart, after the reloads that do exist. ``reload_error`` names each
     reload that failed. ``repair_issues`` are the active repairs Core holds for
     a candidate after the reload. ``reload_log`` holds the entries of Core's
     log (warnings and errors, from any integration) that changed while the
@@ -82,8 +84,20 @@ async def reload_yaml_key(
         for r in results
         if "reload_error" in r
     ]
+    # A changed platform without a reload stays inactive until a restart.
+    # Core has no homeassistant.reload: the key's own reload (scene.reload)
+    # reloads its ``platform: homeassistant`` entries.
+    if any(
+        d not in reloads and not (d == "homeassistant" and domain in reloads)
+        for d in domains[1:]
+    ):
+        post_action = "restart_required"
+    elif errors:
+        post_action = "reload_available"
+    else:
+        post_action = "reload_performed"
     result: dict[str, Any] = {
-        "post_action": "reload_available" if errors else "reload_performed",
+        "post_action": post_action,
         "reload_service": ", ".join(r["reload_service"] for r in results),
         "repair_issues": [
             {
