@@ -389,7 +389,7 @@ async def _step_reply(
         if step.get("type") in _OPEN_STEP_TYPES and flow_id is not None:
             await _add_texts(hass, manager, record, flow_id, step)
     if (entry_id := _created_entry_id(hass, step)) is not None:
-        reply["entry_id"] = entry_id
+        reply["entry_id"] = step["entry_id"] = entry_id
     return reply
 
 
