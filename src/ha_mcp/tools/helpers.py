@@ -634,8 +634,9 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
     ``invalid_info``, a registry refusing an update such as a rename into
     another domain; the recorder's ``invalid_start_time``),
     ``service_validation_error`` and ``not_supported`` (e.g. ``todo/item/move``
-    on a list without reordering) refuse the caller's input; ``not_found`` is an
-    item Core does not hold (e.g. a YAML-configured helper); ``unauthorized``
+    on a list without reordering) refuse the caller's input; ``not_found`` and
+    every ``<what>_not_found`` (Matter's ``node_not_found``) mark an item Core does
+    not hold (e.g. a YAML-configured helper); ``unauthorized``
     is Core refusing the token's user, e.g. an admin-only command on a non-admin
     token."""
     code = result.get("error_code")
@@ -643,7 +644,7 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
         isinstance(code, str) and code.startswith("invalid_")
     ):
         return ErrorCode.VALIDATION_INVALID_PARAMETER
-    if code == "not_found":
+    if code == "not_found" or (isinstance(code, str) and code.endswith("_not_found")):
         return ErrorCode.RESOURCE_NOT_FOUND
     if code == "unauthorized":
         return ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS

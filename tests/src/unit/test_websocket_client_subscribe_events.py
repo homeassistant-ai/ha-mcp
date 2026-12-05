@@ -316,7 +316,7 @@ async def test_a_lost_transport_during_a_release_is_not_a_warning(
         ):
             await client.release_subscription(subscription)
 
-    assert client_log(caplog, f"abandoned subscribe_events({subscription})") == [
+    assert client_log(caplog, f"release subscription({subscription})") == [
         logging.DEBUG
     ]
 
@@ -331,4 +331,4 @@ async def test_any_other_refusal_of_a_release_is_a_warning(
         # Core refuses a negative id as malformed.
         await client.release_subscription(-1)
 
-    assert client_log(caplog, "abandoned subscribe_events(-1)") == [logging.WARNING]
+    assert client_log(caplog, "release subscription(-1)") == [logging.WARNING]

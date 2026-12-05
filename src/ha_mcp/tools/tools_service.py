@@ -59,6 +59,11 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
 )
+from .integration_ws_commands import (
+    held_subscription_warning,
+    refuse_gated_service,
+    refuse_raw_ws_data,
+)
 from .response_helpers import compact_service_result, project_entity_record
 from .service_response import (
     COMPONENT_RESPONSE_UNCONFIRMED_WARNING,
@@ -665,11 +670,6 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # ha_mcp_tools domain block), so they are rejected; the refusal names the tools.
 _WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
 
-# Reserved WebSocket envelope keys the transport owns. Allowing them inside data
-# would let a caller override the validated command type (defeating every check
-# below) or collide with the transport's message id, so they are rejected.
-_WS_RESERVED_ENVELOPE_KEYS = frozenset({"type", "id"})
-
 
 def _build_service_suggestions(
     domain: str, service: str, entity_id: str | None
@@ -739,6 +739,7 @@ class ServiceTools(EventCallMixin):
                 )
             )
         assert domain is not None and service is not None
+        refuse_gated_service(domain, service)
         return domain, service
 
     @staticmethod
@@ -1116,8 +1117,9 @@ class ServiceTools(EventCallMixin):
         ``send_websocket_message`` (#1947) would escape the tool unstructured.
         """
         try:
+            # listen=0 releases a subscription the command opened.
             result: dict[str, Any] = await self._client.send_websocket_message(
-                {"type": command_type, **command_params}
+                {"type": command_type, **command_params}, listen=0
             )
             return result
         except ToolError:
@@ -1170,7 +1172,9 @@ class ServiceTools(EventCallMixin):
                     f"ws_command '{command_type}' is a streaming or two-phase "
                     "command; ha_call_service only sends one-shot "
                     "request/response commands. For template rendering or "
-                    "waiting for a trigger (subscribe_trigger) use ha_eval_template.",
+                    "waiting for a trigger (subscribe_trigger) use ha_eval_template; "
+                    "an integration's commands collect their events through "
+                    "ha_manage_radio or ha_set_integration(ws_listen=...).",
                     parameter="ws_command",
                 )
             )
@@ -1197,16 +1201,7 @@ class ServiceTools(EventCallMixin):
             )
             or {}
         )
-        reserved = _WS_RESERVED_ENVELOPE_KEYS & command_params.keys()
-        if reserved:
-            raise_tool_error(
-                create_validation_error(
-                    "data must not contain the reserved WebSocket envelope key(s) "
-                    f"{', '.join(sorted(reserved))}; the command type is set by "
-                    "ws_command, and the message id is managed by the transport.",
-                    parameter="data",
-                )
-            )
+        refuse_raw_ws_data(command_type, command_params)
         if refusal := raw_ws_refusal(command_type, command_params):
             raise_tool_error(
                 create_validation_error(
@@ -1239,13 +1234,16 @@ class ServiceTools(EventCallMixin):
                 )
             )
 
-        return {
+        out: dict[str, Any] = {
             "success": True,
             "ws_command": command_type,
             "parameters": command_params or None,
             "result": result.get("result"),
             "message": f"Successfully executed WebSocket command '{command_type}'",
         }
+        if warning := held_subscription_warning(command_type, result):
+            out["warnings"] = [warning]
+        return out
 
     async def _call_service_via_component(
         self,
@@ -1751,7 +1749,8 @@ class ServiceTools(EventCallMixin):
                 description=(
                     "Extra service-call parameters beyond entity_id (e.g. "
                     "{'temperature': 22} for climate.set_temperature). Also carries "
-                    "the raw command payload when ws_command is set. If entity_id "
+                    "the raw command payload when ws_command is set, without "
+                    "'type', 'id' and keys starting with '_'. If entity_id "
                     "is also present in data, the entity_id parameter wins."
                 ),
             ),
@@ -1828,9 +1827,10 @@ class ServiceTools(EventCallMixin):
                     "WebSocket command that is NOT a registered service and that "
                     "no dedicated tool covers. When set, "
                     "omit domain/service and the other service params. "
-                    "Streaming/two-phase and "
-                    "service-invoking commands (call_service, execute_script) are "
-                    "rejected."
+                    "Streaming/two-phase, "
+                    "service-invoking (call_service, execute_script) and "
+                    "confirm-gated radio commands are rejected; a command's "
+                    "events are not returned."
                 ),
             ),
         ] = None,

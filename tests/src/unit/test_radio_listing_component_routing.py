@@ -1,14 +1,11 @@
-"""Routing tests for radio's ``resolve_entry_id`` over the config_entries gate.
+"""The config entries ``ha_manage_radio``'s listing reads, over the config_entries gate.
 
-``ha_manage_radio``'s single-instance resolvers map an integration ``domain`` to
-its config ``entry_id`` via ``resolve_entry_id``, which dumped EVERY config entry
-over the legacy ``config_entries/get`` WS read and filtered client-side. When the
-component advertises ``config_entries`` the domain-scoped read now rides one
-``ha_mcp_tools/config_entries`` frame (shared ``fetch_config_entries``);
-the legacy ``config_entries/get`` dump stays the fallback. These pin the seam:
-component-hit (no legacy dump), legacy fallback on no-caps, ``unknown_command`` →
-invalidate caps + legacy, an establish failure → legacy, and
-"integration not configured" → None.
+When the component advertises ``config_entries`` the domain-scoped read rides
+one ``ha_mcp_tools/config_entries`` frame (shared ``fetch_config_entries``);
+otherwise Core's ``config_entries/get`` answers. These pin the seam:
+component-hit (no legacy read), legacy fallback on no-caps, ``unknown_command``
+→ invalidate caps + legacy, an establish failure → legacy, Core's rows passed
+through, and an integration with no entry.
 
 Every reply is real Core's: the server's client on a real ``hass``, with the
 component's commands registered where the component is installed.
@@ -21,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.websocket_api.const import DOMAIN as WS_DOMAIN
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
@@ -32,7 +30,7 @@ from ha_mcp.client.websocket_client import (
 )
 from ha_mcp.tools import component_config_entries
 from ha_mcp.tools.component_api import get_component_caps
-from ha_mcp.tools.radio.base import resolve_entry_id
+from ha_mcp.tools.tools_radio import RadioTools
 
 from ._client_spies import routing_spies
 
@@ -43,7 +41,10 @@ async def _zwave_entry(hass: HomeAssistant) -> None:
     """Core's config entries API, holding one ``zwave_js`` entry."""
     assert await async_setup_component(hass, "config", {})
     MockConfigEntry(
-        domain="zwave_js", entry_id="cfg-zwave", title="Title zwave_js"
+        domain="zwave_js",
+        entry_id="cfg-zwave",
+        title="Title zwave_js",
+        state=ConfigEntryState.LOADED,
     ).add_to_hass(hass)
 
 
@@ -51,6 +52,17 @@ async def _socket(client: HomeAssistantClient) -> HomeAssistantWebSocketClient:
     return await websocket_manager.get_client(
         url=client.base_url, token=client.token, verify_ssl=False
     )
+
+
+async def _entries(client: HomeAssistantClient) -> list[dict[str, Any]]:
+    """The listing's zwave_js entries, read through the tool."""
+    listing = await RadioTools(client).ha_manage_radio(radio="zwave")
+    rows: list[dict[str, Any]] = listing["entries"]["zwave_js"]
+    return rows
+
+
+def _ids(rows: list[dict[str, Any]]) -> list[str]:
+    return [row["entry_id"] for row in rows]
 
 
 def _legacy_dumps(legacy: AsyncMock) -> int:
@@ -67,7 +79,7 @@ def _entries_calls(component: AsyncMock) -> list[Any]:
     ]
 
 
-async def test_resolve_entry_id_served_by_component(
+async def test_listing_entries_served_by_component(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     """The domain read rides one config_entries frame; the legacy dump never runs."""
@@ -75,16 +87,16 @@ async def test_resolve_entry_id_served_by_component(
     socket = await _socket(component_core_client)
 
     with routing_spies(component_core_client, socket) as (legacy, component):
-        entry_id = await resolve_entry_id(component_core_client, "zwave_js")
+        rows = await _entries(component_core_client)
 
-    assert entry_id == "cfg-zwave"
+    assert _ids(rows) == ["cfg-zwave"]
     assert _legacy_dumps(legacy) == 0
     calls = _entries_calls(component)
     assert len(calls) == 1
     assert calls[0].kwargs["domain"] == "zwave_js"
 
 
-async def test_resolve_entry_id_capsless_uses_legacy_dump(
+async def test_listing_entries_capsless_use_legacy_read(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """Without the component, Core rejects its info probe: legacy dump."""
@@ -92,14 +104,14 @@ async def test_resolve_entry_id_capsless_uses_legacy_dump(
     socket = await _socket(core_client)
 
     with routing_spies(core_client, socket) as (legacy, component):
-        entry_id = await resolve_entry_id(core_client, "zwave_js")
+        rows = await _entries(core_client)
 
-    assert entry_id == "cfg-zwave"
+    assert _ids(rows) == ["cfg-zwave"]
     assert _legacy_dumps(legacy) == 1
     assert not _entries_calls(component)
 
 
-async def test_resolve_entry_id_unknown_command_invalidates_and_falls_back(
+async def test_listing_entries_unknown_command_invalidates_and_falls_back(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -116,14 +128,14 @@ async def test_resolve_entry_id_unknown_command_invalidates_and_falls_back(
     socket = await _socket(component_core_client)
 
     with routing_spies(component_core_client, socket) as (legacy, _component):
-        entry_id = await resolve_entry_id(component_core_client, "zwave_js")
+        rows = await _entries(component_core_client)
 
-    assert entry_id == "cfg-zwave"
+    assert _ids(rows) == ["cfg-zwave"]
     assert _legacy_dumps(legacy) == 1
     invalidated.assert_called_once_with(component_core_client)
 
 
-async def test_resolve_entry_id_establish_failure_falls_back_to_legacy(
+async def test_listing_entries_establish_failure_falls_back_to_legacy(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     """A WS establish failure after caps cached → legacy dump.
@@ -147,22 +159,42 @@ async def test_resolve_entry_id_establish_failure_falls_back_to_legacy(
             wraps=component_core_client.send_websocket_message,
         ) as legacy,
     ):
-        entry_id = await resolve_entry_id(component_core_client, "zwave_js")
+        rows = await _entries(component_core_client)
 
-    assert entry_id == "cfg-zwave"
+    assert _ids(rows) == ["cfg-zwave"]
     assert _legacy_dumps(legacy) == 1
 
 
-async def test_resolve_entry_id_not_configured_returns_none(
+async def test_listing_passes_cores_entry_rows_through(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """Component serves an authoritative empty entries list → no match → None."""
+    """A controller in setup retry keeps Core's state and reason in the row."""
+    assert await async_setup_component(hass, "config", {})
+    MockConfigEntry(
+        domain="zwave_js",
+        entry_id="cfg-retry",
+        title="Second controller",
+        state=ConfigEntryState.SETUP_RETRY,
+        reason="Failed to connect: Server disconnected",
+    ).add_to_hass(hass)
+
+    [row] = await _entries(component_core_client)
+
+    assert row["state"] == "setup_retry"
+    assert row["reason"] == "Failed to connect: Server disconnected"
+    assert row["domain"] == "zwave_js"
+
+
+async def test_listing_with_no_entry_lists_none(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Component serves an authoritative empty entries list; no legacy read."""
     assert await async_setup_component(hass, "config", {})
     socket = await _socket(component_core_client)
 
     with routing_spies(component_core_client, socket) as (legacy, component):
-        entry_id = await resolve_entry_id(component_core_client, "zwave_js")
+        rows = await _entries(component_core_client)
 
-    assert entry_id is None
+    assert rows == []
     assert _legacy_dumps(legacy) == 0
     assert len(_entries_calls(component)) == 1

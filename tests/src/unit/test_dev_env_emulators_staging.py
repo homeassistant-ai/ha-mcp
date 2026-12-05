@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.src.e2e.utilities import matter_device, zwave_mock
 from tests.test_constants import MATTER_SERVER_IMAGE, ZWAVE_MOCK_IMAGE
 
 _REPO = Path(__file__).resolve().parents[3]
@@ -52,9 +53,22 @@ def test_every_documented_emulator_is_staged_on_an_image_the_repository_pins(
         assert f'slug: "{app}"' in (out / app / "config.yaml").read_text()
         image = (out / app / "Dockerfile").read_text().splitlines()[0]
         assert image in {f"FROM {ZWAVE_MOCK_IMAGE}", f"FROM {python_pin.group(1)}"}
-    # The second controller is the E2E suite's mock, not a copy that can drift.
+    # The second controller is the plain mock in tests/zwave_mock, not a copy
+    # that can drift.
     mock = _REPO / "tests" / "zwave_mock" / "server.mjs"
     assert (out / "zwave_mock_b" / "server.mjs").read_bytes() == mock.read_bytes()
+    # The E2E rigs run the emulators staged here, not copies.
+    rig_files = {
+        out / "zwave_mock" / "server.mjs": zwave_mock.SERVER,
+        out / "zwave_mock" / "package-lock.json": zwave_mock.PACKAGES
+        / "package-lock.json",
+        **{
+            out / "matter_device" / name: matter_device.SOURCE / name
+            for name in ("device.mjs", "package-lock.json")
+        },
+    }
+    for staged, rig in rig_files.items():
+        assert staged.read_bytes() == rig.read_bytes(), rig
     assert (out / "zha_emulated" / "zha_emulated" / "manifest.json").is_file()
 
 

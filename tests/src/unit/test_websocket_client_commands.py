@@ -1,4 +1,5 @@
-"""``send_command`` and ``send_command_with_event`` against Core's ``websocket_api``.
+"""``send_command``, ``send_command_collecting`` and ``send_command_with_event``
+against Core's ``websocket_api``.
 
 Core's answer, rejection or silence reaches the caller as what it is, and a
 caller that goes away leaves nothing registered behind it.
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import logging
 from typing import Any
 from unittest.mock import patch
 
@@ -22,15 +24,27 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
+from ha_mcp.client.websocket_collect import MAX_COLLECTED_EVENTS
 from ha_mcp.client.websocket_state import WebSocketConnectionState
 
-from ._websocket_client_core import EVENT, registered, stalled_send, subscribed
+from ._command_faults import received, unanswered
+from ._websocket_client_core import (
+    EVENT,
+    client_log,
+    registered,
+    settled,
+    short_cleanup,
+    stalled_send,
+    subscribed,
+)
 from ._ws_transport import (
     HELD_SCRIPT,
+    abort_transport,
     answers_unread,
     close_gate,
     connected_ws,
     open_gate,
+    spawned_by,
     until,
 )
 
@@ -122,6 +136,209 @@ async def test_a_command_with_event_cancelled_in_its_send_leaves_nothing(
             assert await seen.alive() == []
 
 
+async def test_collected_events_come_back_and_cores_subscription_is_released(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Events within the listen window come back, the newest kept past the
+    cap; the release finds the subscription the command held, and drops it."""
+    async with connected_ws(core_client) as client:
+        with registered() as seen:
+            command = asyncio.create_task(
+                client.send_command_collecting(
+                    "subscribe_events", listen=1, event_type=EVENT
+                )
+            )
+            await until(lambda: subscribed(hass) == 1)
+            for n in range(MAX_COLLECTED_EVENTS + 1):
+                hass.bus.async_fire(EVENT, {"n": n})
+            out = await command
+        del command
+        assert await seen.alive() == []
+
+    assert [event["data"]["n"] for event in out["events"]] == list(
+        range(1, MAX_COLLECTED_EVENTS + 1)
+    )
+    assert (out["events_dropped"], out["held_subscription"]) == (1, True)
+    assert subscribed(hass) == 0
+
+
+async def test_a_dropped_connection_ends_the_listen_window_with_the_events_so_far(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core accepted the command; the drop must not turn that into a failure,
+    and the release, impossible now, is reported as unconfirmed."""
+    async with connected_ws(core_client) as client:
+        command = asyncio.create_task(
+            client.send_command_collecting(
+                "subscribe_events", listen=30, event_type=EVENT
+            )
+        )
+        await until(lambda: subscribed(hass) == 1)
+        hass.bus.async_fire(EVENT, {"n": 0})
+        await asyncio.sleep(0.1)
+        abort_transport(client)
+        async with asyncio.timeout(5):
+            out = await command
+
+    assert out["success"] is True
+    assert [event["data"]["n"] for event in out["events"]] == [0]
+    assert out["held_subscription"] is None
+
+
+async def test_a_release_without_an_answer_is_tried_again(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Core holds the release past the client's wait; the client sends it once
+    more, the reply says the release was not confirmed, and Core drops the
+    subscription once it answers."""
+    async with connected_ws(core_client) as client:
+        with received(hass, "unsubscribe_events") as core:
+            async with unanswered(hass, "unsubscribe_events", monkeypatch):
+                out = await client.send_command_collecting(
+                    "subscribe_events", listen=0, event_type=EVENT
+                )
+            await until(lambda: subscribed(hass) == 0)
+
+    assert out["held_subscription"] is None
+    assert len(core["unsubscribe_events"]) == 2
+    assert [
+        r.levelno
+        for r in caplog.records
+        if r.name == "ha_mcp.client.websocket_collect"
+        and "got no answer, retrying once" in r.getMessage()
+    ] == [logging.WARNING]
+
+
+async def test_a_command_holding_no_subscription_says_so(
+    core_client: HomeAssistantClient,
+) -> None:
+    async with connected_ws(core_client) as client:
+        out = await client.send_command_collecting("get_config", listen=0)
+
+    assert out["success"] is True
+    assert (out["events"], out["held_subscription"]) == ([], False)
+
+
+async def test_a_collecting_command_cancelled_in_its_send_releases_cores_subscription(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The frame is on the wire, so Core may hold the subscription the command
+    opened, and the caller never gets the answer the release waits for."""
+    short_cleanup(monkeypatch)
+    async with connected_ws(core_client) as client:
+        with spawned_by(client) as spawned:
+            with stalled_send(client) as written:
+                command = asyncio.create_task(
+                    client.send_command_collecting(
+                        "subscribe_events", listen=0, event_type=EVENT
+                    )
+                )
+                await written.wait()
+                await until(lambda: subscribed(hass) == 1)
+                command.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    _ = await command
+
+            await until(lambda: subscribed(hass) == 0)
+            await settled(client, spawned)
+
+
+async def test_a_collecting_command_cancelled_awaiting_its_answer_releases_at_once(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core's answer is still unread when the caller goes away: the release
+    goes out then, not when the answer is read later."""
+    short_cleanup(monkeypatch)
+    async with connected_ws(core_client) as client:
+        with spawned_by(client) as spawned:
+            with answers_unread(client):
+                command = asyncio.create_task(
+                    client.send_command_collecting(
+                        "subscribe_events", listen=0, event_type=EVENT
+                    )
+                )
+                await until(lambda: subscribed(hass) == 1)
+                command.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    _ = await command
+                await until(lambda: subscribed(hass) == 0)
+            await settled(client, spawned)
+
+
+@pytest.mark.parametrize("unanswered", ["cancelled_in_send", "timed_out"])
+async def test_a_collecting_command_left_unanswered_releases_on_a_late_answer(
+    unanswered: str,
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core answers only after the release found nothing to drop; its late
+    answer starts another release, for a subscription Core opened by then."""
+    short_cleanup(monkeypatch)
+    close_gate(hass)
+    try:
+        async with connected_ws(core_client) as client:
+            with registered() as seen:
+                send = client.send_command_collecting(
+                    "execute_script", listen=0, sequence=HELD_SCRIPT, _wait_timeout=0.05
+                )
+                if unanswered == "timed_out":
+                    with pytest.raises(HomeAssistantCommandTimeout):
+                        _ = await send
+                else:
+                    with stalled_send(client) as written:
+                        command = asyncio.create_task(send)
+                        await written.wait()
+                        command.cancel()
+                        with pytest.raises(asyncio.CancelledError):
+                            _ = await command
+                    del command
+                del send
+            assert await seen.alive() == []
+
+            with spawned_by(client) as spawned:
+                await open_gate(hass)
+                await settled(client, spawned)
+                assert spawned.tasks, "the late answer released nothing"
+    finally:
+        await open_gate(hass)
+
+
+async def test_a_late_failure_of_an_unanswered_command_is_logged(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The caller was told the command may have been applied; Core's error,
+    once it comes, is logged with the command it belongs to."""
+    short_cleanup(monkeypatch)
+    close_gate(hass)
+    try:
+        async with connected_ws(core_client) as client:
+            with pytest.raises(HomeAssistantCommandTimeout):
+                await client.send_command_collecting(
+                    "execute_script",
+                    listen=0,
+                    sequence=[*HELD_SCRIPT, {"action": "no_such.action"}],
+                    _wait_timeout=0.05,
+                )
+            with spawned_by(client) as spawned:
+                await open_gate(hass)
+                await settled(client, spawned)
+
+        assert client_log(caplog, "Late answer to execute_script") == [logging.WARNING]
+    finally:
+        await open_gate(hass)
+
+
 async def test_a_command_with_event_cancelled_awaiting_its_event_leaves_nothing(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -179,6 +396,8 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
 
     with pytest.raises(HomeAssistantCommandNotSent):
         await client.send_command("ping")
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.send_command_collecting("ping", listen=0)
 
 
 async def test_an_explicit_wait_replaces_the_default(
