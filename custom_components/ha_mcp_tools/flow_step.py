@@ -74,8 +74,13 @@ def _start_call(hass: HomeAssistant, msg: dict[str, Any]) -> tuple[str, dict[str
         **_given(msg, domain="domain", subentry_type="subentry_type"),
     }
     if "entry_id" in msg:
-        entry = hass.config_entries.async_get_entry(msg["entry_id"])
-        args["entry_id"] = _qualified(entry.domain if entry else None, msg["entry_id"])
+        entry = _entry(hass, msg["entry_id"])
+        # An id Core handed out (``<domain>:<suffix>``) goes back unchanged.
+        args["entry_id"] = (
+            _qualified(entry.domain, entry.entry_id)
+            if entry and entry.entry_id == msg["entry_id"]
+            else msg["entry_id"]
+        )
         if "subentry_id" in msg:
             sub = entry.subentries.get(msg["subentry_id"]) if entry else None
             sub_type = sub.subentry_type if sub else None
@@ -166,6 +171,29 @@ def _created_entry_id(hass: HomeAssistant, step: dict[str, Any]) -> str | None:
         return None
 
 
+def _entry(hass: HomeAssistant, entry_id: str | None) -> ConfigEntry | None:
+    """The entry a full id, or one of Core's short ids, names."""
+    from homeassistant.components.config.llm import _resolve_short_entry_id
+    from homeassistant.exceptions import HomeAssistantError
+
+    if not entry_id:
+        return None
+    if (entry := hass.config_entries.async_get_entry(entry_id)) is not None:
+        return entry
+    try:
+        return _resolve_short_entry_id(hass, entry_id)
+    except HomeAssistantError:
+        return None
+
+
+def _start_entry(hass: HomeAssistant, msg: dict[str, Any]) -> ConfigEntry | None:
+    """The existing entry a start names. Core can finish such a flow on its
+    first step, and then no open flow names the entry."""
+    if msg["action"] != "start" or msg["kind"] == "repair":
+        return None
+    return _entry(hass, msg.get("entry_id"))
+
+
 def _subentry_parent(
     msg: dict[str, Any], held: tuple[str, dict[str, Any]] | None
 ) -> str | None:
@@ -179,7 +207,7 @@ def _subentry_parent(
 
 
 def _subentry_ids(hass: HomeAssistant, entry_id: str | None) -> set[str]:
-    entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
+    entry = _entry(hass, entry_id)
     return set(entry.subentries) if entry else set()
 
 
@@ -254,11 +282,12 @@ async def _add_texts(
         found = _flow_domain(hass, manager, handler)
         domain = found[0] if found else None
     key = {"translation_key": issue.translation_key if issue else None}
+    # Read before the await: another command can move the flow on meanwhile.
+    filled = _placeholders(hass, manager, flow_id, issue)
     strings = await _flow_strings(hass, manager, {"handler": handler}, key)
     if strings is None or domain is None:
         return
     trans, base, _ = strings
-    filled = _placeholders(hass, manager, flow_id, issue)
     prefix = f"{base}.step.{step['step_id']}"
     if submit := trans.get(f"{prefix}.submit"):
         step["submit"] = substitute_translation_placeholders(submit, filled)
@@ -300,8 +329,8 @@ def _anchors(hass: HomeAssistant, *named: Any) -> set[str]:
     for name in named:
         found |= {n for n in ([name] if isinstance(name, str) else name or ()) if n}
     for name in list(found):
-        if (entry := hass.config_entries.async_get_entry(name)) is not None:
-            found.add(entry.domain)
+        if (entry := _entry(hass, name)) is not None:
+            found |= {entry.entry_id, entry.domain}
     return found
 
 
@@ -412,7 +441,7 @@ async def async_flow_step(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     parent = _subentry_parent(msg, held)
     before = _subentry_ids(hass, parent)
     open_before = _open_flow_ids(hass)
-    entry = _flow_entry(hass, held)
+    entry = _flow_entry(hass, held) or _start_entry(hass, msg)
     modified_before = entry.modified_at if entry else None
     ok, answer = await _call_core(hass, msg["ha_mcp_context"], tool, args)
     if not ok:

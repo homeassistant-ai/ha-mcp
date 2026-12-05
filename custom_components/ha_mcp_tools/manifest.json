@@ -5,7 +5,6 @@
         "backup",
         "blueprint",
         "cloud",
-        "config",
         "energy",
         "frontend",
         "hassio",
@@ -30,7 +29,9 @@
     ],
     "config_flow": true,
     "dependencies": [
+        "config",
         "llm",
+        "repairs",
         "webhook"
     ],
     "documentation": "https://github.com/homeassistant-ai/ha-mcp",
