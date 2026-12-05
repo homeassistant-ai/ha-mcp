@@ -14,6 +14,7 @@ from homeassistant.config import (
     ConfigErrorTranslationKey,
     ConfigExceptionInfo,
     async_process_component_config,
+    extract_platform_integrations,
     format_homeassistant_error,
     format_schema_error,
 )
@@ -88,17 +89,16 @@ def unread_package_file(
     return None
 
 
-def content_platforms(content: Any) -> list[str]:
-    """The ``platform`` of every entry in a key's value that can name an
-    integration (Core's loader raises ``ValueError`` for one with a dot)."""
-    entries = content if isinstance(content, list) else [content]
-    return [
-        entry["platform"]
-        for entry in entries
-        if isinstance(entry, dict)
-        and isinstance(entry.get("platform"), str)
-        and valid_domain(entry["platform"])
-    ]
+def content_platforms(top_key: str, content: Any) -> list[str]:
+    """The platforms Core's ``extract_platform_integrations`` reads from
+    ``content`` under ``top_key``, in name order, without one that cannot name
+    an integration (Core's loader raises ``ValueError`` for one with a dot)."""
+    try:
+        domain = cv.domain_key(top_key)
+    except probatio.Invalid:  # Core skips such a key too
+        return []
+    found = extract_platform_integrations({top_key: content}, {domain})
+    return sorted(p for p in found.get(domain, ()) if valid_domain(p))
 
 
 async def helper_equivalent(
@@ -121,7 +121,7 @@ async def helper_equivalent(
     flows = (await _flow_helper_domains(hass))["flow_domains"]
     if path_parts[0] in flows:
         return {"helper_equivalent": path_parts[0]}
-    for platform in content_platforms(content):
+    for platform in content_platforms(path_parts[0], content):
         if platform in flows:
             return {"helper_equivalent": platform}
     return {}

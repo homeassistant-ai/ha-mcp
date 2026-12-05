@@ -2043,7 +2043,7 @@ async def _apply_yaml_key_edit(
 
         # Reload the platforms the edit writes or drops, not those it keeps
         # (a mapping's one platform is always written, see below).
-        old_platforms = content_platforms(data.get(path_parts[0]))
+        old_platforms = content_platforms(path_parts[0], data.get(path_parts[0]))
         apply_err = _apply_edit_action(
             data, action, kind, path_parts, parsed_content, rel_path
         )
@@ -2111,12 +2111,11 @@ async def _apply_yaml_key_edit(
 
         # Surface the post-edit action required to activate the change
         value = data.get(path_parts[0])
-        kept = content_platforms(value)
+        kept = content_platforms(path_parts[0], value)
         platforms = [p for p in old_platforms if p not in kept]
         # A mapping names at most one platform, and any edit of it changes that one.
-        platforms += (
-            kept if isinstance(value, dict) else content_platforms(parsed_content)
-        )
+        written = value if isinstance(value, dict) else parsed_content
+        platforms += content_platforms(path_parts[0], written)
         result.update(await _resolve_post_action(hass, kind, path_parts, platforms))
         result.update(await run_config_check(hass, rel_path))
         return result
