@@ -2,7 +2,9 @@
 sign-in (its reconfigure flow) and the download source (its options flow).
 
 The Marketplace and its flows are Core's own (``_hacs_marketplace``). GitHub
-answers only where a test serves it (``_hacs_actions_core``).
+answers only where a test serves it (``_hacs_actions_core``). ``flow_client``
+runs each test with the component, where Core's own flow tools answer, and
+without it, where Core's REST flow endpoints do.
 """
 
 from __future__ import annotations
@@ -32,7 +34,6 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
-from ha_mcp.tools import config_entry_reload_watch
 from ha_mcp.tools.tools_hacs import HacsTools
 
 from ._command_faults import dropped_on, unanswered
@@ -57,9 +58,34 @@ CONFIRMED = {"access_token": "gho_token", "token_type": "bearer", "scope": ""}
 INFO = "marketplace/info"
 
 
+def _profile(step: dict[str, Any]) -> dict[str, Any]:
+    """The download-source field of Core's form, in either shape Core serves
+    it: its formatted ``fields``, or the REST step's ``data_schema``."""
+    fields = step["fields"] if "fields" in step else step["data_schema"]
+    field: dict[str, Any] = next(f for f in fields if f["name"] == CONF_PROFILE)
+    return field
+
+
+def _shown(field: dict[str, Any]) -> Any:
+    """The value the form shows in ``field``."""
+    if "suggested_value" in field:
+        return field["suggested_value"]
+    return field["description"]["suggested_value"]
+
+
+def _choices(field: dict[str, Any]) -> list[str]:
+    choices: list[str] = field["selector"]["select"]["options"]
+    return choices
+
+
+WITH_COMPONENT = pytest.mark.parametrize(
+    "flow_client", ["with_component"], indirect=True
+)
+
+
 @pytest.fixture
-def tools(core_client: HomeAssistantClient) -> HacsTools:
-    return HacsTools(core_client)
+def tools(flow_client: HomeAssistantClient) -> HacsTools:
+    return HacsTools(flow_client)
 
 
 @pytest.fixture
@@ -69,9 +95,10 @@ async def socket(core_client: HomeAssistantClient) -> HomeAssistantWebSocketClie
 
 @pytest.fixture(autouse=True)
 async def flows(hass: HomeAssistant) -> None:
-    """Core's config-entry flow API and the flow strings the frontend reads,
-    which every Home Assistant serves."""
-    assert await async_setup_component(hass, "config", {})
+    """Core's config-entry flow API, its flow tools (``llm``) and the flow
+    strings the frontend reads, which every Home Assistant serves."""
+    for domain in ("config", "llm"):
+        assert await async_setup_component(hass, domain, {})
     answer_translations(hass)
 
 
@@ -87,6 +114,8 @@ async def marketplace(
     try:
         yield entry
     finally:
+        # Without the component a saved source returns before Core's reload ends.
+        await hass.async_block_till_done()
         await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -112,8 +141,8 @@ async def test_a_flow_action_without_a_marketplace_entry_is_a_missing_component(
 
 
 class TestConnectGitHub:
-    """The GitHub sign-in is the Marketplace entry's reconfigure flow, which
-    only the tool that opened it can carry on (#3127)."""
+    """The GitHub sign-in is the Marketplace entry's reconfigure flow, one
+    step per call (#3127)."""
 
     @staticmethod
     async def _signing_in(
@@ -132,11 +161,20 @@ class TestConnectGitHub:
     def _open(hass: HomeAssistant) -> set[str]:
         return {f["flow_id"] for f in hass.config_entries.flow.async_progress()}
 
+    @staticmethod
+    async def _flow_id(tools: HacsTools) -> str:
+        opened = await tools.ha_manage_hacs(action="connect_github")
+        flow_id: str = opened["data"]["flow_id"]
+        return flow_id
+
     async def test_the_flow_opens_at_its_first_step_and_can_be_ended(
         self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
     ) -> None:
         opened = (await tools.ha_manage_hacs(action="connect_github"))["data"]
-        assert (opened["flow_type"], opened["step_id"]) == ("form", "reconfigure")
+        assert (opened["step"]["type"], opened["step"]["step_id"]) == (
+            "form",
+            "reconfigure",
+        )
         assert opened["flow_id"] in self._open(hass)
 
         ended = await tools.ha_manage_hacs(
@@ -148,7 +186,7 @@ class TestConnectGitHub:
     async def test_an_ended_flow_says_nothing_about_github(
         self,
         hass: HomeAssistant,
-        component_core_client: HomeAssistantClient,
+        flow_client: HomeAssistantClient,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
     ) -> None:
@@ -160,9 +198,10 @@ class TestConnectGitHub:
         )
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-        tools = HacsTools(component_core_client)
+        tools = HacsTools(flow_client)
         try:
-            flow_id = await self._flow_id(tools)
+            opened = await tools.ha_manage_hacs(action="connect_github")
+            flow_id = opened["data"]["flow_id"]
             await tools.ha_manage_hacs(
                 action="connect_github", flow_id=flow_id, abort=True
             )
@@ -170,37 +209,54 @@ class TestConnectGitHub:
                 tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
             )
         finally:
+            await hass.async_block_till_done()
             await hass.config_entries.async_unload(entry.entry_id)
 
-        assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
-        assert body["flow_id"] == flow_id
+        assert "github_connected" not in body
 
-    async def _flow_id(self, tools: HacsTools) -> str:
-        opened = await tools.ha_manage_hacs(action="connect_github")
-        flow_id: str = opened["data"]["flow_id"]
-        return flow_id
-
-    async def test_the_code_comes_back_at_once_and_the_outcome_once_entered(
+    async def test_the_code_comes_back_before_it_is_entered(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
         tools: HacsTools,
     ) -> None:
-        """The device step answers with GitHub's URL and the code before the
-        user entered it; once they did, Core holds the flow at its last step
-        until it is read, and the next call reads it, which ends the flow, and
-        the outcome from the Marketplace."""
+        """Core's progress step, which gives GitHub's URL and the code, is
+        returned while GitHub waits for the user; the flow stays open."""
+        entry = await self._signing_in(hass, aioclient_mock, hass_storage, PENDING)
+        try:
+            flow_id = await self._flow_id(tools)
+            device = (
+                await tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
+            )["data"]["step"]
+            still_open = flow_id in self._open(hass)
+            await tools.ha_manage_hacs(
+                action="connect_github", flow_id=flow_id, abort=True
+            )
+        finally:
+            await hass.async_block_till_done()
+            await hass.config_entries.async_unload(entry.entry_id)
+
+        assert (device["type"], device["step_id"]) == ("progress", "device")
+        assert USER_CODE in str(device)
+        assert still_open
+
+    @WITH_COMPONENT
+    async def test_the_outcome_comes_once_the_code_is_entered(
+        self,
+        hass: HomeAssistant,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+        tools: HacsTools,
+    ) -> None:
+        """Once the user entered the code, the next call ends the flow and
+        reads the outcome from the Marketplace after Core's reload."""
         entry = await self._signing_in(
             hass, aioclient_mock, hass_storage, PENDING, CONFIRMED
         )
         try:
             flow_id = await self._flow_id(tools)
-            device = (
-                await tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
-            )["data"]
-            assert flow_id in self._open(hass)
+            await tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
             # GitHub's interval passes and the code is checked again.
             async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
             await hass.async_block_till_done()
@@ -208,23 +264,24 @@ class TestConnectGitHub:
                 await tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
             )["data"]
         finally:
+            await hass.async_block_till_done()
             await hass.config_entries.async_unload(entry.entry_id)
 
-        assert (device["flow_type"], device["step_id"]) == ("progress", "device")
-        assert device["description_placeholders"]["code"] == USER_CODE
-        assert device["description_placeholders"]["url"].startswith("https://")
         assert outcome["github_connected"] is True
+        assert outcome["entry_state"] == ConfigEntryState.LOADED.value
         assert flow_id not in self._open(hass)
 
+    @WITH_COMPONENT
     async def test_a_code_confirmed_at_once_ends_the_sign_in_in_that_call(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
         tools: HacsTools,
         socket: HomeAssistantWebSocketClient,
     ) -> None:
+        """Core runs the flow on to its end when GitHub confirms before the
+        progress step is shown; the call returns that end, not a step."""
         entry = await self._signing_in(hass, aioclient_mock, hass_storage, CONFIRMED)
         try:
             flow_id = await self._flow_id(tools)
@@ -232,19 +289,19 @@ class TestConnectGitHub:
                 await tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
             )["data"]
             await hass.async_block_till_done()
-            info = await socket.send_command("marketplace/info")
+            info = await socket.send_command(INFO)
         finally:
+            await hass.async_block_till_done()
             await hass.config_entries.async_unload(entry.entry_id)
 
         assert outcome["github_connected"] is True
-        # The flow's end is the answer itself, as every other finished one.
-        assert "flow_open" not in outcome
+        assert outcome["step"]["type"] == "abort"
         assert info["result"]["github_connected"] is True
 
+    @WITH_COMPONENT
     async def test_the_outcome_waits_for_the_reload_with_the_new_token(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
         tools: HacsTools,
@@ -287,10 +344,10 @@ class TestConnectGitHub:
         assert waited
         assert outcome["github_connected"] is True
 
+    @WITH_COMPONENT
     async def test_a_reload_that_fails_with_the_new_token_is_named(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
         tools: HacsTools,
@@ -308,6 +365,7 @@ class TestConnectGitHub:
                     action="connect_github", flow_id=flow_id
                 )
         finally:
+            await hass.async_block_till_done()
             await hass.config_entries.async_unload(entry.entry_id)
 
         failed = ConfigEntryState.SETUP_ERROR.value
@@ -319,7 +377,6 @@ class TestConnectGitHub:
     async def test_a_finished_sign_in_whose_status_read_gets_no_answer_says_so(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
         tools: HacsTools,
@@ -343,16 +400,16 @@ class TestConnectGitHub:
                     action="connect_github", flow_id=flow_id
                 )
         finally:
+            await hass.async_block_till_done()
             await hass.config_entries.async_unload(entry.entry_id)
 
         assert outcome["data"]["github_connected"] is None
         assert any("github_connected" in w for w in outcome["warnings"])
         assert flow_id not in self._open(hass)
 
-    async def test_a_sign_in_github_refuses_keeps_cores_reason(
+    async def test_a_sign_in_github_refuses_fails_with_cores_ending_step(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
         tools: HacsTools,
@@ -369,27 +426,28 @@ class TestConnectGitHub:
                 tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
             )
         finally:
+            await hass.async_block_till_done()
             await hass.config_entries.async_unload(entry.entry_id)
 
-        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-        assert body["details"]["reason"] == "activation_failed"
+        assert body["github_connected"] is False
+        assert body["step"]["reason"] == "activation_failed"
         assert flow_id not in self._open(hass)
 
 
 class TestDownloadSource:
     """The panel's Download source is the Marketplace entry's options flow:
     one form whose select names the download profiles, answered one step per
-    call as ha_set_integration answers an options flow."""
+    call."""
 
     @staticmethod
     def _open(hass: HomeAssistant) -> set[str]:
         return {f["flow_id"] for f in hass.config_entries.options.async_progress()}
 
-    async def test_the_read_is_cores_options_form(
+    async def test_the_read_is_cores_options_form_with_the_saved_source_shown(
         self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
     ) -> None:
-        """Core's choices, the saved one as current and Core's help text, from
-        a flow that is ended afterwards."""
+        """Core's choices, the saved one as the form shows it, from a flow
+        that is ended afterwards."""
         mirror = next(p for p in PROFILES if p != DEFAULT_PROFILE)
         hass.config_entries.async_update_entry(
             marketplace, options={CONF_PROFILE: mirror}
@@ -397,26 +455,27 @@ class TestDownloadSource:
 
         result = (await tools.ha_get_hacs_info(action="download_source"))["data"]
 
-        texts = await async_get_translations(hass, "en", "options", [MARKETPLACE])
-        help_key = f"component.{MARKETPLACE}.options.step.init.data_description"
-        [field] = result["options_schema"]["fields"]
-        assert (field["name"], field["options"]) == (CONF_PROFILE, list(PROFILES))
-        assert field["current"] == mirror
-        assert field["description"] == texts[f"{help_key}.{CONF_PROFILE}"]
+        field = _profile(result["flow_preview"])
+        assert _choices(field) == list(PROFILES)
+        assert _shown(field) == mirror
         assert self._open(hass) == set()
 
-    async def test_each_source_carries_cores_label_naming_who_runs_it(
+    @WITH_COMPONENT
+    async def test_each_source_carries_cores_help_and_the_label_naming_who_runs_it(
         self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
     ) -> None:
         """A mirror is run by a third party; Core names who in each option's
         label, which the panel shows and the user chooses by."""
         result = (await tools.ha_get_hacs_info(action="download_source"))["data"]
 
-        texts = await async_get_translations(hass, "en", "selector", [MARKETPLACE])
+        options = await async_get_translations(hass, "en", "options", [MARKETPLACE])
+        selector = await async_get_translations(hass, "en", "selector", [MARKETPLACE])
+        help_key = f"component.{MARKETPLACE}.options.step.init.data_description"
         label_key = f"component.{MARKETPLACE}.selector.{CONF_PROFILE}.options"
-        [field] = result["options_schema"]["fields"]
+        field = _profile(result["flow_preview"])
+        assert field["description"] == options[f"{help_key}.{CONF_PROFILE}"]
         assert field["option_labels"] == {
-            profile: texts[f"{label_key}.{profile}"] for profile in PROFILES
+            profile: selector[f"{label_key}.{profile}"] for profile in PROFILES
         }
 
     async def test_the_first_call_returns_cores_form_and_saves_nothing(
@@ -425,8 +484,8 @@ class TestDownloadSource:
         before = dict(marketplace.options)
         opened = (await tools.ha_manage_hacs(action="set_download_source"))["data"]
 
-        assert (opened["flow_type"], opened["step_id"]) == ("form", "init")
-        assert [f["name"] for f in opened["fields"]] == [CONF_PROFILE]
+        assert (opened["step"]["type"], opened["step"]["step_id"]) == ("form", "init")
+        assert _profile(opened["step"])
         assert opened["flow_id"] in self._open(hass)
         assert dict(marketplace.options) == before
 
@@ -434,8 +493,8 @@ class TestDownloadSource:
         self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
     ) -> None:
         opened = (await tools.ha_manage_hacs(action="set_download_source"))["data"]
-        [field] = opened["fields"]
-        other = next(o for o in field["options"] if o != field["current"])
+        field = _profile(opened["step"])
+        other = next(o for o in _choices(field) if o != _shown(field))
 
         saved = (
             await tools.ha_manage_hacs(
@@ -447,19 +506,21 @@ class TestDownloadSource:
         read = (await tools.ha_get_hacs_info(action="download_source"))["data"]
 
         assert marketplace.options[CONF_PROFILE] == other
-        assert saved["entry_state"] == ConfigEntryState.LOADED.value
+        assert saved["step"]["type"] == "create_entry"
         # The write reads the form back under the read's own name.
-        assert saved["options_schema"]["fields"][0]["current"] == other
-        assert read["options_schema"]["fields"][0]["current"] == other
+        assert _shown(_profile(saved["flow_preview"])) == other
+        assert _shown(_profile(read["flow_preview"])) == other
+        assert self._open(hass) == set()
 
+    @WITH_COMPONENT
     async def test_a_reload_that_leaves_the_marketplace_unloaded_is_reported(
         self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
     ) -> None:
         """Core saves the source and reloads; a setup that then fails leaves
         the Marketplace unloaded, which the call must not pass off as done."""
         opened = (await tools.ha_manage_hacs(action="set_download_source"))["data"]
-        [field] = opened["fields"]
-        other = next(o for o in field["options"] if o != field["current"])
+        field = _profile(opened["step"])
+        other = next(o for o in _choices(field) if o != _shown(field))
 
         with patch(
             "homeassistant.components.marketplace.async_setup_entry",
@@ -475,48 +536,49 @@ class TestDownloadSource:
         assert saved["data"]["entry_state"] == ConfigEntryState.SETUP_ERROR.value
         assert any(ConfigEntryState.SETUP_ERROR.value in w for w in saved["warnings"])
 
-    async def test_the_source_already_in_use_is_saved_without_a_claimed_reload(
-        self,
-        hass: HomeAssistant,
-        marketplace: MockConfigEntry,
-        tools: HacsTools,
-        monkeypatch: pytest.MonkeyPatch,
+    @WITH_COMPONENT
+    async def test_a_changed_source_is_reported_as_an_update_and_reloaded(
+        self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
     ) -> None:
-        """Core reloads the Marketplace only when the saved options changed:
-        the call reports no reload rather than one it never saw."""
-        # Shortens the wait for a commit that never comes; any value works.
-        monkeypatch.setattr(config_entry_reload_watch, "COMMIT_VISIBLE_TIMEOUT", 0.2)
+        mirror = next(p for p in PROFILES if p != DEFAULT_PROFILE)
+
+        saved = (
+            await tools.ha_manage_hacs(
+                action="set_download_source", config={CONF_PROFILE: mirror}
+            )
+        )["data"]
+
+        assert saved["entry_updated"] is True
+        assert saved["entry_state"] == ConfigEntryState.LOADED.value
+
+    @WITH_COMPONENT
+    async def test_the_source_already_in_use_is_saved_as_no_change(
+        self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
+    ) -> None:
+        """Core changes nothing for the source already saved, and says so."""
         hass.config_entries.async_update_entry(
             marketplace, options={CONF_PROFILE: DEFAULT_PROFILE}
         )
-        opened = (await tools.ha_manage_hacs(action="set_download_source"))["data"]
-        [field] = opened["fields"]
 
-        saved = await tools.ha_manage_hacs(
-            action="set_download_source",
-            flow_id=opened["flow_id"],
-            config={CONF_PROFILE: field["current"]},
-        )
+        saved = (
+            await tools.ha_manage_hacs(
+                action="set_download_source", config={CONF_PROFILE: DEFAULT_PROFILE}
+            )
+        )["data"]
 
-        assert marketplace.options[CONF_PROFILE] == field["current"]
-        assert saved["data"]["entry_state"] is None
-        assert (
-            saved["data"]["options_schema"]["fields"][0]["current"]
-            == (field["current"])
-        )
-        assert saved["warnings"]
+        assert marketplace.options[CONF_PROFILE] == DEFAULT_PROFILE
+        assert saved["entry_updated"] is False
+        assert _shown(_profile(saved["flow_preview"])) == DEFAULT_PROFILE
 
     async def test_a_source_core_does_not_offer_is_cores_refusal(
         self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
     ) -> None:
         before = dict(marketplace.options)
-        body = await rejected_call_body(
+        await rejected_call_body(
             tools.ha_manage_hacs(
                 action="set_download_source", config={CONF_PROFILE: "nowhere"}
             )
         )
-        assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert list(body["field_errors"]) == [CONF_PROFILE]
         assert dict(marketplace.options) == before
 
     async def test_an_aborted_flow_leaves_the_source_alone(

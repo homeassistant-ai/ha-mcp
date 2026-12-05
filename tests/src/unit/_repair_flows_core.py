@@ -3,9 +3,8 @@
 
 Its repairs platform hands Core's ``RepairsFlowManager`` one flow per issue
 (Core's own ``ConfirmRepairFlow`` for ``CONFIRM``); the server's client
-(``flow_client``: without the component, and with it, where Home Assistant
-2026.12 formats the texts) drives them over Core's fix-flow endpoints, and
-Core's ``frontend/get_translations`` reads their strings.
+(``flow_client``: with the component, through Core's fix-flow tools, and
+without it, over Core's fix-flow endpoints) drives them.
 """
 
 from __future__ import annotations
@@ -45,22 +44,17 @@ FORM = "form_issue"
 MENU = "menu_issue"
 # Aborted by the flow as it starts.
 ABORT = "abort_issue"
-# Aborted with a reason a reconfigure flow commits with.
-SUCCESS_REASON_ABORT = "success_reason_abort_issue"
 # Fixed by handing over to the config flow it opens (next_flow).
 HANDOFF = "handoff_issue"
 # Aborted, handing over to the config flow it opens.
 HANDOFF_ABORT = "handoff_abort_issue"
 # A progress step, then CONFIRM's form.
 PROGRESS = "progress_issue"
-# A confirm form whose step fills {device} itself, with STEP_DEVICE.
-STEP_PLACEHOLDER = "step_placeholder_issue"
 # Raised with is_fixable=False.
 UNFIXABLE = "unfixable_issue"
 
 CODE = "1234"
 PLACEHOLDERS = {"device": "the kettle"}
-STEP_DEVICE = "the spare kettle"
 STRINGS = {
     "issues": {
         "kettle": {
@@ -137,18 +131,12 @@ class _MenuFlow(RepairsFlow):
 
 
 class _AbortFlow(RepairsFlow):
-    reason = "not_now"
-
     async def async_step_init(
         self, user_input: dict[str, str] | None = None
     ) -> RepairsFlowResult:
         # The frontend still reads a fix flow's abort text under the issue's
         # domain.
-        return self.async_abort(reason=self.reason, translation_domain="homeassistant")
-
-
-class _SuccessReasonAbortFlow(_AbortFlow):
-    reason = "reconfigure_successful"
+        return self.async_abort(reason="not_now", translation_domain="homeassistant")
 
 
 class _HandoffFlow(RepairsFlow):
@@ -190,24 +178,6 @@ class _ProgressFlow(ConfirmRepairFlow):
         return self.async_show_progress_done(next_step_id="confirm")
 
 
-class _StepPlaceholderFlow(RepairsFlow):
-    async def async_step_init(
-        self, user_input: dict[str, str] | None = None
-    ) -> RepairsFlowResult:
-        return await self.async_step_confirm()
-
-    async def async_step_confirm(
-        self, user_input: dict[str, str] | None = None
-    ) -> RepairsFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(data={})
-        return self.async_show_form(
-            step_id="confirm",
-            data_schema=vol.Schema({}),
-            description_placeholders={"device": STEP_DEVICE},
-        )
-
-
 class _SetupFlow(ConfigFlow):
     VERSION = 1
 
@@ -222,11 +192,9 @@ _FLOWS: dict[str, type[RepairsFlow]] = {
     FORM: _FormFlow,
     MENU: _MenuFlow,
     ABORT: _AbortFlow,
-    SUCCESS_REASON_ABORT: _SuccessReasonAbortFlow,
     HANDOFF: _HandoffFlow,
     HANDOFF_ABORT: _HandoffAbortFlow,
     PROGRESS: _ProgressFlow,
-    STEP_PLACEHOLDER: _StepPlaceholderFlow,
 }
 
 
@@ -268,15 +236,17 @@ async def fix_tools(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[UpdateTools]:
-    """``ha_manage_updates`` on a ``hass`` with Repairs and the test
-    integration loaded, every issue of ``_FLOWS`` and ``UNFIXABLE`` filed."""
+    """``ha_manage_updates`` on a ``hass`` with Repairs, Core's LLM tools
+    and the test integration loaded, every issue of ``_FLOWS`` and
+    ``UNFIXABLE`` filed."""
     answer_translations(hass)
     mock_flow_integration(hass, DOMAIN, tmp_path, monkeypatch, STRINGS)
     mock_platform(
         hass, f"{DOMAIN}.repairs", Mock(async_create_fix_flow=_create_fix_flow)
     )
-    assert await async_setup_component(hass, "repairs", {})
-    assert await async_setup_component(hass, DOMAIN, {})
+    # llm serves Core's fix-flow tools the component calls.
+    for domain in ("llm", "repairs", DOMAIN):
+        assert await async_setup_component(hass, domain, {})
     for issue_id in _FLOWS:
         raise_issue(hass, issue_id)
     raise_issue(hass, UNFIXABLE, fixable=False)

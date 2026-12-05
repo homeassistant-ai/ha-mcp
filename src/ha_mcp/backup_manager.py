@@ -2780,15 +2780,15 @@ async def _apply_and_verify(
         ) from err
     verification = await verify()
     if verification != "matched":
-        outcome = (
-            "verification is unavailable"
-            if verification == "unavailable"
-            else "verification did not match the snapshot"
-        )
+        outcome = "is unavailable" if verification == "unavailable" else "did not match"
+        ran = result if isinstance(result, dict) else {}
+        applied = ran.get("apply_status", "applied")
+        said = "was applied" if applied == "applied" else "may not have been applied"
         raise BackupRestoreError(
-            f"{label} restore was applied but {outcome}; inspect it before retrying",
-            apply_status="applied",
+            f"{label} restore {said}: verification {outcome}; inspect it first",
+            apply_status=applied,
             verification_status=verification,
+            **({"flow_end": ran["flow_end"]} if ran.get("flow_end") else {}),
         )
     return result
 

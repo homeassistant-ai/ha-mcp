@@ -18,9 +18,9 @@ from .component_api import (
     component_unusable_warning,
     get_component_caps,
 )
-from .config_entry_flow_errors import ReconfigureStatus
 from .core_contract import command_payload, include_core_contract
 from .helpers import (
+    APPLIED_BUT_UNVERIFIED,
     core_error_message,
     exception_to_structured_error,
     log_tool_usage,
@@ -174,7 +174,7 @@ class LogsManageTools:
                     "may have run",
                     context={
                         "action": action,
-                        "status": ReconfigureStatus.APPLIED_BUT_UNVERIFIED,
+                        "status": APPLIED_BUT_UNVERIFIED,
                     },
                     suggestions=[
                         "Do not repeat it automatically: a repeat can apply the "

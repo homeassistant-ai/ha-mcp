@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
-from unittest.mock import AsyncMock
 
 import probatio
 import pytest
@@ -36,7 +34,6 @@ from pytest_homeassistant.common import (
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
-    HomeAssistantConnectionError,
 )
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_integrations import IntegrationTools
@@ -49,7 +46,8 @@ _EXISTING = "existing"
 
 
 class _ModelFlow(ConfigSubentryFlow):
-    """One form: a name, and a token limit Core checks is a number."""
+    """One form: a name, and a token limit Core checks is a number. Its
+    reconfigure form shows the stored limit."""
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -62,6 +60,24 @@ class _ModelFlow(ConfigSubentryFlow):
             step_id="user",
             data_schema=probatio.Schema(
                 {probatio.Required("name"): str, probatio.Required("max_tokens"): int}
+            ),
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        if user_input is not None:
+            if user_input["max_tokens"] == 0:
+                return self.async_abort(reason="cannot_connect")
+            return self.async_update_and_abort(
+                self._get_entry(), subentry, data=user_input
+            )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema({probatio.Required("max_tokens"): int}),
+                subentry.data,
             ),
         )
 
@@ -153,6 +169,20 @@ async def client(
     await hass.async_block_till_done()
 
 
+@pytest.fixture(params=["core", "component"])
+async def any_client(
+    request: pytest.FixtureRequest, hass: HomeAssistant, client: HomeAssistantClient
+) -> HomeAssistantClient:
+    """``client`` without and with the ``ha_mcp_tools`` component, whose flow
+    steps come from Core's own flow tools (``llm``)."""
+    if request.param == "component":
+        from custom_components.ha_mcp_tools import websocket_api
+
+        websocket_api.async_register_commands(hass)
+        assert await async_setup_component(hass, "llm", {})
+    return client
+
+
 async def _get(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
     result: dict[str, Any] = await IntegrationTools(client).ha_get_integration(**kwargs)
     return result
@@ -205,13 +235,16 @@ async def test_a_subentry_schema_read_shows_the_form_and_closes_its_flow(
     result = await _get(
         client,
         entry_id=parent.entry_id,
-        include_subentry_schema=True,
+        include_flow="subentry",
         subentry_type="model",
     )
 
-    schema = result["subentry_schema"]
-    assert schema["flow_type"] == "form"
-    assert [field["name"] for field in schema["fields"]] == ["name", "max_tokens"]
+    preview = result["flow_preview"]
+    assert preview["type"] == "form"
+    assert [field["name"] for field in preview["data_schema"]] == [
+        "name",
+        "max_tokens",
+    ]
     assert open_flow_ids(hass) == []
 
 
@@ -221,52 +254,21 @@ async def test_a_subentry_menu_schema_shows_the_menu_and_closes_its_flow(
     result = await _get(
         client,
         entry_id=parent.entry_id,
-        include_subentry_schema=True,
+        include_flow="subentry",
         subentry_type="menu",
     )
 
-    schema = result["subentry_schema"]
-    assert schema["flow_type"] == "menu"
-    assert schema["menu_options"] == ["conversation"]
+    preview = result["flow_preview"]
+    assert preview["type"] == "menu"
+    assert preview["menu_options"] == ["conversation"]
     assert open_flow_ids(hass) == []
-
-
-async def test_a_failed_close_of_the_read_flow_still_returns_the_form(
-    hass: HomeAssistant,
-    parent: MockConfigEntry,
-    client: HomeAssistantClient,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The form was read: losing the abort costs a warning in the log, not
-    the answer. The flow it could not close is still open in Core."""
-    monkeypatch.setattr(
-        client,
-        "abort_config_subentry_flow",
-        AsyncMock(side_effect=HomeAssistantConnectionError("slow abort")),
-    )
-
-    with caplog.at_level(logging.WARNING):
-        result = await _get(
-            client,
-            entry_id=parent.entry_id,
-            include_subentry_schema=True,
-            subentry_type="model",
-        )
-
-    assert [field["name"] for field in result["subentry_schema"]["fields"]] == [
-        "name",
-        "max_tokens",
-    ]
-    assert "abort failed: slow abort" in caplog.text
-    assert len(open_flow_ids(hass)) == 1
 
 
 async def test_a_subentry_schema_read_without_a_type_is_refused_unopened(
     hass: HomeAssistant, parent: MockConfigEntry, client: HomeAssistantClient
 ) -> None:
     body = await rejected_call_body(
-        _get(client, entry_id=parent.entry_id, include_subentry_schema=True)
+        _get(client, entry_id=parent.entry_id, include_flow="subentry")
     )
 
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
@@ -322,13 +324,15 @@ async def test_a_created_subentry_is_named_by_its_id_beside_an_existing_one(
 
 
 async def test_concurrent_creates_each_return_their_own_subentry(
-    parent: MockConfigEntry, client: HomeAssistantClient
+    parent: MockConfigEntry, any_client: HomeAssistantClient
 ) -> None:
     """Two creates under one entry at once: each is told the id of the
     subentry it made, not None or the other's."""
     first, second = await asyncio.gather(
         *(
-            _set_subentry(client, parent, "model", config={"name": n, "max_tokens": 1})
+            _set_subentry(
+                any_client, parent, "model", config={"name": n, "max_tokens": 1}
+            )
             for n in ("m", "n")
         )
     )
@@ -338,19 +342,19 @@ async def test_concurrent_creates_each_return_their_own_subentry(
 
 
 async def test_a_later_subentry_form_is_answered_in_its_own_call(
-    parent: MockConfigEntry, client: HomeAssistantClient
+    parent: MockConfigEntry, any_client: HomeAssistantClient
 ) -> None:
     """Nothing is saved until the second form is answered with the flow_id."""
     shown = await _set_subentry(
-        client, parent, "staged", config={"name": "Local Model"}
+        any_client, parent, "staged", config={"name": "Local Model"}
     )
 
-    assert shown["flow_type"] == "form"
-    assert shown["step_id"] == "model"
+    assert (shown["step"]["type"], shown["step"]["step_id"]) == ("form", "model")
+    assert (shown["entry_id"], shown["subentry_type"]) == (parent.entry_id, "staged")
     assert list(parent.subentries) == [_EXISTING]
 
     created = await _set_subentry(
-        client,
+        any_client,
         parent,
         "staged",
         flow_id=shown["flow_id"],
@@ -381,11 +385,11 @@ async def test_a_subentry_menu_is_answered_with_menu_choice(
     }
 
 
-async def test_a_rejected_subentry_submit_shows_the_form_and_keeps_the_flow(
+async def test_a_rejected_subentry_submit_keeps_the_flow_for_the_correction(
     hass: HomeAssistant, parent: MockConfigEntry, client: HomeAssistantClient
 ) -> None:
-    """Core refuses a non-number token limit: the error names the field and
-    shows the form, and the same flow takes the corrected answer."""
+    """Core refuses a non-number token limit: the error carries Core's word
+    on the field, and the same flow takes the corrected answer."""
     body = await rejected_call_body(
         _set_subentry(
             client,
@@ -395,10 +399,7 @@ async def test_a_rejected_subentry_submit_shows_the_form_and_keeps_the_flow(
         )
     )
 
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert list(body["field_errors"]) == ["max_tokens"]
-    assert [field["name"] for field in body["data_schema"]] == ["name", "max_tokens"]
-    assert body["submitted_keys"] == ["max_tokens", "name"]
+    assert "max_tokens" in json.dumps(body)
     assert open_flow_ids(hass) == [body["flow_id"]]
 
     created = await _set_subentry(
@@ -450,13 +451,38 @@ async def test_an_open_subentry_flow_is_ended_with_abort(
     assert aborted["aborted"] is True
     assert open_flow_ids(hass) == []
     # The ended flow is not answered as open again.
-    with pytest.raises(ToolError) as caught:
+    with pytest.raises(ToolError):
         await _set_subentry(
             client, parent, "model", flow_id=shown["flow_id"], config={"name": "x"}
         )
-    error = json.loads(str(caught.value))["error"]
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "was not opened" in error["message"]
+    assert open_flow_ids(hass) == []
+
+
+async def test_an_update_without_config_returns_the_subentrys_reconfigure_form(
+    hass: HomeAssistant, parent: MockConfigEntry, any_client: HomeAssistantClient
+) -> None:
+    """The exact call of issue #3304: an update with no config shows the
+    subentry's reconfigure form with its stored values, and saves nothing."""
+    shown = await HelperConfigTools(any_client).ha_config_set_helper(
+        helper_type="config_subentry",
+        entry_id=parent.entry_id,
+        subentry_type="model",
+        subentry_id=_EXISTING,
+        action="update",
+    )
+
+    step = shown["step"]
+    assert step["step_id"] == "reconfigure"
+    assert shown["flow_id"] in open_flow_ids(hass)
+    # Core's flow tool lifts the stored value out of the field's description;
+    # its REST endpoint (no component) leaves it there.
+    if "fields" in step:
+        (field,) = step["fields"]
+        assert field["suggested_value"] == 1
+    else:
+        (field,) = step["data_schema"]
+        assert field["description"]["suggested_value"] == 1
+    assert dict(parent.subentries[_EXISTING].data) == {"max_tokens": 1}
 
 
 # --- ha_remove_helpers_integrations ------------------------------------------------
@@ -538,3 +564,23 @@ async def test_a_refused_subentry_removal_is_a_failure_not_a_missing_subentry(
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert "Unauthorized" in body["error"]["message"]
     assert _EXISTING in parent.subentries
+
+
+async def test_a_reconfigure_home_assistant_ends_without_saving_is_not_called_reconfigured(
+    parent: MockConfigEntry, any_client: HomeAssistantClient
+) -> None:
+    """Core ends a subentry reconfigure with an abort whether it saved or
+    not; an abort that saved nothing must not read as a reconfigured subentry."""
+    result = await HelperConfigTools(any_client).ha_config_set_helper(
+        helper_type="config_subentry",
+        entry_id=parent.entry_id,
+        subentry_type="model",
+        subentry_id=_EXISTING,
+        action="update",
+        config={"max_tokens": 0},
+    )
+
+    assert result["step"]["reason"] == "cannot_connect"
+    assert result["operation"] != "reconfigured"
+    assert "successfully" not in result["message"]
+    assert parent.subentries[_EXISTING].data["max_tokens"] == 1

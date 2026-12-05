@@ -252,12 +252,16 @@ async def _check_storage_mode_dashboard_collision(client: Any, yaml_path: str) -
     Only runs for yaml_path values starting with 'lovelace.dashboards.'.
     A WebSocket failure or unexpected response shape warns and skips the check
     (fail-open) so that a transient HA outage doesn't block dashboard creation.
+    The component's own error (it is outdated, or failed the read) is raised:
+    the check did not run.
     """
     if not yaml_path.startswith(_LOVELACE_DASHBOARD_PREFIX):
         return
     url_path = yaml_path[len(_LOVELACE_DASHBOARD_PREFIX) :]
     try:
         dashboards = await fetch_dashboards_list(client)
+    except ToolError:
+        raise
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "lovelace/dashboards/list WS query failed (%s); skipping collision check",

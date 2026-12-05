@@ -340,7 +340,7 @@ def tool_search_default(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _no_opened_flows() -> Iterator[None]:
     """Every test starts and ends with no integration flow opened by this server."""
-    from ha_mcp.tools.integration_flow_steps import reset_opened_flows
+    from ha_mcp.tools.flow_steps_rest import reset_opened_flows
 
     reset_opened_flows()
     yield

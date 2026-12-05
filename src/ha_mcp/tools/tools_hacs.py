@@ -58,7 +58,7 @@ _MANAGE_ACTIONS: dict[
     ),
     "accept_warning": (hacs_writes.accept_warning, {"confirm"}),
 }
-# The entry flows' steps go over Core's REST flow API.
+# The entry flows run through the flow driver, which takes the server's client.
 _FLOW_ACTIONS = {"connect_github", "set_download_source"}
 
 
@@ -213,8 +213,9 @@ class HacsTools:
         **Caveats:** ``info`` marks the repository as seen (Core clears its
         ``new`` flag) and may fetch it from GitHub. ``detect`` needs the
         accepted first-run warning and a connected GitHub account.
-        ``download_source`` opens and ends the Marketplace entry's options
-        flow, as the panel's "Download source" does.
+        ``download_source`` opens the Marketplace entry's options flow, as
+        the panel's "Download source" does, returns Home Assistant's form as
+        ``flow_preview`` and ends the flow.
         """
         try:
             socket = await self._socket()
@@ -421,12 +422,13 @@ class HacsTools:
         - Add a custom repository: ha_manage_hacs(action="add_repository", repository="owner/repo")
         - Read a repository at another version, installing nothing: ha_manage_hacs(action="set_version", repository_id="owner/repo", version="v1.2.0")
         - Accept the warning: ha_manage_hacs(action="accept_warning", confirm=True)
-        - Connect GitHub: ha_manage_hacs(action="connect_github"), then again with
-          the flow_id it returns for the URL and code the user enters on GitHub,
-          then again with flow_id once they did, for the outcome
+        - Connect GitHub: ha_manage_hacs(action="connect_github") returns Home
+          Assistant's first step and flow_id; again with flow_id for the step whose
+          description gives the URL and the code the user enters on GitHub; again
+          with flow_id once they did, for the outcome
         - Change the download source: ha_manage_hacs(action="set_download_source")
-          returns the form and flow_id; once the user chose, call again with
-          flow_id and config={"profile": "<their choice>"}
+          returns Home Assistant's form and flow_id; once the user chose, call
+          again with flow_id and config={"profile": "<their choice>"}
 
         **Caveats:** An installed integration loads after a Home Assistant
         restart, and a new dashboard card after a browser cache clear. The
@@ -437,7 +439,8 @@ class HacsTools:
         this server: ask whether they read it (Settings > Marketplace) before
         ``accept_warning``. Adding and detecting a repository also need a
         connected GitHub account. A saved download source reloads the
-        Marketplace, and the call waits for it.
+        Marketplace; with the ha_mcp_tools component the call waits for that
+        reload and returns the Marketplace's state as entry_state.
         """
         supplied = {
             "repository_id": repository_id,

@@ -4,13 +4,14 @@ When the component advertises ``config_entries``, one frame serves an entry's
 identity, options and subentries: no REST read and no options flow. Every miss
 of the component falls back to Core's REST list or single-entry read; a socket
 that cannot be opened falls back too, since those reads do not use it. A read
-never opens an options flow unless ``include_schema`` asks for the form (#2987),
-and never one of an ignored entry (#2927).
+never opens an options flow unless ``include_flow="options"`` asks for it
+(#2987), and never one of an ignored entry (#2927).
 
 The server's own client runs on a real ``hass``. The entries are
 ``MockConfigEntry`` rows of mock integrations whose config and options flows are
 Core's; Core answers the component's command, the REST reads and the flows.
-Spies on the client's calls record which of them the tool made.
+Spies on the client's calls and on Core's options flow manager record which of
+them the tool made.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple, cast
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import voluptuous as vol
@@ -59,7 +60,7 @@ from ha_mcp.tools.component_config_entries import (
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from ._client_spies import sent_commands
-from ._mock_flow_integration import answer_translations
+from ._mock_flow_integration import answer_translations, loaded
 from ._routing_core import held_command, invalidations, pooled_socket, sent_frames
 from ._tool_errors import error_of
 
@@ -130,7 +131,7 @@ class Spies(NamedTuple):
     rest: AsyncMock
     single: AsyncMock
     start_flow: AsyncMock
-    abort_flow: AsyncMock
+    abort_flow: MagicMock
     subentries: AsyncMock
 
     def rest_lists(self) -> list[dict[str, Any] | None]:
@@ -156,7 +157,11 @@ def integrations(
     ):
         mock_integration(
             hass,
-            MockModule(domain, partial_manifest={"integration_type": integration_type}),
+            MockModule(
+                domain,
+                partial_manifest={"integration_type": integration_type},
+                async_setup_entry=AsyncMock(return_value=None),
+            ),
         )
         mock_platform(hass, f"{domain}.config_flow", None)
     with (
@@ -172,9 +177,10 @@ def integrations(
 async def core(
     hass: HomeAssistant, core_client: HomeAssistantClient, integrations: None
 ) -> None:
-    """Core's config API, log levels and flow strings, without the component."""
-    assert await async_setup_component(hass, "config", {})
-    assert await async_setup_component(hass, "logger", {})
+    """Core's config API, log levels, flow strings and (``llm``) its own flow
+    tools, without the component."""
+    for domain in ("config", "logger", "llm"):
+        assert await async_setup_component(hass, domain, {})
     answer_translations(hass)
 
 
@@ -195,7 +201,10 @@ def _entry(
 
 
 @contextmanager
-def _spies(client: HomeAssistantClient) -> Iterator[Spies]:
+def _spies(client: HomeAssistantClient, hass: HomeAssistant) -> Iterator[Spies]:
+    """Spies on the client's reads and on Core's options flow manager, which
+    every route to an options flow reaches."""
+    options = hass.config_entries.options
     with (
         patch.object(
             client, "guarded_request", AsyncMock(wraps=client.guarded_request)
@@ -204,10 +213,10 @@ def _spies(client: HomeAssistantClient) -> Iterator[Spies]:
             client, "get_config_entry", AsyncMock(wraps=client.get_config_entry)
         ) as single,
         patch.object(
-            client, "start_options_flow", AsyncMock(wraps=client.start_options_flow)
+            options, "async_init", AsyncMock(wraps=options.async_init)
         ) as start_flow,
         patch.object(
-            client, "abort_options_flow", AsyncMock(wraps=client.abort_options_flow)
+            options, "async_abort", MagicMock(wraps=options.async_abort)
         ) as abort_flow,
         patch.object(
             client,
@@ -240,7 +249,7 @@ async def test_one_entry_is_one_component_frame_and_opens_no_options_flow(
     entry = _entry(hass)
     socket = await pooled_socket(client)
 
-    with _spies(client) as spies, sent_commands(socket) as sent:
+    with _spies(client, hass) as spies, sent_commands(socket) as sent:
         resp = await _get(client, entry_id=entry.entry_id)
 
     assert resp["success"] is True
@@ -248,7 +257,7 @@ async def test_one_entry_is_one_component_frame_and_opens_no_options_flow(
     assert resp["entry"]["domain"] == OPTIONS
     assert resp["entry"]["options"] == {"discovery": True}
     spies.start_flow.assert_not_awaited()
-    spies.abort_flow.assert_not_awaited()
+    spies.abort_flow.assert_not_called()
     spies.single.assert_not_awaited()
     # Subentries were not asked for, so they are not returned.
     assert "subentries" not in resp["entry"]
@@ -272,7 +281,7 @@ async def test_an_entrys_subentries_come_from_the_component_frame(
         ],
     )
 
-    with _spies(client) as spies:
+    with _spies(client, hass) as spies:
         resp = await _get(client, entry_id=entry.entry_id, include_subentries=True)
 
     assert resp["subentry_count"] == 1
@@ -286,28 +295,27 @@ async def test_an_entrys_subentries_come_from_the_component_frame(
     spies.start_flow.assert_not_awaited()
 
 
-async def test_a_schema_read_keeps_the_component_options(
+async def test_an_options_preview_keeps_the_component_options(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """The form is only for the schema: its suggested value must not replace
-    the stored options the component returned."""
-    entry = _entry(hass, domain=STALE)
+    """The previewed form's suggested value must not replace the stored
+    options the component returned."""
+    entry = await loaded(hass, _entry(hass, domain=STALE))
 
-    with _spies(client) as spies:
-        resp = await _get(client, entry_id=entry.entry_id, include_schema=True)
+    with _spies(client, hass) as spies:
+        resp = await _get(client, entry_id=entry.entry_id, include_flow="options")
 
     assert resp["entry"]["options"] == {"discovery": True}
-    assert resp["options_schema"]["flow_type"] == "form"
-    (field,) = resp["options_schema"]["fields"]
-    assert (field["name"], field["current"]) == ("discovery", False)
-    assert (spies.start_flow.await_count, spies.abort_flow.await_count) == (1, 1)
-    spies.single.assert_not_awaited()
+    (field,) = resp["flow_preview"]["fields"]
+    assert (field["name"], field["suggested_value"]) == ("discovery", False)
+    assert (spies.start_flow.await_count, spies.abort_flow.call_count) == (1, 1)
 
 
 async def test_an_entry_the_component_does_not_have_is_not_found(
+    hass: HomeAssistant,
     client: HomeAssistantClient,
 ) -> None:
-    with _spies(client) as spies, pytest.raises(ToolError) as exc:
+    with _spies(client, hass) as spies, pytest.raises(ToolError) as exc:
         await _get(client, entry_id="ghost")
 
     assert "ghost" in str(exc.value)
@@ -321,7 +329,7 @@ async def test_an_empty_entry_id_is_not_found_never_the_first_entry(
     socket = await pooled_socket(client)
 
     with (
-        _spies(client) as spies,
+        _spies(client, hass) as spies,
         sent_commands(socket) as sent,
         pytest.raises(ToolError),
     ):
@@ -334,17 +342,18 @@ async def test_an_empty_entry_id_is_not_found_never_the_first_entry(
 async def test_without_the_component_an_entry_comes_from_core_and_its_form(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:
-    """include_schema reads the options from the options form."""
+    """include_flow="options" reads the options from the options form."""
     entry = _entry(hass)
     socket = await pooled_socket(core_client)
 
-    with _spies(core_client) as spies, sent_commands(socket) as sent:
-        resp = await _get(core_client, entry_id=entry.entry_id, include_schema=True)
+    with _spies(core_client, hass) as spies, sent_commands(socket) as sent:
+        resp = await _get(core_client, entry_id=entry.entry_id, include_flow="options")
 
     assert resp["entry"]["entry_id"] == entry.entry_id
     assert resp["entry"]["options"]["discovery"] is True
-    assert spies.single.await_count == 1
-    assert "warnings" not in resp
+    spies.single.assert_awaited()
+    # Only the note that Core's raw step lacks what the component adds.
+    assert all("ha_mcp_tools" in w for w in resp["warnings"])
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 
@@ -355,7 +364,10 @@ async def test_a_component_without_the_command_is_invalidated_and_core_serves(
     assert await component_api.get_component_caps(client) is not None
     monkeypatch.delitem(hass.data["websocket_api"], WS_CONFIG_ENTRIES)
 
-    with _spies(client) as spies, invalidations(component_config_entries) as invalidate:
+    with (
+        _spies(client, hass) as spies,
+        invalidations(component_config_entries) as invalidate,
+    ):
         resp = await _get(client, entry_id=entry.entry_id)
 
     assert resp["entry"]["entry_id"] == entry.entry_id
@@ -370,7 +382,7 @@ async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
 
     async with held_command(hass, client, WS_CONFIG_ENTRIES):
         with (
-            _spies(client) as spies,
+            _spies(client, hass) as spies,
             invalidations(component_config_entries) as invalidate,
         ):
             resp = await _get(client, entry_id=entry.entry_id)
@@ -394,7 +406,7 @@ async def test_an_unreachable_component_socket_falls_back_to_the_rest_read(
             "get_websocket_client",
             AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
         ),
-        _spies(client) as spies,
+        _spies(client, hass) as spies,
         invalidations(component_config_entries) as invalidate,
     ):
         resp = await _get(client, entry_id=entry.entry_id)
@@ -414,7 +426,7 @@ async def test_a_list_with_options_is_one_component_frame(
     second = _entry(hass, domain=PLAIN, options={"bridge": "x"})
     socket = await pooled_socket(client)
 
-    with _spies(client) as spies, sent_commands(socket) as sent:
+    with _spies(client, hass) as spies, sent_commands(socket) as sent:
         resp = await _get(client, include_options=True)
 
     by_id = {e["entry_id"]: e for e in resp["entries"]}
@@ -437,7 +449,7 @@ async def test_a_list_without_options_omits_options_and_subentries(
         ],
     )
 
-    with _spies(client) as spies:
+    with _spies(client, hass) as spies:
         resp = await _get(client)
 
     assert [e["entry_id"] for e in resp["entries"]] == [entry.entry_id]
@@ -466,7 +478,7 @@ async def test_without_the_component_core_lists_the_entries(
     entry = _entry(hass, domain=PLAIN)
     socket = await pooled_socket(core_client)
 
-    with _spies(core_client) as spies, sent_commands(socket) as sent:
+    with _spies(core_client, hass) as spies, sent_commands(socket) as sent:
         resp = await _get(core_client)
 
     assert [e["entry_id"] for e in resp["entries"]] == [entry.entry_id]
@@ -493,7 +505,7 @@ async def test_the_legacy_list_passes_the_domain_filter_to_core(
     _entry(hass, domain=OPTIONS)
     plain = _entry(hass, domain=PLAIN)
 
-    with _spies(core_client) as spies:
+    with _spies(core_client, hass) as spies:
         resp = await _get(core_client, domain=" FLOW_PLAIN ")
 
     assert spies.rest_lists() == [{"domain": PLAIN}]
@@ -529,7 +541,7 @@ async def test_a_blank_filter_is_rejected_before_any_read(
     socket = await pooled_socket(core_client)
 
     with (
-        _spies(core_client) as spies,
+        _spies(core_client, hass) as spies,
         sent_commands(socket) as sent,
         pytest.raises(ToolError) as exc,
     ):
@@ -552,7 +564,7 @@ async def test_the_legacy_list_passes_the_integration_type_to_core(
     service = _entry(hass, domain=SERVICE)
     domain = SERVICE if by_domain else None
 
-    with _spies(core_client) as spies:
+    with _spies(core_client, hass) as spies:
         resp = await _get(core_client, domain=domain, integration_type="service")
 
     expected = (
@@ -577,7 +589,7 @@ async def test_an_older_component_list_keeps_the_rows_core_matches_for_a_type(
     domain = SERVICE if by_domain else None
     socket = await pooled_socket(client)
 
-    with _spies(client) as spies, sent_commands(socket) as sent:
+    with _spies(client, hass) as spies, sent_commands(socket) as sent:
         resp = await _get(
             client, domain=domain, integration_type="service", include_options=True
         )
@@ -627,7 +639,7 @@ async def test_the_integration_type_is_ignored_with_a_warning_for_one_entry(
         component_ws_api.async_register_commands(hass)
     entry = _entry(hass, domain=PLAIN)
 
-    with _spies(core_client) as spies:
+    with _spies(core_client, hass) as spies:
         resp = await _get(
             core_client, entry_id=entry.entry_id, integration_type="service"
         )
@@ -652,7 +664,7 @@ async def test_an_ignored_entry_without_the_component_is_not_probed(
 ) -> None:
     entry = _ignored(hass)
 
-    with _spies(core_client) as spies:
+    with _spies(core_client, hass) as spies:
         resp = await _get(core_client, entry_id=entry.entry_id)
 
     spies.start_flow.assert_not_awaited()
@@ -661,7 +673,7 @@ async def test_an_ignored_entry_without_the_component_is_not_probed(
     assert "warnings" not in resp
 
 
-async def test_a_not_loaded_entry_that_is_not_ignored_keeps_its_schema_read(
+async def test_a_not_loaded_entry_that_is_not_ignored_keeps_its_options_preview(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:
     """The gate keys on the source, not the state: a not-loaded user entry's
@@ -669,24 +681,11 @@ async def test_a_not_loaded_entry_that_is_not_ignored_keeps_its_schema_read(
     entry = _entry(hass)
     assert entry.state.value == "not_loaded"
 
-    with _spies(core_client) as spies:
-        resp = await _get(core_client, entry_id=entry.entry_id, include_schema=True)
+    with _spies(core_client, hass) as spies:
+        resp = await _get(core_client, entry_id=entry.entry_id, include_flow="options")
 
     assert spies.start_flow.await_count == 1
     assert resp["entry"]["supports_options"] is True
-
-
-async def test_an_ignored_entrys_schema_read_without_the_component_opens_no_flow(
-    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
-) -> None:
-    entry = _ignored(hass)
-
-    with _spies(core_client) as spies:
-        resp = await _get(core_client, entry_id=entry.entry_id, include_schema=True)
-
-    spies.start_flow.assert_not_awaited()
-    assert "options_schema" not in resp
-    assert "warnings" not in resp
 
 
 async def test_ignored_entries_in_a_legacy_list_are_not_probed(
@@ -695,7 +694,7 @@ async def test_ignored_entries_in_a_legacy_list_are_not_probed(
     _ignored(hass)
     _ignored(hass)
 
-    with _spies(core_client) as spies:
+    with _spies(core_client, hass) as spies:
         resp = await _get(core_client, include_options=True)
 
     spies.start_flow.assert_not_awaited()
@@ -704,24 +703,25 @@ async def test_ignored_entries_in_a_legacy_list_are_not_probed(
     assert "warnings" not in resp
 
 
-async def test_an_ignored_entrys_schema_read_through_the_component_opens_no_flow(
-    hass: HomeAssistant, client: HomeAssistantClient
+@pytest.mark.parametrize("component", [False, True], ids=["core", "component"])
+async def test_an_ignored_entrys_options_preview_is_refused_and_opens_no_flow(
+    hass: HomeAssistant, core: None, core_client: HomeAssistantClient, component: bool
 ) -> None:
+    if component:
+        component_ws_api.async_register_commands(hass)
     entry = _ignored(hass)
 
-    with _spies(client) as spies:
-        resp = await _get(client, entry_id=entry.entry_id, include_schema=True)
+    with _spies(core_client, hass) as spies, pytest.raises(ToolError) as exc:
+        await _get(core_client, entry_id=entry.entry_id, include_flow="options")
 
     spies.start_flow.assert_not_awaited()
-    assert resp["entry"]["supports_options"] is False
-    assert "options_schema" not in resp
-    assert "warnings" not in resp
+    assert "ignored" in error_of(exc)["message"]
 
 
 # --- a read opens no options flow (#2987) --------------------------------------------
 # An options flow's first step is the integration's own code and may act: Sonoff
 # LAN logs in to its cloud there, which ends the session the integration runs on.
-# Only include_schema=True, which asks for the form, opens one.
+# Only include_flow="options", which asks for the form, opens one.
 
 
 async def test_reading_an_entry_without_the_component_opens_no_options_flow(
@@ -729,7 +729,7 @@ async def test_reading_an_entry_without_the_component_opens_no_options_flow(
 ) -> None:
     entry = _entry(hass)
 
-    with _spies(core_client) as spies:
+    with _spies(core_client, hass) as spies:
         resp = await _get(core_client, entry_id=entry.entry_id)
 
     spies.start_flow.assert_not_awaited()
@@ -743,7 +743,7 @@ async def test_listing_options_without_the_component_opens_no_options_flow(
     _entry(hass)
     _entry(hass)
 
-    with _spies(core_client) as spies:
+    with _spies(core_client, hass) as spies:
         resp = await _get(core_client, domain=OPTIONS)
 
     spies.start_flow.assert_not_awaited()
@@ -761,7 +761,7 @@ async def test_redact_secrets_withholds_options_without_opening_the_options_flow
         {"entry_id": entry.entry_id} if single else {"include_options": True}
     )
 
-    with _spies(client) as spies:
+    with _spies(client, hass) as spies:
         resp = await _get(client, **call)
 
     shown = resp["entry"] if single else resp["entries"][0]
@@ -786,15 +786,17 @@ async def test_redact_secrets_leaves_the_options_of_an_entry_without_a_flow(
     assert "1 entry" in resp["warnings"][0]
 
 
-async def test_a_schema_read_under_redact_secrets_opens_the_options_flow_once(
+async def test_an_options_preview_under_redact_secrets_opens_the_flow_once(
     hass: HomeAssistant, client: HomeAssistantClient, redact_on: None
 ) -> None:
     """The flow's first step may act, so the form that is described is also
     the one that names the password fields."""
-    entry = _entry(hass, options={"api_key": "sk-LIVEFLOWSECRET", "host": "1.2.3.4"})
+    entry = await loaded(
+        hass, _entry(hass, options={"api_key": "sk-LIVEFLOWSECRET", "host": "1.2.3.4"})
+    )
 
-    with _spies(client) as spies:
-        resp = await _get(client, entry_id=entry.entry_id, include_schema=True)
+    with _spies(client, hass) as spies:
+        resp = await _get(client, entry_id=entry.entry_id, include_flow="options")
 
     assert spies.start_flow.await_count == 1
     assert resp["entry"]["options"] == {"api_key": REDACTED_SET, "host": "1.2.3.4"}

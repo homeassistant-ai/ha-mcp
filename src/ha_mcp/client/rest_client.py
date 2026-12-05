@@ -109,7 +109,7 @@ class SceneResolution:
     it is disabled; ``leftover``: the component named only entries Core no
     longer loads, ``scene.<id>`` among them (a removed YAML scene);
     ``id_unchecked``: a bare id that fell back to itself, no component answer
-    checking it (none, no ``entity_lookup_loaded``, no reply, no ``loaded``).
+    checking it (none, no reply, no ``loaded``).
     """
 
     storage_key: str
@@ -1728,32 +1728,6 @@ class HomeAssistantClient:
                 status_code=500,
             )
         return [dict(entry) for entry in entries if isinstance(entry, dict)]
-
-    async def _list_registry(self, ws_type: str, label: str) -> list[dict[str, Any]]:
-        """Read a registry list, raising rather than returning a partial one.
-
-        Callers use "empty" to mean the entry genuinely has nothing registered,
-        so a malformed response must never degrade to [].
-        """
-        response = await self.send_websocket_message({"type": ws_type})
-        result: Any = response.get("result") if isinstance(response, dict) else None
-        if not isinstance(result, list) or not all(
-            isinstance(item, dict) for item in result
-        ):
-            detail = response.get("error") if isinstance(response, dict) else response
-            raise HomeAssistantAPIError(
-                f"Unexpected response from {label} registry API: {detail!r}",
-                status_code=500,
-            )
-        return [dict(item) for item in result]
-
-    async def list_entity_registry(self) -> list[dict[str, Any]]:
-        """List Home Assistant's entity registry through the official WebSocket API."""
-        return await self._list_registry("config/entity_registry/list", "entity")
-
-    async def list_device_registry(self) -> list[dict[str, Any]]:
-        """List Home Assistant's device registry through the official WebSocket API."""
-        return await self._list_registry("config/device_registry/list", "device")
 
     async def get_config_entry(self, entry_id: str) -> dict[str, Any]:
         """Get one config entry; see :mod:`.config_entry_read` for the routes.

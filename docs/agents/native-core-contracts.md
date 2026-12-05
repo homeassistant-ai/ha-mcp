@@ -275,7 +275,7 @@ and WebSocket entry reads carry no `options` and Core has no read API for
 them, so without the component `ha_get_integration` returns an entry that has
 an options flow without `options` and says so in `warnings`.
 `ha_get_integration` opens an entry's options flow only when the caller asks
-for its form (`include_schema`), as the frontend opens it only when the user
+for its form (`include_flow="options"`), as the frontend opens it only when the user
 chooses Configure: the flow's first step is the integration's own code and may
 act (#2987). Only that form marks which fields are passwords, so under
 `redact_secrets` a read that does not ask for it withholds every option value
@@ -299,11 +299,15 @@ Core's is renamed, flattened or filtered on the way. An installation without
 the component gets what Core's REST or WebSocket API serves, as served, and a
 warning that the rest needs the component.
 
-Home Assistant's flows (config, options, reconfigure, subentry) are answered
-one step per tool call, as the frontend's dialog runs them: the tool returns
-Core's step (a form's fields with Core's help text, or a menu's options) and
-its `flow_id`, takes that one step's answer, and returns Core's next step
-(`integration_flow_steps`). Do not pack a flow's steps into one payload or
+Home Assistant's flows (config, options, reconfigure, subentry, a Repairs fix
+flow) are answered one step per tool call, as the frontend's dialog runs them:
+the tool returns Core's step and its `flow_id`, takes that one step's answer,
+and returns Core's next step (`integration_flow_steps`). The component's
+`ha_mcp_tools/flow_step` bridge (capability `flow_step`) starts, answers,
+inspects and aborts a flow with Core's own flow tools (`config__start_flow`,
+`config__configure_flow`, `repairs__start_fix_flow`,
+`repairs__configure_fix_flow`), so the step's fields, texts, errors and
+refusals are Core's. Do not pack a flow's steps into one payload or
 walk it on the server: which step follows, what a form declares and what is
 valid are Core's to say, so a key a form does not declare is sent and refused
 by Core. A caller that already knows a flow's forms may pass their answers as
@@ -316,16 +320,20 @@ helper flows) the component's `ha_mcp_tools/flow_outline` bridge (capability
 and a form response lists them as `later_forms`; a form or next step Core
 computes from the answers is marked as such, never evaluated or copied.
 A `flow_id` continues only the flow opened for
-the call's target; one the server no longer holds (it restarted, or Core
-opened the flow itself) is bound by Core's own record of the flow, read
-through the component's `ha_mcp_tools/flow_record` bridge (capability
-`flow_record`). Without the component, a flow Core lists in
-`config_entries/flow/progress` (the flows no user started) is bound from that
-row, and any other is refused. The one thing the dialog does that Core does not is post back the
-values an edit form shows; Core drops a stored optional value a submit leaves
-out, so a submit to an options or reconfigure form goes over those values
-(`config_entry_flow_form`). A backup restore is the exception: it replays a
-stored snapshot into the flow's forms and is verified by readback.
+the call's target, judged by Core's own record of the flow, which the bridge
+returns with every step. Without the component, the server remembers the
+flows it opened, a flow Core lists in `config_entries/flow/progress` (the
+flows no user started) is bound from that row, and any other is refused. The
+one thing the dialog does that Core does not is post back the values an edit
+form shows. An options flow replaces what is stored with what a submit
+carries (other edit flows store what their integration writes), and Core's own
+flow tool sends a partial answer as given, so a one-field edit can reset the
+fields left out. A submit to a form that edits something existing therefore
+goes over the values the form shows (`config_entry_flow_form`). A step Core
+returns is returned whatever its type: a progress step is not waited on, and
+an abort's reason is not classified. A backup restore is the exception to
+one step per call: it replays a stored snapshot into the flow's forms and is
+verified by readback.
 
 Some API meanings are not discoverable as schemas: Core declares Energy
 statistic references as plain strings. The optional metadata enrichment uses

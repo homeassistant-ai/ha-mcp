@@ -496,7 +496,7 @@ async def _assert_mcp_tools_available(client: Any) -> None:
     Must be called within a try block that handles API errors via
     exception_to_structured_error, so connection failures are classified
     correctly rather than masked as COMPONENT_NOT_INSTALLED. ``get_component_caps``
-    returns None (not raises) on a transport failure, so the live
+    returns None (not raises) when Home Assistant was not reached, so the live
     ``get_services()`` probe still surfaces the connection error to that handler
     (a raise is never memoized — only a verdict is).
     """

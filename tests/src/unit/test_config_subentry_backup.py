@@ -59,8 +59,9 @@ PLANE = {"declination": 30, "azimuth": 180, "modules_power": 1200}
 class PlaneFlow(ConfigSubentryFlow):
     """A plane: its fields, a ``name`` that becomes the title when the entry's
     ``form`` is ``named``, a create that aborts for ``aborts``, a last form
-    for ``last_step``, and a stored ``model`` the integration keeps for
-    ``keeps_model``."""
+    for ``last_step``, a stored ``model`` the integration keeps for
+    ``keeps_model``, a reconfigure that ends with its own abort reason for
+    ``own_reason``, and one that refuses without saving for ``refuses``."""
 
     def _form(self) -> str:
         form: str = self._get_entry().data.get("form", "named")
@@ -98,6 +99,12 @@ class PlaneFlow(ConfigSubentryFlow):
         title = data.pop("name", subentry.title)
         if self._form() == "keeps_model":
             data["model"] = subentry.data["model"]
+        if self._form() == "refuses":
+            return self.async_abort(reason="planes_locked")
+        if self._form() == "own_reason":
+            return self.async_update_and_abort(
+                self._get_entry(), subentry, data=data, title=title, reason="moved"
+            )
         return self.async_update_and_abort(
             self._get_entry(), subentry, data=data, title=title
         )
@@ -336,6 +343,44 @@ async def test_an_edited_subentry_is_restored_through_its_reconfigure_flow(
     assert result["safety_backup"] is not None
     assert _planes(hass) == {"s1": ("Kitchen", PLANE)}
     abort.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_reconfigure_ending_with_the_integrations_own_reason_is_restored(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Core lets a subentry reconfigure end with any abort reason; the
+    readback, not the reason, says whether the snapshot came back."""
+    _entry(hass, form="own_reason", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _edit_s1(hass, "Kitchen", {**PLANE, "modules_power": 900})
+
+    await manager.restore_snapshot(name)
+
+    assert _planes(hass) == {"s1": ("Kitchen", PLANE)}
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_reconfigure_core_ends_without_saving_names_its_reason(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """The readback finds the edit still there, and the failure says how
+    Home Assistant ended the flow."""
+    _entry(hass, form="refuses", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    edited = {**PLANE, "modules_power": 900}
+    _edit_s1(hass, "Kitchen", edited)
+
+    with pytest.raises(bm.BackupRestoreError) as failed:
+        await manager.restore_snapshot(name)
+
+    assert failed.value.outcome["verification_status"] == "mismatched"
+    assert failed.value.outcome["apply_status"] == "unknown"
+    assert "may not have been applied" in str(failed.value)
+    assert failed.value.outcome["flow_end"]["reason"] == "planes_locked"
+    assert _planes(hass) == {"s1": ("Kitchen", edited)}
 
 
 @pytest.mark.usefixtures("planes")

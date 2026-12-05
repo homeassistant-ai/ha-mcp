@@ -147,17 +147,6 @@ the info handshake carries no capability entry:
   earlier answers is marked, not evaluated. On Home Assistant 2026.12 each
   declared form's fields carry Core's labels and help text, from Core's flow
   formatter. See ``flow_outline.py``.
-* ``ha_mcp_tools/flow_format`` — a flow step as Home Assistant 2026.12's
-  ``llm.flow.format_result`` formats it (titles, field labels and help, errors,
-  menu labels, progress, create-entry and abort texts), with the translations
-  Core's own config and repairs tools use.
-  See ``flow_format.py``.
-* ``ha_mcp_tools/flow_record`` — what a config, options, subentry or Repairs
-  fix flow in progress was started for (its handler, source, entry and issue
-  anchors), read from the flow manager that holds it. Core's flow endpoints
-  do not report it, and the server binds a ``flow_id`` it did not open itself
-  (it restarted, or Core opened the flow, as it opens a reauth flow) to a
-  call's target with it. See ``flow_record.py``.
 * ``ha_mcp_tools/flow_step`` — starts, inspects, answers or aborts a config,
   options, reconfigure, subentry or Repairs fix flow through Core's own flow
   tools of its Home Assistant LLM API, called in process as the connection's
@@ -435,9 +424,7 @@ from .. import (
     energy_suggestions,
     entity_restore,
     fault_log,
-    flow_format,
     flow_outline,
-    flow_record,
     flow_step,
     helper_collections,
     history_page,
@@ -640,8 +627,6 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *core_contract.command_specs(vol),
         *todo_items.command_specs(vol),
         *update_entities.command_specs(vol),
-        *flow_record.command_specs(vol),
-        *flow_format.command_specs(vol),
         *flow_outline.command_specs(vol),
         *flow_step.command_specs(vol),
         *scene_editor.command_specs(vol),

@@ -1518,6 +1518,7 @@ dev = [
     { name = "aiousbwatcher" },
     { name = "ast-grep-cli" },
     { name = "av" },
+    { name = "cronsim" },
     { name = "docker" },
     { name = "gazetteer-matcher" },
     { name = "ha-ffmpeg" },
@@ -1542,6 +1543,7 @@ dev = [
     { name = "openai" },
     { name = "pygbl" },
     { name = "pymicro-vad" },
+    { name = "pyotp" },
     { name = "pyroute2" },
     { name = "pyspeex-noise" },
     { name = "pytest" },
@@ -1618,6 +1620,7 @@ dev = [
     { name = "aiousbwatcher", specifier = "==1.1.2" },
     { name = "ast-grep-cli", specifier = ">=0.42.0" },
     { name = "av", specifier = "==19.0.2" },
+    { name = "cronsim", specifier = "==2.8" },
     { name = "docker", specifier = ">=7.1.0" },
     { name = "gazetteer-matcher", specifier = "==1.1.0" },
     { name = "ha-ffmpeg", specifier = "==3.2.2" },
@@ -1642,6 +1645,7 @@ dev = [
     { name = "openai", specifier = "==3.26.0" },
     { name = "pygbl", specifier = "==1.2.0" },
     { name = "pymicro-vad", specifier = "==1.0.1" },
+    { name = "pyotp", specifier = "==2.10.0" },
     { name = "pyroute2", specifier = "==0.9.6" },
     { name = "pyspeex-noise", specifier = "==1.0.2" },
     { name = "pytest", specifier = ">=8.4.2" },
@@ -3155,6 +3159,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3f/e8/7325d258199b159eb2c03fe32107533e2832e70e63f4fb88a6aa00023201/pyopenssl-26.4.0.tar.gz", hash = "sha256:28dfcce0162b9211413e26dfbfdf1d24317fbeba18fc93c12400a1856b2a0bc7", size = 182046, upload-time = "2026-08-01T19:50:50.512Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/ad/2cf6d3fa2fae5c79e1ed9960c0d42badd0f94d81dd12b50604cdc839e648/pyopenssl-26.4.0-py3-none-any.whl", hash = "sha256:f0eb0cb2d581d3ad2b9c489468485e7f2ab6727d08401bcf9d824c3caddf3c1c", size = 56026, upload-time = "2026-08-01T19:50:48.94Z" },
+]
+
+[[package]]
+name = "pyotp"
+version = "2.10.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/2d/c6/c5d96a86fd0bf6fa1bbb5c5c341ff3208638b692727a683c8289068d9a11/pyotp-2.10.0.tar.gz", hash = "sha256:d01e9703443616b03c57c700b5cbffd56a1f929c1b0f8f03131bc78c1fca9d3f", size = 18625, upload-time = "2026-06-14T03:48:49.221Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/33/7b83bde70eddaaaaef487751a9c3a5cc0c0be54620ded0e120ebdc401ff9/pyotp-2.10.0-py3-none-any.whl", hash = "sha256:1df2f6a1bcc3bb0716172a5215ddc2f8c7c7fd26a13df9927d52e1746934836c", size = 13768, upload-time = "2026-06-14T03:48:47.831Z" },
 ]
 
 [[package]]

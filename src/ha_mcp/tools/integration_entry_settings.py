@@ -19,10 +19,14 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import refuse_component_entry
-from .config_entry_flow_errors import ReconfigureStatus
 from .config_flows_in_progress import ignore_flow, reject_ignore_conflicts
 from .core_contract import command_payload
-from .helpers import raise_core_refusal, raise_tool_error, validate_identifier_not_empty
+from .helpers import (
+    APPLIED_BUT_UNVERIFIED,
+    raise_core_refusal,
+    raise_tool_error,
+    validate_identifier_not_empty,
+)
 
 
 async def set_entry_settings_or_ignore(
@@ -217,6 +221,6 @@ def _raise_no_answer(
                 else "Read the entry back with ha_get_integration(entry_id=...) "
                 "before retrying."
             ],
-            context={**context, "status": ReconfigureStatus.APPLIED_BUT_UNVERIFIED},
+            context={**context, "status": APPLIED_BUT_UNVERIFIED},
         )
     )
