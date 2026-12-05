@@ -820,12 +820,11 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         # The radio and the command's fields are sent only with the
         # inspected ``command``, whose writes are blocked before they run,
         # so none is independently write-capable. ``listen`` only decides
-        # how long a sent command's events are collected; ``confirm`` only
-        # unlocks commands that are all writes.
-        "radio",
-        "data",
-        "listen",
-        "confirm",
+        # how long a sent command's events are collected and ``timeout`` how
+        # long answers are waited for (the command's, and for a fabric
+        # removal the diagnostics read before it); ``confirm`` only unlocks
+        # commands that are all writes.
+        *("radio", "data", "listen", "timeout", "confirm"),
     },
     "ha_manage_updates": {
         # Targets and payloads of the write actions (install, skip, set_channel,
