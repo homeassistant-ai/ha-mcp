@@ -504,29 +504,40 @@ class TestYamlConfigOperations:
     async def test_add_packages_only_key_to_package_file(
         self, mcp_client_with_yaml_config, key, content, reload_service
     ):
-        """automation/script/scene each accepted in a package file with native reload."""
+        """automation/script/scene each accepted in a package file and reloaded.
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await call_set_yaml_confirmed(
-                mcp,
-                {
-                    "yaml_path": key,
-                    "action": "add",
-                    "content": content,
-                    "file": f"custom_packages/e2e_test_{key}.yaml",
-                },
-            )
-            assert data.get("success") is True, (
-                f"{key} add to package should succeed: {data}"
-            )
-            assert data.get("action") == "add"
-            assert data.get("post_action") == "reload_available", (
-                f"{key} should be reload_available: {data}"
-            )
-            assert data.get("reload_service") == reload_service, (
-                f"reload_service should be {reload_service}: {data}"
-            )
-            logger.info("Successfully added %s to package file", key)
+        The reload loads the item, so the key is removed afterwards.
+        """
+
+        file = f"custom_packages/e2e_test_{key}.yaml"
+        try:
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await call_set_yaml_confirmed(
+                    mcp,
+                    {
+                        "yaml_path": key,
+                        "action": "add",
+                        "content": content,
+                        "file": file,
+                    },
+                )
+                assert data.get("success") is True, (
+                    f"{key} add to package should succeed: {data}"
+                )
+                assert data.get("action") == "add"
+                assert data.get("post_action") == "reload_performed", (
+                    f"{key} should be reloaded: {data}"
+                )
+                assert data.get("reload_service") == reload_service, (
+                    f"reload_service should be {reload_service}: {data}"
+                )
+                logger.info("Successfully added %s to package file", key)
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                    await call_set_yaml_confirmed(
+                        mcp, {"yaml_path": key, "action": "remove", "file": file}
+                    )
 
     async def test_add_automation_to_nested_package_path(
         self, mcp_client_with_yaml_config
@@ -566,7 +577,7 @@ class TestYamlConfigOperations:
                 assert data.get("success") is True, (
                     f"automation add to nested package path should succeed: {data}"
                 )
-                assert data.get("post_action") == "reload_available"
+                assert data.get("post_action") == "reload_performed"
                 assert data.get("reload_service") == "automation.reload"
                 logger.info("Successfully added automation to nested package path")
         finally:
@@ -791,7 +802,7 @@ class TestYamlConfigSafeguards:
             logger.info(f"Config check result: {inner.get('config_check')}")
 
     async def test_post_action_reload_for_template(self, mcp_client_with_yaml_config):
-        """Template key should return post_action=reload_available."""
+        """A template key is reloaded by the write."""
 
         content = "- sensor:\n    - name: Post Action Test\n      state: 'ok'"
 
@@ -807,11 +818,11 @@ class TestYamlConfigSafeguards:
             )
             inner = data
             assert inner.get("success") is True, f"Add should succeed: {data}"
-            assert inner.get("post_action") == "reload_available", (
-                f"template should have post_action=reload_available: {data}"
+            assert inner.get("post_action") == "reload_performed", (
+                f"template should be reloaded: {data}"
             )
-            assert "reload_service" in inner, (
-                f"reload_service should be present for reloadable keys: {data}"
+            assert inner.get("reload_service") == "template.reload", (
+                f"template.reload should have run: {data}"
             )
             logger.info(
                 f"post_action={inner.get('post_action')}, "

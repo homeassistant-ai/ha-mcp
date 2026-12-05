@@ -85,7 +85,12 @@ from .file_ops import (
     run_locked,
     write_text_atomic,
 )
-from .file_post_action import after_file_delete, after_file_write, reload_after_edit
+from .file_post_action import (
+    after_file_delete,
+    after_file_write,
+    reload_after_edit,
+    reload_yaml_key,
+)
 from .tools_settings_store import (
     ALLOWED_PATHS_KEY,
     EXTRA_YAML_KEYS_KEY,
@@ -1998,19 +2003,15 @@ def _maybe_build_confirm_preview(
 
 
 async def _resolve_post_action(
-    hass: HomeAssistant, kind: str, path_parts: tuple[str, ...]
+    hass: HomeAssistant, kind: str, path_parts: tuple[str, ...], content: Any
 ) -> dict[str, Any]:
-    """What makes the edit live: a reload Core has for the key, or a restart."""
+    """Make the edit live: the reloads Core has for it, or a restart."""
     if kind == "theme":
         return await reload_after_edit(hass, "frontend", "reload_themes")
-    # Core registers ``<domain>.reload`` while the key's integration is loaded.
-    # It registers a YAML dashboard at start-up only, whatever lovelace reloads.
-    if kind != "lovelace_dashboard" and hass.services.has_service(
-        path_parts[0], SERVICE_RELOAD
-    ):
-        reload_service = f"{path_parts[0]}.{SERVICE_RELOAD}"
-        return {"post_action": "reload_available", "reload_service": reload_service}
-    return {"post_action": "restart_required"}
+    # Core registers a YAML dashboard at start-up only, whatever lovelace reloads.
+    if kind == "lovelace_dashboard":
+        return {"post_action": "restart_required"}
+    return await reload_yaml_key(hass, path_parts[0], content)
 
 
 async def _apply_yaml_key_edit(
@@ -2111,7 +2112,9 @@ async def _apply_yaml_key_edit(
             result["warnings"] = [_reindent_warning(reindent_count)]
 
         # Surface the post-edit action required to activate the change
-        result.update(await _resolve_post_action(hass, kind, path_parts))
+        result.update(
+            await _resolve_post_action(hass, kind, path_parts, parsed_content)
+        )
         result.update(await run_config_check(hass, rel_path))
         return result
 

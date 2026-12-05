@@ -5,11 +5,14 @@ is the test's ``tmp_path``.
 """
 
 import json
+import logging
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
 from ._edit_yaml import EditYaml, make_edit_yaml
@@ -601,11 +604,11 @@ class TestHandleEditYamlConfigSingleKey:
         assert result["success"] is False
         assert "command_line" in result["error"]
 
-    async def test_the_reload_advertised_for_template_loads_the_new_entity(
+    async def test_the_write_reloads_template_and_loads_the_new_entity(
         self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
     ) -> None:
-        """The edit is on disk only; the service the reply names is what makes
-        Core read it, so calling it must create the entity."""
+        """Core has template.reload, so the write runs it and the entity exists
+        when the reply comes back."""
         (tmp_path / "configuration.yaml").write_text("")
         for domain in ("homeassistant", "template"):
             assert await async_setup_component(hass, domain, {})
@@ -620,16 +623,80 @@ class TestHandleEditYamlConfigSingleKey:
             }
         )
         assert result["success"] is True, result
-        assert result["post_action"] == "reload_available"
-        assert hass.states.get("sensor.t") is None
-
-        domain, service = result["reload_service"].split(".")
-        await hass.services.async_call(domain, service, blocking=True)
+        assert result["post_action"] == "reload_performed"
+        assert result["reload_service"] == "template.reload"
         await hass.async_block_till_done()
 
         state = hass.states.get("sensor.t")
         assert state is not None
         assert state.state == "ok"
+
+    async def test_a_platform_core_refuses_at_setup_is_reported(
+        self,
+        hass: HomeAssistant,
+        hass_storage: dict[str, Any],
+        tmp_path: Path,
+        edit_yaml: EditYaml,
+    ) -> None:
+        """The legacy template sensor passes the schema but not the setup: the
+        platform's reload runs, and Core's repair and log error come back."""
+        (tmp_path / "configuration.yaml").write_text("")
+        for domain in ("homeassistant", "system_log", "sensor", "template"):
+            assert await async_setup_component(hass, domain, {})
+        logging.getLogger("before_the_write").error("an older error")
+        # A stored issue its integration has not raised again is inactive.
+        hass_storage[ir.STORAGE_KEY] = {
+            "version": ir.STORAGE_VERSION_MAJOR,
+            "minor_version": ir.STORAGE_VERSION_MINOR,
+            "key": ir.STORAGE_KEY,
+            "data": {
+                "issues": [
+                    {
+                        "config_entry_id": None,
+                        "config_subentry_id": None,
+                        "created": "2026-01-01T00:00:00+00:00",
+                        "dismissed_version": None,
+                        "domain": "template",
+                        "is_persistent": False,
+                        "issue_id": "inactive",
+                    }
+                ]
+            },
+        }
+        await ir.async_load(hass)
+        ir.async_create_issue(
+            hass,
+            "template",
+            "dismissed",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="dismissed",
+        )
+        ir.async_ignore_issue(hass, "template", "dismissed", True)
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "sensor",
+                "content": (
+                    "- platform: template\n"
+                    "  sensors:\n"
+                    "    legacy:\n"
+                    "      value_template: 'ok'\n"
+                ),
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert result["reload_service"] == "template.reload"
+        assert [i["issue_id"] for i in result["repair_issues"]] == [
+            "platform_integration_no_support_sensor_template"
+        ]
+        logged = result["reload_log"]
+        assert any("template" in " ".join(e["message"]) for e in logged), logged
+        assert "before_the_write" not in [e["name"] for e in logged]
 
     async def test_a_key_whose_integration_is_not_loaded_needs_a_restart(
         self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml

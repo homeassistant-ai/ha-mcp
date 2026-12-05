@@ -27,6 +27,7 @@ request stay refused.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -143,21 +144,43 @@ def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
     return key in aliases.storage_keys.get(domain, frozenset())
 
 
+# What a YAML write's reload reports in Core's own words, which name a script
+# by its key and an automation by its config id.
+_RELOAD_REPORT_FIELDS = ("repair_issues", "reload_log")
+
+
+def _names_hidden(aliases: IdentifierAliases, entry: Any) -> bool:
+    """Whether ``entry``'s text names a hidden item's key or config id."""
+    text = json.dumps(entry).casefold()
+    keys = aliases.script_services.union(
+        *aliases.storage_keys.values(), *aliases.object_ids.values()
+    )
+    return any(key.casefold() in text for key in keys)
+
+
 async def omit_hidden_invalid_items(client: Any, tool_name: str, result: Any) -> None:
     """Leave the items enforce mode hides out of the
     ``config_check_invalid_items`` of a YAML write or an edits restore, as
     collection reads omit them: the list
     names them by key, which the outbound scan does not match. A ``warnings``
-    check left with nothing to report becomes ``ok``."""
+    check left with nothing to report becomes ``ok``. For the same reason, an
+    entry of a write's ``repair_issues`` or ``reload_log`` whose text names a
+    hidden item's key or config id is left out."""
     from ..visibility.enforcement import active_identifier_aliases
 
-    items = (
-        result.get("config_check_invalid_items") if isinstance(result, dict) else None
-    )
-    if not items:
+    if not isinstance(result, dict) or not any(
+        result.get(field)
+        for field in ("config_check_invalid_items", *_RELOAD_REPORT_FIELDS)
+    ):
         return
     aliases = await active_identifier_aliases(client, tool_name)
     if aliases is None:
+        return
+    for field in _RELOAD_REPORT_FIELDS:
+        if field in result:
+            result[field] = [e for e in result[field] if not _names_hidden(aliases, e)]
+    items = result.get("config_check_invalid_items")
+    if not items:
         return
     kept = [
         item for item in items if not _hides(aliases, item["domain"], str(item["id"]))

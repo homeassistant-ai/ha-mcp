@@ -280,15 +280,22 @@ class YamlConfigTools:
         off by default); writes of those keys to ``configuration.yaml`` are
         rejected; use the storage-mode tools.
 
-        Check ``post_action`` in the response. For ``themes/*.yaml`` this tool
-        *performs* the reload itself (``frontend.reload_themes``), so
-        ``post_action`` is ``reload_performed`` (or ``reload_available`` plus
-        ``reload_error`` if that reload failed). For any other key it is
-        ``reload_available`` with the ``reload_service`` to call yourself when
-        Home Assistant has ``<key>.reload`` (the key's integration is loaded),
-        and ``restart_required`` otherwise; the edit is on disk but not yet
-        live. Preserves YAML comments and HA tags (``!include``,
-        ``!secret``) on round-trip; ``replace`` swaps the subtree as-is.
+        Check ``post_action`` in the response. A write *performs* the reloads
+        Home Assistant has for it: ``frontend.reload_themes`` for
+        ``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's
+        integration and for every ``platform`` the content names (a
+        ``sensor:`` entry with ``platform: template`` reloads ``template``).
+        ``post_action`` is then ``reload_performed`` with the
+        ``reload_service`` (or ``reload_available`` plus ``reload_error`` if a
+        reload failed), and ``restart_required`` when no reload exists (the
+        edit is on disk but not yet live; a YAML dashboard always needs a
+        restart). After a key's reload, ``repair_issues`` lists the active
+        repairs Home Assistant holds for those integrations and ``reload_log``
+        the warnings and errors its log took in while the reload ran (from any
+        integration): Home Assistant refuses some configurations only when the
+        integration sets up. Preserves YAML comments and HA tags
+        (``!include``, ``!secret``) on round-trip; ``replace`` swaps the
+        subtree as-is.
 
         Before anything is written, an ``add`` or ``replace`` runs the key's
         integration validation on the key's whole value as the file will

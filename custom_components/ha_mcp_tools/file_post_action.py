@@ -17,10 +17,15 @@ from __future__ import annotations
 import logging
 import os
 import posixpath
+import time
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from homeassistant.components.system_log import DOMAIN as SYSTEM_LOG
+from homeassistant.const import SERVICE_RELOAD
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 
 from .custom_cards import _RESOURCE_PREFIXES
 
@@ -44,6 +49,64 @@ async def reload_after_edit(
             "reload_error": str(err),
         }
     return {"post_action": "reload_performed", "reload_service": reload_service}
+
+
+async def reload_yaml_key(
+    hass: HomeAssistant, top_key: str, content: Any
+) -> dict[str, Any]:
+    """Run the reloads Core has for an edited YAML key and report what Home
+    Assistant said while they ran.
+
+    The candidates are the key's integration and every platform the written
+    content names: a template sensor under ``sensor:`` is reloaded by
+    ``template.reload``. Without a reload the edit waits for a restart.
+    ``repair_issues`` are the active repairs Core holds for a candidate after
+    the reload. ``reload_log`` holds the entries of Core's log (warnings and
+    errors, from any integration) that changed while the reload ran; Core
+    merges repeats of one source into one entry, so an entry can carry
+    earlier messages and the level of its first one.
+    """
+    entries = content if isinstance(content, list) else [content]
+    domains = [cv.domain_key(top_key)] + [
+        entry["platform"]
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("platform"), str)
+    ]
+    domains = list(dict.fromkeys(domains))
+    reloads = [d for d in domains if hass.services.has_service(d, SERVICE_RELOAD)]
+    if not reloads:
+        return {"post_action": "restart_required"}
+    started = time.time()
+    results = [await reload_after_edit(hass, d, SERVICE_RELOAD) for d in reloads]
+    errors = [r["reload_error"] for r in results if "reload_error" in r]
+    result: dict[str, Any] = {
+        "post_action": "reload_available" if errors else "reload_performed",
+        "reload_service": ", ".join(r["reload_service"] for r in results),
+        "repair_issues": [
+            {
+                "issue_id": issue.issue_id,
+                "domain": issue.domain,
+                "issue_domain": issue.issue_domain,
+                "severity": issue.severity,
+                "translation_key": issue.translation_key,
+                "translation_placeholders": issue.translation_placeholders,
+                "learn_more_url": issue.learn_more_url,
+            }
+            for issue in ir.async_get(hass).issues.values()
+            if issue.active
+            and issue.dismissed_version is None
+            and {issue.domain, issue.issue_domain} & set(domains)
+        ],
+    }
+    if errors:
+        result["reload_error"] = "; ".join(errors)
+    if (log := hass.data.get(SYSTEM_LOG)) is not None:
+        result["reload_log"] = [
+            {key: entry[key] for key in ("name", "level", "message")}
+            for entry in log.records.to_list()
+            if entry["timestamp"] >= started
+        ]
+    return result
 
 
 def _max_custom_template_size() -> int | None:

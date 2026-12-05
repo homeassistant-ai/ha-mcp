@@ -9,12 +9,14 @@ before the component is asked and before a snapshot is taken.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
@@ -232,6 +234,54 @@ async def test_the_post_write_check_leaves_out_a_hidden_item(
     assert result["config_check"] == check, result
     invalid = result.get("config_check_invalid_items", [])
     assert [item["id"] for item in invalid] == reported
+
+
+async def test_the_reload_report_leaves_out_what_names_a_hidden_item(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core's log and repairs name a script by its key, which the outbound scan
+    does not match: an entry naming the hidden one is left out."""
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": PACKAGES,
+            "packages/doors.yaml": "script:\n  secret_door:\n    sequence: []\n",
+        },
+    )
+    for domain in ("system_log", "sensor"):
+        assert await async_setup_component(hass, domain, {})
+    for issue_id, name in (("names_it", "secret_door"), ("other", "front_door")):
+        ir.async_create_issue(
+            hass,
+            "probe",
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=issue_id,
+            translation_placeholders={"name": name},
+        )
+
+    async def _reload(call: object) -> None:
+        logging.getLogger("probe.hidden").error("Script 'Secret_Door' broke")
+        logging.getLogger("probe.other").error("Script 'front_door' broke")
+
+    hass.services.async_register("probe", "reload", _reload)
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, HIDDEN)
+
+    result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: probe\n"
+    )
+
+    assert result["reload_service"] == "probe.reload"
+    assert "config_check_invalid_items" not in result
+    assert [i["issue_id"] for i in result["repair_issues"]] == ["other"]
+    assert [e["name"] for e in result["reload_log"]] == ["probe.other"]
 
 
 async def test_a_restore_leaves_out_a_hidden_item(
