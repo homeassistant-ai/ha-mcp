@@ -182,6 +182,11 @@ An automation without an `id` is the exception: it has no config `id` to match,
 so it is not left out of those items, and the file that defines it is not
 refused. When the outbound name scan then catches its alias in a write's answer,
 the call is answered `ENTITY_VISIBILITY_ENFORCED` although the write was applied.
+A YAML write's `reload_log` and `repair_issues` leave out every entry that the
+domain of a hidden script, scene or automation logged or raised, because Home
+Assistant names such an item by its alias, and every other entry that names a
+hidden item's key, config `id` or entity_id or a friendly name the outbound
+name scan matches.
 A copy Home Assistant does not load defines nothing and passes this check. That
 includes a file an agent makes into such a copy by rewriting the file that
 includes it: the check reads the files on disk, not the configuration Home

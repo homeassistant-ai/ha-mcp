@@ -1011,7 +1011,12 @@ dimension. What it covers:
   exception: it has no config `id` to match, so it is not left out of those
   items, and the file that defines it is not refused. When the outbound name
   scan then catches its alias in a write's answer, the call is answered
-  `ENTITY_VISIBILITY_ENFORCED` although the write was applied. A file defines a
+  `ENTITY_VISIBILITY_ENFORCED` although the write was applied. A YAML write's
+  `reload_log` and `repair_issues` leave out every entry that the domain of a
+  hidden script, scene or automation logged or raised, because Home Assistant
+  names such an item by its alias, and every other entry that names a hidden
+  item's key, config `id` or entity_id or a friendly name the outbound name
+  scan matches. A file defines a
   hidden item when Home Assistant's loader takes part of the item's definition
   from it: `scripts.yaml`, `scenes.yaml` and `automations.yaml`, a package, or
   any file pulled in with `!include` or `!include_dir_*`. The whole file counts,

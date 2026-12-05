@@ -379,9 +379,9 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "YAML-heavy integrations like knx (in package files), "
         "registering YAML-mode dashboards via "
         "`lovelace.dashboards.<url_path>`, or editing theme files in "
-        "themes/*.yaml (reloaded automatically). Most edits require a "
-        "full HA restart; template, mqtt, and group support "
-        "reload.\n\n"
+        "themes/*.yaml. A write runs the reloads Home Assistant has "
+        "for it (template, mqtt, group and others) and reports in "
+        "post_action whether a restart is still needed.\n\n"
         "For routing guidance and the full allowlist, see "
         "ha_get_skill_guide or your locally installed skills."
     ),
