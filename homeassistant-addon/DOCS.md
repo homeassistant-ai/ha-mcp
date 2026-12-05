@@ -521,6 +521,18 @@ redact_secrets: true
 redact_app_option_keys: backup_password,snapshot_password
 ```
 
+### legacy_component_fallback
+
+**Default:** `false`
+
+When the `ha_mcp_tools` component is installed but outdated or fails a command, tools fall back to the routes for installations without the component instead of returning an error, and say what they could not do. Off by default: update the component instead. Has no effect on the in-Home-Assistant server.
+
+**Example Configuration:**
+
+```yaml
+legacy_component_fallback: true
+```
+
 ### ipv6_allowed_networks
 
 **Default:** `""`

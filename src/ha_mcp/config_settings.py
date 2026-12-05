@@ -573,6 +573,15 @@ class Settings(BaseSettings):
         ),
     ] = Field("", alias="REDACT_APP_OPTION_KEYS")
 
+    # Legacy component fallback: an installed ha_mcp_tools component that is
+    # outdated or fails a command makes the tool take its route for installs
+    # without the component (with the install-or-update notice) instead of
+    # failing. Off by default; ignored by the embedded server
+    # (``component_api._fallback_allowed``).
+    legacy_component_fallback: Annotated[
+        bool, Setting(surface="feature", app=_ALL_FLAVORS)
+    ] = Field(False, alias="LEGACY_COMPONENT_FALLBACK")
+
     # IPv6 networks, beyond the local ones, that may reach the app's port and
     # the in-process server's "Local network" port (#2915); see
     # ``ha_mcp.ipv6_lan_guard``. Read when the listener starts.

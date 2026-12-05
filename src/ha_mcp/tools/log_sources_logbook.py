@@ -399,9 +399,9 @@ class LogbookLogSourceMixin:
             return result if isinstance(result, list) else []
         self._raise_logbook_rejection(response, command["type"])
         # No REST fallback exists after this point, so a tolerated
-        # soft failure (``unknown_command`` on an old Core, or a code-less
-        # proxy envelope such as a post-connect 403) must surface instead of
-        # being reported as an empty logbook.
+        # soft failure (``unknown_command`` when Core's logbook is not set up,
+        # or a code-less proxy envelope such as a post-connect 403) must
+        # surface instead of being reported as an empty logbook.
         reason = response.get("error") if isinstance(response, dict) else None
         return self._raise_logbook_ws_required(
             command,
@@ -477,10 +477,10 @@ class LogbookLogSourceMixin:
         """Surface Core's own rejection unless it means "unknown command".
 
         ``send_websocket_message`` reports Home Assistant's own failures as a
-        soft envelope carrying Core's code; only an unknown command (older
-        Core/component) or a code-less transport envelope (for example a proxy
-        403) may fall back. Any other rejection is authoritative and reaches
-        the caller unchanged.
+        soft envelope carrying Core's code; only an unknown command (Core's
+        logbook not set up, or an older component) or a code-less transport
+        envelope (for example a proxy 403) may fall back. Any other rejection
+        is authoritative and reaches the caller unchanged.
         """
         error_code = response.get("error_code") if isinstance(response, dict) else None
         if error_code == "invalid_format":
