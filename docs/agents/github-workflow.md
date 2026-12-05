@@ -236,7 +236,9 @@ targeting the stack's base: open stacked pull requests as a stack on `master`
 API), so these workflows and `master`'s rules run on every one of them, and
 say in each body which pull request must merge first. Merging a stacked pull
 request merges the ones below it with it, and needs a linear history between
-the branches.
+the branches. A stack needs every branch in this repository, so a contributor
+working from a fork opens each stacked pull request against `master` instead
+and names in its body the pull request that must merge first.
 
 Before recommending merge, verify the current head, applicable live-testing
 evidence, the complete required-check state, and the review-thread state. Post

@@ -355,6 +355,15 @@ class _ItemFlow(ConfigSubentryFlow):
         return self.async_show_form(step_id="reconfigure", data_schema=_NAME)
 
 
+class _InstantItemFlow(_ItemFlow):
+    """Adds its item on the first step, without a form."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return self.async_create_entry(title="Instant", data={})
+
+
 class _ProbeFlow(ConfigFlow):
     VERSION = 1
     never_done: asyncio.Event | None = None
@@ -364,7 +373,7 @@ class _ProbeFlow(ConfigFlow):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {"item": _ItemFlow}
+        return {"item": _ItemFlow, "instant": _InstantItemFlow}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -591,6 +600,32 @@ async def test_a_fix_flow_is_started_and_finished_through_core_s_repair_tools(
     assert not issue_exists(hass, MENU)
 
 
+async def test_cores_short_parent_id_names_a_subentry_like_the_full_one(
+    hass: HomeAssistant, ws: Any, probe: None
+) -> None:
+    """Core hands out ``<domain>:<suffix>`` entry ids. A subentry flow started
+    under one names the subentry it adds on its first step, and reconfigures a
+    subentry given by its full id."""
+    entry = MockConfigEntry(domain=_PROBE)
+    entry.add_to_hass(hass)
+    short = f"{_PROBE}:{entry.entry_id[-6:]}"
+
+    created = await _step(
+        ws, action="start", kind="subentry", entry_id=short, subentry_type="instant"
+    )
+    (subentry_id,) = entry.subentries
+    reconfigure = await _step(
+        ws, action="start", kind="subentry", entry_id=short, subentry_id=subentry_id
+    )
+    await _step(
+        ws, action="abort", kind="subentry", flow_id=reconfigure["step"]["flow_id"]
+    )
+
+    assert created["step"]["type"] == "create_entry"
+    assert created["subentry_id"] == subentry_id
+    assert reconfigure["step"]["step_id"] == "reconfigure"
+
+
 _RELOADED = "ha_mcp_reload_probe"
 
 
@@ -647,6 +682,48 @@ async def test_a_finished_reconfigure_reports_the_entry_after_core_s_reload(
         "updated": True,
     }
     assert entry.data == {"name": "new"}
+
+
+class _ReconfiguresAtOnce(ConfigFlow):
+    VERSION = 1
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_update_reload_and_abort(
+            self._get_reconfigure_entry(), data_updates={"name": "new"}
+        )
+
+
+async def test_a_reconfigure_that_finishes_on_its_first_step_reports_the_entry(
+    hass: HomeAssistant, ws: Any
+) -> None:
+    """No open flow names the entry then, so it is taken from the start."""
+
+    async def set_up(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        return None
+
+    async def unload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        return None
+
+    mock_integration(
+        hass, MockModule(_RELOADED, async_setup_entry=set_up, async_unload_entry=unload)
+    )
+    mock_platform(hass, f"{_RELOADED}.config_flow")
+    entry = MockConfigEntry(domain=_RELOADED, data={"name": "old"})
+    entry.add_to_hass(hass)
+    with mock_config_flow(_RELOADED, _ReconfiguresAtOnce):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        finished = await _step(
+            ws, action="start", kind="reconfigure", entry_id=entry.entry_id
+        )
+
+    assert finished["step"]["type"] == "abort"
+    assert finished["entry"] == {
+        "entry_id": entry.entry_id,
+        "state": "loaded",
+        "updated": True,
+    }
 
 
 async def test_an_options_flow_is_answered_and_reports_the_entry_after(
@@ -873,15 +950,50 @@ async def test_a_flow_of_another_integration_is_listed_without_same_target(
     hass.config_entries.flow.async_abort(other["flow_id"])
 
 
+class _ScanFlow(ConfigFlow):
+    """A progress step whose task ends when the test says so."""
+
+    VERSION = 1
+    found = asyncio.Event()
+    task: asyncio.Task[Any] | None = None
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if self.task is None:
+            self.task = self.hass.async_create_task(self.found.wait())
+        if self.task.done():
+            return self.async_show_progress_done(next_step_id="scanned")
+        return self.async_show_progress(
+            step_id="user", progress_action="scanning", progress_task=self.task
+        )
+
+    async def async_step_scanned(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_abort(reason="scanned")
+
+
 async def test_a_record_read_names_the_flow_and_sends_it_nothing(
-    hass: HomeAssistant, ws: Any
+    hass: HomeAssistant, ws: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started = await _step(ws, action="start", kind="config", domain="derivative")
-    flow_id = started["step"]["flow_id"]
+    """Core moves a flow on from a progress step whose task has finished as
+    soon as anything is sent to it: the read leaves it there, and the
+    continue that follows is what ends it."""
+    monkeypatch.setattr(_ScanFlow, "found", asyncio.Event())
+    mock_integration(hass, MockModule(_RELOADED))
+    mock_platform(hass, f"{_RELOADED}.config_flow")
+    with mock_config_flow(_RELOADED, _ScanFlow):
+        started = await _step(ws, action="start", kind="config", domain=_RELOADED)
+        flow_id = started["step"]["flow_id"]
+        _ScanFlow.found.set()
+        await hass.async_block_till_done()
 
-    held = await _step(ws, action="record", kind="config", flow_id=flow_id)
-    await _step(ws, action="abort", kind="config", flow_id=flow_id)
-    gone = await _step(ws, action="record", kind="config", flow_id=flow_id)
+        held = await _step(ws, action="record", kind="config", flow_id=flow_id)
+        again = await _step(ws, action="record", kind="config", flow_id=flow_id)
+        moved = await _step(ws, action="continue", kind="config", flow_id=flow_id)
+        gone = await _step(ws, action="record", kind="config", flow_id=flow_id)
 
-    assert held == {"supported": True, "ok": True, "flow": started["flow"]}
+    assert held == again == {"supported": True, "ok": True, "flow": started["flow"]}
+    assert (moved["step"]["type"], moved["step"]["reason"]) == ("abort", "scanned")
     assert gone == {"supported": True, "ok": True}
