@@ -400,8 +400,8 @@ async def _get_feature_flags(
     from ..config import (
         _FEATURE_FLAG_INT_BOUNDS,
         BETA_FEATURE_FIELDS,
-        FEATURE_FLAG_FIELDS,
         get_feature_flag_origin,
+        offered_feature_flags,
     )
 
     settings = get_global_settings()
@@ -411,7 +411,7 @@ async def _get_feature_flags(
     # live_options is {} outside add-on mode so this is a no-op standalone.
     live_options = await _supervisor._live_addon_options(server)
     flags: dict[str, Any] = {}
-    for field_name, env_name, ftype in FEATURE_FLAG_FIELDS:
+    for field_name, env_name, ftype in offered_feature_flags():
         origin = get_feature_flag_origin(env_name)
         value = getattr(settings, field_name)
         if field_name in live_options and origin != "env":
@@ -494,10 +494,10 @@ def _validate_feature_flag_batch(
     precise error instead of a silent no-op. ``addon``-origin fields are
     editable — they route through Supervisor.
     """
-    from ..config import FEATURE_FLAG_FIELDS, get_feature_flag_origin
+    from ..config import get_feature_flag_origin, offered_feature_flags
 
     known: dict[str, tuple[str, type]] = {
-        fname: (ename, ftype) for fname, ename, ftype in FEATURE_FLAG_FIELDS
+        fname: (ename, ftype) for fname, ename, ftype in offered_feature_flags()
     }
     new_overrides: dict[str, Any] = {}
     addon_writes = False
