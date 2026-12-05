@@ -128,9 +128,11 @@ class HelperConfigTools:
             bool,
             Field(
                 description=(
-                    "Instead of listing, return the fields ha_config_set_helper "
-                    "accepts in config for helper_type, as Home Assistant "
-                    "reports them (the form the HA UI shows)."
+                    "Instead of listing, return what ha_config_set_helper "
+                    "takes in config for helper_type, from Home Assistant: a "
+                    "flow helper's first step under `step` (the form the HA "
+                    "UI shows; the flow is closed again), a storage helper's "
+                    "schema fields under `fields`."
                 )
             ),
         ] = False,
@@ -138,9 +140,10 @@ class HelperConfigTools:
             str | None,
             Field(
                 description=(
-                    "describe only: sub-type of a menu-based helper "
-                    "(template, group), e.g. 'sensor'. A choice that finishes "
-                    "the flow saves the helper: flow_type create_entry."
+                    "describe only: the menu option to pick when the flow "
+                    "opens with a menu (template, group), e.g. 'sensor'; the "
+                    "step behind it is returned. A choice that finishes the "
+                    "flow saves the helper (step type create_entry)."
                 )
             ),
         ] = None,
@@ -149,8 +152,10 @@ class HelperConfigTools:
             Field(
                 description=(
                     "describe only: an existing helper (config entry id for "
-                    "flow helpers, entity_id or id otherwise); each field then "
-                    "carries its current value."
+                    "flow helpers, entity_id or id otherwise). A flow helper "
+                    "returns its options flow's step, whose fields carry the "
+                    "current values as `suggested_value`; a storage helper "
+                    "adds its stored item under `stored`."
                 )
             ),
         ] = None,
@@ -203,12 +208,9 @@ class HelperConfigTools:
         lists all types): without the ha_mcp_tools component it returns a
         COMPONENT_NOT_INSTALLED error rather than a partial or empty list.
 
-        describe=True returns each field's name, type, required flag, options,
-        default, Home Assistant's label and help text, the rest of its selector
-        settings as Home Assistant sends them, and (with helper_id) its current
-        value, the later_forms of a helper with several forms, or the
-        menu_options a menu-based helper needs a menu_choice from. Call it
-        before ha_config_set_helper.
+        describe=True returns Home Assistant's own description of what
+        ha_config_set_helper takes, plus the later_forms Home Assistant
+        declares for a flow helper. Call it before ha_config_set_helper.
 
         EXAMPLES:
         - List all counters: ha_config_list_helpers("counter")
@@ -635,13 +637,14 @@ class HelperConfigTools:
                     "field set to null is removed. SIMPLE types take "
                     f"these keys: {SIMPLE_CONFIG_KEYS_DESCRIPTION} "
                     "FLOW types and config_subentry: the answers to the form "
-                    "the flow is at, under the form's own field names (a "
-                    "section's fields nested under the section's name). On an "
-                    "update a field you omit is sent as the form shows it "
-                    "(its `current` value); a field set to null is left "
-                    "empty. Home Assistant validates the answer. A list "
-                    "answers several forms: one object per form, in the "
-                    "order Home Assistant asks for them."
+                    "the flow is at, under the names of the step's fields (a "
+                    "section, a field with its own `schema`, is answered as "
+                    "an object under the section's name). On an update a "
+                    "field you omit is sent as the form shows it (its "
+                    "`suggested_value`); a field set to null is left empty. "
+                    "Home Assistant validates the answer. A list answers "
+                    "several forms: one object per form, in the order Home "
+                    "Assistant asks for them."
                 ),
                 default=None,
             ),
@@ -725,11 +728,13 @@ class HelperConfigTools:
         create flow. `entry_id` + `subentry_id` + `name` renames it instead.
 
         Flows, one step per call, as the HA UI runs them: a call answers the
-        step the flow is at and returns Home Assistant's next answer. A form
-        comes back with its fields (type, default, current value, Home
-        Assistant's help text) and flow_id; a menu with menu_options. Answer
-        with flow_id and config (a form) or menu_choice (a menu); flow_id alone
-        returns the step again, and flow_id with abort=True ends the flow.
+        step the flow is at and returns Home Assistant's next step unchanged
+        under `step`, with the flow_id. A form's fields each carry Home
+        Assistant's selector, label and help text (`suggested_value` on an
+        edit; `option_labels` / `field_labels` on a translated select or
+        object selector); a menu lists menu_options. Answer with flow_id and
+        config (a form) or menu_choice (a menu); flow_id alone returns the step
+        again, and flow_id with abort=True ends the flow.
         Without flow_id a new flow starts: menu_choice answers its opening
         menu and config the form after it, so a one-form helper is created or
         updated in one call; without config the call returns the form, and
@@ -738,7 +743,9 @@ class HelperConfigTools:
         answers form after form and returns at the first one Home Assistant
         rejects, or once the answers run out. A rejected form is an error
         with Core's text, and the flow stays open to correct it. Nothing is
-        saved until the flow finishes.
+        saved until the flow finishes. A call whose answer from Home Assistant
+        is lost raises with status applied_but_unverified: check before
+        retrying.
 
         WHEN NOT TO USE:
         - An integration that is not a helper: ha_set_integration.
@@ -753,10 +760,9 @@ class HelperConfigTools:
           `subentry_id`) is given, else create.
         - area_id, labels, category and icon are applied to a flow helper's
           entities by the call that finishes the flow.
-        - A progress step (Home Assistant working in the background) is waited
-          out for up to 120 s. When Home Assistant does not answer a submit,
-          the error carries status applied_but_unverified: check the helper
-          before retrying.
+        - A create whose name an existing helper of the type already has goes
+          through: Home Assistant creates a second helper, and a warning gives
+          the existing one's id.
 
         EXAMPLES:
         - input_number: ha_config_set_helper(helper_type="input_number", name="Target", config={"min": 0, "max": 100, "step": 5})
@@ -817,10 +823,10 @@ class HelperConfigTools:
                 _reject_flow_params_on_storage_helper(helper_type, flow_args)
                 # Home Assistant validates the fields itself (#2632).
                 name, icon, fields = storage_fields(helper_type, config, name, icon)
-                # Bug 12: detect name collision before sending so the caller isn't silently given a duplicate.
-                unchecked = None
+                # Looked up before the create, which would match itself.
+                name_check = None
                 if action == "create":
-                    unchecked = await _check_name_collision(
+                    name_check = await _check_name_collision(
                         self._client, helper_type, name
                     )
 
@@ -856,8 +862,8 @@ class HelperConfigTools:
                         MandatoryBPS,
                         fields,
                     )
-                    if unchecked:
-                        created.setdefault("warnings", []).append(unchecked)
+                    if name_check is not None and (found := name_check.warnings()):
+                        created.setdefault("warnings", []).extend(found)
                     return created
 
                 if action != "update":

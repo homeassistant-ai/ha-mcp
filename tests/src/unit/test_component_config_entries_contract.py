@@ -170,6 +170,8 @@ async def test_subentries_are_their_identity_rows_without_data(
     # Lifted off the entry, not left nested in it.
     assert "subentries" not in resp["entry"]
     assert made == []
+    # The tool that edits them is named once, beside the rows.
+    assert "ha_config_set_helper" in resp["subentries_note"]
 
 
 async def test_the_list_carries_each_entrys_options(

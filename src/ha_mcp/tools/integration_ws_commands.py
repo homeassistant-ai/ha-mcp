@@ -19,9 +19,13 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .backup_access import guard_snapshot_route
 from .config_entry_flow import is_component_domain, refuse_component_entry
-from .config_entry_flow_errors import ReconfigureStatus
 from .core_contract import command_payload, integration_commands
-from .helpers import extract_tool_error_message, raise_tool_error, ws_failure_code
+from .helpers import (
+    APPLIED_BUT_UNVERIFIED,
+    extract_tool_error_message,
+    raise_tool_error,
+    ws_failure_code,
+)
 from .util_helpers import (
     is_streaming_ws_command,
     redacted_values_refusal,
@@ -149,7 +153,7 @@ async def send_ws_command(
                 ErrorCode.SERVICE_CALL_FAILED,
                 f"ws_command '{command}' got no answer from Home Assistant "
                 f"({lost}); it may have been applied",
-                context={**context, "status": ReconfigureStatus.APPLIED_BUT_UNVERIFIED},
+                context={**context, "status": APPLIED_BUT_UNVERIFIED},
                 suggestions=[
                     "Do not retry automatically: a retry can repeat the change. "
                     "Check the integration's state first."

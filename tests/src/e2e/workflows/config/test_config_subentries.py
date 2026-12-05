@@ -88,7 +88,7 @@ async def test_forecast_solar_config_subentry_create_list_delete(
             "ha_config_set_helper", {**plane, "config": {}}
         )
         plane_form = assert_mcp_success(sources_raw, "Answer the sources form")
-        assert plane_form.get("step_id") == "plane", plane_form
+        assert plane_form["step"]["step_id"] == "plane", plane_form
         create_raw = await mcp_client.call_tool(
             "ha_config_set_helper",
             {

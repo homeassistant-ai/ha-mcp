@@ -75,8 +75,8 @@ def _safe(fn: Any, hass: HomeAssistant) -> Any:
 def _substrate_unavailable(name: str) -> Exception:
     """Build a ``HomeAssistantError`` for a drifted / unavailable core substrate.
 
-    A core registry / service / state accessor that RAISED or was renamed comes
-    back as ``None`` (registries, via ``_safe``) or a non-``Mapping``
+    A core registry / service / state accessor that RAISED comes back as
+    ``None`` (registries, via ``_safe``) or a non-``Mapping``
     (services / descriptions) from the guarded readers. For the reads whose WHOLE
     answer is that substrate — ``entity_lookup``, ``registries``,
     ``reference_data``, ``services_list`` — returning a well-formed EMPTY would let

@@ -6,36 +6,30 @@ has created or updated the helper.
 """
 
 import asyncio
-from functools import partial
-from typing import Any
+from typing import Any, NoReturn
 
 from ...errors import ErrorCode, create_error_response
 from ..coercion import parse_json_param, parse_string_list_param
-from ..config_entry_flow import (
-    _created_subentry_id,
-    _subentry_ids,
-    subentry_create_lock,
-)
 from ..helpers import raise_tool_error, validate_identifier_not_empty
 from ..integration_entry_settings import rename_config_subentry
 from ..integration_flow_steps import (
+    FlowOutcome,
     FlowTarget,
-    abort_open_flow,
+    abort_flow,
     advance_flow,
-    open_step_answer,
     options_target,
-    start_setup_flow,
+    step_response,
+    subentry_target,
     unsent_answers_warning,
 )
 from .registry import (
+    NameCheck,
     _apply_registry_updates_to_entity,
     _check_name_collision,
     _get_entities_for_config_entry,
     validate_registry_ids,
 )
 from .schemas import _attach_helper_skill, _helper_response
-
-_OPEN_STEP_TYPES = ("form", "menu")
 
 
 def _flow_answers(
@@ -129,15 +123,14 @@ async def _apply_flow_registry_updates(
     warnings: list[str],
 ) -> None:
     """Apply area/labels/category/icon to every entity from a flow helper, in parallel."""
-    if not (
-        entity_ids
-        and (
-            area_id is not None
-            or labels_list is not None
-            or category is not None
-            or icon is not None
+    if area_id is None and labels_list is None and category is None and icon is None:
+        return
+    if not entity_ids:
+        warnings.append(
+            "area_id, labels, category and icon were not applied: Home "
+            "Assistant listed no entity for this helper yet. Set them with "
+            "ha_set_entity once its entity exists."
         )
-    ):
         return
     applied_per_entity = list(
         await asyncio.gather(
@@ -166,6 +159,103 @@ async def _apply_flow_registry_updates(
     extras["applied"] = applied_per_entity
 
 
+def _refuse_abort_without_flow_id(**context: Any) -> NoReturn:
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            "abort=True needs the flow_id to end",
+            context=context,
+            suggestions=["Pass the flow_id a previous call returned"],
+        )
+    )
+
+
+def _with_new_flows(response: dict[str, Any], outcome: FlowOutcome) -> None:
+    """The flows Core opened as a follow-up during the call, as Core records them."""
+    if outcome.new_flows:
+        response["new_flows"] = outcome.new_flows
+
+
+def _labels_list(labels: str | list[str] | None, helper_type: str) -> list[str] | None:
+    try:
+        parsed = parse_string_list_param(labels, "labels")
+    except ValueError as e:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"Invalid labels parameter: {e}",
+                context={"helper_type": helper_type},
+            )
+        )
+    return parsed
+
+
+async def _create_name_check(
+    client: Any,
+    helper_type: str,
+    answers: dict[str, Any] | list[dict[str, Any]] | None,
+    name: str | None,
+) -> NameCheck:
+    """The duplicate lookup for the name this call gives the new helper: a
+    form answer's ``name``, else the top-level one."""
+    named_answer = next(
+        (
+            answer
+            for answer in ([answers] if isinstance(answers, dict) else answers or [])
+            if "name" in answer
+        ),
+        {},
+    )
+    new_name = named_answer.get("name", name)
+    return await _check_name_collision(
+        client, helper_type, new_name if isinstance(new_name, str) else None
+    )
+
+
+async def _flow_helper_saved(
+    client: Any,
+    target: FlowTarget,
+    outcome: FlowOutcome,
+    *,
+    helper_type: str,
+    action: str,
+    wait: bool,
+    registry: tuple[str | None, list[str] | None, str | None, str | None],
+    warnings: list[str],
+) -> dict[str, Any]:
+    """The response once Core's flow created or updated the helper, after
+    the registry settings went to every entity of its config entry."""
+    saved_id = outcome.entry_id if action == "create" else target.entry_id
+    # An options flow's result carries no title; the entry's own stands.
+    title = outcome.step.get("title") or target.title
+    entities, entity_warnings = await _wait_for_flow_entities(
+        client, saved_id, action, wait
+    )
+    warnings = [*outcome.warnings, *entity_warnings, *warnings]
+    entity_ids = [e["entity_id"] for e in entities if e.get("entity_id")]
+    extras: dict[str, Any] = {
+        "method": "config_flow",
+        "entry_id": saved_id,
+        "title": title,
+        "entity_ids": entity_ids,
+    }
+    if action == "update":
+        extras["updated"] = True
+    _with_new_flows(extras, outcome)
+    await _apply_flow_registry_updates(client, entity_ids, *registry, extras, warnings)
+    response = _helper_response(
+        action,
+        helper_type,
+        data={"entry_id": saved_id, "title": title},
+        message=f"{helper_type} helper {action}d successfully",
+        warnings=warnings,
+        step=outcome.step,
+        **extras,
+    )
+    _append_unsent(response, outcome.unsent)
+    return response
+
+
 async def _handle_flow_helper(
     client: Any,
     helper_type: str,
@@ -190,118 +280,73 @@ async def _handle_flow_helper(
     (a utility_meter's tariff sensors and its select alike).
     """
     if action == "create":
-        target = FlowTarget("setup", helper_type)
-        start: Any = partial(start_setup_flow, client, helper_type)
+        target = FlowTarget("config", helper_type)
     else:
         entry_id = validate_identifier_not_empty(
             helper_id, "helper_id", context={"helper_type": helper_type}
         )
         target = await options_target(client, entry_id, helper_type)
-        start = partial(client.start_options_flow, entry_id)
     if abort:
-        return await abort_open_flow(client, target, flow_id)
+        if flow_id is None:
+            _refuse_abort_without_flow_id(helper_type=helper_type)
+        return await abort_flow(client, target, flow_id)
 
     answers = _flow_answers(config, helper_type=helper_type)
     # The top-level name is the new helper's: it answers a creation form's
     # name field, and is left out of a form without one (switch_as_x).
     named = action == "create" and name is not None and bool(name.strip())
-    try:
-        labels_list = parse_string_list_param(labels, "labels")
-    except ValueError as e:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Invalid labels parameter: {e}",
-                context={"helper_type": helper_type},
-            )
-        )
-    # Bug 12: a new helper named like an existing one is refused before a
-    # flow is opened, rather than created as a "_2" duplicate.
-    unchecked: str | None = None
-    if action == "create":
-        named_answer = next(
-            (
-                answer
-                for answer in (
-                    [answers] if isinstance(answers, dict) else answers or []
-                )
-                if "name" in answer
-            ),
-            {},
-        )
-        new_name = named_answer.get("name", name)
-        unchecked = await _check_name_collision(
-            client, helper_type, new_name if isinstance(new_name, str) else None
-        )
+    labels_list = _labels_list(labels, helper_type)
+    # Looked up before the create, which would match itself.
+    name_check = (
+        await _create_name_check(client, helper_type, answers, name)
+        if action == "create"
+        else NameCheck(helper_type)
+    )
     # Bug 16 (issue #1150): validate registry IDs BEFORE creating the config entry.
     await validate_registry_ids(
         client, area_id, labels_list, {"helpers": category}, fail_closed=True
     )
 
-    flow_id, step, unsent = await advance_flow(
+    outcome = await advance_flow(
         client,
         target,
         flow_id=flow_id,
         config=answers,
         menu_choice=menu_choice,
-        start=start,
         defaults={"name": name} if named else None,
     )
-    registry_given = [
-        param
-        for param, value in (
-            ("area_id", area_id),
-            ("labels", labels_list),
-            ("category", category),
-            ("icon", icon),
-        )
-        if value is not None
-    ]
-    if step.get("type") in _OPEN_STEP_TYPES:
-        response = await open_step_answer(client, target, flow_id, step)
+    registry = (area_id, labels_list, category, icon)
+    if outcome.is_open:
+        response = await step_response(client, target, outcome)
         response.update(action=action, helper_type=helper_type)
-        if unchecked:
-            response.setdefault("warnings", []).append(unchecked)
-        if registry_given:
-            response.setdefault("warnings", []).append(
-                f"{', '.join(registry_given)} not applied yet: pass them "
-                "again with the call that finishes the flow, which applies "
-                "them to the helper's entities."
+        _with_new_flows(response, outcome)
+        warnings = name_check.warnings(created=False)
+        if given := [
+            param
+            for param, value in zip(
+                ("area_id", "labels", "category", "icon"), registry, strict=True
             )
+            if value is not None
+        ]:
+            warnings.append(
+                f"{', '.join(given)} not applied yet: pass them again with the "
+                "call that finishes the flow, which applies them to the "
+                "helper's entities."
+            )
+        if warnings:
+            response.setdefault("warnings", []).extend(warnings)
         return response
 
-    result = step.get("result")
-    result = result if isinstance(result, dict) else {}
-    saved_id = result.get("entry_id") if action == "create" else target.entry_id
-    # An options flow's result carries no title; the entry's own stands.
-    title = result.get("title") or step.get("title") or target.title
-    entities, warnings = await _wait_for_flow_entities(client, saved_id, action, wait)
-    if unchecked:
-        warnings.append(unchecked)
-    entity_ids = [e["entity_id"] for e in entities if e.get("entity_id")]
-
-    extras: dict[str, Any] = {
-        "method": "config_flow",
-        "entry_id": saved_id,
-        "title": title,
-        "entity_ids": entity_ids,
-    }
-    if action == "update":
-        extras["updated"] = True
-
-    await _apply_flow_registry_updates(
-        client, entity_ids, area_id, labels_list, category, icon, extras, warnings
+    response = await _flow_helper_saved(
+        client,
+        target,
+        outcome,
+        helper_type=helper_type,
+        action=action,
+        wait=wait,
+        registry=registry,
+        warnings=name_check.warnings(),
     )
-
-    response = _helper_response(
-        action,
-        helper_type,
-        data={"entry_id": saved_id, "title": title},
-        message=f"{helper_type} helper {action}d successfully",
-        warnings=warnings,
-        **extras,
-    )
-    _append_unsent(response, unsent)
     _attach_helper_skill(response, MandatoryBPS)
     return response
 
@@ -331,6 +376,56 @@ def _subentry_action(action: str | None, subentry_id: str | None) -> str:
             )
         )
     return action
+
+
+_SUBENTRY_MESSAGES = {
+    "created": "Config subentry created successfully",
+    "reconfigured": "Config subentry reconfigured successfully",
+    "unchanged": (
+        "The reconfigure flow ended and the entry was not changed; step is how "
+        "Home Assistant ended it"
+    ),
+    "ended": (
+        "The reconfigure flow ended; step is how Home Assistant ended it. "
+        "Whether it saved is read only through the ha_mcp_tools component"
+    ),
+}
+
+
+def _subentry_operation(subentry_id: str | None, outcome: FlowOutcome) -> str:
+    """Core ends a reconfigure with an abort whether or not it saved, so the
+    operation follows whether the entry changed, which the component reads."""
+    if not subentry_id:
+        return "created"
+    if outcome.entry_updated is None:
+        return "ended"
+    return "reconfigured" if outcome.entry_updated else "unchanged"
+
+
+def _subentry_finished(
+    entry_id: str, subentry_type: str, subentry_id: str | None, outcome: FlowOutcome
+) -> dict[str, Any]:
+    """A finished subentry flow: a create names the new subentry; a
+    reconfigure, which Core ends with an abort, reports the entry's state
+    after the reload Core ran when the component read it."""
+    response: dict[str, Any] = {
+        "success": True,
+        "entry_id": entry_id,
+        "subentry_type": subentry_type,
+        "subentry_id": subentry_id or outcome.subentry_id,
+        "operation": _subentry_operation(subentry_id, outcome),
+        "step": outcome.step,
+    }
+    # Only the component reads them.
+    if subentry_id and outcome.entry_state is not None:
+        response.update(
+            entry_state=outcome.entry_state, entry_updated=outcome.entry_updated
+        )
+        if outcome.entry_reason:
+            response["entry_reason"] = outcome.entry_reason
+    response["message"] = _SUBENTRY_MESSAGES[response["operation"]]
+    _with_new_flows(response, outcome)
+    return response
 
 
 async def _handle_set_config_subentry(
@@ -376,8 +471,8 @@ async def _handle_set_config_subentry(
         subentry_type,
         "subentry_type",
         suggestions=[
-            "Use ha_get_integration(entry_id=..., include_subentries=True, "
-            "include_subentry_schema=True) to inspect available subentry metadata.",
+            "Use ha_get_integration(entry_id=..., include_subentries=True) to "
+            "see the entry's subentries and their types.",
         ],
         context=context,
     )
@@ -386,68 +481,29 @@ async def _handle_set_config_subentry(
             subentry_id, "subentry_id", context=context
         )
     answers = _flow_answers(config, **context)
-
-    entry = await client.get_config_entry(entry_id)
-    domain = entry.get("domain")
-    target = FlowTarget(
-        "subentry",
-        domain if isinstance(domain, str) else None,
-        entry_id,
-        subentry_type=subentry_type,
-        subentry_id=subentry_id,
-    )
+    target = await subentry_target(client, entry_id, subentry_type, subentry_id)
     if abort:
-        return await abort_open_flow(client, target, flow_id)
+        if flow_id is None:
+            _refuse_abort_without_flow_id(**context)
+        return await abort_flow(client, target, flow_id)
 
-    start = partial(
-        client.start_config_subentry_flow,
-        entry_id,
-        subentry_type,
-        subentry_id=subentry_id,
+    outcome = await advance_flow(
+        client, target, flow_id=flow_id, config=answers, menu_choice=menu_choice
     )
-
-    async def advance() -> tuple[str, dict[str, Any], int]:
-        return await advance_flow(
-            client,
-            target,
-            flow_id=flow_id,
-            config=answers,
-            menu_choice=menu_choice,
-            start=start,
-        )
-
-    if subentry_id is not None:
-        flow_id, step, unsent = await advance()
-    else:
-        # Core's create result carries no subentry_id: the new one is the
-        # difference in the parent's listing, so creates under one parent
-        # finish one at a time.
-        async with subentry_create_lock(entry_id):
-            before = await _subentry_ids(client, entry_id)
-            flow_id, step, unsent = await advance()
-            if before is not None and step.get("type") == "create_entry":
-                subentry_id = await _created_subentry_id(client, entry_id, before)
-
-    if step.get("type") in _OPEN_STEP_TYPES:
-        response = await open_step_answer(client, target, flow_id, step)
+    if outcome.is_open:
+        response = await step_response(client, target, outcome)
         response.update(
             action=action,
             helper_type="config_subentry",
             entry_id=entry_id,
             subentry_type=subentry_type,
         )
+        _with_new_flows(response, outcome)
         return response
 
-    operation = "reconfigured" if action == "update" else "created"
-    response = {
-        "success": True,
-        "entry_id": entry_id,
-        "subentry_type": subentry_type,
-        "subentry_id": subentry_id,
-        "operation": operation,
-        "flow_result": step,
-        "message": f"Config subentry {operation} successfully",
-    }
-    _append_unsent(response, unsent)
+    response = _subentry_finished(entry_id, subentry_type, subentry_id, outcome)
+    if outcome.warnings:
+        response["warnings"] = list(outcome.warnings)
+    _append_unsent(response, outcome.unsent)
     _attach_helper_skill(response, MandatoryBPS)
     return response

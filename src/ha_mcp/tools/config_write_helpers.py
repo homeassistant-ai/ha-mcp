@@ -223,8 +223,9 @@ async def apply_entity_category(
     # caller validated the category at tool entry, but the config upsert and
     # registration wait sit between that check and this write — a category
     # deleted in that window would otherwise be stored dangling (HA does not
-    # validate it). A failed recheck lookup falls through to the write: entry
-    # validation already screened typos, and the config is saved either way.
+    # validate it). A recheck Home Assistant did not answer falls through to
+    # the write: entry validation already screened typos, and the config is
+    # saved either way. One the component failed leaves the category unset.
     try:
         check = await category_list_reply(client, scope)
         if isinstance(check, dict) and check.get("success"):
@@ -240,6 +241,12 @@ async def apply_entity_category(
                     "not applied."
                 )
                 return
+    except ToolError as failed:
+        result_dict.setdefault("warnings", []).append(
+            f"{entity_type.capitalize()} saved but category {category!r} was "
+            f"not applied: {extract_tool_error_message(failed)}"
+        )
+        return
     except Exception as e:  # noqa: BLE001
         logger.debug(f"Category recheck failed for {entity_id}: {e}")
 

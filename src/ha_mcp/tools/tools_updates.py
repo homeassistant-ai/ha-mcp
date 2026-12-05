@@ -831,8 +831,10 @@ class UpdateTools:
         and read it with action='get'. Finished updates drop out of 'list',
         which also returns ha_mcp_update, this MCP server's own update status.
 
-        A fix flow runs as the Repairs dialog runs it, until the result says
-        the issue is fixed or the flow aborted.
+        A fix flow runs as the Repairs dialog runs it: each call returns Home
+        Assistant's step as step, with flow_id while the flow is open, until
+        the result says the issue is fixed or the flow aborted. A progress
+        step is returned, not waited on.
 
         EXAMPLES:
         - Pre-update analysis: ha_manage_updates(action="get", entity_ids=["update.home_assistant_core_update"], include_release_notes=True)

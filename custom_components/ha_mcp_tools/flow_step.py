@@ -23,8 +23,8 @@ import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 from .const import DOMAIN
-from .flow_format import _flow_domain, _flow_strings, translations
 from .flow_record import flow_manager, flow_record
+from .flow_strings import flow_domain, flow_strings, translations
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -101,7 +101,7 @@ def _continue_call(
         tool = "repairs__configure_fix_flow"
     else:
         tool = "config__configure_flow"
-        found = _flow_domain(hass, held[0], held[1]["handler"]) if held else None
+        found = flow_domain(hass, held[0], held[1]["handler"]) if held else None
         # An id Core handed out (``<domain>:<suffix>``) goes back unchanged.
         if flow_id is not None and ":" not in flow_id:
             prefix = found[0] if found else None
@@ -279,15 +279,15 @@ async def _add_texts(
         issue = ir.async_get(hass).async_get_issue(handler, record["issue_id"])
         domain: str | None = handler
     else:
-        found = _flow_domain(hass, manager, handler)
+        found = flow_domain(hass, manager, handler)
         domain = found[0] if found else None
-    key = {"translation_key": issue.translation_key if issue else None}
+    key = issue.translation_key if issue else None
     # Read before the await: another command can move the flow on meanwhile.
     filled = _placeholders(hass, manager, flow_id, issue)
-    strings = await _flow_strings(hass, manager, {"handler": handler}, key)
+    strings = await flow_strings(hass, manager, handler, key)
     if strings is None or domain is None:
         return
-    trans, base, _ = strings
+    trans, base = strings
     prefix = f"{base}.step.{step['step_id']}"
     if submit := trans.get(f"{prefix}.submit"):
         step["submit"] = substitute_translation_placeholders(submit, filled)

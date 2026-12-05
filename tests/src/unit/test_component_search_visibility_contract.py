@@ -358,15 +358,16 @@ async def test_the_component_and_the_server_hide_the_same_entities(
     client = component_core_client
     await _core(hass, client, scenario)
 
+    # Without the handshake the server searches over Core's own commands.
+    with monkeypatch.context() as not_installed:
+        not_installed.delitem(hass.data["websocket_api"], "ha_mcp_tools/info")
+        server = await _search(client, scenario)
+    invalidate_caps(client)
     with (
         sent_messages(client) as legacy_reads,
         patch.object(client, "get_states", wraps=client.get_states) as states,
     ):
         component = await _search(client, scenario)
-    # Without the handshake the server searches over Core's own commands.
-    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/info")
-    invalidate_caps(client)
-    server = await _search(client, scenario)
 
     # Every scenario keeps at least one entity: two empty answers prove nothing.
     assert _ids(component)
