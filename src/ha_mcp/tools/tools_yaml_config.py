@@ -14,7 +14,7 @@ Feature Flag: Set ENABLE_YAML_CONFIG_EDITING=true to enable.
 import fnmatch
 import logging
 import os
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -52,7 +52,6 @@ _YAML_SKILL_FILES: tuple[str, ...] = ("references/template-guidelines.md",)
 
 logger = logging.getLogger(__name__)
 
-_LOVELACE_DASHBOARD_PREFIX = "lovelace.dashboards."
 
 # Maps a per-key Settings flag onto the yaml_path top-level segment it
 # gates. Keep in lockstep with the custom component's
@@ -115,84 +114,6 @@ def _disabled_packages_keys(settings: Any) -> list[str]:
     )
 
 
-def _validate_yaml_action_and_content(action: str, content: str | None) -> None:
-    """Raise a ToolError if ``action`` is not a recognized action, or if
-    ``content`` is missing for an action that requires it.
-
-    Split out of ``ha_config_set_yaml`` purely to keep the caller's
-    complexity down; behavior and messages are unchanged.
-    """
-    # Validate action
-    valid_actions = ("add", "replace", "remove")
-    if action not in valid_actions:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Invalid action '{action}'. Must be one of: {', '.join(valid_actions)}",
-                suggestions=[
-                    "Use action='add' to insert content under a key",
-                    "Use action='replace' to overwrite a key's content",
-                    "Use action='remove' to delete a key entirely",
-                ],
-            )
-        )
-
-    # Validate content is provided for add/replace
-    if action in ("add", "replace") and not content:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"'content' is required for action '{action}'.",
-                suggestions=["Provide valid YAML content to insert or replace."],
-            )
-        )
-
-
-def _reject_disabled_packages_key(
-    yaml_path: str, file: str, settings: Any
-) -> tuple[list[str], str, str]:
-    """Raise a ToolError if ``yaml_path`` targets a disabled PACKAGES_ONLY
-    key in a packages/*.yaml file; otherwise return the values the caller
-    needs for the rest of the request (disabled_keys, top_key,
-    normalized_target).
-    """
-    disabled_keys = _disabled_packages_keys(settings)
-    top_key = yaml_path.split(".", 1)[0] if yaml_path else ""
-    # Per-key gate before the component round trip, for the default packages/
-    # folder only ("./packages/x.yaml" and "packages/sub/x.yaml" both
-    # normalise/match). The component decides which files are packages (any
-    # folder configuration.yaml binds) and applies disabled_packages_keys there;
-    # configuration.yaml writes of these keys get its storage-mode-tools advisory.
-    normalized_target = os.path.normpath(file)
-    is_packages_target = fnmatch.fnmatch(normalized_target, "packages/*.yaml")
-    if is_packages_target and top_key in disabled_keys:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                (
-                    f"yaml_path key {top_key!r} is disabled. Enable "
-                    f"'Allow {top_key} in packages/*.yaml' under "
-                    f"YAML config editing in Server Settings to use "
-                    f"this key, or use the storage-mode tool "
-                    f"(ha_config_set_{top_key})."
-                ),
-                suggestions=[
-                    f"Enable 'Allow {top_key} in packages/*.yaml' under "
-                    "YAML config editing in the ha-mcp Server Settings "
-                    "panel, then retry.",
-                    f"Or use the storage-mode tool ha_config_set_{top_key} "
-                    "instead of editing packages YAML directly.",
-                ],
-                context={
-                    "yaml_path": yaml_path,
-                    "disabled_key": top_key,
-                    "file": file,
-                },
-            )
-        )
-    return disabled_keys, top_key, normalized_target
-
-
 def _component_failure(
     result: dict[str, Any], context: dict[str, Any]
 ) -> dict[str, Any]:
@@ -253,58 +174,6 @@ def _append_yaml_result_warnings(
         )
 
 
-async def _check_dashboard_url_path_collision(client: Any, yaml_path: str) -> None:
-    """Raise a ToolError if a panel other than a YAML dashboard serves the
-    requested url_path: Home Assistant registers only one panel per url_path at
-    start-up. ``lovelace`` is exempt, a YAML dashboard there replaces the
-    default dashboard. A YAML-mode panel there is the entry being edited.
-
-    Only runs for yaml_path values starting with 'lovelace.dashboards.'.
-    A failed get_panels lookup warns and skips the check (fail-open) so that a
-    transient HA outage doesn't block dashboard creation.
-    """
-    if not yaml_path.startswith(_LOVELACE_DASHBOARD_PREFIX):
-        return
-    url_path = yaml_path[len(_LOVELACE_DASHBOARD_PREFIX) :]
-    if url_path == "lovelace":
-        return
-    try:
-        response = await client.send_websocket_message({"type": "get_panels"})
-        panel = response["result"].get(url_path)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("get_panels lookup failed (%s); skipping collision check", exc)
-        return
-    if not isinstance(panel, dict):
-        return
-    mode = (panel.get("config") or {}).get("mode")
-    if mode == "yaml":
-        return
-    if mode == "storage":
-        message = (
-            f"A storage-mode dashboard already owns url_path '{url_path}'. Delete "
-            "it via ha_config_delete_dashboard or pick a different url_path "
-            "before registering a YAML-mode dashboard."
-        )
-        suggestions = [f"ha_config_delete_dashboard(url_path='{url_path}')"]
-    else:
-        message = (
-            f"Home Assistant already serves the {panel.get('component_name')} "
-            f"panel '{url_path}'; pick a different url_path."
-        )
-        suggestions = []
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_INVALID_PARAMETER,
-            message,
-            context={"url_path": url_path},
-            suggestions=[
-                *suggestions,
-                "Pick a different url_path for your YAML-mode dashboard.",
-            ],
-        )
-    )
-
-
 class YamlConfigTools:
     def __init__(self, client: Any) -> None:
         self._client = client
@@ -346,7 +215,7 @@ class YamlConfigTools:
             ),
         ],
         action: Annotated[
-            str,
+            Literal["add", "replace", "remove"],
             Field(
                 description=(
                     "Action to perform: 'add' (insert content if yaml_path is absent; "
@@ -453,7 +322,6 @@ class YamlConfigTools:
         returned token.
         """
         try:
-            _validate_yaml_action_and_content(action, content)
             # Read before the first await, as with_auto_backup read it to skip
             # the backup for a preview: a toggle in between must not write.
             settings = get_global_settings()
@@ -465,16 +333,6 @@ class YamlConfigTools:
                     self._client, "ha_config_set_yaml", {"file": file}
                 )
 
-            disabled_keys, top_key, normalized_target = _reject_disabled_packages_key(
-                yaml_path, file, settings
-            )
-
-            # url_path collision check (only for lovelace.dashboards.*). Skip on
-            # `remove` so users can clean up YAML entries that conflict with
-            # another panel (e.g., during a migration to storage mode).
-            if action in ("add", "replace"):
-                await _check_dashboard_url_path_collision(self._client, yaml_path)
-
             # Check if custom component is available
             await _assert_mcp_tools_available(self._client)
 
@@ -485,7 +343,7 @@ class YamlConfigTools:
                 "file": file,
                 "action": action,
                 "yaml_path": yaml_path,
-                "disabled_packages_keys": disabled_keys,
+                "disabled_packages_keys": _disabled_packages_keys(settings),
                 "require_confirm": require_confirm,
             }
             if extra_keys:
@@ -517,8 +375,8 @@ class YamlConfigTools:
                 _append_yaml_result_warnings(
                     result,
                     action=action,
-                    top_key=top_key,
-                    normalized_target=normalized_target,
+                    top_key=yaml_path.split(".", 1)[0],
+                    normalized_target=os.path.normpath(file),
                 )
                 attach_skill_content(
                     result,

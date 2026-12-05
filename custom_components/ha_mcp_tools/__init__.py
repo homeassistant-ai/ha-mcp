@@ -45,6 +45,7 @@ from ruamel.yaml import YAMLError
 
 from .config_check import run_config_check
 from .config_file_items import package_file_loaded
+from .yaml_edit_core import dashboard_url_path_taken
 from .const import (
     ALLOWED_READ_DIRS,
     ALLOWED_READ_FILES,
@@ -1559,7 +1560,7 @@ def _check_packages_key_gate(
                 f"yaml_path key {top_segment!r} is disabled by the "
                 f"caller's runtime configuration. Re-enable it in the "
                 f"caller (the ha-mcp Server Settings → YAML config "
-                f"editing → 'Allow {top_segment} in packages/*.yaml' "
+                f"editing → 'Allow {top_segment} in package files' "
                 f"toggle), or use the storage-mode equivalent."
             ),
         }
@@ -2178,6 +2179,11 @@ def _build_edit_yaml_config_handler(
         )
         if path_err is not None:
             return {"success": False, "error": path_err}
+        # Skipped on remove: removing the entry is how a dashboard migrated to
+        # storage mode drops its YAML half.
+        if kind == "lovelace_dashboard" and action != "remove":
+            if taken := dashboard_url_path_taken(hass, path_parts[2]):
+                return {"success": False, "error": taken}
 
         parsed_content, content_err = await _parse_edit_content(
             hass, action, content, kind

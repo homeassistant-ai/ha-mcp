@@ -132,7 +132,7 @@ configuration:
   enable_yaml_config_editing:
     name: Enable YAML config editing (beta)
     description: Beta feature. Allows AI assistants to add, replace, or remove top-level
-      keys in configuration.yaml and packages/*.yaml. Only whitelisted keys are allowed
+      keys in configuration.yaml and package files. Only whitelisted keys are allowed
       (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant,
       http, and recorder are blocked. Each edit validates YAML syntax, runs a config
       check, and creates an automatic backup. Changes to most keys require a full
@@ -151,26 +151,23 @@ configuration:
       the requested edit are caught before they reach disk (issue #1720). Turn off
       only to save one round-trip per edit.'
   enable_yaml_packages_automation:
-    name: Allow automation in packages/*.yaml
+    name: Allow automation in package files
     description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='automation' inside packages/*.yaml. When off, the call is rejected
-      both client-side and server-side. The storage-mode tool (ha_config_set_automation)
-      is unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+      yaml_path='automation' inside package files. When off, the call is rejected.
+      The storage-mode tool (ha_config_set_automation) is unaffected. Default OFF;
+      only takes effect when "Enable YAML config editing" above is also on.
   enable_yaml_packages_script:
-    name: Allow script in packages/*.yaml
+    name: Allow script in package files
     description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='script' inside packages/*.yaml. When off, the call is rejected both
-      client-side and server-side. The storage-mode tool (ha_config_set_script) is
-      unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+      yaml_path='script' inside package files. When off, the call is rejected. The
+      storage-mode tool (ha_config_set_script) is unaffected. Default OFF; only takes
+      effect when "Enable YAML config editing" above is also on.
   enable_yaml_packages_scene:
-    name: Allow scene in packages/*.yaml
+    name: Allow scene in package files
     description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='scene' inside packages/*.yaml. When off, the call is rejected both
-      client-side and server-side. The storage-mode tool (ha_config_set_scene) is
-      unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+      yaml_path='scene' inside package files. When off, the call is rejected. The
+      storage-mode tool (ha_config_set_scene) is unaffected. Default OFF; only takes
+      effect when "Enable YAML config editing" above is also on.
   enable_lite_docstrings:
     name: Enable lite tool docstrings (beta)
     description: 'Beta feature. Replaces the docstrings on 15 heavy ha-mcp tools (ha_config_get_automation,

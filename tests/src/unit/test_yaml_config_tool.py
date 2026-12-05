@@ -27,13 +27,12 @@ from ha_mcp.tools import tools_yaml_config
 from ha_mcp.tools.tools_yaml_config import YAML_PACKAGES_FLAG_BY_KEY, YamlConfigTools
 
 from ._backup_core import backup_settings as backup_settings
-from ._command_faults import dropped_on, pooled_socket, received
 from ._config_dir_yaml import setup_from_configuration, write_config_files
 from ._core_setup import set_up_tools_entry
 from ._tool_errors import error_body
 
-GET_PANELS = "get_panels"
 CONFIGURATION = "homeassistant:\n  name: Home\n"
+PACKAGES = "homeassistant:\n  packages: !include_dir_named packages\n"
 DASHBOARD = "mode: yaml\ntitle: Energy\nfilename: dashboards/energy.yaml\n"
 TEMPLATE = "- sensor:\n    - name: Doubled\n      state: '{{ 2 * 2 }}'\n"
 COMMAND_LINE = "- sensor:\n    name: Uptime\n    command: uptime\n"
@@ -172,17 +171,15 @@ async def test_dashboard_is_added_beside_storage_dashboards_on_other_url_paths(
     assert await async_setup_component(hass, "lovelace", {})
     await _storage_dashboard(core_client, "other-dash")
 
-    with received(hass, GET_PANELS) as seen:
-        result = await tool.ha_config_set_yaml(
-            yaml_path="lovelace.dashboards.energy-dash",
-            action="add",
-            content=DASHBOARD,
-        )
+    result = await tool.ha_config_set_yaml(
+        yaml_path="lovelace.dashboards.energy-dash",
+        action="add",
+        content=DASHBOARD,
+    )
 
     assert result["written"] is True
     written = await _loaded(hass, "configuration.yaml")
     assert written["lovelace"]["dashboards"]["energy-dash"] == yaml.safe_load(DASHBOARD)
-    assert seen[GET_PANELS]
 
 
 async def test_yaml_dashboard_on_the_same_url_path_is_not_a_collision(
@@ -200,43 +197,31 @@ async def test_yaml_dashboard_on_the_same_url_path_is_not_a_collision(
     # lovelace first: the frontend would set it up without the dashboard.
     await setup_from_configuration(hass, "lovelace", "frontend")
 
-    with received(hass, GET_PANELS) as seen:
-        result = await tool.ha_config_set_yaml(
-            yaml_path="lovelace.dashboards.energy-dash",
-            action="replace",
-            content=DASHBOARD,
-        )
+    result = await tool.ha_config_set_yaml(
+        yaml_path="lovelace.dashboards.energy-dash",
+        action="replace",
+        content=DASHBOARD,
+    )
 
     assert result["written"] is True
     written = await _loaded(hass, "configuration.yaml")
     assert written["lovelace"]["dashboards"]["energy-dash"]["title"] == "Energy"
-    assert seen[GET_PANELS]
 
 
-async def test_dashboard_lookup_that_gets_no_answer_does_not_block_the_write(
-    hass: HomeAssistant,
-    tool: YamlConfigTools,
-    core_client: HomeAssistantClient,
-    caplog: pytest.LogCaptureFixture,
+async def test_dashboard_is_added_while_the_frontend_is_not_loaded(
+    hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
-    """The lookup only guards against a collision; a dropped connection must
-    not stop the user registering a dashboard."""
-    assert await async_setup_component(hass, "frontend", {})
-    socket = await pooled_socket(core_client)
-
-    with dropped_on(hass, GET_PANELS, socket):
-        result = await tool.ha_config_set_yaml(
-            yaml_path="lovelace.dashboards.energy-dash",
-            action="add",
-            content=DASHBOARD,
-        )
+    """With no frontend there is no panel to collide with; the entry is the
+    user's to register."""
+    result = await tool.ha_config_set_yaml(
+        yaml_path="lovelace.dashboards.energy-dash", action="add", content=DASHBOARD
+    )
 
     assert result["written"] is True
     assert (
         "energy-dash"
         in (await _loaded(hass, "configuration.yaml"))["lovelace"]["dashboards"]
     )
-    assert "get_panels lookup failed" in caplog.text
 
 
 async def test_yaml_dashboard_entry_is_removable_while_a_storage_dashboard_owns_its_url_path(
@@ -260,20 +245,6 @@ async def test_yaml_dashboard_entry_is_removable_while_a_storage_dashboard_owns_
 
     assert result["written"] is True
     assert await _read(hass, "configuration.yaml") == CONFIGURATION
-
-
-async def test_edit_of_another_key_makes_no_panels_lookup(
-    hass: HomeAssistant, tool: YamlConfigTools
-) -> None:
-    assert await async_setup_component(hass, "frontend", {})
-
-    with received(hass, GET_PANELS) as seen:
-        result = await tool.ha_config_set_yaml(
-            yaml_path="template", action="add", content=TEMPLATE
-        )
-
-    assert result["written"] is True
-    assert seen == {GET_PANELS: []}
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +274,7 @@ async def test_package_key_turned_off_is_refused_with_how_to_turn_it_on(
     """Each key has its own setting, and the refusal names the one to turn on."""
     monkeypatch.setattr(backup_settings, YAML_PACKAGES_FLAG_BY_KEY[key], False)
     package = yaml.safe_dump({key: yaml.safe_load(PACKAGE_CONTENT[key])})
-    await write_config_files(hass, {file: package})
+    await write_config_files(hass, {"configuration.yaml": PACKAGES, file: package})
 
     with pytest.raises(ToolError) as refused:
         await tool.ha_config_set_yaml(
@@ -313,7 +284,7 @@ async def test_package_key_turned_off_is_refused_with_how_to_turn_it_on(
             content=None if action == "remove" else PACKAGE_CONTENT[key],
         )
 
-    assert f"Enable 'Allow {key} in packages/*.yaml'" in str(refused.value)
+    assert f"'Allow {key} in package files'" in str(refused.value)
     assert await _read(hass, file) == package
 
 
@@ -841,7 +812,7 @@ async def test_a_file_a_package_includes_deeper_is_refused(
     ("configuration", "package"),
     [
         pytest.param(
-            "homeassistant:\n  packages: !include_dir_named packages\n",
+            PACKAGES,
             CUSTOMIZE,
             id="bound folder",
         ),
@@ -879,7 +850,6 @@ async def test_a_package_file_home_assistant_loads_is_written(
 # What Home Assistant loads after the write
 # ---------------------------------------------------------------------------
 
-PACKAGES = "homeassistant:\n  packages: !include_dir_named packages\n"
 
 
 @pytest.mark.parametrize(
