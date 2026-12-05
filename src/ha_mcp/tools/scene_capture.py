@@ -10,9 +10,10 @@ from ..client.exceptions import (
     HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
-from .component_api import ask_component
+from .component_api import ask_component, component_failed
 from .component_devices import fetch_device_via_component
 from .helpers import exception_to_structured_error, raise_tool_error
+from .no_component import no_component_only
 from .search.state import fetch_states_via_component
 
 
@@ -25,6 +26,11 @@ async def _read_states(client: Any, entity_ids: list[str]) -> list[dict[str, Any
     component = await fetch_states_via_component(client, entity_ids)
     if component is not None:
         return list(component["states"].values())
+    return await _core_states(client, entity_ids)
+
+
+@no_component_only
+async def _core_states(client: Any, entity_ids: list[str]) -> list[dict[str, Any]]:
     states: list[dict[str, Any]] = []
     for entity_id in entity_ids:
         try:
@@ -78,8 +84,9 @@ async def _device_members(
         return members
     try:
         editor = await ask_component(client, "scene_ignored_domains")
-    except HomeAssistantConnectionError:
-        # A lost reply is no answer, as for the device read below.
+    except HomeAssistantConnectionError as exc:
+        # A lost reply is the component's failure, as for the device read below.
+        component_failed("ha_mcp_tools/scene_ignored_domains", repr(exc), exc)
         editor = None
     if editor is None:
         _refuse_without_component(

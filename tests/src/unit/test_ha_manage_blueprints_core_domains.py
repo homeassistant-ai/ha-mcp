@@ -224,6 +224,7 @@ async def test_an_explicit_backup_of_a_refused_domain_is_refused_as_such(
     assert snapshot_texts(manager, "blueprint_automations", PATH) == []
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_lost_domain_answer_leaves_the_domain_unchecked(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

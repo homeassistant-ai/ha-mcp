@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from .backup_diff import json_equal
 from .backup_entity_ids import _manager
+from .tools.no_component import no_component_only
 
 if TYPE_CHECKING:
     from .backup_manager import BackupRestoreError
@@ -30,28 +31,12 @@ if TYPE_CHECKING:
 async def fetch_integration(client: Any, entity_id: str) -> Any:
     from .redaction import placeholder_option_keys
     from .tools import component_config_entries
-    from .tools.component_api import component_supports, get_component_caps
 
-    bm = _manager()
     read = await component_config_entries.fetch_config_entries(
         client, entry_id=entity_id
     )
     if read is None:
-        # An installed component whose command failed is not a missing one.
-        caps = await get_component_caps(client)
-        why = (
-            "component_read_failed"
-            if component_supports(caps, "config_entries")
-            else "component_unavailable"
-        )
-        items = bm._require_list(
-            await bm._ws_send(client, {"type": "config_entries/get"}),
-            "config_entries/get",
-        )
-        for item in items:
-            if item.get("entry_id") == entity_id:
-                return {**item, "options_unavailable": why}
-        return None
+        return await _core_integration(client, entity_id)
     if not read.rows:
         return None
     row = {key: value for key, value in read.rows[0].items() if key != "subentries"}
@@ -65,6 +50,29 @@ async def fetch_integration(client: Any, entity_id: str) -> Any:
     else:
         row["options"] = options
     return row
+
+
+@no_component_only
+async def _core_integration(client: Any, entity_id: str) -> Any:
+    """Core's row of the entry, without its options."""
+    from .tools.component_api import component_supports, get_component_caps
+
+    bm = _manager()
+    # An installed component whose command failed is not a missing one.
+    caps = await get_component_caps(client)
+    why = (
+        "component_read_failed"
+        if component_supports(caps, "config_entries")
+        else "component_unavailable"
+    )
+    items = bm._require_list(
+        await bm._ws_send(client, {"type": "config_entries/get"}),
+        "config_entries/get",
+    )
+    for item in items:
+        if item.get("entry_id") == entity_id:
+            return {**item, "options_unavailable": why}
+    return None
 
 
 async def _read_options(client: Any, entry_id: str) -> Any:

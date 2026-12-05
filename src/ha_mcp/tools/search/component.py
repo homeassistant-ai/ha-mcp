@@ -16,12 +16,12 @@ from ...client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
-from ...visibility.model import VisibilityWire, wire_has_allowlist_dimensions
+from ...visibility.model import VisibilityWire
 from ...visibility.resolver import (
     visibility_state_and_wire,
 )
 from ..component_api import (
-    component_supports,
+    component_failed,
     invalidate_caps,
     is_unknown_command,
 )
@@ -136,13 +136,6 @@ _COMPONENT_BODY_SEARCH_TYPES: frozenset[str] = frozenset(
 _DASHBOARD_SEARCH_TYPE = "dashboard"
 
 
-# The component's ``limits.max_results``, which its ``search`` schema enforces
-# as a hard ``vol.Range(max=...)`` on ``limit``. The dashboard merge fetches a
-# ``[0, offset + limit)`` window, so a deep enough page exceeds it — see
-# ``_dashboard_split_serviceable``.
-_COMPONENT_MAX_RESULTS = 500
-
-
 # Config buckets a component ``search`` result can carry. ``dashboards`` is
 # excluded: the command has no dashboard surface, so that bucket always comes
 # from the dashboards leg (issue #2289).
@@ -249,41 +242,17 @@ def _dashboard_split_requested(req: _ResolvedSearch) -> bool:
     )
 
 
-def _component_max_results(caps: Any) -> int:
-    """The component's advertised ``limits.max_results``, defaulting to 500.
-
-    The advisory ``limits`` ride the cached ``info`` probe, so a component
-    advertising a smaller ceiling gates the window fetch here instead of
-    accepting the split and then rejecting the frame in its schema (an
-    avoidable failed round-trip whose fallback still serves the caller).
-    """
-    limits = getattr(caps, "limits", None)
-    value = limits.get("max_results") if isinstance(limits, dict) else None
-    if isinstance(value, int) and value > 0:
-        return value
-    return _COMPONENT_MAX_RESULTS
-
-
-def _dashboard_split_serviceable(req: _ResolvedSearch, caps: Any) -> bool:
+def _dashboard_split_serviceable(req: _ResolvedSearch) -> bool:
     """True when the split can serve the request; False ⇒ legacy serves it whole.
 
-    Two corner cases route away rather than being half-served:
-
-    - Nothing is left for the component command once ``dashboard`` is stripped.
-      An explicit ``search_types`` pin also drops the entity surface, so
-      ``search_types=["dashboard"]`` would send an empty request and leave the
-      split as a dashboards leg wearing a component envelope — the legacy path
-      already produces exactly that, with its own bucket.
-    - On older components without ``search_unified``, the window fetch would
-      ask for more records than the component's ``limit`` ceiling
-      (``_component_max_results``), which its schema rejects outright.
+    Nothing is left for the component command once ``dashboard`` is stripped:
+    an explicit ``search_types`` pin also drops the entity surface, so
+    ``search_types=["dashboard"]`` would send an empty request and leave the
+    split as a dashboards leg wearing a component envelope — the legacy path
+    already produces exactly that, with its own bucket.
     """
     serves_body = req.body_eligible and bool(_component_body_search_types(req))
-    if not (req.registry_eligible or serves_body):
-        return False
-    return component_supports(caps, "search_unified") or (
-        req.offset + req.limit <= _component_max_results(caps)
-    )
+    return req.registry_eligible or serves_body
 
 
 @dataclass(frozen=True)
@@ -686,30 +655,19 @@ class ComponentSearchMixin(LegacySearchMixin):
     """Routes ``ha_search`` through the component search command."""
 
     async def _resolve_component_search_visibility(
-        self, caps: Any
+        self,
     ) -> tuple[bool, VisibilityWire | None]:
         """Decide the ha_search route under the entity-visibility gate.
 
         Returns ``(route_component, visibility_param)`` for a caller that has
         already confirmed the component advertises ``search``:
 
-        - filter inactive → ``(True, None)``: the plain component search, no
-          ``visibility`` param (parity with a pre-``search_visibility`` component).
-        - filter active + ``search_visibility`` + config serialized:
-          - component also advertises ``search_visibility_allowlist_authorization``
-            → ``(True, <wire dict + allowlist_authorization: True>)``. The key opts
-            the component into the revised rule (an allow match authorizes past
-            category, HA-hidden, and Assist filters). It is never sent to a
-            component lacking the capability: that component's strict schema would
-            reject it, and the key's absence is what keeps a newer component on the
-            legacy precedence the released server still applies in its own
-            outbound scan.
-          - no allowlist dimensions → ``(True, <wire dict>)``: the nine-key wire;
-            with no allow dimensions the two precedences agree.
-          - allowlist active without the capability → ``(False, None)``.
-          - enforce mode → the wire also carries ``enforce: True``, on which the
-            component omits the config records that reference a hidden entity;
-            a component without ``search_visibility_enforce`` → ``(False, None)``.
+        - filter inactive → ``(True, None)``: the plain component search.
+        - filter active and config serialized → ``(True, <wire dict>)`` with
+          ``allowlist_authorization: True`` (an allow match authorizes past
+          category, HA-hidden, and Assist filters) and, in enforce mode,
+          ``enforce: True`` (the component omits the config records that
+          reference a hidden entity).
         - config could not be loaded → ``(False, None)``: the legacy path applies
           the filter server-side before the counts/pagination (fail-closed to
           legacy, matching ``visibility_state_and_wire``'s fail-closed pairing).
@@ -721,19 +679,12 @@ class ComponentSearchMixin(LegacySearchMixin):
         active, visibility, enforce = await visibility_state_and_wire()
         if not active:
             return True, None
-        if not component_supports(caps, "search_visibility") or visibility is None:
+        if visibility is None:
             return False, None
+        authorized: VisibilityWire = {**visibility, "allowlist_authorization": True}
         if enforce:
-            if not component_supports(caps, "search_visibility_enforce"):
-                return False, None
-            enforcing: VisibilityWire = {**visibility, "enforce": True}
-            visibility = enforcing
-        if component_supports(caps, "search_visibility_allowlist_authorization"):
-            authorized: VisibilityWire = {**visibility, "allowlist_authorization": True}
-            return True, authorized
-        if wire_has_allowlist_dimensions(visibility):
-            return False, None
-        return True, visibility
+            authorized["enforce"] = True
+        return True, authorized
 
     async def _ha_search_via_component(
         self,
@@ -741,28 +692,23 @@ class ComponentSearchMixin(LegacySearchMixin):
         ctx: Context | None,
         *,
         visibility: VisibilityWire | None = None,
-        caps: Any = None,
     ) -> tuple[dict[str, Any] | None, bool]:
         """Serve ha_search from the component; ``None`` ⇒ run the legacy path.
 
         The flag says whether the component answered: it is false for a
         response the failure fallback took from the legacy path.
 
-        ``visibility`` is the serialized hide config passed to a
-        ``search_visibility``-capable component so it applies the entity-
-        visibility filter in-process (``None`` ⇒ no filter / not supported ⇒ the
-        component surfaces every match, correct only because the caller routes
-        here solely when the filter is inactive or the component can apply it).
+        ``visibility`` is the serialized hide config the component applies
+        in-process (``None`` ⇒ no filter: the caller routes here then only
+        when the filter is inactive).
 
         A ``search_types`` naming ``dashboard`` splits the work — the command
         serves the surfaces it has, the dashboards leg serves that bucket, and
         the two are merged (issue #2289). ``_dashboard_split_serviceable``
-        names the corner cases that send the whole call to legacy instead;
-        ``caps`` (the routing block's cached probe) feeds its
-        component-advertised ``limits.max_results`` ceiling.
+        names the corner case that sends the whole call to legacy instead.
         """
         if _dashboard_split_requested(req):
-            if not _dashboard_split_serviceable(req, caps):
+            if not _dashboard_split_serviceable(req):
                 return None, False
             return await self._component_search_with_dashboards(
                 req, ctx, visibility=visibility
@@ -800,14 +746,21 @@ class ComponentSearchMixin(LegacySearchMixin):
           the registry-unavailable warning names what was skipped. When no
           legacy surface answers either, the legacy search raises its
           structured error instead.
+
+        Each fallback named here runs when no component answers or with
+        ``legacy_component_fallback`` on; by default an outdated or failing component
+        is the tool's error (``component_failed``).
         """
         if isinstance(exc, (HomeAssistantCommandError, HomeAssistantCommandTimeout)):
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
+                component_failed("ha_mcp_tools/search", repr(exc), exc)
                 return None
+            component_failed("ha_mcp_tools/search", f"refused: {exc!r}", exc)
             warning = f"component search path failed ({exc}); served via legacy path"
             log_message = "ha_mcp_tools/search failed; fell back to legacy: %r"
         else:
+            component_failed("ha_mcp_tools/search", f"not answered: {exc!r}", exc)
             warning = (
                 f"component search connection error ({exc}); served via legacy path"
             )
@@ -829,8 +782,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         """Serve a ``dashboard``-including request from both legs (issue #2289).
 
         The two legs run concurrently: the dashboards leg is a second frame on
-        the same pooled connection (or, on a component without
-        ``dashboards_doc_search``, the legacy per-dashboard walk), so
+        the same pooled connection, so
         serialising them would add its latency to every mixed search.
 
         A failing component leg takes the taxonomy's legacy fallback, which
@@ -840,6 +792,10 @@ class ComponentSearchMixin(LegacySearchMixin):
         (an older component's per-dashboard walk, fuzzy, ``include_config``)
         waiting would delay the fallback and then re-walk the same dashboards
         inside it.
+
+        Each fallback named here runs when no component answers or with
+        ``legacy_component_fallback`` on; by default an outdated or failing component
+        is the tool's error (``component_failed``).
         """
         component_task = asyncio.ensure_future(
             self._send_component_search(req, visibility, dashboard_split=True)
@@ -894,7 +850,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         """The dashboards bucket for a merged component search.
 
         Reuses the deep path's own dashboards surface, which is already
-        component-first (the ``dashboards_doc_search`` frame) with the legacy
+        component-first (the dashboards ``search`` frame) with the legacy
         per-dashboard walk as its fallback — so the merged route covers exactly
         the dashboards the legacy route covers.
 

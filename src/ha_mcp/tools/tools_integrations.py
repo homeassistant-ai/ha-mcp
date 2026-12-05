@@ -91,6 +91,7 @@ from .integration_ws_commands import (
     reject_ws_command_conflicts,
     send_ws_command,
 )
+from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import get_logger_levels, websocket_error_message
 from .ws_waiters import verify_entity_removed, wait_for_entity_removed
@@ -182,6 +183,7 @@ def _reject_set_integration_mode_conflicts(
 HelperTypeLiteral = StorageHelperType | Literal["config_subentry"] | str
 
 
+@no_component_only
 async def fetch_entry_options_with_status(
     client: Any, entry_id: str, *, quiet: bool = False
 ) -> tuple[dict[str, Any], bool]:

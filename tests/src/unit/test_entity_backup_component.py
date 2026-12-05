@@ -363,6 +363,7 @@ async def test_no_answer_after_the_component_write_was_sent_is_unknown(
     assert [len(seen[RESTORE]), len(seen[CORE_UPDATE])] == [1, 0]
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_commands_falls_back(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,

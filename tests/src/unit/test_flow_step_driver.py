@@ -198,7 +198,9 @@ async def test_an_outdated_component_is_told_to_update_not_bypassed(
     finally:
         CAPABILITIES[:] = served
 
-    assert error_body(refused)["command"] == "ha_mcp_tools/flow_step"
+    body = error_body(refused)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert body["capability"] == "flow_step"
     assert open_flow_ids(hass) == []
 
 

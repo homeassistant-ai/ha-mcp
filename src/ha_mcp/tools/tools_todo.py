@@ -48,6 +48,7 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
 
 
@@ -283,6 +284,12 @@ class TodoTools:
         reply = await todo_call(self._client, entity_id, "resolve", refs=refs)
         if reply is not None:
             return reply["items"], None
+        return await self._core_resolve(entity_id, refs)
+
+    @no_component_only
+    async def _core_resolve(
+        self, entity_id: str, refs: list[str]
+    ) -> tuple[list[dict[str, Any] | None], list[dict[str, Any]]]:
         items = await self._list_items(entity_id)
         return [find_item(items, ref) for ref in refs], items
 
@@ -606,6 +613,7 @@ class TodoTools:
             response["warnings"] = warnings
         return response
 
+    @no_component_only
     async def _create_item_ws(
         self, entity_id: str, summary: str, data: dict[str, Any]
     ) -> tuple[dict[str, Any] | None, list[str]]:
@@ -690,6 +698,7 @@ class TodoTools:
             warnings.append(_not_read_back(item))
         return todo_item, warnings
 
+    @no_component_only
     async def _update_item_ws(
         self,
         entity_id: str,
@@ -933,9 +942,7 @@ class TodoTools:
             reply = await todo_write(self._client, entity_id, "remove", refs=refs)
             removed = reply["removed"]
         else:
-            await self._todo_service("remove_item", entity_id, {"item": refs})
-            after, read_warnings = await self._read_back(entity_id)
-            removed = _removed(before, after, refs)
+            removed, read_warnings = await self._core_remove(entity_id, refs, before)
         if removed == []:
             # Core refuses to remove an item it does not hold, so an
             # unchanged list is a stale read.
@@ -944,6 +951,15 @@ class TodoTools:
                 "check with ha_get_todo()"
             )
         return removed, warnings + read_warnings
+
+    @no_component_only
+    async def _core_remove(
+        self, entity_id: str, refs: list[str], before: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]] | None, list[str]]:
+        """Core's remove_item, and what the list read back no longer holds."""
+        await self._todo_service("remove_item", entity_id, {"item": refs})
+        after, read_warnings = await self._read_back(entity_id)
+        return _removed(before, after, refs), read_warnings
 
 
 def register_todo_tools(mcp: Any, client: Any, **kwargs: Any) -> None:

@@ -383,6 +383,21 @@ every copy of the root adds the repository's `custom_components` to that
 namespace package's path again. Core lists that folder and reads its manifests
 once per entry in every test that sets up `hass`.
 
+### No-component routes under the component
+
+A function that serves only installations without the component carries
+`no_component_only` (`src/ha_mcp/tools/no_component.py`). Every unit test
+fails when such a function runs while Home Assistant serves the component;
+a test that needs a no-component route uses the client without the
+component. The one exception is the `legacy_component_fallback` marker,
+which turns that setting on for the test: with it an outdated or failing
+component takes the no-component route, as the setting does for a user. Do
+not add a test of a fallback for a failing bridge outside that marker, and do
+not use the marker to make a test of the component path pass. A test whose
+subject is the record itself (the guard's own test, or an absence the server
+remembers for a window after the component appears) asserts on
+`no_component_paths` and clears it.
+
 ## Test Design Rules
 
 Every test under `tests/` follows these. Reviewers check new and changed

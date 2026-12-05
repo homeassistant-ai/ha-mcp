@@ -4,6 +4,9 @@ Every function returns ``None`` when the component cannot serve the request
 and the caller should use Core's WebSocket commands instead. A write falls back
 only when it provably never ran: the capability is absent, the command was not
 sent, Core answered ``unknown_command``, or the component found no collection.
+That fallback runs when no component answers or with
+``legacy_component_fallback`` on; by default an outdated or failing component
+is the tool's error (``component_failed``).
 """
 
 from __future__ import annotations
@@ -13,6 +16,8 @@ import time
 import weakref
 from typing import Any, NoReturn
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantCommandNotSent,
@@ -21,6 +26,7 @@ from ..client.rest_client import (
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -64,15 +70,18 @@ async def _read(client: Any, command: str, **kwargs: Any) -> dict[str, Any] | No
         if ws is None:
             return None
         raw = await ws.send_command(command, **kwargs)
-    except Exception as exc:
+    except ToolError:
+        raise
+    except Exception as exc:  # noqa: BLE001
         if is_unknown_command(exc):
             invalidate_caps(client)
-        logger.warning(
-            "%s failed; using Core's commands: %r", command, exc, exc_info=True
-        )
+        component_failed(command, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result") if isinstance(raw, dict) else None
-    return result if isinstance(result, dict) else None
+    if isinstance(result, dict):
+        return result
+    component_failed(command, "malformed result")
+    return None
 
 
 async def fetch_helper_schemas(client: Any) -> dict[str, Any] | None:
@@ -81,8 +90,11 @@ async def fetch_helper_schemas(client: Any) -> dict[str, Any] | None:
     if cached is not None and time.monotonic() - cached[0] < _SCHEMA_TTL_S:
         return cached[1]
     result = await _read(client, WS_HELPER_SCHEMAS)
-    types = result.get("types") if result else None
+    if result is None:
+        return None
+    types = result.get("types")
     if not isinstance(types, dict):
+        component_failed(WS_HELPER_SCHEMAS, "no types")
         return None
     _SCHEMA_CACHE[client] = (time.monotonic(), types)
     return types
@@ -95,12 +107,20 @@ async def read_helper_item(
     entity_id: str | None = None,
     item_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """The stored item and its id; ``None`` lets the legacy path read (and report)."""
+    """The component's answer: the stored item and its id, or its
+    ``{"success": False, "error": {"code": "not_found", ...}}``; ``None`` only
+    when no component answers, for the legacy path to read."""
     target = {"item_id": item_id} if item_id is not None else {"entity_id": entity_id}
     result = await _read(client, WS_HELPER_ITEM, helper_type=helper_type, **target)
-    if not result or result.get("success") is not True:
-        return None
-    return result
+    if result is None or result.get("success") is True or _not_found(result):
+        return result
+    component_failed(WS_HELPER_ITEM, f"refused: {result.get('error')}")
+    return None
+
+
+def _not_found(result: dict[str, Any]) -> bool:
+    error = result.get("error")
+    return isinstance(error, dict) and error.get("code") == "not_found"
 
 
 async def read_stored_helper_item(
@@ -114,8 +134,9 @@ async def read_stored_helper_item(
     resolves it: a bare id is a storage id, and only ``<type>.<name>`` is read
     as the entity_id in the registry.
 
-    A bare id the component does not find is not stored. A failed read returns
-    ``None`` (the legacy path resolves again) instead.
+    A bare id the component does not find is not stored, and neither is an
+    entity_id it does not find. ``None`` only when no component answers (the
+    legacy path resolves again).
     """
     result = await _read(
         client, WS_HELPER_ITEM, helper_type=helper_type, item_id=helper_id
@@ -124,12 +145,24 @@ async def read_stored_helper_item(
         return None
     if result.get("success") is True:
         return result
-    error = result.get("error")
-    if not (isinstance(error, dict) and error.get("code") == "not_found"):
+    if not _not_found(result):
+        component_failed(WS_HELPER_ITEM, f"refused: {result.get('error')}")
         return None
     if not helper_id.startswith(f"{helper_type}."):
         raise_not_stored(helper_type, helper_id, name)
-    return await read_helper_item(client, helper_type, entity_id=entity_id)
+    by_entity = await read_helper_item(client, helper_type, entity_id=entity_id)
+    if by_entity is not None and _not_found(by_entity):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.ENTITY_NOT_FOUND,
+                f"No stored {helper_type} has the entity_id '{entity_id}'",
+                context={"helper_type": helper_type, "target": helper_id},
+                suggestions=[
+                    f"Find it with ha_config_list_helpers(helper_type='{helper_type}')"
+                ],
+            )
+        )
+    return by_entity
 
 
 def _raise_outcome_unknown(
@@ -158,6 +191,7 @@ def _write_outcome(
         return result
     error = result.get("error") or {}
     if error.get("code") == "unavailable":
+        component_failed(WS_HELPER_WRITE, f"unavailable: {error}")
         return None
     code = (
         ErrorCode.CONFIG_NOT_FOUND
@@ -187,8 +221,11 @@ async def write_helper_item(
     """Create/update a stored item plus its registry fields in one in-process call."""
     try:
         ws = await _component_ws(client)
-    except Exception:
+    except ToolError:
+        raise
+    except Exception as exc:
         logger.warning("Component helper_write unavailable", exc_info=True)
+        component_failed(WS_HELPER_WRITE, f"not sent: {exc!r}", exc)
         return None
     if ws is None:
         return None
@@ -203,12 +240,14 @@ async def write_helper_item(
         kwargs["registry"] = registry
     try:
         raw = await ws.send_command(WS_HELPER_WRITE, **kwargs)
-    except HomeAssistantCommandNotSent:
+    except HomeAssistantCommandNotSent as exc:
+        component_failed(WS_HELPER_WRITE, f"not sent: {exc}", exc)
         return None
     except Exception as exc:  # noqa: BLE001 - ends in a tool error
         # Cancellation propagates; only a definitive unknown_command falls back.
         if is_unknown_command(exc):
             invalidate_caps(client)
+            component_failed(WS_HELPER_WRITE, f"refused: {exc!r}", exc)
             return None
         _raise_outcome_unknown(helper_type, action, exc)
     return _write_outcome(

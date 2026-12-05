@@ -104,6 +104,7 @@ async def test_ieee_without_component_uses_device_list(
     assert result["diagnostics"]["ieee"] == IEEE
 
 
+@pytest.mark.legacy_component_fallback
 async def test_ieee_unknown_command_invalidates_and_falls_back(
     component_core_client: HomeAssistantClient,
     device_id: str,

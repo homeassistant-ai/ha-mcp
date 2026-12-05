@@ -27,6 +27,7 @@ from ..integration_flow_steps import (
     preview_flow,
     step_response,
 )
+from ..no_component import no_component_only
 from .listing import listed_items
 from .schemas import SIMPLE_HELPER_TYPES
 
@@ -87,11 +88,14 @@ async def _stored_item(
         item_id=None if by_entity else helper_id,
     )
     if read is not None:
+        if read.get("success") is False:  # The component does not find it.
+            return None
         item = read.get("item", read)
         return item if isinstance(item, dict) else None
     return await _stored_item_from_core_list(client, helper_type, helper_id)
 
 
+@no_component_only
 async def _stored_item_from_core_list(
     client: Any, helper_type: str, helper_id: str
 ) -> dict[str, Any] | None:

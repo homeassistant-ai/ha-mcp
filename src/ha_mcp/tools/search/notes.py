@@ -2,13 +2,7 @@
 
 from typing import Any
 
-from ...errors import create_validation_error
-from ..component_api import (
-    ComponentCaps,
-    component_supports,
-    component_unusable_warning,
-)
-from ..helpers import raise_tool_error
+from ..component_api import ComponentCaps, component_unusable_warning
 from ..smart_search.graph import is_entity_id_shaped
 from .component import _component_body_search_types
 from .response import _merge_partial_reason, _ResolvedSearch
@@ -17,26 +11,14 @@ from .response import _merge_partial_reason, _ResolvedSearch
 def _check_editor_body_support(
     req: _ResolvedSearch, caps: ComponentCaps | None
 ) -> list[str]:
-    """Require an update before a body search can downgrade other requested surfaces."""
+    """Say a body search without the component may be incomplete."""
     if (
-        not req.include_config
+        caps is not None
+        or not req.include_config
         or not req.body_eligible
-        or component_supports(caps, "search_editor_bodies")
         or not {"automation", "script"}.intersection(_component_body_search_types(req))
     ):
         return []
-    if caps is not None:
-        raise_tool_error(
-            create_validation_error(
-                component_unusable_warning(
-                    caps, "it cannot safely return automation or script definitions"
-                ),
-                parameter="include_config",
-                suggestions=[
-                    "Retry after updating, or omit include_config for metadata."
-                ],
-            )
-        )
     return [
         component_unusable_warning(
             None, "automation and script definition searches may be incomplete"

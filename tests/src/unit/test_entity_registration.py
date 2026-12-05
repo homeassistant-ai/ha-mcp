@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -29,6 +30,7 @@ from ha_mcp.tools.component_config_reads import (
     fetch_entity_lookup_via_component,
 )
 
+from ._command_faults import before_handling
 from ._core_setup import with_config_component
 
 KEY = "storage_key"
@@ -169,6 +171,7 @@ async def test_delayed_registration_returns_actual_entity_after_three_misses(
 
 
 @pytest.mark.parametrize("domain", ["scene", "script"])
+@pytest.mark.legacy_component_fallback
 async def test_component_disappearing_during_registration_uses_legacy(
     hass: HomeAssistant,
     entity_registry: er.EntityRegistry,
@@ -518,6 +521,28 @@ async def test_registry_rejection_names_the_cause_without_retry(
     (warning,) = result["warnings"]
     assert "read for scene 'storage_key' failed" in warning
     assert "Unknown command" in warning
+
+
+def _refused(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("lookup unavailable")
+
+
+async def test_a_lookup_the_component_refuses_is_a_warning_on_the_saved_write(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, clock: PollClock
+) -> None:
+    """Core already saved the config, so the component's error names why the
+    steps were skipped and is never the tool's error."""
+    result: dict[str, Any] = {}
+
+    with before_handling(hass, WS_ENTITY_LOOKUP, _refused):
+        entity_id = await registration.post_write_entity(
+            component_core_client, KEY, "scene", result, wait=True, category=None
+        )
+
+    assert entity_id is None
+    assert clock.sleeps == []
+    (warning,) = result["warnings"]
+    assert "lookup unavailable" in warning
 
 
 async def test_lost_connection_names_the_cause_without_retry(

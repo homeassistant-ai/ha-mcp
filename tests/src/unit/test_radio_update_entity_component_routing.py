@@ -141,6 +141,7 @@ async def test_update_entity_capsless_uses_legacy_list(
 
 
 @pytest.mark.asyncio
+@pytest.mark.legacy_component_fallback
 async def test_update_entity_unknown_command_invalidates_and_falls_back(
     component_core_client: HomeAssistantClient,
     device_id: str,

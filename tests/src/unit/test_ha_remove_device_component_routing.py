@@ -147,6 +147,7 @@ async def test_body_capsless_uses_legacy_list(
     assert DEVICE_GET not in _command_types(component)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_body_unknown_command_invalidates_and_falls_back(
     hass: HomeAssistant,
     tools: RegistryTools,
@@ -231,6 +232,7 @@ async def test_capture_read_capsless_uses_legacy_ws_send(
     assert DEVICE_GET not in _command_types(component)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_capture_read_unknown_command_invalidates(
     hass: HomeAssistant,
     config_commands: None,

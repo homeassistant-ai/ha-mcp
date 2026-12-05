@@ -35,6 +35,7 @@ from ..utils.operation_manager import (
     store_pending_operation,
 )
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -1227,24 +1228,16 @@ class DeviceControlTools:
                 verify_ssl=getattr(self.client, "verify_ssl", None),
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "%s establishment failed; falling back to legacy: %r",
-                WS_BULK_CALL_SERVICE,
-                exc,
-            )
+            component_failed(WS_BULK_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
-        # ``send_command`` transmits the batch frame INSIDE itself, AFTER its readiness
-        # guard and the socket write — so exception TYPE marks the send boundary:
-        # ``HomeAssistantCommandNotSent`` is raised ONLY at the readiness guard (the one
-        # provably-never-sent site → safe legacy first fire). A command-ERROR response is
-        # pre-dispatch: the all-guards-first D1 / ServiceNotFound pass raises before any
-        # async_call AND the component's post-dispatch assembly is total (never raises),
-        # so a command error cannot carry a landed write → legacy is safe. A response-
-        # wait TIMEOUT, a send() that raised (bytes may already be on the socket), OR a
-        # post-send transport drop (a mid-await socket close raises plain
-        # ``HomeAssistantConnectionError``) is AMBIGUOUS for the WHOLE batch → report
-        # every op dispatched-but-unconfirmed, NEVER re-dispatch. ``frame_timeout``
-        # honors the per-op ``timeout_seconds`` legacy respects (M-timeout).
+        # Exception TYPE marks the send boundary: ``HomeAssistantCommandNotSent`` (the
+        # readiness guard) is pre-send → the component's failure (legacy only with
+        # ``legacy_component_fallback`` on). A
+        # command-ERROR response (the D1 / ServiceNotFound guards raise before any
+        # async_call) is the component's answer: the batch's error. A response-wait
+        # TIMEOUT, a send() that raised or a post-send drop is AMBIGUOUS for the WHOLE
+        # batch → every op dispatched-but-unconfirmed, NEVER re-dispatched.
+        # ``frame_timeout`` honors the per-op ``timeout_seconds`` legacy respects.
         frame_timeout = self._bulk_frame_timeout(valid_operations)
         try:
             raw = await ws.send_command(
@@ -1261,23 +1254,14 @@ class DeviceControlTools:
         except HomeAssistantCommandNotSent as exc:
             # PRE-SEND: the batch frame provably never left the process. Nothing
             # dispatched, so legacy is a safe first fire.
-            logger.warning(
-                "%s not sent; falling back to legacy: %r",
-                WS_BULK_CALL_SERVICE,
-                exc,
-            )
+            component_failed(WS_BULK_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         except HomeAssistantCommandError as exc:
-            # unknown_command → invalidate the cached caps so the next call re-probes;
-            # any other command error → legacy (provably pre-dispatch per D9 above).
-            if is_unknown_command(exc):
-                invalidate_caps(self.client)
-            else:
-                logger.warning(
-                    "%s command error; falling back to legacy: %r",
-                    WS_BULK_CALL_SERVICE,
-                    exc,
-                )
+            if not is_unknown_command(exc):
+                exception_to_structured_error(exc, context={"operations": len(rows)})
+            # The command vanished: the next call re-probes.
+            invalidate_caps(self.client)
+            component_failed(WS_BULK_CALL_SERVICE, f"refused: {exc!r}", exc)
             return None
         except Exception as exc:  # noqa: BLE001
             # HomeAssistantCommandTimeout (the response-wait expired — the batch frame

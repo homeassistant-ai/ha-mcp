@@ -99,6 +99,7 @@ async def test_resolve_entry_id_capsless_uses_legacy_dump(
     assert not _entries_calls(component)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_resolve_entry_id_unknown_command_invalidates_and_falls_back(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -123,6 +124,7 @@ async def test_resolve_entry_id_unknown_command_invalidates_and_falls_back(
     invalidated.assert_called_once_with(component_core_client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_resolve_entry_id_establish_failure_falls_back_to_legacy(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:

@@ -109,6 +109,7 @@ async def converter_records(
     component; None when its answer was unavailable."""
     from ..client.websocket_client import get_websocket_client
     from .component_api import (
+        component_failed,
         component_supports,
         component_unusable_warning,
         get_component_caps,
@@ -120,10 +121,10 @@ async def converter_records(
     warning = component_unusable_warning(
         caps, "Core's statistics converter could not be read"
     )
+    if not component_supports(caps, "core_contract"):
+        warnings.append(warning)
+        return None
     try:
-        if not component_supports(caps, "core_contract"):
-            warnings.append(warning)
-            return None
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
@@ -137,6 +138,7 @@ async def converter_records(
         if is_unknown_command(exc):
             invalidate_caps(client)
         logger.warning("Statistics converter resolution failed", exc_info=True)
+        component_failed("ha_mcp_tools/statistics_units", repr(exc), exc)
         warnings.append(warning)
         return None
 

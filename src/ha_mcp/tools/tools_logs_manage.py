@@ -15,6 +15,7 @@ from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
     ask_component,
+    component_failed,
     component_unusable_warning,
     get_component_caps,
 )
@@ -253,10 +254,10 @@ class LogsManageTools:
                 wait=RECORDER_DRAIN_SECONDS,
                 _wait_timeout=RECORDER_DRAIN_SECONDS + _REPLY_MARGIN_SECONDS,
             )
-        except HomeAssistantConnectionError:
+        except HomeAssistantConnectionError as exc:
+            component_failed("ha_mcp_tools/recorder_status", repr(exc), exc)
             status = None
-        # A component read that fails, or a reply without the bridge's fields,
-        # counts as no component (docs/agents/custom-component.md).
+        # A reply without the bridge's fields counts as no component.
         if status is not None and status.keys() >= _SETTLED_FIELDS:
             settled: bool = status["settled"]
             if not settled:
@@ -271,6 +272,8 @@ class LogsManageTools:
                 "auto_purge": status["auto_purge"],
                 "oldest_state": None if oldest is None else when(oldest),
             }, settled
+        if status is not None:
+            component_failed("ha_mcp_tools/recorder_status", "reply without its fields")
         warnings.append(
             component_unusable_warning(
                 await get_component_caps(self._client),

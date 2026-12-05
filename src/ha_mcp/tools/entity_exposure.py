@@ -19,10 +19,8 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
-    COMPONENT_VIA_MARKETPLACE,
-    DEVICE_REGISTRY_CHILD_SEMANTICS,
-    EXPOSURE_FULL_NAME,
     ComponentDiscoveryError,
+    component_failed,
     component_supports,
     component_unasked_warning,
     component_unusable_warning,
@@ -37,6 +35,7 @@ from .helpers import (
     ha_error_code_field,
     raise_core_refusal,
 )
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -60,12 +59,13 @@ async def _fetch_exposure_via_component(client: Any) -> dict[str, Any] | None:
     (``unknown_command`` → invalidate the cached caps), or when the command
     fails, gets no answer, loses its connection or answers with a malformed
     result: the caller reads Core's list in each case.
+
+    Each fallback named here runs when no component answers or with
+    ``legacy_component_fallback`` on; by default an outdated or failing component is
+    the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not (
-        component_supports(caps, "exposure")
-        and component_supports(caps, DEVICE_REGISTRY_CHILD_SEMANTICS)
-    ):
+    if not component_supports(caps, "exposure"):
         return None
     try:
         ws = await get_websocket_client(
@@ -79,6 +79,7 @@ async def _fetch_exposure_via_component(client: Any) -> dict[str, Any] | None:
             invalidate_caps(client)
         else:
             logger.warning("%s failed; read Core's list: %r", WS_EXPOSURE, exc)
+        component_failed(WS_EXPOSURE, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
     if not (
@@ -86,6 +87,7 @@ async def _fetch_exposure_via_component(client: Any) -> dict[str, Any] | None:
         and isinstance(result.get("exposed_entities"), dict)
         and isinstance(result.get("entity_info"), dict)
     ):
+        component_failed(WS_EXPOSURE, "malformed result")
         return None
     return result
 
@@ -100,10 +102,8 @@ async def read_exposure(
     ``expose_entity/list`` plus an ``entity_info`` enrichment (names/areas), so
     a caller needs no second ha_search to name an exposed entity. Otherwise
     reads Core's list, with no ``entity_info``, and the warning says why: no
-    component answered (install it), it is too old for the command (update
-    it), or the probe could not be asked. A component too old for
-    ``full_name`` still supplies the listing and ``entity_info``, and the
-    warning says to update it.
+    component answered (install it), its read failed, or the probe could not
+    be asked. An outdated component is refused.
     """
     # Strict, so a refused or failed probe is not taken for no component.
     try:
@@ -113,21 +113,21 @@ async def read_exposure(
     else:
         component = await _fetch_exposure_via_component(client)
         if component is not None:
-            stale = None
-            if not component_supports(caps, EXPOSURE_FULL_NAME):
-                stale = (
-                    "The ha_mcp_tools component predates full_name, so entity_info "
-                    f"comes without it. Update it {COMPONENT_VIA_MARKETPLACE}"
-                )
-            return component["exposed_entities"], component["entity_info"], stale
+            return component["exposed_entities"], component["entity_info"], None
         warning = component_unusable_warning(caps, _WITHOUT_ENTITY_INFO)
+    return await _core_exposure(client), {}, warning
+
+
+@no_component_only
+async def _core_exposure(client: Any) -> dict[str, Any]:
+    """Core's exposed-entity map."""
     result = await client.send_websocket_message(
         {"type": "homeassistant/expose_entity/list"}
     )
     if not result.get("success"):
         raise_core_refusal("Failed to get exposure settings", result)
-    exposed = (result.get("result") or {}).get("exposed_entities") or {}
-    return exposed, {}, warning
+    exposed: dict[str, Any] = (result.get("result") or {}).get("exposed_entities") or {}
+    return exposed
 
 
 def list_exposures(

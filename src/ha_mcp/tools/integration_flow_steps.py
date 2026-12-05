@@ -28,7 +28,6 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
-    COMPONENT_VIA_MARKETPLACE,
     component_supports,
     get_component_caps,
 )
@@ -213,19 +212,11 @@ def _outcome(reply: dict[str, Any]) -> FlowOutcome:
 
 async def _route(client: Any, target: FlowTarget) -> FlowRoute:
     """The component's route; Core's REST endpoints only when no component
-    answers at all. A component without the command is an error."""
+    answers at all (or, under ``legacy_component_fallback``, when it answers
+    without the command)."""
     caps = await get_component_caps(client, strict=True)
-    if caps is None:
-        return RestFlowRoute(client, target)
     if not component_supports(caps, _COMMAND):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.COMPONENT_NOT_INSTALLED,
-                "The ha_mcp_tools component is too old to run Home Assistant "
-                f"flows. Update it {COMPONENT_VIA_MARKETPLACE}",
-                context={"command": _COMMAND_TYPE},
-            )
-        )
+        return RestFlowRoute(client, target)
     return _ComponentRoute(client, target)
 
 

@@ -5,8 +5,11 @@ todo services and reads the stored rows back from the list entity.
 ``todo_item`` returns ``None`` when the component did not run the action, so
 the caller uses Core's WebSocket commands instead: the capability is absent,
 the command was not sent, Core answered ``unknown_command``, or the component
-lacks Core's todo parts. A command not sent because the token was rejected
-raises instead, since those commands would resend the token. A reply with
+lacks Core's todo parts. That fallback runs when no component answers or with
+``legacy_component_fallback`` on; by default an outdated or failing component
+is the tool's error (``component_failed``). A command not
+sent because the token was rejected raises instead, since those commands would
+resend the token. A reply with
 ``success: False`` is the component's refusal: a check before the write, or
 Core's schema or validation error after which the list's rows were unchanged.
 The one exception is ``move_failed``: the update was applied and the move
@@ -24,6 +27,8 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
+    component_failed,
+    component_outdated,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -62,16 +67,19 @@ async def todo_item(
         if isinstance(exc.__cause__, HomeAssistantAuthError):
             # Core's WebSocket commands would resend the rejected token.
             raise
+        component_failed(WS_TODO_ITEM, f"not sent: {exc}", exc)
         return None
     if not result.get("success"):
         if result.get("error_code") == "unknown_command":
             invalidate_caps(client)
+            component_outdated(WS_TODO_ITEM)
             return None
         raise HomeAssistantError(f"{WS_TODO_ITEM} failed: {result.get('error')}")
     reply = result.get("result")
     if not isinstance(reply, dict):
         raise HomeAssistantError(f"{WS_TODO_ITEM} answered without a reply: {result}")
     if (reply.get("error") or {}).get("code") == "unsupported":
+        component_failed(WS_TODO_ITEM, f"unsupported: {reply['error']}")
         return None
     return reply
 

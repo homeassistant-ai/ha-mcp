@@ -3089,12 +3089,7 @@ async def _list_config_subentries(client: Any, entry_id: str) -> list[dict[str, 
             "subentry data cannot be read",
             "component_unavailable",
         )
-    if not component_supports(caps, "config_entries_subentry_data"):
-        raise _FlowHelperReadError(
-            "Backing up subentry edits needs an ha_mcp_tools component that can "
-            "read subentry data",
-            "config_subentry_read_unsupported",
-        )
+    component_supports(caps, "config_entries")
     result = _require_dict(
         await _ws_send(
             client,
