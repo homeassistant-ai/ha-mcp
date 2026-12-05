@@ -517,6 +517,8 @@ def exception_to_structured_error(
     ):
         logger.error("Unclassified exception: %s", error_msg, exc_info=error)
 
+    _append_macos_hints(error_response)
+
     if (
         suggestions
         and "error" in error_response
@@ -531,10 +533,6 @@ def exception_to_structured_error(
         suggestions = _with_classified_suggestions(error_response["error"], suggestions)
         error_response["error"]["suggestion"] = suggestions[0]
         error_response["error"]["suggestions"] = suggestions
-
-    # Append macOS-specific hints for connection failures (after all other processing
-    # so hints survive regardless of whether caller provided explicit suggestions)
-    _append_macos_hints(error_response)
 
     if raise_error:
         raise_tool_error(error_response)

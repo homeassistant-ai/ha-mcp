@@ -59,22 +59,20 @@ class TestMacOSConnectionHints:
         suggestions = result["error"].get("suggestions", [])
         assert not any(MACOS_HINT_FRAGMENT in s for s in suggestions)
 
-    def test_caller_suggestions_override_defaults_but_hints_survive(self):
-        """Caller-provided suggestions should replace defaults, but macOS hints still append."""
+    def test_caller_suggestions_follow_the_macos_hints_on_darwin(self):
+        """On darwin, a caller's hints follow the macOS hints too."""
         error = HomeAssistantConnectionError("All connection attempts failed")
-        caller_suggestions = ["Custom suggestion A", "Custom suggestion B"]
         with patch("ha_mcp.tools.helpers.sys") as mock_sys:
             mock_sys.platform = "darwin"
+            classified = exception_to_structured_error(error, raise_error=False)
             result = exception_to_structured_error(
-                error, raise_error=False, suggestions=caller_suggestions
+                error, raise_error=False, suggestions=["Custom suggestion"]
             )
 
-        suggestions = result["error"]["suggestions"]
-        # Caller suggestions should be present
-        assert "Custom suggestion A" in suggestions
-        assert "Custom suggestion B" in suggestions
-        # macOS hints should also be present
-        assert any(MACOS_HINT_FRAGMENT in s for s in suggestions)
+        assert result["error"]["suggestions"] == [
+            *classified["error"]["suggestions"],
+            "Custom suggestion",
+        ]
 
     def test_caller_suggestions_follow_the_reachability_guidance_on_non_darwin(self):
         """On non-darwin, a caller's hints follow the classified connection
