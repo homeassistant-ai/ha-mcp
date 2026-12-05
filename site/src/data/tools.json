@@ -2813,7 +2813,7 @@
         },
         "data": {
           "type": "dict[str, Any] | None",
-          "description": "The operation's fields, sent to Core unchanged: a service's service data, or the fields of the WebSocket command, where 'id', 'type' and '_wait_timeout' are refused.",
+          "description": "The operation's fields, sent to Core unchanged: a service's service data, or the fields of the WebSocket command, where 'id', 'type' and keys starting with '_' are refused.",
           "default": null
         },
         "describe": {
@@ -3071,7 +3071,7 @@
   {
     "name": "ha_set_integration",
     "title": "Set Integration",
-    "description": "Manage an integration (config entry): enable/disable, add, update options, reconfigure, or send its own commands.\n\nModes (pick one):\n- Enable/disable: entry_id + enabled.\n- Add integration: domain (+ menu_choice, + config) — runs the\n  domain's config flow one step per call, as the HA UI does.\n- Update options: entry_id (+ menu_choice, + config) — the entry's\n  options flow (what the \"Configure\" button does in the HA UI), one\n  step per call.\n- Reconfigure: entry_id + reconfigure=True — connection settings\n  such as host, port, credentials, one step per call. Each call\n  except an abort first checks the entry's identity; the first call\n  without config returns the flow's first step.\n- Log level: log_level + domain (or entry_id) — sets how much the\n  integration logs; read it back with ha_get_integration's log_level.\n- Integration command: entry_id + ws_command (+ ws_data) — what the\n  integration's panel sends (KNX project, entities, telegrams).\n  Home Assistant marks none of these commands as read-only, so a read\n  such as knx/get_knx_project goes through this tool too.\n- Entry settings: entry_id (+ subentry_id) + entry_settings.\n- Discovered flow: domain + flow_id, as a setup flow; + ignore to\n  ignore it.\n\nFlows, one step per call: a call answers the step the flow is at and returns\nHome Assistant's next answer. A step comes back with flow_id and Core's\ntitle and description; a form with its fields (type, default, current value,\nhelp text), a menu with menu_options and their labels. Answer with flow_id\nand config (a form) or menu_choice (a menu); flow_id alone returns the step\nagain, and flow_id with abort=True ends the flow. Without flow_id a new flow\nstarts: config answers its first form, or returns it when omitted. A config\nlist answers several forms, one object each in order (see a form's\nlater_forms). A form Home Assistant rejects is an error with errors and\nerror_text (Core's text), and the flow stays open to correct it, until Home\nAssistant finishes it or you abort it; while a setup flow is open, another\nfor the same device is already_in_progress.\n\nWHEN NOT TO USE:\n- Helpers (template, group, utility_meter, ...): use\n  ha_config_set_helper. `otp` is the user's to set up in the HA UI: its\n  secret is a credential enrolled in an authenticator app; do not create it.\n- Config subentries: use\n  ha_config_set_helper(helper_type='config_subentry'); subentry_type\n  here describes their form; a menu_choice that finishes the flow\n  saves the subentry.\n- Removing an entry: use ha_remove_helpers_integrations.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) ha_dev_manage_settings /\n  ha_dev_manage_server.\n\nUse ha_get_integration() to find entry IDs, and\nha_get_integration(entry_id=..., include_schema=True) to inspect the\noptions fields. Its supports_reconfigure field tells you whether an\nentry qualifies for reconfigure=True, and\nha_get_integration(entry_id=..., include_ws_commands=True) lists the\ncommands ws_command accepts with their schemas.\n\nCaveats: adding an integration runs its config flow exactly as the HA\nUI would (may pair devices, scan the network, create entities). Flows\nrequiring a browser step (OAuth) are refused at that step and\naborted. A progress step (Home Assistant working in the background)\nis waited out for up to 120 s; after that the error carries flow_id\nto ask again. When Home Assistant does not answer a submit or a\nprogress poll (or, on reconfigure, answers with any 5xx), the error\ncarries status applied_but_unverified: the entry may exist or the\nchange may be saved, so check it before retrying. An aborted flow\nreturns Core's own text next to the key (reason_text). Reconfigure\nedits the settings a live integration connects with: a wrong host or\ncredential takes it offline, and there is no automatic rollback. A\nfinished reconfigure waits for the reload Home Assistant runs and\nreports the entry's state as entry_state: status applied_and_verified\nonce it is loaded, applied_but_unverified otherwise.\n\nEXAMPLES:\n- Add: ha_set_integration(domain=\"local_calendar\", config={\"calendar_name\": \"Chores\"})\n- Add in two steps: ha_set_integration(domain=\"knx\", config={\"connection_type\": \"routing\"}) returns the routing form and flow_id, then ha_set_integration(domain=\"knx\", flow_id=\"...\", config={})\n- Answer a menu: ha_set_integration(domain=\"...\", flow_id=\"...\", menu_choice=\"<one of menu_options>\")\n- See the setup form first: ha_set_integration(domain=\"workday\")\n- Update options: ha_set_integration(entry_id=\"abc123\", config={\"scan_interval\": 30})\n- Reconfigure: ha_set_integration(entry_id=\"abc123\", reconfigure=True), then ha_set_integration(entry_id=\"abc123\", reconfigure=True, flow_id=\"...\", config={\"host\": \"10.0.0.5\"})\n- Cancel a flow: ha_set_integration(domain=\"knx\", flow_id=\"...\", abort=True)\n- Debug logging: ha_set_integration(domain=\"zha\", log_level=\"DEBUG\"), then log_level=\"DEFAULT\" to stop\n- KNX project: ha_set_integration(entry_id=\"abc123\", ws_command=\"knx/get_knx_project\")\n- Rename, stop polling: ha_set_integration(entry_id=\"abc123\", entry_settings={\"title\": \"Garage\", \"pref_disable_polling\": True})\n- Ignore a discovered device: ha_set_integration(domain=\"matter\", flow_id=\"...\", ignore=\"Matter\")",
+    "description": "Manage an integration (config entry): enable/disable, add, update options, reconfigure, or send its own commands.\n\nModes (pick one):\n- Enable/disable: entry_id + enabled.\n- Add integration: domain (+ menu_choice, + config) — runs the\n  domain's config flow one step per call, as the HA UI does.\n- Update options: entry_id (+ menu_choice, + config) — the entry's\n  options flow (what the \"Configure\" button does in the HA UI), one\n  step per call.\n- Reconfigure: entry_id + reconfigure=True — connection settings\n  such as host, port, credentials, one step per call. Each call\n  except an abort first checks the entry's identity; the first call\n  without config returns the flow's first step.\n- Log level: log_level + domain (or entry_id) — sets how much the\n  integration logs; read it back with ha_get_integration's log_level.\n- Integration command: entry_id + ws_command (+ ws_data, ws_listen,\n  ws_timeout, confirm) — what the integration's panel sends (KNX project, entities, telegrams).\n  Home Assistant marks none of these commands as read-only, so a read\n  such as knx/get_knx_project goes through this tool too.\n- Entry settings: entry_id (+ subentry_id) + entry_settings.\n- Discovered flow: domain + flow_id, as a setup flow; + ignore to\n  ignore it.\n\nFlows, one step per call: a call answers the step the flow is at and returns\nHome Assistant's next answer. A step comes back with flow_id and Core's\ntitle and description; a form with its fields (type, default, current value,\nhelp text), a menu with menu_options and their labels. Answer with flow_id\nand config (a form) or menu_choice (a menu); flow_id alone returns the step\nagain, and flow_id with abort=True ends the flow. Without flow_id a new flow\nstarts: config answers its first form, or returns it when omitted. A config\nlist answers several forms, one object each in order (see a form's\nlater_forms). A form Home Assistant rejects is an error with errors and\nerror_text (Core's text), and the flow stays open to correct it, until Home\nAssistant finishes it or you abort it; while a setup flow is open, another\nfor the same device is already_in_progress.\n\nWHEN NOT TO USE:\n- Helpers (template, group, utility_meter, ...): use\n  ha_config_set_helper. `otp` is the user's to set up in the HA UI: its\n  secret is a credential enrolled in an authenticator app; do not create it.\n- Config subentries: use\n  ha_config_set_helper(helper_type='config_subentry'); subentry_type\n  here describes their form; a menu_choice that finishes the flow\n  saves the subentry.\n- Removing an entry: use ha_remove_helpers_integrations.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) ha_dev_manage_settings /\n  ha_dev_manage_server.\n\nUse ha_get_integration() to find entry IDs, and\nha_get_integration(entry_id=..., include_schema=True) to inspect the\noptions fields. Its supports_reconfigure field tells you whether an\nentry qualifies for reconfigure=True, and\nha_get_integration(entry_id=..., include_ws_commands=True) lists the\ncommands ws_command accepts with their schemas.\n\nCaveats: adding an integration runs its config flow exactly as the HA\nUI would (may pair devices, scan the network, create entities). Flows\nrequiring a browser step (OAuth) are refused at that step and\naborted. A progress step (Home Assistant working in the background)\nis waited out for up to 120 s; after that the error carries flow_id\nto ask again. When Home Assistant does not answer a submit or a\nprogress poll (or, on reconfigure, answers with any 5xx), the error\ncarries status applied_but_unverified: the entry may exist or the\nchange may be saved, so check it before retrying. An aborted flow\nreturns Core's own text next to the key (reason_text). Reconfigure\nedits the settings a live integration connects with: a wrong host or\ncredential takes it offline, and there is no automatic rollback. A\nfinished reconfigure waits for the reload Home Assistant runs and\nreports the entry's state as entry_state: status applied_and_verified\nonce it is loaded, applied_but_unverified otherwise.\n\nEXAMPLES:\n- Add: ha_set_integration(domain=\"local_calendar\", config={\"calendar_name\": \"Chores\"})\n- Add in two steps: ha_set_integration(domain=\"knx\", config={\"connection_type\": \"routing\"}) returns the routing form and flow_id, then ha_set_integration(domain=\"knx\", flow_id=\"...\", config={})\n- Answer a menu: ha_set_integration(domain=\"...\", flow_id=\"...\", menu_choice=\"<one of menu_options>\")\n- See the setup form first: ha_set_integration(domain=\"workday\")\n- Update options: ha_set_integration(entry_id=\"abc123\", config={\"scan_interval\": 30})\n- Reconfigure: ha_set_integration(entry_id=\"abc123\", reconfigure=True), then ha_set_integration(entry_id=\"abc123\", reconfigure=True, flow_id=\"...\", config={\"host\": \"10.0.0.5\"})\n- Cancel a flow: ha_set_integration(domain=\"knx\", flow_id=\"...\", abort=True)\n- Debug logging: ha_set_integration(domain=\"zha\", log_level=\"DEBUG\"), then log_level=\"DEFAULT\" to stop\n- KNX project: ha_set_integration(entry_id=\"abc123\", ws_command=\"knx/get_knx_project\")\n- Rename, stop polling: ha_set_integration(entry_id=\"abc123\", entry_settings={\"title\": \"Garage\", \"pref_disable_polling\": True})\n- Ignore a discovered device: ha_set_integration(domain=\"matter\", flow_id=\"...\", ignore=\"Matter\")",
     "inputSchema": {
       "properties": {
         "entry_id": {
@@ -3157,12 +3157,35 @@
         "ws_command": {
           "type": "str | None",
           "default": null,
-          "description": "With entry_id: one of the integration's own '<domain>/' WebSocket commands to send, as its panel in the HA UI does (e.g. 'knx/get_knx_project'). Its result is returned under result. Streaming commands are refused."
+          "description": "With entry_id: one of the integration's own '<domain>/' WebSocket commands to send, as its panel in the HA UI does (e.g. 'knx/get_knx_project'). Its result is returned under result, the events it sends on its id under events (see ws_listen); afterwards its subscription is closed. A ws_data entry_id other than entry_id is refused."
         },
         "ws_data": {
           "type": "dict[str, Any] | None",
           "default": null,
-          "description": "The ws_command's arguments, without 'type' and 'id'. Home Assistant checks them against the command's registered schema and returns its error when they do not match."
+          "description": "The ws_command's arguments, without 'type', 'id' and keys starting with '_'. Home Assistant checks them against the command's registered schema and returns its error on a mismatch."
+        },
+        "ws_listen": {
+          "type": "float",
+          "default": 0,
+          "constraints": {
+            "ge": 0,
+            "le": 600
+          },
+          "description": "Seconds to keep collecting the ws_command's events after its answer, e.g. inclusion progress or statistics. Events sent before the answer are always returned."
+        },
+        "ws_timeout": {
+          "type": "float | None",
+          "default": null,
+          "constraints": {
+            "ge": 1,
+            "le": 600
+          },
+          "description": "Seconds to wait for the ws_command's answer (default 30). One that answers once its work is done can need minutes; a change with no answer in time is reported as unverified."
+        },
+        "confirm": {
+          "type": "bool",
+          "default": false,
+          "description": "Must be true for a ws_command that removes a device, group, link, fabric or dataset, resets or restores a controller, or moves the network (the list ha_manage_radio gates); such a command is refused without it."
         },
         "ignore": {
           "type": "str | None",
@@ -3392,41 +3415,49 @@
   {
     "name": "ha_manage_radio",
     "title": "Manage Radios (Z-Wave / Zigbee / Matter / Thread)",
-    "description": "Manage Home Assistant radios — Z-Wave, Zigbee, Matter, and Thread.\n\nFor node diagnostics and network summaries prefer ha_get_device /\nha_get_system_health; 'diagnostics' and 'network_status' here return\nthis tool's own, smaller shapes.\nThis tool also exposes active 'ping' probes and parameter reads.\nZ-Wave 'get_config_params' lists cached configuration values/metadata;\n'get_config_param' reads one from the cache or explicitly from the device.\nNeither enables or creates entities. Write actions perform\ninclusion/commissioning, removal, healing,\nreconfiguration, firmware updates and credential provisioning.\n\nCaveats: long-running actions (inclusion, rebuild routes, firmware) start the\noperation and return immediately with long_running=true; completion\nhappens out-of-band. Interactive Z-Wave S2 secure inclusion (read-the-\nPIN pairing) is not scriptable — use SmartStart/QR provisioning here or\nthe HA UI. HA administrator access is required for parameter reads.",
+    "description": "Manage Z-Wave, Zigbee (ZHA), Matter and Thread through their integrations' own WebSocket commands and services.\n\nNot for firmware from update entities (ha_manage_updates) or from a\nfile: the Z-Wave panel's firmware upload stays in the Home Assistant\nUI. ha_get_device and ha_get_system_health read device and network\nstatus without managing anything.\n\nUse it for node status, inclusion and exclusion, S2 key exchange,\ninterview and reconfigure, configuration parameters, statistics,\ngroups and bindings, cluster reads and writes, commissioning, fabrics,\nnetwork backup and channel, Thread datasets and border routers. A\nslash names a WebSocket command, a dot a service (zwave_js.ping,\nzha.remove). Core validates each call against the command's schema\nand answers with its own error text. The listing needs the ha_mcp_tools\ncomponent for the commands, and also gives each integration's services\nand config entries. Controller commands take the entry_id from the\nlisting in data; the tool does not fill it in. ha_get_device gives a\nZigbee device's ieee.\n\nCaveats: the command's subscription is closed when the call returns,\nso an inclusion keeps running in the integration, while\nthread/discover_routers stops; a command that still held it gets a\nwarning that later events were not collected. S2 inclusion: run\nzwave_js/add_node with listen; the reply says how to answer Core's\nprompts. Most commands need a Home Assistant administrator.\n\nExamples:\n- ha_manage_radio(radio=\"zwave\")\n- ha_manage_radio(radio=\"zwave\", command=\"zwave_js/node_status\", data={\"device_id\": \"<from ha_get_device>\"})\n- ha_manage_radio(radio=\"zwave\", command=\"zwave_js/add_node\", data={\"entry_id\": \"<from the listing>\"}, listen=60)\n- ha_manage_radio(radio=\"zigbee\", command=\"zha.remove\", data={\"ieee\": \"00:11:22:33:44:55:66:77\"}, confirm=True)\n- ha_manage_radio(radio=\"thread\", command=\"thread/list_datasets\")",
     "inputSchema": {
       "properties": {
         "radio": {
           "type": "Literal['zwave', 'zigbee', 'matter', 'thread']",
           "description": "Which radio to manage."
         },
-        "action": {
-          "type": "str",
-          "description": "Operation to perform. Actions vary per radio; an unknown action returns the supported list for that radio. Common: 'diagnostics', 'network_status', 'ping', 'add'/'commission', 'remove_device', 'reinterview'/'reconfigure', 'firmware_update'."
-        },
-        "device_id": {
+        "command": {
           "type": "str | None",
-          "description": "Target device (node) for node-scoped actions.",
+          "description": "The radio integration's WebSocket command, e.g. 'zwave_js/node_status', 'zha/devices/permit', 'matter/node_diagnostics', 'otbr/info', or its service, e.g. 'zwave_js.ping', 'zha.remove'. Omit to list the radio's commands with their request schemas, its services and its config entries.",
           "default": null
         },
-        "entity_id": {
-          "type": "str | None",
-          "description": "Resolve the device from this entity for node-scoped actions.",
-          "default": null
-        },
-        "params": {
+        "data": {
           "type": "dict[str, Any] | None",
-          "description": "Action-specific parameters (e.g. code, pin, channel, property, value). Z-Wave get_config_param: property (parameter number), endpoint (default 0), property_key (partial-parameter bit mask), refresh (default False; full root parameters only).",
+          "description": "The command's fields as its schema in the listing names them (the target too: device_id for Z-Wave and Matter, ieee for Zigbee, entry_id for a controller), or a service's service data. A WebSocket command's data may not hold 'id', 'type' or keys starting with '_'.",
           "default": null
+        },
+        "listen": {
+          "type": "float",
+          "description": "Seconds to keep collecting the command's events after its answer: inclusion and exclusion progress, S2 prompts, interview and reconfigure outcome, statistics, routers found. Events sent before the answer are always returned.",
+          "default": 0,
+          "constraints": {
+            "ge": 0,
+            "le": 600
+          }
+        },
+        "timeout": {
+          "type": "float | None",
+          "description": "Seconds to wait for the answer (default 30). One that answers once its work is done (a commissioning, an NVM backup or restore) can need minutes; a change with no answer in time is reported as unverified.",
+          "default": null,
+          "constraints": {
+            "ge": 1,
+            "le": 600
+          }
         },
         "confirm": {
           "type": "bool",
-          "description": "Required (True) to run destructive actions (e.g. remove_device, network restore, change_channel, hard_reset, remove_fabric).",
+          "description": "Must be true for a command or service that removes a device from the network, removes a group, link, fabric or dataset, writes a Zigbee cluster attribute or sends a cluster command, resets or restores a controller, or moves the network, e.g. 'zwave_js/remove_node', 'zha.remove', 'matter/remove_matter_fabric', 'thread/delete_dataset'; such a command is refused without it.",
           "default": false
         }
       },
       "required": [
-        "radio",
-        "action"
+        "radio"
       ]
     },
     "annotations": {
@@ -4073,7 +4104,7 @@
   {
     "name": "ha_call_service",
     "title": "Call Service",
-    "description": "Call any Home Assistant service or one-shot WebSocket command: the catch-all escape hatch.\n\nWhen NOT to use: a dedicated tool that covers the job. It validates the\nrequest, reports the outcome in its own terms, and stays available where\na security policy gates this tool. For example: turn an automation on or\noff or run it now with ha_config_set_automation (enabled / run_actions);\nstart or stop a script, or run actions, with ha_config_set_script (run /\nrun_sequence); activate a scene with ha_config_set_scene (activate);\nmanage apps (add-ons) with ha_manage_app; handle updates and Repairs\nissues with ha_manage_updates; set an integration's log level with\nha_set_integration (log_level).\n\nWhen to use: a service no dedicated tool covers. Services follow the\npattern domain.service (e.g., light.turn_on, climate.set_temperature);\nha_list_services lists them with their fields.\n\nEXAMPLES:\n- ha_call_service(\"light\", \"turn_on\", entity_id=\"light.living_room\")\n- ha_call_service(\"climate\", \"set_temperature\", entity_id=\"climate.thermostat\", data={\"temperature\": 22})\n\nResult compaction (default ON): ``result`` is trimmed to the targeted\nentity's record (drops parent-group propagation) and stripped of\n``context`` / ``last_*`` metadata and heavy attribute lists\n(``effect_list``, ``hue_scenes``).\n\nFor detailed service documentation, use ha_get_skill_guide.\n\n**WebSocket command escape hatch (advanced):**\nSome Home Assistant operations are WebSocket-only commands, not\nregistered services. Pass ``ws_command`` (instead of domain/service) to\nsend one no dedicated tool covers, with its parameters in ``data``:\nha_call_service(ws_command=\"<command type>\", data={...}). Only one-shot\nrequest/response commands are supported, and the other service\nparameters (entity_id, return_response, etc.) don't apply.\n\nUnavailable in Read Only Mode, including read-like services and WebSocket\ncommands. Use dedicated read tools while that mode is enabled.",
+    "description": "Call any Home Assistant service or WebSocket command: the catch-all escape hatch.\n\nWhen NOT to use: a dedicated tool that covers the job. It validates the\nrequest, reports the outcome in its own terms, and stays available where\na security policy gates this tool. For example: turn an automation on or\noff or run it now with ha_config_set_automation (enabled / run_actions);\nstart or stop a script, or run actions, with ha_config_set_script (run /\nrun_sequence); activate a scene with ha_config_set_scene (activate);\nmanage apps (add-ons) with ha_manage_app; handle updates and Repairs\nissues with ha_manage_updates; set an integration's log level with\nha_set_integration (log_level).\n\nWhen to use: a service no dedicated tool covers. Services follow the\npattern domain.service (e.g., light.turn_on, climate.set_temperature);\nha_list_services lists them with their fields.\n\nEXAMPLES:\n- ha_call_service(\"light\", \"turn_on\", entity_id=\"light.living_room\")\n- ha_call_service(\"climate\", \"set_temperature\", entity_id=\"climate.thermostat\", data={\"temperature\": 22})\n\nResult compaction (default ON): ``result`` is trimmed to the targeted\nentity's record (drops parent-group propagation) and stripped of\n``context`` / ``last_*`` metadata and heavy attribute lists\n(``effect_list``, ``hue_scenes``).\n\nFor detailed service documentation, use ha_get_skill_guide.\n\n**WebSocket command escape hatch (advanced):**\nSome Home Assistant operations are WebSocket-only commands, not\nregistered services. Pass ``ws_command`` (instead of domain/service) to\nsend one no dedicated tool covers, with its parameters in ``data``:\nha_call_service(ws_command=\"<command type>\", data={...}).\n\nUnavailable in Read Only Mode, including read-like services and WebSocket\ncommands. Use dedicated read tools while that mode is enabled.",
     "inputSchema": {
       "properties": {
         "domain": {
@@ -4093,7 +4124,7 @@
         },
         "data": {
           "type": "dict[str, Any] | None",
-          "description": "Extra service-call parameters beyond entity_id (e.g. {'temperature': 22} for climate.set_temperature). Also carries the raw command payload when ws_command is set. If entity_id is also present in data, the entity_id parameter wins.",
+          "description": "Extra service-call parameters beyond entity_id (e.g. {'temperature': 22} for climate.set_temperature). Also carries the raw command payload when ws_command is set, without 'type', 'id' and keys starting with '_'. If entity_id is also present in data, the entity_id parameter wins.",
           "default": null
         },
         "return_response": {
@@ -4124,7 +4155,7 @@
         "ws_command": {
           "type": "str | None",
           "default": null,
-          "description": "Advanced escape hatch: send a raw one-shot Home Assistant WebSocket command that is NOT a registered service and that no dedicated tool covers. When set, omit domain/service and the other service params. Streaming/two-phase and service-invoking commands (call_service, execute_script) are rejected."
+          "description": "Advanced escape hatch: send a raw Home Assistant WebSocket command that is NOT a registered service and that no dedicated tool covers. When set, omit domain/service and the other service params. Service-invoking (call_service, execute_script) and confirm-gated radio commands are rejected. Events sent before the answer come back under events; a subscription is closed after the answer, with a warning."
         }
       }
     },
