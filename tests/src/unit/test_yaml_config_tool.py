@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceNotFound
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools.yaml_edit_core import unread_package_file
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -754,6 +755,39 @@ async def test_a_write_that_fails_is_no_refusal(
     error = error_body(failed)["error"]
     assert error["code"] == "SERVICE_CALL_FAILED"
     assert "No space left on device" in error["message"]
+
+
+@pytest.mark.parametrize(
+    ("file", "named"),
+    [
+        pytest.param("packages/.lights.yaml", "starts with a dot", id="dot file"),
+        pytest.param(
+            "packages/.old/lights.yaml", "starts with a dot", id="dot folder"
+        ),
+        pytest.param("packages/_lights.yaml", "invalid slug", id="leading underscore"),
+        pytest.param("packages/Lights.yaml", "invalid slug", id="capital letter"),
+    ],
+)
+async def test_a_file_in_a_bound_folder_home_assistant_skips_is_refused(
+    hass: HomeAssistant, tool: YamlConfigTools, file: str, named: str
+) -> None:
+    """Core's loader would never read it, so nothing written there loads."""
+    await write_config_files(hass, {"configuration.yaml": PACKAGES})
+
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            file=file, yaml_path="shell_command", action="add", content="ring: echo\n"
+        )
+
+    assert "would not be loaded" in str(refused.value)
+    assert named in str(refused.value)
+    assert not await _exists(hass, file)
+
+
+def test_a_file_name_is_no_package_name_in_a_merged_folder() -> None:
+    """``!include_dir_merge_named`` takes the package names from the keys."""
+    assert unread_package_file("packages/_lights.yaml", {"packages"}, set()) is None
+    assert unread_package_file("packages/_lights.yaml", {"packages"}, {"packages"})
 
 
 async def test_a_package_file_holding_a_tag_is_written(

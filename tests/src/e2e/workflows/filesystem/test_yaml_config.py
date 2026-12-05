@@ -314,7 +314,7 @@ class TestYamlConfigValidation:
                     "yaml_path": "template",
                     "action": "add",
                     "content": "null",
-                    "file": "custom_packages/_test_null.yaml",
+                    "file": "custom_packages/test_null.yaml",
                 },
             )
         logger.info("Correctly rejected null content")
@@ -329,7 +329,7 @@ class TestYamlConfigValidation:
                     "yaml_path": "template",
                     "action": "add",
                     "content": "  bad:\n yaml: [\n  unclosed",
-                    "file": "custom_packages/_test_invalid.yaml",
+                    "file": "custom_packages/test_invalid.yaml",
                 },
             )
         logger.info("Correctly rejected invalid YAML")
@@ -343,7 +343,7 @@ class TestYamlConfigValidation:
                 {
                     "yaml_path": "template",
                     "action": "add",
-                    "file": "custom_packages/_test_no_content.yaml",
+                    "file": "custom_packages/test_no_content.yaml",
                 },
             )
         logger.info("Correctly rejected missing content")
@@ -370,7 +370,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "custom_packages/_e2e_test_add.yaml",
+                    "file": "custom_packages/e2e_test_add.yaml",
                 },
             )
             inner = data
@@ -396,7 +396,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "knx",
                     "action": "add",
                     "content": content,
-                    "file": "custom_packages/_e2e_test_knx.yaml",
+                    "file": "custom_packages/e2e_test_knx.yaml",
                 },
             )
             inner = data
@@ -445,7 +445,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "alert2",
                     "action": "add",
                     "content": content,
-                    "file": "custom_packages/_e2e_extra_key_alert2.yaml",
+                    "file": "custom_packages/e2e_extra_key_alert2.yaml",
                 },
             )
             assert data.get("success") is True, (
@@ -513,7 +513,7 @@ class TestYamlConfigOperations:
                     "yaml_path": key,
                     "action": "add",
                     "content": content,
-                    "file": f"custom_packages/_e2e_test_{key}.yaml",
+                    "file": f"custom_packages/e2e_test_{key}.yaml",
                 },
             )
             assert data.get("success") is True, (
@@ -531,16 +531,12 @@ class TestYamlConfigOperations:
     async def test_add_automation_to_nested_package_path(
         self, mcp_client_with_yaml_config
     ):
-        """Nested ``packages/<subdir>/*.yaml`` is accepted.
+        """A file in a subfolder of the bound folder is accepted.
 
-        ``is_package`` matches via ``fnmatch.fnmatch(normalized,
-        "packages/*.yaml")``. ``fnmatch``'s ``*`` matches ``/`` too,
-        so the single pattern covers both flat
-        ``packages/foo.yaml`` and nested
-        ``packages/sub/foo.yaml``. This test pins the nested-path
-        behaviour so a future tightening to "flat only" (which
-        ``fnmatch`` can't express directly — would need explicit
-        segment checks) can't silently break nested user configs.
+        ``!include_dir_named`` walks subfolders and names each package after
+        its file, so Core loads this one as package ``automations``. The key is
+        removed afterwards: ha_delete_file cannot reach a package folder, and
+        a loaded automation must not linger for later tests.
         """
 
         content = (
@@ -555,22 +551,31 @@ class TestYamlConfigOperations:
             "        message: hi\n"
         )
 
-        async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
-            data = await call_set_yaml_confirmed(
-                mcp,
-                {
-                    "yaml_path": "automation",
-                    "action": "add",
-                    "content": content,
-                    "file": "custom_packages/_e2e_nested/automations.yaml",
-                },
-            )
-            assert data.get("success") is True, (
-                f"automation add to nested package path should succeed: {data}"
-            )
-            assert data.get("post_action") == "reload_available"
-            assert data.get("reload_service") == "automation.reload"
-            logger.info("Successfully added automation to nested package path")
+        nested = "custom_packages/e2e_nested/automations.yaml"
+        try:
+            async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                data = await call_set_yaml_confirmed(
+                    mcp,
+                    {
+                        "yaml_path": "automation",
+                        "action": "add",
+                        "content": content,
+                        "file": nested,
+                    },
+                )
+                assert data.get("success") is True, (
+                    f"automation add to nested package path should succeed: {data}"
+                )
+                assert data.get("post_action") == "reload_available"
+                assert data.get("reload_service") == "automation.reload"
+                logger.info("Successfully added automation to nested package path")
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
+                    await call_set_yaml_confirmed(
+                        mcp,
+                        {"yaml_path": "automation", "action": "remove", "file": nested},
+                    )
 
     async def test_packages_only_keys_rejected_in_configuration_yaml(
         self, mcp_client_with_yaml_config
@@ -635,7 +640,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "add",
                     "content": initial,
-                    "file": "custom_packages/_e2e_test_replace.yaml",
+                    "file": "custom_packages/e2e_test_replace.yaml",
                 },
             )
 
@@ -645,7 +650,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "replace",
                     "content": replacement,
-                    "file": "custom_packages/_e2e_test_replace.yaml",
+                    "file": "custom_packages/e2e_test_replace.yaml",
                 },
             )
             inner = data
@@ -666,7 +671,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "custom_packages/_e2e_test_remove.yaml",
+                    "file": "custom_packages/e2e_test_remove.yaml",
                 },
             )
 
@@ -676,7 +681,7 @@ class TestYamlConfigOperations:
                 {
                     "yaml_path": "template",
                     "action": "remove",
-                    "file": "custom_packages/_e2e_test_remove.yaml",
+                    "file": "custom_packages/e2e_test_remove.yaml",
                 },
             )
             inner = data
@@ -695,7 +700,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "sensor",
                     "action": "add",
                     "content": "- platform: template\n  sensors:\n    test:\n      value_template: 'ok'",
-                    "file": "custom_packages/_e2e_test_remove_missing.yaml",
+                    "file": "custom_packages/e2e_test_remove_missing.yaml",
                 },
             )
 
@@ -705,7 +710,7 @@ class TestYamlConfigOperations:
                 {
                     "yaml_path": "template",
                     "action": "remove",
-                    "file": "custom_packages/_e2e_test_remove_missing.yaml",
+                    "file": "custom_packages/e2e_test_remove_missing.yaml",
                 },
             )
         logger.info("Correctly rejected removing nonexistent key")
@@ -721,7 +726,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "sensor",
                     "action": "add",
                     "content": "- platform: template\n  sensors:\n    test:\n      value_template: 'ok'",
-                    "file": "custom_packages/_e2e_test_mismatch.yaml",
+                    "file": "custom_packages/e2e_test_mismatch.yaml",
                 },
             )
 
@@ -732,7 +737,7 @@ class TestYamlConfigOperations:
                     "yaml_path": "sensor",
                     "action": "add",
                     "content": "key: value",
-                    "file": "custom_packages/_e2e_test_mismatch.yaml",
+                    "file": "custom_packages/e2e_test_mismatch.yaml",
                 },
                 expected_error="type mismatch",
             )
@@ -766,19 +771,23 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "custom_packages/_e2e_test_config_check.yaml",
+                    "file": "custom_packages/e2e_test_config_check.yaml",
                 },
             )
             inner = data
             assert inner.get("success") is True, f"Add should succeed: {data}"
             # The guard must actually run: asserting mere presence accepts
             # "unavailable" and would stay green if the check regressed to the
-            # silently-dead mode (#1660). `_e2e_test_config_check` is no valid
-            # package name (a slug), so Core warns about this file itself.
-            assert inner.get("config_check") == "warnings", (
-                f"Config check should run and report Core's warnings "
-                f"(behavioral regression guard for #1660): {data}"
+            # silently-dead mode (#1660). The check covers the whole
+            # configuration, so a warning may come from another test's file,
+            # never from this valid one.
+            assert inner.get("config_check") in ("ok", "warnings"), (
+                f"Config check should run (behavioral regression guard for "
+                f"#1660): {data}"
             )
+            assert "e2e_test_config_check" not in str(
+                inner.get("config_check_warnings", "")
+            ), f"Core should load this file without a warning: {data}"
             logger.info(f"Config check result: {inner.get('config_check')}")
 
     async def test_post_action_reload_for_template(self, mcp_client_with_yaml_config):
@@ -793,7 +802,7 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "template",
                     "action": "add",
                     "content": content,
-                    "file": "custom_packages/_e2e_test_post_action_reload.yaml",
+                    "file": "custom_packages/e2e_test_post_action_reload.yaml",
                 },
             )
             inner = data
@@ -821,7 +830,7 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "shell_command",
                     "action": "add",
                     "content": "test_cmd: echo hello",
-                    "file": "custom_packages/_e2e_test_post_action_restart.yaml",
+                    "file": "custom_packages/e2e_test_post_action_restart.yaml",
                 },
             )
             inner = data
@@ -848,7 +857,7 @@ class TestYamlConfigSafeguards:
                     "yaml_path": "recorder",
                     "action": "add",
                     "content": "purge_keep_days: 5",
-                    "file": "custom_packages/_e2e_test_recorder.yaml",
+                    "file": "custom_packages/e2e_test_recorder.yaml",
                 },
             )
             assert data.get("success") is True, f"recorder add should succeed: {data}"
@@ -898,7 +907,7 @@ class TestYamlConfigCustomPackagesFolder:
                         "    - name: E2E Alt Folder Sensor\n"
                         '      state: "{{ 1 }}"\n'
                     ),
-                    "file": "custom_packages/_e2e_alt_folder.yaml",
+                    "file": "custom_packages/e2e_alt_folder.yaml",
                 },
             )
             assert data.get("success") is True, (
@@ -926,7 +935,7 @@ class TestYamlConfigCustomPackagesFolder:
                         "  triggers: []\n"
                         "  actions: []\n"
                     ),
-                    "file": "custom_packages/_e2e_alt_automation.yaml",
+                    "file": "custom_packages/e2e_alt_automation.yaml",
                 },
             )
             assert data.get("success") is True, (
@@ -947,7 +956,7 @@ class TestYamlConfigCommentPreservation:
     async def test_comments_preserved_after_add(self, mcp_client_with_yaml_config):
         """Comments and !secret tags in one key survive when a different key is added."""
 
-        test_file = "custom_packages/_e2e_test_comments.yaml"
+        test_file = "custom_packages/e2e_test_comments.yaml"
         initial_content = (
             "# Sensor configuration\n"
             "- sensor:\n"
@@ -1008,7 +1017,7 @@ class TestYamlConfigCommentPreservation:
     async def test_ha_tags_preserved_after_edit(self, mcp_client_with_yaml_config):
         """HA-specific YAML tags like !secret must survive when a different key is edited."""
 
-        test_file = "custom_packages/_e2e_test_tags.yaml"
+        test_file = "custom_packages/e2e_test_tags.yaml"
         initial_content = (
             "api_key: !secret some_password\nname: Tagged Sensor\nstate: 'active'"
         )
@@ -1306,7 +1315,7 @@ class TestYamlConfigSkillContentDelivery:
                     "yaml_path": "template",
                     "action": "add",
                     "content": self._TEMPLATE_SENSOR,
-                    "file": "custom_packages/_e2e_skill_bps_on.yaml",
+                    "file": "custom_packages/e2e_skill_bps_on.yaml",
                 },
             )
 
@@ -1332,7 +1341,7 @@ class TestYamlConfigSkillContentDelivery:
                     "yaml_path": "template",
                     "action": "add",
                     "content": self._TEMPLATE_SENSOR,
-                    "file": "custom_packages/_e2e_skill_bps_off.yaml",
+                    "file": "custom_packages/e2e_skill_bps_off.yaml",
                     "MandatoryBPS": False,
                 },
             )
@@ -1381,7 +1390,7 @@ class TestYamlConfigAutoBackup:
     async def test_yaml_edit_captures_and_restores(self, mcp_client_with_yaml_config):
         mcp_client = mcp_client_with_yaml_config
         marker = uuid.uuid4().hex[:8]
-        file = f"custom_packages/_e2e_backup_{marker}.yaml"
+        file = f"custom_packages/e2e_backup_{marker}.yaml"
         ypath = "template"
 
         # Create the key — no prior value, so capture is skipped.
@@ -1573,7 +1582,7 @@ class TestExtraYamlKeysStorePathLive:
         token = await bootstrap_caller_token(base_url)
         # Session-scoped container: remove the key in finally so it does not
         # linger for later tests (ha_delete_file cannot reach a package folder).
-        fname = f"custom_packages/_e2e_store_key_{uuid.uuid4().hex[:8]}.yaml"
+        fname = f"custom_packages/e2e_store_key_{uuid.uuid4().hex[:8]}.yaml"
         try:
             sr = await set_extra_yaml_keys(base_url, token, ["alert2_store"])
             assert sr.get("keys") == ["alert2_store"], sr

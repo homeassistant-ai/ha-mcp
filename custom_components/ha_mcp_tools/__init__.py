@@ -45,7 +45,6 @@ from ruamel.yaml import YAMLError
 
 from .config_check import run_config_check
 from .config_file_items import package_file_loaded
-from .yaml_edit_core import dashboard_url_path_taken
 from .const import (
     ALLOWED_READ_DIRS,
     ALLOWED_READ_FILES,
@@ -98,6 +97,7 @@ from .tools_settings_store import (
 )
 from .volume_mounts import PARENT_ERRORS, on_mounted_volume, os_error_text
 from .websocket_api import async_register_commands
+from .yaml_edit_core import dashboard_url_path_taken, unread_package_file
 from .yaml_find import SERVICE_FIND_YAML_KEY, register_find_yaml_key
 from .yaml_rt import (
     apply_seq_indent,
@@ -807,12 +807,17 @@ def _matches_extra_dir(normalized: str, extra_dirs: list[str] | None) -> bool:
 
 
 class _PackagesDir(str):
-    """Marker for the folder argument of a packages ``!include_dir_*named``."""
+    """Marker for the folder argument of a packages ``!include_dir_*named``;
+    ``named`` when the tag names each package after its file."""
+
+    named = False
 
 
 def _capture_packages_dir(loader: yaml.Loader, node: yaml.nodes.Node) -> _PackagesDir:
     """Construct a packages include-dir tag as its folder-name argument."""
-    return _PackagesDir(str(node.value))
+    folder = _PackagesDir(str(node.value))
+    folder.named = node.tag == "!include_dir_named"
+    return folder
 
 
 def _follow_include(loader: yaml.Loader, node: yaml.nodes.Node) -> Any:
@@ -888,7 +893,7 @@ def _extract_package_dir_markers(data: object) -> set[str]:
         markers.append(packages)
     elif isinstance(packages, dict):
         markers.extend(v for v in packages.values() if isinstance(v, _PackagesDir))
-    return {str(m) for m in markers}
+    return set(markers)
 
 
 def _load_package_dir_markers_tracked(config_path: str) -> tuple[set[str], list[str]]:
@@ -1016,6 +1021,20 @@ async def _detect_package_dirs(hass: HomeAssistant, default: bool = True) -> set
         if folder:
             dirs.add(folder)
     return dirs
+
+
+async def _named_package_dirs(hass: HomeAssistant) -> set[str]:
+    """The bound package folders whose files Core names each package after."""
+    config_dir = os.path.normpath(hass.config.config_dir)  # noqa: ASYNC240
+    markers = await hass.async_add_executor_job(
+        _package_dir_markers_cached, hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
+    )
+    return {
+        folder
+        for raw in markers
+        if getattr(raw, "named", False)
+        and (folder := _package_folder_relative_to_config(raw, config_dir))
+    }
 
 
 def _path_in_package_dir(normalized: str, package_dirs: set[str] | None) -> bool:
@@ -1467,6 +1486,10 @@ async def _classify_edit_yaml_target(
     # An empty set would make _path_in_package_dir fall back to packages/.
     package_dirs = await _detect_package_dirs(hass, default=False)
     if package_dirs and _path_in_package_dir(normalized, package_dirs):
+        if unread := unread_package_file(
+            normalized, package_dirs, await _named_package_dirs(hass)
+        ):
+            return False, False, {"success": False, "error": unread}
         return True, False, None
     in_default_folder = _path_in_package_dir(normalized, {"packages"})
     if in_default_folder and await package_file_loaded(hass, normalized):
@@ -2181,9 +2204,12 @@ def _build_edit_yaml_config_handler(
             return {"success": False, "error": path_err}
         # Skipped on remove: removing the entry is how a dashboard migrated to
         # storage mode drops its YAML half.
-        if kind == "lovelace_dashboard" and action != "remove":
-            if taken := dashboard_url_path_taken(hass, path_parts[2]):
-                return {"success": False, "error": taken}
+        if (
+            kind == "lovelace_dashboard"
+            and action != "remove"
+            and (taken := dashboard_url_path_taken(hass, path_parts[2]))
+        ):
+            return {"success": False, "error": taken}
 
         parsed_content, content_err = await _parse_edit_content(
             hass, action, content, kind
