@@ -183,6 +183,8 @@ _S2_AUTHENTICATED = 1
 # the emulator's server.mjs); these windows leave room for a slow runner.
 _JOIN_WINDOW = 15
 _PROMPT_WINDOW = 20
+# refresh_node_info listens through the mock switch's whole reinterview.
+_INTERVIEW_WINDOW = 30
 # The line the emulator logs once for the joining device's fixed DSK and PIN.
 _S2_LOG_LINE = re.compile(r"S2 DSK ([\d-]+), PIN (\d+)")
 # The parameters the emulator gives its switch.
@@ -402,15 +404,18 @@ class TestZwaveNetwork:
             description="the written parameter is read back",
         )
 
-    async def test_a_reinterview_starts_for_the_node_behind_a_device(
+    async def test_a_reinterview_runs_to_its_end_for_the_node_behind_a_device(
         self, mcp_client: Client, zwave_network: ZwaveNetwork
     ) -> None:
-        await _zwave(
-            mcp_client, "refresh_node_info", data={"device_id": zwave_network.device_id}
+        reply = await _zwave_reply(
+            mcp_client,
+            "refresh_node_info",
+            data={"device_id": zwave_network.device_id},
+            listen=_INTERVIEW_WINDOW,
         )
 
-        # The interview runs on; wait for it so later tests find the node idle.
-        await _parameters_listed(mcp_client, zwave_network.device_id)
+        # Its end arrives as an event, so later tests find the node idle.
+        assert {"event": "interview completed"} in reply["events"]
 
     async def test_a_network_route_rebuild_starts(
         self, mcp_client: Client, zwave_network: ZwaveNetwork
@@ -471,14 +476,15 @@ class TestZwaveNetwork:
             with CleanupSteps() as cleanup, cleanup.step():
                 await _stop(ha_client, zwave_network, "stop_exclusion")
 
-    async def test_an_s2_device_is_included_through_the_prompts_it_raises(
+    async def test_an_s2_device_joins_through_its_prompts_and_is_excluded(
         self,
         mcp_client: Client,
         ha_client: HomeAssistantClient,
         zwave_network: ZwaveNetwork,
     ) -> None:
         """The prompts arrive as events of add_node, and each answer is a call
-        of its own after that call has returned."""
+        of its own after that call has returned. The mock's exclusion then
+        removes the device that joined last: this one."""
         entry = {"entry_id": zwave_network.entry_id}
         before = await _zwave(mcp_client, "network_status", data=entry)
         known = {n["node_id"] for n in before["controller"]["nodes"]}
@@ -526,7 +532,7 @@ class TestZwaveNetwork:
                 "validate_dsk_and_enter_pin",
                 data={**entry, "pin": zwave_network.pin},
             )
-            await wait_for_tool_result(
+            joined_network = await wait_for_tool_result(
                 mcp_client,
                 tool_name="ha_manage_radio",
                 arguments={
@@ -550,18 +556,8 @@ class TestZwaveNetwork:
             with CleanupSteps() as cleanup, cleanup.step():
                 await _stop(ha_client, zwave_network, "stop_inclusion")
 
-    async def test_exclusion_removes_the_device_that_joined(
-        self,
-        mcp_client: Client,
-        ha_client: HomeAssistantClient,
-        zwave_network: ZwaveNetwork,
-    ) -> None:
-        """The mock removes the device that joined last, here the one of the
-        S2 inclusion test above; run alone, no device has joined."""
-        entry = {"entry_id": zwave_network.entry_id}
-        before = await _zwave(mcp_client, "network_status", data=entry)
-        nodes = [n["node_id"] for n in before["controller"]["nodes"]]
-        joined = max(set(nodes) - {1, NODE_ID})
+        nodes = joined_network["result"]["controller"]["nodes"]
+        (joined,) = {n["node_id"] for n in nodes} - known
         try:
             reply = await _zwave_reply(
                 mcp_client, "remove_node", data=entry, confirm=True, listen=_JOIN_WINDOW
@@ -572,9 +568,7 @@ class TestZwaveNetwork:
                 for e in reply["events"]
             )
             after = await _zwave(mcp_client, "network_status", data=entry)
-            assert [n["node_id"] for n in after["controller"]["nodes"]] == [
-                n for n in nodes if n != joined
-            ]
+            assert {n["node_id"] for n in after["controller"]["nodes"]} == known
         finally:
             with CleanupSteps() as cleanup, cleanup.step():
                 await _stop(ha_client, zwave_network, "stop_exclusion")

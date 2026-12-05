@@ -342,8 +342,12 @@ async def test_events_past_the_cap_are_dropped_oldest_first(
         radio="zwave", command="zwave_js/backup_nvm", data={"entry_id": entry.entry_id}
     )
 
-    assert len(out["events"]) == MAX_COLLECTED_EVENTS
-    assert out["events"][-1] == {"event": "finished", "data": "AAEC"}
+    # The newest progress events are kept, in order, then the backup itself.
+    *progress, finished = out["events"]
+    assert [e["bytesRead"] for e in progress] == list(
+        range(sent - MAX_COLLECTED_EVENTS + 1, sent)
+    )
+    assert finished == {"event": "finished", "data": "AAEC"}
     assert out["warnings"][0] == (
         f"4 earlier events were dropped; the newest {MAX_COLLECTED_EVENTS} are kept"
     )
