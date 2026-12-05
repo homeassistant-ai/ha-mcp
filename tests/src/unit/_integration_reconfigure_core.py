@@ -2,23 +2,19 @@
 ``ha_set_integration(reconfigure=True)`` tests.
 
 The flow is the integration's own ``async_step_reconfigure``, run by Core's
-flow manager; the server's client drives it over Core's flow endpoints, reads
-the entry's identity from Core's registries, and watches the reload Core runs
-after the change.
+flow manager; the server's client drives it through the component, which
+runs Core's own flow tools and reads the entry after the reload Core runs.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
-from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -41,8 +37,6 @@ from ._mock_flow_integration import answer_translations
 HUB = "reconfigure_hub"
 # Has a config flow without a reconfigure step.
 PLAIN = "reconfigure_plain"
-# Another integration that may share a hub's device.
-OTHER = "reconfigure_other"
 
 MAC = "AA:BB:CC:00:11:22"
 UNIQUE_ID = "hub-serial-1"
@@ -78,10 +72,6 @@ class _HubFlow(ConfigFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         opens = self._get_reconfigure_entry().data.get("opens")
-        if opens == "external":
-            return self.async_external_step(
-                step_id="reconfigure", url="https://example.com/authorize"
-            )
         if opens == "abort":
             return self.async_abort(reason="cannot_connect")
         if user_input is None:
@@ -130,8 +120,10 @@ class _PlainFlow(ConfigFlow):
 
 @pytest.fixture
 async def world(hass: HomeAssistant) -> AsyncIterator[HubWorld]:
-    """The test integrations on a ``hass`` with Core's ``config`` integration."""
-    assert await async_setup_component(hass, "config", {})
+    """The test integrations on a ``hass`` with Core's ``config`` integration
+    and (``llm``) its own flow tools."""
+    for domain in ("config", "llm"):
+        assert await async_setup_component(hass, domain, {})
     answer_translations(hass)
     hub_world = HubWorld()
     hub_world.applied.set()
@@ -146,15 +138,16 @@ async def world(hass: HomeAssistant) -> AsyncIterator[HubWorld]:
     )
     for domain in (HUB, PLAIN):
         mock_platform(hass, f"{domain}.config_flow")
-    mock_integration(hass, MockModule(OTHER))
     with mock_config_flow(HUB, _HubFlow), mock_config_flow(PLAIN, _PlainFlow):
         yield hub_world
 
 
 @pytest.fixture
-def tools(core_client: HomeAssistantClient, world: HubWorld) -> IntegrationTools:
-    """``ha_set_integration`` on a Core without the ha_mcp_tools component."""
-    return IntegrationTools(core_client)
+def tools(
+    component_core_client: HomeAssistantClient, world: HubWorld
+) -> IntegrationTools:
+    """``ha_set_integration`` with the ha_mcp_tools component."""
+    return IntegrationTools(component_core_client)
 
 
 def add_hub(hass: HomeAssistant, **data: Any) -> MockConfigEntry:
@@ -195,54 +188,6 @@ async def hub(
     return Hub(entry, device.id, entity.entity_id)
 
 
-def share_device(
-    hass: HomeAssistant,
-    device_registry: dr.DeviceRegistry,
-    domain: str,
-) -> MockConfigEntry:
-    """An entry of ``domain`` that Core attaches to the hub's device."""
-    entry = MockConfigEntry(domain=domain, title=f"{domain} on the hub")
-    entry.add_to_hass(hass)
-    device_registry.async_get_or_create(
-        config_entry_id=entry.entry_id,
-        connections={(dr.CONNECTION_NETWORK_MAC, MAC)},
-    )
-    return entry
-
-
-@contextmanager
-def spies(client: HomeAssistantClient, *methods: str) -> Iterator[dict[str, Any]]:
-    """Call-through spies on ``methods`` of the client; Core answers each call."""
-    with ExitStack() as stack:
-        yield {
-            name: stack.enter_context(
-                patch.object(client, name, wraps=getattr(client, name))
-            )
-            for name in methods
-        }
-
-
 def config_flows(hass: HomeAssistant) -> list[dict[str, Any]]:
     """The config (setup and reconfigure) flows open in Core."""
     return [dict(flow) for flow in hass.config_entries.flow.async_progress()]
-
-
-@contextmanager
-def before_answering(
-    hass: HomeAssistant, command: str, act: Callable[[], Awaitable[Any]]
-) -> Iterator[None]:
-    """Core runs ``act`` when ``command`` arrives, then answers it with its
-    own handler."""
-    handler, schema = hass.data[websocket_api.DOMAIN][command]
-
-    async def run_first(core: HomeAssistant, connection: Any, msg: Any) -> None:
-        await act()
-        handler(core, connection, msg)
-
-    websocket_api.async_register_command(
-        hass, command, websocket_api.async_response(run_first), schema
-    )
-    try:
-        yield
-    finally:
-        websocket_api.async_register_command(hass, command, handler, schema)

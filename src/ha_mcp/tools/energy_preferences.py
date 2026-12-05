@@ -6,10 +6,10 @@ from typing import Any
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..utils.config_hash import compute_config_hash
-from .component_api import component_unusable_warning, get_component_caps
 from .core_contract import core_contract, energy_suggestions
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     raise_core_refusal,
 )
 from .statistics_helpers import fetch_statistics_metadata, statistics_unit
@@ -62,17 +62,15 @@ async def include_energy_statistics(
 async def include_energy_suggestions(
     client: Any, result: dict[str, Any]
 ) -> dict[str, Any]:
-    """Attach the meters Settings > Energy suggests; a failed read keeps the result."""
+    """Attach the meters Settings > Energy suggests. A failed read keeps the
+    result and gives the error's own text as the reason."""
     try:
         suggestions = dict(await energy_suggestions(client))
-    except ToolError:
+    except ToolError as err:
         logger.warning("Energy meter suggestions failed", exc_info=True)
         suggestions = {
             "status": "unavailable",
-            "reason": component_unusable_warning(
-                await get_component_caps(client),
-                "the energy meter suggestions of Settings > Energy is unavailable",
-            ),
+            "reason": extract_tool_error_message(err),
         }
     if suggestions["status"] == "unavailable":
         result.setdefault("warnings", []).append(suggestions["reason"])

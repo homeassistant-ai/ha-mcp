@@ -39,11 +39,18 @@ def shown_value(field: dict[str, Any]) -> Any:
     the suggested value (an edit form's stored one), or a constant's only
     value. ``MISSING`` when the form shows none.
 
+    A field is read as Core's REST step serves it (``description.suggested_value``)
+    or as Core's flow formatter presents it (``suggested_value`` on the field).
     A bare ``default`` is not read: Core's schema applies it to a key left out.
     """
     description = field.get("description")
-    if isinstance(description, dict) and description.get("suggested_value") is not None:
-        return copy.deepcopy(description["suggested_value"])
+    suggested = (
+        description.get("suggested_value")
+        if isinstance(description, dict)
+        else field.get("suggested_value")
+    )
+    if suggested is not None:
+        return copy.deepcopy(suggested)
     if field.get("type") == "constant" and field.get("value") is not None:
         return copy.deepcopy(field["value"])
     return MISSING
@@ -103,3 +110,18 @@ def form_submission(
     # empties a declared field only, and Core refuses the rest.
     data.update((key, value) for key, value in values.items() if key not in declared)
     return data
+
+
+def _rejected_on_submit(
+    step: dict[str, Any], submitted_form: dict[str, Any] | None
+) -> bool:
+    """Whether ``step`` is the form just submitted, back with ``errors``.
+
+    A form's first render can carry advisory errors and still accept the
+    submit (KNX's routing step opens with ``no_router_discovered``).
+    """
+    return (
+        bool(step.get("errors"))
+        and submitted_form is not None
+        and submitted_form.get("step_id") == step.get("step_id")
+    )

@@ -229,6 +229,6 @@ async def test_a_timed_out_read_leaves_the_users_frontend_data_loading(
         loaded = await browser
 
     assert result["energy_suggestions"]["status"] == "unavailable"
-    assert COMPONENT_VIA_MARKETPLACE in result["energy_suggestions"]["reason"]
+    assert "Timeout" in result["energy_suggestions"]["reason"]
     assert loaded.data == {}
     assert (await async_user_store(hass, hass_admin_user.id)).data == {}

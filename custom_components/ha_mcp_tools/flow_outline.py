@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .flow_format import format_form
+from .flow_strings import format_form
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant

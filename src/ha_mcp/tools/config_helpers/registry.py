@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from ...client.rest_client import (
@@ -16,8 +17,12 @@ from ..component_api import COMPONENT_INSTALL_HINT, ask_component
 from ..component_registries import fetch_registries_via_component
 from ..component_registry_lookup import fetch_entities_for_config_entry_via_component
 from ..config_write_helpers import apply_entity_category
-from ..helpers import exception_to_structured_error, raise_tool_error
-from .schemas import SIMPLE_HELPER_TYPES, _simple_helper_error_context
+from ..helpers import (
+    exception_to_structured_error,
+    extract_tool_error_message,
+    raise_tool_error,
+)
+from .schemas import SIMPLE_HELPER_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -586,91 +591,80 @@ NAME_CHECK_SKIPPED_WARNING = (
 )
 
 
+@dataclass(frozen=True)
+class NameCheck:
+    """What the duplicate-name lookup found for a create."""
+
+    helper_type: str
+    existing_id: str | None = None
+    # The existing helper is defined in YAML or by Home Assistant itself.
+    not_stored: bool = False
+    # Why the lookup could not judge every case.
+    unchecked: str | None = None
+
+    def warnings(self, *, created: bool = True) -> list[str]:
+        """Home Assistant creates a helper whose name is taken (numbering its
+        entity_id), so a create goes through and says a duplicate exists;
+        ``created`` False words it for a flow not finished yet."""
+        found: list[str] = []
+        if self.existing_id is not None:
+            lead = f"Another {self.helper_type} helper with this name already " + (
+                f"existed (id: {self.existing_id!r}): Home Assistant has now "
+                "created a second one beside it."
+                if created
+                else f"exists (id: {self.existing_id!r}): finishing this "
+                "flow creates a second one beside it."
+            )
+            found.append(
+                lead
+                + (
+                    " The existing one is defined in YAML or by Home Assistant "
+                    "itself, so this tool cannot update it."
+                    if self.not_stored
+                    else " Remove one with ha_remove_helpers_integrations if the "
+                    "duplicate is not intended."
+                )
+            )
+        if self.unchecked:
+            found.append(self.unchecked)
+        return found
+
+
 async def _check_name_collision(
     client: Any,
     helper_type: str,
     name: str | None,
-) -> str | None:
-    """Reject create requests whose name collides with an existing helper (Bug 12).
-
-    HA's create endpoints auto-suffix duplicate names with `_2` / `_3` etc., so
-    a caller asking to "create" a helper that already exists silently gets a
-    duplicate entity instead of updating the original. Detect and reject before
-    we send the create message, pointing the caller at the existing helper_id.
+) -> NameCheck:
+    """Look up an existing ``helper_type`` helper named ``name`` before a create.
 
     Which names collide is Core's rule (its ``slugify``), so the component
     answers with Core's own function. Without the component only a helper
-    with exactly this name or id is found, and Core numbers a near-duplicate:
-    the returned warning says so, for the caller's response. A lookup Home
-    Assistant does not answer lets the create go ahead with a warning that no
-    check ran.
+    with exactly this name or id is found. A lookup Home Assistant does not
+    answer says that no check ran.
 
     Empty / missing / whitespace-only `name` is left to Core's name check.
     """
     if not name or not name.strip():
-        return None
-    slug = None
-    not_stored = False
-    unchecked: str | None = _NEAR_DUPLICATES_UNCHECKED
+        return NameCheck(helper_type)
     named = await ask_component(client, "helpers_named", domain=helper_type, name=name)
     if named is not None and isinstance(named.get("ids"), list):
-        unchecked = None
         existing_id = named["ids"][0] if named["ids"] else None
-        slug = named.get("slug")
-        not_stored = existing_id in (named.get("not_stored") or [])
-    else:
-        # ha_config_set_helper checked the type: not storage means a helper flow.
-        find = (
-            _find_collision_in_simple_helpers
-            if helper_type in SIMPLE_HELPER_TYPES
-            else _find_collision_in_flow_helpers
+        return NameCheck(
+            helper_type,
+            existing_id,
+            not_stored=existing_id in (named.get("not_stored") or []),
         )
-        try:
-            existing_id = await find(client, helper_type, name)
-        except _NameCheckSkipped:
-            return NAME_CHECK_SKIPPED_WARNING
-
-    if existing_id is None:
-        return unchecked
-
-    different_name = "To create a separate helper, pick a different name" + (
-        f" (Home Assistant turns this one into {slug!r})." if slug else "."
+    # ha_config_set_helper checked the type: not storage means a helper flow.
+    find = (
+        _find_collision_in_simple_helpers
+        if helper_type in SIMPLE_HELPER_TYPES
+        else _find_collision_in_flow_helpers
     )
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_INVALID_PARAMETER,
-            f"A {helper_type} helper named {name!r} already exists "
-            f"(id: {existing_id!r}). "
-            + (
-                "It is not a stored helper (it is defined in YAML or by Home "
-                "Assistant itself), so this tool cannot update it; use a "
-                "different name to create a new helper."
-                if not_stored
-                else f"Pass helper_id={existing_id!r} to update it, "
-                "or use a different name to create a new helper."
-            ),
-            context=_simple_helper_error_context(
-                helper_type,
-                name=name,
-                existing_helper_id=existing_id,
-            )
-            if helper_type in SIMPLE_HELPER_TYPES
-            else {
-                "helper_type": helper_type,
-                "name": name,
-                "existing_helper_id": existing_id,
-            },
-            suggestions=[different_name]
-            if not_stored
-            else [
-                f"To update the existing helper, pass helper_id={existing_id!r} "
-                "(and omit `name`).",
-                different_name,
-            ],
-        )
-    )
-    # CodeQL (py/mixed-returns) reads raise_tool_error as returning.
-    raise AssertionError("unreachable: raise_tool_error always raises")
+    try:
+        existing_id = await find(client, helper_type, name)
+    except _NameCheckSkipped:
+        return NameCheck(helper_type, unchecked=NAME_CHECK_SKIPPED_WARNING)
+    return NameCheck(helper_type, existing_id, unchecked=_NEAR_DUPLICATES_UNCHECKED)
 
 
 async def _get_entities_for_config_entry(
@@ -681,8 +675,8 @@ async def _get_entities_for_config_entry(
     When the component advertises ``registry_lookup`` a single in-process
     ``registry_lookup(config_entry_id=...)`` read returns the rows already scoped
     to the entry (byte-identical ``as_partial_dict`` shape), replacing the whole
-    ``config/entity_registry/list`` dump; on capability miss / component error the
-    legacy dump runs. Either way, multi-entity helpers (e.g. utility_meter with
+    ``config/entity_registry/list`` dump, which runs when no component answers.
+    Either way, multi-entity helpers (e.g. utility_meter with
     tariffs) are handled naturally — all entities for the same entry are returned.
 
     On WebSocket failure (e.g. HA mid-restart, auth lost, connection drop) the
@@ -701,8 +695,9 @@ async def _get_entities_for_config_entry(
         rows = await fetch_entities_for_config_entry_via_component(client, entry_id)
     except Exception as e:  # noqa: BLE001
         if warnings is not None:
+            reason = extract_tool_error_message(str(e))
             warnings.append(
-                f"registry_lookup failed for config_entry_id={entry_id}: {e}"
+                f"registry_lookup failed for config_entry_id={entry_id}: {reason}"
             )
         return []
     if rows is not None:

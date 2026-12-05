@@ -11,24 +11,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
 from typing import Any
-from unittest.mock import patch
 
 import pytest
-import voluptuous as vol
-from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import (
-    MockConfigEntry,
-    MockModule,
-    mock_config_flow,
-    mock_integration,
-    mock_platform,
-)
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -41,15 +28,9 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ha_mcp.errors import ErrorCode, create_error_response
-from ha_mcp.tools.component_registry_lookup import WS_REGISTRY_LOOKUP
 from ha_mcp.tools.helpers import exception_to_structured_error, raise_tool_error
-from ha_mcp.tools.tools_integrations import IntegrationTools
 
-from ._mock_flow_integration import open_flow_ids
 from ._real_server import build_server
-from ._tool_errors import rejected_call_body
-
-RECONFIGURABLE = "reconfigurable_hub"
 
 
 class TestRaiseToolError:
@@ -244,37 +225,6 @@ class TestToolErrorsOverMCP:
         assert "light.porch" in result.content[0].text
 
 
-class _ReconfigurableFlow(ConfigFlow):
-    VERSION = 1
-
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        return self.async_show_form(
-            step_id="reconfigure", data_schema=vol.Schema({vol.Required("host"): str})
-        )
-
-
-@contextmanager
-def token_revoked_on(hass: HomeAssistant, command: str, token: str) -> Iterator[None]:
-    """Core revokes ``token`` when ``command`` arrives, and closes its sockets.
-
-    The command gets no answer; Core's own handler is back afterwards.
-    """
-    core_handler, schema = hass.data[websocket_api.DOMAIN][command]
-
-    def revoke(core: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
-        refresh_token = core.auth.async_validate_access_token(token)
-        assert refresh_token is not None
-        core.auth.async_remove_refresh_token(refresh_token)
-
-    websocket_api.async_register_command(hass, command, revoke, schema)
-    try:
-        yield
-    finally:
-        websocket_api.async_register_command(hass, command, core_handler, schema)
-
-
 class TestSchemaAndAuthClassification:
     """Authentication and command failures retain their distinct codes."""
 
@@ -343,40 +293,6 @@ class TestSchemaAndAuthClassification:
         assert isinstance(exc_info.value.__cause__, HomeAssistantAuthError)
         result = exception_to_structured_error(exc_info.value, raise_error=False)
         assert result["error"]["code"] == "AUTH_INVALID_TOKEN"
-
-    # The refused reconnect's heartbeat timer, as above.
-    @pytest.mark.parametrize("expected_lingering_timers", [True])
-    async def test_a_token_revoked_before_the_registry_read_is_an_auth_error(
-        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
-    ) -> None:
-        """A reconfigure whose token Core revokes after reading the entry
-        fails the registry read, and the caller is told the token was
-        refused, not that Home Assistant is unreachable."""
-        assert await async_setup_component(hass, "config", {})
-        mock_integration(hass, MockModule(RECONFIGURABLE))
-        mock_platform(hass, f"{RECONFIGURABLE}.config_flow")
-        entry = MockConfigEntry(domain=RECONFIGURABLE, title="Hub")
-        entry.add_to_hass(hass)
-        client = component_core_client
-
-        with (
-            mock_config_flow(RECONFIGURABLE, _ReconfigurableFlow),
-            token_revoked_on(hass, WS_REGISTRY_LOOKUP, client.token),
-            patch.object(
-                client, "list_entity_registry", wraps=client.list_entity_registry
-            ) as registry_read,
-        ):
-            body = await rejected_call_body(
-                IntegrationTools(client).ha_set_integration(
-                    entry_id=entry.entry_id,
-                    reconfigure=True,
-                    expected_entity_ids=["switch.relay"],
-                )
-            )
-
-        registry_read.assert_awaited_once()
-        assert body["error"]["code"] == "AUTH_INVALID_TOKEN"
-        assert open_flow_ids(hass) == []
 
 
 class TestClassifiedGuidanceSurvivesCallerSuggestions:

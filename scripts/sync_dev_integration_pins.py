@@ -54,6 +54,10 @@ INTEGRATIONS = (
     "tts",
     "ffmpeg",
     "assist_pipeline",
+    "compensation",
+    "otp",
+    "trend",
+    "utility_meter",
 )
 
 

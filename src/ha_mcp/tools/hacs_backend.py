@@ -14,7 +14,11 @@ from ..client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ..errors import ErrorCode, create_error_response
-from .helpers import exception_to_structured_error, raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    raise_tool_error,
+    validate_identifier_not_empty,
+)
 
 LIST = "marketplace/repositories/list"
 
@@ -292,6 +296,17 @@ async def marketplace_entry(ws_client: Any, context: dict[str, Any]) -> dict[str
         )
     entry: dict[str, Any] = entries[0]
     return entry
+
+
+def flow_data(action: dict[str, Any], answer: dict[str, Any]) -> dict[str, Any]:
+    """A flow driver's response as an action's data; the tool adds ``success``."""
+    return {**action, **{k: v for k, v in answer.items() if k != "success"}}
+
+
+def abort_flow_id(flow_id: str | None) -> str:
+    return validate_identifier_not_empty(
+        flow_id, "flow_id", message="abort=True needs the flow_id of the flow to end"
+    )
 
 
 async def resolve_repository(

@@ -15,7 +15,12 @@ from homeassistant.components import websocket_api
 from homeassistant.components.frontend import websocket_get_translations
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockModule, mock_integration, mock_platform
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    MockModule,
+    mock_integration,
+    mock_platform,
+)
 
 
 def answer_translations(hass: HomeAssistant) -> None:
@@ -47,6 +52,13 @@ def mock_flow_integration(
         top_level_files={"translations"} if strings is not None else None,
     )
     mock_platform(hass, f"{domain}.config_flow")
+
+
+async def loaded(hass: HomeAssistant, entry: MockConfigEntry) -> MockConfigEntry:
+    """``entry`` set up by Core: Core's own flow tool edits only a loaded
+    entry's options."""
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    return entry
 
 
 def open_flow_ids(hass: HomeAssistant) -> list[str]:
