@@ -193,6 +193,28 @@ def _reject_disabled_packages_key(
     return disabled_keys, top_key, normalized_target
 
 
+def _component_failure(
+    result: dict[str, Any], context: dict[str, Any]
+) -> dict[str, Any]:
+    """The component's failure as a structured error.
+
+    A failure with an ``error_code`` (the file could not be written, the
+    caller token was refused) is not the request's fault; every other one is
+    the component refusing the request.
+    """
+    message = str(result.get("error") or "edit_yaml_config failed")
+    if result.get("error_code"):
+        return create_error_response(
+            ErrorCode.SERVICE_CALL_FAILED,
+            message,
+            suggestions=["Check the Home Assistant logs for the detailed error"],
+            context=context,
+        )
+    return create_error_response(
+        ErrorCode.VALIDATION_INVALID_PARAMETER, message, context=context
+    )
+
+
 def _append_yaml_result_warnings(
     result: dict[str, Any], *, action: str, top_key: str, normalized_target: str
 ) -> None:
@@ -483,7 +505,12 @@ class YamlConfigTools:
             if isinstance(result, dict):
                 result = unwrap_service_response(result)
                 if not result.get("success", True):
-                    raise_tool_error(result)
+                    raise_tool_error(
+                        _component_failure(
+                            result,
+                            {"file": file, "yaml_path": yaml_path, "action": action},
+                        )
+                    )
                 await omit_hidden_invalid_items(
                     self._client, "ha_config_set_yaml", result
                 )

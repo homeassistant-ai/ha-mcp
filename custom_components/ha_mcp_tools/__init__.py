@@ -529,6 +529,11 @@ def _reindent_warning(count: int) -> str:
     )
 
 
+# Marks an edit_yaml_config failure that is not a refusal of the request: the
+# file could not be read or written. Every other failure is a refusal.
+EDIT_WRITE_FAILED = "write_failed"
+
+
 def _unauthorized_response(service_name: str, **extra: Any) -> dict[str, Any]:
     """Structured 'unauthorized' response.
 
@@ -1599,11 +1604,12 @@ async def _apply_replace_file(
         _LOGGER.error("Permission denied editing: %s", rel_path)
         return {
             "success": False,
+            "error_code": EDIT_WRITE_FAILED,
             "error": f"Permission denied: {rel_path}",
         }
     except OSError as err:
         _LOGGER.error("Error editing YAML config %s: %s", rel_path, err)
-        return {"success": False, "error": str(err)}
+        return {"success": False, "error_code": EDIT_WRITE_FAILED, "error": str(err)}
 
     _LOGGER.info("YAML config restored whole-file: %s", rel_path)
     restore_result: dict[str, Any] = {
@@ -2107,14 +2113,12 @@ async def _apply_yaml_key_edit(
         _LOGGER.error("Permission denied editing: %s", rel_path)
         return {
             "success": False,
+            "error_code": EDIT_WRITE_FAILED,
             "error": f"Permission denied: {rel_path}",
         }
     except OSError as err:
         _LOGGER.error("Error editing YAML config %s: %s", rel_path, err)
-        return {
-            "success": False,
-            "error": str(err),
-        }
+        return {"success": False, "error_code": EDIT_WRITE_FAILED, "error": str(err)}
 
 
 def _build_edit_yaml_config_handler(

@@ -30,6 +30,7 @@ from ._backup_core import backup_settings as backup_settings
 from ._command_faults import dropped_on, pooled_socket, received
 from ._config_dir_yaml import setup_from_configuration, write_config_files
 from ._core_setup import set_up_tools_entry
+from ._tool_errors import error_body
 
 GET_PANELS = "get_panels"
 CONFIGURATION = "homeassistant:\n  name: Home\n"
@@ -734,6 +735,54 @@ async def test_a_package_file_home_assistant_does_not_load_is_refused(
         assert not await _exists(hass, "packages/lights.yaml")
     else:
         assert await _read(hass, "packages/lights.yaml") == lights
+
+
+async def test_a_refusal_by_the_component_carries_an_error_code(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """The component refuses the file; the agent gets the code and the call."""
+    await write_config_files(
+        hass, {"configuration.yaml": "homeassistant:\n  packages: {}\n"}
+    )
+
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            file="packages/lights.yaml",
+            yaml_path="script",
+            action="add",
+            content=SCRIPT,
+        )
+
+    body = error_body(refused)
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "packages/lights.yaml" in body["error"]["message"]
+    assert (body["file"], body["yaml_path"], body["action"]) == (
+        "packages/lights.yaml",
+        "script",
+        "add",
+    )
+
+
+async def test_a_write_that_fails_is_no_refusal(
+    hass: HomeAssistant, tool: YamlConfigTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file Home Assistant cannot write is not the request's fault."""
+    await write_config_files(hass, {"configuration.yaml": ""})
+
+    def _disk_full(*_args: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(
+        "custom_components.ha_mcp_tools.write_text_atomic", _disk_full
+    )
+    with pytest.raises(ToolError) as failed:
+        await tool.ha_config_set_yaml(
+            yaml_path="shell_command", action="add", content="ring: echo ring\n"
+        )
+
+    error = error_body(failed)["error"]
+    assert error["code"] == "SERVICE_CALL_FAILED"
+    assert "No space left on device" in error["message"]
 
 
 async def test_a_package_file_holding_a_tag_is_written(
