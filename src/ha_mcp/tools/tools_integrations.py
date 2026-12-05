@@ -42,6 +42,10 @@ from .config_entry_backup import (
     skip_unless_flow_helper,
 )
 from .config_entry_flow import refuse_component_entry
+from .config_entry_flow_errors import (
+    reject_reconfigure_conflicts,
+    reject_set_integration_mode_conflicts,
+)
 from .config_entry_flow_introspect import abort_probe_flow
 from .config_flows_in_progress import (
     flows_of_domain,
@@ -136,47 +140,6 @@ def _raise_registry_read_failure(
     )
 
 
-def _reject_set_integration_mode_conflicts(
-    entry_id: str | None,
-    domain: str | None,
-    enabled: bool | None,
-    config: object,
-    *,
-    flow_args: list[str],
-) -> None:
-    """Reject ha_set_integration argument combinations that name two modes or none."""
-    if domain is not None and entry_id is not None:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Pass either 'domain' (add a new integration) or "
-                "'entry_id' (modify an existing one), not both",
-                context={"entry_id": entry_id, "domain": domain},
-            )
-        )
-    if enabled is not None and (domain is not None or config is not None or flow_args):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "'enabled' is mutually exclusive with 'domain', 'config' and "
-                "the flow parameters — enable/disable is a separate call",
-                context={"entry_id": entry_id, "domain": domain},
-            )
-        )
-    if domain is None and entry_id is None:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Nothing to do — provide 'domain' to add an "
-                "integration, or 'entry_id' (its options flow, or with "
-                "'enabled' to enable/disable it)",
-                suggestions=[
-                    "Use ha_get_integration() to find valid config entry IDs",
-                ],
-            )
-        )
-
-
 # ha_remove_helpers_integrations.helper_type: a storage helper type,
 # "config_subentry", or one of Core's helper flows, checked at call time.
 HelperTypeLiteral = StorageHelperType | Literal["config_subentry"] | str
@@ -250,36 +213,6 @@ def _reject_log_persistence_without_level(
                     "Example: ha_set_integration(domain='zha', "
                     "log_level='DEBUG', log_persistence='permanent')"
                 ],
-            )
-        )
-
-
-def _reject_reconfigure_conflicts(
-    reconfigure: bool, guards: dict[str, Any], domain: str | None, enabled: bool | None
-) -> None:
-    """Only reconfigure takes the identity guards, and it takes no domain or enabled."""
-    if reconfigure and (domain is not None or enabled is not None):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Reconfigure mode requires entry_id; do not "
-                "combine it with domain or enabled",
-                context={"domain": domain, "enabled": enabled},
-            )
-        )
-    rejected = sorted(name for name, value in guards.items() if value is not None)
-    if rejected and not reconfigure:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "These parameters require reconfigure=True and were rejected: "
-                + ", ".join(rejected),
-                suggestions=[
-                    "Pass reconfigure=True to use the identity safeguards of the "
-                    "official reconfigure flow."
-                ],
-                # Not "ignored": the call was rejected and nothing ran.
-                context={"rejected_parameters": rejected},
             )
         )
 
@@ -1388,7 +1321,9 @@ class IntegrationTools:
                     "With entry_id: one of the integration's own '<domain>/' "
                     "WebSocket commands to send, as its panel in the HA UI "
                     "does (e.g. 'knx/get_knx_project'). Its result is "
-                    "returned under result. Streaming commands are refused."
+                    "returned under result, the events it sends on its id "
+                    "under events (see ws_listen); afterwards its subscription "
+                    "is closed. A ws_data entry_id other than entry_id is refused."
                 ),
             ),
         ] = None,
@@ -1398,13 +1333,50 @@ class IntegrationTools:
             Field(
                 default=None,
                 description=(
-                    "The ws_command's arguments, without 'type' and 'id'. "
-                    "Home Assistant checks them against the command's "
-                    "registered schema and returns its error when they do "
-                    "not match."
+                    "The ws_command's arguments, without 'type', 'id' and keys "
+                    "starting with '_'. Home Assistant checks them against "
+                    "the command's registered schema and returns its error on a mismatch."
                 ),
             ),
         ] = None,
+        ws_listen: Annotated[
+            float,
+            Field(
+                default=0,
+                ge=0,
+                le=600,
+                description=(
+                    "Seconds to keep collecting the ws_command's events after "
+                    "its answer, e.g. inclusion progress or statistics. Events "
+                    "sent before the answer are always returned."
+                ),
+            ),
+        ] = 0,
+        ws_timeout: Annotated[
+            float | None,
+            Field(
+                default=None,
+                ge=1,
+                le=600,
+                description=(
+                    "Seconds to wait for the ws_command's answer (default 30). "
+                    "One that answers once its work is done can need minutes; "
+                    "a change with no answer in time is reported as unverified."
+                ),
+            ),
+        ] = None,
+        confirm: Annotated[
+            bool,
+            Field(
+                default=False,
+                description=(
+                    "Must be true for a ws_command that removes a device, group, "
+                    "link, fabric or dataset, resets or restores a controller, "
+                    "or moves the network (the list ha_manage_radio gates); "
+                    "such a command is refused without it."
+                ),
+            ),
+        ] = False,
         ignore: Annotated[
             str | None,
             Field(
@@ -1450,8 +1422,8 @@ class IntegrationTools:
           without config returns the flow's first step.
         - Log level: log_level + domain (or entry_id) — sets how much the
           integration logs; read it back with ha_get_integration's log_level.
-        - Integration command: entry_id + ws_command (+ ws_data) — what the
-          integration's panel sends (KNX project, entities, telegrams).
+        - Integration command: entry_id + ws_command (+ ws_data, ws_listen,
+          ws_timeout, confirm) — what the integration's panel sends (KNX project, entities, telegrams).
           Home Assistant marks none of these commands as read-only, so a read
           such as knx/get_knx_project goes through this tool too.
         - Entry settings: entry_id (+ subentry_id) + entry_settings.
@@ -1529,7 +1501,7 @@ class IntegrationTools:
         }
         try:
             _reject_log_persistence_without_level(log_persistence, log_level)
-            _reject_reconfigure_conflicts(
+            reject_reconfigure_conflicts(
                 reconfigure, reconfigure_guards, domain, enabled
             )
             flow_args = {
@@ -1554,11 +1526,20 @@ class IntegrationTools:
                         "subentry_type": subentry_type,
                         "ws_command": ws_command,
                         "ws_data": ws_data is not None,
+                        "ws_listen": ws_listen,
+                        "ws_timeout": ws_timeout,
+                        "confirm": confirm,
                         "menu_choice": menu_choice,
                         "abort": abort,
                     },
                 )
-            if ws_command is not None or ws_data is not None:
+            if (
+                ws_command is not None
+                or ws_data is not None
+                or ws_timeout is not None
+                or ws_listen
+                or confirm
+            ):
                 reject_ws_command_conflicts(
                     entry_id,
                     ws_command,
@@ -1576,6 +1557,9 @@ class IntegrationTools:
                     validate_identifier_not_empty(entry_id, "entry_id"),
                     validate_identifier_not_empty(ws_command, "ws_command"),
                     ws_data,
+                    listen=ws_listen,
+                    timeout=ws_timeout,
+                    confirm=confirm,
                 )
             if subentry_type is not None or subentry_id is not None:
                 modes = {
@@ -1625,7 +1609,7 @@ class IntegrationTools:
                     },
                 )
 
-            _reject_set_integration_mode_conflicts(
+            reject_set_integration_mode_conflicts(
                 entry_id,
                 domain,
                 enabled,

@@ -2,8 +2,8 @@
 
 Only the connection to the Z-Wave JS server
 (``homeassistant.components.zwave_js.ZwaveClient``) is replaced: a mock whose
-driver, controller and node are zwave-js-server-python's real models, built
-from the node state the server would send.
+driver, controller and nodes are zwave-js-server-python's real models, built
+from the state the server would send.
 """
 
 from __future__ import annotations
@@ -45,10 +45,13 @@ def node_state(values: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 @contextmanager
-def zwave_js_server_connection(node: dict[str, Any]) -> Iterator[MagicMock]:
+def zwave_js_server_connection(
+    *nodes: dict[str, Any], controller: dict[str, Any] | None = None
+) -> Iterator[MagicMock]:
     """The Z-Wave JS server connection, as Core's ``client`` fixture mocks it.
 
-    Its driver is zwave-js-server-python's real ``Driver``, holding ``node``.
+    Its driver is zwave-js-server-python's real ``Driver``, holding
+    ``controller`` (by default one with only its home and node id) and ``nodes``.
     """
     stop_listening = asyncio.Event()
     with patch(
@@ -73,7 +76,10 @@ def zwave_js_server_connection(node: dict[str, Any]) -> Iterator[MagicMock]:
         client.disconnect = AsyncMock(side_effect=disconnect)
         client.driver = Driver(
             client,
-            {"controller": {"homeId": HOME_ID, "ownNodeId": 1}, "nodes": [node]},
+            {
+                "controller": controller or {"homeId": HOME_ID, "ownNodeId": 1},
+                "nodes": list(nodes),
+            },
             {"enabled": True, "level": "info", "logToFile": False},
         )
         # The server's reply to each setup command: nothing provisioned, no

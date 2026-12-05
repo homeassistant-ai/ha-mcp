@@ -355,7 +355,7 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "ha_get_skill_guide or your locally installed skills."
     ),
     "ha_call_service": (
-        "Call any Home Assistant service or one-shot WebSocket command: "
+        "Call any Home Assistant service or WebSocket command: "
         "the catch-all escape hatch. Prefer a dedicated tool when one "
         "covers the job (automations, scripts, scenes, apps, updates and "
         "repairs, integration log levels). Calls `<domain>.<service>` "

@@ -8,7 +8,7 @@ client's WebSocket send) proves a refused command never left the server.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -20,6 +20,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.util_helpers import BLOCKED_WS_WRITE_COMMANDS, raw_ws_refusal
 
+from ._command_faults import unanswered
 from ._tool_errors import error_body, error_of
 
 
@@ -81,7 +82,7 @@ class TestWsCommandReachesCore:
             ws_command="repairs/list_issues", data=data
         )
 
-        sent.assert_awaited_once_with({"type": "repairs/list_issues"})
+        sent.assert_awaited_once_with({"type": "repairs/list_issues"}, listen=0)
         assert result["parameters"] is None
         assert [issue["issue_id"] for issue in result["result"]["issues"]] == ["stale"]
 
@@ -132,26 +133,26 @@ class TestWsCommandRefusedBeforeSending:
         assert "non-empty" in error["error"]["message"]
         sent.assert_not_awaited()
 
-    @pytest.mark.parametrize(
-        "command",
-        [
-            "render_template",
-            "system_health/info",
-            "assist_pipeline/run",
-            "SUBSCRIBE_EVENTS",
-            "history/stream",
-            "template/start_preview",
-        ],
-    )
-    async def test_streaming_command_is_refused(
-        self, tools: ServiceTools, sent: AsyncMock, command: str
+    async def test_a_command_that_needs_confirm_is_refused(
+        self, tools: ServiceTools, sent: AsyncMock
     ) -> None:
-        """A streaming command would leave its subscription open on the socket."""
-        error = await refusal(tools, ws_command=command)
+        error = await refusal(
+            tools, ws_command="thread/delete_dataset", data={"dataset_id": "x"}
+        )
 
-        message = error["error"]["message"]
-        assert "streaming or two-phase" in message
-        assert "ha_eval_template" in message
+        assert "confirm=True" in error["error"]["message"]
+        assert "ha_manage_radio" in error["error"]["message"]
+        sent.assert_not_awaited()
+
+    async def test_a_pipeline_run_its_release_would_stop_is_refused(
+        self, tools: ServiceTools, sent: AsyncMock
+    ) -> None:
+        error = await refusal(
+            tools, ws_command="assist_pipeline/run", data={"start_stage": "intent"}
+        )
+
+        assert "stops the run" in error["error"]["message"]
+        assert "ha_manage_pipeline" in error["error"]["suggestion"]
         sent.assert_not_awaited()
 
     @pytest.mark.parametrize(
@@ -197,11 +198,12 @@ class TestWsCommandRefusedBeforeSending:
         )
         sent.assert_not_awaited()
 
-    @pytest.mark.parametrize("reserved_key", ["type", "id"])
+    @pytest.mark.parametrize("reserved_key", ["type", "id", "_wait_timeout"])
     async def test_envelope_key_in_data_is_refused(
         self, tools: ServiceTools, sent: AsyncMock, reserved_key: str
     ) -> None:
-        """``type`` would replace the checked command, ``id`` the transport's id."""
+        """``type`` would replace the checked command, ``id`` the transport's
+        id, and a ``_`` key is a transport option no Core field is named like."""
         error = await refusal(
             tools,
             ws_command="repairs/ignore_issue",
@@ -269,6 +271,28 @@ class TestServiceMode:
 
         assert "domain and service are required" in error["error"]["message"]
 
+    @pytest.mark.parametrize(
+        "service",
+        [
+            "remove",
+            "set_zigbee_cluster_attribute",
+            "issue_zigbee_cluster_command",
+            "issue_zigbee_group_command",
+        ],
+    )
+    async def test_a_zha_service_that_needs_confirm_is_refused(
+        self, hass: HomeAssistant, tools: ServiceTools, service: str
+    ) -> None:
+        """The service is refused before it is called, and points to the tool
+        that takes confirm."""
+        calls: list[Any] = []
+        hass.services.async_register("zha", service, calls.append)
+
+        error = await refusal(tools, domain="zha", service=service, data={"ieee": "x"})
+
+        assert f"command='zha.{service}', confirm=True" in error["error"]["message"]
+        assert calls == []
+
     async def test_service_call_without_ws_command_runs_the_service(
         self, hass: HomeAssistant, tools: ServiceTools, sent: AsyncMock
     ) -> None:
@@ -290,3 +314,67 @@ class TestServiceMode:
         assert state is not None
         assert state.state == "on"
         sent.assert_not_awaited()
+
+
+async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
+    hass: HomeAssistant, tools: ServiceTools, mock_async_zeroconf: MagicMock
+) -> None:
+    """``thread/discover_routers`` keeps scanning mDNS until its subscription
+    is released; the reply says its later events were not collected."""
+    assert await async_setup_component(hass, "thread", {})
+    await hass.async_block_till_done()
+
+    result = await tools.ha_call_service(ws_command="thread/discover_routers")
+    await hass.async_block_till_done()
+
+    mock_async_zeroconf.async_add_service_listener.assert_awaited_once()
+    mock_async_zeroconf.async_remove_service_listener.assert_awaited_once()
+    assert "still held its subscription after its answer" in result["warnings"][0]
+
+
+async def test_cores_own_warnings_come_back(tools: ServiceTools) -> None:
+    """render_template reports an undefined variable as a warning of its own."""
+    result = await tools.ha_call_service(
+        ws_command="render_template",
+        data={"template": "{{ foo }}x", "report_errors": True},
+    )
+
+    assert result["result"] == "x"
+    assert any("'foo' is undefined" in w for w in result["warnings"])
+
+
+async def test_a_command_core_does_not_answer_in_time_is_unverified(
+    hass: HomeAssistant,
+    tools: ServiceTools,
+    issues: ir.IssueRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sent, but no answer: the change may have been made, so the reply says
+    so and does not suggest a retry."""
+    data = {"domain": "sun", "issue_id": "stale", "ignore": True}
+
+    async with unanswered(hass, "repairs/ignore_issue", monkeypatch):
+        with pytest.raises(ToolError) as excinfo:
+            await tools.ha_call_service(ws_command="repairs/ignore_issue", data=data)
+
+    body = error_body(excinfo)
+    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["status"] == "applied_but_unverified"
+    assert not any("Retry" in s for s in body["error"]["suggestions"])
+
+
+async def test_a_release_without_an_answer_is_reported(
+    hass: HomeAssistant,
+    tools: ServiceTools,
+    mock_async_zeroconf: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client could not confirm the release; the subscription may be open."""
+    assert await async_setup_component(hass, "thread", {})
+    await hass.async_block_till_done()
+
+    async with unanswered(hass, "unsubscribe_events", monkeypatch):
+        result = await tools.ha_call_service(ws_command="thread/discover_routers")
+
+    [warning] = result["warnings"]
+    assert "could not be confirmed" in warning

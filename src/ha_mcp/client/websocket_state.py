@@ -21,16 +21,17 @@ class WebSocketConnectionState:
         self._event_handlers: dict[
             str, set[Callable[[dict[str, Any]], Awaitable[None]]]
         ] = defaultdict(set)
-        # Continuous-subscription queues keyed by the subscribe command's
-        # message_id. Long-lived subscriptions (e.g. ``marketplace/subscribe``)
+        # Continuous-subscription queues keyed by the message_id of the
+        # command that subscribed. Long-lived subscriptions (e.g. ``marketplace/subscribe``)
         # deliver many events sharing one id; the one-shot
         # ``_event_responses`` future can't handle that. When a queue is
         # registered for a given id, every event with that id is pushed
         # into it instead of going to ``event_type``-keyed handlers.
         self._subscription_queues: dict[int, asyncio.Queue[dict[str, Any]]] = {}
-        # Ids of subscribe commands whose caller gave up before Home Assistant
-        # acknowledged them. See ``take_abandoned_subscription``.
-        self._abandoned_subscriptions: set[int] = set()
+        # Ids of commands that may hold a subscription, whose caller gave up
+        # before Home Assistant answered, with each command's type. See
+        # ``take_abandoned_subscription``.
+        self._abandoned_subscriptions: dict[int, str] = {}
 
     def next_message_id(self) -> int:
         """Reserve the next available WebSocket message identifier."""
@@ -89,23 +90,21 @@ class WebSocketConnectionState:
             # Same GC guard as cancel_pending_request above.
             future.exception()
 
-    def mark_abandoned_subscription(self, message_id: int) -> None:
-        """Record a subscribe command whose acknowledgement nobody awaits."""
-        self._abandoned_subscriptions.add(message_id)
+    def mark_abandoned_subscription(self, message_id: int, command_type: str) -> None:
+        """Record a command that may hold a subscription, whose answer nobody awaits."""
+        self._abandoned_subscriptions[message_id] = command_type
 
-    def take_abandoned_subscription(self, message_id: int) -> bool:
-        """Forget an abandoned subscribe command; True if it was one.
+    def take_abandoned_subscription(self, message_id: int) -> str | None:
+        """Forget an abandoned command; its type, or None when it was not one.
 
         Home Assistant may register a subscription only after the caller has
         given up and the immediate release answered ``not_found`` — a
         ``render_template`` setup waits out the template's own timeout first.
-        Its late acknowledgement then arrives with no pending request, and
-        this is how the dispatch recognises that it still has to release it.
+        Its late answer then arrives with no pending request, and this is how
+        the dispatch recognises that it still has to release it, or log the
+        error nobody else will see.
         """
-        if message_id in self._abandoned_subscriptions:
-            self._abandoned_subscriptions.discard(message_id)
-            return True
-        return False
+        return self._abandoned_subscriptions.pop(message_id, None)
 
     def store_auth_message(self, message_type: str, data: dict[str, Any]) -> None:
         """Store an authentication handshake message."""

@@ -1,4 +1,4 @@
-"""The Thread/OTBR handler behind ``ha_manage_radio``, and the ``thread_network``
+"""``ha_manage_radio`` sending Thread and OTBR commands, and the ``thread_network``
 section of ``ha_get_system_health``, on real Home Assistant Core.
 
 Core's own ``thread`` and ``otbr`` integrations run here and answer every
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from typing import Any
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import python_otbr_api
@@ -26,10 +26,12 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.tools_integrations import IntegrationTools
 from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._client_spies import sent_messages
+from ._tool_errors import error_body
 
 # A border router reached over its REST API; not the multiprotocol app's
 # host, so Core lets it change channel.
@@ -52,7 +54,7 @@ OTHER_DATASET = (
 
 @pytest.fixture(autouse=True)
 def use_mocked_zeroconf(mock_async_zeroconf: MagicMock) -> None:
-    """Thread's router discovery runs on Core's mocked zeroconf."""
+    """Core's thread and otbr integrations use mDNS, here Core's mocked zeroconf."""
 
 
 @pytest.fixture
@@ -120,251 +122,107 @@ async def otbr_entry_id(
     return entry.entry_id
 
 
-def _dataset_id(store: DatasetStore, tlv: str) -> str:
-    return next(entry.id for entry in store.datasets.values() if entry.tlv == tlv)
-
-
-async def test_network_status_reports_the_otbr_entry_and_border_routers(
+async def test_otbr_info_returns_the_border_routers_without_the_network_key(
     radio: RadioTools, otbr_entry_id: str
 ) -> None:
-    out = await radio.ha_manage_radio(radio="thread", action="network_status")
+    """Core's answer carries each router's active dataset, which holds the
+    Thread network key and PSKc; the tool drops that field."""
+    out = await radio.ha_manage_radio(radio="thread", command="otbr/info")
 
-    assert out["success"] is True
     assert out["radio"] == "thread"
-    assert out["config_entry_id"] == otbr_entry_id
-    assert list(out["border_routers"]) == [EXTENDED_ADDRESS.hex()]
+    router = out["result"][EXTENDED_ADDRESS.hex()]
+    assert router["url"] == OTBR_URL
+    assert "active_dataset_tlvs" not in router
 
 
-async def test_network_status_without_otbr_degrades_to_unavailable(
-    hass: HomeAssistant, radio: RadioTools
+async def test_the_bridge_itself_returns_cores_answer_unfiltered(
+    core_client: HomeAssistantClient, otbr_entry_id: str
 ) -> None:
+    """The control for the test above: Core does send the dataset."""
+    out = await IntegrationTools(core_client).ha_set_integration(
+        entry_id=otbr_entry_id, ws_command="otbr/info"
+    )
+
+    router = out["result"][EXTENDED_ADDRESS.hex()]
+    assert router["active_dataset_tlvs"] == ROUTER_DATASET.lower()
+
+
+async def test_a_command_that_needs_confirm_runs_only_with_it_on_the_bridge(
+    hass: HomeAssistant, core_client: HomeAssistantClient, dataset_store: DatasetStore
+) -> None:
+    """ha_set_integration(ws_command=...) holds the confirm gate
+    ha_manage_radio has."""
     assert await async_setup_component(hass, "config", {})
+    [entry] = hass.config_entries.async_entries(thread.DOMAIN)
+    other = next(
+        dataset_id
+        for dataset_id in dataset_store.datasets
+        if dataset_id != dataset_store.preferred_dataset
+    )
+    tools = IntegrationTools(core_client)
+    call = {
+        "entry_id": entry.entry_id,
+        "ws_command": "thread/delete_dataset",
+        "ws_data": {"dataset_id": other},
+    }
 
-    out = await radio.ha_manage_radio(radio="thread", action="network_status")
+    with pytest.raises(ToolError) as exc:
+        await tools.ha_set_integration(**call)
+    assert "confirm=True" in str(exc.value)
+    assert other in dataset_store.datasets
 
-    assert out["success"] is True
-    assert out["available"] is False
-    assert out["warnings"]
+    await tools.ha_set_integration(**call, confirm=True)
+    assert other not in dataset_store.datasets
 
 
-async def test_list_datasets_returns_cores_datasets(
+async def test_a_thread_command_returns_cores_datasets(
     radio: RadioTools, dataset_store: DatasetStore
 ) -> None:
-    out = await radio.ha_manage_radio(radio="thread", action="list_datasets")
+    out = await radio.ha_manage_radio(radio="thread", command="thread/list_datasets")
 
-    listed = [dataset["dataset_id"] for dataset in out["datasets"]["datasets"]]
+    listed = [dataset["dataset_id"] for dataset in out["result"]["datasets"]]
     assert listed == list(dataset_store.datasets)
 
 
-@pytest.mark.parametrize(
-    ("action", "params", "missing"),
-    [
-        ("set_preferred_dataset", {}, "dataset_id"),
-        ("delete_dataset", {}, "dataset_id"),
-        ("add_dataset", {"source": "Google"}, "tlv"),
-        ("set_channel", {}, "channel"),
-    ],
-)
-async def test_missing_required_param_is_refused_before_core_is_asked(
-    core_client: HomeAssistantClient,
-    radio: RadioTools,
-    action: str,
-    params: dict[str, Any],
-    missing: str,
-) -> None:
-    with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(
-            radio="thread", action=action, params=params, confirm=True
-        )
+async def test_a_refused_entry_read_is_cores_error(radio: RadioTools) -> None:
+    """Without Core's ``config`` integration the listing's entry read is refused."""
+    with pytest.raises(ToolError) as exc:
+        await radio.ha_manage_radio(radio="thread")
 
-    assert f"requires: {missing}" in str(exc.value)
-    sent.assert_not_called()
+    assert "config_entries/get failed" in str(exc.value)
 
 
-@pytest.mark.parametrize(
-    ("action", "params"),
-    [
-        ("delete_dataset", {"dataset_id": "d1"}),
-        ("set_network", {"dataset_id": "d1"}),
-        ("create_network", {}),
-        ("set_channel", {"channel": 20}),
-    ],
-)
-async def test_destructive_action_without_confirm_sends_nothing(
-    core_client: HomeAssistantClient,
-    radio: RadioTools,
-    action: str,
-    params: dict[str, Any],
-) -> None:
-    with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(radio="thread", action=action, params=params)
-
-    assert "confirm=True" in str(exc.value)
-    sent.assert_not_called()
-
-
-async def test_set_preferred_dataset_makes_cores_store_prefer_it(
-    radio: RadioTools, dataset_store: DatasetStore
-) -> None:
-    dataset_id = _dataset_id(dataset_store, OTHER_DATASET)
-
-    out = await radio.ha_manage_radio(
-        radio="thread",
-        action="set_preferred_dataset",
-        params={"dataset_id": dataset_id},
-    )
-
-    assert out["success"] is True
-    assert dataset_store.preferred_dataset == dataset_id
-
-
-async def test_delete_dataset_removes_it_from_cores_store(
-    radio: RadioTools, dataset_store: DatasetStore
-) -> None:
-    dataset_id = _dataset_id(dataset_store, OTHER_DATASET)
-
-    out = await radio.ha_manage_radio(
-        radio="thread",
-        action="delete_dataset",
-        params={"dataset_id": dataset_id},
-        confirm=True,
-    )
-
-    assert out["success"] is True
-    assert dataset_id not in dataset_store.datasets
-
-
-async def test_discover_routers_starts_the_scan(
-    hass: HomeAssistant, radio: RadioTools, mock_async_zeroconf: MagicMock
-) -> None:
-    assert await async_setup_component(hass, thread.DOMAIN, {})
-
-    out = await radio.ha_manage_radio(radio="thread", action="discover_routers")
-
-    assert out["success"] is True
-    assert out["long_running"] is True
-    mock_async_zeroconf.async_add_service_listener.assert_called_once()
-
-
-async def test_add_dataset_stores_the_tlv_from_its_source(
-    hass: HomeAssistant, radio: RadioTools
-) -> None:
-    assert await async_setup_component(hass, thread.DOMAIN, {})
-
-    out = await radio.ha_manage_radio(
-        radio="thread",
-        action="add_dataset",
-        params={"source": "Google", "tlv": OTHER_DATASET},
-    )
-
-    assert out["success"] is True
-    store = await async_get_store(hass)
-    [stored] = store.datasets.values()
-    assert (stored.source, stored.tlv) == ("Google", OTHER_DATASET)
-
-
-async def test_set_network_targets_the_only_border_router(
-    radio: RadioTools,
-    dataset_store: DatasetStore,
-    border_router: dict[str, AsyncMock],
-    otbr_entry_id: str,
-) -> None:
-    out = await radio.ha_manage_radio(
-        radio="thread",
-        action="set_network",
-        params={"dataset_id": _dataset_id(dataset_store, OTHER_DATASET)},
-        confirm=True,
-    )
-
-    assert out["extended_address"] == EXTENDED_ADDRESS.hex()
-    border_router["set_active_dataset_tlvs"].assert_awaited_once_with(
-        bytes.fromhex(OTHER_DATASET)
-    )
-
-
-async def test_set_network_without_otbr_raises(
+async def test_without_otbr_core_answers_that_it_has_no_such_command(
     hass: HomeAssistant, core_client: HomeAssistantClient, radio: RadioTools
 ) -> None:
-    # set_network is a write action: an absent OTBR must raise (not degrade
-    # to a no-op success the way the read-only network_status does). Without
-    # the integration Core does not know otbr/info.
-    assert await async_setup_component(hass, "config", {})
-
+    """The command goes to Core as given, with no entry lookup of its own."""
     with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(
-            radio="thread",
-            action="set_network",
-            params={"dataset_id": "d1"},
-            confirm=True,
-        )
+        await radio.ha_manage_radio(radio="thread", command="otbr/info")
 
-    assert "otbr integration or command is unavailable" in str(exc.value).lower()
+    assert error_body(exc)["ha_error_code"] == "unknown_command"
     assert [call.args[0]["type"] for call in sent.await_args_list] == ["otbr/info"]
 
 
-async def test_set_network_with_no_loaded_otbr_entry_raises(
-    hass: HomeAssistant, core_client: HomeAssistantClient, radio: RadioTools
+async def test_the_listing_names_each_integrations_entry(
+    hass: HomeAssistant, radio: RadioTools, otbr_entry_id: str
 ) -> None:
-    # With the otbr integration set up but no entry loaded, Core's otbr/info
-    # refuses with not_loaded rather than answering an empty map.
-    assert await async_setup_component(hass, otbr.DOMAIN, {})
+    """Without the component the commands are not listed, the entries are."""
+    [thread_entry] = hass.config_entries.async_entries(thread.DOMAIN)
 
-    with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(
-            radio="thread",
-            action="set_network",
-            params={"dataset_id": "d1"},
-            confirm=True,
-        )
+    out = await radio.ha_manage_radio(radio="thread")
 
-    assert "otbr integration is not loaded" in str(exc.value).lower()
-    assert [call.args[0]["type"] for call in sent.await_args_list] == ["otbr/info"]
-
-
-async def test_create_network_with_explicit_address_skips_the_lookup(
-    core_client: HomeAssistantClient,
-    radio: RadioTools,
-    border_router: dict[str, AsyncMock],
-    otbr_entry_id: str,
-) -> None:
-    with sent_messages(core_client) as sent:
-        out = await radio.ha_manage_radio(
-            radio="thread",
-            action="create_network",
-            params={"extended_address": EXTENDED_ADDRESS.hex()},
-            confirm=True,
-        )
-
-    assert out["extended_address"] == EXTENDED_ADDRESS.hex()
-    border_router["create_active_dataset"].assert_awaited_once()
-    assert [call.args[0]["type"] for call in sent.await_args_list] == [
-        "otbr/create_network"
+    assert {
+        domain: [(e["entry_id"], e["state"]) for e in entries]
+        for domain, entries in out["entries"].items()
+    } == {
+        "thread": [(thread_entry.entry_id, "loaded")],
+        "otbr": [(otbr_entry_id, "loaded")],
+    }
+    assert out["commands"] == {}
+    assert [w.split(":")[0] for w in out["warnings"]] == [
+        "thread commands not listed",
+        "otbr commands not listed",
     ]
-
-
-async def test_set_channel_reaches_the_border_router(
-    radio: RadioTools, border_router: dict[str, AsyncMock], otbr_entry_id: str
-) -> None:
-    out = await radio.ha_manage_radio(
-        radio="thread",
-        action="set_channel",
-        params={"channel": 20},
-        confirm=True,
-    )
-
-    assert out["success"] is True
-    assert out["extended_address"] == EXTENDED_ADDRESS.hex()
-    border_router["set_channel"].assert_awaited_once_with(20, delay=ANY)
-
-
-async def test_unknown_action_lists_supported(
-    core_client: HomeAssistantClient, radio: RadioTools
-) -> None:
-    with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc:
-        await radio.ha_manage_radio(radio="thread", action="nope")
-
-    assert "network_status" in str(exc.value)
-    sent.assert_not_called()
 
 
 async def _thread_network(hass: HomeAssistant, client: HomeAssistantClient) -> Any:

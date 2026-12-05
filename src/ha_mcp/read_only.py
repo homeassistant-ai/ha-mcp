@@ -248,39 +248,80 @@ def _logs_write(args: dict[str, Any]) -> str | None:
     return f"action={args.get('action')!r}"
 
 
+# ha_manage_radio commands and services that only read. Core marks no command
+# read-only, so everything else is blocked as a write, including commands that
+# look like reads but are not: zwave_js/network_neighbors (Core turns the radio
+# off for it), zwave_js/subscribe_log_updates (starts the driver's log
+# forwarding), zha/network/backups/create (stores a new network backup) and
+# thread/discover_routers (starts an mDNS scan). thread/get_dataset_tlv and
+# zha/network/backups/list are reads, but they return the network key, so they
+# stay blocked too; zha/network/settings returns it as well and stays allowed,
+# as on master.
+RADIO_READS = frozenset(
+    {
+        "zwave_js/node_status",
+        "zwave_js/network_status",
+        "zwave_js/node_metadata",
+        "zwave_js/node_capabilities",
+        "zwave_js/node_alerts",
+        "zwave_js/get_config_parameters",
+        "zwave_js/get_raw_config_parameter",
+        "zwave_js/get_provisioning_entries",
+        "zwave_js/get_log_config",
+        "zwave_js/data_collection_status",
+        "zwave_js/get_node_firmware_update_capabilities",
+        "zwave_js/is_any_ota_firmware_update_in_progress",
+        "zwave_js/is_node_firmware_update_in_progress",
+        "zwave_js/check_for_config_updates",
+        "zwave_js/lookup_device",
+        "zwave_js/parse_qr_code_string",
+        "zwave_js/try_parse_dsk_from_qr_code_string",
+        "zwave_js/supports_feature",
+        "zwave_js/subscribe_config_parameter_updates",
+        "zwave_js/subscribe_controller_statistics",
+        "zwave_js/subscribe_firmware_update_status",
+        "zwave_js/subscribe_new_devices",
+        "zwave_js/subscribe_node_statistics",
+        "zwave_js/subscribe_node_status",
+        "zwave_js/subscribe_rebuild_routes_progress",
+        "zwave_js.ping",
+        "zha/device",
+        "zha/devices",
+        "zha/devices/bindable",
+        "zha/devices/groupable",
+        "zha/group",
+        "zha/groups",
+        "zha/configuration",
+        "zha/network/settings",
+        "zha/devices/clusters",
+        "zha/devices/clusters/attributes",
+        "zha/devices/clusters/attributes/value",
+        "zha/devices/clusters/commands",
+        "matter/node_diagnostics",
+        "matter/ping_node",
+        "matter/network_topology",
+        "matter/subscribe_network_topology",
+        "thread/list_datasets",
+        "otbr/info",
+    }
+)
+
+
 def _radio_write(args: dict[str, Any]) -> str | None:
-    action = args.get("action")
-    # Reads (allowed): per-node diagnostics, the integration/network summary,
-    # the active reachability probe, a single Zigbee cluster-attribute read, and
-    # the Thread dataset listing, and Z-Wave configuration-parameter reads
-    # (cache or explicit device request). Everything else is a write — commission/add,
-    # remove, reinterview, firmware, fabric/credential/channel/network changes,
-    # plus the two actions that LOOK read-ish but are not: zigbee network_backup
-    # (creates a backup artifact + key material, like ha_manage_backup's blocked
-    # snapshot create) and thread discover_routers (kicks off a long-running
-    # mDNS scan). A missing action fails closed.
-    if action in (
-        "diagnostics",
-        "network_status",
-        "ping",
-        "cluster_read",
-        "list_datasets",
-        "get_config_params",
-        "get_config_param",
-    ):
+    command = args.get("command")
+    if command is None or (isinstance(command, str) and command in RADIO_READS):
         return None
-    return f"action={action!r}"
+    return f"command={command!r}"
 
 
 # Mixed read/write tools whose read surface has no pure-read duplicate
 # (verified per tool: ha_get_app cannot proxy-read addon-internal
 # APIs; energy prefs and assist pipelines are reachable only through
 # these tools; edit-backup listing exists nowhere else; the saved-tools
-# cache is only listable here; ha_manage_radio's 'ping' probe, 'cluster_read'
-# 'list_datasets', 'get_config_params' and 'get_config_param' have no pure-read
-# duplicate elsewhere, while its
-# 'diagnostics'/'network_status' reads overlap ha_get_device /
-# ha_get_system_health but stay reachable here mid-management;
+# cache is only listable here; most of ha_manage_radio's reads (RADIO_READS)
+# have no pure-read duplicate elsewhere, while its node and network status
+# reads overlap ha_get_device / ha_get_system_health but stay reachable here
+# mid-management;
 # ha_manage_security_policy's policy read is duplicated only by the
 # dev-mode-only ha_dev_manage_settings('get_policy')). Everything
 # NOT in this table and not ``readOnlyHint=True`` is hidden and blocked
@@ -326,11 +367,12 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     ),
     "ha_manage_radio": ReadOnlyExemption(
         _radio_write,
-        "node diagnostics ('diagnostics'), the integration/network summary "
-        "('network_status'), the active reachability probe ('ping'), a Zigbee "
-        "cluster-attribute read ('cluster_read'), and the Thread dataset "
-        "listing ('list_datasets'), and Z-Wave parameter reads "
-        "('get_config_params' / 'get_config_param', including explicit refresh)",
+        "listing the radio's commands, services and entries (no command) "
+        "and its read commands, among them Z-Wave node and network status, metadata, "
+        "parameter reads, statistics streams and zwave_js.ping, ZHA device, "
+        "group, network settings and cluster reads, Matter node diagnostics, "
+        "ping and topology, the Thread datasets and border routers "
+        "('otbr/info')",
     ),
     # Update listing/details exist only here — ha_get_updates was merged
     # into this tool (issue #1726), so hiding it would remove the read

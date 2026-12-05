@@ -31,7 +31,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..read_only import require_write_access
+from ..read_only import RADIO_READS, require_write_access
 from ..utils.entity_membership import normalize_member_entity_ids
 from .backup_access import guard_snapshot_route
 from .bulk_selector import (
@@ -59,6 +59,12 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
 )
+from .integration_ws_commands import (
+    raise_unanswered,
+    refuse_gated_service,
+    refuse_raw_ws_data,
+    released_command_warnings,
+)
 from .response_helpers import compact_service_result, project_entity_record
 from .service_response import (
     COMPONENT_RESPONSE_UNCONFIRMED_WARNING,
@@ -71,7 +77,6 @@ from .tool_hints import read_only_hints, write_hints
 from .util_helpers import (
     _SERVICE_TO_STATE,
     is_single_entity_target,
-    is_streaming_ws_command,
     raw_ws_refusal,
 )
 from .ws_waiters import wait_for_state_change
@@ -660,15 +665,10 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # confirmation hint.
 
 
-# One-shot WS commands that re-enter Home Assistant's service invocation. Through
+# WS commands that re-enter Home Assistant's service invocation. Through
 # the escape hatch they would bypass the service-mode guards (notably the reserved
 # ha_mcp_tools domain block), so they are rejected; the refusal names the tools.
 _WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
-
-# Reserved WebSocket envelope keys the transport owns. Allowing them inside data
-# would let a caller override the validated command type (defeating every check
-# below) or collide with the transport's message id, so they are rejected.
-_WS_RESERVED_ENVELOPE_KEYS = frozenset({"type", "id"})
 
 
 def _build_service_suggestions(
@@ -739,6 +739,7 @@ class ServiceTools(EventCallMixin):
                 )
             )
         assert domain is not None and service is not None
+        refuse_gated_service(domain, service)
         return domain, service
 
     @staticmethod
@@ -1116,13 +1117,25 @@ class ServiceTools(EventCallMixin):
         ``send_websocket_message`` (#1947) would escape the tool unstructured.
         """
         try:
+            # listen=0 releases a subscription the command opened.
             result: dict[str, Any] = await self._client.send_websocket_message(
-                {"type": command_type, **command_params}
+                {"type": command_type, **command_params}, listen=0
             )
             return result
         except ToolError:
             raise
         except Exception as e:
+            if isinstance(e, HomeAssistantConnectionError) and not isinstance(
+                e, HomeAssistantCommandNotSent
+            ):  # sent, but no answer
+                raise_unanswered(
+                    command_type,
+                    e,
+                    command_type in RADIO_READS,
+                    {"ws_command": command_type},
+                    "A radio command that answers once its work is done "
+                    "takes ha_manage_radio(timeout=<seconds>)",
+                )
             exception_to_structured_error(
                 e,
                 context={"ws_command": command_type},
@@ -1141,11 +1154,12 @@ class ServiceTools(EventCallMixin):
         domain: str | None,
         service: str | None,
     ) -> dict[str, Any]:
-        """Send a one-shot WebSocket command via ha_call_service's escape hatch.
+        """Send a WebSocket command via ha_call_service's escape hatch.
 
         Reaches Home Assistant WebSocket commands that are not registered
-        services. Only one-shot request/response commands are supported —
-        streaming / subscription commands are rejected up front.
+        services. The events a command sends before its answer come back; a
+        subscription it still holds is released, and Core's answer to the
+        release decides the warning.
         """
         command_type = ws_command.strip()
         if domain is not None or service is not None:
@@ -1161,16 +1175,6 @@ class ServiceTools(EventCallMixin):
                 create_validation_error(
                     "ws_command must be a non-empty WebSocket command type "
                     "(the message's 'type' field).",
-                    parameter="ws_command",
-                )
-            )
-        if is_streaming_ws_command(command_type):
-            raise_tool_error(
-                create_validation_error(
-                    f"ws_command '{command_type}' is a streaming or two-phase "
-                    "command; ha_call_service only sends one-shot "
-                    "request/response commands. For template rendering or "
-                    "waiting for a trigger (subscribe_trigger) use ha_eval_template.",
                     parameter="ws_command",
                 )
             )
@@ -1197,16 +1201,7 @@ class ServiceTools(EventCallMixin):
             )
             or {}
         )
-        reserved = _WS_RESERVED_ENVELOPE_KEYS & command_params.keys()
-        if reserved:
-            raise_tool_error(
-                create_validation_error(
-                    "data must not contain the reserved WebSocket envelope key(s) "
-                    f"{', '.join(sorted(reserved))}; the command type is set by "
-                    "ws_command, and the message id is managed by the transport.",
-                    parameter="data",
-                )
-            )
+        refuse_raw_ws_data(command_type, command_params)
         if refusal := raw_ws_refusal(command_type, command_params):
             raise_tool_error(
                 create_validation_error(
@@ -1239,13 +1234,18 @@ class ServiceTools(EventCallMixin):
                 )
             )
 
-        return {
+        out: dict[str, Any] = {
             "success": True,
             "ws_command": command_type,
             "parameters": command_params or None,
             "result": result.get("result"),
             "message": f"Successfully executed WebSocket command '{command_type}'",
         }
+        if result.get("events"):
+            out["events"] = result["events"]
+        if warnings := released_command_warnings(command_type, result):
+            out["warnings"] = warnings
+        return out
 
     async def _call_service_via_component(
         self,
@@ -1751,7 +1751,8 @@ class ServiceTools(EventCallMixin):
                 description=(
                     "Extra service-call parameters beyond entity_id (e.g. "
                     "{'temperature': 22} for climate.set_temperature). Also carries "
-                    "the raw command payload when ws_command is set. If entity_id "
+                    "the raw command payload when ws_command is set, without "
+                    "'type', 'id' and keys starting with '_'. If entity_id "
                     "is also present in data, the entity_id parameter wins."
                 ),
             ),
@@ -1824,18 +1825,19 @@ class ServiceTools(EventCallMixin):
             Field(
                 default=None,
                 description=(
-                    "Advanced escape hatch: send a raw one-shot Home Assistant "
+                    "Advanced escape hatch: send a raw Home Assistant "
                     "WebSocket command that is NOT a registered service and that "
                     "no dedicated tool covers. When set, "
                     "omit domain/service and the other service params. "
-                    "Streaming/two-phase and "
-                    "service-invoking commands (call_service, execute_script) are "
-                    "rejected."
+                    "Service-invoking (call_service, execute_script) and "
+                    "confirm-gated radio commands are rejected. Events sent "
+                    "before the answer come back under events; a subscription "
+                    "is closed after the answer, with a warning."
                 ),
             ),
         ] = None,
     ) -> dict[str, Any]:
-        """Call any Home Assistant service or one-shot WebSocket command: the catch-all escape hatch.
+        """Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 
         When NOT to use: a dedicated tool that covers the job. It validates the
         request, reports the outcome in its own terms, and stays available where
@@ -1866,9 +1868,7 @@ class ServiceTools(EventCallMixin):
         Some Home Assistant operations are WebSocket-only commands, not
         registered services. Pass ``ws_command`` (instead of domain/service) to
         send one no dedicated tool covers, with its parameters in ``data``:
-        ha_call_service(ws_command="<command type>", data={...}). Only one-shot
-        request/response commands are supported, and the other service
-        parameters (entity_id, return_response, etc.) don't apply.
+        ha_call_service(ws_command="<command type>", data={...}).
 
         Unavailable in Read Only Mode, including read-like services and WebSocket
         commands. Use dedicated read tools while that mode is enabled.
@@ -1877,8 +1877,8 @@ class ServiceTools(EventCallMixin):
         # direct dispatch must never reach either transport in read-only mode.
         require_write_access("ha_call_service")
 
-        # WebSocket-command escape hatch (issue #1839): reach one-shot WS
-        # commands that aren't registered services.
+        # WebSocket-command escape hatch (issue #1839): reach WS commands that
+        # aren't registered services.
         if ws_command is not None:
             self._reject_incompatible_ws_params(
                 entity_id,

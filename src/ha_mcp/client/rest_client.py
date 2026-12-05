@@ -8,6 +8,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, NoReturn, cast
 from urllib.parse import quote
 
@@ -1795,23 +1796,22 @@ class HomeAssistantClient:
         message: dict[str, Any],
         *,
         expected_error_codes: frozenset[str] = frozenset(),
+        listen: float | None = None,
     ) -> dict[str, Any]:
         """Send message via WebSocket and wait for response.
 
         A Home Assistant error whose code is in ``expected_error_codes`` is an
-        answer the caller handles, so it is logged at debug, not error.
-
-        Uses a per-client WebSocket connection keyed to the client's own
-        credentials (base_url + token). This ensures OAuth mode uses the
-        real HA credentials from the token claims, not the global sentinel
-        settings.
+        answer the caller handles, so it is logged at debug, not error. With
+        ``listen`` the command's events are collected and its id is released
+        (``send_command_collecting``).
         """
         from .websocket_client import get_websocket_client
 
         try:
-            # Per-client WebSocket keyed to this client's credentials (verify_ssl
-            # included so a verify_ssl=False client never shares a
-            # default-verification pooled connection).
+            # Per-client WebSocket keyed to this client's credentials (base_url +
+            # token), so OAuth mode uses the token's real HA credentials, not the
+            # global sentinel settings; verify_ssl is in the key so a
+            # verify_ssl=False client never shares a default-verification one.
             ws_client = await get_websocket_client(
                 url=self.base_url, token=self.token, verify_ssl=self.verify_ssl
             )
@@ -1827,19 +1827,16 @@ class HomeAssistantClient:
             # render_template is a subscription; see _handle_render_template.
             if message.get("type") == "render_template":
                 return await self._handle_render_template(ws_client, message)
-            message_copy = message.copy()
-            command_type = message_copy.pop("type")
-            result: dict[str, Any] = await ws_client.send_command(
-                command_type, **message_copy
-            )
+            fields = message.copy()
+            collect = partial(ws_client.send_command_collecting, listen=listen or 0)
+            send = ws_client.send_command if listen is None else collect
+            result: dict[str, Any] = await send(fields.pop("type"), **fields)
             return result
         except _NO_ANSWER_ERRORS as e:
             # One error channel for "no answer came back" (#1947): the caller
             # decides the policy. A raw close during send can carry the same
             # size error as a close observed by the socket reader.
-            # A caller that waits zero seconds sent a command Core never answers.
-            log = logger.debug if message.get("_wait_timeout") == 0 else logger.error
-            log(f"WebSocket transport failed ({message.get('type')}): {e}")
+            logger.error(f"WebSocket transport failed ({message.get('type')}): {e}")
             if isinstance(e, HomeAssistantConnectionError):
                 # Re-raised unchanged so subtypes and the traceback survive.
                 raise

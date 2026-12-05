@@ -47,7 +47,7 @@ from ha_mcp.tools.util_helpers import get_logger_levels
 
 from ._command_faults import dropped_on, pooled_socket, unanswered
 from ._config_dir_yaml import setup_from_configuration, write_config_files
-from ._tool_errors import error_of
+from ._tool_errors import error_body
 
 AREA_LIST = "config/area_registry/list"
 FLOOR_LIST = "config/floor_registry/list"
@@ -351,12 +351,13 @@ class TestEnrichmentAbsenceIsNotAnAnswer:
         ]
 
 
-async def test_ws_command_without_an_answer_is_a_structured_connection_error(
+async def test_ws_command_without_an_answer_is_a_structured_unverified_error(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """``ha_call_service(ws_command=...)`` returns before the service path's
     own error handling, so the dropped connection needs a handler of its own
-    or it escapes the tool unstructured."""
+    or it escapes the tool unstructured. The command was sent and is not
+    one the tool knows as a read, so the outcome is unverified."""
     assert await async_setup_component(hass, "repairs", {})
     socket = await pooled_socket(core_client)
     tools = ServiceTools(core_client, DeviceControlTools(core_client))
@@ -367,4 +368,6 @@ async def test_ws_command_without_an_answer_is_a_structured_connection_error(
     ):
         await tools.ha_call_service(ws_command="repairs/list_issues")
 
-    assert error_of(exc)["code"] == "CONNECTION_FAILED"
+    body = error_body(exc)
+    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["status"] == "applied_but_unverified"

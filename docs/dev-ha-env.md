@@ -228,7 +228,7 @@ lists their slugs.
 | App | What it runs | Set up Home Assistant |
 |---|---|---|
 | `zwave_mock` | A Z-Wave JS server on zwave-js's mock controller with one switch node. When inclusion starts, a device joins and runs the S2 key exchange; its DSK and PIN are in the app log. Left unanswered, it is included without security after four minutes. An exclusion removes the device that joined last. | `ha_set_integration(domain="zwave_js")`, answered with `intent_custom`, `use_addon: false` and `ws://127.0.0.1:3000` |
-| `zwave_mock_b` | The E2E suite's mock (`tests/zwave_mock`) unchanged, as a second controller. | The same, with `ws://127.0.0.1:3001` |
+| `zwave_mock_b` | The plain mock in `tests/zwave_mock` (one switch node, no joining device), as a second controller. | The same, with `ws://127.0.0.1:3001` |
 | `matter_device`, `matter_device_b` | matter.js virtual on/off lights, commissionable over IP. The pairing code is in the app log. | Install the Matter Server app, set its `enable_test_net_dcl` option, add `matter`, then send `matter/commission` with the code and `network_only: true` |
 | `otbr_fake` | The OpenThread Border Router's REST API, with a network it keeps in memory. | `ha_set_integration(domain="otbr")` with `http://127.0.0.1:8081` |
 | `zha_emulated` | Started once, it copies the `zha_emulated` integration into the config directory and exits. The integration runs Core's `zha` on an in-memory zigpy radio with a coordinator, a light and a switch. | `ha_restart`, then `ha_set_integration(domain="zha_emulated")` |

@@ -14,9 +14,10 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.components import thread
 from homeassistant.components.recorder import Recorder
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -35,6 +36,7 @@ from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import core_contract, integration_ws_commands
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
+from ._command_faults import unanswered
 from ._knx_core import set_up_knx
 from ._tool_errors import error_of
 
@@ -260,7 +262,34 @@ class TestSend:
         await tools.ha_set_integration(entry_id=entry.entry_id, enabled=False)
         assert manager.list_snapshots() != []
 
-    @pytest.mark.parametrize("ws_data", [{"type": "call_service"}, {"id": 1}])
+    async def test_ws_timeout_is_the_commands_wait(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        entry = await _add_entry(hass, monkeypatch)
+
+        with patch.object(
+            core_client,
+            "send_websocket_message",
+            wraps=core_client.send_websocket_message,
+        ) as send:
+            await IntegrationTools(core_client).ha_set_integration(
+                entry_id=entry.entry_id, ws_command="knx/get_base_data", ws_timeout=7
+            )
+
+        [sent] = [
+            call.args[0]
+            for call in send.await_args_list
+            if call.args[0]["type"] == "knx/get_base_data"
+        ]
+        assert sent["_wait_timeout"] == 7
+
+    @pytest.mark.parametrize(
+        "ws_data",
+        [{"type": "call_service"}, {"id": 1}, {"_wait_timeout": 0}],
+    )
     async def test_ws_data_cannot_set_the_message_envelope(
         self,
         hass: HomeAssistant,
@@ -286,7 +315,8 @@ class TestSend:
 
         assert error_of(exc_info)["code"] == "VALIDATION_FAILED"
         assert "reserved" in error_of(exc_info)["message"]
-        send.assert_not_awaited()
+        # Reading the entry's domain is the only message sent.
+        assert set(_sent_types(send)) <= {"config_entries/get_single"}
 
     @pytest.mark.parametrize(
         ("ws_command", "ws_data", "code", "fragment", "suggests_listing"),
@@ -306,8 +336,16 @@ class TestSend:
                 "Entity not found: switch.hall",
                 False,
             ),
+            # An empty entry_id names no entry: Core refuses it, not the bridge.
+            (
+                "knx/get_entity_config",
+                {"entity_id": "light.x", "entry_id": ""},
+                "VALIDATION_INVALID_PARAMETER",
+                "at 'entry_id'",
+                True,
+            ),
         ],
-        ids=["invalid_format", "home_assistant_error"],
+        ids=["invalid_format", "home_assistant_error", "empty_data_entry_id"],
     )
     async def test_cores_error_comes_back_with_its_code(
         self,
@@ -375,7 +413,6 @@ class TestSend:
             # A shared prefix without the slash is another integration.
             ("knx", {"ws_command": "knxx/other"}, "'knx/'"),
             (COMPONENT_DOMAIN, {"ws_command": "ha_mcp_tools/info"}, "ha-mcp's own"),
-            ("knx", {"ws_command": "knx/subscribe_telegrams"}, "one-shot"),
             # Snapshot deletion stays with ha_manage_backup.
             (
                 "backup",
@@ -397,7 +434,30 @@ class TestSend:
                 {"ws_command": "knx/get_base_data", "abort": True},
                 "takes no abort",
             ),
+            (
+                "knx",
+                {"ws_command": "knx/get_base_data", "ws_data": {"entry_id": "other"}},
+                "entry_id 'other' differs",
+            ),
             ("knx", {"ws_data": {"a": 1}}, "needs ws_command"),
+            ("knx", {"ws_listen": 5}, "needs ws_command"),
+            ("knx", {"ws_timeout": 5}, "needs ws_command"),
+            ("knx", {"confirm": True}, "needs ws_command"),
+            (
+                "knx",
+                {"entry_settings": {"pref_disable_polling": True}, "confirm": True},
+                "drop confirm",
+            ),
+            (
+                "knx",
+                {"entry_settings": {"pref_disable_polling": True}, "ws_listen": 5},
+                "drop ws_listen",
+            ),
+            (
+                "knx",
+                {"entry_settings": {"pref_disable_polling": True}, "ws_timeout": 5},
+                "drop ws_timeout",
+            ),
             (
                 "knx",
                 {"ws_command": "knx/get_base_data", "entry_id": None},
@@ -431,6 +491,90 @@ class TestSend:
         assert fragment in error_of(exc_info)["message"]
         # Reading the entry's domain is the only message sent.
         assert set(_sent_types(send)) <= {"config_entries/get_single"}
+
+    @pytest.mark.parametrize(
+        ("listen", "warning"),
+        [
+            (0, "Pass listen=<seconds> (ws_listen in ha_set_integration)"),
+            (0.2, "still held its subscription when the 0.2 s listen window ended"),
+        ],
+    )
+    async def test_a_command_that_subscribes_does_not_keep_running_after_the_call(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        mock_async_zeroconf: MagicMock,
+        listen: float,
+        warning: str,
+    ) -> None:
+        """Core's Thread panel stops router discovery when it unsubscribes.
+
+        ``thread/discover_routers`` answers its result and then keeps the
+        subscription, scanning mDNS, until the caller unsubscribes; its name
+        says nothing of that. With or without ws_listen the call ends it, and
+        says what was not collected.
+        """
+        entry = await _thread_entry(hass)
+
+        out = await IntegrationTools(core_client).ha_set_integration(
+            entry_id=entry.entry_id,
+            ws_command="thread/discover_routers",
+            ws_listen=listen,
+        )
+        await hass.async_block_till_done()
+
+        mock_async_zeroconf.async_add_service_listener.assert_awaited_once()
+        mock_async_zeroconf.async_remove_service_listener.assert_awaited_once()
+        assert ("events" in out) is bool(listen)
+        [said] = out["warnings"]
+        assert warning in said
+
+    async def test_a_release_core_does_not_answer_in_time_is_reported(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        mock_async_zeroconf: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The client could not confirm the release; the reply says the
+        subscription may still be open."""
+        entry = await _thread_entry(hass)
+
+        async with unanswered(hass, "unsubscribe_events", monkeypatch):
+            out = await IntegrationTools(core_client).ha_set_integration(
+                entry_id=entry.entry_id, ws_command="thread/discover_routers"
+            )
+
+        [said] = out["warnings"]
+        assert "subscription could not be confirmed" in said
+
+    async def test_a_read_that_gets_no_answer_is_safe_to_retry(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        mock_async_zeroconf: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A radio read sent through ha_set_integration changed nothing."""
+        entry = await _thread_entry(hass)
+
+        with pytest.raises(ToolError) as exc_info:
+            async with unanswered(hass, "thread/list_datasets", monkeypatch):
+                await IntegrationTools(core_client).ha_set_integration(
+                    entry_id=entry.entry_id, ws_command="thread/list_datasets"
+                )
+
+        assert error_of(exc_info)["code"] == "TIMEOUT_OPERATION"
+        assert "nothing changed" in error_of(exc_info)["message"]
+
+
+async def _thread_entry(hass: HomeAssistant) -> MockConfigEntry:
+    """Core's Thread integration, set up; its config entry."""
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, thread.DOMAIN, {})
+    await hass.async_block_till_done()
+    [entry] = hass.config_entries.async_entries(thread.DOMAIN)
+    return entry
 
 
 @pytest.mark.parametrize(
