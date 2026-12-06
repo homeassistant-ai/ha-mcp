@@ -92,13 +92,12 @@ saved (a hint, a post-write lookup, an advisory check), reports the
 component's failure as a note or a warning on that result. It never replaces
 the error it explains or turns the saved write into a failure.
 
-The route for installations without the component runs when no component
-answers at all (it is not installed, or the user disabled it) on an app,
-Docker or standalone server. Right after a Home Assistant restart, a
-component that answered before may not have registered its commands yet: that
-call asks to try again, and later calls take the no-component route if it
-still does not answer. The embedded server is the component, so it
-never takes that route (see the
+There is no fallback. When a component answers, every tool goes through it,
+and an outdated or failing component is that call's error, never a reason to
+take another route. The route for installations without the component runs
+only when no component answers at all (it is not installed, or the user
+disabled it), and only on an app, Docker or standalone server. The embedded
+server is the component, so it never takes that route (see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 
 The `legacy_component_fallback` setting (off by default; the embedded server
