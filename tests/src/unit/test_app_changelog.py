@@ -108,7 +108,7 @@ def test_the_release_job_writes_the_app_changelog_with_the_script(
     bin_dir.mkdir()
     staged = tmp_path / "staged"
     (bin_dir / "git").write_text(
-        f'#!/bin/sh\n[ "$1" = add ] && shift && printf "%s\\n" "$@" >> {staged}\n'
+        '#!/bin/sh\n[ "$1" = add ] && shift && printf "%s\\n" "$@" >> "$STAGED"\n'
         "exit 0\n"
     )
     (bin_dir / "git").chmod(0o755)
@@ -122,7 +122,10 @@ def test_the_release_job_writes_the_app_changelog_with_the_script(
     subprocess.run(
         ["bash", "-e", "-c", run],
         cwd=repo,
-        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "STAGED": str(staged),
+        },
         check=True,
     )
 
