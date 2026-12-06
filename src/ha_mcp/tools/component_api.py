@@ -472,13 +472,16 @@ def _warn_of_fallback(what: str, reason: str) -> None:
 # Right after a Home Assistant restart Core answers before it has set the
 # component up, so an external server briefly sees it fail or lack commands.
 _RESTARTED = (
-    "If Home Assistant started less than 30 seconds ago, try again. Otherwise: "
+    "If Home Assistant started less than 30 seconds ago, try again: it may "
+    "still be setting the component up."
 )
 
 
 def _noting_restart(raised: ToolError) -> ToolError:
-    """``raised`` with its message led by the restart note, on an external
-    server; the embedded server starts with Home Assistant."""
+    """``raised`` with the restart note as its first suggestion, on an external
+    server; the embedded server starts with Home Assistant. Not in the
+    message: a warning on a saved write quotes the message, and must not
+    invite a retry."""
     if is_embedded_mode():
         return raised
     try:
@@ -486,9 +489,13 @@ def _noting_restart(raised: ToolError) -> ToolError:
     except ValueError:
         return raised
     error = body.get("error") if isinstance(body, dict) else None
-    if not isinstance(error, dict) or not isinstance(error.get("message"), str):
+    if not isinstance(error, dict):
         return raised
-    error["message"] = _RESTARTED + error["message"]
+    earlier = error.get("suggestions") or (
+        [error["suggestion"]] if error.get("suggestion") else []
+    )
+    error["suggestions"] = [_RESTARTED, *earlier]
+    error["suggestion"] = _RESTARTED
     return tool_error_from_response(body)
 
 

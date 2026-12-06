@@ -409,9 +409,10 @@ async def test_an_external_server_says_to_try_again_after_a_restart(
         ask_component(component_core_client, "registry_fields", registry="label")
     )
 
-    message = body["error"]["message"]
-    assert message.startswith("If Home Assistant started") is not in_process
-    assert "Update it" in message
+    suggestion = body["error"].get("suggestion") or ""
+    assert suggestion.startswith("If Home Assistant started") is not in_process
+    assert "Update it" in body["error"]["message"]
+    assert "try again" not in body["error"]["message"]
 
 
 @TICKING

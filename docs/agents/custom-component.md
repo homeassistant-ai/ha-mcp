@@ -102,9 +102,9 @@ There is no fallback. When a component is installed, every component-backed
 route goes through it, and an outdated or failing component is that call's
 error, never a reason to take another route. That includes a component Home
 Assistant holds an enabled config entry for whose commands do not answer: it
-is installed, and the call fails. On an external server the error first says
-to try again if Home Assistant started less than 30 seconds ago: Core answers
-before it has set the component up. The route for installations without the
+is installed, and the call fails. On an external server the error's first
+suggestion is to try again if Home Assistant started less than 30 seconds
+ago: Core answers before it has set the component up. The route for installations without the
 component runs only when no component is installed (no enabled config entry
 and no answer to the handshake), and only on an app, Docker or standalone
 server. The embedded server is the component, so it never takes that route

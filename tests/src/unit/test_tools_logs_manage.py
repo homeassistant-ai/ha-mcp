@@ -807,6 +807,8 @@ async def test_a_write_whose_outcome_read_the_component_refuses_still_succeeds(
 
     assert result["success"] is True
     assert any("could not be read" in warning for warning in result["warnings"])
+    # A retry would apply the write twice.
+    assert not any("try again" in warning for warning in result["warnings"])
 
 
 async def test_a_logbook_entry_is_recorded_when_the_call_returns(
