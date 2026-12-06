@@ -157,21 +157,21 @@ configuration:
   enable_yaml_config_editing:
     name: Activer l'édition de configuration YAML (bêta)
     description: Fonctionnalité bêta. Permet aux assistants IA d'ajouter, de remplacer
-      ou de supprimer des clés de premier niveau dans configuration.yaml et packages/*.yaml.
-      Seules les clés autorisées sur liste blanche sont acceptées (par exemple, template,
-      sensor, command_line, mqtt, knx) ; les clés principales telles que homeassistant,
-      http et recorder sont bloquées. Chaque modification valide la syntaxe YAML,
-      exécute une vérification de configuration et crée une sauvegarde automatique.
-      Les modifications apportées à la plupart des clés nécessitent un redémarrage
-      complet de HA pour prendre effet. Consultez docs/beta.md pour connaître les
-      limitations connues. Les outils dédiés (automatisations, scripts, scènes, assistants,
-      capteurs de modèles) doivent être privilégiés lorsqu'ils sont disponibles. Les
-      outils d'accès direct aux fichiers peuvent ne pas respecter de manière cohérente
-      le masquage des secrets ou la visibilité des entités, car ils sont considérés
-      comme des outils de type porte de secours. NÉCESSITE que le commutateur principal
-      « Activer les fonctionnalités bêta » ci-dessus (et dans l'interface web) soit
-      activé — sinon, ce sous-indicateur est ignoré à l'exécution quelle que soit
-      sa valeur ici.
+      ou de supprimer des clés de premier niveau dans configuration.yaml et les fichiers
+      de paquets. Seules les clés autorisées sont acceptées (par exemple, template,
+      sensor, command_line, mqtt, knx) ; les clés principales telles que homeassistant
+      et http sont bloquées. Chaque modification valide la syntaxe YAML, exécute une
+      vérification de configuration et crée une sauvegarde automatique. Chaque écriture
+      exécute les rechargements dont dispose Home Assistant pour la clé ; une clé
+      sans rechargement nécessite un redémarrage complet de HA. Consultez docs/beta.md
+      pour connaître les limitations connues. Les outils dédiés (automations, scripts,
+      scenes, helpers, template sensors) doivent être privilégiés lorsqu'ils sont
+      disponibles. Les outils d'accès direct aux fichiers peuvent ne pas respecter
+      de manière cohérente la masquage des secrets ou la visibilité des entités, car
+      ils sont considérés comme des outils de secours. NÉCESSITE que l'interrupteur
+      principal "Enable beta features" ci-dessus (et dans l'interface web) soit activé
+      — sinon, ce sous-indicateur est ignoré à l'exécution quelle que soit sa valeur
+      ici.
   enable_yaml_edit_confirm:
     name: Exiger une confirmation pour les modifications YAML (aperçu des différences)
     description: 'Sous-bouton de l''édition de configuration YAML, ACTIVÉ par défaut
@@ -182,29 +182,26 @@ configuration:
       de la modification demandée soient détectées avant d''atteindre le disque (problème
       #1720). Désactivez uniquement pour économiser un aller-retour par modification.'
   enable_yaml_packages_automation:
-    name: Autoriser automation dans packages/*.yaml
-    description: Sous-bouton de l'édition de configuration YAML. Lorsqu'il est activé,
-      ha_config_set_yaml accepte yaml_path='automation' dans packages/*.yaml. Lorsqu'il
-      est désactivé, l'appel est rejeté à la fois côté client et côté serveur. L'outil
-      en mode stockage (ha_config_set_automation) n'est pas affecté. Désactivé par
-      défaut ; n'a d'effet que lorsque « Activer l'édition de configuration YAML »
-      ci-dessus est également activé.
+    name: Autoriser l'automatisation dans les fichiers de paquets
+    description: Sous-interrupteur de l'édition de configuration YAML. Lorsqu'il est
+      activé, ha_config_set_yaml accepte yaml_path='automation' dans les fichiers
+      de paquets. Lorsqu'il est désactivé, l'appel est rejeté. L'outil en mode stockage
+      (ha_config_set_automation) n'est pas affecté. Désactivé par défaut ; ne prend
+      effet que lorsque "Enable YAML config editing" ci-dessus est également activé.
   enable_yaml_packages_script:
-    name: Autoriser script dans packages/*.yaml
-    description: Sous-bouton de l'édition de configuration YAML. Lorsqu'il est activé,
-      ha_config_set_yaml accepte yaml_path='script' dans packages/*.yaml. Lorsqu'il
-      est désactivé, l'appel est rejeté à la fois côté client et côté serveur. L'outil
-      en mode stockage (ha_config_set_script) n'est pas affecté. Désactivé par défaut
-      ; n'a d'effet que lorsque « Activer l'édition de configuration YAML » ci-dessus
-      est également activé.
+    name: Autoriser les scripts dans les fichiers de paquets
+    description: Sous-interrupteur de l'édition de configuration YAML. Lorsqu'il est
+      activé, ha_config_set_yaml accepte yaml_path='script' dans les fichiers de paquets.
+      Lorsqu'il est désactivé, l'appel est rejeté. L'outil en mode stockage (ha_config_set_script)
+      n'est pas affecté. Désactivé par défaut ; ne prend effet que lorsque "Enable
+      YAML config editing" ci-dessus est également activé.
   enable_yaml_packages_scene:
-    name: Autoriser scene dans packages/*.yaml
-    description: Sous-bouton de l'édition de configuration YAML. Lorsqu'il est activé,
-      ha_config_set_yaml accepte yaml_path='scene' dans packages/*.yaml. Lorsqu'il
-      est désactivé, l'appel est rejeté à la fois côté client et côté serveur. L'outil
-      en mode stockage (ha_config_set_scene) n'est pas affecté. Désactivé par défaut
-      ; n'a d'effet que lorsque « Activer l'édition de configuration YAML » ci-dessus
-      est également activé.
+    name: Autoriser les scènes dans les fichiers de paquets
+    description: Sous-interrupteur de l'édition de configuration YAML. Lorsqu'il est
+      activé, ha_config_set_yaml accepte yaml_path='scene' dans les fichiers de paquets.
+      Lorsqu'il est désactivé, l'appel est rejeté. L'outil en mode stockage (ha_config_set_scene)
+      n'est pas affecté. Désactivé par défaut ; ne prend effet que lorsque "Enable
+      YAML config editing" ci-dessus est également activé.
   enable_lite_docstrings:
     name: Activer les docstrings allégées des outils (bêta)
     description: 'Fonctionnalité bêta. Remplace les chaînes de documentation (docstrings)

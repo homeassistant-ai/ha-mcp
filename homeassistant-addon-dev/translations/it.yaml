@@ -155,20 +155,21 @@ configuration:
       il riavvio per avere effetto.'
   enable_yaml_config_editing:
     name: Attiva la modifica della configurazione YAML (beta)
-    description: Funzionalità beta. Consente agli assistenti IA di aggiungere, sostituire
-      o rimuovere chiavi di livello superiore in configuration.yaml e packages/*.yaml.
-      Sono consentite solo le chiavi presenti nella whitelist (ad es., template, sensor,
-      command_line, mqtt, knx); le chiavi di sistema come homeassistant, http e recorder
-      sono bloccate. Ogni modifica valida la sintassi YAML, esegue un controllo della
-      configurazione e crea un backup automatico. Le modifiche alla maggior parte
-      delle chiavi richiedono un riavvio completo di HA per avere effetto. Vedi docs/beta.md
-      per le limitazioni note. Gli strumenti dedicati (automazioni, script, scene,
-      helper, sensori template) dovrebbero essere preferiti quando disponibili. Gli
-      strumenti di accesso diretto ai file potrebbero non rispettare in modo coerente
-      la rimozione dei dati sensibili o la visibilità delle entità, poiché sono considerati
-      strumenti di tipo via di fuga. RICHIEDE che l'interruttore principale "Enable
-      beta features" sopra (e nell'interfaccia web) sia attivo; altrimenti questo
-      sotto-flag viene ignorato a runtime indipendentemente dal suo valore qui.
+    description: Funzione beta. Consente agli assistenti IA di aggiungere, sostituire
+      o rimuovere chiavi di primo livello in configuration.yaml e nei file dei pacchetti.
+      Sono consentite solo le chiavi presenti nella whitelist (ad esempio, template,
+      sensor, command_line, mqtt, knx); le chiavi di sistema come homeassistant e
+      http sono bloccate. Ogni modifica convalida la sintassi YAML, esegue un controllo
+      della configurazione e crea un backup automatico. Ogni scrittura esegue i ricaricamenti
+      previsti da Home Assistant per la chiave; una chiave che ne è sprovvista richiede
+      un riavvio completo di HA. Consulta docs/beta.md per i limiti noti. Gli strumenti
+      dedicati (automazioni, script, scene, helper, sensori template) dovrebbero essere
+      preferiti quando disponibili. Gli strumenti di accesso diretto ai file potrebbero
+      non rispettare in modo coerente l'oscuramento dei segreti o la visibilità delle
+      entità, poiché sono considerati strumenti di tipo di emergenza (escape-hatch).
+      RICHIEDE che l'interruttore principale "Abilita funzioni beta" sopra (e nell'interfaccia
+      web) sia attivo; in caso contrario, questo sotto-indicatore viene ignorato in
+      esecuzione indipendentemente dal suo valore qui.
   enable_yaml_edit_confirm:
     name: Richiedi la conferma per le modifiche YAML (anteprima delle differenze)
     description: 'Sotto-opzione della modifica della configurazione YAML, ATTIVA per
@@ -180,29 +181,29 @@ configuration:
       disco (issue #1720). Disattivala solo per risparmiare un passaggio di andata
       e ritorno a ogni modifica.'
   enable_yaml_packages_automation:
-    name: Consenti automation in packages/*.yaml
-    description: Sotto-opzione della modifica della configurazione YAML. Quando è
-      attiva, ha_config_set_yaml accetta yaml_path='automation' all'interno di packages/*.yaml.
-      Quando è disattiva, la chiamata viene rifiutata sia lato client sia lato server.
-      Lo strumento in modalità storage (ha_config_set_automation) non è interessato.
-      Disattivata per impostazione predefinita; ha effetto solo se anche «Attiva la
-      modifica della configurazione YAML» qui sopra è attiva.
+    name: Consenti automazioni nei file dei pacchetti
+    description: Sotto-interruttore della modifica della configurazione YAML. Quando
+      è attivo, ha_config_set_yaml accetta yaml_path='automation' all'interno dei
+      file dei pacchetti. Quando è disattivato, la chiamata viene rifiutata. Lo strumento
+      in modalità di archiviazione (ha_config_set_automation) non subisce variazioni.
+      Predefinito DISATTIVATO; ha effetto solo quando anche "Abilita modifica configurazione
+      YAML" sopra è attivo.
   enable_yaml_packages_script:
-    name: Consenti script in packages/*.yaml
-    description: Sotto-opzione della modifica della configurazione YAML. Quando è
-      attiva, ha_config_set_yaml accetta yaml_path='script' all'interno di packages/*.yaml.
-      Quando è disattiva, la chiamata viene rifiutata sia lato client sia lato server.
-      Lo strumento in modalità storage (ha_config_set_script) non è interessato. Disattivata
-      per impostazione predefinita; ha effetto solo se anche «Attiva la modifica della
-      configurazione YAML» qui sopra è attiva.
+    name: Consenti script nei file dei pacchetti
+    description: Sotto-interruttore della modifica della configurazione YAML. Quando
+      è attivo, ha_config_set_yaml accetta yaml_path='script' all'interno dei file
+      dei pacchetti. Quando è disattivato, la chiamata viene rifiutata. Lo strumento
+      in modalità di archiviazione (ha_config_set_script) non subisce variazioni.
+      Predefinito DISATTIVATO; ha effetto solo quando anche "Abilita modifica configurazione
+      YAML" sopra è attivo.
   enable_yaml_packages_scene:
-    name: Consenti scene in packages/*.yaml
-    description: Sotto-opzione della modifica della configurazione YAML. Quando è
-      attiva, ha_config_set_yaml accetta yaml_path='scene' all'interno di packages/*.yaml.
-      Quando è disattiva, la chiamata viene rifiutata sia lato client sia lato server.
-      Lo strumento in modalità storage (ha_config_set_scene) non è interessato. Disattivata
-      per impostazione predefinita; ha effetto solo se anche «Attiva la modifica della
-      configurazione YAML» qui sopra è attiva.
+    name: Consenti scene nei file dei pacchetti
+    description: Sotto-interruttore della modifica della configurazione YAML. Quando
+      è attivo, ha_config_set_yaml accetta yaml_path='scene' all'interno dei file
+      dei pacchetti. Quando è disattivato, la chiamata viene rifiutata. Lo strumento
+      in modalità di archiviazione (ha_config_set_scene) non subisce variazioni. Predefinito
+      DISATTIVATO; ha effetto solo quando anche "Abilita modifica configurazione YAML"
+      sopra è attivo.
   enable_lite_docstrings:
     name: Attiva le docstring ridotte degli strumenti (beta)
     description: 'Funzionalità beta. Sostituisce le stringhe di documentazione su

@@ -142,18 +142,18 @@ configuration:
   enable_yaml_config_editing:
     name: Aktivera redigering av YAML-konfiguration (beta)
     description: Betafunktion. Tillåter AI-assistenter att lägga till, ersätta eller
-      ta bort toppnivånycklar i configuration.yaml och packages/*.yaml. Endast godkända
-      nycklar är tillåtna (t.ex. template, sensor, command_line, mqtt, knx); kärnnycklar
-      som homeassistant, http och recorder blockeras. Varje ändring validerar YAML-syntax,
-      kör en konfigurationskontroll och skapar en automatisk säkerhetskopia. Ändringar
-      av de flesta nycklar kräver en fullständig omstart av Home Assistant för att
-      träda i kraft. Se docs/beta.md för kända begränsningar. Dedikerade verktyg (automatiseringar,
-      skript, scener, hjälpare, mallvariabler) bör föredras när de är tillgängliga.
-      Verktyg för direkt filåtkomst kanske inte följer Redigera hemligheter eller
-      entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen utväg.
-      KRÄVER att huvudreglaget "Aktivera betafunktioner" ovan (och i webbgränssnittet)
-      är på — annars ignoreras denna underordnade flagga vid körning oavsett dess
-      värde här.
+      ta bort toppnivånycklar i configuration.yaml och paketfiler. Endast vitlistade
+      nycklar är tillåtna (t.ex. template, sensor, command_line, mqtt, knx); kärnycklar
+      som homeassistant och http är blockeade. Varje ändring validerar YAML-syntax,
+      kör en konfigurationskontroll och skapar en automatisk säkerhetskopia. Varje
+      skrivning kör de omladdningar som Home Assistant har för nyckeln; en nyckel
+      som saknar detta kräver en fullständig HA-omstart. Se docs/beta.md för kända
+      begränsningar. Dedikerade verktyg (automatiseringar, skript, scener, hjälpare,
+      mallssensorer) bör föredras när de finns tillgängliga. Verktyg för direkt filåtkomst
+      kanske inte hanterar döljning av hemligheter eller entiteters synlighet konsekvent,
+      eftersom de anses vara verktyg av typen "utväg". KRÄVER att huvudreglaget "Enable
+      beta features" ovan (och i webbgränssnittet) är aktiverat – annars ignoreras
+      denna underordnade flagga vid körning oavsett dess värde här.
   enable_yaml_edit_confirm:
     name: Kräv bekräftelse för YAML-redigeringar (diff-förhandsvisning)
     description: 'Underbrytare för YAML-konfigurationsredigering, PÅ som standard
@@ -164,26 +164,26 @@ configuration:
       innan de når disken (ärende #1720). Stäng endast av för att spara en tur och
       retur per redigering.'
   enable_yaml_packages_automation:
-    name: Tillåt automation i packages/*.yaml
-    description: Underbrytare för YAML-konfigurationsredigering. När den är på, accepterar
-      ha_config_set_yaml yaml_path='automation' inuti packages/*.yaml. När den är
-      av, avvisas anropet både klient- och serversidan. Lagringslägesverktyget (ha_config_set_automation)
-      påverkas inte. Standard AV; träder endast i kraft när "Aktivera redigering av
-      YAML-konfiguration" ovan också är påslagen.
+    name: Tillåt automatisering i paketfiler
+    description: Underreglage för YAML-konfigurationsredigering. När det är aktiverat
+      accepterar ha_config_set_yaml yaml_path='automation' i paketfiler. När det är
+      inaktiverat avvisas anropet. Verktyget för lagringsläge (ha_config_set_automation)
+      påverkas inte. Standard är AV; träder endast i kraft när "Enable YAML config
+      editing" ovan också är aktiverat.
   enable_yaml_packages_script:
-    name: Tillåt script i packages/*.yaml
-    description: Underbrytare för YAML-konfigurationsredigering. När den är på, accepterar
-      ha_config_set_yaml yaml_path='script' inuti packages/*.yaml. När den är av,
-      avvisas anropet både klient- och serversidan. Lagringslägesverktyget (ha_config_set_script)
-      påverkas inte. Standard AV; träder endast i kraft när "Aktivera redigering av
-      YAML-konfiguration" ovan också är påslagen.
+    name: Tillåt skript i paketfiler
+    description: Underreglage för YAML-konfigurationsredigering. När det är aktiverat
+      accepterar ha_config_set_yaml yaml_path='script' i paketfiler. När det är inaktiverat
+      avvisas anropet. Verktyget för lagringsläge (ha_config_set_script) påverkas
+      inte. Standard är AV; träder endast i kraft när "Enable YAML config editing"
+      ovan också är aktiverat.
   enable_yaml_packages_scene:
-    name: Tillåt scene i packages/*.yaml
-    description: Underbrytare för YAML-konfigurationsredigering. När den är på, accepterar
-      ha_config_set_yaml yaml_path='scene' inuti packages/*.yaml. När den är av, avvisas
-      anropet både klient- och serversidan. Lagringslägesverktyget (ha_config_set_scene)
-      påverkas inte. Standard AV; träder endast i kraft när "Aktivera redigering av
-      YAML-konfiguration" ovan också är påslagen.
+    name: Tillåt scen i paketfiler
+    description: Underreglage för YAML-konfigurationsredigering. När det är aktiverat
+      accepterar ha_config_set_yaml yaml_path='scene' i paketfiler. När det är inaktiverat
+      avvisas anropet. Verktyget för lagringsläge (ha_config_set_scene) påverkas inte.
+      Standard är AV; träder endast i kraft när "Enable YAML config editing" ovan
+      också är aktiverat.
   enable_lite_docstrings:
     name: Aktivera lätta verktygsdocstrings (beta)
     description: 'Betafunktion. Ersätter dokumentationssträngarna på 15 tunga ha-mcp-verktyg

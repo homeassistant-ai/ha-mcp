@@ -141,18 +141,19 @@ configuration:
   enable_yaml_config_editing:
     name: Ebligi redaktadon de YAML-agordo (beta)
     description: Beta-funkcio. Permesas al AI-asistantoj aldoni, anstataŭigi aŭ forigi
-      ĉefnivelajn ŝlosilojn en configuration.yaml kaj packages/*.yaml. Nur blanklistigitaj
-      ŝlosiloj estas permesitaj (ekz., template, sensor, command_line, mqtt, knx);
-      kernaj ŝlosiloj kiel homeassistant, http, kaj recorder estas blokitaj. Ĉiu redakto
-      validigas YAML-sintakson, rulas agordan kontrolon kaj kreas aŭtomatan sekurkopion.
-      Ŝanĝoj al la plej multaj ŝlosiloj postulas plenan restartigon de HA por ekvalidi.
-      Vidu docs/beta.md por konataj limigoj. Specialigitaj iloj (aŭtomatigoj, skriptoj,
-      scenoj, helpantoj, ŝablonaj sensiloj) devus esti preferataj kiam ili disponeblas.
-      Iloj por rekta dosieralireso eble ne konsekvence observas kaŝadon de sekretoj
-      aŭ videblecon de entoj, ĉar ili estras konsiderataj kiel eskapvojaj iloj. POSTULAS
-      ke la ĉefa ŝaltilo "Enable beta features" supre (kaj en la reta interfaco) estu
-      ŝaltita — alie ĉi tiu sub-flago estas ignorata dum rultempo sendepende de sia
-      valoro ĉi tie.
+      ĉefnivelajn ŝlosilojn en configuration.yaml kaj pakaĵdosieroj. Nur blanklistigitaj
+      ŝlosiloj estas permesataj (ekz., template, sensor, command_line, mqtt, knx);
+      kernaj ŝlosiloj kiel homeassistant kaj http estas blokitaj. Ĉiu redakto validigas
+      YAML-sintakson, rulas agordan kontrolon kaj kreas aŭtomatan sekurkopion. Ĉiu
+      skribo rulas la reŝargojn, kiujn Home Assistant havas por la ŝlosilo; ŝlosilo
+      sen tia bezonas plenan HA-restarton. Vidu docs/beta.md pri konataj limigoj.
+      Specialaj iloj (aŭtomatigoj, skriptoj, scenoj, helpantoj, ŝablonaj sensiloj)
+      devus esti preferataj kiam ili disponeblas. Iloj por rekta dosieraliro eble
+      ne konsekvence observas la kaŝadon de sekretoj (Redact Secrets) aŭ la videblecon
+      de entoj, ĉar ili estas konsiderataj kiel eskapsej-stilaj iloj. POSTULAS ke
+      la ĉefa ŝaltilo "Enable beta features" supre (kaj en la reta uzanto-interfaco)
+      estu enŝaltita — alie ĉi tiu sub-flago estas ignorata dum rultempo sendepende
+      de sia valoro ĉi tie.
   enable_yaml_edit_confirm:
     name: Postuli konfirmon por YAML-redaktoj (diferenca antaŭvido)
     description: 'Sub-ŝaltilo de redaktado de YAML-agordo, defaŭlte ŜALTITA (rekomendita).
@@ -162,26 +163,24 @@ configuration:
       ŝanĝoj ekster la petita redakto estu kaptitaj antaŭ ol ili atingas diskon (issue
       #1720). Malŝaltu nur por ŝpari unu rondveturon per redakto.'
   enable_yaml_packages_automation:
-    name: Permesi aŭtomatigon en packages/*.yaml
-    description: Sub-ŝaltilo de redaktado de YAML-agordo. Kiam ŝaltita, ha_config_set_yaml
-      akceptas yaml_path='automation' ene de packages/*.yaml. Kiam malŝaltita, la
-      voko estas malakceptita kaj klient-flanke kaj servil-flanke. La ilo en stokada
-      reĝimo (ha_config_set_automation) estas netuŝita. Defaŭlte MALŜALTITA; efikas
-      nur kiam "Ebligi redaktadon de YAML-agordo" supre estas ankaŭ ŝaltita.
+    name: Permesi aŭtomatigon en pakaĵdosieroj
+    description: Sub-ŝaltilo de YAML-agorda redaktado. Kiam enŝaltite, ha_config_set_yaml
+      akceptas yaml_path='automation' ene de pakaĵdosieroj. Kiam elŝaltite, la voko
+      estas rifuzita. La stokejreĝima ilo (ha_config_set_automation) ne estas afektita.
+      Defaŭlte ELŜALTITA; efikas nur kiam "Enable YAML config editing" supre estas
+      ankaŭ enŝaltita.
   enable_yaml_packages_script:
-    name: Permesi skripton en packages/*.yaml
-    description: Sub-ŝaltilo de redaktado de YAML-agordo. Kiam ŝaltita, ha_config_set_yaml
-      akceptas yaml_path='script' ene de packages/*.yaml. Kiam malŝaltita, la voko
-      estas malakceptita kaj klient-flanke kaj servil-flanke. La ilo en stokada reĝimo
-      (ha_config_set_script) estas netuŝita. Defaŭlte MALŜALTITA; efikas nur kiam
-      "Ebligi redaktadon de YAML-agordo" supre estas ankaŭ ŝaltita.
+    name: Permesi skripton en pakaĵdosieroj
+    description: Sub-ŝaltilo de YAML-agorda redaktado. Kiam enŝaltite, ha_config_set_yaml
+      akceptas yaml_path='script' ene de pakaĵdosieroj. Kiam elŝaltite, la voko estas
+      rifuzita. La stokejreĝima ilo (ha_config_set_script) ne estas afektita. Defaŭlte
+      ELŜALTITA; efikas nur kiam "Enable YAML config editing" supre estas ankaŭ enŝaltita.
   enable_yaml_packages_scene:
-    name: Permesi scenon en packages/*.yaml
-    description: Sub-ŝaltilo de redaktado de YAML-agordo. Kiam ŝaltita, ha_config_set_yaml
-      akceptas yaml_path='scene' ene de packages/*.yaml. Kiam malŝaltita, la voko
-      estas malakceptita kaj klient-flanke kaj servil-flanke. La ilo en stokada reĝimo
-      (ha_config_set_scene) estas netuŝita. Defaŭlte MALŜALTITA; efikas nur kiam "Ebligi
-      redaktadon de YAML-agordo" supre estas ankaŭ ŝaltita.
+    name: Permesi scenon en pakaĵdosieroj
+    description: Sub-ŝaltilo de YAML-agorda redaktado. Kiam enŝaltite, ha_config_set_yaml
+      akceptas yaml_path='scene' ene de pakaĵdosieroj. Kiam elŝaltite, la voko estas
+      rifuzita. La stokejreĝima ilo (ha_config_set_scene) ne estas afektita. Defaŭlte
+      ELŜALTITA; efikas nur kiam "Enable YAML config editing" supre estas ankaŭ enŝaltita.
   enable_lite_docstrings:
     name: Ebligi malpezajn ilajn dokumentŝnurojn (beta)
     description: 'Beta-funkcio. Anstataŭigas la dokumentajn ĉenojn (docstrings) ĉe

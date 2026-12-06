@@ -152,20 +152,21 @@ configuration:
       aby zmiany weszły w życie.'
   enable_yaml_config_editing:
     name: Włącz edycję konfiguracji YAML (beta)
-    description: Funkcja w wersji beta. Pozwala asystentom AI dodawać, zastępować
-      lub usuwać klucze górnego poziomu w pliku configuration.yaml oraz packages/*.yaml.
-      Dozwolone są tylko klucze z białej listy (np. template, sensor, command_line,
-      mqtt, knx); klucze rdzenne, takie jak homeassistant, http i recorder, są zablokowane.
-      Każda edycja weryfikuje składnię YAML, uruchamia sprawdzanie konfiguracji i
-      tworzy automatyczną kopię zapasową. Zmiany w większości kluczy wymagają pełnego
-      ponownego uruchomienia Home Assistant, aby zaczęły obowiązywać. Znane ograniczenia
-      opisano w pliku docs/beta.md. Gdy są dostępne, należy preferować dedykowane
-      narzędzia (automatyzacje, skrypty, sceny, pomocniki, czujniki szablonów). Narzędzia
-      bezpośredniego dostępu do plików mogą nie uwzględniać konsekwentnie ukrywania
-      sekretów lub widoczności encji, ponieważ są uważane za narzędzia typu awaryjnego.
-      WYMAGA, aby główny przełącznik „Włącz funkcje beta” powyżej (i w interfejsie
-      webowym) był włączony — w przeciwnym razie ta podflaga jest ignorowana w czasie
-      wykonywania, niezależnie od jej wartości w tym miejscu.
+    description: Funkcja w fazie beta. Umożliwia asystentom AI dodawanie, zastępowanie
+      lub usuwanie kluczy najwyższego poziomu w pliku configuration.yaml oraz plikach
+      pakietów. Dozwolone są tylko klucze z białej listy (np. template, sensor, command_line,
+      mqtt, knx); klucze rdzenne, takie jak homeassistant i http, są blokowane. Każda
+      edycja weryfikuje składnię YAML, uruchamia sprawdzanie konfiguracji i tworzy
+      automatyczną kopię zapasową. Każdy zapis uruchamia przeładowania, jakie Home
+      Assistant ma dla danego klucza; klucz bez takiego mechanizmie wymaga pełnego
+      ponownego uruchomienia Home Assistant. Znane ograniczenia opisano w pliku docs/beta.md.
+      Jeśli są dostępne, należy preferować dedykowane narzędzia (automatyzacje, skrypty,
+      sceny, elementy pomocnicze, czujniki szablonów). Narzędzia bezpośredniego dostępu
+      do plików mogą nie uwzględniać konsekwentnie funkcji ukrywania sekretów (Redact
+      Secrets) lub widoczności encji, ponieważ są uważane za narzędzia typu awaryjnego
+      (escape-hatch). WYMAGA, aby główny przełącznik „Enable beta features” powyżej
+      (oraz w interfejsie webowym) był włączony — w przeciwnym razie ta podflaga jest
+      ignorowana w czasie wykonywania niezależnie od jej wartości tutaj.
   enable_yaml_edit_confirm:
     name: Wymagaj potwierdzenia dla edycji YAML (podgląd różnic)
     description: 'Pod-przełącznik edycji konfiguracji YAML, domyślnie WŁĄCZONY (zalecane).
@@ -176,27 +177,26 @@ configuration:
       zanim trafią na dysk (problem #1720). Wyłącz tylko, aby zaoszczędzić jedną rundę
       komunikacji na edycję.'
   enable_yaml_packages_automation:
-    name: Zezwól na automatyzację w packages/*.yaml
-    description: Pod-przełącznik edycji konfiguracji YAML. Gdy włączony, ha_config_set_yaml
-      akceptuje yaml_path='automation' wewnątrz packages/*.yaml. Gdy wyłączony, wywołanie
-      jest odrzucane zarówno po stronie klienta, jak i serwera. Narzędzie w trybie
-      przechowywania (ha_config_set_automation) pozostaje nienaruszone. Domyślnie
-      WYŁĄCZONE; działa tylko wtedy, gdy „Enable YAML config editing” powyżej jest
-      również włączone.
+    name: Zezwalaj na automatyzacje w plikach pakietów
+    description: Podprzełącznik edycji konfiguracji YAML. Po włączeniu narzędzie ha_config_set_yaml
+      akceptuje yaml_path='automation' w plikach pakietów. Po wyłączeniu wywołanie
+      jest odrzucane. Narzędzie trybu pamięci masowej (ha_config_set_automation) pozostaje
+      bez zmian. Domyślnie WYŁĄCZONE; zaczyna działać tylko wtedy, gdy powyższa opcja
+      „Enable YAML config editing” jest również włączona.
   enable_yaml_packages_script:
-    name: Zezwól na skrypty w packages/*.yaml
-    description: Pod-przełącznik edycji konfiguracji YAML. Gdy włączony, ha_config_set_yaml
-      akceptuje yaml_path='script' wewnątrz packages/*.yaml. Gdy wyłączony, wywołanie
-      jest odrzucane zarówno po stronie klienta, jak i serwera. Narzędzie w trybie
-      przechowywania (ha_config_set_script) pozostaje nienaruszone. Domyślnie WYŁĄCZONE;
-      działa tylko wtedy, gdy „Enable YAML config editing” powyżej jest również włączone.
+    name: Zezwalaj na skrypty w plikach pakietów
+    description: Podprzełącznik edycji konfiguracji YAML. Po włączeniu narzędzie ha_config_set_yaml
+      akceptuje yaml_path='script' w plikach pakietów. Po wyłączeniu wywołanie jest
+      odrzucane. Narzędzie trybu pamięci masowej (ha_config_set_script) pozostaje
+      bez zmian. Domyślnie WYŁĄCZONE; zaczyna działać tylko wtedy, gdy powyższa opcja
+      „Enable YAML config editing” jest również włączona.
   enable_yaml_packages_scene:
-    name: Zezwól na sceny w packages/*.yaml
-    description: Pod-przełącznik edycji konfiguracji YAML. Gdy włączony, ha_config_set_yaml
-      akceptuje yaml_path='scene' wewnątrz packages/*.yaml. Gdy wyłączony, wywołanie
-      jest odrzucane zarówno po stronie klienta, jak i serwera. Narzędzie w trybie
-      przechowywania (ha_config_set_scene) pozostaje nienaruszone. Domyślnie WYŁĄCZONE;
-      działa tylko wtedy, gdy „Enable YAML config editing” powyżej jest również włączone.
+    name: Zezwalaj na sceny w plikach pakietów
+    description: Podprzełącznik edycji konfiguracji YAML. Po włączeniu narzędzie ha_config_set_yaml
+      akceptuje yaml_path='scene' w plikach pakietów. Po wyłączeniu wywołanie jest
+      odrzucane. Narzędzie trybu pamięci masowej (ha_config_set_scene) pozostaje bez
+      zmian. Domyślnie WYŁĄCZONE; zaczyna działać tylko wtedy, gdy powyższa opcja
+      „Enable YAML config editing” jest również włączona.
   enable_lite_docstrings:
     name: Włącz uproszczone docstringi narzędzi (beta)
     description: 'Funkcja w wersji beta. Zastępuje opisy (docstrings) w 15 zasobożernych

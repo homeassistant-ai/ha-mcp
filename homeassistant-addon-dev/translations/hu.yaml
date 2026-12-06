@@ -158,20 +158,20 @@ configuration:
     name: YAML-konfiguráció szerkesztésének engedélyezése (béta)
     description: Béta funkció. Lehetővé teszi az AI-asszisztensek számára, hogy felső
       szintű kulcsokat adjanak hozzá, cseréljenek ki vagy távolítsanak el a configuration.yaml
-      és a packages/*.yaml fájlokban. Csak a fehérlistán szereplő kulcsok engedélyezettek
-      (pl. template, sensor, command_line, mqtt, knx); az olyan magkulcsok, mint a
-      homeassistant, az http és a recorder, blokkolva vannak. Minden szerkesztés ellenőrzi
-      a YAML szintaxist, futtat egy konfiguráció-ellenőrzést, és automatikus biztonsági
-      mentést készít. A legtöbb kulcs módosítása teljes HA-újraindítást igényel a
-      életbe lépéshez. Az ismert korlátozásokkal kapcsolatban lásd a docs/beta.md
-      fájlt. Ha elérhetők, a dedikált eszközök (automatizálások, szkriptek, jelenetek,
-      segédek, sablonérzékelők) élveznek előnyt. A közvetlen fájlelérési eszközök
-      esetében előfordulhat, hogy nem veszik figyelembe következetesen a Titkok elrejtése
-      vagy az entitás láthatóság beállításokat, mivel ezek menekülőútvonal jellegű
-      eszközöknek számítanak. SZÜKSÉGES hozzá, hogy a fenti (és a webes felületen
-      lévő) „Béta funkciók engedélyezése” fő kapcsoló be legyen kapcsolva – ellenkező
-      esetben ez az al-jelölő futásidőben figyelmen kívül lesz hagyva, függetlenül
-      az itt megadott értékétől.
+      fájlból és a csomagfájlokból. Csak az engedélyezett listán szereplő kulcsok
+      engedélyezettek (pl. template, sensor, command_line, mqtt, knx); az olyan magszintű
+      kulcsok, mint a homeassistant és a http, blokkolva vannak. Minden szerkesztés
+      ellenőrzi a YAML-szintaxist, konfigurációellenőrzést futtat, és automatikus
+      biztonsági mentést készít. Minden írás lefuttatja a Home Assistant által az
+      adott kulcshoz biztosított újratöltéseket; a kulcsok, amelyek nem rendelkeznek
+      ilyennel, teljes HA-újraindítást igényelnek. Az ismert korlátozásokról lásd
+      a docs/beta.md fájlt. Ha elérhetők dedikált eszközök (automatizálások, szkriptek,
+      jelenetek, segédek, sablonérzékelők), azokat kell előnyben részesíteni. A közvetlen
+      fájlelérési eszközök nem feltétlenül tartják be következetesen a titkok kitakarását
+      (Redact Secrets) vagy az entitások láthatóságát, mivel ezek menekülőútvonal
+      jellegű eszközöknek számítanak. IGÉNYLI a fenti (és a webes felületen lévő)
+      „Enable beta features” főkapcsoló bekapcsolt állapotát — enélkül ez az aljelölő
+      futásidőben figyelmen kívül marad, függetlenül az itteni értékétől.
   enable_yaml_edit_confirm:
     name: Megerősítés szükséges a YAML-szerkesztésekhez (eltérés-előnézet)
     description: A YAML-konfiguráció szerkesztésének alkapcsolója, alapértelmezés
@@ -183,29 +183,26 @@ configuration:
       (1720. számú probléma). Csak akkor kapcsolja ki, ha szerkesztésenként egy kör
       utazást meg szeretne takarítani.
   enable_yaml_packages_automation:
-    name: Automatizálás engedélyezése a packages/*.yaml fájlokban
+    name: Automatizálás engedélyezése a csomagfájlokban
     description: A YAML-konfiguráció szerkesztésének alkapcsolója. Ha be van kapcsolva,
-      a ha_config_set_yaml elfogadja a yaml_path='automation' paramétert a packages/*.yaml
-      fájlokon belül. Ha ki van kapcsolva, a hívás kliens- és szerveroldalon egyaránt
-      elutasításra kerül. A tárhelymódú eszköz (ha_config_set_automation) nem érintett.
-      Alapértelmezés szerint KI; csak akkor lép életbe, ha a fenti „YAML-konfiguráció
-      szerkesztésének engedélyezése” is be van kapcsolva.
+      a ha_config_set_yaml elfogadja a yaml_path='automation' paramétert a csomagfájlokon
+      belül. Ha ki van kapcsolva, a hívás elutasításra kerül. A tárolómódú eszközre
+      (ha_config_set_automation) nincs hatással. Alapértelmezés szerint KI; csak akkor
+      lép életbe, ha a fenti „Enable YAML config editing” is be van kapcsolva.
   enable_yaml_packages_script:
-    name: Szkript engedélyezése a packages/*.yaml fájlokban
+    name: Szkript engedélyezése a csomagfájlokban
     description: A YAML-konfiguráció szerkesztésének alkapcsolója. Ha be van kapcsolva,
-      a ha_config_set_yaml elfogadja a yaml_path='script' paramétert a packages/*.yaml
-      fájlokon belül. Ha ki van kapcsolva, a hívás kliens- és szerveroldalon egyaránt
-      elutasításra kerül. A tárhelymódú eszköz (ha_config_set_script) nem érintett.
-      Alapértelmezés szerint KI; csak akkor lép életbe, ha a fenti „YAML-konfiguráció
-      szerkesztésének engedélyezése” is be van kapcsolva.
+      a ha_config_set_yaml elfogadja a yaml_path='script' paramétert a csomagfájlokon
+      belül. Ha ki van kapcsolva, a hívás elutasításra kerül. A tárolómódú eszközre
+      (ha_config_set_script) nincs hatással. Alapértelmezés szerint KI; csak akkor
+      lép életbe, ha a fenti „Enable YAML config editing” is be van kapcsolva.
   enable_yaml_packages_scene:
-    name: Jelenet engedélyezése a packages/*.yaml fájlokban
+    name: Jelenet engedélyezése a csomagfájlokban
     description: A YAML-konfiguráció szerkesztésének alkapcsolója. Ha be van kapcsolva,
-      a ha_config_set_yaml elfogadja a yaml_path='scene' paramétert a packages/*.yaml
-      fájlokon belül. Ha ki van kapcsolva, a hívás kliens- és szerveroldalon egyaránt
-      elutasításra kerül. A tárhelymódú eszköz (ha_config_set_scene) nem érintett.
-      Alapértelmezés szerint KI; csak akkor lép életbe, ha a fenti „YAML-konfiguráció
-      szerkesztésének engedélyezése” is be van kapcsolva.
+      a ha_config_set_yaml elfogadja a yaml_path='scene' paramétert a csomagfájlokon
+      belül. Ha ki van kapcsolva, a hívás elutasításra kerül. A tárolómódú eszközre
+      (ha_config_set_scene) nincs hatással. Alapértelmezés szerint KI; csak akkor
+      lép életbe, ha a fenti „Enable YAML config editing” is be van kapcsolva.
   enable_lite_docstrings:
     name: Egyszerűsített eszköz-dokumentációsztringek engedélyezése (béta)
     description: 'Béta funkció. Lecseréli a dokumentációsztringeket 15 nagy méretű

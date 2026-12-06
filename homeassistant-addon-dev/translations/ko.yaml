@@ -94,14 +94,15 @@ configuration:
       상위 옵션이 꺼져 있으면 아무 효과가 없습니다. 적용하려면 다시 시작해야 합니다.
   enable_yaml_config_editing:
     name: YAML 설정 편집 사용(베타)
-    description: '베타 기능입니다. AI 어시스턴트가 configuration.yaml 및 packages/*.yaml의 최상위 키를
-      추가, 교체 또는 제거할 수 있게 합니다. 화이트리스트에 등록된 키만 허용되며(예: template, sensor, command_line,
-      mqtt, knx), homeassistant, http, recorder 같은 코어 키는 차단됩니다. 각 수정 작업은 YAML 구문을
-      검증하고, 설정 검사를 실행하며, 자동 백업을 생성합니다. 대부분의 키를 변경하려면 적용을 위해 전체 HA 재시작이 필요합니다. 알려진
-      제한 사항은 docs/beta.md를 참조하세요. 사용 가능한 경우 전용 도구(자동화, 스크립트, 장면, 도우미, 템플릿 센서)를 사용하는
-      것이 좋습니다. 직접 파일 접근 도구는 탈출구(escape-hatch) 스타일의 도구로 간주되므로 보안 정보 가리기나 엔티티 가시성을 일관되게
-      지원하지 않을 수 있습니다. 위의(그리고 웹 UI의) 마스터 "베타 기능 활성화" 토글이 켜져 있어야 합니다. 그렇지 않으면 이 하위 플래그는
-      여기서의 값과 관계없이 런타임에 무시됩니다.'
+    description: '베타 기능입니다. AI 어시스턴트가 configuration.yaml 및 패키지 파일의 최상위 키를 추가, 교체 또는
+      제거할 수 있게 합니다. 화이트리스트에 등록된 키만 허용되며(예: template, sensor, command_line, mqtt, knx),
+      homeassistant 및 http 같은 핵심 키는 차단됩니다. 각 수정 작업은 YAML 구문을 검증하고, 설정 검사를 실행하며, 자동으로
+      백업을 생성합니다. 각 쓰기 작업은 해당 키에 대해 Home Assistant가 지원하는 새로고침을 실행하며, 새로고침이 없는 키는 전체
+      HA 재시작이 필요합니다. 알려진 제한 사항은 docs/beta.md를 참조하세요. 자동화(automations), 스크립트(scripts),
+      장면(scenes), 도우미(helpers), 템플릿 센서(template sensors) 등 전용 도구가 있는 경우 이를 우선적으로 사용해야
+      합니다. 직접 파일 액세스 도구는 탈출구(escape-hatch) 스타일의 도구로 간주되므로 Redact Secrets나 엔티티 가시성을
+      일관되게 준수하지 않을 수 있습니다. 상단(및 웹 UI)의 마스터 "Enable beta features" 토글이 켜져 있어야 합니다.
+      그렇지 않으면 여기서 설정한 값과 관계없이 런타임에 이 하위 플래그가 무시됩니다.'
   enable_yaml_edit_confirm:
     name: YAML 편집 시 확인 요구(변경 미리보기)
     description: 'YAML 설정 편집의 하위 토글이며 기본값은 켜짐입니다(권장). 첫 번째 ha_config_set_yaml 호출은
@@ -109,20 +110,20 @@ configuration:
       반영됩니다. 요청한 편집 범위를 벗어난 의도치 않은 변경을 디스크에 닿기 전에 잡기 위한 기능입니다(이슈 #1720). 편집마다 왕복 한
       번을 아끼려는 경우에만 끄세요.'
   enable_yaml_packages_automation:
-    name: packages/*.yaml에서 automation 허용
-    description: YAML 설정 편집의 하위 토글입니다. 켜면 ha_config_set_yaml이 packages/*.yaml 안에서
-      yaml_path='automation'을 허용합니다. 끄면 클라이언트와 서버 양쪽에서 호출이 거부됩니다. 스토리지 모드 도구(ha_config_set_automation)에는
-      영향이 없습니다. 기본값은 꺼짐이며, 위의 "YAML 설정 편집 사용"도 켜져 있어야 효과가 있습니다.
+    name: 패키지 파일 내 자동화 허용
+    description: YAML 설정 편집의 하위 토글입니다. 켜져 있으면 ha_config_set_yaml이 패키지 파일 내부의 yaml_path='automation'을
+      허용합니다. 꺼져 있으면 호출이 거부됩니다. 스토리지 모드 도구(ha_config_set_automation)에는 영향이 없습니다. 기본값은
+      꺼짐(OFF)이며, 위의 "Enable YAML config editing"도 켜져 있는 경우에만 적용됩니다.
   enable_yaml_packages_script:
-    name: packages/*.yaml에서 script 허용
-    description: YAML 설정 편집의 하위 토글입니다. 켜면 ha_config_set_yaml이 packages/*.yaml 안에서
-      yaml_path='script'를 허용합니다. 끄면 클라이언트와 서버 양쪽에서 호출이 거부됩니다. 스토리지 모드 도구(ha_config_set_script)에는
-      영향이 없습니다. 기본값은 꺼짐이며, 위의 "YAML 설정 편집 사용"도 켜져 있어야 효과가 있습니다.
+    name: 패키지 파일 내 스크립트 허용
+    description: YAML 설정 편집의 하위 토글입니다. 켜져 있으면 ha_config_set_yaml이 패키지 파일 내부의 yaml_path='script'를
+      허용합니다. 꺼져 있으면 호출이 거부됩니다. 스토리지 모드 도구(ha_config_set_script)에는 영향이 없습니다. 기본값은 꺼짐(OFF)이며,
+      위의 "Enable YAML config editing"도 켜져 있는 경우에만 적용됩니다.
   enable_yaml_packages_scene:
-    name: packages/*.yaml에서 scene 허용
-    description: YAML 설정 편집의 하위 토글입니다. 켜면 ha_config_set_yaml이 packages/*.yaml 안에서
-      yaml_path='scene'을 허용합니다. 끄면 클라이언트와 서버 양쪽에서 호출이 거부됩니다. 스토리지 모드 도구(ha_config_set_scene)에는
-      영향이 없습니다. 기본값은 꺼짐이며, 위의 "YAML 설정 편집 사용"도 켜져 있어야 효과가 있습니다.
+    name: 패키지 파일 내 장면 허용
+    description: YAML 설정 편집의 하위 토글입니다. 켜져 있으면 ha_config_set_yaml이 패키지 파일 내부의 yaml_path='scene'을
+      허용합니다. 꺼져 있으면 호출이 거부됩니다. 스토리지 모드 도구(ha_config_set_scene)에는 영향이 없습니다. 기본값은 꺼짐(OFF)이며,
+      위의 "Enable YAML config editing"도 켜져 있는 경우에만 적용됩니다.
   enable_lite_docstrings:
     name: 간소화된 도구 설명문 사용(베타)
     description: '베타 기능입니다. 15개의 대형 ha-mcp 도구(ha_config_get_automation, ha_config_set_automation,

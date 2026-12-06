@@ -68,26 +68,27 @@ configuration:
       工具被锁定启用——它是确认密钥的唯一发布方。为上方“写入时附加最佳实践技能”选项的子项，当其父项关闭时无效。需要重启才能生效。
   enable_yaml_config_editing:
     name: 启用 YAML 配置编辑（测试版）
-    description: Beta 功能。允许 AI 助手在 configuration.yaml 和 packages/*.yaml 中添加、替换或删除顶级键。仅允许白名单中的键（例如
-      template、sensor、command_line、mqtt、knx）；诸如 homeassistant、http 和 recorder 等核心键会被阻止。每次编辑都会验证
-      YAML 语法、运行配置检查并自动创建备份。对大多数键的更改需要完全重启 HA 才能生效。已知限制请参见 docs/beta.md。当可用时，应优先使用专用工具（自动化、脚本、场景、助手、模板传感器）。直接文件访问工具可能无法持续遵循“红线脱敏”或实体可见性，因为它们被视为逃生舱风格的工具。要求开启上方（以及
-      Web UI 中的）主开关“启用 Beta 功能”——否则此子标志在运行时将被忽略，无论其此处的值为何。
+    description: Beta 功能。允许 AI 助手在 configuration.yaml 和 package 文件中添加、替换或删除顶级键。仅允许白名单中的键（例如
+      template、sensor、command_line、mqtt、knx）；诸如 homeassistant 和 http 等核心键已被阻止。每次编辑都会验证
+      YAML 语法、运行配置检查并创建自动备份。每次写入都会运行 Home Assistant 针对该键的重新加载；没有重新加载机制的键需要完全重启 Home
+      Assistant。已知限制请参见 docs/beta.md。如有专用工具（自动化、脚本、场景、辅助工具、模板传感器），建议优先使用。直接文件访问工具可能无法持续遵循“隐藏敏感信息”或实体可见性规则，因为它们被视为紧急逃生通道风格的工具。需要开启上方的（以及网页界面中的）主“启用
+      beta 功能”开关 —— 否则此子标志在运行时将被忽略，无论其在此处的值为何。
   enable_yaml_edit_confirm:
     name: YAML 编辑需确认（差异预览）
     description: 'YAML 配置编辑的子开关，默认开启（推荐）。首次 ha_config_set_yaml 调用会返回磁盘上将精确更改的统一差异，外加一个确认令牌，且不写入任何内容；仅当使用令牌重复该调用时，编辑才会落地。其存在是为了在变更到达磁盘前捕获请求编辑之外的意外更改（issue
       #1720）。仅在每次编辑要省一次往返时关闭。'
   enable_yaml_packages_automation:
-    name: 允许 automation 出现在 packages/*.yaml
-    description: YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 packages/*.yaml 中的 yaml_path='automation'。关闭时，客户端和服务器端都会拒绝该调用。存储模式工具（ha_config_set_automation）不受影响。默认关闭；仅当上方“启用
-      YAML 配置编辑”也开启时生效。
+    name: 允许在 package 文件中使用 automation
+    description: YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 package 文件内的 yaml_path='automation'。关闭时，调用将被拒绝。存储模式工具
+      (ha_config_set_automation) 不受影响。默认关闭；仅当上方的“启用 YAML 配置编辑”也开启时才生效。
   enable_yaml_packages_script:
-    name: 允许 script 出现在 packages/*.yaml
-    description: YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 packages/*.yaml 中的 yaml_path='script'。关闭时，客户端和服务器端都会拒绝该调用。存储模式工具（ha_config_set_script）不受影响。默认关闭；仅当上方“启用
-      YAML 配置编辑”也开启时生效。
+    name: 允许在 package 文件中使用 script
+    description: YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 package 文件内的 yaml_path='script'。关闭时，调用将被拒绝。存储模式工具
+      (ha_config_set_script) 不受影响。默认关闭；仅当上方的“启用 YAML 配置编辑”也开启时才生效。
   enable_yaml_packages_scene:
-    name: 允许 scene 出现在 packages/*.yaml
-    description: YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 packages/*.yaml 中的 yaml_path='scene'。关闭时，客户端和服务器端都会拒绝该调用。存储模式工具（ha_config_set_scene）不受影响。默认关闭；仅当上方“启用
-      YAML 配置编辑”也开启时生效。
+    name: 允许在 package 文件中使用 scene
+    description: YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 package 文件内的 yaml_path='scene'。关闭时，调用将被拒绝。存储模式工具
+      (ha_config_set_scene) 不受影响。默认关闭；仅当上方的“启用 YAML 配置编辑”也开启时才生效。
   enable_lite_docstrings:
     name: 启用精简工具文档字符串（测试版）
     description: Beta 功能。将 15 个大型 ha-mcp 工具（ha_config_get_automation、ha_config_set_automation、ha_config_get_script、ha_config_set_script、ha_config_get_scene、ha_config_set_scene、ha_config_list_helpers、ha_config_set_helper、ha_config_get_dashboard、ha_config_set_dashboard、ha_call_service、ha_config_set_yaml、ha_search、ha_manage_backup、ha_report_issue）上的文档字符串替换为较短的变体，将架构和示例详细信息推迟到

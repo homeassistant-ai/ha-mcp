@@ -157,21 +157,22 @@ configuration:
       esa opción principal esté desactivada. Requiere reiniciar para que surta efecto.'
   enable_yaml_config_editing:
     name: Activar la edición de la configuración YAML (beta)
-    description: Función beta. Permite a los asistentes de IA añadir, reemplazar o
-      eliminar claves de nivel superior en configuration.yaml y packages/*.yaml. Solo
-      se permiten claves en la lista blanca (p. ej., template, sensor, command_line,
-      mqtt, knx); las claves principales como homeassistant, http y recorder están
-      bloqueadas. Cada edición valida la sintaxis YAML, ejecuta una comprobación de
-      configuración y crea una copia de seguridad automática. Los cambios en la mayoría
-      delleves requieren un reinicio completo de HA para surtir efecto. Consulta docs/beta.md
-      para conocer las limitaciones conocidas. Se deben preferir las herramientas
-      dedicadas (automatizaciones, scripts, escenas, ayudantes, sensores de plantilla)
-      cuando estén disponibles. Las herramientas de acceso directo a archivos pueden
-      no respetar de manera consistente la ocultación de secretos o la visibilidad
-      de entidades, ya que se consideran herramientas de tipo vía de escape. REQUIERE
-      que el interruptor maestro "Enable beta features" de arriba (y en la interfaz
-      web) esté activado; de lo contrario, este subindicador se ignora en tiempo de
-      ejecución independientemente de su valor aquí.
+    description: Función beta. Permite a los asistentes de IA agregar, reemplazar
+      o eliminar claves de nivel superior en configuration.yaml y archivos de paquetes.
+      Solo se permiten claves en la lista blanca (p. ej., template, sensor, command_line,
+      mqtt, knx); las claves principales como homeassistant y http están bloqueadas.
+      Cada edición valida la sintaxis YAML, ejecuta una comprobación de configuración
+      y crea una copia de seguridad automática. Cada escritura ejecuta las recargas
+      que Home Assistant tiene para la clave; una clave sin una recarga necesita un
+      reinicio completo de HA. Consulta docs/beta.md para conocer las limitaciones
+      conocidas. Se deben preferir las herramientas dedicadas (automations, scripts,
+      scenes, helpers, template sensors) cuando estén disponibles. Es posible que
+      las herramientas de acceso directo a archivos no respeten de forma coherente
+      la ocultación de secretos (Redact Secrets) o la visibilidad de las entidades,
+      ya que se consideran herramientas de tipo vía de escape (escape-hatch). REQUIERE
+      que el interruptor principal "Enable beta features" de arriba (y en la interfaz
+      web) esté encendido; de lo contrario, este subindicador se ignorará en tiempo
+      de ejecución independientemente de su valor aquí.
   enable_yaml_edit_confirm:
     name: Exigir confirmación en las ediciones YAML (vista previa del diff)
     description: 'Subopción de la edición de configuración YAML, activada de forma
@@ -182,29 +183,26 @@ configuration:
       de la edición solicitada antes de que lleguen al disco (issue #1720). Desactívalo
       solo para ahorrar una ida y vuelta por edición.'
   enable_yaml_packages_automation:
-    name: Permitir automation en packages/*.yaml
-    description: Subopción de la edición de configuración YAML. Cuando está activada,
-      ha_config_set_yaml acepta yaml_path='automation' dentro de packages/*.yaml.
-      Cuando está desactivada, la llamada se rechaza tanto en el cliente como en el
-      servidor. La herramienta en modo almacenamiento (ha_config_set_automation) no
-      se ve afectada. Desactivada de forma predeterminada; solo surte efecto si "Activar
-      la edición de la configuración YAML" de arriba también está activada.
+    name: Permitir automatización en archivos de paquetes
+    description: Subinterruptor de la edición de configuración YAML. Cuando está activado,
+      ha_config_set_yaml acepta yaml_path='automation' dentro de los archivos de paquetes.
+      Cuando está desactivado, la llamada se rechaza. La herramienta de modo de almacenamiento
+      (ha_config_set_automation) no se ve afectada. Desactivado por defecto; solo
+      surte efecto cuando "Enable YAML config editing" de arriba también está activado.
   enable_yaml_packages_script:
-    name: Permitir script en packages/*.yaml
-    description: Subopción de la edición de configuración YAML. Cuando está activada,
-      ha_config_set_yaml acepta yaml_path='script' dentro de packages/*.yaml. Cuando
-      está desactivada, la llamada se rechaza tanto en el cliente como en el servidor.
-      La herramienta en modo almacenamiento (ha_config_set_script) no se ve afectada.
-      Desactivada de forma predeterminada; solo surte efecto si "Activar la edición
-      de la configuración YAML" de arriba también está activada.
+    name: Permitir script en archivos de paquetes
+    description: Subinterruptor de la edición de configuración YAML. Cuando está activado,
+      ha_config_set_yaml acepta yaml_path='script' dentro de los archivos de paquetes.
+      Cuando está desactivado, la llamada se rechaza. La herramienta de modo de almacenamiento
+      (ha_config_set_script) no se ve afectada. Desactivado por defecto; solo surte
+      efecto cuando "Enable YAML config editing" de arriba también está activado.
   enable_yaml_packages_scene:
-    name: Permitir scene en packages/*.yaml
-    description: Subopción de la edición de configuración YAML. Cuando está activada,
-      ha_config_set_yaml acepta yaml_path='scene' dentro de packages/*.yaml. Cuando
-      está desactivada, la llamada se rechaza tanto en el cliente como en el servidor.
-      La herramienta en modo almacenamiento (ha_config_set_scene) no se ve afectada.
-      Desactivada de forma predeterminada; solo surte efecto si "Activar la edición
-      de la configuración YAML" de arriba también está activada.
+    name: Permitir escena en archivos de paquetes
+    description: Subinterruptor de la edición de configuración YAML. Cuando está activado,
+      ha_config_set_yaml acepta yaml_path='scene' dentro de los archivos de paquetes.
+      Cuando está desactivado, la llamada se rechaza. La herramienta de modo de almacenamiento
+      (ha_config_set_scene) no se ve afectada. Desactivado por defecto; solo surte
+      efecto cuando "Enable YAML config editing" de arriba también está activado.
   enable_lite_docstrings:
     name: Activar descripciones de herramientas reducidas (beta)
     description: 'Función beta. Reemplaza las cadenas de documentación en 15 herramientas

@@ -191,15 +191,15 @@
     "features.enable_beta_features.label": "启用测试版功能（主开关）",
     "features.enable_beta_features.help": "⚠ 危险 — 这些工具可能会永久损坏您的 Home Assistant 安装。它们会写入您的 YAML 配置、文件系统，安装自定义组件，运行任意沙盒 Python 代码，并编辑 AI 可见的工具文档字符串。不提供任何担保和支持保证 — 您需自行承担启用它们的风险。在开启此功能前请务必备份 Home Assistant，切勿在没有备份的情况下在生产环境中启用。这是下方实验性子标志的主开关；当此主开关关闭时，即使子标志被明确设置为 true，它们在运行时也会被忽略。相同的开关也会在网页设置 UI 的“Beta features (dangerous)”下显示 — 任何一处的更改都会在重启后反映到另一处。",
     "features.enable_yaml_config_editing.label": "启用 YAML 配置编辑（测试版）",
-    "features.enable_yaml_config_editing.help": "Beta 功能。允许 AI 助手在 configuration.yaml 和 packages/*.yaml 中添加、替换或删除顶级键。仅允许白名单中的键（例如 template、sensor、command_line、mqtt、knx）；诸如 homeassistant、http 和 recorder 等核心键会被阻止。每次编辑都会验证 YAML 语法、运行配置检查并自动创建备份。对大多数键的更改需要完全重启 HA 才能生效。已知限制请参见 docs/beta.md。当可用时，应优先使用专用工具（自动化、脚本、场景、助手、模板传感器）。直接文件访问工具可能无法持续遵循“红线脱敏”或实体可见性，因为它们被视为逃生舱风格的工具。要求开启上方（以及 Web UI 中的）主开关“启用 Beta 功能”——否则此子标志在运行时将被忽略，无论其此处的值为何。",
+    "features.enable_yaml_config_editing.help": "Beta 功能。允许 AI 助手在 configuration.yaml 和 package 文件中添加、替换或删除顶级键。仅允许白名单中的键（例如 template、sensor、command_line、mqtt、knx）；诸如 homeassistant 和 http 等核心键已被阻止。每次编辑都会验证 YAML 语法、运行配置检查并创建自动备份。每次写入都会运行 Home Assistant 针对该键的重新加载；没有重新加载机制的键需要完全重启 Home Assistant。已知限制请参见 docs/beta.md。如有专用工具（自动化、脚本、场景、辅助工具、模板传感器），建议优先使用。直接文件访问工具可能无法持续遵循“隐藏敏感信息”或实体可见性规则，因为它们被视为紧急逃生通道风格的工具。需要开启上方的（以及网页界面中的）主“启用 beta 功能”开关 —— 否则此子标志在运行时将被忽略，无论其在此处的值为何。",
     "features.enable_yaml_edit_confirm.label": "YAML 编辑需确认（差异预览）",
     "features.enable_yaml_edit_confirm.help": "YAML 配置编辑的子开关，默认开启（推荐）。首次 ha_config_set_yaml 调用会返回磁盘上将精确更改的统一差异，外加一个确认令牌，且不写入任何内容；仅当使用令牌重复该调用时，编辑才会落地。其存在是为了在变更到达磁盘前捕获请求编辑之外的意外更改（issue #1720）。仅在每次编辑要省一次往返时关闭。",
-    "features.enable_yaml_packages_automation.label": "允许 automation 出现在 packages/*.yaml",
-    "features.enable_yaml_packages_automation.help": "YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 packages/*.yaml 中的 yaml_path='automation'。关闭时，客户端和服务器端都会拒绝该调用。存储模式工具（ha_config_set_automation）不受影响。默认关闭；仅当上方“启用 YAML 配置编辑”也开启时生效。",
-    "features.enable_yaml_packages_script.label": "允许 script 出现在 packages/*.yaml",
-    "features.enable_yaml_packages_script.help": "YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 packages/*.yaml 中的 yaml_path='script'。关闭时，客户端和服务器端都会拒绝该调用。存储模式工具（ha_config_set_script）不受影响。默认关闭；仅当上方“启用 YAML 配置编辑”也开启时生效。",
-    "features.enable_yaml_packages_scene.label": "允许 scene 出现在 packages/*.yaml",
-    "features.enable_yaml_packages_scene.help": "YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 packages/*.yaml 中的 yaml_path='scene'。关闭时，客户端和服务器端都会拒绝该调用。存储模式工具（ha_config_set_scene）不受影响。默认关闭；仅当上方“启用 YAML 配置编辑”也开启时生效。",
+    "features.enable_yaml_packages_automation.label": "允许在 package 文件中使用 automation",
+    "features.enable_yaml_packages_automation.help": "YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 package 文件内的 yaml_path='automation'。关闭时，调用将被拒绝。存储模式工具 (ha_config_set_automation) 不受影响。默认关闭；仅当上方的“启用 YAML 配置编辑”也开启时才生效。",
+    "features.enable_yaml_packages_script.label": "允许在 package 文件中使用 script",
+    "features.enable_yaml_packages_script.help": "YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 package 文件内的 yaml_path='script'。关闭时，调用将被拒绝。存储模式工具 (ha_config_set_script) 不受影响。默认关闭；仅当上方的“启用 YAML 配置编辑”也开启时才生效。",
+    "features.enable_yaml_packages_scene.label": "允许在 package 文件中使用 scene",
+    "features.enable_yaml_packages_scene.help": "YAML 配置编辑的子开关。开启时，ha_config_set_yaml 接受 package 文件内的 yaml_path='scene'。关闭时，调用将被拒绝。存储模式工具 (ha_config_set_scene) 不受影响。默认关闭；仅当上方的“启用 YAML 配置编辑”也开启时才生效。",
     "features.enable_filesystem_tools.label": "启用文件系统工具（测试版）",
     "features.enable_filesystem_tools.help": "设置 HAMCP_ENABLE_FILESYSTEM_TOOLS=true。启用对 Home Assistant 文件系统的直接文件读/写访问。警告：这会赋予 MCP server 对您系统的敏感直接文件访问权限。仅在您信任 AI 助手执行文件操作时启用。直接文件访问工具可能无法持续遵循“红线脱敏”或实体可见性，因为它们被视为逃生舱风格的工具。需要重启才能生效。要求开启上方（以及 Web UI 中的）主开关“启用 Beta 功能”——否则此子标志在运行时将被忽略，无论其此处的值为何。",
     "features.enable_code_mode.label": "启用自定义工具沙箱（测试版）",
@@ -649,7 +649,7 @@
     },
     "ha_call_service": {
       "title": "调用服务",
-      "description": "调用任何 Home Assistant 服务或一次性 WebSocket 命令：万能兜底操作。"
+      "description": "调用任意 Home Assistant 服务或 WebSocket 命令：万能的紧急逃生通道。"
     },
     "ha_config_delete_dashboard": {
       "title": "删除仪表盘",
@@ -901,7 +901,7 @@
     },
     "ha_manage_radio": {
       "title": "管理无线电（Z-Wave / Zigbee / Matter / Thread）",
-      "description": "管理 Home Assistant 的无线电——Z-Wave、Zigbee、Matter 与 Thread。"
+      "description": "通过 Z-Wave、Zigbee (ZHA)、Matter 和 Thread 各自集成专属的 WebSocket 命令与服务来对其进行管理。"
     },
     "ha_manage_security_policy": {
       "title": "管理安全策略",

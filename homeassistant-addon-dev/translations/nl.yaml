@@ -148,20 +148,20 @@ configuration:
       is. Vereist een herstart om van kracht te worden.'
   enable_yaml_config_editing:
     name: YAML-configuratie bewerken inschakelen (bèta)
-    description: Bètafunctie. Hiermee kunnen AI-assistenten sleutels op het hoogste
-      niveau toevoegen, vervangen of verwijderen in configuration.yaml en packages/*.yaml.
-      Alleen goedgekeurde sleutels zijn toegestaan (bijv. template, sensor, command_line,
-      mqtt, knx); kerneleutels zoals homeassistant, http en recorder worden geblokkeerd.
-      Elke bewerking valideert de YAML-syntaxis, voert een configuratiecontrole uit
-      en maakt een automatische back-up. Wijzigingen in de meeste sleutels vereisen
-      een volledige HA-herstart om van kracht te worden. Zie docs/beta.md voor bekende
-      beperkingen. Dedicated tools (automatiseringen, scripts, scènes, helpers, sjroonsensoren)
-      hebben de voorkeur wanneer deze beschikbaar zijn. Tools voor directe bestandstoegang
-      respecteren "Redact Secrets" of zichtbaarheid van entiteiten mogelijk niet consistent,
-      aangezien ze worden beschouwd als tools in de stijl van een nooduitgang. VEREIST
-      dat de hoofdschakelaar "Enable beta features" hierboven (en in de web-ui) is
-      ingeschakeld — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht
-      de waarde hiervan.
+    description: Bètafunctie. Hiermee kunnen AI-assistenten top-level sleutels toevoegen,
+      vervangen of verwijderen in configuration.yaml en pakketbestanden. Alleen toegestane
+      sleutels zijn toegestaan (bijv. template, sensor, command_line, mqtt, knx);
+      kernelementen zoals homeassistant en http worden geblokkeerd. Elke bewerking
+      valideert de YAML-syntaxis, voert een configuratiecontrole uit en maakt een
+      automatische back-up. Elke schrijfactie voert de herlaadacties uit die Home
+      Assistant voor de sleutel heeft; een sleutel zonder herlaadfunctie vereist een
+      volledige HA-herstart. Zie docs/beta.md voor bekende beperkingen. Dedicated
+      tools (automatiseringen, scripts, scènes, helpers, templatesensors) verdienen
+      de voorkeur wanneer deze beschikbaar zijn. Tools voor directe bestandsrechten
+      respecteren "Redact Secrets" of entiteitszichtbaarheid mogelijk niet consistent,
+      aangezien deze worden beschouwd als escape-hatch-achtige tools. VEREIST dat
+      de hoofdoptie "Enable beta features" hierboven (en in de web-ui) is ingeschakeld
+      — anders wordt deze sub-vlag op runtime genegeerd, ongeacht de waarde hierv.
   enable_yaml_edit_confirm:
     name: Bevestiging vereisen voor YAML-bewerkingen (diff-voorbeeld)
     description: 'Sub-schakelaar van YAML-configuratiebewerking, standaard AAN (aanbevolen).
@@ -172,29 +172,26 @@ configuration:
       opgevangen voordat ze de schijf bereiken (issue #1720). Schakel alleen uit om
       één round-trip per bewerking te besparen.'
   enable_yaml_packages_automation:
-    name: Automatisering toestaan in packages/*.yaml
-    description: Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld,
-      accepteert ha_config_set_yaml yaml_path='automation' binnen packages/*.yaml.
-      Wanneer uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd.
-      De storage-mode tool (ha_config_set_automation) wordt niet beïnvloed. Standaard
-      UIT; wordt alleen van kracht wanneer "YAML-configuratie bewerken inschakelen"
-      hierboven ook is ingeschakeld.
+    name: Automatisering toestaan in pakketbestanden
+    description: Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert
+      ha_config_set_yaml yaml_path='automation' binnen pakketbestanden. Indien uitgeschakeld,
+      wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_automation) blijft
+      ongewijzigd. Standaard UIT; werkt alleen wanneer "Enable YAML config editing"
+      hierboven ook aan staat.
   enable_yaml_packages_script:
-    name: Script toestaan in packages/*.yaml
-    description: Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld,
-      accepteert ha_config_set_yaml yaml_path='script' binnen packages/*.yaml. Wanneer
-      uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd.
-      De storage-mode tool (ha_config_set_script) wordt niet beïnvloed. Standaard
-      UIT; wordt alleen van kracht wanneer "YAML-configuratie bewerken inschakelen"
-      hierboven ook is ingeschakeld.
+    name: Script toestaan in pakketbestanden
+    description: Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert
+      ha_config_set_yaml yaml_path='script' binnen pakketbestanden. Indien uitgeschakeld,
+      wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_script) blijft
+      ongewijzigd. Standaard UIT; werkt alleen wanneer "Enable YAML config editing"
+      hierboven ook aan staat.
   enable_yaml_packages_scene:
-    name: Scène toestaan in packages/*.yaml
-    description: Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld,
-      accepteert ha_config_set_yaml yaml_path='scene' binnen packages/*.yaml. Wanneer
-      uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd.
-      De storage-mode tool (ha_config_set_scene) wordt niet beïnvloed. Standaard UIT;
-      wordt alleen van kracht wanneer "YAML-configuratie bewerken inschakelen" hierboven
-      ook is ingeschakeld.
+    name: Scene toestaan in pakketbestanden
+    description: Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert
+      ha_config_set_yaml yaml_path='scene' binnen pakketbestanden. Indien uitgeschakeld,
+      wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_scene) blijft
+      ongewijzigd. Standaard UIT; werkt alleen wanneer "Enable YAML config editing"
+      hierboven ook aan staat.
   enable_lite_docstrings:
     name: Lite tool-docstrings inschakelen (bèta)
     description: 'Bètafunctie. Vervangt de docstrings op 15 zware ha-mcp-tools (ha_config_get_automation,

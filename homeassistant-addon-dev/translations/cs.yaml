@@ -144,18 +144,19 @@ configuration:
   enable_yaml_config_editing:
     name: Povolit úpravy YAML konfigurace (beta)
     description: Beta funkce. Umožňuje AI asistentům přidávat, nahrazovat nebo odstraňovat
-      klíče nejvyšší úrovně v souborech configuration.yaml a packages/*.yaml. Povoleny
-      jsou pouze klíče z bílé listiny (např. template, sensor, command_line, mqtt,
-      knx); hlavní klíče jako homeassistant, http a recorder jsou blokovány. Každá
-      úprava ověřuje syntaxi YAML, provádí kontrolu konfigurace a vytváří automatickou
-      zálohu. Změny většiny klíčů vyžadují pro projevení účinku úplný restart HA.
-      Známá omezení naleznete v docs/beta.md. Pokud jsou k dispozici, je třeba upřednostnit
-      vyhrazené nástroje (automatizace, skripty, scény, pomocníky, šablonové senzory).
-      Nástroje pro přímý přístup k souborům nemusí konzistentně dodržovat skrývání
-      citlivých údajů (Redact Secrets) ani viditelnost entit, protože jsou považovány
-      za nástroje typu únikového východu (escape-hatch). VYŽADUJE, aby hlavní přepínač
-      „Enable beta features“ výše (a ve webovém rozhraní) byl zapnutý – jinak je tento
-      dílčí příznak za běhu ignorován bez ohledu na svou hodnotu.
+      klíče nejvyšší úrovně v souborech configuration.yaml a package. Jsou povoleny
+      pouze klíče z bílé listiny (např. template, sensor, command_line, mqtt, knx);
+      základní klíče jako homeassistant a http jsou blokovány. Každá úprava ověří
+      syntaxi YAML, provede kontrolu konfigurace a vytvoří automatickou zálohu. Každý
+      zápis provede načtení, které má Home Assistant pro daný klíč k dispozici; klíč,
+      který jej nemá, vyžaduje úplný restart HA. Známá omezení naleznete v souboru
+      docs/beta.md. Pokud jsou k dispozici, je třeba upřednostnit vyhrazené nástroje
+      (automatizace, skripty, scény, pomocníci, šablonové senzory). Nástroje pro přímý
+      přístup k souborům nemusí konzistentně dodržovat funkci Redact Secrets nebo
+      viditelnost entit, protože se jedná o nástroje typu únikové cesty. VYŽADUJE,
+      aby byl hlavní přepínač "Enable beta features" výše (a ve webovém rozhraní)
+      zapnutý — jinak bude tento dílčí příznak za běhu ignorován bez ohledu na jeho
+      hodnotu zde.
   enable_yaml_edit_confirm:
     name: Vyžadovat potvrzení pro úpravy YAML (náhled rozdílů)
     description: 'Podpřepínač úprav konfigurace YAML, VE VÝCHOZÍM NASTAVENÍ ZAPNUTO
@@ -165,26 +166,26 @@ configuration:
       aby se nezáměrné změny mimo požadovanou úpravu zachytily dříve, než se dostanou
       na disk (problém #1720). Vypněte pouze pro úsporu jedné zpáteční cesty na úpravu.'
   enable_yaml_packages_automation:
-    name: Povolit automatizaci v packages/*.yaml
-    description: Podpřepínač úprav konfigurace YAML. Když je zapnuto, ha_config_set_yaml
-      přijímá yaml_path='automation' uvnitř packages/*.yaml. Když je vypnuto, volání
-      je odmítnuto jak na straně klienta, tak na straně serveru. Nástroj v režimu
-      úložiště (ha_config_set_automation) není ovlivněn. Výchozí stav je VYPNUTO;
-      platí pouze, když je zapnuto také "Enable YAML config editing" výše.
+    name: Povolit automatizaci v souborech balíčků
+    description: Dílčí přepínač úprav YAML konfigurace. Pokud je zapnutý, ha_config_set_yaml
+      přijímá yaml_path='automation' uvnitř souborů balíčků. Pokud je vypnutý, volání
+      je odmítnuto. Nástroj v režimu úložiště (ha_config_set_automation) není ovlivněn.
+      Ve výchozím nastavení VYPNUTO; projevuje se pouze tehdy, když je zapnutá i možnost
+      "Enable YAML config editing" výše.
   enable_yaml_packages_script:
-    name: Povolit skript v packages/*.yaml
-    description: Podpřepínač úprav konfigurace YAML. Když je zapnuto, ha_config_set_yaml
-      přijímá yaml_path='script' uvnitř packages/*.yaml. Když je vypnuto, volání je
-      odmítnuto jak na straně klienta, tak na straně serveru. Nástroj v režimu úložiště
-      (ha_config_set_script) není ovlivněn. Výchozí stav VYPNUTO; platí pouze tehdy,
-      když je zapnuto i výše uvedené "Povolit úpravy konfigurace YAML".
+    name: Povolit skript v souborech balíčků
+    description: Dílčí přepínač úprav YAML konfigurace. Pokud je zapnutý, ha_config_set_yaml
+      přijímá yaml_path='script' uvnitř souborů balíčků. Pokud je vypnutý, volání
+      je odmítnuto. Nástroj v režimu úložiště (ha_config_set_script) není ovlivněn.
+      Ve výchozím nastavení VYPNUTO; projevuje se pouze tehdy, když je zapnutá i možnost
+      "Enable YAML config editing" výše.
   enable_yaml_packages_scene:
-    name: Povolit scénu v packages/*.yaml
-    description: Podpřepínač úpravy konfigurace YAML. Když je zapnuto, ha_config_set_yaml
-      přijímá yaml_path='scene' uvnitř packages/*.yaml. Když je vypnuto, volání je
-      odmítnuto jak na straně klienta, tak na straně serveru. Nástroj v režimu úložiště
-      (ha_config_set_scene) není ovlivněn. Výchozí stav VYPNUTO; platí pouze tehdy,
-      když je také zapnuto „Povolit úpravy konfigurace YAML“ výše.
+    name: Povolit scénu v souborech balíčků
+    description: Dílčí přepínač úprav YAML konfigurace. Pokud je zapnutý, ha_config_set_yaml
+      přijímá yaml_path='scene' uvnitř souborů balíčků. Pokud je vypnutý, volání je
+      odmítnuto. Nástroj v režimu úložiště (ha_config_set_scene) není ovlivněn. Ve
+      výchozím nastavení VYPNUTO; projevuje se pouze tehdy, když je zapnutá i možnost
+      "Enable YAML config editing" výše.
   enable_lite_docstrings:
     name: Povolit zjednodušené docstringy nástrojů (beta)
     description: 'Funkce v beta verzi. Nahrazuje dokumentační řetězce u 15 náročných

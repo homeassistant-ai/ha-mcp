@@ -146,18 +146,19 @@ configuration:
   enable_yaml_config_editing:
     name: Omogući uređivanje YAML konfiguracije (beta)
     description: Beta funkcija. Omogućava AI asistentima da dodaju, zamenjuju ili
-      uklanjaju ključeve najvišeg nivoa u configuration.yaml i packages/*.yaml. Dozvoljeni
-      su samo ključevi sa bele liste (npr. template, sensor, command_line, mqtt, knx);
-      glavni ključevi poput homeassistant, http i recorder su blokirani. Svaka izmena
-      provera YAML sintaksu, pokreće proveru konfiguracije i pravi automatsku rezervnu
-      kopiju. Za primenu izmena na većini ključeva potrebno je potpuno ponovno pokretanje
-      HA. Pogledajte docs/beta.md za poznata ograničenja. Kada su dostupni, prednost
-      treba dati namenskim alatima (automatizacije, skripte, scene, pomoćnici, senzori
-      šablona). Alati za direktan pristup datotekama možda neće dosledno poštovati
-      opciju „Redact Secrets” ili vidljivost entiteta, jer se smatraju alatima tipa
-      „izlaz u nuždi” (escape-hatch). ZAHTEVA da glavni prekidač „Enable beta features”
-      iznad (i u veb interfejsu) bude uključen — u suprotnom se ova podopcija ignoriše
-      u radu bez obzira na njenu vrednost ovde.
+      uklanjaju ključeve nivoa korena u fajlu configuration.yaml i paketskim fajlovima.
+      Dozvoljeni su samo beli ključevi (npr. template, sensor, command_line, mqtt,
+      knx); osnovni ključevi poput homeassistant i http su blokirani. Svaka izmena
+      proverava YAML sintaksu, pokreće proveru konfiguracije i pravi automatsku rezervnu
+      kopiju. Svaki upis pokreće ponovna učitavanja koja Home Assistant ima za taj
+      ključ; ključ koji ih nema zahteva potpuno ponovno pokretanje za HA. Pogledajte
+      docs/beta.md za poznata ograničenja. Namenski alati (automatizacije, skripte,
+      scene, pomoćnici, senzori šablona) treba da imaju prednost kada su dostupni.
+      Alati za direktan pristup fajlovima možda neće dosledno poštovati sakrivanje
+      tajni (Redact Secrets) ili vidljivost entiteta, pošto se smatraju alatima u
+      stilu izlaza u nuždi. ZAHTEVA da glavni prekidač „Omogući beta funkcije” iznad
+      (i u veb interfejsu) bude uključen — u suprotnom se ovaj podprekidač ignoriše
+      u toku izvršavanja bez obzira na vrednost ovde.
   enable_yaml_edit_confirm:
     name: Zahtevaj potvrdu za YAML izmene (pregled razlika)
     description: 'Podprekidač za uređivanje YAML konfiguracije, UKLJUČENO podrazumevano
@@ -168,29 +169,26 @@ configuration:
       (problem #1720). Isključite samo da biste uštedeli jedno kružno putovanje (round-trip)
       po izmeni.'
   enable_yaml_packages_automation:
-    name: Dozvoli automatizaciju u packages/*.yaml
-    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključeno,
-      ha_config_set_yaml prihvata yaml_path='automation' unutar packages/*.yaml. Kada
-      je isključeno, poziv se odbija i na strani klijenta i na strani servera. Alat
-      režima skladištenja (ha_config_set_automation) nije pogođen. Podrazumevano ISKLJUČENO;
-      stupa na snagu samo kada je opcija "Omogući uređivanje YAML konfiguracije" iznad
-      takođe uključena.
+    name: Dozvoli automatizaciju u paketskim fajlovima
+    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
+      prihvata yaml_path='automation' unutar paketskih fajlova. Kada je isključen,
+      poziv se odbija. Alat režima skladištenja (ha_config_set_automation) nije pogođen.
+      Podrazumevano ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje
+      YAML konfiguracije” iznad takođe uključeno.
   enable_yaml_packages_script:
-    name: Dozvoli skriptu u packages/*.yaml
-    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključeno,
-      ha_config_set_yaml prihvata yaml_path='script' unutar packages/*.yaml. Kada
-      je isključeno, poziv se odbija i na strani klijenta i na strani servera. Alat
-      režima skladištenja (ha_config_set_script) nije pogođen. Podrazumevano ISKLJUČENO;
-      stupa na snagu samo kada je opcija "Omogući uređivanje YAML konfiguracije" iznad
-      takođe uključena.
+    name: Dozvoli skriptu u paketskim fajlovima
+    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
+      prihvata yaml_path='script' unutar paketskih fajlova. Kada je isključen, poziv
+      se odbija. Alat režima skladištenja (ha_config_set_script) nije pogođen. Podrazumevano
+      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije”
+      iznad takođe uključeno.
   enable_yaml_packages_scene:
-    name: Dozvoli scenu u packages/*.yaml
-    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključeno,
-      ha_config_set_yaml prihvata yaml_path='scene' unutar packages/*.yaml. Kada je
-      isključeno, poziv se odbija i na strani klijenta i na strani servera. Alat režima
-      skladištenja (ha_config_set_scene) nije pogođen. Podrazumevano ISKLJUČENO; stupa
-      na snagu samo kada je opcija "Omogući uređivanje YAML konfiguracije" iznad takođe
-      uključena.
+    name: Dozvoli scenu u paketskim fajlovima
+    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
+      prihvata yaml_path='scene' unutar paketskih fajlova. Kada je isključen, poziv
+      se odbija. Alat režima skladištenja (ha_config_set_scene) nije pogođen. Podrazumevano
+      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije”
+      iznad takođe uključeno.
   enable_lite_docstrings:
     name: Omogući lake docstring-ove alata (beta)
     description: 'Beta funkcija. Zamenjuje docstring-ove na 15 teških ha-mcp alata
