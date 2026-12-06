@@ -33,6 +33,9 @@ _CHANGELOG_FILES = (
 )
 # Shorter than this, a changelog file is a placeholder rather than notes.
 _MIN_CHANGELOG_LENGTH = 50
+# Longer notes are cut to their head, so a whole changelog (an app's changelog
+# ran to 338,590 characters, #3301) cannot make the field larger than this.
+MAX_RELEASE_NOTES_LENGTH = 40_000
 
 
 def _rate_limited(response: httpx.Response) -> bool:
@@ -46,11 +49,25 @@ def http_problem(what: str, response: httpx.Response) -> str:
     return problem
 
 
-def entity_release_notes(result: dict[str, Any]) -> dict[str, Any]:
-    """Core's answer as ``release_notes`` plus each other non-empty field
-    (the translated ``messages``) under a ``release_notes_`` prefix."""
+def _capped(notes: str | None) -> dict[str, Any]:
+    """``release_notes``; past the limit only its head, and ``warnings`` says so."""
+    if not notes or len(notes) <= MAX_RELEASE_NOTES_LENGTH:
+        return {"release_notes": notes}
     return {
-        "release_notes": result.get("release_notes"),
+        "release_notes": notes[:MAX_RELEASE_NOTES_LENGTH],
+        "warnings": [
+            f"release_notes holds the first {MAX_RELEASE_NOTES_LENGTH:,} of "
+            f"{len(notes):,} characters."
+        ],
+    }
+
+
+def entity_release_notes(result: dict[str, Any]) -> dict[str, Any]:
+    """Core's answer as ``release_notes`` (cut, see ``_capped``) plus each other
+    non-empty field (the translated ``messages``) under a ``release_notes_``
+    prefix; when cut, also ``warnings``, for the caller's top-level warnings."""
+    return {
+        **_capped(result.get("release_notes")),
         **{
             f"release_notes_{key}": value
             for key, value in result.items()
@@ -70,6 +87,7 @@ async def release_notes_fields(
     """Core's release notes for the entity, else GitHub's, else a hint, with
     the other fields of Core's answer (``release_notes_messages``) either way;
     Core's refusal (other than having no notes) as ``release_notes_error``.
+    Notes past the limit are cut, with a ``warnings`` entry (``_capped``).
     """
     reply = await _core_release_notes(client, entity_id, language)
     fields: dict[str, Any] = {}
@@ -97,7 +115,8 @@ async def release_notes_fields(
     problems: list[str] = []
     found = await _github_release_notes(release_url, core_version, problems)
     if found:
-        fields["release_notes"], fields["release_notes_source"] = found
+        notes, source = found
+        fields.update(_capped(notes), release_notes_source=source)
     else:
         fields["release_notes_hint"] = _hint(release_url, problems)
     return fields
