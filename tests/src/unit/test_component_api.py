@@ -353,6 +353,26 @@ async def test_without_an_enabled_entry_no_component_is_installed(
     assert await get_component_caps(component_core_client) is None
 
 
+async def test_a_failed_entry_read_is_not_an_absent_component(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The config-entry read gets no answer: nothing says the component is
+    gone, so the caps that worked stay and the next call probes again."""
+    await _installed(hass)
+    working = await get_component_caps(component_core_client)
+    _component_not_set_up(hass, WS_INFO)
+    await _restart_core(component_core_client)
+
+    component_core_client.list_config_entries = AsyncMock(  # type: ignore[method-assign]
+        side_effect=HomeAssistantConnectionError("connection lost")
+    )
+    during = await get_component_caps(component_core_client, strict=True)
+    component_commands.async_register_commands(hass)
+
+    assert during is working
+    assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
+
+
 async def test_a_command_the_component_does_not_advertise_is_not_sent(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

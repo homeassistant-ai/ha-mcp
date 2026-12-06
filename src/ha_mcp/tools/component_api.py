@@ -381,16 +381,16 @@ def _parse_caps(response: Any) -> ComponentCaps | None:
 
 async def _entry_set_up(client: Any) -> bool:
     """Whether Core holds an enabled ``ha_mcp_tools`` config entry: the
-    component is installed, whether or not its commands answer."""
+    component is installed, whether or not its commands answer. A Core
+    without the config-entries API (404) has none; any other failure of the
+    read raises, since it shows neither."""
     try:
-        entries = await client._request(
-            "GET", "/config/config_entries/entry", params={"domain": "ha_mcp_tools"}
-        )
-    except HomeAssistantAPIError:
+        entries = await client.list_config_entries(domain="ha_mcp_tools")
+    except HomeAssistantAPIError as exc:
+        if exc.status_code != 404:
+            raise
         return False
-    return isinstance(entries, list) and any(
-        isinstance(entry, dict) and not entry.get("disabled_by") for entry in entries
-    )
+    return any(not entry.get("disabled_by") for entry in entries)
 
 
 def _after_failed_probe(

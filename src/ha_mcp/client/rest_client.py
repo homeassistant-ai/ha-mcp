@@ -1719,10 +1719,16 @@ class HomeAssistantClient:
             }
         )
 
-    async def list_config_entries(self) -> list[dict[str, Any]]:
-        """List all config entries from Home Assistant."""
+    async def list_config_entries(
+        self, domain: str | None = None
+    ) -> list[dict[str, Any]]:
+        """List Home Assistant's config entries, of one ``domain`` when given."""
         logger.debug("Listing Home Assistant config entries")
-        entries: Any = await self._request("GET", "/config/config_entries/entry")
+        entries: Any = await self._request(
+            "GET",
+            "/config/config_entries/entry",
+            params={"domain": domain} if domain else None,
+        )
         if not isinstance(entries, list):
             raise HomeAssistantAPIError(
                 "Unexpected response format from config entries API",
