@@ -374,8 +374,8 @@ async function policyLoadPending() {
   ), {repeat: true});
   list.innerHTML = pending.map(p => (
     '<div class="policy-pending-card" data-pending-token="' + escapeHtml(p.token) + '">' +
-    '<strong>' + escapeHtml(p.tool_name) + '</strong>' +
-    '<pre class="policy-pending-args">' +
+    '<strong id="policy-pending-tool-' + escapeHtml(p.token) + '">' + escapeHtml(p.tool_name) + '</strong>' +
+    '<pre class="policy-pending-args" tabindex="0" aria-labelledby="policy-pending-tool-' + escapeHtml(p.token) + '">' +
     escapeHtml(JSON.stringify(p.args, null, 2)) + '</pre>' +
     '<div class="policy-pending-expires">' + escapeHtml(policyPendingExpiry(p)) + '</div>' +
     '<div class="policy-pending-actions">' +
