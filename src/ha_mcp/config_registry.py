@@ -24,6 +24,7 @@ __all__ = [
     "ADVANCED_SETTINGS_FIELDS",
     "BACKUP_OVERRIDE_FIELDS",
     "BETA_FEATURE_FIELDS",
+    "EXTERNAL_ONLY_FEATURE_FIELDS",
     "FEATURE_FLAG_FIELDS",
     "SETTING_BOUNDS",
     "ADVANCED_SETTINGS_BOUNDS",
@@ -179,6 +180,11 @@ def _ftype(field: FieldInfo) -> RegistryFieldType:
 FEATURE_FLAG_FIELDS: tuple[FeatureFlagField, ...] = tuple(
     FeatureFlagField(name, _env(field), _ftype(field))
     for name, field, _setting in _settings_of("feature")
+)
+
+# Feature flags the embedded server does not offer (``Setting.external_only``).
+EXTERNAL_ONLY_FEATURE_FIELDS: frozenset[str] = frozenset(
+    name for name, _field, setting in _settings_of("feature") if setting.external_only
 )
 
 # Beta sub-flags gated by ``enable_beta_features``. Consumed by the master

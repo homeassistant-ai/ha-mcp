@@ -74,6 +74,9 @@ class Setting:
     # Gated by the ``enable_beta_features`` master toggle.
     beta: bool = False
     app: AppOption | None = None
+    # Only an app, Docker or standalone server offers it: the embedded
+    # server's settings page and settings tool leave it out.
+    external_only: bool = False
     restart_required: bool = False
     # Inclusive bounds. ``off_value`` is a value outside them that means off.
     range: tuple[float, float] | None = None

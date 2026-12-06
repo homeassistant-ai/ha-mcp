@@ -98,6 +98,12 @@ configuration:
       напишите app_slug:name да бисте га ограничили на једну апликацију. Именовање
       групе опција обухвата сваку опцију у њој. Користи се само док је опција Редиговање
       тајни укључена. Подразумевано је празно.
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: 'When the ha_mcp_tools component is installed but outdated or fails
+      a command, fall back to the routes for installations without the component instead
+      of returning an error. Off by default: update the component instead. Has no
+      effect on the in-Home-Assistant server.'
   ipv6_allowed_networks:
     name: Додатне дозвољене IPv6 мреже
     description: 'IPv6 клијенти приступају сопственом порту овог сервера само из локалне

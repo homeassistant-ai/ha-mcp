@@ -116,6 +116,16 @@
     "always": true
   },
   {
+    "key": "legacy_component_fallback",
+    "group": null,
+    "env": "LEGACY_COMPONENT_FALLBACK",
+    "type": "bool",
+    "default": false,
+    "range": null,
+    "choices": null,
+    "always": true
+  },
+  {
     "key": "ipv6_allowed_networks",
     "group": null,
     "env": "IPV6_ALLOWED_NETWORKS",

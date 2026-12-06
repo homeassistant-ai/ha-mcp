@@ -1664,7 +1664,7 @@ class DashboardConfigTools:
         ] = None,
         describe: Annotated[
             bool,
-            Field(description="Return card_type's fields from HA's card editor"),
+            Field(description="Return card_type's editor form from HA's frontend"),
         ] = False,
     ) -> dict[str, Any] | ToolResult:
         """Get Lovelace dashboards: list them, read one config, or search their cards.
@@ -1678,13 +1678,12 @@ class DashboardConfigTools:
         - Any of query / entity_id / card_type / heading searches cards and
           header cards, AND-ing the criteria, in url_path or, when it is
           omitted, every storage dashboard. View badges answer entity_id and
-          query, and heading excludes them.
-          Cards nested at any depth count, including
-          custom cards' own keys such as groups[].cards[].card. Nesting is
-          found heuristically, under the keys cards, card, custom_fields and
-          states; a card under any other key is read only as its parent's
-          text, by query. Each match has a
-          jq_path and a python_path to append to `config` in
+          query, and heading excludes them. Cards nested at any depth count,
+          including custom cards' own keys such as groups[].cards[].card.
+          Nesting is found heuristically, under the keys cards, card,
+          custom_fields and states; a card under any other key is read only
+          as its parent's text, by query. Each match has a jq_path and a
+          python_path to append to `config` in
           ha_config_set_dashboard(python_transform=...), e.g.
           f'config{m["python_path"]}["icon"] = "mdi:x"'. Each match carries its
           dashboard's url_path and config_hash; a one-dashboard search also
@@ -1708,8 +1707,9 @@ class DashboardConfigTools:
         - Find cards by entity (wildcards allowed): ha_config_get_dashboard(url_path="my-dash", entity_id="sensor.temperature_*")
         - Find heading: ha_config_get_dashboard(url_path="my-dash", heading="Climate", card_type="heading")
         - Which dashboards use an entity: ha_config_get_dashboard(query="light.bedroom")
-        - Fields of a card type before writing one (omit card_type to list types):
-          ha_config_get_dashboard(card_type="tile", describe=True)
+        - A card type's editor form (omit card_type to list types; an unnamed or
+          flatten group's fields sit at the card's top level, a named group's
+          under its name): ha_config_get_dashboard(card_type="tile", describe=True)
         """
         if describe:
             return await describe_card_response(self._client, card_type)

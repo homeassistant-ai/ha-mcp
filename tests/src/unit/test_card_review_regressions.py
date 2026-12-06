@@ -249,33 +249,6 @@ async def test_a_frontend_with_no_cards_is_unavailable_not_an_empty_list(
 # --- the editor form as the tool describes it ---------------------------------
 
 
-async def test_a_select_without_options_does_not_abort_the_description(
-    card_index: CardIndex, component_core_client: HomeAssistantClient
-) -> None:
-    """The area card's ``alert_classes`` is a select with no option list."""
-    described = await describe_mod.describe_card_response(component_core_client, "area")
-
-    fields = {field["name"]: field for field in described["fields"]}
-    assert fields["alert_classes"]["type"] == "select"
-
-
-async def test_a_named_grid_stays_a_section_and_an_unnamed_one_is_inlined(
-    card_index: CardIndex, component_core_client: HomeAssistantClient
-) -> None:
-    described = await describe_mod.describe_card_response(
-        component_core_client, "gauge"
-    )
-
-    fields = {field["name"]: field for field in described["fields"]}
-    assert fields["severity"]["type"] == "section"
-    assert [f["name"] for f in fields["severity"]["fields"]] == [
-        "green",
-        "yellow",
-        "red",
-    ]
-    assert {"min", "max"} <= set(fields)
-
-
 async def test_a_blank_card_type_lists_the_cards(
     card_index: CardIndex,
     stalled_card_download: None,

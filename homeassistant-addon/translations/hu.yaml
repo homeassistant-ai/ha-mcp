@@ -108,6 +108,12 @@ configuration:
       egyetlen alkalmazásra szeretné korlátozni. Beállításcsoport megnevezése az abban
       lévő összes beállításra kiterjed. Csak a Titkok elrejtése (Redact Secrets) bekapcsolt
       állapotában használatos. Alapértelmezés szerint üres.
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: 'When the ha_mcp_tools component is installed but outdated or fails
+      a command, fall back to the routes for installations without the component instead
+      of returning an error. Off by default: update the component instead. Has no
+      effect on the in-Home-Assistant server.'
   ipv6_allowed_networks:
     name: További engedélyezett IPv6-hálózatok
     description: 'Az IPv6-kliensek csak a helyi hálózatról érik el a szerver saját

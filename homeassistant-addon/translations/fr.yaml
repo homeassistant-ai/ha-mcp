@@ -107,6 +107,12 @@ configuration:
       pour le limiter à une seule application. Nommer un groupe d'options couvre toutes
       les options qu'il contient. Utilisé uniquement lorsque l'option Masquer les
       secrets est active. Vide par défaut.
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: 'When the ha_mcp_tools component is installed but outdated or fails
+      a command, fall back to the routes for installations without the component instead
+      of returning an error. Off by default: update the component instead. Has no
+      effect on the in-Home-Assistant server.'
   ipv6_allowed_networks:
     name: Réseaux IPv6 supplémentaires autorisés
     description: 'Les clients IPv6 atteignent le port propre de ce serveur uniquement

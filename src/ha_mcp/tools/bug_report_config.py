@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 _CONFIG_TOGGLE_FIELDS: tuple[str, ...] = (
     "enable_beta_features",
     "read_only_mode",
+    "legacy_component_fallback",
     "enable_tool_security_policies",
     "enable_websocket",
     "enable_dashboard_partial_tools",

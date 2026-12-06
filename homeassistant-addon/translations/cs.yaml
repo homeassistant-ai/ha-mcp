@@ -99,6 +99,12 @@ configuration:
       platí pro každou aplikaci; zápisem app_slug:name jej omezíte na jednu aplikaci.
       Pojmenování skupiny možností zahrnuje každou možnost v ní. Používá se pouze
       tehdy, když je zapnuto Skrýt tajné údaje. Ve výchozím nastavení prázdné.
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: 'When the ha_mcp_tools component is installed but outdated or fails
+      a command, fall back to the routes for installations without the component instead
+      of returning an error. Off by default: update the component instead. Has no
+      effect on the in-Home-Assistant server.'
   ipv6_allowed_networks:
     name: Další povolené sítě IPv6
     description: 'Klienti IPv6 přistupují k vlastnímu portu tohoto serveru pouze z
