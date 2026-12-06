@@ -155,7 +155,7 @@ def _config_entry_row(
     ``config_entries/get`` and REST entry list send, so every field Core adds
     reaches the caller unchanged; a ``supports_*`` property that raises fails
     Core's own ``config_entries/get`` the same way. Core withholds ``unique_id``
-    from every config-entry endpoint, and the reconfigure identity anchors need it.
+    from every config-entry endpoint.
     """
     # An ``orjson.Fragment`` exposes no bytes; serializing it yields them.
     row: dict[str, Any] = json.loads(json_bytes(entry.as_json_fragment))

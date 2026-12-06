@@ -26,8 +26,8 @@ from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 async def tools(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> AsyncIterator[HelperConfigTools]:
-    # ``config`` serves the registry commands.
-    for domain in ("config", "input_boolean", "input_datetime", "tag"):
+    # ``config`` serves the registry commands, ``llm`` Core's flow tools.
+    for domain in ("config", "llm", "input_boolean", "input_datetime", "tag"):
         assert await async_setup_component(hass, domain, {})
     yield HelperConfigTools(component_core_client)
     await hass.async_block_till_done()
@@ -103,31 +103,33 @@ async def test_an_input_datetime_without_date_or_time_is_cores_to_refuse(
     ],
     ids=["storage", "flow"],
 )
-async def test_a_name_core_would_number_after_an_existing_helper_is_refused(
+async def test_a_name_core_numbers_after_an_existing_helper_is_reported(
     hass: HomeAssistant,
     tools: HelperConfigTools,
     first: dict[str, Any],
     second: dict[str, Any],
 ) -> None:
     """A name that differs only in case or punctuation gets the same id from
-    Core, which would create ``..._2`` beside the helper the caller meant."""
-    await tools.ha_config_set_helper(**first)
+    Core, which creates ``..._2`` beside the existing helper: the result names
+    that helper."""
+    existing = await tools.ha_config_set_helper(**first)
 
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_config_set_helper(**second)
+    created = await tools.ha_config_set_helper(**second)
 
-    error = json.loads(str(exc_info.value))
-    assert "already exists" in error["error"]["message"]
+    existing_id = existing.get("entry_id") or existing["data"]["id"]
+    assert any(
+        f"'{existing_id}'" in w and "second one" in w for w in created["warnings"]
+    )
     domain = "sensor" if first["helper_type"] == "template" else "input_boolean"
-    assert len(hass.states.async_entity_ids(domain)) == 1
+    assert len(hass.states.async_entity_ids(domain)) == 2
 
 
 @pytest.mark.parametrize(
-    ("domain", "yaml", "name"),
+    ("domain", "yaml", "name", "config"),
     [
-        ("person", [{"id": "pat1", "name": "Yaml Pat"}], "yaml pat"),
-        ("input_boolean", {"yaml_flag": None}, "Yaml Flag"),
-        ("zone", [], "Home"),
+        ("person", [{"id": "pat1", "name": "Yaml Pat"}], "yaml pat", None),
+        ("input_boolean", {"yaml_flag": None}, "Yaml Flag", None),
+        ("zone", [], "Home", {"latitude": 52.1, "longitude": 4.3}),
     ],
     ids=["a YAML person", "a YAML input_boolean", "Core's own home zone"],
 )
@@ -137,21 +139,25 @@ async def test_a_helper_that_is_not_stored_is_found_as_a_duplicate(
     domain: str,
     yaml: Any,
     name: str,
+    config: dict[str, Any] | None,
 ) -> None:
     """Core numbers a new helper's entity after any entity of that id. One
     defined in YAML, or the home zone Core makes itself, is not among the
-    stored helpers."""
+    stored helpers, and the warning says this tool cannot update it."""
     assert await async_setup_component(hass, domain, {domain: yaml})
+
     before = hass.states.async_entity_ids(domain)
 
-    with pytest.raises(ToolError) as exc_info:
-        await HelperConfigTools(component_core_client).ha_config_set_helper(
-            helper_type=domain, name=name
-        )
+    created = await HelperConfigTools(component_core_client).ha_config_set_helper(
+        helper_type=domain, name=name, config=config
+    )
+    await hass.async_block_till_done()
 
-    message = json.loads(str(exc_info.value))["error"]["message"]
-    assert "already exists" in message and "not a stored helper" in message
-    assert hass.states.async_entity_ids(domain) == before
+    assert any(
+        "second one" in w and "defined in YAML" in w for w in created["warnings"]
+    )
+    after = hass.states.async_entity_ids(domain)
+    assert set(before) < set(after) and len(after) == len(before) + 1, after
 
 
 async def test_an_id_core_has_reserved_is_found_after_its_entity_was_renamed(
@@ -168,20 +174,22 @@ async def test_an_id_core_has_reserved_is_found_after_its_entity_was_renamed(
     )
     await hass.async_block_till_done()
 
-    with pytest.raises(ToolError) as exc_info:
-        await HelperConfigTools(component_core_client).ha_config_set_helper(
-            helper_type="input_boolean", name="Yaml Flag"
-        )
+    created = await HelperConfigTools(component_core_client).ha_config_set_helper(
+        helper_type="input_boolean", name="Yaml Flag"
+    )
+    await hass.async_block_till_done()
 
-    assert "not a stored helper" in json.loads(str(exc_info.value))["error"]["message"]
-    assert hass.states.async_entity_ids("input_boolean") == ["input_boolean.renamed"]
+    assert any("defined in YAML" in w for w in created["warnings"])
+    assert sorted(hass.states.async_entity_ids("input_boolean")) == sorted(
+        [created["entity_id"], "input_boolean.renamed"]
+    ), created
 
 
 async def test_without_the_component_a_create_says_what_went_unchecked(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """Which names Core numbers is Core's slugify, read through the component.
-    Without it only an exact name is refused, and the response says so."""
+    Without it only an exact name is looked for, and the response says so."""
     for domain in ("config", "input_boolean"):
         assert await async_setup_component(hass, domain, {})
 

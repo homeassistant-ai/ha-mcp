@@ -1,14 +1,23 @@
 """Repairs issues for ``ha_manage_updates``: ignore, un-ignore and fix."""
 
-from typing import Any, NoReturn
+from typing import Any
 
-from ..client.repair_flows import start_repair_flow
-from ..client.rest_client import HomeAssistantAPIError
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
-from .config_entry_flow_errors import _parse_flow_api_error
-from .helpers import core_error_message, raise_tool_error, ws_failure_code
-from .integration_flow_steps import FlowTarget, drive_flow
+from .helpers import (
+    core_error_message,
+    raise_tool_error,
+    validate_identifier_not_empty,
+    ws_failure_code,
+)
+from .integration_flow_steps import (
+    FlowOutcome,
+    FlowTarget,
+    abort_flow,
+    advance_flow,
+    step_response,
+    unsent_answers_warning,
+)
 
 # Core's code for an issue its registry does not hold.
 _UNKNOWN_ISSUE = "unknown_issue"
@@ -106,57 +115,46 @@ def _refuse_component_issue(domain: str, issue_id: str) -> None:
     )
 
 
-async def _issue_strings(
-    client: Any, domain: str, issue_id: str
-) -> tuple[str, dict[str, Any] | None, list[str]]:
-    """Where the issue's fix flow texts live and what fills them, as the
-    frontend reads them from the issue Core lists: its translation_key (else
-    its issue_id) and translation_placeholders, plus a warning when Core does
-    not list it."""
-    reply = await client.send_websocket_message({"type": "repairs/list_issues"})
-    issues = (reply.get("result") or {}).get("issues") if reply.get("success") else None
-    for issue in issues or []:
-        if issue.get("domain") == domain and issue.get("issue_id") == issue_id:
-            return (
-                issue.get("translation_key") or issue_id,
-                issue.get("translation_placeholders"),
-                [],
-            )
-    return (
-        issue_id,
-        None,
-        [
-            f"Home Assistant's Repairs list does not show {domain}/{issue_id}, "
-            "so the fix flow's texts were read under its issue_id, without the "
-            "issue's placeholders"
-        ],
-    )
+# How a caller goes on with the flow Core hands a fix over to.
+_CONTINUE_NEXT_FLOW = (
+    "Home Assistant handed the fix over to another flow: next_flow ([flow "
+    "type, flow_id]), or new_flows (Home Assistant's record of each flow that "
+    "appeared during the call; same_target marks one of this integration or "
+    "entry, any other may be unrelated). Continue a config flow with ha_set_integration (the "
+    "integration's domain, or the entry's entry_id for its reauth flow), an "
+    "options flow with ha_set_integration and that entry_id, a subentry flow "
+    "with ha_config_set_helper(helper_type='config_subentry'), or continue it "
+    "in Home Assistant's UI."
+)
 
 
-def _raise_start_refused(
-    domain: str, issue_id: str, err: HomeAssistantAPIError
-) -> NoReturn:
-    # Core answers 400 for an issue it does not hold or that is not fixable,
-    # and 404 when no flow was created.
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.RESOURCE_NOT_FOUND
-            if err.status_code == 404
-            else ErrorCode.SERVICE_CALL_FAILED,
-            f"Home Assistant did not start the fix flow of {domain}/{issue_id}: "
-            f"{_parse_flow_api_error(err)['message']}",
-            suggestions=[
-                "Check domain, issue_id and is_fixable in ha_get_overview's "
-                "repairs; an issue that is not fixable has no fix flow "
-                "(ignore_repair dismisses it)."
-            ],
-            context={
-                "domain": domain,
-                "issue_id": issue_id,
-                "status_code": err.status_code,
-            },
-        )
-    )
+def _finished(target: FlowTarget, outcome: FlowOutcome) -> dict[str, Any]:
+    """A fix flow that ended in ``create_entry`` (Core deleted the issue) or
+    handed over to another flow."""
+    step = outcome.step
+    fixed = step.get("type") == "create_entry"
+    response: dict[str, Any] = {
+        "success": True,
+        "domain": target.domain,
+        "issue_id": target.issue_id,
+        "fixed": fixed,
+        "step": step,
+        "message": "Home Assistant fixed the issue and removed it from Repairs."
+        if fixed
+        else "The fix flow ended without fixing the issue.",
+    }
+    if next_flow := step.get("next_flow"):
+        response["next_flow"] = next_flow
+    if outcome.new_flows:
+        response["new_flows"] = outcome.new_flows
+    if next_flow or outcome.new_flows:
+        response["message"] += " " + _CONTINUE_NEXT_FLOW
+    warnings = list(outcome.warnings)
+    if outcome.unsent:
+        warnings.append(unsent_answers_warning(outcome.unsent))
+    if warnings:
+        response["warnings"] = warnings
+    return response
 
 
 async def fix_repair(
@@ -172,35 +170,21 @@ async def fix_repair(
     [item] = _repair_items("fix_repair", repairs)
     domain, issue_id = item["domain"], item["issue_id"]
     _refuse_component_issue(domain, issue_id)
-    warnings: list[str] = []
     target = FlowTarget("repair", domain, issue_id=issue_id)
-    if not abort:
-        key, placeholders, warnings = await _issue_strings(client, domain, issue_id)
-        target = FlowTarget(
-            "repair",
-            domain,
-            issue_id=issue_id,
-            strings_key=key,
-            placeholders=placeholders,
+    if abort:
+        flow_id = validate_identifier_not_empty(
+            flow_id,
+            "flow_id",
+            message="abort=True needs the flow_id of the flow to end",
         )
-
-    async def start() -> dict[str, Any]:
-        try:
-            return await start_repair_flow(client, domain, issue_id)
-        except HomeAssistantAPIError as err:
-            if err.status_code not in (400, 404):
-                raise
-            _raise_start_refused(domain, issue_id, err)
-
-    response = await drive_flow(
-        client,
-        target,
-        flow_id=flow_id,
-        config=config,
-        menu_choice=menu_choice,
-        abort=abort,
-        start=start,
+        return await abort_flow(client, target, flow_id)
+    outcome = await advance_flow(
+        client, target, flow_id=flow_id, config=config, menu_choice=menu_choice
     )
-    if warnings:
-        response.setdefault("warnings", []).extend(warnings)
-    return response
+    if outcome.is_open:
+        return {
+            "domain": domain,
+            "issue_id": issue_id,
+            **await step_response(client, target, outcome),
+        }
+    return _finished(target, outcome)

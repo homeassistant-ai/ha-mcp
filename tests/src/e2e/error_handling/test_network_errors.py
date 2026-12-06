@@ -17,6 +17,7 @@ from ..utilities.assertions import (
     _parse_error_result,
     parse_mcp_result,
 )
+from ..utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -644,15 +645,11 @@ class TestErrorHandling:
                 f"batch containing invalid entities: {mixed_bulk_result}"
             )
             mixed_bulk_data = parse_mcp_result(mixed_bulk_result)
-            # The BATCH SHAPE is what routes this call to the LEGACY
-            # dispatch path, independent of whether a valid entity is in
-            # it: _build_service_call keeps each entity's own domain, so
-            # the fabricated IDs resolve to unknown services
-            # (nonexistent.turn_on), the component runs all guards before
-            # any dispatch and the whole frame raises, and
-            # _bulk_via_component treats that as a fallback signal — so
-            # legacy serves the batch and any dispatched entity gets a
-            # polling handle.
+            # The fabricated IDs resolve to unknown services
+            # (nonexistent.turn_on). With the component, each fails on its
+            # own operation and the batch is confirmed in the component's
+            # frame (no polling handles); without it, the REST route serves
+            # the batch and each dispatched entity gets a polling handle.
             #
             # Value-check the per-item contract on the response: the
             # valid entities succeed and both fabricated entities fail
@@ -666,11 +663,11 @@ class TestErrorHandling:
                 f"both fabricated entities must fail as per-item entries "
                 f"(not abort the batch): {mixed_bulk_data}"
             )
-            if valid_entities:
-                assert len(operation_ids) == len(valid_entities), (
-                    f"the status contract below must be consciously updated, "
-                    f"not silently skipped: {mixed_bulk_data}"
-                )
+            handles = 0 if component_surface_available() else len(valid_entities)
+            assert len(operation_ids) == handles, (
+                f"the status contract below must be consciously updated, "
+                f"not silently skipped: {mixed_bulk_data}"
+            )
             logger.info(
                 f"  ✅ Mixed entities handled: "
                 f"{mixed_bulk_data.get('successful_commands')} succeeded, "
@@ -678,10 +675,8 @@ class TestErrorHandling:
                 f"{len(operation_ids)} operation ids"
             )
 
-            # Legacy tier only: dispatched operations get polling
-            # handles — the assert above pins that count, so this gate
-            # covers only the tolerated search-timeout leg, where no
-            # valid entity dispatched and the list is legitimately empty.
+            # REST route only: dispatched operations get polling handles;
+            # the assert above pins that count.
             if operation_ids:
                 await self._assert_dispatched_status_contract(mcp_client, operation_ids)
 

@@ -251,20 +251,21 @@ async def test_a_downgraded_component_is_dropped_and_each_op_posted(
     drop.assert_called_once_with(component_core_client)
 
 
-async def test_a_batch_core_refuses_before_any_dispatch_is_posted_per_op(
+async def test_an_op_whose_service_core_lacks_fails_alone(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     """Core has no ``switch.turn_on`` (no switch integration, only the state):
-    the component refuses the whole batch before it fires anything, so each
-    op is posted once."""
+    that op fails with Core's refusal, the light's op runs through the
+    component, and nothing is posted over REST."""
     devices = await set_up_devices(hass, {"light.a": "off"})
     hass.states.async_set("switch.b", "off")
 
     with _posts(component_core_client) as post:
-        await _bulk(component_core_client, TWO_OPS)
+        resp = await _bulk(component_core_client, TWO_OPS)
 
-    assert post.await_count == 2
+    post.assert_not_awaited()
     assert len(devices.calls) == 1
+    assert (resp["successful_commands"], resp["failed_commands"]) == (1, 1)
 
 
 async def test_a_socket_that_cannot_connect_posts_each_op(

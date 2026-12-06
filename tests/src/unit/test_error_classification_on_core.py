@@ -5,9 +5,14 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.setup import async_setup_component
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosedError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
-from ha_mcp.tools.helpers import exception_to_structured_error
+from ha_mcp.errors import ErrorCode, create_error_response
+from ha_mcp.tools.helpers import (
+    exception_to_structured_error,
+    tool_error_from_response,
+)
 
 from ._command_faults import pooled_socket
 from ._file_services import make_file_service
@@ -122,6 +127,21 @@ async def test_a_missing_entity_is_named_from_the_callers_context(
     assert result["error"]["code"] == "ENTITY_NOT_FOUND"
     assert result["entity_id"] == "light.ghost"
     assert result["ha_error_code"] == "not_found"
+
+
+def test_a_structured_error_keeps_its_code_past_a_broad_handler() -> None:
+    """A handler that caught a tool's own error must not recode it as an
+    unexpected one."""
+    refusal = tool_error_from_response(
+        create_error_response(ErrorCode.ENTITY_NOT_FOUND, "No such entity")
+    )
+
+    with pytest.raises(ToolError) as raised:
+        exception_to_structured_error(refusal, context={"operation": "list"})
+
+    assert raised.value is refusal
+    kept = exception_to_structured_error(refusal, raise_error=False)
+    assert kept["error"]["code"] == "ENTITY_NOT_FOUND"
 
 
 def test_a_socket_that_drops_mid_write_is_a_connection_failure() -> None:

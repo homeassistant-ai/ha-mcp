@@ -9,6 +9,8 @@ connected to a real ``hass``, and each check reads back what Core stored.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -26,7 +28,6 @@ from ._held_command import held_command
 from ._helper_tool_core import create_item, fresh_name, set_up, stored_item
 from ._helper_tool_core import tools as tools
 from ._receipt_faults import on_receipt
-from ._tool_errors import error_of
 
 REGISTRY_UPDATE = "config/entity_registry/update"
 TARIFF_METER = {
@@ -349,7 +350,8 @@ async def test_a_blank_name_does_not_name_a_new_flow_helper(
             config={"entity_ids": ["sensor.x"], "type": "mean"},
         )
 
-    assert "name: required key not provided" in error_of(exc_info)["message"]
+    # Core names the missing field (on REST, in its 400 body under core_error).
+    assert re.search(r"name\W{1,6}required key not provided", str(exc_info.value))
     assert hass.config_entries.async_entries("min_max") == []
 
 
@@ -364,5 +366,5 @@ async def test_an_empty_string_config_opens_the_flow_form(
         helper_type="min_max", name="Average", config=""
     )
 
-    assert shown["flow_type"] == "form"
+    assert shown["step"]["type"] == "form"
     assert hass.config_entries.async_entries("min_max") == []

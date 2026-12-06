@@ -77,10 +77,8 @@ async def validate_config_references(
 ) -> ValidationMeta:
     """Core's verdict on *config*'s references, as validation metadata.
 
-    ``references_unchecked`` names why nothing was checked: the component is
-    absent or outdated, the command or transport failed, Core's validator
-    refused the config (Core then refuses the write itself), or the component's
-    check failed.
+    ``references_unchecked`` names why nothing was checked, as
+    ``fetch_config_references_via_component`` lists the cases.
     """
     answer = await fetch_config_references_via_component(client, kind, config)
     if answer["status"] != "ok":

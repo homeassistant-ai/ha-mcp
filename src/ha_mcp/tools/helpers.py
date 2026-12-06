@@ -37,6 +37,9 @@ from .coercion import UNSET, parse_json_param
 
 logger = logging.getLogger(__name__)
 
+# The ``status`` of a write whose answer was lost: it may have been applied.
+APPLIED_BUT_UNVERIFIED = "applied_but_unverified"
+
 
 def raise_tool_error(error_response: dict[str, Any]) -> NoReturn:
     """
@@ -123,6 +126,17 @@ def ha_error_code_field(code: object) -> dict[str, str]:
     failure carries one as a string, else nothing, so a failure without a
     code from Core has no such key rather than null."""
     return {"ha_error_code": code} if isinstance(code, str) and code else {}
+
+
+def _structured_error_body(exc: ToolError) -> dict[str, Any] | None:
+    """The response a ToolError raised by :func:`raise_tool_error` carries."""
+    try:
+        payload = json.loads(str(exc))
+    except ValueError, TypeError:
+        return None
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        return payload
+    return None
 
 
 def tool_error_ha_code(exc: ToolError) -> str | None:
@@ -495,6 +509,15 @@ def exception_to_structured_error(
     Raises:
         ToolError: If raise_error=True (default), raises with JSON-serialized error
     """
+    if isinstance(error, ToolError):
+        # Already a structured error with its own code (a component that is
+        # outdated or failed, a validation refusal): a broad handler that
+        # caught it must not recode it as an unexpected one.
+        body = _structured_error_body(error)
+        if body is not None:
+            if raise_error:
+                raise error
+            return body
     error_msg = str(error)
     error_response = create_client_error_response(error, context)
 

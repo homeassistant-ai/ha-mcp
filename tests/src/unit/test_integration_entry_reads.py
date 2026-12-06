@@ -52,8 +52,9 @@ from ._tool_errors import rejected_call_body
 
 @pytest.fixture(autouse=True)
 async def dialog_sources(hass: HomeAssistant) -> None:
-    """Core's search/related, Repairs and system log, which the entry reads use."""
-    for component in ("search", "repairs", "system_log"):
+    """Core's search/related, Repairs and system log, which the entry reads
+    use, and (``llm``) Core's own flow tools."""
+    for component in ("search", "repairs", "system_log", "llm"):
         assert await async_setup_component(hass, component, {})
 
 
@@ -150,14 +151,14 @@ async def test_include_health_without_the_component_says_it_is_needed(
     assert NEEDS_COMPONENT in read["warnings"]
 
 
-async def test_include_reconfigure_schema_describes_the_form_and_closes_the_flow(
+async def test_a_reconfigure_preview_returns_its_form_and_closes_the_flow(
     hass: HomeAssistant, flow_tools: IntegrationTools, hub: MockConfigEntry
 ) -> None:
     read = await flow_tools.ha_get_integration(
-        entry_id=hub.entry_id, include_reconfigure_schema=True
+        entry_id=hub.entry_id, include_flow="reconfigure"
     )
 
-    assert read["reconfigure_schema"]["step_id"] == "reconfigure"
+    assert read["flow_preview"]["step_id"] == "reconfigure"
     assert config_flow_ids(hass) == []
 
 

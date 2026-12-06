@@ -1,4 +1,4 @@
-"""Read Only Mode: the integration reads still open the options flow (first form only).
+"""Read Only Mode: the integration reads still preview an entry's flows (first step only).
 
 An integration with an options flow and a subentry flow is registered in a real
 ``hass``; the tools read it through ``core_client``, so every flow form and
@@ -100,15 +100,15 @@ async def entry(
     ("call", "read_key"),
     [
         ({}, None),
-        ({"include_schema": True}, "options_schema"),
+        ({"include_flow": "options"}, "flow_preview"),
         (
-            {"include_subentry_schema": True, "subentry_type": "conversation"},
-            "subentry_schema",
+            {"include_flow": "subentry", "subentry_type": "conversation"},
+            "flow_preview",
         ),
     ],
-    ids=["entry", "options-first-form", "subentry-first-form"],
+    ids=["entry", "options-preview", "subentry-preview"],
 )
-async def test_read_only_runs_the_entry_reads_and_first_form_describes(
+async def test_read_only_runs_the_entry_reads_and_flow_previews(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     entry: MockConfigEntry,

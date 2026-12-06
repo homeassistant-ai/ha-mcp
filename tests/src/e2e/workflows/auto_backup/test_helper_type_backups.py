@@ -91,8 +91,16 @@ async def test_utility_meter_edit_is_backed_up_and_restored(mcp_client: Client) 
                     "helper_id": entry_id,
                 },
             )
-            fields = {f["name"]: f for f in described["fields"]}
-            assert fields["periodically_resetting"]["current"] is True
+            step = described["step"]
+            # Core's flow tool lifts the shown value; its REST step (no
+            # component) keeps it in the field's description.
+            shown = {
+                f["name"]: f["suggested_value"]
+                if "suggested_value" in f
+                else (f.get("description") or {}).get("suggested_value")
+                for f in step.get("fields", step.get("data_schema") or [])
+            }
+            assert shown["periodically_resetting"] is True
         finally:
             await safe_call_tool(
                 mcp_client,
@@ -262,7 +270,9 @@ async def _subentry_backup(
         "entity_id": f"{entry_id}/{subentry_id}",
     }
     if component_surface_available():
-        return await _wait_for_backup(mcp_client, **target)
+        return await _wait_for_backup(
+            mcp_client, domain=target["domain"], entity_id=target["entity_id"]
+        )
     listed = await mcp_client.call_tool(
         "ha_manage_backup", {"scope": "edits", "action": "list", **target}
     )

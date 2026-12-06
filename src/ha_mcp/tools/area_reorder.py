@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic.fields import FieldInfo
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.exceptions import HomeAssistantCommandNotSent
 from ..errors import ErrorCode, create_error_response
 from .coercion import UNSET, parse_string_list_param
@@ -71,6 +73,8 @@ async def reorder_area_or_floor(
         )
     try:
         previous = await _order(client, kind)
+    except ToolError:
+        raise
     except Exception as e:  # noqa: BLE001
         exception_to_structured_error(
             e,

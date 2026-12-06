@@ -2,13 +2,14 @@
 
 An existing subentry goes through its reconfigure flow, a deleted one through
 its create flow; either is filled form by form as an options restore is
-(:func:`replay_snapshot`). Home Assistant ends a successful reconfigure
-with a ``reconfigure_successful`` abort instead of ``create_entry``.
+(:func:`replay_snapshot`). Home Assistant ends a reconfigure with an abort
+whether or not it saved anything, so the caller's readback decides.
 """
 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from typing import Any
 
 from .config_entry_flow import (
@@ -21,21 +22,19 @@ from .config_entry_flow import (
     subentry_create_lock,
 )
 from .config_entry_flow_introspect import _FlowType, abort_failed_flow
-from .config_entry_flow_submit import RECONFIGURE_SUCCESS_REASONS
 
 
+@dataclass
 class _SubentryFlowProgress(_OptionsFlowProgress):
-    """Track a subentry flow, whose reconfigure success reply is an abort."""
+    """Track a subentry flow; a reconfigure ends in an abort either way."""
 
+    reconfigures: bool = False
     operation = "Subentry restore"
 
     def record_reply(self, result: dict[str, Any]) -> None:
-        if (
-            result.get("type") == _FlowType.ABORT
-            and result.get("reason") in RECONFIGURE_SUCCESS_REASONS
-        ):
+        if self.reconfigures and result.get("type") == _FlowType.ABORT:
             self.current_step = result
-            self.apply_status = "applied"
+            self.apply_status = "unknown"
             return
         super().record_reply(result)
 
@@ -83,9 +82,13 @@ async def _walk_snapshot(
         progress.start(initial_step)
         _feed_title_as_name(progress, initial_step, title)
         result = await replay_snapshot(client, progress, initial_step)
-        # A reconfigure ends in its success abort, a creation in create_entry.
-        wanted = _FlowType.ABORT if subentry_id is not None else _FlowType.CREATE_ENTRY
-        if result.get("type") != wanted or progress.apply_status != "applied":
+        if progress.reconfigures:
+            if result.get("type") != _FlowType.ABORT:
+                raise progress.failure()
+        elif (
+            result.get("type") != _FlowType.CREATE_ENTRY
+            or progress.apply_status != "applied"
+        ):
             raise progress.failure()
     except (Exception, asyncio.CancelledError) as err:
         failure = err if isinstance(err, OptionsFlowError) else progress.failure()
@@ -110,6 +113,7 @@ async def restore_config_subentry(
     title: str | None = None,
 ) -> dict[str, Any]:
     """Reconfigure the subentry to ``data``; ``stored`` is its current data.
+    ``flow_end`` in the result is Core's abort that ended the flow.
 
     A snapshot field none of the reconfigure forms offers must still equal the
     stored value. When Home Assistant marks the last form (``last_step``) that
@@ -117,9 +121,25 @@ async def restore_config_subentry(
     subentry flows) is applied and verified by readback.
     Raises :class:`OptionsFlowError` with apply knowledge on failure.
     """
-    progress = _SubentryFlowProgress(entry_id, config=dict(data), fixed=stored)
+    progress = _SubentryFlowProgress(
+        entry_id, config=dict(data), fixed=stored, reconfigures=True
+    )
     await _walk_snapshot(client, progress, subentry_type, subentry_id, title)
-    return {"success": True, "entry_id": entry_id, "subentry_id": subentry_id}
+    ended = progress.current_step
+    return {
+        "success": True,
+        "entry_id": entry_id,
+        "subentry_id": subentry_id,
+        # Core ends a reconfigure with an abort either way: whether it applied
+        # is not known until the readback.
+        "apply_status": progress.apply_status,
+        # Core's abort, which a mismatched readback is explained by.
+        "flow_end": {
+            key: ended[key]
+            for key in ("reason", "description", "description_placeholders")
+            if ended.get(key) is not None
+        },
+    }
 
 
 async def recreate_config_subentry(

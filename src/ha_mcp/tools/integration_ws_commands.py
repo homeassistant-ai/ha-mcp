@@ -22,9 +22,9 @@ from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..read_only import RADIO_READS
 from .backup_access import guard_snapshot_route
 from .config_entry_flow import is_component_domain, refuse_component_entry
-from .config_entry_flow_errors import ReconfigureStatus
 from .core_contract import command_payload, integration_commands, transport_keys
 from .helpers import (
+    APPLIED_BUT_UNVERIFIED,
     extract_tool_error_message,
     raise_core_refusal,
     raise_tool_error,
@@ -439,7 +439,7 @@ def raise_unanswered(
             ErrorCode.SERVICE_CALL_FAILED,
             f"'{command}' got no answer from Home Assistant ({lost}); it may "
             "have been applied",
-            context={**context, "status": ReconfigureStatus.APPLIED_BUT_UNVERIFIED},
+            context={**context, "status": APPLIED_BUT_UNVERIFIED},
             suggestions=[
                 "Do not retry automatically: a retry can repeat the change. "
                 "Check the integration's state first.",

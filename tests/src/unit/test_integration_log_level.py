@@ -88,7 +88,6 @@ async def test_entry_id_resolves_to_its_domain(client: HomeAssistantClient) -> N
         {"domain": "zha", "abort": True},
         {"entry_id": "abc123", "enabled": False},
         {"entry_id": "abc123", "reconfigure": True},
-        {"domain": "zha", "expected_mac": "aa:bb:cc:dd:ee:ff"},
     ],
 )
 async def test_rejects_other_modes(
@@ -168,19 +167,24 @@ async def test_log_persistence_needs_a_log_level(
 
 
 @pytest.mark.unit
-async def test_core_refusing_a_persistence_value_surfaces_its_error(
-    client: HomeAssistantClient,
+@pytest.mark.parametrize(
+    ("field", "level", "persistence"),
+    [("persistence", "DEBUG", "forever"), ("level", "LOUD", "once")],
+)
+async def test_core_refusing_a_level_or_persistence_surfaces_its_error(
+    client: HomeAssistantClient, field: str, level: str, persistence: str
 ) -> None:
+    """Both go to Core as given: Core's logger validates them."""
     message = {
         "type": "logger/integration_log_level",
         "integration": "zha",
-        "level": "DEBUG",
-        "persistence": "forever",
+        "level": level,
+        "persistence": persistence,
     }
     core_reply = await client.send_websocket_message(message)
     assert core_reply["success"] is False
     core_error = core_reply["error"]
-    assert "persistence" in core_error
+    assert field in core_error
 
     with (
         patch.object(
@@ -189,11 +193,11 @@ async def test_core_refusing_a_persistence_value_surfaces_its_error(
         pytest.raises(ToolError) as exc_info,
     ):
         await IntegrationTools(client).ha_set_integration(
-            domain="zha", log_level="DEBUG", log_persistence="forever"
+            domain="zha", log_level=level, log_persistence=persistence
         )
 
     error = json.loads(str(exc_info.value))["error"]
     assert error["code"] == "VALIDATION_INVALID_PARAMETER"
     assert core_error in error["message"]
     assert ws.await_args is not None
-    assert ws.await_args.args[0]["persistence"] == "forever"
+    assert ws.await_args.args[0][field] == message[field]
