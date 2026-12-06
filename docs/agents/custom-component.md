@@ -88,16 +88,23 @@ fails, and only `unknown_command` with no enabled config entry of the
 component, or a Home Assistant that was not reached, means no component is
 installed.
 
-A step that only explains another error, or that follows a write Core already
-saved (a hint, a post-write lookup, an advisory check), reports the
-component's failure as a note or a warning on that result. It never replaces
-the error it explains or turns the saved write into a failure.
+A step after a write Core already saved (a post-write lookup, the recorder
+wait) reports the component's failure as a warning: a retry would repeat the
+write. A step that only explains another error may fail with the component's
+own error.
+
+A case that needs the component to fail, the connection to drop mid-call, or
+Core's own API to fail is not a defect when the answer says to install,
+update or repair the component. A write Core applied but reported as failed
+is one.
 
 There is no fallback. When a component is installed, every component-backed
 route goes through it, and an outdated or failing component is that call's
 error, never a reason to take another route. That includes a component Home
 Assistant holds an enabled config entry for whose commands do not answer: it
-is installed, and the call fails. The route for installations without the
+is installed, and the call fails. On an external server the error first says
+to try again if Home Assistant started less than 30 seconds ago: Core answers
+before it has set the component up. The route for installations without the
 component runs only when no component is installed (no enabled config entry
 and no answer to the handshake), and only on an app, Docker or standalone
 server. The embedded server is the component, so it never takes that route

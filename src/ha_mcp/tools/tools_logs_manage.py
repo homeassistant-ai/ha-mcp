@@ -24,6 +24,7 @@ from .helpers import (
     APPLIED_BUT_UNVERIFIED,
     core_error_message,
     exception_to_structured_error,
+    extract_tool_error_message,
     log_tool_usage,
     raise_core_refusal,
     raise_tool_error,
@@ -352,6 +353,12 @@ class LogsManageTools:
             warnings.append(
                 f"Core answered {action}, but gave no answer when its outcome "
                 f"was read ({lost}); do not repeat it on that account."
+            )
+        except ToolError as failed:
+            warnings.append(
+                f"Core answered {action}, but its outcome could not be read "
+                f"({extract_tool_error_message(failed)}); do not repeat it on "
+                "that account."
             )
         if action == _PAGED_ACTION and isinstance(result, list):
             if query:

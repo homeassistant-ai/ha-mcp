@@ -391,6 +391,29 @@ async def test_a_command_the_component_does_not_advertise_is_not_sent(
     assert not seen[WS_REGISTRY_FIELDS]
 
 
+@pytest.mark.parametrize("in_process", [False, True], ids=["external", "embedded"])
+async def test_an_external_server_says_to_try_again_after_a_restart(
+    request: pytest.FixtureRequest,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    in_process: bool,
+) -> None:
+    """Right after a Home Assistant restart an external server sees a component
+    Core has not set up yet, so its component errors lead with when to try
+    again. The embedded server starts with Home Assistant and never says so."""
+    if in_process:
+        request.getfixturevalue("embedded")
+    older_component(monkeypatch, "registry_fields")
+
+    body = await rejected_call_body(
+        ask_component(component_core_client, "registry_fields", registry="label")
+    )
+
+    message = body["error"]["message"]
+    assert message.startswith("If Home Assistant started") is not in_process
+    assert "Update it" in message
+
+
 @TICKING
 async def test_a_command_the_installed_component_stops_answering_leaves_the_short_window(
     hass: HomeAssistant,

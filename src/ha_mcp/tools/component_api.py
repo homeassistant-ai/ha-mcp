@@ -31,11 +31,14 @@ entry self-evicts when a client is garbage-collected.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 import weakref
 from dataclasses import dataclass, replace
 from typing import Any, NoReturn
+
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
     HomeAssistantAdminRequiredError,
@@ -53,6 +56,7 @@ from .helpers import (
     exception_to_structured_error,
     raise_core_refusal,
     raise_tool_error,
+    tool_error_from_response,
 )
 from .no_component import refuse_in_embedded, taking_no_component_path
 
@@ -465,6 +469,29 @@ def _warn_of_fallback(what: str, reason: str) -> None:
     )
 
 
+# Right after a Home Assistant restart Core answers before it has set the
+# component up, so an external server briefly sees it fail or lack commands.
+_RESTARTED = (
+    "If Home Assistant started less than 30 seconds ago, try again. Otherwise: "
+)
+
+
+def _noting_restart(raised: ToolError) -> ToolError:
+    """``raised`` with its message led by the restart note, on an external
+    server; the embedded server starts with Home Assistant."""
+    if is_embedded_mode():
+        return raised
+    try:
+        body = json.loads(str(raised))
+    except ValueError:
+        return raised
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict) or not isinstance(error.get("message"), str):
+        return raised
+    error["message"] = _RESTARTED + error["message"]
+    return tool_error_from_response(body)
+
+
 def component_outdated(capability: str) -> None:
     """The component answers without ``capability``: an error telling the user
     to update it, or, under ``legacy_component_fallback``, the caller's cue to
@@ -475,14 +502,17 @@ def component_outdated(capability: str) -> None:
             _warn_of_fallback(capability, "the component does not offer it")
         taking_no_component_path(f"capability {capability}")
         return
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.COMPONENT_OUTDATED,
-            f"The installed ha_mcp_tools component does not offer {capability}. "
-            f"Update it {COMPONENT_VIA_MARKETPLACE}",
-            context={"capability": capability},
+    try:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.COMPONENT_OUTDATED,
+                f"The installed ha_mcp_tools component does not offer "
+                f"{capability}. Update it {COMPONENT_VIA_MARKETPLACE}",
+                context={"capability": capability},
+            )
         )
-    )
+    except ToolError as raised:
+        raise _noting_restart(raised) from None
 
 
 def component_failed(
@@ -504,17 +534,20 @@ def component_failed(
         _warn_of_fallback(what, reason)
         taking_no_component_path(what)
         return
-    if isinstance(error, dict):
-        raise_core_refusal(what, error, {"component_path": what})
-    if isinstance(error, Exception):
-        exception_to_structured_error(error, context={"component_path": what})
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.COMPONENT_COMMAND_FAILED,
-            f"{what} failed: {reason}",
-            context={"component_path": what},
+    try:
+        if isinstance(error, dict):
+            raise_core_refusal(what, error, {"component_path": what})
+        if isinstance(error, Exception):
+            exception_to_structured_error(error, context={"component_path": what})
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.COMPONENT_COMMAND_FAILED,
+                f"{what} failed: {reason}",
+                context={"component_path": what},
+            )
         )
-    )
+    except ToolError as raised:
+        raise _noting_restart(raised) from None
 
 
 def _raise_not_an_administrator() -> NoReturn:
