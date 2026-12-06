@@ -7,6 +7,7 @@ real pages (``_core_release_pages``).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,10 +23,13 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp import update_check
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.helpers import core_error_message
+from ha_mcp.tools.update_release_notes import MAX_RELEASE_NOTES_LENGTH
 
 from ._client_spies import sent_messages
 from ._core_release_pages import (
+    BLOG_202610,
     BLOG_202611,
+    BREAKING_CHANGES_202611,
     RELEASES,
     blog_page,
     listing,
@@ -47,6 +51,7 @@ from ._tools_updates_core import (
 )
 from ._tools_updates_core import web as web
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 RELEASE_URL = "https://github.com/owner/repo/releases/tag/v1.0.0"
 RAW = "https://raw.githubusercontent.com/owner/repo/v1.0.0/"
 
@@ -130,6 +135,7 @@ class TestReleaseNotes:
                 "websocket",
             )
             assert web.requested == []
+            assert not [w for w in result.get("warnings", []) if "release_notes" in w]
         else:
             assert (result["release_notes"], result["release_notes_source"]) == (
                 "Published changelog",
@@ -142,6 +148,40 @@ class TestReleaseNotes:
             assert message["message"]
         else:
             assert "release_notes_messages" not in result
+
+    @pytest.mark.parametrize("source", ["websocket", "github_api"])
+    async def test_a_whole_changelog_is_cut_to_fit_one_tool_result(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        web: Web,
+        source: str,
+    ) -> None:
+        """#3301: an app's whole changelog came back in release_notes, more
+        than a client accepts as one tool result."""
+        changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        assert len(changelog) > MAX_RELEASE_NOTES_LENGTH
+        from_core = source == "websocket"
+        web.serve(
+            "https://api.github.com/repos/owner/repo/releases/tags/v1.0.0",
+            json={"body": changelog},
+        )
+        entity = SoftwareUpdate(
+            "update.thing",
+            features=UpdateEntityFeature.RELEASE_NOTES
+            if from_core
+            else UpdateEntityFeature(0),
+            notes=changelog if from_core else None,
+            release_url=RELEASE_URL,
+        )
+
+        result = await get_update(hass, core_client, entity)
+
+        notes = result["release_notes"]
+        assert result["release_notes_source"] == source
+        assert len(notes) <= MAX_RELEASE_NOTES_LENGTH
+        assert changelog.startswith(notes)
+        assert [w for w in result["warnings"] if f"{len(changelog):,}" in w]
 
     async def test_an_update_core_has_no_notes_for_gets_its_github_release(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
@@ -410,6 +450,41 @@ class TestCoreReleaseAnalysis:
         assert (notes["version"], notes["source_url"]) == ("2026.11.0", BLOG_202611)
         assert notes["content"].startswith("2026.11: Placeholder title")
         assert "Example Hub" in notes["content"]
+        assert not [
+            w for w in result.get("warnings", []) if "multi_version_release_notes" in w
+        ]
+
+    @pytest.mark.parametrize("core_versions", [("2026.9.3", "2026.11.0")])
+    async def test_the_release_posts_share_one_release_notes_length(
+        self,
+        hass: HomeAssistant,
+        hassio_updates: Supervisor,
+        core_client: HomeAssistantClient,
+        web: Web,
+    ) -> None:
+        """#3301: each post went out whole, and the blog posts run past the limit."""
+        web.listings[RELEASES] = [
+            *listing("2026.11.0", "2026.10.4", "2026.10.0"),
+            patch_release("2026.9.3"),
+        ]
+        long_post = blog_page(
+            BREAKING_CHANGES_202611 + "<p>" + "Placeholder sentence. " * 2000 + "</p>"
+        )
+        web.serve(BLOG_202610, text=long_post)
+        web.serve(BLOG_202611, text=long_post)
+
+        result = await core_analysis(core_client)
+
+        notes = result["multi_version_release_notes"]
+        assert [n["version"] for n in notes] == ["2026.10.0", "2026.11.0"]
+        assert sum(len(n["content"]) for n in notes) <= MAX_RELEASE_NOTES_LENGTH
+        for note in notes:
+            assert note["content"].startswith("2026.11: Placeholder title")
+            assert [
+                w
+                for w in result["warnings"]
+                if note["version"] in w and note["source_url"] in w
+            ]
 
     @pytest.mark.parametrize("core_versions", [("2026.10.0", "2026.10.2")])
     async def test_only_stable_releases_inside_the_range_are_checked(
