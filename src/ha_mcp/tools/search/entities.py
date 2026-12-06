@@ -7,7 +7,7 @@ entity search, and the enrichment methods of the search tool class.
 import asyncio
 import logging
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any
 
 from ...errors import create_validation_error
 from ...utils.device_registry_semantics import (
@@ -77,54 +77,33 @@ _NO_COMPONENT_EMPTY_SEARCH_HINT = (
     "No ha_mcp_tools component detected; for full search functionality, "
     "install it via the Marketplace."
 )
-_OLD_COMPONENT_EMPTY_SEARCH_HINT = (
-    "The installed ha_mcp_tools component is out of date; for full search "
-    "functionality, update it."
-)
 _COMPOSED_NAME_UNAVAILABLE = (
     "name was requested, but the ha_mcp_tools component did not serve this "
     "search and only it can ask Home Assistant for an entity's composed name; "
     "the records carry friendly_name, the legacy name"
 )
-_COMPOSED_NAME_NEEDS_UPDATE = (
-    "name was requested, but the installed ha_mcp_tools component predates "
-    "composed names; update it. The records carry friendly_name, the legacy name"
-)
-
-
-ComponentNaming = Literal["absent", "outdated", "current"]
 
 
 def _composed_name_notes(
     *,
     name_served: bool,
-    component: ComponentNaming,
+    component_installed: bool,
     name_requested: bool,
     nothing_found: bool,
 ) -> list[str]:
-    """Warnings for a search that ran without a current component.
+    """Warnings for a search the component did not serve.
 
-    ``name_served`` is true when a component that composes names answered;
-    nothing is missing then. Otherwise a requested ``name`` and a search that
-    found nothing each say what is in the way: no component (or none that
-    answered), or one that is out of date. A search the legacy path served
-    while a current component is installed carries no hint.
+    ``name_served`` is true when the component answered; nothing is missing
+    then. Otherwise a requested ``name`` says only the component composes it,
+    and a search that found nothing without a component says to install it.
     """
     if name_served:
         return []
     notes: list[str] = []
     if name_requested:
-        notes.append(
-            _COMPOSED_NAME_NEEDS_UPDATE
-            if component == "outdated"
-            else _COMPOSED_NAME_UNAVAILABLE
-        )
-    if nothing_found and component != "current":
-        notes.append(
-            _OLD_COMPONENT_EMPTY_SEARCH_HINT
-            if component == "outdated"
-            else _NO_COMPONENT_EMPTY_SEARCH_HINT
-        )
+        notes.append(_COMPOSED_NAME_UNAVAILABLE)
+    if nothing_found and not component_installed:
+        notes.append(_NO_COMPONENT_EMPTY_SEARCH_HINT)
     return notes
 
 

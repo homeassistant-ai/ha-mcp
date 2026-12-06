@@ -272,11 +272,11 @@ class TestTheRoute:
         assert result["status_code"] == 200
         assert [seen.method for seen in core_route.target.requests] == [method]
 
-    async def test_inside_the_app_a_component_without_frames_keeps_http_only(
+    async def test_inside_the_app_a_component_without_frames_is_told_to_update(
         self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A component without the capability does not know the new command
-        keys, so a WebSocket call asks for the component update."""
+        """A component without the capability is outdated: the call asks for
+        the component update and nothing is sent through it."""
         from custom_components.ha_mcp_tools.websocket_api import system
 
         monkeypatch.setattr(
@@ -286,14 +286,13 @@ class TestTheRoute:
         )
         bridge_route.supervisor.running()
 
-        assert (await manage(bridge_route.client, slug=SLUG, path="/x"))["success"]
         body = await rejected_call_body(
             manage(bridge_route.client, slug=SLUG, path="/ws", websocket=True)
         )
 
-        assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        assert body["error"]["code"] == "COMPONENT_OUTDATED"
         assert "Update it" in body["error"]["message"]
-        assert [seen.path for seen in bridge_route.target.requests] == ["/x"]
+        assert bridge_route.target.requests == []
 
     async def test_inside_the_app_an_oversized_answer_is_refused(
         self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch

@@ -594,14 +594,15 @@ class TestDeviceCapture:
         assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
         assert await stored_scenes(hass) == before
 
-    async def test_a_component_without_the_editors_domains_says_so_unwritten(
+    async def test_a_component_without_the_editors_domains_is_refused_unwritten(
         self,
         hass: HomeAssistant,
         entity_registry: er.EntityRegistry,
         tools: ConfigSceneTools,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """An older component serves the device read but not the domains."""
+        """An older component serves the device read but not the domains: it
+        is outdated, and nothing is written."""
         older_component(monkeypatch, scene_editor.CAPABILITY)
         lamp = _lamp(hass, entity_registry)
         before = await stored_scenes(hass)
@@ -610,24 +611,8 @@ class TestDeviceCapture:
             tools, scene_id="movie", config={"name": "Movie"}, capture_devices=[lamp]
         )
 
-        assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-        assert body["device_ids"] == [lamp]
+        assert body["error"]["code"] == "COMPONENT_OUTDATED"
         assert await stored_scenes(hass) == before
-
-    async def test_a_component_without_the_editors_domains_still_writes_a_config(
-        self,
-        hass: HomeAssistant,
-        tools: ConfigSceneTools,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Only capture_devices asks for the domains."""
-        older_component(monkeypatch, scene_editor.CAPABILITY)
-
-        await tools.ha_config_set_scene(
-            scene_id="movie", config={"name": "Movie", "entities": TV_ON}, wait=False
-        )
-
-        assert "movie" in {s["id"] for s in await stored_scenes(hass)}
 
 
 def test_the_installed_frontend_names_the_editors_ignored_domains() -> None:

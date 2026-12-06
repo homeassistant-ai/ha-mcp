@@ -9,9 +9,6 @@ from typing import Any
 
 from .client.rest_client import HomeAssistantError
 
-# The component flag that gates read_file's ``keep_line_endings`` field.
-LINE_ENDINGS_CAPABILITY = "read_file_line_endings"
-
 
 def file_read_error_code(result: dict[str, Any]) -> str | None:
     """The ``error_code`` of a failed file service reply."""
@@ -84,16 +81,5 @@ async def _restore_file(client: Any, entity_id: str, config: Any) -> Any:
 
 
 async def _fetch_file_as_stored(client: Any, entity_id: str) -> Any:
-    """``_fetch_file`` for a snapshot: CRLF stays CRLF, so a restore is exact.
-
-    A component without the ``read_file_line_endings`` flag would refuse the
-    field, so it gets the LF read it always served.
-    """
-    from .tools.component_api import component_supports, get_component_caps
-
-    caps = await get_component_caps(client)
-    return await _fetch_file(
-        client,
-        entity_id,
-        keep_line_endings=component_supports(caps, LINE_ENDINGS_CAPABILITY),
-    )
+    """``_fetch_file`` for a snapshot: CRLF stays CRLF, so a restore is exact."""
+    return await _fetch_file(client, entity_id, keep_line_endings=True)

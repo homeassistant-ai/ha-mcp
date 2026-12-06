@@ -7,6 +7,7 @@ from ...errors import ErrorCode, create_error_response, create_validation_error
 from ...visibility.resolver import visibility_state_and_wire
 from ..component_api import (
     ask_component,
+    component_failed,
     component_unusable_warning,
     get_component_caps,
 )
@@ -34,7 +35,8 @@ async def search_registry_names(
             offset=offset,
             include_disabled=include_disabled,
         )
-    except HomeAssistantConnectionError:
+    except HomeAssistantConnectionError as exc:
+        component_failed("ha_mcp_tools/registry_name_search", repr(exc), exc)
         reply = None
     if reply is None:
         raise_tool_error(

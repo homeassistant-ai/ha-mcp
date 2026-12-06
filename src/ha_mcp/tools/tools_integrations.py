@@ -95,6 +95,7 @@ from .integration_ws_commands import (
     reject_ws_command_conflicts,
     send_ws_command,
 )
+from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import get_logger_levels, websocket_error_message
 from .ws_waiters import verify_entity_removed, wait_for_entity_removed
@@ -145,6 +146,7 @@ def _raise_registry_read_failure(
 HelperTypeLiteral = StorageHelperType | Literal["config_subentry"] | str
 
 
+@no_component_only
 async def fetch_entry_options_with_status(
     client: Any, entry_id: str, *, quiet: bool = False
 ) -> tuple[dict[str, Any], bool]:
@@ -152,11 +154,9 @@ async def fetch_entry_options_with_status(
     and whether that read succeeded.
 
     Core serves no read of ``ConfigEntry.options`` over REST or WebSocket; the
-    options form carries each persisted value in ``description.suggested_value``
-    (:func:`options_from_form_flow`, issue #1575). ``ok`` is ``False`` when the
-    flow raised or opened with something other than a form, so a failed probe
-    is not taken for an empty options form. The flow is aborted afterwards.
-    ``quiet=True`` logs failures at debug, for ``smart_search``'s fan-out.
+    form carries each value in ``description.suggested_value`` (#1575). ``ok`` is
+    ``False`` when the flow raised or did not open on a form; the flow is aborted
+    afterwards. ``quiet=True`` logs failures at debug, for smart_search's fan-out.
     """
     log_probe_failure = logger.debug if quiet else logger.warning
     flow_id: str | None = None

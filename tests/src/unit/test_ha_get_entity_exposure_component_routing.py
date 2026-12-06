@@ -34,7 +34,7 @@ from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
 from ha_mcp.tools.entity_exposure import WS_EXPOSURE
 from ha_mcp.tools.tools_entities import EntityTools
 
-from ._component_frames import observed, older_component
+from ._component_frames import observed
 
 LEGACY_LIST = "homeassistant/expose_entity/list"
 
@@ -103,34 +103,7 @@ async def test_entity_info_covers_only_the_entities_the_filter_keeps(
     assert set(resp["entity_info"]) == {home.fan}
 
 
-@pytest.mark.parametrize(
-    "missing",
-    [
-        pytest.param("exposure", id="no-exposure-command"),
-        # Placement from a component without it can be stale for a child device.
-        pytest.param("device_registry_child_semantics", id="no-child-semantics"),
-    ],
-)
-async def test_an_older_component_lists_cores_map_alone(
-    hass: HomeAssistant,
-    client: HomeAssistantClient,
-    home: Home,
-    monkeypatch: pytest.MonkeyPatch,
-    missing: str,
-) -> None:
-    older_component(monkeypatch, missing)
-
-    with (
-        observed(hass, WS_EXPOSURE) as frames,
-        observed(hass, LEGACY_LIST) as legacy,
-    ):
-        resp = await EntityTools(client).ha_get_entity()
-
-    assert resp["exposed_entities"] == _core_map(home)
-    assert "entity_info" not in resp
-    assert (len(legacy), frames) == (1, [])
-
-
+@pytest.mark.legacy_component_fallback
 async def test_a_downgraded_component_lists_cores_map_and_is_probed_again(
     hass: HomeAssistant,
     client: HomeAssistantClient,

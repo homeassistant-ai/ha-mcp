@@ -181,6 +181,7 @@ async def test_without_the_component_the_registry_resolves_the_storage_helper(
     await _assert_deleted_by_the_legacy_resolve(core_client, button, sent_types(sent))
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_command_is_invalidated_and_core_resolves(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -200,6 +201,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_resolves(
     invalidate.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -218,6 +220,7 @@ async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
     invalidate.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreachable_component_socket_falls_back_to_the_retry_loop(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -321,6 +324,7 @@ async def test_without_the_component_a_flow_helpers_entities_come_from_the_regis
     assert LOOKUP not in types
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreachable_component_socket_reads_the_registry_without_a_warning(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -376,6 +380,7 @@ async def test_an_unexpected_entity_read_failure_is_a_warning_naming_that_read(
 
 
 @pytest.mark.parametrize("read", ["config_entry", "entities"])
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_command_is_invalidated(
     hass: HomeAssistant,
     client: HomeAssistantClient,
@@ -399,6 +404,7 @@ async def test_a_component_without_the_command_is_invalidated(
     invalidate.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_timed_out_config_entry_read_keeps_the_capability(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -414,6 +420,7 @@ async def test_a_timed_out_config_entry_read_keeps_the_capability(
     invalidate.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreachable_socket_is_no_entity_answer(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:

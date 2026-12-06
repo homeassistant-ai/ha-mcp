@@ -15,6 +15,7 @@ from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
     ask_component,
+    component_failed,
     component_unusable_warning,
     get_component_caps,
 )
@@ -23,6 +24,7 @@ from .helpers import (
     APPLIED_BUT_UNVERIFIED,
     core_error_message,
     exception_to_structured_error,
+    extract_tool_error_message,
     log_tool_usage,
     raise_core_refusal,
     raise_tool_error,
@@ -253,10 +255,10 @@ class LogsManageTools:
                 wait=RECORDER_DRAIN_SECONDS,
                 _wait_timeout=RECORDER_DRAIN_SECONDS + _REPLY_MARGIN_SECONDS,
             )
-        except HomeAssistantConnectionError:
+        except HomeAssistantConnectionError as exc:
+            component_failed("ha_mcp_tools/recorder_status", repr(exc), exc)
             status = None
-        # A component read that fails, or a reply without the bridge's fields,
-        # counts as no component (docs/agents/custom-component.md).
+        # A reply without the bridge's fields counts as no component.
         if status is not None and status.keys() >= _SETTLED_FIELDS:
             settled: bool = status["settled"]
             if not settled:
@@ -271,6 +273,8 @@ class LogsManageTools:
                 "auto_purge": status["auto_purge"],
                 "oldest_state": None if oldest is None else when(oldest),
             }, settled
+        if status is not None:
+            component_failed("ha_mcp_tools/recorder_status", "reply without its fields")
         warnings.append(
             component_unusable_warning(
                 await get_component_caps(self._client),
@@ -349,6 +353,12 @@ class LogsManageTools:
             warnings.append(
                 f"Core answered {action}, but gave no answer when its outcome "
                 f"was read ({lost}); do not repeat it on that account."
+            )
+        except ToolError as failed:
+            warnings.append(
+                f"Core answered {action}, but its outcome could not be read "
+                f"({extract_tool_error_message(failed)}); do not repeat it on "
+                "that account."
             )
         if action == _PAGED_ACTION and isinstance(result, list):
             if query:

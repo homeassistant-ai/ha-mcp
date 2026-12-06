@@ -6,8 +6,14 @@ from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..history_summary import summarize_states
 from .coercion import parse_string_list_param
-from .component_api import ask_component, component_unusable_warning, get_component_caps
+from .component_api import (
+    ask_component,
+    component_failed,
+    component_unusable_warning,
+    get_component_caps,
+)
 from .helpers import raise_core_refusal, raise_tool_error
+from .no_component import no_component_only
 from .recorder_errors import raise_recorder_refusal
 
 
@@ -131,15 +137,41 @@ async def history_pages(
             order=order,
             **options,
         )
-    except HomeAssistantConnectionError:
+    except HomeAssistantConnectionError as exc:
+        component_failed("ha_mcp_tools/history_page", repr(exc), exc)
         answer = None
     if answer is not None and isinstance(answer.get("entities"), dict):
         return answer["entities"], []
-    reply = await client.send_websocket_message(
+    if answer == {}:
+        # The component's answer to a query Core's schema refuses: Core's own
+        # command gives the refusal and its code.
+        await _core_refusal(client, query)
+    if answer is not None:
+        component_failed("ha_mcp_tools/history_page", "reply without entities")
+    return await _core_history_pages(client, query, limit, offset, order, start, until)
+
+
+async def _core_refusal(client: Any, query: dict[str, Any]) -> dict[str, Any]:
+    """Core's own reply to ``query``; raises its refusal."""
+    reply: dict[str, Any] = await client.send_websocket_message(
         {"type": "history/history_during_period", **query}
     )
     if not reply.get("success"):
         raise_recorder_refusal("history", reply, query["entity_ids"])
+    return reply
+
+
+@no_component_only
+async def _core_history_pages(
+    client: Any,
+    query: dict[str, Any],
+    limit: int,
+    offset: int,
+    order: str,
+    start: float,
+    until: float | None,
+) -> tuple[dict[str, Any], list[str]]:
+    reply = await _core_refusal(client, query)
     pages: dict[str, Any] = {}
     for entity_id, all_rows in reply["result"].items():
         rows = all_rows

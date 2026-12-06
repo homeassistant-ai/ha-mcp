@@ -25,7 +25,7 @@ from homeassistant.exceptions import HomeAssistantError
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT, COMPONENT_VIA_MARKETPLACE
+from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.service_response import (
     RESPONSE_CALL_FAILED_HINT,
@@ -175,9 +175,8 @@ async def test_a_failed_response_call_does_not_wait_for_its_target_to_change(
 async def test_a_response_call_core_refuses_by_schema_stays_a_validation_error(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """Core checks the schema before the service runs, so nothing ran. The
-    error tells a user who has the component to update an older one, not to
-    install it."""
+    """Core checks the schema before the service runs, so nothing ran: the
+    component's refusal is the error, and nothing says the call may have run."""
     calls: list[ServiceCall] = []
 
     async def _handle(call: ServiceCall) -> ServiceResponse:
@@ -199,9 +198,7 @@ async def test_a_response_call_core_refuses_by_schema_stays_a_validation_error(
 
     assert error_of(exc)["code"] == "VALIDATION_FAILED"
     assert calls == []
-    (hint,) = _may_have_run_hints(exc)
-    assert COMPONENT_INSTALL_HINT not in hint
-    assert f"update an older one {COMPONENT_VIA_MARKETPLACE}" in hint
+    assert _may_have_run_hints(exc) == []
 
 
 async def test_a_rejected_response_inside_the_service_is_its_failure(

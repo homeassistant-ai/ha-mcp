@@ -35,7 +35,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import component_api
 from ha_mcp.tools.search import component as search_component
@@ -116,15 +115,6 @@ def _allow_kitchen_temp(tmp_path: Path) -> None:
     )
 
 
-def _without(monkeypatch: pytest.MonkeyPatch, *capabilities: str) -> None:
-    """The component as a build from before ``capabilities``."""
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [c for c in system.CAPABILITIES if c not in capabilities],
-    )
-
-
 @contextmanager
 def _legacy_reads(client: HomeAssistantClient) -> Iterator[AsyncMock]:
     with patch.object(client, "get_states", AsyncMock(wraps=client.get_states)) as spy:
@@ -151,9 +141,8 @@ def _legacy_warning(response: dict[str, Any]) -> bool:
 async def test_an_active_filter_rides_the_component_request_with_the_capability(
     tmp_path: Path, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exactly the nine hide dimensions: no ``enabled`` or ``version``, and no
-    ``allowlist_authorization`` for a component that does not advertise it."""
-    _without(monkeypatch, ALLOWLIST_AUTH)
+    """Exactly the nine hide dimensions and ``allowlist_authorization``: no
+    ``enabled`` or ``version``."""
     _deny_kitchen_light(tmp_path)
 
     searched = await _search(client)
@@ -162,22 +151,9 @@ async def test_an_active_filter_rides_the_component_request_with_the_capability(
     assert searched.legacy_reads == 0
     (frame,) = searched.frames
     visibility = frame["visibility"]
-    assert set(visibility) == _WIRE_KEYS
+    assert set(visibility) == _WIRE_KEYS | {"allowlist_authorization"}
     assert visibility["deny_entity_ids"] == ["light.kitchen"]
     assert visibility["exclude_categories"] == []
-
-
-async def test_an_active_filter_without_the_capability_uses_the_legacy_path(
-    tmp_path: Path, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _without(monkeypatch, "search_visibility", ALLOWLIST_AUTH)
-    _deny_kitchen_light(tmp_path)
-
-    searched = await _search(client)
-
-    assert searched.frames == []
-    assert searched.legacy_reads == 1
-    assert _entity_ids(searched.response) == {"sensor.kitchen_temp"}
 
 
 def _enforce_denying_kitchen_light(tmp_path: Path) -> None:
@@ -205,19 +181,6 @@ async def test_enforce_mode_rides_the_component_request_with_its_flag(
     assert not _legacy_warning(searched.response)
 
 
-async def test_enforce_mode_needs_the_enforce_capability(
-    tmp_path: Path, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An older component would list the configs naming a hidden entity."""
-    _without(monkeypatch, ENFORCE)
-    _enforce_denying_kitchen_light(tmp_path)
-
-    searched = await _search(client)
-
-    assert searched.frames == []
-    assert _entity_ids(searched.response) == {"sensor.kitchen_temp"}
-
-
 @pytest.mark.parametrize(
     ("message", "listed"),
     [
@@ -232,6 +195,7 @@ async def test_enforce_mode_needs_the_enforce_capability(
         pytest.param("then run script.unlock", False, id="hidden-script-service"),
     ],
 )
+@pytest.mark.legacy_component_fallback
 async def test_enforce_mode_omits_the_same_automation_with_and_without_the_component(
     hass: HomeAssistant,
     tmp_path: Path,
@@ -267,12 +231,14 @@ async def test_enforce_mode_omits_the_same_automation_with_and_without_the_compo
     )
 
     with_component = await _search(client)
-    _without(monkeypatch, ENFORCE)
-    component_api.invalidate_caps(client)
+    # The component served it: its search command was sent once.
+    assert len(with_component.frames) == 1
+    # Core no longer answers the command: with the setting on (this test's
+    # marker), the search reads Core instead.
+    monkeypatch.delitem(hass.data["websocket_api"], SEARCH)
     without_component = await _search(client)
 
-    assert len(with_component.frames) == 1
-    assert without_component.frames == []
+    assert without_component.legacy_reads
     found = {
         route: [hit["friendly_name"] for hit in searched.response["automations"]]
         for route, searched in (
@@ -293,20 +259,6 @@ async def test_a_filter_that_does_not_enforce_sends_no_enforce_flag(
 
     (frame,) = searched.frames
     assert "enforce" not in frame["visibility"]
-
-
-async def test_an_allowlist_needs_the_allowlist_authorization_capability(
-    tmp_path: Path, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An older visibility component cannot serve the revised allowlist rules."""
-    _without(monkeypatch, ALLOWLIST_AUTH)
-    _allow_kitchen_temp(tmp_path)
-
-    searched = await _search(client)
-
-    assert searched.frames == []
-    assert searched.legacy_reads == 1
-    assert _entity_ids(searched.response) == {"sensor.kitchen_temp"}
 
 
 async def test_an_allowlist_rides_the_component_with_its_authorization_flag(
@@ -357,6 +309,7 @@ async def test_an_inactive_filter_sends_no_visibility_param(
     assert "visibility" not in frame
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_failing_component_search_falls_back_and_keeps_the_filter(
     hass: HomeAssistant,
     tmp_path: Path,
@@ -377,6 +330,7 @@ async def test_a_failing_component_search_falls_back_and_keeps_the_filter(
     assert _entity_ids(searched.response) == {"sensor.kitchen_temp"}
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_search_falls_back_silently_and_invalidates(
     hass: HomeAssistant,
     tmp_path: Path,
@@ -397,6 +351,7 @@ async def test_a_component_without_the_search_falls_back_silently_and_invalidate
     invalidate.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreachable_component_socket_falls_back_with_a_warning(
     tmp_path: Path, client: HomeAssistantClient
 ) -> None:

@@ -499,6 +499,7 @@ async def test_a_delete_or_restore_runs_while_the_configuration_does_not_load(
         assert await _read(hass, BROKEN) == "[]\n"
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_repair_is_refused_when_the_check_fails(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

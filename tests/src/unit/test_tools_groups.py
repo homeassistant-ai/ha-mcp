@@ -32,6 +32,7 @@ from ._backup_core import backup_settings as backup_settings
 from ._backup_core import handler_for, manage_backup, place_snapshot
 from ._backup_core import snapshot_manager as snapshot_manager
 from ._client_spies import sent_messages
+from ._component_frames import older_component
 from ._tool_errors import error_of
 
 YAML_GROUP = {"group": {"from_yaml": {"entities": ["light.a"]}}}
@@ -165,6 +166,19 @@ class TestListGroups:
 
         assert any("last_reported" in w for w in result["warnings"])
 
+    async def test_list_through_an_outdated_component_says_to_update_it(
+        self,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        older_component(monkeypatch, "system_snapshot")
+
+        with pytest.raises(ToolError) as exc_info:
+            await GroupTools(component_core_client).ha_config_list_groups()
+
+        assert error_of(exc_info)["code"] == "COMPONENT_OUTDATED"
+
+    @pytest.mark.legacy_component_fallback
     async def test_list_falls_back_to_rest_when_the_snapshot_reply_is_lost(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:

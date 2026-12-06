@@ -22,11 +22,9 @@ from homeassistant.helpers import entity_registry as er
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import component_config_reads
-from ha_mcp.tools.component_api import ENTITY_LOOKUP_LOADED, component_serves
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from ._command_faults import registry_lookup_failing
-from ._component_frames import older_component
 from ._config_dir_yaml import remove_yaml_only_scenes, setup_scenes, write_config_files
 from ._tool_errors import error_body
 
@@ -95,23 +93,16 @@ async def test_a_yaml_scene_id_names_that_scene(
     assert await hass.async_add_executor_job(scenes_yaml.read_text) == before
 
 
-@pytest.mark.parametrize(
-    "routed_client", ["core_client", "component_core_client"], indirect=True
-)
-async def test_without_the_loaded_flag_a_create_by_a_yaml_scene_id_says_so(
-    hass: HomeAssistant,
-    routed_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
+async def test_without_the_component_a_create_by_a_yaml_scene_id_says_so(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Without the component, or with one that does not report ``loaded``,
-    nothing tells ``yid`` ("X Scene") from a new key: a set by ``yid`` stores
-    it and warns that the id went unchecked."""
-    older_component(monkeypatch, "entity_lookup_loaded")
+    """Without the component nothing tells ``yid`` ("X Scene") from a new key:
+    a set by ``yid`` stores it and warns that the id went unchecked."""
     await setup_scenes(
         hass, [], yaml_only=[{"id": "yid", "name": "X Scene", "entities": _ON}]
     )
 
-    result = await _CALLS["set"](ConfigSceneTools(routed_client))
+    result = await _CALLS["set"](ConfigSceneTools(core_client))
 
     assert result["success"] is True
     assert any("ha_mcp_tools component" in w for w in result["warnings"])
@@ -136,34 +127,7 @@ async def test_with_the_component_a_create_by_a_new_id_is_not_unchecked(
     assert not any("cannot check whether a scene" in w for w in warnings)
 
 
-async def test_a_lookup_answer_without_loaded_leaves_the_id_unchecked(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The capability check passed, but an older component answers the lookup
-    without ``loaded``: that is no answer, so a set by ``yid`` ("X Scene")
-    warns that the id went unchecked instead of failing."""
-    await setup_scenes(
-        hass, [], yaml_only=[{"id": "yid", "name": "X Scene", "entities": _ON}]
-    )
-    assert await component_serves(component_core_client, ENTITY_LOOKUP_LOADED)
-    lookup = component_config_reads.fetch_entity_lookup_via_component
-
-    async def older_answer(*args: Any, **kwargs: Any) -> list[dict[str, Any]] | None:
-        matches = await lookup(*args, **kwargs)
-        return [{k: v for k, v in m.items() if k != "loaded"} for m in matches or []]
-
-    monkeypatch.setattr(
-        component_config_reads, "fetch_entity_lookup_via_component", older_answer
-    )
-
-    result = await _CALLS["set"](ConfigSceneTools(component_core_client))
-
-    assert result["success"] is True
-    assert any("cannot check whether a scene" in w for w in result["warnings"])
-
-
+@pytest.mark.legacy_component_fallback
 async def test_a_lookup_the_component_does_not_answer_leaves_the_id_unchecked(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
@@ -173,7 +137,6 @@ async def test_a_lookup_the_component_does_not_answer_leaves_the_id_unchecked(
     await setup_scenes(
         hass, [], yaml_only=[{"id": "yid", "name": "X Scene", "entities": _ON}]
     )
-    assert await component_serves(component_core_client, ENTITY_LOOKUP_LOADED)
 
     with patch.object(
         component_config_reads,

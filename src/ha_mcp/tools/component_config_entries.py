@@ -25,6 +25,7 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -50,9 +51,6 @@ class ComponentEntries(NamedTuple):
     #: The component could not read ``secrets.yaml``, so ``options`` went out
     #: unscrubbed.
     secret_scrub_degraded: bool
-    #: The component applied ``integration_type``; False means the rows are
-    #: not filtered by type and the caller must match the type itself.
-    type_filtered: bool = False
 
 
 async def fetch_config_entries(
@@ -66,8 +64,8 @@ async def fetch_config_entries(
 
     Pass ``entry_id`` for the single entry (no rows ⇒ no such entry) or
     ``domain`` to filter the list (the component's exact comparison); neither
-    lists all. ``integration_type`` is sent only to a component advertising
-    ``config_entries_type_filter``; ``type_filtered`` says whether it was.
+    lists all. ``integration_type`` is Core's own type match, as the REST
+    list's ``?type=``.
 
     ``None`` means "use your legacy path": no capability, a downgrade
     (``unknown_command`` also invalidates the cached caps), any other command
@@ -75,6 +73,8 @@ async def fetch_config_entries(
     payload. The connection failure is caught on purpose: the callers' legacy
     paths are REST or the REST client's WS bridge, not this pooled socket, so
     a pooled-WS outage must not kill a tool that can still serve the read.
+    That fallback runs when no component answers or with ``legacy_component_fallback`` on; by default
+    an outdated or failing component is the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
     if not component_supports(caps, "config_entries"):
@@ -84,10 +84,7 @@ async def fetch_config_entries(
         query["entry_id"] = entry_id
     if domain is not None:
         query["domain"] = domain
-    type_filtered = integration_type is not None and component_supports(
-        caps, "config_entries_type_filter"
-    )
-    if type_filtered:
+    if integration_type is not None:
         query["type_filter"] = [integration_type]
     try:
         ws = await get_websocket_client(
@@ -104,9 +101,11 @@ async def fetch_config_entries(
             invalidate_caps(client)
         else:
             logger.warning("%s failed: %r", WS_CONFIG_ENTRIES, exc)
+        component_failed(WS_CONFIG_ENTRIES, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
         logger.warning("%s connection error: %r", WS_CONFIG_ENTRIES, exc)
+        component_failed(WS_CONFIG_ENTRIES, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result") if isinstance(raw, dict) else None
     if not isinstance(result, dict):
@@ -116,9 +115,9 @@ async def fetch_config_entries(
         not isinstance(row, dict) for row in entries
     ):
         logger.debug("%s returned a malformed result", WS_CONFIG_ENTRIES)
+        component_failed(WS_CONFIG_ENTRIES, "malformed result")
         return None
     return ComponentEntries(
         rows=list(entries),
         secret_scrub_degraded=result.get("secret_scrub_degraded") is True,
-        type_filtered=type_filtered,
     )

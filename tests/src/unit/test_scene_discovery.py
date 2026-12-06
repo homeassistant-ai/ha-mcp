@@ -256,6 +256,7 @@ async def test_component_inventory_pages_without_rest_states(
 
 
 @pytest.mark.usefixtures("stored")
+@pytest.mark.legacy_component_fallback
 async def test_component_inventory_without_a_socket_falls_back_to_rest(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -283,6 +284,7 @@ async def test_without_the_component_the_inventory_comes_from_rest(
 
 
 @pytest.mark.usefixtures("stored")
+@pytest.mark.legacy_component_fallback
 async def test_partial_component_inventory_falls_back_to_rest(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

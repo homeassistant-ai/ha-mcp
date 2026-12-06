@@ -264,7 +264,10 @@ async def test_the_registry_is_read_once_per_window(
 
 
 async def test_an_entry_added_mid_session_works_once_the_window_passes(
-    hass: HomeAssistant, core_client: HomeAssistantClient, clock: list[float]
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    clock: list[float],
+    no_component_paths: list[str],
 ) -> None:
     """The verdict is remembered when it is "no services" too, or an install
     without the entry would read the whole registry on every call. The price
@@ -284,6 +287,9 @@ async def test_an_entry_added_mid_session_works_once_the_window_passes(
     assert ENTRY_NAME in error_of(exc)["message"]
     registry.assert_not_awaited()
     assert listing["success"] is True
+    # The remembered absence holds for the window although the entry now answers.
+    assert set(no_component_paths) == {"No-component path ha_mcp_tools/info"}
+    no_component_paths.clear()
 
 
 async def test_an_entry_removed_mid_session_is_reported_once_the_window_passes(

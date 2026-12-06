@@ -67,27 +67,60 @@ Marketplace.
 The embedded server always runs the build its component release pins. An
 external server (app, Docker, standalone) updates on its own, and in practice
 before the component, so the skew that matters is a newer server meeting an
-older component. The capability handshake covers it: the server asks the
-component only for what it advertises, and says so in its answer when a
-capability is missing.
+older component. The capability handshake detects it.
 
-Running an outdated component is not supported. When a capability is missing
-the server tells the user to update the component (or to install it when none
-answered) and returns what it has without it. Do not rebuild the missing
-behaviour on the server side to keep an older component working.
+Running an outdated component is not supported, on any install. When a
+component answers but does not advertise a capability a tool needs, the tool
+fails and tells the user to update the component. The server requires every
+capability the component of its own release advertises
+(`REQUIRED_CAPABILITIES`, held equal to the component's list by a unit test),
+so a component missing any of them is outdated for every call. Do not rebuild
+the missing behaviour on the server side, and do not keep a second capability
+or code path for an older component.
 
-A component that advertises a read command and then fails it (an error reply,
-a timeout or a malformed result) is treated as a missing component. The tool
-takes the route it takes without the component, and gives the same warning to
-install or update it where that route returns less. Do not add a separate
-error, code path or test for a failing read. A fallback that already exists
-stays; do not remove it. The logbook read is the one exception: apart from
-`unknown_command`, its bridge errors and timeouts surface instead of falling
-back, and a timed-out read is not run again as a second recorder query.
+A component that is installed and fails a command (an error reply, a refusal,
+a malformed result or a timeout) is an error the tool reports with the
+component's own code and text, on every install. It is not a reason to take
+the route for installations without the component: a bridge that fails gets
+fixed. The handshake follows the same rule: an `info` that Home Assistant
+answers with an error or a malformed reply is an installed component that
+fails, and only `unknown_command` with no enabled config entry of the
+component, or a Home Assistant that was not reached, means no component is
+installed.
 
-This covers reads only. What a write does when its bridge command fails is
-that tool's own rule, because a write that may have run cannot simply be
-repeated; the
+A step after a write Core already saved (a post-write lookup, the recorder
+wait) reports the component's failure as a warning: a retry would repeat the
+write. A step that only explains another error may fail with the component's
+own error.
+
+A case that needs the component to fail, the connection to drop mid-call, or
+Core's own API to fail is not a defect when the answer says to install,
+update or repair the component. A write Core applied but reported as failed
+is one.
+
+There is no fallback. When a component is installed, every component-backed
+route goes through it, and an outdated or failing component is that call's
+error, never a reason to take another route. That includes a component Home
+Assistant holds an enabled config entry for whose commands do not answer: it
+is installed, and the call fails. On an external server the error's first
+suggestion is to try again if Home Assistant started less than 30 seconds
+ago: Core answers before it has set the component up. The route for installations without the
+component runs only when no component is installed (no enabled config entry
+and no answer to the handshake), and only on an app, Docker or standalone
+server. The embedded server is the component, so it never takes that route
+(see the
+[native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+
+The `legacy_component_fallback` setting (off by default; the embedded server
+does not offer it and ignores it) is the one exception: with it on, an external server that
+meets an outdated or failing component takes the no-component route with its
+notice instead of returning the error. It exists for a user who cannot update
+the component yet. It re-enables routes that already exist and is no reason
+to write, extend or repair one: the no-component routes are frozen, and the
+answer to a gap in them is to install or update the component.
+
+What a write does when its bridge command may have run is that tool's own
+rule, because such a write cannot simply be repeated; the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)
 describe `ha_call_event` and the todo bridge.
 
@@ -176,10 +209,10 @@ list.
 When changing component-backed behavior:
 
 - Update the component producer, server consumer and capability gate in the
-  same pull request, and the existing no-component fallback when the change
-  touches what it serves. A new component-backed feature needs no fallback;
-  the [native contracts](native-core-contracts.md#choose-the-authoritative-path)
-  say when one may grow.
+  same pull request. A new component-backed feature gets no fallback, and an
+  existing no-component route gets no new behaviour: the
+  [native contracts](native-core-contracts.md#choose-the-authoritative-path)
+  freeze those routes.
 - Serve shared commands identically from both entry types.
 - Gate privileged or beta behavior on an explicit tools-entry signal.
 - Exercise both topologies, including the no-tools lanes described in

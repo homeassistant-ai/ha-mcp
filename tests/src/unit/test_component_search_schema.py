@@ -33,7 +33,6 @@ from ha_mcp.transforms import (
     component_search,
 )
 
-_UNIFIED = ("search", "device_registry_child_semantics", "search_unified")
 _HIDDEN = {"search_types", "include_config", "config_time_budget"}
 _RETAINED = {
     "query",
@@ -114,18 +113,17 @@ async def test_install_without_the_component_keeps_original_catalog(
     await _assert_original_catalog(core_client, search_tool)
 
 
-@pytest.mark.parametrize("missing", _UNIFIED)
-async def test_component_missing_a_unified_capability_keeps_original_catalog(
+async def test_component_without_search_keeps_original_catalog(
     monkeypatch: pytest.MonkeyPatch,
     component_core_client: HomeAssistantClient,
     search_tool: Tool,
-    missing: str,
 ) -> None:
-    _advertise_without(monkeypatch, missing)
+    _advertise_without(monkeypatch, "search")
 
     await _assert_original_catalog(component_core_client, search_tool)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_unanswered_probe_keeps_original_catalog(
     component_core_client: HomeAssistantClient, search_tool: Tool
 ) -> None:
@@ -177,7 +175,7 @@ async def test_capabilities_are_rechecked_without_mutating_catalog(
         (await transform.list_tools([search_tool]))[0].parameters["properties"]
     )
 
-    _advertise_without(monkeypatch, "search_unified")
+    _advertise_without(monkeypatch, "search")
     invalidate_caps(core_client)
     assert (await transform.list_tools([search_tool]))[0] is search_tool
     assert search_tool.parameters == original
@@ -205,7 +203,7 @@ async def test_capability_cache_is_kept_per_ha_client(
     with patch.object(socket, "send_command", wraps=socket.send_command) as sent:
         assert await _unified(component_core_client, search_tool)
         # The second client meets an older component.
-        _advertise_without(monkeypatch, "search_unified")
+        _advertise_without(monkeypatch, "search")
         assert not await _unified(second_client, search_tool)
         # Asked again, each keeps the answer it was given.
         assert await _unified(component_core_client, search_tool)

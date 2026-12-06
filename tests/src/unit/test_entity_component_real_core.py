@@ -13,29 +13,22 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import websocket_api
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import (
-    COMPONENT_VIA_MARKETPLACE,
-    DEVICE_REGISTRY_CHILD_SEMANTICS,
-    ENTITY_ENRICH_FULL_NAME,
-    EXPOSURE_FULL_NAME,
-)
+from ha_mcp.tools.component_api import COMPONENT_VIA_MARKETPLACE
 from ha_mcp.tools.entity_exposure import WS_EXPOSURE
 from ha_mcp.tools.tools_entities import WS_ENTITY_ENRICH, EntityTools
+
+from ._component_frames import older_component
+from ._tool_errors import rejected_call_body
 
 _WITHOUT_ENRICHMENT = "the entries come without area, floor, label_names and full_name"
 _WITHOUT_ENTITY_INFO = "the listing comes without entity_info (names and areas)"
 
 
-@pytest.fixture(autouse=True)
-async def _core(hass: HomeAssistant) -> None:
-    for domain in ("config", "homeassistant"):
-        assert await async_setup_component(hass, domain, {})
+pytestmark = pytest.mark.usefixtures("core_registries")
 
 
 @pytest.fixture
@@ -94,25 +87,6 @@ async def test_a_row_carries_the_name_home_assistant_shows(
         assert warnings is None
 
 
-async def test_a_component_that_predates_full_name_says_so(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str
-) -> None:
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [cap for cap in system.CAPABILITIES if cap != ENTITY_ENRICH_FULL_NAME],
-    )
-
-    for entry, warnings in await _rows(tools, power):
-        # The rest of the enrichment is still served.
-        assert entry["label_names"] == []
-        assert "full_name" not in entry
-        assert warnings == [
-            "The ha_mcp_tools component predates full_name, so the entries come "
-            "without it. Update it " + COMPONENT_VIA_MARKETPLACE
-        ]
-
-
 async def test_without_a_component_the_rows_say_to_install_it(
     core_client: HomeAssistantClient, power: str
 ) -> None:
@@ -135,25 +109,18 @@ async def test_a_call_that_finds_no_row_gets_no_warning(
     assert "warnings" not in result
 
 
-@pytest.mark.parametrize("dropped", ["entity_enrich", DEVICE_REGISTRY_CHILD_SEMANTICS])
-async def test_a_component_too_old_for_the_enrichment_says_to_update_it(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str, dropped: str
+async def test_a_component_too_old_for_the_enrichment_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str
 ) -> None:
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [cap for cap in system.CAPABILITIES if cap != dropped],
-    )
+    older_component(monkeypatch, "entity_enrich")
 
-    for entry, warnings in await _rows(tools, power):
-        assert "area" not in entry
-        assert warnings == [
-            f"The ha_mcp_tools component is too old, so {_WITHOUT_ENRICHMENT}. "
-            "Update it " + COMPONENT_VIA_MARKETPLACE
-        ]
+    body = await rejected_call_body(tools.ha_get_entity(entity_id=power))
+
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
 
 
-async def test_an_advertised_enrich_command_core_does_not_know_says_to_update(
+@pytest.mark.legacy_component_fallback
+async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_failed(
     hass: HomeAssistant, tools: EntityTools, power: str
 ) -> None:
     # Core answers unknown_command for a command nothing registers.
@@ -163,8 +130,8 @@ async def test_an_advertised_enrich_command_core_does_not_know_says_to_update(
 
     assert "area" not in result["entity_entry"]
     assert result["warnings"] == [
-        f"The ha_mcp_tools component is too old, so {_WITHOUT_ENRICHMENT}. "
-        "Update it " + COMPONENT_VIA_MARKETPLACE
+        f"The ha_mcp_tools component is outdated or failed its command, so "
+        f"{_WITHOUT_ENRICHMENT}. Update it " + COMPONENT_VIA_MARKETPLACE
     ]
 
 
@@ -189,7 +156,8 @@ async def test_a_unique_id_shared_by_two_platforms_enriches_both_rows(
     assert "warnings" not in result
 
 
-async def test_an_advertised_exposure_command_core_does_not_know_says_to_update(
+@pytest.mark.legacy_component_fallback
+async def test_an_advertised_exposure_command_core_does_not_know_says_the_read_failed(
     hass: HomeAssistant, tools: EntityTools
 ) -> None:
     hass.data[core_websocket_api.DOMAIN].pop(WS_EXPOSURE)
@@ -198,8 +166,8 @@ async def test_an_advertised_exposure_command_core_does_not_know_says_to_update(
 
     assert "entity_info" not in result
     assert result["warnings"] == [
-        f"The ha_mcp_tools component is too old, so {_WITHOUT_ENTITY_INFO}. "
-        "Update it " + COMPONENT_VIA_MARKETPLACE
+        f"The ha_mcp_tools component is outdated or failed its command, so "
+        f"{_WITHOUT_ENTITY_INFO}. Update it " + COMPONENT_VIA_MARKETPLACE
     ]
 
 
@@ -237,30 +205,6 @@ async def test_a_listing_the_component_serves_names_its_entities_without_warning
     assert "warnings" not in result
 
 
-async def test_a_component_that_predates_the_listing_full_name_says_so(
-    hass: HomeAssistant,
-    monkeypatch: pytest.MonkeyPatch,
-    tools: EntityTools,
-    power: str,
-) -> None:
-    core_exposed.async_expose_entity(hass, "conversation", power, True)
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [cap for cap in system.CAPABILITIES if cap != EXPOSURE_FULL_NAME],
-    )
-
-    result = await tools.ha_get_entity()
-
-    # Only the flag is removed, so this pins the warning gate; the rest of the
-    # listing is still served.
-    assert set(result["entity_info"]) == {power}
-    assert result["warnings"] == [
-        "The ha_mcp_tools component predates full_name, so entity_info comes "
-        "without it. Update it " + COMPONENT_VIA_MARKETPLACE
-    ]
-
-
 async def test_without_a_component_the_listing_says_to_install_it(
     hass: HomeAssistant, core_client: HomeAssistantClient, power: str
 ) -> None:
@@ -276,25 +220,17 @@ async def test_without_a_component_the_listing_says_to_install_it(
     ]
 
 
-@pytest.mark.parametrize("dropped", ["exposure", DEVICE_REGISTRY_CHILD_SEMANTICS])
-async def test_a_component_too_old_for_the_listing_says_to_update_it(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, dropped: str
+async def test_a_component_too_old_for_the_listing_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tools: EntityTools
 ) -> None:
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [cap for cap in system.CAPABILITIES if cap != dropped],
-    )
+    older_component(monkeypatch, "exposure")
 
-    result = await tools.ha_get_entity()
+    body = await rejected_call_body(tools.ha_get_entity())
 
-    assert "entity_info" not in result
-    assert result["warnings"] == [
-        f"The ha_mcp_tools component is too old, so {_WITHOUT_ENTITY_INFO}. "
-        "Update it " + COMPONENT_VIA_MARKETPLACE
-    ]
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_listing_whose_component_probe_fails_says_it_could_not_ask(
     monkeypatch: pytest.MonkeyPatch, tools: EntityTools
 ) -> None:

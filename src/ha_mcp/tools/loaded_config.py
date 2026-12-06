@@ -23,6 +23,7 @@ from ..errors import ErrorCode, create_error_response
 from ..redaction import redaction_enabled
 from .component_api import (
     COMPONENT_INSTALL_HINT,
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -30,6 +31,7 @@ from .component_api import (
 from .config_write_helpers import fetch_registry_entry
 from .entity_registration import script_entity_or_warning
 from .helpers import tool_error_from_response
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -162,14 +164,19 @@ async def _from_component(client: Any, entity_id: str) -> dict[str, Any] | None:
         )
     except HomeAssistantConnectionError as exc:
         logger.warning("%s got no answer: %s", WS_LOADED_CONFIG, exc)
+        component_failed(WS_LOADED_CONFIG, f"no answer: {exc}", exc)
         return None
     if not result.get("success"):
         if result.get("error_code") == "unknown_command":
             invalidate_caps(client)
         logger.warning("%s failed: %s", WS_LOADED_CONFIG, result.get("error"))
+        component_failed(WS_LOADED_CONFIG, f"refused: {result.get('error')}", result)
         return None
-    reply = result.get("result")
-    return reply if _well_formed(reply) else None
+    reply: dict[str, Any] | None = result.get("result")
+    if _well_formed(reply):
+        return reply
+    component_failed(WS_LOADED_CONFIG, "malformed result")
+    return None
 
 
 def _well_formed(reply: Any) -> bool:
@@ -201,6 +208,14 @@ async def loaded_definition(
         return _definition(
             domain, entity_id, config, reply.get("file"), reply.get("line"), unredacted
         )
+    return await _core_loaded_definition(client, domain, entity_id)
+
+
+@no_component_only
+async def _core_loaded_definition(
+    client: Any, domain: Domain, entity_id: str
+) -> LoadedDefinition | None:
+    """Core's ``<domain>/config`` read: no file, and the body unredacted."""
     result = await client.send_websocket_message(
         {"type": f"{domain}/config", "entity_id": entity_id}
     )

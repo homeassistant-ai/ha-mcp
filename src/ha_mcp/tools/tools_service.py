@@ -45,6 +45,7 @@ from .bulk_selector import (
 )
 from .coercion import JSON_STRING_COERCION, parse_json_param, parse_string_list_param
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -1279,16 +1280,12 @@ class ServiceTools(EventCallMixin):
         **D9 — at-most-once (correctness-critical).** The boundary is PRE-SEND vs
         POST-SEND, NOT "error vs success":
 
-        * PRE-SEND → ``None`` (safe legacy first fire): a capability miss, an
-          ``unknown_command``, or a connection-ESTABLISHMENT failure
-          (``get_websocket_client`` raising before the frame is sent) all mean the
-          component never dispatched. A command-ERROR RESPONSE is also ``None``: it is
-          pre-dispatch for the component's own guards (the D1 domain block and
-          ``ServiceNotFound`` raise before any ``async_call``), and for a non-unknown
-          command error it is the ONE documented residual — an ``async_call`` that
-          mutated state and THEN raised could double-apply on the legacy re-POST.
-          A call asking for a response gets ``service_error`` instead, and is
-          reported, never re-POSTed.
+        * PRE-SEND → ``None`` (safe legacy first fire): no component, or, with
+          ``legacy_component_fallback`` on, ``unknown_command`` or an ESTABLISHMENT
+          failure; otherwise those are the call's error (``component_failed``). A
+          command-ERROR RESPONSE is the component's answer (its D1 block, Core's
+          schema, ``ServiceNotFound``): it is the call's error, never re-POSTed.
+          A call asking for a response gets ``service_error``, also not re-POSTed.
         * POST-SEND → never retried: a confirmation that lapsed comes back as a
           normal result dict (``partial=True`` / ``dispatched=True``). A response-wait
           TIMEOUT (``HomeAssistantCommandTimeout`` — the frame was sent) or any
@@ -1305,16 +1302,16 @@ class ServiceTools(EventCallMixin):
         legacy REST fallback, refusing ``ha_mcp_tools`` before either runs — it is the
         authoritative single-call gate. The component's own D1 block is the
         authoritative refusal AT the component for any future consumer that reaches it
-        directly; here a component D1 refusal would surface as a command-error
-        response → ``None`` → legacy REST, and that REST POST is itself gated by the
-        same server guard, so no ``ha_mcp_tools`` invocation can reach REST.
+        directly; here a component D1 refusal surfaces as the call's error, and the
+        REST POST is itself gated by the same server guard, so no ``ha_mcp_tools``
+        invocation can reach REST.
         """
         caps = await get_component_caps(self._client)
         if not component_supports(caps, "call_service"):
             return None
         # PRE-SEND: an establishment failure means the frame provably never reached
         # the component. Split into its own try so a POST-SEND failure below is never
-        # misclassified as pre-send → a safe legacy first fire.
+        # misclassified as pre-send.
         try:
             ws = await get_websocket_client(
                 url=self._client.base_url,
@@ -1322,18 +1319,15 @@ class ServiceTools(EventCallMixin):
                 verify_ssl=getattr(self._client, "verify_ssl", None),
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "%s establishment failed; falling back to legacy: %r",
-                WS_CALL_SERVICE,
-                exc,
-            )
+            component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         # ``send_command`` transmits the frame INSIDE itself, AFTER its readiness guard
         # and the actual socket write — so exception TYPE marks the send boundary:
         # ``HomeAssistantCommandNotSent`` is raised ONLY at the readiness guard (the one
-        # provably-never-sent site → safe legacy first fire); a command-ERROR response is
-        # pre-dispatch by the component's guards / the documented mutate-then-raise
-        # residual → legacy; a response-wait TIMEOUT, a send() that raised (bytes may
+        # provably-never-sent site → the component's failure, and a legacy first fire
+        # only with ``legacy_component_fallback`` on); a command-ERROR response is the
+        # call's error and is never re-sent; a response-wait TIMEOUT, a send() that
+        # raised (bytes may
         # already be on the socket), or a post-send transport drop (a mid-await socket
         # close raises plain ``HomeAssistantConnectionError``) is POST-SEND/AMBIGUOUS →
         # partial, never retried.
@@ -1360,24 +1354,19 @@ class ServiceTools(EventCallMixin):
             # PRE-SEND: the frame provably never left the process (the send_command
             # readiness guard — the one never-sent site). The write never happened, so
             # legacy REST is a safe first fire.
-            logger.warning(
-                "%s not sent; falling back to legacy: %r",
-                WS_CALL_SERVICE,
-                exc,
-            )
+            component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         except HomeAssistantCommandError as exc:
-            # unknown_command means the command vanished: invalidate the cached caps so
-            # the next call re-probes. Any other command error → legacy re-POST (the
-            # documented at-most-once residual, see D9 above).
-            if is_unknown_command(exc):
-                invalidate_caps(self._client)
-            else:
-                logger.warning(
-                    "%s command error; falling back to legacy: %r",
-                    WS_CALL_SERVICE,
+            if not is_unknown_command(exc):
+                self._raise_unexpected_call_service_error(
                     exc,
+                    domain=domain,
+                    service=service,
+                    entity_id=next(iter(entity_ids), None),
                 )
+            # The command vanished: the next call re-probes.
+            invalidate_caps(self._client)
+            component_failed(WS_CALL_SERVICE, f"refused: {exc!r}", exc)
             return None
         except Exception as exc:  # noqa: BLE001
             # HomeAssistantCommandTimeout (response-wait expired — the frame WAS sent)
@@ -2325,6 +2314,7 @@ class ServiceTools(EventCallMixin):
                 )
             )
         except Exception as exc:
+            # A tool error (the component's own included) passes unchanged.
             exception_to_structured_error(
                 exc,
                 context={"operation": "resolve bulk selector"},
