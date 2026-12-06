@@ -135,11 +135,13 @@ class Spies(NamedTuple):
     subentries: AsyncMock
 
     def rest_lists(self) -> list[dict[str, Any] | None]:
-        """The ``params`` of every REST entry-list read."""
+        """The ``params`` of every REST entry-list read the tool made (the
+        handshake's own check for the component's entry is not one)."""
         return [
             c.kwargs.get("params")
             for c in self.rest.call_args_list
             if tuple(c.args[:2]) == _ENTRY_LIST
+            and c.kwargs.get("params") != {"domain": "ha_mcp_tools"}
         ]
 
 

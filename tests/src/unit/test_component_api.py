@@ -13,15 +13,18 @@ import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 from freezegun.api import TickingDateTimeFactory
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.core_config import Config
-from pytest_homeassistant.common import CLIENT_ID, MockUser
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry, MockUser
 from websockets.exceptions import ConnectionClosedError
 
 from custom_components.ha_mcp_tools import websocket_api as component_commands
@@ -88,6 +91,12 @@ async def _restart_core(client: HomeAssistantClient) -> None:
     """Core restarted: the pooled connection closed and the pool opened another."""
     await websocket_manager.disconnect()
     await pooled_socket(client)
+
+
+async def _installed(hass: HomeAssistant, **entry: Any) -> None:
+    """Core holds the component's config entry, as on an installation of it."""
+    assert await async_setup_component(hass, "config", {})
+    MockConfigEntry(domain="ha_mcp_tools", **entry).add_to_hass(hass)
 
 
 def _component_not_set_up(hass: HomeAssistant, *commands: str) -> None:
@@ -308,16 +317,15 @@ async def test_a_reprobe_that_loses_its_connection_keeps_the_caps_that_worked(
 
 
 @TICKING
-async def test_a_component_still_starting_after_a_restart_is_found_within_30_seconds(
+async def test_an_installed_component_that_does_not_answer_is_an_error_until_it_does(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     freezer: TickingDateTimeFactory,
 ) -> None:
-    """Core answers before the component has registered its commands; that
-    ``unknown_command`` must not hide the component for five minutes. The
-    component served the command before, so meanwhile the call fails and says
-    to try again: it is installed, and the routes without it are no answer."""
-    await get_component_caps(component_core_client)
+    """Core holds the component's config entry but its commands do not answer:
+    the component is installed, so the call fails and says to fix it, and the
+    routes without it are no answer. It is found once it answers."""
+    await _installed(hass)
     _component_not_set_up(hass, WS_INFO)
     await _restart_core(component_core_client)
     during = await rejected_call_body(get_component_caps(component_core_client))
@@ -326,8 +334,23 @@ async def test_a_component_still_starting_after_a_restart_is_found_within_30_sec
     component_commands.async_register_commands(hass)
     _at(freezer, probed, FAILURE_WINDOW_S + 1)
 
-    assert "Try again" in during["error"]["message"]
+    assert "config entry" in during["error"]["message"]
     assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
+
+
+@pytest.mark.parametrize("disabled", [False, True], ids=["no entry", "disabled"])
+async def test_without_an_enabled_entry_no_component_is_installed(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, disabled: bool
+) -> None:
+    """Commands that do not answer and no enabled config entry: no component
+    is installed, so the caller takes its route without one."""
+    if disabled:
+        await _installed(hass, disabled_by=ConfigEntryDisabler.USER)
+    else:
+        assert await async_setup_component(hass, "config", {})
+    _component_not_set_up(hass, WS_INFO)
+
+    assert await get_component_caps(component_core_client) is None
 
 
 async def test_a_command_the_component_does_not_advertise_is_not_sent(
@@ -349,19 +372,20 @@ async def test_a_command_the_component_does_not_advertise_is_not_sent(
 
 
 @TICKING
-async def test_a_command_refused_while_starting_leaves_the_short_window(
+async def test_a_command_the_installed_component_stops_answering_leaves_the_short_window(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     freezer: TickingDateTimeFactory,
 ) -> None:
-    """A component command refused in the same restart gap drops the caps; the
-    probe that follows, still in the gap, gets the 30 seconds too."""
+    """A command the installed component stops answering drops the caps; the
+    probe that follows fails the same way and gets the 30 seconds."""
+    await _installed(hass)
     await get_component_caps(component_core_client)
     _component_not_set_up(hass, WS_INFO, WS_OVERVIEW)
 
     await rejected_call_body(ask_component(component_core_client, "overview"))
     during = await rejected_call_body(get_component_caps(component_core_client))
-    assert "Try again" in during["error"]["message"]
+    assert "config entry" in during["error"]["message"]
     probed = datetime.now(UTC)
 
     component_commands.async_register_commands(hass)

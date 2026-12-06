@@ -137,11 +137,13 @@ async def test_embedded_unchanged_reply_maps_without_submit(
     submitted.assert_not_awaited()
 
 
-async def test_embedded_component_absent_falls_back_to_options_flow(
+@pytest.mark.legacy_component_fallback
+async def test_an_entry_whose_commands_do_not_answer_takes_the_options_flow(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """No component → the legacy (deferred) options-flow submit, resending the
-    preserved server_url override alongside the pip_spec change."""
+    """Under the setting, a server entry whose component does not answer gets
+    the legacy (deferred) options-flow submit, resending the preserved
+    server_url override alongside the pip_spec change."""
     assert await async_setup_component(hass, "config", {})
     entry = server_entry(hass, pip_spec="", server_url=SERVER_URL)
     socket = await pooled(core_client)

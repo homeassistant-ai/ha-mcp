@@ -39,6 +39,7 @@ from typing import Any, NoReturn
 
 from ..client.rest_client import (
     HomeAssistantAdminRequiredError,
+    HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
@@ -155,10 +156,6 @@ _PROBED_OVER: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
 # Recorded in place of a connection when a re-probe failed but kept the caps
 # that worked: the next check re-probes even if the pool is empty by then.
 _CONNECTION_LOST = object()
-# Clients whose caps worked until ``invalidate_caps`` dropped them. A command
-# Core refuses right after a restart, before the component has set up, lands
-# here; the next probe treats an ``unknown_command`` like a working re-probe.
-_DROPPED_WORKING: weakref.WeakSet[Any] = weakref.WeakSet()
 
 
 # Preserve failed discovery separately so write callers can refuse a downgrade
@@ -382,25 +379,39 @@ def _parse_caps(response: Any) -> ComponentCaps | None:
     )
 
 
+async def _entry_set_up(client: Any) -> bool:
+    """Whether Core holds an enabled ``ha_mcp_tools`` config entry: the
+    component is installed, whether or not its commands answer."""
+    try:
+        entries = await client._request(
+            "GET", "/config/config_entries/entry", params={"domain": "ha_mcp_tools"}
+        )
+    except HomeAssistantAPIError:
+        return False
+    return isinstance(entries, list) and any(
+        isinstance(entry, dict) and not entry.get("disabled_by") for entry in entries
+    )
+
+
 def _after_failed_probe(
     client: Any,
     exc: Exception,
     working: ComponentCaps | None,
     strict: bool,
     *,
-    had_working: bool,
+    installed: bool,
 ) -> ComponentCaps | None:
     """Cache what a failed ``info`` probe establishes and answer its caller."""
     if is_unknown_command(exc):
-        if not had_working:
+        if not installed:
             _store_caps(client, None)
         else:
-            # Right after a Core restart Core answers before the component has
-            # registered its commands; the short window finds it once it has.
+            # An installed component that does not answer is an error, never
+            # the no-component route; the short window finds it once it does.
             _store_transient_negative(client)
             _PROBE_FAILURES[client] = _ProbeFailure(
-                f"{INFO_COMMAND} is not registered yet: the component served it "
-                "before, so Home Assistant is still setting it up. Try again.",
+                f"{INFO_COMMAND} is not registered, although Home Assistant "
+                f"has the component's config entry. {_FIX_THE_COMPONENT}",
                 answered=True,
             )
         return _checked_caps(client, None, strict, cause=exc)
@@ -567,15 +578,16 @@ async def _probe_component_caps(
 
     Cache-on-failure semantics follow the error taxonomy. A re-probe of caps
     that worked keeps them on any failure but ``unknown_command`` and caches
-    nothing, so the next call probes again; its ``unknown_command`` gets the
-    short window, since Core answers before the component has set up, as does
-    the probe after ``invalidate_caps`` dropped caps that worked:
+    nothing, so the next call probes again:
 
-    - ``HomeAssistantCommandError`` with ``unknown_command`` (old or absent
-      component): cache ``None`` with an expiry. The negative is re-probed
-      after ``_NEGATIVE_CACHE_TTL_S`` so a component installed / upgraded
-      mid-session (the REST client — the cache key — is not recreated on an HA
-      restart) is eventually adopted instead of pinned absent.
+    - ``HomeAssistantCommandError`` with ``unknown_command``: Core's config
+      entries say whether the component is installed (``_entry_set_up``).
+      With an enabled entry it is installed and not answering: an error, for
+      the short window. With none it is absent: cache ``None`` with an
+      expiry. The negative is re-probed after ``_NEGATIVE_CACHE_TTL_S`` so a
+      component installed mid-session (the REST client — the cache key — is
+      not recreated on an HA restart) is eventually adopted instead of pinned
+      absent.
     - ``HomeAssistantConnectionError`` / ``HomeAssistantCommandTimeout`` (WS
       down or slow, including the failed-connect raise from
       ``WebSocketManager``): cache a SHORT transient
@@ -620,8 +632,6 @@ async def _probe_component_caps(
         # Core restart it can run before Core answers, and a cached failure
         # would refuse strict callers for its window once Core is back.
         working = None if client in _PROBE_FAILURES else _CAPS_CACHE.get(client)
-        had_working = working is not None or client in _DROPPED_WORKING
-        _DROPPED_WORKING.discard(client)
         # This probe alone decides the auth marker; never carry a stale one.
         _PROBE_AUTH_REJECTED.pop(client, None)
 
@@ -631,8 +641,14 @@ async def _probe_component_caps(
             )
             response = await ws.send_command(INFO_COMMAND)
         except Exception as exc:  # noqa: BLE001 - classified and logged below
+            installed = False
+            if is_unknown_command(exc):
+                try:
+                    installed = await _entry_set_up(client)
+                except Exception as unread:  # noqa: BLE001 - classified below
+                    exc = unread
             return _after_failed_probe(
-                client, exc, working, strict, had_working=had_working
+                client, exc, working, strict, installed=installed
             )
 
         caps = _parse_caps(response)
@@ -804,8 +820,6 @@ def invalidate_caps(client: Any) -> None:
     stale positive doesn't keep routing to a dead command.
     """
     client = _per_user(client)
-    if client not in _PROBE_FAILURES and _CAPS_CACHE.get(client) is not None:
-        _DROPPED_WORKING.add(client)
     _PROBE_FAILURES.pop(client, None)
     _PROBE_AUTH_REJECTED.pop(client, None)
     _CAPS_CACHE.pop(client, None)

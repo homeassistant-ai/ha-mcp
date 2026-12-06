@@ -71,6 +71,7 @@ async def _found_after_probing(
     hass.config_entries.options.async_abort(found[1]["flow_id"])
 
 
+@pytest.mark.legacy_component_fallback
 async def test_without_the_component_every_entry_is_probed_and_the_wrong_one_closed(
     hass: HomeAssistant, core_client: HomeAssistantClient, entries: tuple[str, str]
 ) -> None:

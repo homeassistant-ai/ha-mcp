@@ -84,20 +84,24 @@ component's own code and text, on every install. It is not a reason to take
 the route for installations without the component: a bridge that fails gets
 fixed. The handshake follows the same rule: an `info` that Home Assistant
 answers with an error or a malformed reply is an installed component that
-fails, and only `unknown_command`, or a Home Assistant that was not reached,
-means no component answers.
+fails, and only `unknown_command` with no enabled config entry of the
+component, or a Home Assistant that was not reached, means no component is
+installed.
 
 A step that only explains another error, or that follows a write Core already
 saved (a hint, a post-write lookup, an advisory check), reports the
 component's failure as a note or a warning on that result. It never replaces
 the error it explains or turns the saved write into a failure.
 
-There is no fallback. When a component answers, every tool goes through it,
-and an outdated or failing component is that call's error, never a reason to
-take another route. The route for installations without the component runs
-only when no component answers at all (it is not installed, or the user
-disabled it), and only on an app, Docker or standalone server. The embedded
-server is the component, so it never takes that route (see the
+There is no fallback. When a component is installed, every component-backed
+route goes through it, and an outdated or failing component is that call's
+error, never a reason to take another route. That includes a component Home
+Assistant holds an enabled config entry for whose commands do not answer: it
+is installed, and the call fails. The route for installations without the
+component runs only when no component is installed (no enabled config entry
+and no answer to the handshake), and only on an app, Docker or standalone
+server. The embedded server is the component, so it never takes that route
+(see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 
 The `legacy_component_fallback` setting (off by default; the embedded server
