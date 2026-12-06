@@ -8,7 +8,9 @@ Supervisor (``_hassio_updates_core``); the root ``CHANGELOG.md`` is the input.
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +42,11 @@ _spec.loader.exec_module(script)
 _RELEASE = re.compile(r"^## v(\S+) \((\S+)\)$", re.MULTILINE)
 
 
+def _heading(version: str) -> re.Pattern[str]:
+    """A line Home Assistant cuts at for this version: any number of ``#``."""
+    return re.compile(rf"^#* {re.escape(version)}$", re.MULTILINE)
+
+
 async def test_an_app_update_shows_only_the_notes_of_the_pending_release(
     hass: HomeAssistant, hassio_updates: Supervisor, core_client: HomeAssistantClient
 ) -> None:
@@ -63,9 +70,9 @@ async def test_an_app_update_shows_only_the_notes_of_the_pending_release(
     )
 
     notes = result["release_notes"]
-    assert notes.startswith(f"## {latest}\n")
+    assert _heading(latest).match(notes)
     assert released in notes
-    assert f"## {installed}" not in notes
+    assert not _heading(installed).search(notes)
 
 
 def test_the_app_version_has_its_heading_in_the_app_changelog() -> None:
@@ -75,26 +82,17 @@ def test_the_app_version_has_its_heading_in_the_app_changelog() -> None:
         (_REPO_ROOT / "homeassistant-addon/config.yaml").read_text(encoding="utf-8")
     )
     changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert f"\n## {config['version']}\n" in script.app_changelog(changelog)
+    assert _heading(config["version"]).search(script.app_changelog(changelog))
 
 
-def test_the_script_writes_the_app_changelog_from_the_command_line(
+def test_the_release_job_writes_the_app_changelog_with_the_script(
     tmp_path: Path,
 ) -> None:
-    """The release job runs the script, not the function."""
-    source = _REPO_ROOT / "CHANGELOG.md"
-    target = tmp_path / "CHANGELOG.md"
-    subprocess.run(
-        [sys.executable, str(_REPO_ROOT / _SCRIPT), str(source), str(target)],
-        check=True,
-    )
-    assert target.read_text(encoding="utf-8") == script.app_changelog(
-        source.read_text(encoding="utf-8")
-    )
+    """A plain copy of the root changelog would bring the whole file back.
 
-
-def test_the_release_workflow_writes_the_app_changelog_with_the_script() -> None:
-    """A plain copy of the root changelog would bring the whole file back."""
+    The step runs on a copy of the files it reads, with ``git`` stubbed to
+    record what the step stages: its commit and push do not change what it
+    writes."""
     workflow = yaml.safe_load(
         (_REPO_ROOT / ".github/workflows/semver-release.yml").read_text(
             encoding="utf-8"
@@ -106,5 +104,31 @@ def test_the_release_workflow_writes_the_app_changelog_with_the_script() -> None
         for step in job.get("steps", [])
         if step.get("name") == "Copy changelog to addon directory"
     ]
-    lines = [line.strip() for line in run.splitlines()]
-    assert f"python3 {_SCRIPT} CHANGELOG.md homeassistant-addon/CHANGELOG.md" in lines
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    staged = tmp_path / "staged"
+    (bin_dir / "git").write_text(
+        f'#!/bin/sh\n[ "$1" = add ] && shift && printf "%s\\n" "$@" >> {staged}\n'
+        "exit 0\n"
+    )
+    (bin_dir / "git").chmod(0o755)
+    (bin_dir / "python3").symlink_to(sys.executable)
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "homeassistant-addon").mkdir()
+    shutil.copy(_REPO_ROOT / _SCRIPT, repo / _SCRIPT)
+    shutil.copy(_REPO_ROOT / "CHANGELOG.md", repo / "CHANGELOG.md")
+
+    subprocess.run(
+        ["bash", "-e", "-c", run],
+        cwd=repo,
+        env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        check=True,
+    )
+
+    changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    written = (repo / "homeassistant-addon/CHANGELOG.md").read_text(encoding="utf-8")
+    assert written == script.app_changelog(changelog)
+    assert "homeassistant-addon/CHANGELOG.md" in {
+        os.path.normpath(path) for path in staged.read_text().split()
+    }
