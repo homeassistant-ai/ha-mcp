@@ -1,16 +1,10 @@
 """Write the stable app's CHANGELOG.md from the root one, each release heading
-reduced to its version, followed by a ``_Released <date>_`` line.
+as ``## <version>`` followed by a ``_Released <date>_`` line: Home Assistant
+cuts an app update's release notes at the line that is exactly the version
+(``async_release_notes`` in ``homeassistant/components/hassio/update.py``,
+#3301).
 
-Home Assistant shows an app update's release notes from the line that is
-exactly ``#* <latest version>`` (any number of ``#``, then a space) to the next
-line starting with ``#* <installed version>``, or to the end when none follows,
-and the whole changelog when the latest line is missing or either version is
-unknown (``SupervisorAddonUpdateEntity.async_release_notes`` in
-``homeassistant/components/hassio/update.py``). The root changelog's
-``## v9.4.0 (2026-12-03)`` headings match neither, so every app update showed
-every release since the first (#3301).
-
-Usage: python3 scripts/app_changelog.py CHANGELOG.md homeassistant-addon/CHANGELOG.md
+Usage: python3 scripts/app_changelog.py CHANGELOG.md homeassistant-addon/CHANGELOG.md <version>
 """
 
 from __future__ import annotations
@@ -28,6 +22,12 @@ def app_changelog(changelog: str) -> str:
 
 
 if __name__ == "__main__":
-    source, target = sys.argv[1:]
-    text = Path(source).read_text(encoding="utf-8")
-    Path(target).write_text(app_changelog(text), encoding="utf-8")
+    source, target, version = sys.argv[1:]
+    text = app_changelog(Path(source).read_text(encoding="utf-8"))
+    Path(target).write_text(text, encoding="utf-8")
+    if not re.search(rf"^## {re.escape(version)}$", text, re.MULTILINE):
+        # The tag is already pushed, so warn rather than fail the release.
+        print(
+            f"::warning::{target} has no '## {version}' heading: Home Assistant "
+            "shows the whole changelog as this update's release notes"
+        )

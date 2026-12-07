@@ -85,14 +85,13 @@ def test_the_app_version_has_its_heading_in_the_app_changelog() -> None:
     assert _heading(config["version"]).search(script.app_changelog(changelog))
 
 
-def test_the_release_job_writes_the_app_changelog_with_the_script(
-    tmp_path: Path,
-) -> None:
-    """A plain copy of the root changelog would bring the whole file back.
-
-    The step runs on a copy of the files it reads, with ``git`` stubbed to
-    record what the step stages: its commit and push do not change what it
-    writes."""
+def _run_release_step(
+    tmp_path: Path, changelog: str, version: str
+) -> tuple[subprocess.CompletedProcess[str], Path, set[str]]:
+    """The release job's step, run on a copy of the files it reads, with
+    ``git`` stubbed to record what the step stages: its commit and push do not
+    change what it writes. Returns the run, the app changelog it wrote and the
+    staged paths."""
     workflow = yaml.safe_load(
         (_REPO_ROOT / ".github/workflows/semver-release.yml").read_text(
             encoding="utf-8"
@@ -102,7 +101,7 @@ def test_the_release_job_writes_the_app_changelog_with_the_script(
         step["run"]
         for job in workflow["jobs"].values()
         for step in job.get("steps", [])
-        if step.get("name") == "Copy changelog to addon directory"
+        if step.get("name") == "Write app changelog from root changelog"
     ]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -117,21 +116,56 @@ def test_the_release_job_writes_the_app_changelog_with_the_script(
     (repo / "scripts").mkdir(parents=True)
     (repo / "homeassistant-addon").mkdir()
     shutil.copy(_REPO_ROOT / _SCRIPT, repo / _SCRIPT)
-    shutil.copy(_REPO_ROOT / "CHANGELOG.md", repo / "CHANGELOG.md")
+    (repo / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
 
-    subprocess.run(
+    completed = subprocess.run(
         ["bash", "-e", "-c", run],
         cwd=repo,
         env={
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "STAGED": str(staged),
+            "VERSION": version,
         },
         check=True,
+        capture_output=True,
+        text=True,
+    )
+    return (
+        completed,
+        repo / "homeassistant-addon/CHANGELOG.md",
+        {os.path.normpath(path) for path in staged.read_text().split()},
     )
 
+
+def test_the_release_job_writes_the_app_changelog_with_the_script(
+    tmp_path: Path,
+) -> None:
+    """A plain copy of the root changelog would bring the whole file back."""
     changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    written = (repo / "homeassistant-addon/CHANGELOG.md").read_text(encoding="utf-8")
-    assert written == script.app_changelog(changelog)
-    assert "homeassistant-addon/CHANGELOG.md" in {
-        os.path.normpath(path) for path in staged.read_text().split()
-    }
+    [(latest, _), *_] = _RELEASE.findall(changelog)
+
+    completed, written, staged = _run_release_step(tmp_path, changelog, latest)
+
+    assert written.read_text(encoding="utf-8") == script.app_changelog(changelog)
+    assert "homeassistant-addon/CHANGELOG.md" in staged
+    assert "::warning::" not in completed.stdout
+
+
+def test_a_release_heading_the_script_does_not_know_is_warned_about(
+    tmp_path: Path,
+) -> None:
+    """A changelog template change left the released heading as it was, and
+    the release went out silently with Home Assistant showing the whole
+    changelog for the update."""
+    changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    [(latest, released), *_] = _RELEASE.findall(changelog)
+    changelog = changelog.replace(
+        f"## v{latest} ({released})",
+        f"## [v{latest}](https://example.invalid) ({released})",
+        1,
+    )
+
+    completed, written, _ = _run_release_step(tmp_path, changelog, latest)
+
+    assert "::warning::" in completed.stdout
+    assert not _heading(latest).search(written.read_text(encoding="utf-8"))
