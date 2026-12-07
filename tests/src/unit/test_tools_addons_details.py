@@ -8,10 +8,16 @@ The component asks Supervisor through Core's own Supervisor client
 
 from __future__ import annotations
 
-from aiohasupervisor.models.addons import AddonsConfigValidate
+import pytest
+import voluptuous as vol
+from aiohasupervisor.models.addons import AddonsConfigValidate, StoreAddonComplete
+from voluptuous.humanize import humanize_error
 
+from ha_mcp.config import get_global_settings
+
+from ._redaction_registry import clean_registry as clean_registry
 from ._tool_errors import rejected_call_body
-from ._tools_addons_core import SLUG, Route, read
+from ._tools_addons_core import SLUG, Route, app_info, read
 from ._tools_addons_core import component_route as component_route
 from ._tools_addons_core import core_route as core_route
 from ._tools_addons_core import core_supervisor as core_supervisor
@@ -56,6 +62,23 @@ async def test_a_changelog_supervisor_does_not_list_is_not_asked_for(
     assert result["warnings"]
 
 
+async def test_a_store_app_supervisor_says_nothing_about_gets_no_changelog(
+    component_route: Route,
+) -> None:
+    """Supervisor's info on an app that is not installed has no ``changelog``
+    flag, and its store answers a missing changelog with a 200 and its own
+    "not found" text."""
+    sup = component_route.supervisor
+    info = StoreAddonComplete.from_dict(app_info(SLUG) | {"installed": False})
+    sup.answer("GET", f"/addons/{SLUG}/info", info.to_dict())
+
+    result = await read(component_route.client, slug=SLUG, include=["changelog"])
+
+    assert "changelog" not in result
+    assert ("GET", CHANGELOG) not in sup.requests
+    assert result["warnings"]
+
+
 async def test_an_app_that_cannot_be_installed_says_why(
     component_route: Route,
 ) -> None:
@@ -92,6 +115,80 @@ async def test_the_options_check_is_supervisors_verdict_on_the_saved_options(
     assert result["options_check"] == verdict.to_dict()
     # No candidate is sent: Supervisor then checks what it has saved.
     assert sup.sent("POST", VALIDATE) == [{}]
+
+
+@pytest.mark.usefixtures("clean_registry")
+async def test_a_short_saved_password_does_not_leak_through_the_options_check(
+    component_route: Route, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Supervisor's verdict quotes the value that fails the schema; a password
+    too short for the known-value scrub must still not reach the agent."""
+    monkeypatch.setattr(get_global_settings(), "redact_secrets", True)
+    saved = {"pin": "x7q"}
+    sup = component_route.supervisor
+    sup.running(
+        options=saved,
+        schema=[
+            {"name": "pin", "required": True, "type": "string", "format": "password"}
+        ],
+    )
+    # The message Supervisor builds for a saved value its schema refuses.
+    try:
+        vol.Schema({"pin": vol.All(str, vol.Length(min=8))})(saved)
+    except vol.Invalid as exc:
+        message = humanize_error(saved, exc)
+    sup.answer(
+        "POST",
+        VALIDATE,
+        AddonsConfigValidate(valid=False, message=message, pwned=False).to_dict(),
+    )
+
+    result = await read(component_route.client, slug=SLUG, include=["options_check"])
+
+    assert result["options_check"]["valid"] is False
+    assert "x7q" not in result["options_check"]["message"]
+    assert "pin" in result["options_check"]["message"]
+
+
+async def test_details_of_self_are_read_for_the_app_itself(
+    component_route: Route,
+) -> None:
+    """``slug="self"`` names the calling app to Supervisor's ``/addons`` API;
+    its store routes know the app only by its own slug."""
+    sup = component_route.supervisor
+    sup.answer("GET", "/addons/self/info", app_info(SLUG, changelog=True))
+    sup.reply("GET", CHANGELOG, text="## 2.0")
+
+    result = await read(component_route.client, slug="self", include=["changelog"])
+
+    assert result["changelog"] == "## 2.0"
+
+
+async def test_a_repeated_part_is_read_once(component_route: Route) -> None:
+    sup = component_route.supervisor
+    sup.running(changelog=True)
+    sup.reply("GET", CHANGELOG, text="## 2.0")
+
+    result = await read(
+        component_route.client, slug=SLUG, include=["changelog", "changelog"]
+    )
+
+    assert result["changelog"] == "## 2.0"
+
+
+async def test_a_refused_part_keeps_supervisors_error_key(
+    component_route: Route,
+) -> None:
+    sup = component_route.supervisor
+    sup.running(changelog=True)
+    sup.refuse(
+        "GET", CHANGELOG, "System is not ready", error_key="system_not_ready_error"
+    )
+
+    result = await read(component_route.client, slug=SLUG, include=["changelog"])
+
+    assert result["changelog"]["error_key"] == "system_not_ready_error"
+    assert result["warnings"]
 
 
 async def test_without_the_component_the_details_say_what_needs_it(

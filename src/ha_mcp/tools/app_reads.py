@@ -9,7 +9,11 @@ from typing import Any
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import HomeAssistantClient
-from ..redaction import redact_addon_info, redaction_enabled
+from ..redaction import (
+    redact_addon_info,
+    redaction_enabled,
+    scrub_addon_option_values,
+)
 from .app_supervisor_calls import (
     _bounded_supervisor_text,
     _is_valid_supervisor_slug,
@@ -33,10 +37,17 @@ async def get_addon_info(client: HomeAssistantClient, slug: str) -> dict[str, An
         Top-level ``log_level`` is surfaced when the app exposes one via its
         Supervisor options or schema (e.g., ``"debug"``, ``"info"``, etc.).
     """
+    return _info_result(await _read_info(client, slug), slug)
+
+
+async def _read_info(client: HomeAssistantClient, slug: str) -> dict[str, Any]:
     _validate_supervisor_slug(slug)
     response = await _supervisor_api_call(client, f"/addons/{slug}/info")
+    addon: dict[str, Any] = response["result"]
+    return addon
 
-    addon = response["result"]
+
+def _info_result(addon: dict[str, Any], slug: str) -> dict[str, Any]:
     result: dict[str, Any] = {"success": True, "addon": addon}
 
     if redaction_enabled():
@@ -53,26 +64,38 @@ async def get_addon_info(client: HomeAssistantClient, slug: str) -> dict[str, An
     return result
 
 
+_TEXT_PARTS = ("changelog", "documentation")
+
+
 async def get_addon_details(
     client: HomeAssistantClient, slug: str, include: Sequence[str]
 ) -> dict[str, Any]:
     """``get_addon_info``, plus the ``include`` parts the component reads over
     Core's own Supervisor client (``ha_mcp_tools/app_details``)."""
-    result = await get_addon_info(client, slug)
+    raw = await _read_info(client, slug)
+    result = _info_result(raw, slug)
     if not include:
         return result
+    include = list(dict.fromkeys(include))
     warnings: list[str] = result.setdefault("warnings", [])
     addon = result["addon"]
     # Supervisor answers a missing changelog or documentation with a 200 and
-    # its own "not found" text, so ask only for what ``info`` says exists.
-    parts = [part for part in include if addon.get(part, True) is not False]
+    # its own "not found" text, so ask only for what ``info`` says exists. Its
+    # info on an app that is not installed has no ``changelog`` flag.
+    parts = [
+        part for part in include if part not in _TEXT_PARTS or addon.get(part) is True
+    ]
     warnings.extend(
-        f"Supervisor lists no {part} for app {slug!r}"
+        f"Supervisor does not list a {part} for app {slug!r}"
         for part in include
         if part not in parts
     )
     reply = (
-        await ask_component(client, "app_details", slug=slug, parts=parts)
+        # ``self`` names the calling app only on Supervisor's ``/addons`` API;
+        # the store routes the component reads know it by its own slug.
+        await ask_component(
+            client, "app_details", slug=raw.get("slug") or slug, parts=parts
+        )
         if parts
         else {}
     )
@@ -87,8 +110,13 @@ async def get_addon_details(
         for part, answer in reply.items():
             if "error" in answer:
                 warnings.append(f"Supervisor refused the {part}: {answer['error']}")
-            elif "text" in answer:
+            if "text" in answer:
                 result[part] = _bounded_supervisor_text(answer["text"])
+            elif part == "options_check" and redaction_enabled():
+                message = scrub_addon_option_values(
+                    answer.get("message", ""), raw, slug
+                )
+                result[part] = {**answer, "message": message}
             else:
                 result[part] = answer
     if not warnings:

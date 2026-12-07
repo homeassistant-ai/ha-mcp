@@ -278,6 +278,31 @@ def redact_addon_info(
     return {**addon, "options": redacted}, warnings
 
 
+def scrub_addon_option_values(text: str, addon: dict[str, Any], slug: str) -> str:
+    """``text`` with every quoted secret option value of the app replaced.
+
+    Supervisor's options check quotes the saved value that fails the schema
+    (``... Got 'value'``). The known-value scrub skips values too short to
+    match safely as substrings, so a short password would pass it; the
+    quoted form is specific enough to replace at any length. Without a
+    readable schema every option value counts as secret, as in
+    ``redact_addon_info``.
+    """
+    options = addon.get("options")
+    if not isinstance(options, dict):
+        return text
+    schema = addon.get("schema")
+    listed = _operator_listed_option_keys(slug)
+    values = (
+        _collect_addon_secret_values(options, schema, listed)
+        if isinstance(schema, list) and schema
+        else _collect_stored(options, listed, True)
+    )
+    for value in sorted(values, key=len, reverse=True):
+        text = text.replace(repr(value), repr(REDACTED_SET))
+    return text
+
+
 def _redact_addon_options(
     options: Any, schema: Any, listed: frozenset[str], whole: bool = False
 ) -> Any:
