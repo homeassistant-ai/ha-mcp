@@ -415,9 +415,6 @@ def _assert_committed_equals_transform(tmp_path, direction, src, dst, bump=None)
     the transform (as ``translations/en.yaml`` once was). Seeding from the
     destination would compare such a file to itself and hide the drift.
     """
-    import re
-    import shutil
-
     src_committed = REPO_ROOT / src.addon_dir
     dst_committed = REPO_ROOT / dst.addon_dir
 
