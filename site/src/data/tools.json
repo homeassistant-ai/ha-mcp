@@ -4668,6 +4668,14 @@
           "type": "str | None",
           "description": "For get: the language of the messages Home Assistant adds to the release notes, such as 'de' (default: its configured language).",
           "default": null
+        },
+        "release_notes_offset": {
+          "type": "int",
+          "description": "For get: the character of release_notes to start from. Notes longer than 40000 characters come in pages; release_notes_next_offset gives the next page's offset, in the source release_notes_source names.",
+          "default": 0,
+          "constraints": {
+            "ge": 0
+          }
         }
       }
     },
