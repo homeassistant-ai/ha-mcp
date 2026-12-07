@@ -197,7 +197,12 @@ def test_renovate_dev_proxy_base_update_bumps_the_version_with_release_notes(
     )
     (command,) = rule["postUpgradeTasks"]["commands"]
     argv = command.split()
-    argv = argv[argv.index("scripts/webhook_proxy_sync.py") + 1 :]
+    # Renovate's run dates the entry from the clock; the test fixes the date.
+    argv = [
+        *argv[argv.index("scripts/webhook_proxy_sync.py") + 1 :],
+        "--date",
+        "2026-01-15",
+    ]
 
     src = REPO_ROOT / sync.DEV.addon_dir
     dev_dir = tmp_path / sync.DEV.addon_dir
@@ -217,6 +222,7 @@ def test_renovate_dev_proxy_base_update_bumps_the_version_with_release_notes(
     changelog = (dev_dir / "CHANGELOG.md").read_text(encoding="utf-8")
     headings = [line for line in changelog.splitlines() if line.startswith("## ")]
     assert headings[0] == f"## {new}"
+    assert f"## {new}\n\n_Released 2026-01-15_\n" in changelog
     previous = old_changelog[old_changelog.index("\n## ") :]
     assert changelog.endswith(previous)
 
