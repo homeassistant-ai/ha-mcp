@@ -16,7 +16,11 @@ from typing import Any
 import httpx
 
 from ..client.exceptions import HomeAssistantConnectionError, HomeAssistantError
-from .update_release_notes import GITHUB_API_HEADERS, http_problem
+from .update_release_notes import (
+    GITHUB_API_HEADERS,
+    MAX_RELEASE_NOTES_LENGTH,
+    http_problem,
+)
 
 _RELEASES_API = "https://api.github.com/repos/home-assistant/core/releases"
 _RELEASES_PAGE = "https://github.com/home-assistant/core/releases"
@@ -427,10 +431,28 @@ def _concerns(domains: list[str], installed: set[str] | None) -> bool | None:
     return any(domain in installed for domain in domains)
 
 
+def _shared(notes: list[dict[str, str]], warnings: list[str]) -> list[dict[str, str]]:
+    """Each post cut to an equal share of ``MAX_RELEASE_NOTES_LENGTH``, so together
+    they stay within it; appends a ``warnings`` entry for each one cut."""
+    # shortcut: a short post's unused share is not passed on; pass it on if
+    # long posts get cut while the total stays well under the limit.
+    share = MAX_RELEASE_NOTES_LENGTH // max(len(notes), 1)
+    warnings.extend(
+        f"multi_version_release_notes for {note['version']} holds the first "
+        f"{share:,} of {len(note['content']):,} characters; the whole post "
+        f"is at {note['source_url']}."
+        for note in notes
+        if len(note["content"]) > share
+    )
+    return [{**note, "content": note["content"][:share]} for note in notes]
+
+
 async def core_release_analysis(
     client: Any, installed: str, target: str
 ) -> dict[str, Any]:
-    """Breaking changes of every stable Core release after ``installed`` up to ``target``."""
+    """Breaking changes of every stable Core release after ``installed`` up to
+    ``target``, and the release posts in ``multi_version_release_notes``, each
+    post cut (``_shared``)."""
     integration_warnings: list[str] = []
     repair_warnings: list[str] = []
     integrations, repairs, releases = await asyncio.gather(
@@ -452,9 +474,10 @@ async def core_release_analysis(
     }
     if repairs is not None:
         breaking_changes["repairs"] = repairs
+    warnings = releases.warnings + integration_warnings + repair_warnings
     return {
         "installed_integrations": sorted(set_up),
-        "multi_version_release_notes": releases.notes,
+        "multi_version_release_notes": _shared(releases.notes, warnings),
         "breaking_changes": breaking_changes,
-        "warnings": releases.warnings + integration_warnings + repair_warnings,
+        "warnings": warnings,
     }

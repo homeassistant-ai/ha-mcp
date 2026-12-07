@@ -9,21 +9,35 @@ history from before the fork.
 -->
 
 
-## v3.0.7.dev1 (2026-11-27)
+## 3.0.7.dev2
+
+_Released 2026-12-07_
+
+- Each release heading is now the bare version, with the date on the line
+  below, so Home Assistant shows only the pending releases' notes for an
+  update of this app instead of the whole changelog (#3301).
+
+## 3.0.7.dev1
+
+_Released 2026-11-27_
 
 The dev version advances after the promotion of `3.0.6.dev4` to stable
 `3.0.6`. The callback settings for connections with OAuth off, Supervisor
 socket support, configuration mount update, and Python 3.14 image from this
 dev cycle now ship in stable. [Stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#v306-2026-11-27)
 
-## v3.0.6.dev4 (2026-11-27)
+## 3.0.6.dev4
+
+_Released 2026-11-27_
 
 - On Supervisor 2026.11.1 and later the app calls the Supervisor API over the
   Unix socket Supervisor gives it, without its token, since Supervisor
   deprecates an app's token over TCP. Older Supervisors keep the TCP route
   (#3221).
 
-## v3.0.6.dev3 (2026-11-19)
+## 3.0.6.dev3
+
+_Released 2026-11-19_
 
 - **BREAKING for none mode (OAuth off):** the sign-in redirect is only sent to
   callbacks on a list. The built-in list covers Claude (claude.ai,
@@ -35,12 +49,16 @@ dev cycle now ship in stable. [Stable release notes](../homeassistant-addon-webh
   `config` one; paths inside the app are unchanged (#3153).
 
 
-## v3.0.6.dev2 (2026-11-09)
+## 3.0.6.dev2
+
+_Released 2026-11-09_
 
 - The app (add-on) image is built on Python 3.14 (`python:3.14-slim`).
 
 
-## v3.0.6.dev1 (2026-11-09)
+## 3.0.6.dev1
+
+_Released 2026-11-09_
 
 Version line rebased onto stable 3.0.5 by the promotion workflow. The tool
 catalog suffixes, the `ha_auth` fix for Home Assistant serving HTTPS itself,
@@ -51,14 +69,18 @@ Dev and stable runtime code are equivalent apart from flavor identity at this
 promotion.
 
 
-## v3.0.5.dev6 (2026-11-08)
+## 3.0.5.dev6
+
+_Released 2026-11-08_
 
 - Type annotations match Home Assistant Core 2026.11's own types (repairs
   flow results, the webhook handler, the protected-resource view URL). No
   behavior change.
 
 
-## v3.0.5.dev5 (2026-11-06)
+## 3.0.5.dev5
+
+_Released 2026-11-06_
 
 - The Claude.ai connector steps in DOCS.md follow the current connector
   form: Settings → Customize → Add → Add custom connector (Customize reads
@@ -73,27 +95,35 @@ promotion.
   Assistant access without signing in, and that in ha_auth mode any
   account that can sign in gets the same admin-equivalent access.
 
-## v3.0.5.dev4 (2026-11-03)
+## 3.0.5.dev4
+
+_Released 2026-11-03_
 
 - The webhook also serves `/catalog/full` and `/catalog/search`, alone or
   after `/readonly` (`/readonly/catalog/search`), forwarding each to the
   server app's matching endpoint so a client can be given a fixed tool
   catalog. Needs a server app that serves those endpoints.
 
-## v3.0.5.dev3 (2026-11-02)
+## 3.0.5.dev3
+
+_Released 2026-11-02_
 
 - `ha_auth` sign-in works when Home Assistant serves HTTPS itself: token and
   revocation requests go to Core's own listener (its configured listen
   address, or `127.0.0.1`) without verifying a certificate issued for Home
   Assistant's hostname, instead of answering 503 (#2950).
 
-## v3.0.5.dev2 (2026-10-15)
+## 3.0.5.dev2
+
+_Released 2026-10-15_
 
 - The Dockerfile takes its python base image through a `PYTHON_BASE` build
   arg (default unchanged), so CI can build from Docker Hub when ECR Public
   rate-limits the pull.
 
-## v3.0.4.dev4 (2026-10-09)
+## 3.0.4.dev4
+
+_Released 2026-10-09_
 
 - Relay Nabu Casa cloudhooks (Settings → Home Assistant Cloud → Webhooks): read
   the body the relay provides and return SSE replies buffered, since the relay
@@ -102,17 +132,23 @@ promotion.
   because the relay drops the `WWW-Authenticate` challenge so OAuth sign-in cannot
   start there.
 
-## v3.0.4.dev3 (2026-10-07)
+## 3.0.4.dev3
+
+_Released 2026-10-07_
 
 - Give `/readonly` connections matching OAuth protected-resource metadata while
   retaining the same authentication and existing base metadata URL.
 
-## v3.0.4.dev2 (2026-09-13)
+## 3.0.4.dev2
+
+_Released 2026-09-13_
 
 - Add `/api/webhook/<id>/readonly` connections using the existing authentication.
   Requires an MCP server with read-only endpoint support.
 
-## v3.0.4.dev1 (2026-09-13)
+## 3.0.4.dev1
+
+_Released 2026-09-13_
 
 Version line rebased onto stable 3.0.3 by the promotion workflow. The discovery
 security and OAuth compatibility fixes, Claude.ai setup updates, and OAuth
@@ -122,7 +158,9 @@ for details and webhook-rotation guidance. Dev and stable runtime code are
 equivalent apart from flavor identity at this promotion.
 
 
-## v3.0.3.dev2 (2026-08-30)
+## 3.0.3.dev2
+
+_Released 2026-08-30_
 
 ### Security
 
@@ -144,7 +182,9 @@ equivalent apart from flavor identity at this promotion.
   block `=http://` in query strings (Nginx Proxy Manager "Block Common Exploits").
 
 
-## v3.0.1.dev1 (2026-08-16)
+## 3.0.1.dev1
+
+_Released 2026-08-16_
 
 Version line rebased onto the 3.0.0 stable base by the promote PR
 (`rebase_dev_version`). The OAuth surface overhaul developed on this channel as
@@ -152,25 +192,33 @@ Version line rebased onto the 3.0.0 stable base by the promote PR
 user-facing notes; dev and stable are code-identical as of that promotion.
 
 
-## v2.1.1.dev3 (2026-07-31)
+## 2.1.1.dev3
+
+_Released 2026-07-31_
 
 Internal: lint cleanup (ruff pylint rules) — no behavior change.
 
 
-## v2.1.1.dev2 (2026-07-30)
+## 2.1.1.dev2
+
+_Released 2026-07-30_
 
 Documentation: warn Tailscale Funnel users that Claude.ai connectors require the
 standard HTTPS port 443 (#2080).
 
 
-## v2.1.1.dev1 (2026-07-26)
+## 2.1.1.dev1
+
+_Released 2026-07-26_
 
 Version line rebased onto the 2.1.0 stable base (no code changes — dev and
 stable are identical as of the 2.1.0 promotion). Future promotions carry this
 rebase inside the promote PR itself (`rebase_dev_version`).
 
 
-## v2.0.5.dev3 (2026-07-26)
+## 2.0.5.dev3
+
+_Released 2026-07-26_
 
 ### Bug Fixes
 
@@ -182,7 +230,9 @@ rebase inside the promote PR itself (`rebase_dev_version`).
   streams occupy the pool.
 
 
-## v2.0.5.dev2 (2026-07-25)
+## 2.0.5.dev2
+
+_Released 2026-07-25_
 
 ### Features
 
@@ -195,7 +245,9 @@ rebase inside the promote PR itself (`rebase_dev_version`).
   unaffected.
 
 
-## v2.0.5.dev1 (2026-07-20)
+## 2.0.5.dev1
+
+_Released 2026-07-20_
 
 ### Bug Fixes
 
@@ -206,7 +258,9 @@ rebase inside the promote PR itself (`rebase_dev_version`).
   `_active_oauth_mode` docstring documents its `none_autoapprove` return value.
 
 
-## v2.0.3.dev3 (2026-07-19)
+## 2.0.3.dev3
+
+_Released 2026-07-19_
 
 ### Bug Fixes
 
@@ -223,7 +277,9 @@ rebase inside the promote PR itself (`rebase_dev_version`).
   `ha_auth` needs no Home Assistant restart.
 
 
-## v2.0.3.dev2 (2026-07-18)
+## 2.0.3.dev2
+
+_Released 2026-07-18_
 
 ### Refactoring
 
@@ -232,7 +288,9 @@ rebase inside the promote PR itself (`rebase_dev_version`).
   behavior change.
 
 
-## v2.0.3.dev1 (2026-07-18)
+## 2.0.3.dev1
+
+_Released 2026-07-18_
 
 Version line re-based onto the stable series (stable is 2.0.2, so dev now
 leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
@@ -244,7 +302,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   when the filesystem cannot honor the mode.
 
 
-## v1.2.3.dev6 (2026-07-05)
+## 1.2.3.dev6
+
+_Released 2026-07-05_
 
 ### Documentation
 
@@ -254,7 +314,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   `mcp_server_url` option, other external servers).
 
 
-## v1.2.3.dev5 (2026-07-04)
+## 1.2.3.dev5
+
+_Released 2026-07-04_
 
 ### Added
 
@@ -265,7 +327,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   alone. The token itself is never logged.
 
 
-## v1.2.3.dev4 (2026-07-02)
+## 1.2.3.dev4
+
+_Released 2026-07-02_
 
 > **POTENTIAL BREAKING CHANGE (OAuth users).** This release changes the default
 > OAuth mode for *new* enables. Upgrades are engineered to be safe — existing
@@ -296,7 +360,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   The legacy flow is unchanged and still available (deprecated).
 
 
-## v1.2.3.dev3 (2026-07-02)
+## 1.2.3.dev3
+
+_Released 2026-07-02_
 
 ### Added
 
@@ -322,7 +388,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   ranges (Claude.ai connects from Anthropic's network, `160.79.104.0/21`)
 
 
-## v1.2.3.dev2 (2026-07-02)
+## 1.2.3.dev2
+
+_Released 2026-07-02_
 
 ### Added
 
@@ -339,7 +407,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   root well-known endpoints are untouched.
 
 
-## v1.2.2 (2026-06-29)
+## 1.2.2
+
+_Released 2026-06-29_
 
 ### Fixed
 
@@ -357,7 +427,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   (issue #1708).
 
 
-## v1.2.1 (2026-06-28)
+## 1.2.1
+
+_Released 2026-06-28_
 
 ### Added
 
@@ -389,7 +461,9 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   example `invalid client id` on the consent page).
 
 
-## v1.2.0 (2026-06-15)
+## 1.2.0
+
+_Released 2026-06-15_
 
 ### Added
 
@@ -406,28 +480,36 @@ leads it as 2.0.3.devN); the 1.2.3.devN entries below predate this rule.
   add a quick public-reachability check for diagnosing "Couldn't reach MCP
   server".
 
-## v1.1.0 (2026-05-09)
+## 1.1.0
+
+_Released 2026-05-09_
 
 ### Added
 
 - Optional OAuth 2.1 authentication mode for the webhook proxy (beta)
   ([#1184](https://github.com/homeassistant-ai/ha-mcp/pull/1184))
 
-## v1.0.2 (2026-05-03)
+## 1.0.2
+
+_Released 2026-05-03_
 
 ### Fixed
 
 - Surface webhook registration failures instead of silently loading
   ([#1101](https://github.com/homeassistant-ai/ha-mcp/pull/1101))
 
-## v1.0.1 (2026-03-07)
+## 1.0.1
+
+_Released 2026-03-07_
 
 ### Fixed
 
 - Correct webhook proxy Dockerfile COPY paths for Supervisor builds
   ([#725](https://github.com/homeassistant-ai/ha-mcp/pull/725))
 
-## v1.0.0 (2026-03-06)
+## 1.0.0
+
+_Released 2026-03-06_
 
 ### Added
 

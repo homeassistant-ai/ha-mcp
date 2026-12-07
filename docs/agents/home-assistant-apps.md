@@ -17,7 +17,7 @@ package version sourced from `pyproject.toml`.
 
 Release automation synchronizes only the version and changelog into the stable
 flavor: the `update-addon-config` job owns the version, and
-`semver-release.yml`'s `Copy changelog to addon directory` step owns the
+`semver-release.yml`'s `Write app changelog from root changelog` step owns the
 changelog. It does not synchronize functional configuration. When a non-beta
 capability should exist in both flavors, edit both `config.yaml` files in the
 same pull request. This includes `ingress`, `ports` and `host_network`.

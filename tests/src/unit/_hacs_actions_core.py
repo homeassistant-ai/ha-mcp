@@ -50,11 +50,14 @@ def serve_repository(
     *,
     archived: bool = False,
     releases: tuple[str, ...] = (),
+    notes: dict[str, str] | None = None,
     renamed_from: str | None = None,
 ) -> None:
     """GitHub's answers for a repository with ``files`` and a ``hacs.json``
-    at every ref, and ``releases`` (tags, newest first). ``renamed_from`` is
-    a name it had before, under which GitHub answers with the current one.
+    at every ref, and ``releases`` (tags, newest first), each with the body
+    ``notes`` maps its tag to, else ``Release notes for <tag>``.
+    ``renamed_from`` is a name it had before, under which GitHub answers with
+    the current one.
 
     Call it before the Marketplace is added: ``aioclient_mock`` answers with
     the first match, and ``add_marketplace`` refuses every other request.
@@ -93,7 +96,7 @@ def serve_repository(
         f"{repo}/releases": [
             {
                 "tag_name": tag,
-                "body": f"Release notes for {tag}",
+                "body": (notes or {}).get(tag, f"Release notes for {tag}"),
                 "name": tag,
                 "draft": False,
                 "prerelease": False,
