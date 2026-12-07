@@ -121,11 +121,17 @@ class TestFullMode:
     async def test_a_wedged_server_times_out_as_homeassistanterror(
         self, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(llm_api, "LIST_TOOLS_TIMEOUT_SECONDS", 0.05)
+        # The budget also covers initialize: room for it under load. It stays
+        # well below the listing's delay, so the client gives up before the
+        # answer is written: an unread answer resets the connection, and
+        # uvicorn then leaves its keep-alive timer behind.
+        monkeypatch.setattr(llm_api, "LIST_TOOLS_TIMEOUT_SECONDS", 0.5)
         async with serve() as srv:
             srv.list_delay = 1.0
             with pytest.raises(HomeAssistantError, match="Could not reach"):
                 await api_instance(hass, srv.port, EXPOSURE_FULL)
+
+        assert srv.listings == 1
 
     async def test_a_malformed_tool_list_is_a_bug_not_an_unreachable_server(
         self, hass: HomeAssistant

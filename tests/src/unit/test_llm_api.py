@@ -151,11 +151,17 @@ def test_a_group_holding_any_bug_is_not_a_transport_failure(
 async def test_a_slow_tool_call_times_out_as_homeassistanterror(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(llm_api, "CALL_TOOL_TIMEOUT_SECONDS", 0.05)
+    # The budget also covers initialize and tools/list: room for both under
+    # load. It stays well below the call's delay, so the client gives up
+    # before the answer is written: an unread answer resets the connection,
+    # and uvicorn then leaves its keep-alive timer behind.
+    monkeypatch.setattr(llm_api, "CALL_TOOL_TIMEOUT_SECONDS", 0.5)
     async with serve() as srv:
         srv.call_delay = 1.0
         with pytest.raises(HomeAssistantError, match="ha_search"):
             await call(hass, mirrored_tool(srv.port), {})
+
+    assert srv.calls == [("ha_search", {})]
 
 
 # -- schema converter -----------------------------------------------------------
