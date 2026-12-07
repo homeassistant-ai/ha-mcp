@@ -811,7 +811,7 @@ class UpdateTools:
             int,
             Field(
                 description="For get: the character of release_notes to start "
-                f"from. Notes longer than {MAX_RELEASE_NOTES_LENGTH:,} characters "
+                f"from. Notes longer than {MAX_RELEASE_NOTES_LENGTH} characters "
                 "come in pages; release_notes_next_offset gives the next page's "
                 "offset, in the source release_notes_source names.",
                 default=0,
