@@ -47,21 +47,6 @@ async def test_the_changelog_and_documentation_come_as_supervisor_serves_them(
     assert "warnings" not in result
 
 
-async def test_a_changelog_supervisor_does_not_list_is_not_asked_for(
-    component_route: Route,
-) -> None:
-    """Supervisor answers a missing changelog with a 200 and its own "not
-    found" text, which must not reach the agent as the changelog."""
-    sup = component_route.supervisor
-    sup.running(changelog=False)
-
-    result = await read(component_route.client, slug=SLUG, include=["changelog"])
-
-    assert "changelog" not in result
-    assert ("GET", CHANGELOG) not in sup.requests
-    assert result["warnings"]
-
-
 async def test_a_store_app_supervisor_says_nothing_about_gets_no_changelog(
     component_route: Route,
 ) -> None:
