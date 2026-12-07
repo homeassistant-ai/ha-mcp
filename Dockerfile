@@ -32,6 +32,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # --- Runtime stage: clean image without uv ---
 FROM ${PYTHON_BASE}
 
+# The base image ships Debian packages as of its last upstream rebuild, which
+# can lag Debian security fixes by weeks; take them at build time (#3333).
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 LABEL org.opencontainers.image.title="Home Assistant MCP Server" \
       org.opencontainers.image.description="AI assistant integration for Home Assistant via Model Context Protocol" \
       org.opencontainers.image.source="https://github.com/homeassistant-ai/ha-mcp" \
