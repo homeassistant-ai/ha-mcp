@@ -51,6 +51,11 @@ updates:
       # there is no narrower update-type that holds the line.
       # Drop this entry when tools_code.py is ported to the pool API.
       - dependency-name: "pydantic-monty"
+      # Held below 0.56 by the cap in pyproject.toml (reason there); 0.55.x
+      # patches still come through. Drop this entry with the cap.
+      - dependency-name: "uvicorn"
+        versions:
+          - ">=0.56"
       # Renovate moves the dev pin with the version the component installs
       # (custom_components/ha_mcp_tools/card_runtime.py) in one update; a
       # Dependabot bump of the dev pin alone would only fail the unit tests.

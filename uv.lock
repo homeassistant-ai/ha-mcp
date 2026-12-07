@@ -1610,7 +1610,7 @@ requires-dist = [
     { name = "tzdata", specifier = ">=2024.1" },
     { name = "ulid-transform", specifier = ">=2.2.9,<3" },
     { name = "uncalled-for", specifier = ">=0.6.3" },
-    { name = "uvicorn", marker = "sys_platform != 'emscripten'", specifier = ">=0.35" },
+    { name = "uvicorn", marker = "sys_platform != 'emscripten'", specifier = ">=0.35,<0.56" },
     { name = "watchfiles", specifier = ">=1.0.0" },
 ]
 
@@ -1628,12 +1628,12 @@ dev = [
     { name = "hamcp-test-env", editable = "tests/test-env" },
     { name = "hass-nabucasa", specifier = "==2.9.1" },
     { name = "hassil", specifier = "==3.13.1" },
-    { name = "home-assistant-frontend", specifier = "==20261125.4" },
+    { name = "home-assistant-frontend", specifier = "==20261125.5" },
     { name = "home-assistant-intents", specifier = "==2026.12.1" },
-    { name = "homeassistant", specifier = "==2026.12.0" },
+    { name = "homeassistant", specifier = "==2026.12.1" },
     { name = "ical", specifier = "==14.3.1" },
-    { name = "infrared-protocols", specifier = "==10.8.0" },
-    { name = "knx-frontend", specifier = "==2026.11.29.210756" },
+    { name = "infrared-protocols", specifier = "==10.9.0" },
+    { name = "knx-frontend", specifier = "==2026.12.3.95500" },
     { name = "knx-telegram-store", extras = ["postgres", "sqlite"], specifier = "==0.16.0" },
     { name = "lefthook", specifier = ">=1.10.0" },
     { name = "matter-ble-proxy", specifier = "==0.7.1" },
@@ -1650,7 +1650,7 @@ dev = [
     { name = "pyspeex-noise", specifier = "==1.0.2" },
     { name = "pytest", specifier = ">=8.4.2" },
     { name = "pytest-asyncio", specifier = ">=1.1.0" },
-    { name = "pytest-homeassistant", specifier = "==2026.12.0" },
+    { name = "pytest-homeassistant", specifier = "==2026.12.1" },
     { name = "pytest-rerunfailures", specifier = ">=15.0" },
     { name = "pytest-timeout", specifier = ">=2.3.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
@@ -1783,11 +1783,11 @@ wheels = [
 
 [[package]]
 name = "home-assistant-frontend"
-version = "20261125.4"
+version = "20261125.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f8/c6/3d1711da7d766163cd0407e5228fa0f92039ef1b2c22c1efef936184954a/home_assistant_frontend-20261125.4.tar.gz", hash = "sha256:a483dfd3f8699a57607e2e6148b9f217ecc8496ac87d43a51dcff3f4c21f1bf1", size = 118115859, upload-time = "2026-12-02T13:02:19.218Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/78/e1/c9b84f6f741b99c62f9c54752b326265fb0d8ce7fba860a20747c5c96c85/home_assistant_frontend-20261125.5.tar.gz", hash = "sha256:03e472d7cac9f49e9fdbccca47224f1102beb7f8ecfca15191669693afe4c459", size = 118120896, upload-time = "2026-12-04T12:38:00.983Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6c/fc/42fe9c4f334987da8fb93eae1330c01b67c6a82e80ff542426e20b8118eb/home_assistant_frontend-20261125.4-py3-none-any.whl", hash = "sha256:ba8da715c1a4bb38c269f99c4a715c44806c8c07d1d74a375d5c63456e3d0e28", size = 118924377, upload-time = "2026-12-02T13:02:12.553Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/70/37277fcbadee4b164d49c1a83879383539a7b324803469d402fa9b0bd6bf/home_assistant_frontend-20261125.5-py3-none-any.whl", hash = "sha256:a926b04318d8a086a86892f6ca69b81e0d8cad70f2408ceeb3303be86b6d1b74", size = 118929531, upload-time = "2026-12-04T12:37:54.06Z" },
 ]
 
 [[package]]
@@ -1801,7 +1801,7 @@ wheels = [
 
 [[package]]
 name = "homeassistant"
-version = "2026.12.0"
+version = "2026.12.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiodns" },
@@ -1855,9 +1855,9 @@ dependencies = [
     { name = "yarl" },
     { name = "zeroconf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/58/ba/1e6e35c3287d929f28b43c356e2304d74d9fd5695322a87c48146a46b615/homeassistant-2026.12.0.tar.gz", hash = "sha256:6d43f624e72ece375d844c640a4f8e1a15869f29f65215f2b7503ba7043249df", size = 44907424, upload-time = "2026-12-02T19:19:45.705Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/66/ee/50988a0cb9dac503846d925c0bf24ce5e27011984e5f9f533404b1e06ff1/homeassistant-2026.12.1.tar.gz", hash = "sha256:4400357b9aef67d2f62a9dd3fac6527eac250f831ee2dfbad6036b27cefaab4a", size = 44998988, upload-time = "2026-12-07T19:02:05.373Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9a/82/7401c08f2157720a61d6273bfd6ad314567a1cc1584db4dd82f0f31464ab/homeassistant-2026.12.0-py3-none-any.whl", hash = "sha256:e7ed81f2a9e6176b7258ba1866291a6577a9dc1ae44ce191d6be512fe2dc232c", size = 71669283, upload-time = "2026-12-02T19:19:38.28Z" },
+    { url = "https://files.pythonhosted.org/packages/50/d0/cf8eb9569c96180699d0d43b12fc76771f6f038e9bc3a16467db617583ea/homeassistant-2026.12.1-py3-none-any.whl", hash = "sha256:05dde7e9b32bf022b8d15046034fd0b62e8b452205667a07be8d1b1df0541b1c", size = 71808550, upload-time = "2026-12-07T19:01:54.745Z" },
 ]
 
 [[package]]
@@ -1995,11 +1995,11 @@ wheels = [
 
 [[package]]
 name = "infrared-protocols"
-version = "10.8.0"
+version = "10.9.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e9/5c/cbd7cc0f47672e6c0a23654e2f23e8761b834caac2619c6b315274009f3e/infrared_protocols-10.8.0.tar.gz", hash = "sha256:ba951c26687944e7a5bc5382ee31db509381414a79180ca244b1d2d817839d0a", size = 122936, upload-time = "2026-11-24T14:30:14.113Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b1/72/f91987f5cff63b7fb215f3676417fd59cfabe115b42842d2e53b4545cee3/infrared_protocols-10.9.0.tar.gz", hash = "sha256:f6b3c1143c26b3c028bbe239bc8fa3932d606f86e5e44d09a2c02a5e6ef571d9", size = 123378, upload-time = "2026-12-04T14:26:53.024Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f3/28/67f3e9b989ebd2d2c3c5efb3e81d12df45038f25053c192e776ccde7c1e7/infrared_protocols-10.8.0-py3-none-any.whl", hash = "sha256:4fdc044aaba53c907312d0212bb6d3ec3dc73204958912f58f96e85c15ec32ef", size = 189665, upload-time = "2026-11-24T14:30:12.874Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/41/a3b7af757c8ad525f2eae8bc8435da5f04e33f45e34f21c7327392c06357/infrared_protocols-10.9.0-py3-none-any.whl", hash = "sha256:45bf6737c0a9fa970ab5b6d6b318fa1ce3bbc979b01fb5c118941c5bd7a7372d", size = 190560, upload-time = "2026-12-04T14:26:51.888Z" },
 ]
 
 [[package]]
@@ -2204,11 +2204,11 @@ wheels = [
 
 [[package]]
 name = "knx-frontend"
-version = "2026.11.29.210756"
+version = "2026.12.3.95500"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/b1/b8/20d27d894647ea8d6c0fc03d9d50a2eedc9a81f2510522ac1ae03aa1f8a5/knx_frontend-2026.11.29.210756.tar.gz", hash = "sha256:fa0589d00dff40d2a3c1d80ca9aa5fed5758a3fb26d2ac770936b380cd29074d", size = 26531572, upload-time = "2026-11-29T21:13:33.822Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ff/b7/943ca8ff103c30ce09ddb7cc899cd429b3ff34e97d0dd7d457b343c83048/knx_frontend-2026.12.3.95500.tar.gz", hash = "sha256:cc5beeedf21cf268b0c6989717eeb19a9fa78b82389b8845bfb653a76b1a253c", size = 26591070, upload-time = "2026-12-03T09:59:34.758Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/55/5a/e427a3e326d93d00a242dcb8d8e67a9578d05a3d9c919c96378fb8208b4d/knx_frontend-2026.11.29.210756-py3-none-any.whl", hash = "sha256:dd3293cee1ef16830cb61094dc781ef92ea579350b5a18ab1fbb3250600af8b4", size = 26650500, upload-time = "2026-11-29T21:13:30.433Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/2c/0af0c3feeedd9a4fcbea8c4c28589074e94acf4d7095cc8549f2d2a0a1b4/knx_frontend-2026.12.3.95500-py3-none-any.whl", hash = "sha256:2b2736a22709b0e6532676fc95bbb5ba0819c696485e29368cfe6f964968d863", size = 26706230, upload-time = "2026-12-03T09:59:31.703Z" },
 ]
 
 [[package]]
@@ -3287,7 +3287,7 @@ wheels = [
 
 [[package]]
 name = "pytest-homeassistant"
-version = "2026.12.0"
+version = "2026.12.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "bleak-retry-connector" },
@@ -3304,9 +3304,9 @@ dependencies = [
     { name = "respx" },
     { name = "syrupy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bb/d7/28a530cc26fe0be23476bdd3f3751f0c876324f56b1a787644d4abc44167/pytest_homeassistant-2026.12.0.tar.gz", hash = "sha256:308e6f8fa6efbbba1dcd4d6775db8b99b78e77abb56ee298645865bd022bfee6", size = 133343, upload-time = "2026-12-02T19:19:53.588Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c8/cd/83516ad8f31b28d87046ed350f31ea8934ab87668a60f36e7dd6f8f0a26a/pytest_homeassistant-2026.12.1.tar.gz", hash = "sha256:253eaf3f68955cd613aafa8242cf8ff9e71003a58e74562a5d3e3b613d8ea3e9", size = 133351, upload-time = "2026-12-07T19:02:13.869Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/82/f5/450d1a7029ecd3b4b7198f6b59c407d84bb6612dfc23955a6105e2617b6f/pytest_homeassistant-2026.12.0-py3-none-any.whl", hash = "sha256:29a6eb9b72a95b5e6b5ac13941194a44d27b283190ae904eb8ac2be5dacfb2ea", size = 181987, upload-time = "2026-12-02T19:19:44.037Z" },
+    { url = "https://files.pythonhosted.org/packages/99/06/82f85179d7c6ac9cbe7544d78666e9a8016526eb75638bd4ba2c1b1d0b47/pytest_homeassistant-2026.12.1-py3-none-any.whl", hash = "sha256:aef10aef19c5e2418bd72e4e4a7d2f00ed68b760d79d4ee10d95b2ffdad8155d", size = 181988, upload-time = "2026-12-07T19:02:01.539Z" },
 ]
 
 [[package]]
