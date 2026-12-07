@@ -69,6 +69,11 @@ is `started`. `start.py:_sibling_is_running` matches the sibling by exact slug o
   older, independent numbering.
 - Stable keeps its own version line and never inherits a `.devN` label; the promote
   workflow assigns the stable number.
+- Each `CHANGELOG.md` heading is the bare version (`## 3.0.7.dev2`) with a
+  `_Released <date>_` line below it: Home Assistant shows an app update's release
+  notes from the line that is exactly the new version to the installed one's, and
+  the whole file when no line matches (#3301). Stable's headings move to this form
+  on its next promote PR.
 
 ## Promotion (dev -> stable)
 When the dev flavor is ready to become stable, run the `Webhook Proxy — Promote Dev to

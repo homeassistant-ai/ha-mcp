@@ -85,6 +85,15 @@ def test_the_app_version_has_its_heading_in_the_app_changelog() -> None:
     assert _heading(config["version"]).search(script.app_changelog(changelog))
 
 
+def test_the_webhook_proxy_dev_version_has_its_heading_in_its_changelog() -> None:
+    """That changelog is written by hand: an entry under any other heading makes
+    Home Assistant show the whole file as the update's release notes."""
+    tree = _REPO_ROOT / "homeassistant-addon-webhook-proxy-dev"
+    config = yaml.safe_load((tree / "config.yaml").read_text(encoding="utf-8"))
+    changelog = (tree / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert _heading(config["version"]).search(changelog)
+
+
 def _run_release_step(
     tmp_path: Path, changelog: str, version: str
 ) -> tuple[subprocess.CompletedProcess[str], Path, set[str]]:
