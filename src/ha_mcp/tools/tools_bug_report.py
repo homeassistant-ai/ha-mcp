@@ -559,7 +559,7 @@ class BugReportTools:
         release (#2270, #2278). Called only on a supervised install; a failure
         keeps its error type so a timeout or a rejected token is visible.
         """
-        from .tools_addons import _supervisor_api_call
+        from .app_supervisor_calls import _supervisor_api_call
 
         try:
             response = await asyncio.wait_for(

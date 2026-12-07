@@ -410,6 +410,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .. import (
+    app_details,
     app_ingress,
     automation_config,
     blueprint_checks,
@@ -648,6 +649,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *core_log_window.command_specs(vol),
         *core_log_records.command_specs(vol),
         *supervisor_log.command_specs(vol),
+        *app_details.command_specs(vol),
         *app_ingress.command_specs(vol),
         *log_time_window.command_specs(vol),
     ]

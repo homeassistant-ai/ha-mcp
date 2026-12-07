@@ -61,7 +61,7 @@ from ha_mcp import redaction
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.supervisor_client import make_supervisor_httpx_client
-from ha_mcp.tools import tools_addons
+from ha_mcp.tools import app_supervisor_calls, tools_addons
 from ha_mcp.tools.tools_addons import AddOnTools, register_addon_tools
 
 from ._hassio_core import set_up_hassio, supervisor_error, supervisor_ok
@@ -620,6 +620,17 @@ async def bridge_route(
 
 
 @pytest.fixture
+async def component_route(
+    hass: HomeAssistant, core_supervisor: Supervisor, core_client: HomeAssistantClient
+) -> Route:
+    """The client outside the app, on a Core with the component."""
+    from custom_components.ha_mcp_tools import websocket_api
+
+    websocket_api.async_register_commands(hass)
+    return Route(core_client, core_supervisor, in_app=False)
+
+
+@pytest.fixture
 async def app_route(
     supervisor: Supervisor,
     core_client: HomeAssistantClient,
@@ -654,7 +665,7 @@ def supervisor_wait(monkeypatch: pytest.MonkeyPatch) -> SupervisorWait:
         cut = httpx.Timeout(wait.read, connect=wait.connect)
         return make_supervisor_httpx_client(timeout=cut, verify=verify)
 
-    monkeypatch.setattr(tools_addons, "make_supervisor_httpx_client", short)
+    monkeypatch.setattr(app_supervisor_calls, "make_supervisor_httpx_client", short)
     return wait
 
 
@@ -676,8 +687,10 @@ def quick_app_http(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def quick_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     """A job-group collision is retried after milliseconds, not seconds."""
-    monkeypatch.setattr(tools_addons, "JOB_COLLISION_RETRY_INITIAL_DELAY", 0.001)
-    monkeypatch.setattr(tools_addons, "JOB_COLLISION_RETRY_MAX_DELAY", 0.002)
+    monkeypatch.setattr(
+        app_supervisor_calls, "JOB_COLLISION_RETRY_INITIAL_DELAY", 0.001
+    )
+    monkeypatch.setattr(app_supervisor_calls, "JOB_COLLISION_RETRY_MAX_DELAY", 0.002)
 
 
 @pytest.fixture
@@ -745,5 +758,6 @@ async def read(client: HomeAssistantClient, **overrides: Any) -> dict[str, Any]:
         "include_stats": False,
         "repository": None,
         "query": None,
+        "include": None,
     } | overrides
     return await AddOnTools(client).get_addon(**kwargs)
