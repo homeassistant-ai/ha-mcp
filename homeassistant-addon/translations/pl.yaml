@@ -105,11 +105,12 @@ configuration:
       Podanie nazwy grupy opcji obejmuje każdą opcję w niej zawartą. Używane tylko
       wtedy, gdy funkcja ukrywania sekretów jest włączona. Domyślnie puste.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Awaryjne przejście na starszy komponent
+    description: 'Gdy komponent ha_mcp_tools jest zainstalowany, ale przestarzały
+      lub wykonanie polecenia nie powiedzie się, następuje przejście na ścieżki dla
+      instalacji bez tego komponentu zamiast zwracania błędu. Domyślnie wyłączone:
+      zaleca się aktualizację komponentu. Nie ma wpływu na serwer uruchomiony wewnątrz
+      Home Assistant.'
   ipv6_allowed_networks:
     name: Dodatkowe dozwolone sieci IPv6
     description: 'Klienci IPv6 mogą łączyć się z własnym portem tego serwera tylko

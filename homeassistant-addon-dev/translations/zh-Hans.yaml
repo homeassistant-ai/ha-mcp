@@ -51,11 +51,9 @@ configuration:
     description: 要像密码字段一样进行脱敏的应用（加载项）选项名称，适用于其架构将机密存储为纯文本的应用（例如 backup_password）。使用逗号或换行符分隔名称。名称适用于所有应用；若要将其限制为一个应用，请编写
       app_slug:name。命名选项组将涵盖其中的所有选项。仅在开启“Redact Secrets”时使用。默认留空。
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: 传统组件回退
+    description: 当安装了 ha_mcp_tools 组件但其已过时或命令执行失败时，回退到无组件安装的路由，而不是返回错误。默认关闭：建议更新组件。对内置于
+      Home Assistant 中的服务器无影响。
   ipv6_allowed_networks:
     name: 允许的额外 IPv6 网络
     description: IPv6 客户端仅能从本地网络访问该服务器自身的端口：回环、链路本地、唯一本地（fc00::/7）以及 Home Assistant

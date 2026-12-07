@@ -47,11 +47,9 @@ configuration:
     description: 針對其結構描述將機密儲存為純文字（例如 backup_password）的應用程式，指定要像密碼欄位一樣進行修訂的應用程式（附加元件）選項名稱。多個名稱請用逗號或新行分隔。名稱適用於所有應用程式；若要限制為單一應用程式，請寫成
       app_slug:name。命名選項群組會涵蓋其中的所有選項。僅在啟用「修訂機密」時使用。預設為空白。
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: 舊版元件後備
+    description: 當已安裝的 ha_mcp_tools 元件過期或指令失敗時，退回使用無元件安裝的路由，而不是傳回錯誤。預設為關閉：請改為更新元件。對
+      Home Assistant 內建伺服器沒有影響。
   ipv6_allowed_networks:
     name: 允許的額外 IPv6 網路
     description: IPv6 用戶端僅能從本機網路存取此伺服器本身的連接埠：回送（loopback）、鏈路本機（link-local）、唯一本機（fc00::/7）以及

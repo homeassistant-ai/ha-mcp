@@ -109,11 +109,11 @@ configuration:
       групе опција обухвата сваку опцију у њој. Користи се само док је опција Редиговање
       тајни укључена. Подразумевано је празно.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Резервна опција за стари компонент
+    description: 'Када је ha_mcp_tools компонент инсталиран али застарео или не изврши
+      команду, пређи на руте за инсталације без компонента уместо враћања грешке.
+      Искључено по подразумеваној вредности: уместо тога ажурирајте компонент. Не
+      утиче на сервер унутар Home Assistant-а.'
   ipv6_allowed_networks:
     name: Додатне дозвољене IPv6 мреже
     description: 'IPv6 клијенти приступају сопственом порту овог сервера само из локалне

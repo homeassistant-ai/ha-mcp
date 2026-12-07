@@ -111,11 +111,11 @@ configuration:
       las opciones que contiene. Se usa solo mientras la opción Redactar secretos
       esté activada. Vacío por defecto.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Alternativa para componentes heredados
+    description: 'Cuando el componente ha_mcp_tools está instalado pero desactualizado
+      o falla un comando, recurre a las rutas para instalaciones sin el componente
+      en lugar de devolver un error. Desactivado por defecto: actualiza el componente
+      en su lugar. No tiene efecto en el servidor dentro de Home Assistant.'
   ipv6_allowed_networks:
     name: Redes IPv6 adicionales permitidas
     description: 'Los clientes IPv6 llegan al puerto propio de este servidor solo

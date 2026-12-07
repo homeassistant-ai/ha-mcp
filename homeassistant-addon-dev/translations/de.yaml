@@ -114,11 +114,11 @@ configuration:
       deckt jede Option darin ab. Wird nur verwendet, wenn Geheimnisse schwärzen aktiv
       ist. Standardmäßig leer.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Fallback auf veraltete Komponente
+    description: 'Wenn die Komponente ha_mcp_tools installiert, aber veraltet ist
+      oder ein Befehl fehlschlägt, wird anstelle eines Fehlers auf die Routen für
+      Installationen ohne Komponente zurückgegriffen. Standardmäßig aus: Aktualisiere
+      stattdessen die Komponente. Hat keine Auswirkungen auf den Server in Home Assistant.'
   ipv6_allowed_networks:
     name: Zusätzliche erlaubte IPv6-Netzwerke
     description: 'IPv6-Clients erreichen den Port dieses Servers nur aus dem lokalen

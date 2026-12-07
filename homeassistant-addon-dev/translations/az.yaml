@@ -116,11 +116,11 @@ configuration:
       hər bir seçimi əhatə edir. Yalnız Məxfiliklərin Gizlədilməsi (Redact Secrets)
       aktiv olduqda istifadə olunur. Defolt olaraq boşdur.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Köhnəlmiş komponent ehtiyat nüsxəsi
+    description: 'ha_mcp_tools komponenti quraşdırılmış, lakin köhnəlmiş olduqda və
+      ya əmri yerinə yetirə bilmədikdə, xəta qaytarmaq əvəzinə komponenti olmayan
+      quraşdırmalar üçün marşrutlara keçin. Varsayılan olaraq söndürül前景dir: əvəzinə
+      komponenti yeniləyin. Home Assistant daxilindəki serverə heç bir təsiri yoxdur.'
   ipv6_allowed_networks:
     name: İcazə verilən əlavə IPv6 şəbəkələri
     description: 'IPv6 klientləri bu serverin öz portuna yalnız yerli şəbəkədən daxil

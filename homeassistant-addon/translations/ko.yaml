@@ -66,11 +66,10 @@ configuration:
       형식으로 작성하세요. 옵션 그룹 이름을 지정하면 그 안의 모든 옵션이 포함됩니다. ''민감한 정보 숨기기''가 켜져 있는 동안에만 사용됩니다.
       기본값은 비어 있음입니다.'
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: 레거시 컴포넌트 대체(fallback)
+    description: 'ha_mcp_tools 컴포넌트가 설치되었으나 구버전이거나 명령 실행에 실패할 경우, 오류를 반환하는 대신 컴포넌트가
+      없는 설치 환경용 라우트로 대체합니다. 기본값은 꺼져 있음: 대신 컴포넌트를 업데이트하세요. Home Assistant 내장 서버에는 영향을
+      미치지 않습니다.'
   ipv6_allowed_networks:
     name: 허용할 추가 IPv6 네트워크
     description: 'IPv6 클라이언트는 루프백, 링크 로컬, 고유 로컬(fc00::/7) 및 Home Assistant 호스트가 직접

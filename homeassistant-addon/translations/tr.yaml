@@ -102,11 +102,11 @@ configuration:
       Bir seçenek grubunu adlandırmak içindeki her seçeneği kapsar. Yalnızca Sırları
       Gizle açıkken kullanılır. Varsayılan olarak boştur.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Eski bileşen yedeklemesi
+    description: 'ha_mcp_tools bileşeni kurulu ancak güncel değilse veya bir komutta
+      başarısız olursa, hata döndürmek yerine bileşen olmayan kurulumlar için rotalara
+      geri dön. Varsayılan olarak kapalıdır: bunun yerine bileşeni güncelleyin. Home
+      Assistant içindeki sunucu üzerinde hiçbir etkisi yoktur.'
   ipv6_allowed_networks:
     name: İzin verilen ek IPv6 ağları
     description: 'IPv6 istemcileri bu sunucunun kendi bağlantı noktasına yalnızca

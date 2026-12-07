@@ -101,11 +101,11 @@ configuration:
       grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija Redact
       Secrets uključena. Podrazumevano prazno.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Rezervna opcija za zastarelu komponentu
+    description: 'Kada je komponenta ha_mcp_tools instalirana ali zastarela ili ne
+      izvrši komandu, prebaci se na rute za instalacije bez komponente umesto da vraća
+      grešku. Isključeno pod uslovom podrazumevanog: umesto toga ažurirajte komponentu.
+      Nema uticaja na server unutar Home Assistant-a.'
   ipv6_allowed_networks:
     name: Dodatne dozvoljene IPv6 mreže
     description: 'IPv6 klijenti pristupaju sopstvenom portu ovog servera samo sa lokalne

@@ -602,6 +602,8 @@
     "messages.features.errors.http": "fe786d4ddc017a5a",
     "messages.features.errors.json": "97d4fe83ebaaf3f7",
     "messages.features.errors.network": "57e7874e49f4fce2",
+    "messages.features.legacy_component_fallback.help": "ac1ca841a8b276c5",
+    "messages.features.legacy_component_fallback.label": "eacfb746275d50f7",
     "messages.features.read_only_mode.help": "0eece59c6f05c50d",
     "messages.features.read_only_mode.label": "635c0563c0ab1eee",
     "messages.features.redact_secrets.help": "bdb2b987c1493414",

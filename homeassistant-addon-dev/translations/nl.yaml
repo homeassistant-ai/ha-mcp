@@ -112,11 +112,12 @@ configuration:
       Het benoemen van een optiegroep dekt elke optie daarin. Alleen gebruikt wanneer
       Verberg geheimen aan staat. Standaard leeg.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Terugvalmechanisme voor verouderde componenten
+    description: 'Wanneer de ha_mcp_tools component is geïnstalleerd maar verouderd
+      is of een commando mislukt, terugvallen op de routes voor installaties zonder
+      de component in plaats van een fout terug te geven. Standaard uitgeschakeld:
+      update de component in plaats daarvan. Heeft geen effect op de in-Home-Assistant
+      server.'
   ipv6_allowed_networks:
     name: Extra toegestane IPv6-netwerken
     description: 'IPv6-clients bereiken de eigen poort van deze server alleen vanuit

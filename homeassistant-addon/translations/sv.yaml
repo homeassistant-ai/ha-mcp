@@ -98,11 +98,11 @@ configuration:
       täcker varje alternativ i den. Används endast när Dölj hemligheter är aktiverat.
       Tom som standard.
   legacy_component_fallback:
-    name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    name: Återgång till äldre komponent
+    description: 'När komponenten ha_mcp_tools är installerad men föråldrad eller
+      misslyckas med ett kommando, gå tillbaka till rutterna för installationer utan
+      komponenten istället för att returnera ett fel. Av som standard: uppdatera komponenten
+      istället. Har ingen effekt på servern inuti Home Assistant.'
   ipv6_allowed_networks:
     name: Extra IPv6-nätverk som tillåts
     description: 'IPv6-klienter når denna servers egen port endast från det lokala
