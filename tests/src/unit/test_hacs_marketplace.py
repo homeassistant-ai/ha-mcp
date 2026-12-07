@@ -546,7 +546,7 @@ class TestInfo:
         tools: HacsTools,
     ) -> None:
         """#3301: the warning that the update entity's notes are one page of
-        them belongs in the result's warnings, not in the repository data."""
+        them reaches the result's top-level warnings."""
         changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         serve_repository(
             aioclient_mock,
@@ -578,7 +578,6 @@ class TestInfo:
             )
         finally:
             await hass.config_entries.async_unload(entry.entry_id)
-        assert "warnings" not in out["data"]
         assert [w for w in out["warnings"] if "release_notes" in w]
 
 

@@ -827,12 +827,12 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         *("radio", "data", "listen", "timeout", "confirm"),
     },
     "ha_manage_updates": {
-        # Targets and payloads of the write actions (install, skip, set_channel,
-        # the repair actions): the inspected ``action`` blocks them first...
+        # Write-action targets and payloads: the inspected ``action`` blocks them...
         *("entity_ids", "categories", "backup", "version", "channel"),
         *("repairs", "flow_id", "config", "menu_choice", "abort"),
         # ...and read-path modifiers of the allowed list/get actions.
         *("include_skipped", "include_release_notes", "language"),
+        "release_notes_offset",
     },
     "ha_manage_security_policy": {
         # Both carry the write payload for action='set', which the

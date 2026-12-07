@@ -177,8 +177,9 @@ class TestReleaseNotes:
         )
 
         result = await get_update(hass, core_client, entity)
+        assert [w for w in result["warnings"] if f"of {len(changelog):,}." in w]
         pages = []
-        while True:
+        for _ in range(len(changelog) // MAX_RELEASE_NOTES_LENGTH + 1):
             assert result["release_notes_source"] == source
             assert len(result["release_notes"]) <= MAX_RELEASE_NOTES_LENGTH
             pages.append(result["release_notes"])
@@ -194,6 +195,8 @@ class TestReleaseNotes:
                 entity_ids=[entity.entity_id],
                 release_notes_offset=offset,
             )
+        else:
+            pytest.fail("release_notes_next_offset never reached the end")
 
         assert "".join(pages) == changelog
 
@@ -211,6 +214,21 @@ class TestReleaseNotes:
         assert result["release_notes"] == notes
         assert "release_notes_next_offset" not in result
         assert not [w for w in result.get("warnings", []) if "release_notes" in w]
+
+    async def test_notes_one_character_longer_than_a_page_come_in_two_pages(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """One character over the page size is already more than one page."""
+        entity = SoftwareUpdate(
+            "update.thing",
+            features=UpdateEntityFeature.RELEASE_NOTES,
+            notes="x" * (MAX_RELEASE_NOTES_LENGTH + 1),
+        )
+
+        result = await get_update(hass, core_client, entity)
+
+        assert len(result["release_notes"]) == MAX_RELEASE_NOTES_LENGTH
+        assert result["release_notes_next_offset"] == MAX_RELEASE_NOTES_LENGTH
 
     async def test_an_offset_past_the_end_of_cores_notes_does_not_read_github(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
