@@ -331,6 +331,25 @@ def test_python_runtime_automation_is_digest_only() -> None:
     ]
 
 
+def test_debian_security_refresh_reruns_for_every_build_version() -> None:
+    """A rebuild for a new version must not reuse an older build's package set.
+
+    The layer cache keys a RUN on the build args declared before it, so the
+    package upgrade misses the cache only when BUILD_VERSION, which every
+    publish and every Supervisor build sets, is declared ahead of it.
+    """
+    upgrading = []
+    for path in _tracked_dockerfiles():
+        text = path.read_text(encoding="utf-8")
+        runtime = text[text.rindex("\nFROM ") :]
+        if "apt-get upgrade" not in runtime:
+            continue
+        upgrading.append(path)
+        before = runtime[: runtime.index("apt-get upgrade")]
+        assert re.search(r"^ARG BUILD_VERSION\b", before, re.MULTILINE), path
+    assert upgrading
+
+
 def test_dev_release_tag_cleanup_uses_authenticated_github_api() -> None:
     jobs = _workflow(_WORKFLOW_DIR / "publish-dev.yml")["jobs"]
     create_run = next(

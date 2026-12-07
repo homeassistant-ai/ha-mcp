@@ -34,6 +34,10 @@ FROM ${PYTHON_BASE}
 
 # The base image ships Debian packages as of its last upstream rebuild, which
 # can lag Debian security fixes by weeks; take them at build time (#3333).
+# BUILD_VERSION is declared first because every RUN after it takes it as an
+# environment variable: a new version misses the layer cache, so a cached
+# package set from an earlier build cannot be reused.
+ARG BUILD_VERSION
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
@@ -52,7 +56,6 @@ ENV PATH="/app/.venv/bin:$PATH"
 # Propagate the build version into the runtime so startup logs report the
 # correct version. The addon workflow always passes BUILD_VERSION; standalone
 # Docker pulls that don't pass it fall through to package metadata.
-ARG BUILD_VERSION
 ARG BUILD_ARCH
 ENV HA_MCP_BUILD_VERSION=${BUILD_VERSION}
 

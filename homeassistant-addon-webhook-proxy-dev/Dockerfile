@@ -10,6 +10,10 @@ FROM ${PYTHON_BASE}
 
 # The base image ships Debian packages as of its last upstream rebuild, which
 # can lag Debian security fixes by weeks; take them at build time (#3333).
+# BUILD_VERSION is declared first because every RUN after it takes it as an
+# environment variable: a new version misses the layer cache, so a cached
+# package set from an earlier build cannot be reused.
+ARG BUILD_VERSION
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
@@ -19,7 +23,6 @@ COPY app_options.py /
 COPY supervisor_transport.py /
 COPY mcp_proxy_dev /opt/mcp_proxy_dev
 
-ARG BUILD_VERSION
 ARG BUILD_ARCH
 LABEL \
     io.hass.name="Nabu Casa - Webhook Proxy for HA MCP (Dev)" \
