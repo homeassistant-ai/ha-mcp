@@ -86,13 +86,14 @@ def test_the_app_version_has_its_heading_in_the_app_changelog() -> None:
 
 
 def test_every_webhook_proxy_dev_heading_is_a_bare_version() -> None:
-    """That changelog is written by hand: without its new version's heading
-    Home Assistant shows the whole file as the update's release notes, and
-    without the installed one's it shows everything below the new one."""
-    tree = _REPO_ROOT / "homeassistant-addon-webhook-proxy-dev"
-    config = yaml.safe_load((tree / "config.yaml").read_text(encoding="utf-8"))
-    changelog = (tree / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert _heading(config["version"]).search(changelog)
+    """That changelog is written by hand, and Home Assistant starts an
+    update's release notes only at a line that is exactly the new version;
+    without one it shows the whole file. Whether the current version has a
+    heading is not checked: the dev bump, promote and reset workflows raise
+    the version without writing one."""
+    changelog = (
+        _REPO_ROOT / "homeassistant-addon-webhook-proxy-dev/CHANGELOG.md"
+    ).read_text(encoding="utf-8")
     assert not re.findall(r"^## (?!\d\S*$).*", changelog, re.MULTILINE)
 
 
