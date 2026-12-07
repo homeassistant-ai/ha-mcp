@@ -9,6 +9,9 @@ other as its sibling, and applies it mechanically:
 
 * ``--direction promote``  copies dev -> stable (SRC=dev, DST=stable)
 * ``--direction reset``    copies stable -> dev (SRC=stable, DST=dev)
+* ``--direction bump``     raises the dev version only (``--bump dev`` for the
+  next ``.devN``); ``--base-image-refresh`` also adds the release-notes entry
+  for a Renovate base-image update
 
 Beyond the component code, the copy+rename set also spans every top-level
 ``*.py`` module (``start.py`` and its sibling modules; a destination module
@@ -32,6 +35,7 @@ change nothing in the stable dir except the ``version`` lines.
 from __future__ import annotations
 
 import argparse
+import datetime
 import re
 import shutil
 import subprocess
@@ -172,6 +176,32 @@ def reset_version(current_dev: str, current_stable: str) -> str:
     new_base = max(next_patch, dev_base)
     new_n = dev_n + 1 if new_base == dev_base else 1
     return "{}.{}.{}.dev{}".format(*new_base, new_n)
+
+
+def next_dev_version(current_dev: str, bump: str) -> str:
+    """Next dev version: ``dev`` advances ``.devN``, others start a new base."""
+    base, dev_n = parse_dev_version(current_dev)
+    if bump == "dev":
+        return "{}.{}.{}.dev{}".format(*base, dev_n + 1)
+    return "{}.{}.{}.dev1".format(*bump_stable(base, bump))
+
+
+BASE_IMAGE_REFRESH_NOTE = (
+    "- The Python base image moves to the latest `python:3.14-slim` digest."
+)
+
+
+def add_changelog_entry(text: str, version: str, date: str, note: str) -> str:
+    """Insert a release entry above the newest one.
+
+    Home Assistant shows an update's notes from the line that is exactly the
+    new version down to the installed one, so the heading is the bare version.
+    """
+    newest = re.search(r"^## ", text, re.MULTILINE)
+    if newest is None:
+        raise ValueError("CHANGELOG.md has no release heading to insert above")
+    entry = f"## {version}\n\n_Released {date}_\n\n{note}\n\n"
+    return text[: newest.start()] + entry + text[newest.start() :]
 
 
 # ---------------------------------------------------------------------------
@@ -395,6 +425,32 @@ def rebase_dev_version(new_stable: str, root: Path = REPO_ROOT) -> str:
     return new_dev
 
 
+def bump_dev_version(
+    bump: str, changelog_date: str | None = None, root: Path = REPO_ROOT
+) -> str:
+    """Raise the dev flavor's version in config.yaml and manifest.json.
+
+    The dev version guard fails any change to the dev app without a higher
+    version. With ``changelog_date``, also add the base-image release entry:
+    Renovate runs this when it moves the dev app's Python base digest.
+    """
+    dev_dir = root / DEV.addon_dir
+    new_dev = next_dev_version(_read_config_version(dev_dir / "config.yaml"), bump)
+    _edit(dev_dir / "config.yaml", lambda t: transform_config_yaml(t, DEV, new_dev))
+    _edit(
+        dev_dir / DEV.component / "manifest.json",
+        lambda t: apply_manifest(t, DEV, new_dev),
+    )
+    if changelog_date is not None:
+        _edit(
+            dev_dir / "CHANGELOG.md",
+            lambda t: add_changelog_entry(
+                t, new_dev, changelog_date, BASE_IMAGE_REFRESH_NOTE
+            ),
+        )
+    return new_dev
+
+
 def sync(direction: str, bump: str | None = None, root: Path = REPO_ROOT) -> str:
     """Apply the promote/reset transform in place. Returns the new version."""
     if direction == "promote":
@@ -497,20 +553,39 @@ def sync(direction: str, bump: str | None = None, root: Path = REPO_ROOT) -> str
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Promote (dev -> stable) or reset (stable -> dev) the "
-        "webhook-proxy add-on in place."
+        "webhook-proxy add-on in place, or bump the dev version."
     )
-    parser.add_argument("--direction", required=True, choices=["promote", "reset"])
+    parser.add_argument(
+        "--direction", required=True, choices=["promote", "reset", "bump"]
+    )
     parser.add_argument(
         "--bump",
-        choices=["patch", "minor", "major"],
-        help="required for promote; ignored for reset",
+        choices=["dev", "patch", "minor", "major"],
+        help="required for promote (not dev) and bump; ignored for reset",
+    )
+    parser.add_argument(
+        "--base-image-refresh",
+        action="store_true",
+        help="bump only: add the base-image release entry to the dev changelog",
+    )
+    parser.add_argument(
+        "--date",
+        help="bump only: the release date (YYYY-MM-DD, default today in UTC)",
     )
     args = parser.parse_args(argv)
 
-    if args.direction == "promote" and args.bump is None:
-        parser.error("--bump is required for --direction promote")
+    if args.direction in ("promote", "bump") and args.bump is None:
+        parser.error(f"--bump is required for --direction {args.direction}")
+    if args.direction == "promote" and args.bump == "dev":
+        parser.error("--bump dev applies to --direction bump only")
 
-    new_version = sync(args.direction, args.bump)
+    if args.direction == "bump":
+        date = None
+        if args.base_image_refresh:
+            date = args.date or datetime.datetime.now(datetime.UTC).date().isoformat()
+        new_version = bump_dev_version(args.bump, date, root=REPO_ROOT)
+    else:
+        new_version = sync(args.direction, args.bump)
     print(new_version)
     return 0
 

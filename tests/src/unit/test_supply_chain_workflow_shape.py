@@ -281,10 +281,22 @@ def test_python_runtime_automation_is_digest_only() -> None:
     )
 
     proxy_rule = next(rule for rule in python_rules if rule.get("enabled") is False)
-    assert set(proxy_rule.get("matchFileNames", [])) == {
-        "homeassistant-addon-webhook-proxy/Dockerfile",
-        "homeassistant-addon-webhook-proxy-dev/Dockerfile",
-    }, "webhook-proxy images change only through the dev-first promotion workflow"
+    assert proxy_rule.get("matchFileNames") == [
+        "homeassistant-addon-webhook-proxy/Dockerfile"
+    ], "the stable webhook-proxy image changes only through the promotion workflow"
+    # The dev proxy's version guard fails any change to the app without a
+    # version bump, so its base updates must carry one.
+    dev_proxy_rule = next(
+        rule
+        for rule in python_rules
+        if rule.get("matchFileNames")
+        == ["homeassistant-addon-webhook-proxy-dev/Dockerfile"]
+    )
+    assert dev_proxy_rule.get("enabled", True)
+    assert dev_proxy_rule["postUpgradeTasks"]["commands"] == [
+        "python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev "
+        "--base-image-refresh"
+    ]
 
     # The runtime stage takes the PYTHON_BASE build arg, whose default is the
     # pin (CI may point it at Docker Hub); a bare FROM is the pre-arg form.
@@ -303,6 +315,7 @@ def test_python_runtime_automation_is_digest_only() -> None:
         "Dockerfile",
         "homeassistant-addon/Dockerfile",
         "homeassistant-addon-dev/Dockerfile",
+        "homeassistant-addon-webhook-proxy-dev/Dockerfile",
         "tests/haos_image_build/screenshot_engine_mock/Dockerfile",
     }
     assert not any("matchUpdateTypes" in rule for rule in python_rules), (
@@ -313,7 +326,9 @@ def test_python_runtime_automation_is_digest_only() -> None:
         "Python minor-version changes span independent runtime contracts and must "
         "not be rewritten by the old dead asdf task"
     )
-    assert not any("postUpgradeTasks" in rule for rule in python_rules)
+    assert [rule for rule in python_rules if "postUpgradeTasks" in rule] == [
+        dev_proxy_rule
+    ]
 
 
 def test_dev_release_tag_cleanup_uses_authenticated_github_api() -> None:

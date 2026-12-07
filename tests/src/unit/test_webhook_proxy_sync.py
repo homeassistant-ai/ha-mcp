@@ -13,6 +13,8 @@ reproduces the other) run only at sync points; see the note on
 import importlib.util
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -168,6 +170,55 @@ def test_rebase_dev_version_writes_both_files_in_place(tmp_path):
     assert cfg_text.split("\n").count("stage: experimental") == 1
     assert '"version": "2.1.1.dev1"' in manifest.read_text(encoding="utf-8")
     assert _version_key(new_dev) > _version_key("2.1.0")
+
+
+@pytest.mark.parametrize("bump", ["dev", "patch", "minor", "major"])
+def test_dev_bump_gives_a_version_the_dev_guard_accepts(bump):
+    """The dev version guard fails a dev app change whose version does not
+    increase or is not ``X.Y.Z.devN``."""
+    new = sync.next_dev_version("3.0.7.dev2", bump)
+
+    assert re.fullmatch(r"\d+\.\d+\.\d+\.dev\d+", new)
+    assert _version_key(new) > _version_key("3.0.7.dev2")
+
+
+def test_renovate_dev_proxy_base_update_bumps_the_version_with_release_notes(
+    tmp_path, monkeypatch
+):
+    """Renovate's dev proxy base update would fail the dev version guard
+    without a bump, and Home Assistant shows the whole changelog for an update
+    whose version has no heading."""
+    rule = next(
+        rule
+        for rule in json.loads((REPO_ROOT / "renovate.json").read_text())[
+            "packageRules"
+        ]
+        if rule.get("matchFileNames") == [f"{sync.DEV.addon_dir}/Dockerfile"]
+    )
+    (command,) = rule["postUpgradeTasks"]["commands"]
+    argv = command.split()
+    argv = argv[argv.index("scripts/webhook_proxy_sync.py") + 1 :]
+
+    src = REPO_ROOT / sync.DEV.addon_dir
+    dev_dir = tmp_path / sync.DEV.addon_dir
+    (dev_dir / sync.DEV.component).mkdir(parents=True)
+    manifest = f"{sync.DEV.component}/manifest.json"
+    for rel in ("config.yaml", manifest, "CHANGELOG.md"):
+        shutil.copy(src / rel, dev_dir / rel)
+    old = json.loads((src / manifest).read_text(encoding="utf-8"))["version"]
+    old_changelog = (src / "CHANGELOG.md").read_text(encoding="utf-8")
+    monkeypatch.setattr(sync, "REPO_ROOT", tmp_path)
+
+    assert sync.main(argv) == 0
+
+    new = json.loads((dev_dir / manifest).read_text(encoding="utf-8"))["version"]
+    assert f'version: "{new}"' in (dev_dir / "config.yaml").read_text(encoding="utf-8")
+    assert _version_key(new) > _version_key(old)
+    changelog = (dev_dir / "CHANGELOG.md").read_text(encoding="utf-8")
+    headings = [line for line in changelog.splitlines() if line.startswith("## ")]
+    assert headings[0] == f"## {new}"
+    previous = old_changelog[old_changelog.index("\n## ") :]
+    assert changelog.endswith(previous)
 
 
 # ---------------------------------------------------------------------------

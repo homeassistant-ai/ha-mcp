@@ -300,7 +300,7 @@
       "allowedVersions": "/^3\\.14-slim$/"
     },
     {
-      "description": "Webhook proxy images change only through the dev-first promotion workflow",
+      "description": "The stable webhook proxy image changes only through the dev-first promotion workflow",
       "matchManagers": [
         "dockerfile"
       ],
@@ -309,10 +309,36 @@
         "public.ecr.aws/docker/library/python"
       ],
       "matchFileNames": [
-        "homeassistant-addon-webhook-proxy/Dockerfile",
-        "homeassistant-addon-webhook-proxy-dev/Dockerfile"
+        "homeassistant-addon-webhook-proxy/Dockerfile"
       ],
       "enabled": false
+    },
+    {
+      "description": "A dev webhook proxy base update bumps the dev app's version, which its version guard requires, and adds the release-notes entry Home Assistant shows for it",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "python",
+        "public.ecr.aws/docker/library/python"
+      ],
+      "matchFileNames": [
+        "homeassistant-addon-webhook-proxy-dev/Dockerfile"
+      ],
+      "postUpgradeTasks": {
+        "commands": [
+          "python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh"
+        ],
+        "fileFilters": [
+          "homeassistant-addon-webhook-proxy-dev/config.yaml",
+          "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/manifest.json",
+          "homeassistant-addon-webhook-proxy-dev/CHANGELOG.md"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {}
+        }
+      }
     }
   ],
   "labels": [
