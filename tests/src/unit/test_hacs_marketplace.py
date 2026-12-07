@@ -29,7 +29,6 @@ from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
 )
 from ha_mcp.tools.tools_hacs import HacsTools
-from ha_mcp.tools.update_release_notes import MAX_RELEASE_NOTES_LENGTH
 
 from ._client_spies import sent_commands
 from ._hacs_actions_core import add_connected_marketplace, serve_card, serve_repository
@@ -539,14 +538,15 @@ class TestInfo:
         assert "Release notes for v2.0.0" in data["release_notes"]
         assert "release_notes_messages" not in data
 
-    async def test_a_whole_changelog_in_the_release_notes_is_cut_with_a_warning(
+    async def test_the_page_warning_of_long_release_notes_is_a_top_level_warning(
         self,
         hass: HomeAssistant,
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
         tools: HacsTools,
     ) -> None:
-        """#3301: the update entity's notes went out whole, however long."""
+        """#3301: the warning that the update entity's notes are one page of
+        them belongs in the result's warnings, not in the repository data."""
         changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         serve_repository(
             aioclient_mock,
@@ -578,8 +578,6 @@ class TestInfo:
             )
         finally:
             await hass.config_entries.async_unload(entry.entry_id)
-        notes = out["data"]["release_notes"]
-        assert len(notes) <= MAX_RELEASE_NOTES_LENGTH
         assert "warnings" not in out["data"]
         assert [w for w in out["warnings"] if "release_notes" in w]
 

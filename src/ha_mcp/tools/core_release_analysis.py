@@ -450,7 +450,9 @@ def _shared(notes: list[dict[str, str]], warnings: list[str]) -> list[dict[str, 
 async def core_release_analysis(
     client: Any, installed: str, target: str
 ) -> dict[str, Any]:
-    """Breaking changes of every stable Core release after ``installed`` up to ``target``."""
+    """Breaking changes of every stable Core release after ``installed`` up to
+    ``target``, and each release post in ``multi_version_release_notes``, cut to
+    an equal share of ``MAX_RELEASE_NOTES_LENGTH`` (``_shared``)."""
     integration_warnings: list[str] = []
     repair_warnings: list[str] = []
     integrations, repairs, releases = await asyncio.gather(

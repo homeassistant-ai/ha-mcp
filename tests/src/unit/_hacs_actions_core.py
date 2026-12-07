@@ -55,8 +55,9 @@ def serve_repository(
 ) -> None:
     """GitHub's answers for a repository with ``files`` and a ``hacs.json``
     at every ref, and ``releases`` (tags, newest first), each with the body
-    ``notes`` maps its tag to, else ``Release notes for <tag>``. ``renamed_from`` is a name it had before, under
-    which GitHub answers with the current one.
+    ``notes`` maps its tag to, else ``Release notes for <tag>``.
+    ``renamed_from`` is a name it had before, under which GitHub answers with
+    the current one.
 
     Call it before the Marketplace is added: ``aioclient_mock`` answers with
     the first match, and ``add_marketplace`` refuses every other request.

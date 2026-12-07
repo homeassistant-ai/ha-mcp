@@ -150,7 +150,7 @@ class TestReleaseNotes:
             assert "release_notes_messages" not in result
 
     @pytest.mark.parametrize("source", ["websocket", "github_api"])
-    async def test_a_whole_changelog_is_cut_to_fit_one_tool_result(
+    async def test_a_whole_changelog_comes_in_pages_that_each_fit_one_tool_result(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
@@ -158,7 +158,8 @@ class TestReleaseNotes:
         source: str,
     ) -> None:
         """#3301: an app's whole changelog came back in release_notes, more
-        than a client accepts as one tool result."""
+        than a client accepts as one tool result; cut to its head instead, the
+        older releases could not be read at all."""
         changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         assert len(changelog) > MAX_RELEASE_NOTES_LENGTH
         from_core = source == "websocket"
@@ -176,12 +177,66 @@ class TestReleaseNotes:
         )
 
         result = await get_update(hass, core_client, entity)
+        pages = []
+        while True:
+            assert result["release_notes_source"] == source
+            assert len(result["release_notes"]) <= MAX_RELEASE_NOTES_LENGTH
+            pages.append(result["release_notes"])
+            offset = result.get("release_notes_next_offset")
+            if offset is None:
+                break
+            assert [
+                w for w in result["warnings"] if f"release_notes_offset={offset}" in w
+            ]
+            result = await manage_updates(
+                core_client,
+                action="get",
+                entity_ids=[entity.entity_id],
+                release_notes_offset=offset,
+            )
 
-        notes = result["release_notes"]
-        assert result["release_notes_source"] == source
-        assert len(notes) <= MAX_RELEASE_NOTES_LENGTH
-        assert changelog.startswith(notes)
-        assert [w for w in result["warnings"] if f"{len(changelog):,}" in w]
+        assert "".join(pages) == changelog
+
+    async def test_notes_as_long_as_one_page_come_back_whole_without_a_warning(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """Notes of exactly the page size are the whole notes, not a cut."""
+        notes = "x" * MAX_RELEASE_NOTES_LENGTH
+        entity = SoftwareUpdate(
+            "update.thing", features=UpdateEntityFeature.RELEASE_NOTES, notes=notes
+        )
+
+        result = await get_update(hass, core_client, entity)
+
+        assert result["release_notes"] == notes
+        assert "release_notes_next_offset" not in result
+        assert not [w for w in result.get("warnings", []) if "release_notes" in w]
+
+    async def test_an_offset_past_the_end_of_cores_notes_does_not_read_github(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
+    ) -> None:
+        """The empty page past the end is still Core's notes, not a reason to
+        return a GitHub release in their place."""
+        entity = SoftwareUpdate(
+            "update.thing",
+            features=UpdateEntityFeature.RELEASE_NOTES,
+            notes="Faster startup",
+            release_url=RELEASE_URL,
+        )
+        await set_up_updates(hass, entity)
+
+        result = await manage_updates(
+            core_client,
+            action="get",
+            entity_ids=[entity.entity_id],
+            release_notes_offset=100,
+        )
+
+        assert (result["release_notes"], result["release_notes_source"]) == (
+            "",
+            "websocket",
+        )
+        assert web.requested == []
 
     async def test_an_update_core_has_no_notes_for_gets_its_github_release(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
