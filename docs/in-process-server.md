@@ -55,10 +55,11 @@ current stable release is supported, and the next beta while one is out.
 
 - **The Marketplace installs the component only on Home Assistant 2026.12.1
   or newer** (`hacs.json`), and Supervisor installs and updates the app only
-  there. On 2026.12.0, installing the component would replace uvicorn under
-  Core's loaded MCP integrations, which stops the in-process server until the
-  next restart (#3335). A manual copy on a release before 2026.12 fails to
-  load: the component imports Core APIs that arrive in 2026.12.
+  there. On 2026.12.0, its install would replace uvicorn under Core's loaded
+  MCP integrations (#3335), so the in-process server refuses to start there:
+  update Home Assistant to 2026.12.1, then reload the integration. A manual
+  copy on a release before 2026.12 fails to load: the component imports Core
+  APIs that arrive in 2026.12.
 
 Older Core releases also constrain other dependencies to versions that cannot
 run current `ha-mcp` servers.

@@ -41,7 +41,7 @@ The recommended way to run ha-mcp is the **HA-MCP integration**. It installs int
 
 **Quick start:**
 
-> HA-MCP requires Home Assistant Core 2026.12 or newer, including December prereleases. Of the versions that meet it, the current stable release is supported, and the next beta while one is out.
+> HA-MCP requires Home Assistant Core 2026.12.1 or newer. Of the versions that meet it, the current stable release is supported, and the next beta while one is out.
 
 1. Install the **HA-MCP integration** (requires **Home Assistant 2026.12.1 or newer**; see [compatibility details](docs/in-process-server.md#requirements)).
    Open **Settings → Marketplace**, accept its first-run warning, and search for **HA-MCP**, then **Install**. HA-MCP is in the default catalog, so installing it and receiving its updates do not require connecting GitHub or adding a custom repository. The badge above also opens its catalog page.
