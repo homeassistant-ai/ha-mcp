@@ -259,7 +259,7 @@ class TestEmbeddedListenerBehaviour:
     """
 
     def test_ws_none_resolves_to_no_protocol_and_imports_nothing(self):
-        import uvicorn
+        from ha_mcp._vendor import uvicorn
 
         async def app(scope, receive, send):  # pragma: no cover - never run
             raise AssertionError("the probe never serves a request")
@@ -279,9 +279,9 @@ class TestEmbeddedListenerBehaviour:
         the ws='none' requirement could be revisited — this test failing is
         the signal to do that deliberately rather than by accident.
         """
-        import uvicorn.config
+        from ha_mcp._vendor.uvicorn import config
 
-        sansio = uvicorn.config.WS_PROTOCOLS["websockets-sansio"]
+        sansio = config.WS_PROTOCOLS["websockets-sansio"]
         assert sansio is not None
         assert "websockets" in sansio
-        assert uvicorn.config.WS_PROTOCOLS["none"] is None
+        assert config.WS_PROTOCOLS["none"] is None

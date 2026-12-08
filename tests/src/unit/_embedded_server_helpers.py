@@ -84,18 +84,19 @@ def _stub_ha_mcp_surface(
     server_mod.HomeAssistantSmartMCPServer = lambda: SimpleNamespace(mcp=mcp)
     ui_mod: Any = ModuleType("ha_mcp.settings_ui")
     ui_mod.register_settings_routes = lambda *a, **k: None
-    uvicorn_mod: Any = ModuleType("uvicorn")
+    uvicorn_mod: Any = ModuleType("ha_mcp.embedded_uvicorn")
     uvicorn_mod.Config = lambda *a, **k: SimpleNamespace()
     uvicorn_mod.Server = lambda config: SimpleNamespace(should_exit=False)
     ha_mcp_mod.config = cfg
     ha_mcp_mod.server = server_mod
     ha_mcp_mod.settings_ui = ui_mod
+    ha_mcp_mod.embedded_uvicorn = uvicorn_mod
     mods = {
         "ha_mcp": ha_mcp_mod,
         "ha_mcp.config": cfg,
         "ha_mcp.server": server_mod,
         "ha_mcp.settings_ui": ui_mod,
-        "uvicorn": uvicorn_mod,
+        "ha_mcp.embedded_uvicorn": uvicorn_mod,
     }
     if landing_mod is None:
         # Older-server stand-in: module present, helper attribute absent — the

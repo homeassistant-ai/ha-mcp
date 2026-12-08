@@ -1,0 +1,2 @@
+uvicorn==0.56.0
+Vendored by scripts/vendor_uvicorn.py — do not edit by hand.

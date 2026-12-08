@@ -42,7 +42,7 @@ const fixturePython = '3.14.2';
 
 async function exercise({
   script, command = `python3 -I scripts/${script}`, depName, pins, bumped, vendorDirs, extraFiles,
-  seedFiles = {}, followUp = [], check,
+  seedFiles = {}, followUp = [], helperScripts = [], check,
 }) {
   const dependency = {
     depName, packageName: depName, datasource: 'pypi', manager: 'custom.regex', packageFile: pinFile,
@@ -72,7 +72,9 @@ async function exercise({
   mkdirSync(join(seed, 'scripts'), { recursive: true });
   mkdirSync(join(seed, 'src/ha_mcp/_vendor'), { recursive: true });
   mkdirSync(localDir);
-  copyFileSync(`/source/scripts/${script}`, join(seed, `scripts/${script}`));
+  for (const name of [script, ...helperScripts]) {
+    copyFileSync(`/source/scripts/${name}`, join(seed, `scripts/${name}`));
+  }
   writeFileSync(join(seed, pinFile), pins);
   for (const [path, contents] of Object.entries(seedFiles)) {
     writeFileSync(join(seed, path), contents);
@@ -190,6 +192,26 @@ await exercise({
       'The raised floor must be committed');
     assert.match(String(artifacts.get('uv.lock')?.contents),
       /\{ name = "authlib", specifier = ">=1\.6\.11" \}/, 'The lock must follow the raised floor');
+  },
+});
+
+// uvicorn's generator reuses vendor_fastmcp.py's import rewriter, and must also
+// point the "uvicorn.<module>:<name>" strings Config.load() imports at the copy.
+await exercise({
+  script: 'vendor_uvicorn.py',
+  command: 'uv run --no-project --with packaging python -I scripts/vendor_uvicorn.py',
+  depName: 'uvicorn',
+  pins: 'uvicorn==0.55.0\n',
+  bumped: { currentValue: '0.55.0', newValue: '0.56.0', pins: 'uvicorn==0.56.0\n' },
+  vendorDirs: ['src/ha_mcp/_vendor/uvicorn'],
+  extraFiles: {},
+  helperScripts: ['vendor_fastmcp.py'],
+  check: (localDir) => {
+    const dir = join(localDir, 'src/ha_mcp/_vendor/uvicorn');
+    assert.match(readFileSync(join(dir, 'VENDORED'), 'utf8'), /^uvicorn==0\.56\.0\n/);
+    const config = readFileSync(join(dir, 'config.py'), 'utf8');
+    assert.match(config, /"ha_mcp\._vendor\.uvicorn\.protocols\.http\.h11_impl:H11Protocol"/);
+    assert.doesNotMatch(config, /^\s*from uvicorn\b/m);
   },
 });
 

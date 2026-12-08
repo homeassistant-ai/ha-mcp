@@ -7,4 +7,5 @@ paths-ignore:
   - src/ha_mcp/_vendor/fastmcp
   - src/ha_mcp/_vendor/mcp
   - src/ha_mcp/_vendor/mcp_types
+  - src/ha_mcp/_vendor/uvicorn
   - src/ha_mcp/resources/skills-vendor

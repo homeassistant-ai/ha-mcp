@@ -61,7 +61,7 @@
       "datasourceTemplate": "{{{datasource}}}"
     },
     {
-      "description": "Vendored library pins have no stock package manager. The websockets package rule regenerates its private tree with scripts/vendor_websockets.py, and the vendored fastmcp rule regenerates the FastMCP / MCP SDK trees with scripts/vendor_fastmcp.py (run through uv for packaging), before committing; drift, manifest, and API tests remain merge gates.",
+      "description": "Vendored library pins have no stock package manager. The websockets package rule regenerates its private tree with scripts/vendor_websockets.py, the vendored fastmcp rule regenerates the FastMCP / MCP SDK trees with scripts/vendor_fastmcp.py (run through uv for packaging), and the uvicorn rule regenerates its tree with scripts/vendor_uvicorn.py, before committing; drift, manifest, and API tests remain merge gates.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^src/ha_mcp/_vendor/requirements\\.txt$/"
@@ -158,6 +158,27 @@
         "executionMode": "update",
         "installTools": {
           "python": {}
+        }
+      }
+    },
+    {
+      "description": "Regenerate the private uvicorn tree the in-process server runs on in the same update as its pin.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["uvicorn"],
+      "matchFileNames": ["src/ha_mcp/_vendor/requirements.txt"],
+      "constraints": {
+        "python": ">=3.14,<3.15"
+      },
+      "postUpgradeTasks": {
+        "commands": [
+          "uv run --no-project --with packaging python -I scripts/vendor_uvicorn.py"
+        ],
+        "fileFilters": ["src/ha_mcp/_vendor/uvicorn/**"],
+        "executionMode": "update",
+        "installTools": {
+          "python": {},
+          "uv": {}
         }
       }
     },

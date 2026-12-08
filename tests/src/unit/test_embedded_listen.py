@@ -115,7 +115,7 @@ class _FakeMcp:
 
 
 class _Uvicorn:
-    """Stub uvicorn recording what the worker serves.
+    """Stub of the worker's uvicorn recording what it serves.
 
     ``serve`` listens on the sockets it is handed, as uvicorn does, reports
     itself started when ``starts`` is set, and runs until told to exit.
@@ -129,10 +129,10 @@ class _Uvicorn:
         self.server = SimpleNamespace(
             should_exit=False, started=False, serve=self.serve
         )
-        module = ModuleType("uvicorn")
+        module = ModuleType("ha_mcp.embedded_uvicorn")
         monkeypatch.setattr(module, "Config", self.make_config, raising=False)
         monkeypatch.setattr(module, "Server", lambda config: self.server, raising=False)
-        monkeypatch.setitem(sys.modules, "uvicorn", module)
+        monkeypatch.setitem(sys.modules, "ha_mcp.embedded_uvicorn", module)
 
     def make_config(self, app: Any, **config: Any) -> SimpleNamespace:
         self.app = app

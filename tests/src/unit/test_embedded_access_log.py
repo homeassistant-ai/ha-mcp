@@ -23,7 +23,7 @@ def test_embedded_uvicorn_config_turns_off_the_access_log() -> None:
     calls = [
         node
         for node in ast.walk(ast.parse(_SOURCE.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "uvicorn.Config"
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "UvicornConfig"
     ]
     assert len(calls) == 1
     kwargs = {kw.arg: kw.value for kw in calls[0].keywords}

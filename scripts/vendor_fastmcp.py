@@ -70,10 +70,12 @@ PACKAGES = (
 VENDORED_TOP_LEVEL = frozenset(p.package for p in PACKAGES)
 _DISTRIBUTION_PIN = {"fastmcp": "fastmcp-slim", "fastmcp-slim": "fastmcp-slim"}
 
-_TOP_ALTERNATION = "|".join(sorted(VENDORED_TOP_LEVEL))
-_DYNAMIC_IMPORT_RE = re.compile(
-    rf"""(import_module\(\s*f?)(["'])({_TOP_ALTERNATION})(?=[."'])"""
-)
+
+def _dynamic_import_re(top_level: frozenset[str]) -> re.Pattern[str]:
+    alternation = "|".join(sorted(top_level))
+    return re.compile(rf"""(import_module\(\s*f?)(["'])({alternation})(?=[."'])""")
+
+
 # Keeps logger names at their upstream spelling (fastmcp.*, mcp.*).
 _LOGGER_NAME_RE = re.compile(
     r"\b(getLogger|get_logger)\(\s*(name\s*=\s*)?__name__\s*\)"
@@ -138,16 +140,16 @@ def _vendored(module: str) -> str:
     return f"{VENDOR_PREFIX}.{module}"
 
 
-def _is_vendored(module: str | None) -> bool:
-    return module is not None and module.split(".")[0] in VENDORED_TOP_LEVEL
+def _is_vendored(module: str | None, top_level: frozenset[str]) -> bool:
+    return module is not None and module.split(".")[0] in top_level
 
 
-def _rewrite_import(node: ast.Import) -> str | None:
-    if not any(_is_vendored(alias.name) for alias in node.names):
+def _rewrite_import(node: ast.Import, top_level: frozenset[str]) -> str | None:
+    if not any(_is_vendored(alias.name, top_level) for alias in node.names):
         return None
     statements: list[str] = []
     for alias in node.names:
-        if not _is_vendored(alias.name):
+        if not _is_vendored(alias.name, top_level):
             as_clause = f" as {alias.asname}" if alias.asname else ""
             statements.append(f"import {alias.name}{as_clause}")
         elif alias.asname:
@@ -161,8 +163,10 @@ def _rewrite_import(node: ast.Import) -> str | None:
     return "; ".join(statements)
 
 
-def _rewrite_import_from(node: ast.ImportFrom, text: str) -> str | None:
-    if node.level or not _is_vendored(node.module):
+def _rewrite_import_from(
+    node: ast.ImportFrom, text: str, top_level: frozenset[str]
+) -> str | None:
+    if node.level or not _is_vendored(node.module, top_level):
         return None
     module = node.module or ""
     rewritten, count = re.subn(
@@ -182,8 +186,8 @@ def _offset(source: str, line_starts: list[int], lineno: int, byte_col: int) -> 
     return start + len(line.encode("utf-8")[:byte_col].decode("utf-8"))
 
 
-def rewrite_imports(source: str) -> str:
-    """Point absolute imports of the vendored packages at ``ha_mcp._vendor``."""
+def rewrite_imports(source: str, top_level: frozenset[str] = VENDORED_TOP_LEVEL) -> str:
+    """Point absolute imports of the ``top_level`` packages at ``ha_mcp._vendor``."""
     line_starts = [0]
     for line in source.splitlines(keepends=True):
         line_starts.append(line_starts[-1] + len(line))
@@ -196,28 +200,30 @@ def rewrite_imports(source: str) -> str:
         end = _offset(source, line_starts, node.end_lineno, node.end_col_offset)
         text = source[start:end]
         replacement = (
-            _rewrite_import(node)
+            _rewrite_import(node, top_level)
             if isinstance(node, ast.Import)
-            else _rewrite_import_from(node, text)
+            else _rewrite_import_from(node, text, top_level)
         )
         if replacement is not None and replacement != text:
             edits.append((start, end, replacement))
     for start, end, replacement in sorted(edits, reverse=True):
         source = source[:start] + replacement + source[end:]
-    return _DYNAMIC_IMPORT_RE.sub(
+    return _dynamic_import_re(top_level).sub(
         lambda m: f"{m.group(1)}{m.group(2)}{_vendored(m.group(3))}", source
     )
 
 
-def remaining_vendored_imports(source: str) -> list[str]:
+def remaining_vendored_imports(
+    source: str, top_level: frozenset[str] = VENDORED_TOP_LEVEL
+) -> list[str]:
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
-            found.extend(a.name for a in node.names if _is_vendored(a.name))
+            found.extend(a.name for a in node.names if _is_vendored(a.name, top_level))
         elif (
             isinstance(node, ast.ImportFrom)
             and not node.level
-            and _is_vendored(node.module)
+            and _is_vendored(node.module, top_level)
         ):
             found.append(node.module or "")
     return found
@@ -466,6 +472,7 @@ def _license_from_wheel(payload: bytes) -> bytes | None:
             parts = name.split("/")
             if parts[0].endswith(".dist-info") and parts[-1] in {
                 "LICENSE",
+                "LICENSE.md",
                 "LICENSE.txt",
             }:
                 return wheel.read(name)

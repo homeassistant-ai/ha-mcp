@@ -14,6 +14,9 @@ _WEBSOCKETS_COMMAND = "python3 -I scripts/vendor_websockets.py"
 _FASTMCP_COMMAND = (
     "uv run --no-project --with packaging python -I scripts/vendor_fastmcp.py"
 )
+_UVICORN_COMMAND = (
+    "uv run --no-project --with packaging python -I scripts/vendor_uvicorn.py"
+)
 _LOCK_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock"
 _PIN_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py"
 
@@ -48,6 +51,13 @@ _HOOKS = {
         ],
         tools={"python": {}, "uv": {}},
         python=">=3.14.2,<3.15",
+    ),
+    _UVICORN_COMMAND: _Hook(
+        packages=["uvicorn"],
+        commands=[_UVICORN_COMMAND],
+        file_filters=["src/ha_mcp/_vendor/uvicorn/**"],
+        tools={"python": {}, "uv": {}},
+        python=">=3.14,<3.15",
     ),
 }
 
@@ -106,6 +116,8 @@ def test_vendored_fastmcp_packages_update_together() -> None:
         "echo unsafe && " + _FASTMCP_COMMAND,
         "python3 -I scripts/vendor_websocketsXpy",
         "uv run --no-project --with packaging python -I scripts/vendor_fastmcpXpy",
+        _UVICORN_COMMAND + " --extra",
+        "python3 -I scripts/vendor_uvicorn.py",
         "python3 scripts/vendor_websockets.py",
         "python3 scripts/vendor_fastmcp.py",
         "python3 -I scripts/vendor_fastmcp.py",
@@ -138,6 +150,7 @@ def test_every_configured_post_upgrade_command_is_authorized() -> None:
     assert {
         _WEBSOCKETS_COMMAND,
         _FASTMCP_COMMAND,
+        _UVICORN_COMMAND,
         _PIN_SYNC_COMMAND,
         "uv lock",
         _LOCK_SYNC_COMMAND,

@@ -44,6 +44,8 @@ PATHS_IGNORE: tuple[str, ...] = (
     "src/ha_mcp/_vendor/fastmcp/",
     "src/ha_mcp/_vendor/mcp/",
     "src/ha_mcp/_vendor/mcp_types/",
+    # Vendored uvicorn (scripts/vendor_uvicorn.py), for the same reason.
+    "src/ha_mcp/_vendor/uvicorn/",
     # Vendored skills submodule — upstream's code, shipped as package data and
     # excluded from ruff for the same reason.
     "src/ha_mcp/resources/skills-vendor/",

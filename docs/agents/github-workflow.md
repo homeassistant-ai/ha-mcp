@@ -327,10 +327,13 @@ The action must discover `renovate.json` as repository configuration only.
 Passing the same file as action-global `configurationFile` as well duplicates
 custom managers and dependency-dashboard entries.
 
-The private websockets and FastMCP pins each have a narrowly scoped
-post-upgrade task. For websockets, Renovate installs Python 3.14, runs
+The private websockets, FastMCP and uvicorn pins each have a narrowly
+scoped post-upgrade task. For websockets, Renovate installs Python 3.14, runs
 `python3 -I scripts/vendor_websockets.py` and includes only
 `src/ha_mcp/_vendor/websockets/**` as generated artifacts alongside the pin.
+For uvicorn, it installs Python 3.14 and uv, runs
+`uv run --no-project --with packaging python -I scripts/vendor_uvicorn.py`
+and includes only `src/ha_mcp/_vendor/uvicorn/**`.
 For FastMCP, it installs Python 3.14.2 or later and uv (`uv lock` resolves the
 dev group's `homeassistant`, which needs at least 3.14.2), runs
 `uv run --no-project --with packaging python -I scripts/vendor_fastmcp.py`,
