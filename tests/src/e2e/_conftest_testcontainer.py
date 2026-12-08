@@ -414,8 +414,10 @@ def _build_ha_testcontainer(
         # ha-mcp pin above an image-shipped version forces a non-atomic
         # in-place replacement — interrupt it and the package is torn). The
         # snapshots land in the bind-mounted /config so the test reads them
-        # host-side.
+        # host-side. Eager, as Home Assistant installs the manifest's ha-mcp
+        # pin: every package ha-mcp admits a newer version of moves (#3335).
         quoted_wheel = shlex.quote(f"/config/{embedded_wheel_name}")
+        eager = "--upgrade --upgrade-strategy eager "
         constraints_probe = (
             "HACONS=\"$(python3 -c 'import homeassistant, os; "
             "print(os.path.join(os.path.dirname(homeassistant.__file__), "
@@ -426,8 +428,8 @@ def _build_ha_testcontainer(
             f"{constraints_probe} && "
             f'if [ -f "$HACONS" ]; then '
             f'cp "$HACONS" /config/{EMBEDDED_HA_CONSTRAINTS_COPY} && '
-            f'pip install {cache_flags}--constraint "$HACONS" {quoted_wheel}; '
-            f"else pip install {cache_flags}{quoted_wheel}; fi && "
+            f'pip install {cache_flags}{eager}--constraint "$HACONS" {quoted_wheel}; '
+            f"else pip install {cache_flags}{eager}{quoted_wheel}; fi && "
             f"pip list --format=freeze > /config/{EMBEDDED_FREEZE_AFTER}"
         )
         logger.info(

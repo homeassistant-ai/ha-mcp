@@ -1,38 +1,27 @@
-"""The embedded install must never replace a package HA governs.
+"""The embedded install must never replace a package the Home Assistant image ships.
 
-Issues #2135/#2146: ha-mcp's runtime install into Home Assistant's own
-site-packages is a plain pip run — non-atomic uninstall-then-extract. A
-dependency spec that forces pip to replace a package HA relies on opens a
-tear window: interrupt the replacement (restart, watchdog, OOM during HA
-startup) and the package is left with files from two releases, which for
-``websockets`` killed every WS connect with ImportError until something
-rewrote site-packages.
+Home Assistant installs the component's ``ha-mcp`` pin with uv's eager
+``--upgrade`` into the image's own site-packages, so every package ha-mcp
+admits a newer version of is replaced in place, under the modules Home
+Assistant has already imported. With uvicorn 0.55 imported by Core's ``mcp``
+integrations and 0.56 written over it, the in-process server closed every
+connection without a response (#3335); an interrupted replacement can also
+leave a package torn between two releases (#2135/#2146, ``websockets``).
 
-The policy this test enforces is the linked/unlinked split:
+ha-mcp therefore admits nothing newer than the image ships: Core's exact
+pins hold the packages ``package_constraints.txt`` names, and
+``scripts/sync_ha_image_caps.py`` caps the rest at the stable image's
+versions. The preinstall is eager, as Home Assistant's is, so a missing cap
+shows here as a replaced package:
 
-- **Governed packages** — anything HA itself speaks for, i.e. named in the
-  image's own ``package_constraints.txt`` (copied out of the container by
-  the entrypoint) or a direct integration requirement in the HA release's
-  ``requirements_all.txt`` (fetched for the exact image version under
-  test) — must NEVER be replaced or removed by our install. ``websockets``
-  (floor-constrained) and ``mcp`` (a real integration dependency with no
-  constraints entry) are both protected here.
-- **Ungoverned transitives** — packages present in the image only as a
-  side-effect, with no HA constraint and no integration requiring them
-  (e.g. ``rich``, which fastmcp floors at >=13.9.4 while the image happens
-  to carry 10.16.2) — may legitimately upgrade; they are OUR dependencies
-  to keep current. Such upgrades are printed loudly so a new one never
-  lands unnoticed.
-- **Removals** are never legitimate for either class.
-- **Additions** of a governed package the image does not ship (Core 2026.11
-  dropped ``aiofile``/``caio``) are legitimate only within HA's pin or
-  constraint, the version HA's own requirement processing would pick.
-
-The snapshots come from the session container every embedded-lane test
-already boots (see ``_build_ha_testcontainer`` in ``_conftest_testcontainer``), so the
-guard also covers dependencies we don't declare directly — a transitive
-floor-bump into governed territory trips it the same way the old exact
-websockets pin would have.
+- **Replacements** of any package the image shipped fail, upgrades and
+  downgrades alike. Rerun the caps script, or vendor a package ha-mcp needs
+  newer than Home Assistant ships.
+- **Removals** are never legitimate.
+- **Additions** of a package Home Assistant governs (its constraints or
+  ``requirements_all.txt``) but the image does not ship are legitimate only
+  within HA's pin or constraint, the version HA's own requirement processing
+  would pick.
 """
 
 from __future__ import annotations
@@ -186,7 +175,7 @@ def _governed_specs(config_path: Path) -> dict[str, SpecifierSet]:
     return specs
 
 
-def _assert_no_governed_changes(
+def _assert_image_packages_kept(
     before: dict[str, str],
     after: dict[str, str],
     governed: dict[str, SpecifierSet],
@@ -203,27 +192,12 @@ def _assert_no_governed_changes(
         f"{removed}. A removal is never a legitimate side effect — find the "
         "dist conflict and resolve it in pyproject.toml."
     )
-    governed_replaced = {
-        name: change for name, change in replaced.items() if name in governed
-    }
-    ungoverned_replaced = {
-        name: change for name, change in replaced.items() if name not in governed
-    }
-    if ungoverned_replaced:
-        # Legitimate: our stack's requirement on a package HA does not
-        # govern. Loud on purpose — a NEW name appearing here should be
-        # noticed and traced, not discovered in an issue report.
-        print(
-            f"no-stomp guard [{context}]: ungoverned transitive upgrades "
-            f"(ours to keep current): {ungoverned_replaced}"
-        )
-    assert not governed_replaced, (
-        f"[{context}] the install replaced packages HA GOVERNS "
-        f"(package_constraints.txt or requirements_all.txt): "
-        f"{governed_replaced}. A forced in-place replacement of an "
-        "HA-governed package is the #2135/#2146 torn-install window: loosen "
-        "the conflicting dependency spec (pyproject.toml) to admit HA's "
-        "shipped version instead of pinning past it."
+    assert not replaced, (
+        f"[{context}] the install replaced packages the Home Assistant image "
+        f"ships: {replaced}. Home Assistant's own install would replace them "
+        "in place under the modules it has loaded (#3335, #2135/#2146): run "
+        "scripts/sync_ha_image_caps.py, or vendor a package ha-mcp needs "
+        "newer than Home Assistant ships."
     )
     # ADDED packages matter too: `replaced` is built from before.items() and
     # is blind to a governed package the install PULLS IN fresh. HA's own
@@ -239,23 +213,9 @@ def _assert_no_governed_changes(
         f"[{context}] the install ADDED packages HA governs at versions HA "
         f"does not allow: {added_outside} (version, HA's specifier)."
     )
-    # websockets is the package the whole fix is about, so its presence in
-    # the baseline is asserted rather than assumed — an image that stops
-    # shipping it would otherwise turn the check below into a silent no-op.
-    assert "websockets" in before, (
-        f"[{context}] the HA image no longer ships websockets, so the "
-        "check below proved nothing. Confirm how the shared copy reaches "
-        "this environment before relaxing this assertion (#2135/#2146)."
-    )
-    assert after.get("websockets") == before["websockets"], (
-        f"[{context}] the install replaced HA's shipped websockets "
-        f"({before['websockets']} -> {after.get('websockets')}) — the "
-        "exact #2146 failure shape (ha-mcp no longer even declares it; "
-        "the vendored copy is the only one we import)"
-    )
 
 
-def test_embedded_preinstall_replaces_nothing_ha_governs(
+def test_embedded_preinstall_replaces_nothing_the_image_ships(
     ha_container_with_fresh_config,
 ):
     info = ha_container_with_fresh_config
@@ -280,12 +240,12 @@ def test_embedded_preinstall_replaces_nothing_ha_governs(
         " ...) — the freeze bracket no longer surrounds the wheel install"
     )
 
-    _assert_no_governed_changes(
+    _assert_image_packages_kept(
         before, after, _governed_specs(config_path), context="entrypoint preinstall"
     )
 
 
-def test_embedded_runtime_install_replaces_nothing_ha_governs(
+def test_embedded_runtime_install_replaces_nothing_the_image_ships(
     ha_container_with_fresh_config,
 ):
     """The RUNTIME install path is guarded too, not just the preinstall.
@@ -352,6 +312,6 @@ def test_embedded_runtime_install_replaces_nothing_ha_governs(
         "to pass vacuously"
     )
 
-    _assert_no_governed_changes(
+    _assert_image_packages_kept(
         before, runtime, _governed_specs(config_path), context="runtime install"
     )
