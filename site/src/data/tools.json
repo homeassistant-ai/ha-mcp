@@ -7,7 +7,7 @@
       "properties": {
         "source": {
           "type": "Literal['installed', 'available', 'registries'] | None",
-          "description": "App (add-on) source. 'registries' lists the container registries Supervisor holds a login for (hostname and username). With source='available', 'version' is the version you would get by installing (Supervisor's version_latest) and 'version_installed' is the running one, null when the app is not installed — so compare the two, not 'version' alone, to tell whether an installed app is current.",
+          "description": "App (add-on) source. 'registries' lists the container registries Supervisor holds a login for (hostname and username). Rows are Supervisor's own: 'version' is the installed version (null for a store app that is not installed) and 'version_latest' the one an install or update brings.",
           "default": null
         },
         "slug": {
@@ -28,6 +28,11 @@
         "query": {
           "type": "str | None",
           "description": "App (add-on) name/description filter (only for source='available')",
+          "default": null
+        },
+        "include": {
+          "type": "list[Literal['changelog', 'documentation', 'availability', 'options_check']] | None",
+          "description": "Only with slug: more of Supervisor's data on the app. 'changelog' and 'documentation' are the app's own Markdown; 'availability' says whether it can be installed on this system and Supervisor's reason when not; 'options_check' is Supervisor's check of the saved options. Needs the ha_mcp_tools component.",
           "default": null
         }
       }
