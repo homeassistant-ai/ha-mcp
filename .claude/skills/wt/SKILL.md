@@ -19,7 +19,7 @@ cd "$(git rev-parse --show-toplevel)"
 git fetch origin master
 
 # Create worktree
-git worktree add worktree/"$ARGUMENTS" -b "$ARGUMENTS" origin/master
+git worktree add --no-track worktree/"$ARGUMENTS" -b "$ARGUMENTS" origin/master
 
 # Initialize submodules (skills-vendor)
 git -C worktree/"$ARGUMENTS" submodule update --init --recursive

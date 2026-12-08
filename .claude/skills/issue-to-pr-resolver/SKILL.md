@@ -20,7 +20,7 @@ gh issue view "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --json title,body,labe
 ```bash
 cd "$(git rev-parse --show-toplevel)"
 git fetch origin master
-git worktree add "worktree/issue-$ARGUMENTS" -b "feature/issue-$ARGUMENTS" origin/master
+git worktree add --no-track "worktree/issue-$ARGUMENTS" -b "feature/issue-$ARGUMENTS" origin/master
 git -C "worktree/issue-$ARGUMENTS" submodule update --init --recursive
 cd "worktree/issue-$ARGUMENTS"
 ```
