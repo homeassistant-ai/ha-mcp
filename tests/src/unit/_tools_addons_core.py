@@ -256,6 +256,7 @@ class _Answer:
     headers: dict[str, str] | None = None
     drop: bool = False
     hang: bool = False
+    after: tuple[str, str] | None = None
 
 
 class Supervisor:
@@ -272,6 +273,10 @@ class Supervisor:
         self._answers: dict[tuple[str, str], list[_Answer]] = {}
         self._defaults: dict[tuple[str, str], _Answer] = {}
         self._seen: list[Seen] = []
+        self._arrived: dict[tuple[str, str], asyncio.Event] = {}
+
+    def _arrival(self, method: str, path: str) -> asyncio.Event:
+        return self._arrived.setdefault((method, path), asyncio.Event())
 
     @property
     def requests(self) -> list[tuple[str, str]]:
@@ -339,9 +344,11 @@ class Supervisor:
         payload: Any = None,
         text: str | None = None,
         headers: dict[str, str] | None = None,
+        after: tuple[str, str] | None = None,
     ) -> None:
-        """Supervisor answers with this exact body."""
-        self._queue(method, path, _Answer(status, payload, text, headers))
+        """Supervisor answers with this exact body; with ``after``, only once
+        that ``(METHOD, path)`` request has reached it too."""
+        self._queue(method, path, _Answer(status, payload, text, headers, after=after))
 
     def drop(self, method: str, path: str) -> None:
         """Supervisor reads the request and closes the connection unanswered."""
@@ -371,6 +378,7 @@ class Supervisor:
         if path.startswith("/ingress/") and path.count("/") >= 3:
             return await self._ingress(request, path)
         self._seen.append(await _seen(request, path))
+        self._arrival(request.method, path).set()
         answer = self._next_answer(request.method, path)
         if answer is None:
             if (request.method, path) == ("POST", "/ingress/session"):
@@ -382,6 +390,8 @@ class Supervisor:
             )
         if answer.hang:
             await _forever()
+        if answer.after is not None:
+            await self._arrival(*answer.after).wait()
         if answer.drop:
             assert request.transport is not None
             request.transport.close()

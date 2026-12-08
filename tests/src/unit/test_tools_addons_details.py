@@ -8,6 +8,8 @@ The component asks Supervisor through Core's own Supervisor client
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 import voluptuous as vol
 from aiohasupervisor.models.addons import AddonsConfigValidate, StoreAddonComplete
@@ -103,13 +105,20 @@ async def test_the_options_check_is_supervisors_verdict_on_the_saved_options(
 
 
 @pytest.mark.usefixtures("clean_registry")
-async def test_a_short_saved_password_does_not_leak_through_the_options_check(
-    component_route: Route, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "password",
+    [
+        pytest.param("x7q", id="too-short-for-the-known-value-scrub"),
+        pytest.param("k9" * 300, id="long-enough-to-be-cut-in-the-message"),
+    ],
+)
+async def test_a_saved_password_does_not_leak_through_the_options_check(
+    component_route: Route, monkeypatch: pytest.MonkeyPatch, password: str
 ) -> None:
-    """Supervisor's verdict quotes the value that fails the schema; a password
-    too short for the known-value scrub must still not reach the agent."""
+    """Supervisor's verdict quotes the value that fails the schema, whole or
+    cut to a prefix; neither may reach the agent."""
     monkeypatch.setattr(get_global_settings(), "redact_secrets", True)
-    saved = {"pin": "x7q"}
+    saved = {"pin": password}
     sup = component_route.supervisor
     sup.running(
         options=saved,
@@ -119,7 +128,7 @@ async def test_a_short_saved_password_does_not_leak_through_the_options_check(
     )
     # The message Supervisor builds for a saved value its schema refuses.
     try:
-        vol.Schema({"pin": vol.All(str, vol.Length(min=8))})(saved)
+        vol.Schema({"pin": vol.All(str, vol.Length(min=8, max=20))})(saved)
     except vol.Invalid as exc:
         message = humanize_error(saved, exc)
     sup.answer(
@@ -130,9 +139,35 @@ async def test_a_short_saved_password_does_not_leak_through_the_options_check(
 
     result = await read(component_route.client, slug=SLUG, include=["options_check"])
 
+    shown = result["options_check"]["message"]
     assert result["options_check"]["valid"] is False
-    assert "x7q" not in result["options_check"]["message"]
-    assert "pin" in result["options_check"]["message"]
+    assert password[:3] not in shown
+    assert "pin" in shown
+
+
+async def test_parts_are_read_side_by_side(component_route: Route) -> None:
+    """One slow part must not hold back the others: read in turn, four slow
+    parts together outlast the server's wait for the component's reply."""
+    sup = component_route.supervisor
+    sup.running(changelog=True, documentation=True)
+    # The changelog is answered only once the documentation is asked for too,
+    # which never happens while the parts are read one after another.
+    sup.reply("GET", CHANGELOG, text="## 2.0", after=("GET", DOCUMENTATION))
+    sup.reply("GET", DOCUMENTATION, text="# Setup")
+
+    async with asyncio.timeout(5):
+        result = await read(
+            component_route.client, slug=SLUG, include=["changelog", "documentation"]
+        )
+
+    assert result["changelog"] == "## 2.0"
+    assert result["documentation"] == "# Setup"
+
+
+async def test_an_empty_include_without_a_slug_is_refused(core_route: Route) -> None:
+    body = await rejected_call_body(read(core_route.client, include=[]))
+
+    assert body["parameter"] == "include"
 
 
 async def test_details_of_self_are_read_for_the_app_itself(

@@ -1255,7 +1255,7 @@ class AddOnTools:
     ) -> dict[str, Any]:
         if slug:
             return await get_addon_details(self._client, slug, include or [])
-        if include:
+        if include is not None:
             raise_tool_error(
                 create_validation_error(
                     "include needs slug: it reads more about one app.",

@@ -198,6 +198,18 @@ class TestListings:
         assert result["addons"] == store.to_dict()["addons"]
         assert result["repositories"] == store.to_dict()["repositories"]
 
+    async def test_an_empty_repository_filter_lists_every_store_app(
+        self, core_route: Route
+    ) -> None:
+        store = StoreInfo(
+            repositories=[], addons=[_store_app("core_mosquitto", "6.5.2", None)]
+        )
+        core_route.supervisor.answer("GET", "/store", store.to_dict())
+
+        result = await read(core_route.client, source="available", repository="")
+
+        assert result["addons"] == store.to_dict()["addons"]
+
     async def test_an_app_that_failed_is_not_counted_as_stopped(
         self, core_route: Route
     ) -> None:

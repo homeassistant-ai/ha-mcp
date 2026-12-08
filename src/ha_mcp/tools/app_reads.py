@@ -230,7 +230,7 @@ async def list_available_addons(
     addons = [
         addon
         for addon in data.get("addons", [])
-        if (repository is None or addon.get("repository") == repository)
+        if (not repository or addon.get("repository") == repository)
         and (
             needle is None
             or needle in (addon.get("name") or "").lower()

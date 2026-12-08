@@ -5,6 +5,7 @@ parses every answer as JSON, so the changelog and documentation (plain text)
 are out of its reach. Supervisor's own messages come back as it sent them.
 """
 
+import asyncio
 import re
 from typing import Any
 
@@ -50,7 +51,11 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.components.hassio import get_supervisor_client
 
     client = get_supervisor_client(hass)
-    return {part: await _part(client, part, msg["slug"]) for part in msg["parts"]}
+    # Side by side: the server's wait for the reply covers all parts at once.
+    answers = await asyncio.gather(
+        *(_part(client, part, msg["slug"]) for part in msg["parts"])
+    )
+    return dict(zip(msg["parts"], answers, strict=True))
 
 
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
