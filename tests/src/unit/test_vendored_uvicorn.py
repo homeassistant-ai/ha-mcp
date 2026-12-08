@@ -21,21 +21,29 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts"))
 import vendor_fastmcp  # noqa: E402
 import vendor_uvicorn  # noqa: E402
 
-# Any import of the shared uvicorn fails, standing in for the stale copy Home
-# Assistant has cached. The listener is configured as embedded_server.py
-# configures it.
+# Home Assistant's shared uvicorn as #3335 left it: the modules ``import mcp``
+# loaded stay cached, and anything else would come from newer files on disk.
+# Building the cached Config or Server, or loading another shared module (as
+# Config.load() does for its protocol classes), fails. The listener is
+# configured as embedded_server.py configures it.
 _LISTENER_PROBE = """
 import asyncio, importlib.abc, socket, sys
 
-class BlockSharedUvicorn(importlib.abc.MetaPathFinder):
+import uvicorn
+import ha_mcp
+
+class StaleSharedUvicorn(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == "uvicorn" or fullname.startswith("uvicorn."):
-            raise ImportError(f"shared {fullname} imported")
+        if fullname.split(".")[0] == "uvicorn" and fullname not in sys.modules:
+            raise ImportError(f"shared {fullname} loaded from newer files")
         return None
 
-sys.meta_path.insert(0, BlockSharedUvicorn())
-for name in [n for n in sys.modules if n == "uvicorn" or n.startswith("uvicorn.")]:
-    del sys.modules[name]
+def stale(*args, **kwargs):
+    raise RuntimeError("the cached shared uvicorn was used")
+
+sys.meta_path.insert(0, StaleSharedUvicorn())
+uvicorn.Config.__init__ = stale
+uvicorn.Server.__init__ = stale
 
 from ha_mcp.embedded_uvicorn import Config, Server
 
