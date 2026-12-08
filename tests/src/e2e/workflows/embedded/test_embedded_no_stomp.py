@@ -10,13 +10,16 @@ leave a package torn between two releases (#2135/#2146, ``websockets``).
 
 ha-mcp therefore admits nothing newer than the image ships: Core's exact
 pins hold the packages ``package_constraints.txt`` names, and
-``scripts/sync_ha_image_caps.py`` caps the rest at the stable image's
-versions. The preinstall is eager, as Home Assistant's is, so a missing cap
-shows here as a replaced package:
+``scripts/sync_ha_image_caps.py`` caps the rest at the versions of Core
+``CAPS_CORE``, the newest release (a beta while one is out). The preinstall is
+eager, as Home Assistant's is, so a missing cap shows here as a replaced
+package:
 
 - **Replacements** of any package the image shipped fail, upgrades and
-  downgrades alike. Rerun the caps script, or vendor a package ha-mcp needs
-  newer than Home Assistant ships.
+  downgrades alike. The one exception is a lane on an older Core than
+  ``CAPS_CORE`` (stable while the caps follow a beta): there an upgrade to
+  exactly the cap is expected. Caps that follow an older Core than the lane
+  fail: the caps went stale.
 - **Removals** are never legitimate.
 - **Additions** of a package Home Assistant governs (its constraints or
   ``requirements_all.txt``) but the image does not ship are legitimate only
@@ -28,6 +31,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -35,6 +39,7 @@ import pytest
 import requests
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 from test_constants import HA_TEST_IMAGE
 
 from ..._conftest_embedded import (
@@ -74,6 +79,10 @@ def _component_constant(name: str) -> str:
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(_REPO_ROOT / "scripts"))
+
+import sync_ha_image_caps as image_caps  # noqa: E402
+
 DATA_LAST_PIP_SPEC = _component_constant("DATA_LAST_PIP_SPEC")
 
 
@@ -175,17 +184,42 @@ def _governed_specs(config_path: Path) -> dict[str, SpecifierSet]:
     return specs
 
 
+def _expected_replacements() -> dict[str, str]:
+    """``{package: version}`` the install may move the lane's image to."""
+    caps = image_caps.pyproject_caps(
+        (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    try:
+        return image_caps.allowed_replacements(
+            image_caps.CAPS_CORE, HA_TEST_IMAGE.rsplit(":", 1)[-1], caps
+        )
+    except image_caps.StaleCapsError as err:
+        raise AssertionError(str(err)) from None
+
+
 def _assert_image_packages_kept(
     before: dict[str, str],
     after: dict[str, str],
     governed: dict[str, SpecifierSet],
     context: str,
 ) -> None:
-    replaced = {
+    expected = _expected_replacements()
+    changed = {
         name: (version, after[name])
         for name, version in before.items()
         if name in after and after[name] != version
     }
+    upgraded_to_caps = {
+        name: (old, new)
+        for name, (old, new) in changed.items()
+        if expected.get(name) == new and Version(new) > Version(old)
+    }
+    if upgraded_to_caps:
+        # The lane runs an older Core than the caps follow (stable during a
+        # beta): these are the beta's versions, which this Core is expected to
+        # take. Printed so a green run shows what it allowed.
+        print(f"no-stomp guard [{context}]: upgraded to the caps: {upgraded_to_caps}")
+    replaced = {n: c for n, c in changed.items() if n not in upgraded_to_caps}
     removed = sorted(name for name in before if name not in after)
     assert not removed, (
         f"[{context}] packages present before the install are GONE after it: "
@@ -314,4 +348,19 @@ def test_embedded_runtime_install_replaces_nothing_the_image_ships(
 
     _assert_image_packages_kept(
         before, runtime, _governed_specs(config_path), context="runtime install"
+    )
+    # The runtime install must also leave the image's packages as the
+    # preinstall left them: an upgrade to a cap there and a downgrade here
+    # would both pass the comparison with the image alone.
+    after = _parse_freeze(
+        (config_path / EMBEDDED_FREEZE_AFTER).read_text(encoding="utf-8")
+    )
+    moved_since_preinstall = {
+        name: (after[name], runtime.get(name))
+        for name in before
+        if name in after and runtime.get(name) != after[name]
+    }
+    assert not moved_since_preinstall, (
+        "[runtime install] the component's install changed image packages the "
+        f"preinstall had settled: {moved_since_preinstall}"
     )

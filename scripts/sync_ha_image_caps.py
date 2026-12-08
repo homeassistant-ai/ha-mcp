@@ -1,4 +1,4 @@
-"""Cap ha-mcp's dependencies at the versions the stable Home Assistant image ships.
+"""Cap ha-mcp's dependencies at the versions the Home Assistant image ships.
 
 Home Assistant installs an integration's requirements with uv's eager
 ``--upgrade`` into the image's own site-packages, so every package ha-mcp
@@ -8,11 +8,15 @@ integrations and 0.56 written over it, the in-process server closed every
 connection without a response (#3335). Each package the image ships that Core
 does not pin exactly is therefore capped at the image's version.
 
-The versions are read from the image itself: its layers, in order, from the
-registry (no Docker needed), and the ``.dist-info`` directories they add to and
-remove from site-packages. Renovate runs this after it bumps the dev group's
-Core and before ``uv lock``. Everything between the markers in
+The image is Core ``CAPS_CORE``: the newest release, a beta while one is
+out, so master is ready for the next stable on its release day. Renovate moves
+``CAPS_CORE`` and runs this, which reads the versions from the image's layers
+in the registry (no Docker needed) and follows the ``.dist-info`` directories
+each layer adds and whites out. Everything between the markers in
 ``pyproject.toml`` and ``.github/dependabot.yml`` is replaced.
+
+``--check-release`` fails unless ``CAPS_CORE`` is the stable Core the E2E lanes
+run: a stable release must not carry a beta's caps.
 
 Usage:
     uv run --no-project --with packaging --with zstandard python scripts/sync_ha_image_caps.py
@@ -32,14 +36,24 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_ha_constraint_alignment as checker  # type: ignore[import-not-found]
 import sync_dev_integration_pins as pins  # type: ignore[import-not-found]
 
+# renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
+CAPS_CORE = "2026.12.1"
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+_STABLE_PIN = re.compile(
+    r'^_DEFAULT_HA_TEST_IMAGE = "ghcr\.io/home-assistant/home-assistant:(?P<version>[^"]+)"$',
+    re.MULTILINE,
+)
+_CAP = re.compile(r'^\s*"(?P<name>[A-Za-z0-9._-]+)<=(?P<version>[^";]+)', re.MULTILINE)
 _MARKERS = ("# ha-image-caps:start", "# ha-image-caps:end")
 _IMAGE = "home-assistant/home-assistant"
 _REGISTRY = "https://ghcr.io"
@@ -171,9 +185,13 @@ def _render(paths: set[frozenset[str]]) -> str | None:
 
 
 def _parents(
-    lock_text: str, closure: set[str]
+    lock_text: str, closure: set[str], caps_only: frozenset[str]
 ) -> dict[str, list[tuple[str, str | None]]]:
-    """``{package: [(parent, edge marker)]}`` within ha-mcp's runtime closure."""
+    """``{package: [(parent, edge marker)]}`` within ha-mcp's runtime closure.
+
+    ha-mcp's own edge to a package it lists only as a cap is left out: a cap
+    must not keep alive a package nothing else needs any more.
+    """
     parents: dict[str, list[tuple[str, str | None]]] = {}
     for package in tomllib.loads(lock_text)["package"]:
         parent = canonicalize_name(package["name"])
@@ -184,15 +202,38 @@ def _parents(
             edges += extra
         for edge in edges:
             child = canonicalize_name(edge["name"])
-            if child in closure:
+            if child in closure and not (parent == "ha-mcp" and child in caps_only):
                 parents.setdefault(child, []).append((parent, edge.get("marker")))
     return parents
+
+
+def _caps_only(lock_text: str) -> frozenset[str]:
+    """Packages ha-mcp requires only through a cap (``<=``), never with a floor.
+
+    Read from the lock's record of ha-mcp's requirements, the same source the
+    walk uses, so the result does not depend on the caps block's current state.
+    """
+    root = next(
+        p
+        for p in tomllib.loads(lock_text)["package"]
+        if canonicalize_name(p["name"]) == "ha-mcp"
+    )
+    specs: dict[str, list[SpecifierSet]] = {}
+    for entry in root.get("metadata", {}).get("requires-dist", []):
+        specs.setdefault(canonicalize_name(entry["name"]), []).append(
+            SpecifierSet(entry.get("specifier", ""))
+        )
+    return frozenset(
+        name
+        for name, sets in specs.items()
+        if all(spec and all(s.operator in {"<", "<="} for s in spec) for spec in sets)
+    )
 
 
 def closure_markers(lock_text: str) -> dict[str, str | None]:
     """ha-mcp's runtime packages, each with the marker it is needed under (None: always)."""
     closure = set(checker.locked_runtime_versions(lock_text))
-    parents = _parents(lock_text, closure)
+    parents = _parents(lock_text, closure, _caps_only(lock_text))
     # Every package's set of paths from ha-mcp, grown until nothing changes:
     # the sets only grow and the edge markers are finite, so cycles end.
     paths: dict[str, set[frozenset[str]]] = {"ha-mcp": {frozenset()}}
@@ -207,7 +248,7 @@ def closure_markers(lock_text: str) -> dict[str, str | None]:
                     if longer not in found:
                         found.add(longer)
                         changed = True
-    return {name: _render(paths.get(name, {frozenset()})) for name in sorted(closure)}
+    return {name: _render(paths[name]) for name in sorted(closure) if paths.get(name)}
 
 
 def caps(
@@ -222,10 +263,79 @@ def caps(
     }
 
 
+class StaleCapsError(ValueError):
+    """The caps follow an older Core than the image they are checked against."""
+
+
+def pyproject_caps(pyproject_text: str) -> dict[str, str]:
+    """``{package: capped version}`` from the generated block."""
+    start, end = (pyproject_text.index(marker) for marker in _MARKERS)
+    block = pyproject_text[start:end]
+    return {canonicalize_name(m["name"]): m["version"] for m in _CAP.finditer(block)}
+
+
+def allowed_replacements(
+    caps_core: str, image_core: str, caps: dict[str, str]
+) -> dict[str, str]:
+    """``{package: version}`` an eager install may move the image's copy to.
+
+    Nothing on the Core the caps follow. On an older Core (stable while the
+    caps follow a beta), only an upgrade to exactly the cap: the beta's
+    version, which the stable release on that beta's release day ships with.
+    """
+    if Version(caps_core) < Version(image_core):
+        raise StaleCapsError(
+            f"the caps follow Core {caps_core}, older than the image under test "
+            f"({image_core}): merge Renovate's CAPS_CORE update or run "
+            "scripts/sync_ha_image_caps.py"
+        )
+    return {} if Version(caps_core) == Version(image_core) else dict(caps)
+
+
+def stable_core(root: Path = _REPO_ROOT) -> str:
+    """The stable Core the E2E lanes run (``tests/test_constants.py``)."""
+    text = (root / "tests" / "test_constants.py").read_text(encoding="utf-8")
+    found = _STABLE_PIN.search(text)
+    if found is None:
+        raise SystemExit(
+            "ERROR: no _DEFAULT_HA_TEST_IMAGE pin in tests/test_constants.py"
+        )
+    return found["version"]
+
+
+def check_release(root: Path = _REPO_ROOT) -> int:
+    """0 when the caps follow the stable Core; else an error naming the gap."""
+    stable = stable_core(root)
+    caps = pyproject_caps((root / "pyproject.toml").read_text(encoding="utf-8"))
+    try:
+        ahead = allowed_replacements(CAPS_CORE, stable, caps)
+    except StaleCapsError as err:
+        print(
+            f"::error title=Stable release blocked::ha-mcp's dependency caps are stale: {err}"
+        )
+        return 1
+    if ahead or Version(CAPS_CORE) != Version(stable):
+        print(
+            f"::error title=Stable release blocked::ha-mcp's dependency caps follow "
+            f"Core {CAPS_CORE}, but stable Core is {stable}. A stable release now "
+            "would make Home Assistant move shared packages under the modules it "
+            f"has loaded (#3335). Release on Core {Version(CAPS_CORE).base_version}'s release day, once "
+            "Renovate has moved both pins to it."
+        )
+        return 1
+    print(f"The dependency caps follow stable Core {stable}.")
+    return 0
+
+
 def main(root: Path = _REPO_ROOT) -> int:
     pyproject, dependabot = root / "pyproject.toml", root / ".github" / "dependabot.yml"
     pyproject_text = pyproject.read_text(encoding="utf-8")
-    version = checker.dev_group_core_version(pyproject_text)
+    version = CAPS_CORE
+    shipped = image_versions(version)
+    if "homeassistant" not in shipped:
+        # The image's layout moved past the reader: writing would drop every cap.
+        print(f"ERROR: no packages found in Core {version}'s image", file=sys.stderr)
+        return 1
     constraints = checker.fetch_core_file(version)
     if constraints is None:
         return 1
@@ -235,7 +345,6 @@ def main(root: Path = _REPO_ROOT) -> int:
         if any(s.operator in {"==", "==="} for s in spec)
     }
     closure = closure_markers((root / "uv.lock").read_text(encoding="utf-8"))
-    shipped = image_versions(version)
     entries = caps(closure, shipped, core_pins)
     updated = {
         pyproject: pins.replace_block(
@@ -250,12 +359,18 @@ def main(root: Path = _REPO_ROOT) -> int:
     for path, text in updated.items():
         path.write_text(text, encoding="utf-8", newline="\n")
     print(f"Capped {len(entries)} packages at Core {version}'s image versions.")
-    # The Docker and app images install from uv.lock: hold it at the same versions.
+    # The Docker and app images install from uv.lock: hold it at the same
+    # versions. While the caps follow a beta, the dev group's stable Core can
+    # pin a package below the beta's (pydantic-core through pydantic); the lock
+    # then keeps what resolves within the caps.
     command = ["uv", "lock"]
     for name in entries:
         command += ["--upgrade-package", f"{name}=={shipped[name]}"]
-    return subprocess.run(command, cwd=root, check=False).returncode
+    if subprocess.run(command, cwd=root, check=False).returncode == 0:
+        return 0
+    print("The lock cannot take every cap's version; re-locking within the caps.")
+    return subprocess.run(["uv", "lock"], cwd=root, check=False).returncode
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(check_release() if sys.argv[1:] == ["--check-release"] else main())

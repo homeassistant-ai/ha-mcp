@@ -158,19 +158,27 @@ already imported. A package ha-mcp admits a newer version of than the image
 ships is therefore replaced under Home Assistant: with uvicorn 0.55 imported
 by Core's `mcp` integrations and 0.56 written over it, the in-process server
 closed every connection (#3335). So ha-mcp never admits a newer version than
-the stable image ships. Core's exact pins hold the packages
-`package_constraints.txt` names; `scripts/sync_ha_image_caps.py` caps every
-other runtime package the image ships at the image's version, re-locks
-`uv.lock` there (the Docker and app installs run the same versions), and
-lists the capped packages in Dependabot's ignores. Renovate runs it on each
-Core bump. A package ha-mcp needs newer than Home Assistant ships waits for
-Home Assistant or is vendored.
+the image of Core `CAPS_CORE` ships: the newest Core release, a beta while
+one is out. Core's exact pins hold the packages `package_constraints.txt`
+names; `scripts/sync_ha_image_caps.py` caps every other runtime package that
+image ships at its version, re-locks `uv.lock` there (the Docker and app
+installs run the same versions), and lists the capped packages in
+Dependabot's ignores. Renovate moves `CAPS_CORE` to each beta and stable
+release and runs the script. A package ha-mcp needs newer than Home Assistant
+ships waits for Home Assistant or is vendored.
+
+While the caps follow a beta, dev builds are ready for it, and on the current
+stable Home Assistant's install moves the capped packages up to the beta's
+versions (a restart settles them). `semver-release.yml` therefore refuses a
+stable release, failing the run, until `CAPS_CORE` equals the stable Core the
+E2E lanes run; releases follow Core's release day.
 
 The script reads the versions from the image itself, streaming its layers
 from the registry (no Docker needed) and following the `.dist-info`
 directories each layer adds and whites out. The embedded E2E no-stomp guard
 installs eagerly against the real image and fails on any package the install
-replaces.
+replaces, except an upgrade to exactly the cap on a Core older than
+`CAPS_CORE`; caps older than the lane's Core fail as stale.
 
 Dependabot continues updating Pydantic and HTTPX for standalone, Docker, and
 app installations. Their standalone lock versions may advance independently

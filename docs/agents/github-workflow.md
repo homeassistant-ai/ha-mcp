@@ -358,10 +358,7 @@ image's Core version (`tests/test_constants.py`). Both carry the image's
 pull request. Its post-upgrade tasks run
 `scripts/sync_dev_integration_pins.py`, which rewrites the dev group's Core
 integration pins and their Dependabot ignore entries from the new Core's
-manifests, then `scripts/sync_ha_image_caps.py`, which caps the runtime
-packages the new Core's image ships at the image's versions and re-locks them
-there ([custom component](custom-component.md#dependencies-shared-with-core)),
-then `uv lock`, which takes the new Core's requirement pins, then
+manifests, then `uv lock`, which takes the new Core's requirement pins, then
 `scripts/check_ha_constraint_alignment.py --sync-lock`, which moves the
 runtime packages Core pins only in `package_constraints.txt` (pydantic,
 httpx). Fast Checks compare the lock with that file on every pull request
@@ -375,6 +372,12 @@ The dev webhook proxy's Python base digest update runs
 which raises the dev app's version, as its version guard requires, and adds the
 release-notes entry; it commits only the dev `config.yaml`, `manifest.json`
 and `CHANGELOG.md`. The stable proxy's base moves only through promotion.
+
+A separate rule moves `CAPS_CORE` in `scripts/sync_ha_image_caps.py` to
+the newest Core tag, betas included (`ignoreUnstable: false`, nightly `.dev`
+tags excluded), and runs that script, which caps the runtime packages that
+image ships at its versions and re-locks them
+([custom component](custom-component.md#dependencies-shared-with-core)).
 
 Renovate moves those pins only to stable releases. `pr.yml`'s
 `Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta
@@ -441,6 +444,11 @@ For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use
 `force` only when a release is required but no releasable commit has landed
 since the previous stable tag.
+
+`semver-release.yml`'s `Dependency caps follow stable Core` job fails the run
+while ha-mcp's dependency caps follow a Core other than the stable one the E2E
+lanes run (a beta, or a stale one): release on that Core's release day, once
+both pins agree ([custom component](custom-component.md#dependencies-shared-with-core)).
 
 The Home Assistant app flavors and custom component have additional release
 rules in [Home Assistant apps](home-assistant-apps.md) and

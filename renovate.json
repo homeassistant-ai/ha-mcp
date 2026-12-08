@@ -107,6 +107,18 @@
       ],
       "depNameTemplate": "renovatebot/renovate",
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "The Core image ha-mcp's dependency caps follow (CAPS_CORE in scripts/sync_ha_image_caps.py), beta tags included",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/sync_ha_image_caps\\.py$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+CAPS_CORE\\s*=\\s*\"(?<currentValue>[\\d.]+(?:b\\d+)?)\""
+      ],
+      "depNameTemplate": "{{{depName}}}",
+      "datasourceTemplate": "{{{datasource}}}"
     }
   ],
   "customDatasources": {
@@ -224,7 +236,7 @@
       "prConcurrentLimit": 0
     },
     {
-      "description": "When the dev group's Core pins move, in the same update: sync_dev_integration_pins.py rewrites the dev group's integration pins and their Dependabot ignores from the new Core's manifests, sync_ha_image_caps.py caps the runtime packages the new Core's image ships at its versions and re-locks them there, uv lock takes the new Core's requirement pins, and --sync-lock moves the runtime packages Core pins only in package_constraints.txt (pydantic, httpx).",
+      "description": "When the dev group's Core pins move, in the same update: sync_dev_integration_pins.py rewrites the dev group's integration pins and their Dependabot ignores from the new Core's manifests, uv lock takes the new Core's requirement pins, and --sync-lock moves the runtime packages Core pins only in package_constraints.txt (pydantic, httpx).",
       "matchManagers": [
         "custom.regex"
       ],
@@ -240,9 +252,41 @@
       "postUpgradeTasks": {
         "commands": [
           "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py",
-          "uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py",
           "uv lock",
           "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock"
+        ],
+        "fileFilters": [
+          "pyproject.toml",
+          ".github/dependabot.yml",
+          "uv.lock"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {},
+          "uv": {}
+        }
+      }
+    },
+    {
+      "description": "ha-mcp's dependency caps follow the newest Core image, a beta while one is out (#3335): sync_ha_image_caps.py caps the runtime packages that image ships at its versions, re-locks them there and lists them in Dependabot's ignores. Dev builds are then ready for the beta; semver-release.yml refuses a stable release until that Core is stable.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "ghcr.io/home-assistant/home-assistant"
+      ],
+      "matchFileNames": [
+        "scripts/sync_ha_image_caps.py"
+      ],
+      "versioning": "pep440",
+      "ignoreUnstable": false,
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+(b\\d+)?$/",
+      "constraints": {
+        "python": ">=3.14.2,<3.15"
+      },
+      "postUpgradeTasks": {
+        "commands": [
+          "uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py"
         ],
         "fileFilters": [
           "pyproject.toml",

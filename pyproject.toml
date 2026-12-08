@@ -108,7 +108,7 @@ dependencies = [
     "cachetools<=7.3.6",
     "certifi<=2026.11.20",
     "click<=8.1.8; sys_platform != 'emscripten'",
-    "colorama<=0.4.6; sys_platform == 'win32'",
+    "colorama<=0.4.6; sys_platform != 'emscripten' and sys_platform == 'win32'",
     "dnspython<=2.9.2",
     "docstring-parser<=0.18.0",
     "httpcore2<=2.14.0; sys_platform != 'emscripten'",
