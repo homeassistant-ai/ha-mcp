@@ -58,6 +58,27 @@ class TestThemeEditHandler:
         assert len(reload_calls) == 1
         assert reload_calls[0].data == {}
 
+    async def test_a_theme_name_that_is_no_domain_key_is_written(
+        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
+    ) -> None:
+        """Core's ``domain_key`` refuses a name with a trailing space, which a
+        theme may have: the platform lookup skips it instead of failing."""
+        async_mock_service(hass, "frontend", "reload_themes")
+        (tmp_path / "themes").mkdir(exist_ok=True)
+
+        result = await edit_yaml(
+            {
+                "file": "themes/dark.yaml",
+                "action": "add",
+                "yaml_path": "dark ",
+                "content": "primary-color: '#1976D2'",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert result["post_action"] == "reload_performed"
+
     async def test_theme_edit_waits_for_the_file_lock(
         self,
         hass: HomeAssistant,

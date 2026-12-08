@@ -67,6 +67,21 @@ sequence:
 BEDTIME_V2 = BEDTIME.replace("name: Bedtime", "name: Bedtime v2")
 
 BARE_YAML = "blueprint:\n  name: Motion Light\n  domain: automation\n"
+FUTURE = BARE_YAML + "  homeassistant:\n    min_version: 9999.1.0\n"
+
+INVERTED = "user/inverted.yaml"
+INVERTED_YAML = """\
+blueprint:
+  name: Inverted
+  domain: template
+  input:
+    reference_entity:
+      name: Reference
+variables:
+  reference_entity: !input reference_entity
+binary_sensor:
+  state: "{{ not is_state(reference_entity, 'on') }}"
+"""
 
 
 def automation_using(alias: str, sensor: str, path: str = PATH) -> dict[str, Any]:
@@ -76,6 +91,14 @@ def automation_using(alias: str, sensor: str, path: str = PATH) -> dict[str, Any
         "alias": alias,
         "use_blueprint": {"path": path, "input": {"motion_sensor": sensor}},
     }
+
+
+BEDTIME_SCRIPTS = {
+    "bedtime": {
+        "use_blueprint": {"path": SCRIPT_PATH, "input": {"light": "light.hall"}}
+    }
+}
+"""A script built on the blueprint at ``SCRIPT_PATH``."""
 
 
 async def set_up_core(
@@ -102,6 +125,35 @@ async def set_up_core(
     await setup_from_configuration(hass, "automation", "script")
     if search:
         assert await async_setup_component(hass, "search", {})
+
+
+async def set_up_template_consumer(
+    hass: HomeAssistant, *, search: bool = False
+) -> None:
+    """The template blueprint ``INVERTED`` and one template entity built on it,
+    ``binary_sensor.door_closed``."""
+    await write_config_files(hass, {f"blueprints/template/{INVERTED}": INVERTED_YAML})
+    hass.states.async_set("binary_sensor.door", "on")
+    assert await async_setup_component(
+        hass,
+        "template",
+        {
+            "template": [
+                {
+                    "use_blueprint": {
+                        "path": INVERTED,
+                        "input": {"reference_entity": "binary_sensor.door"},
+                    },
+                    "name": "Door closed",
+                }
+            ]
+        },
+    )
+    if search:
+        assert await async_setup_component(hass, "search", {})
+    # Core sets up the template platforms in tasks of their own, and its
+    # consumer lookup reads the entities those platforms hold.
+    await hass.async_block_till_done()
 
 
 async def installed_text(hass: HomeAssistant, domain: str, path: str) -> str | None:

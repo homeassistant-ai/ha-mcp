@@ -43,6 +43,7 @@ from ._automation_core import (
     upserts,
 )
 from ._client_spies import sent_messages
+from ._component_frames import BOTH_SETTINGS
 from ._tool_errors import error_body
 
 REJECTION_PREFIX = "Home Assistant rejected the automation: "
@@ -120,14 +121,17 @@ class TestComponentValidation:
         stored = await core_client.get_automation_config(unique_id)
         assert stored["alias"] == "Passing"
 
-    async def test_a_component_without_the_command_leaves_it_to_core(
+    @BOTH_SETTINGS
+    async def test_a_component_without_the_command_is_told_to_update(
         self,
         tools: AutomationConfigTools,
         core_client: HomeAssistantClient,
         monkeypatch: pytest.MonkeyPatch,
+        fallback: bool,
     ) -> None:
-        """Refusing here would block every write on an older component. Core
-        answers ``unknown_command`` for a command name it never registered."""
+        """Core answers ``unknown_command`` for a command name it never
+        registered: the component is outdated, and only with the setting on
+        does Core's own write check decide."""
         monkeypatch.setattr(
             component_automation,
             "WS_AUTOMATION_CONFIG",
@@ -136,11 +140,16 @@ class TestComponentValidation:
         invalidated = MagicMock(wraps=component_automation.invalidate_caps)
         monkeypatch.setattr(component_automation, "invalidate_caps", invalidated)
 
-        unique_id, _ = await _created(tools, "Older Component")
-
-        assert (await core_client.get_automation_config(unique_id))["alias"] == (
-            "Older Component"
-        )
+        if fallback:
+            unique_id, _ = await _created(tools, "Older Component")
+            assert (await core_client.get_automation_config(unique_id))["alias"] == (
+                "Older Component"
+            )
+        else:
+            with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
+                await _created(tools, "Older Component")
+            assert error_body(exc)["error"]["code"] == "COMPONENT_OUTDATED"
+            upsert.assert_not_awaited()
         invalidated.assert_called_with(core_client)
 
 

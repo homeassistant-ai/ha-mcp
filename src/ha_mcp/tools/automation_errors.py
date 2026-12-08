@@ -30,6 +30,7 @@ from ..error_wording import (
 from ..errors import ErrorCode, create_error_response
 from .component_automation import automation_describe
 from .helpers import bp_warnings_suggestion, raise_tool_error
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +143,7 @@ async def raise_if_core_rejected(
     )
 
 
+@no_component_only
 async def _subscription_first_event(client: Any, command: str) -> dict[str, Any] | None:
     try:
         ws = await get_websocket_client(

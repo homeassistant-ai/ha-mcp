@@ -42,9 +42,9 @@ from ..client.rest_client import (
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from .backup_access import snapshot_route_refusal
-from .helpers import log_tool_usage, raise_tool_error
+from .helpers import log_tool_usage, raise_tool_error, redacting_replies
 from .tool_hints import write_hints
-from .util_helpers import raw_ws_refusal
+from .util_helpers import component_service_refusal, normalized_path, raw_ws_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -282,18 +282,17 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
 
 
 def _check_api_post_blocked(normalized: str) -> str | None:
-    """Return a rejection message if ``normalized`` matches the api_post
-    blocklist or a backup control, or ``None`` if the call should proceed.
+    """Why api_post refuses ``normalized``, or ``None`` to send it.
 
-    ``normalized`` is the path after ``_normalize_endpoint`` stripped any
-    leading ``/`` and ``api/`` prefix, so for example
-    ``"/api/states/sun.sun"`` arrives here as ``"states/sun.sun"``.
+    ``normalized`` is relative to ``/api/`` (``"states/sun.sun"``). The blocklists
+    match it decoded, as Core's router reads it, so ``%73tates/...`` is caught too.
     """
+    path = normalized_path(normalized).lstrip("/")
     for prefix, what, alternative in _API_POST_BLOCKED_PREFIXES:
-        if normalized.startswith(prefix) or normalized == prefix.rstrip("/"):
+        if path.startswith(prefix) or path == prefix.rstrip("/"):
             return f"{what} are blocked from the sandbox; {alternative}."
-    if normalized.startswith("events/"):
-        event_name = normalized[len("events/") :]
+    if path.startswith("events/"):
+        event_name = path[len("events/") :]
         if event_name in _BLOCKED_HA_INTERNAL_EVENTS:
             return (
                 f"Firing HA-internal event {event_name!r} from the sandbox "
@@ -301,7 +300,8 @@ def _check_api_post_blocked(normalized: str) -> str | None:
                 "trigger user automations without the underlying real "
                 "event ever happening. Custom event types are allowed."
             )
-    return snapshot_route_refusal(rest_path=normalized)
+    refusal = component_service_refusal(normalized)
+    return refusal or snapshot_route_refusal(rest_path=normalized)
 
 
 # Cap on the number of saved tools to prevent runaway growth. A buggy
@@ -700,15 +700,15 @@ def _normalize_endpoint(endpoint: Any) -> str:
     ep = endpoint.lstrip("/")
     if ep.startswith("api/"):
         ep = ep[4:]
-    # ``..`` segments would let the sandbox escape the ``/api/`` prefix
-    # via httpx URL resolution. Check after stripping so the comparison
+    # httpx resolves ``.`` and ``..`` segments: ``..`` would escape ``/api/``
+    # and ``.`` would slip past the blocklists. Check after stripping so the comparison
     # is against actual path segments, and percent-decode each segment
     # so encoded forms (``%2e%2e`` and similar) don't slip past on
     # reverse-proxy setups that decode-then-resolve.
-    for segment in ep.split("/"):
-        if urllib.parse.unquote(segment) == "..":
+    for segment in ep.split("?", 1)[0].split("/"):
+        if urllib.parse.unquote(segment) in (".", ".."):
             raise ValueError(
-                "endpoint must not contain '..' path segments "
+                "endpoint must not contain '.' or '..' path segments "
                 "(including percent-encoded forms like %2e%2e); "
                 "the sandbox is restricted to /api/ routes"
             )
@@ -833,10 +833,10 @@ class _SandboxBridge:
         code is dynamic and may pass non-dict values; the runtime guard
         below converts that into an error dict.
 
-        Commands that ``raw_ws_refusal`` refuses are rejected: writes with no
-        sandbox use case or that skip their wrapping tool's validation, and
-        credential, user and host SSH-key management. Full-snapshot backup
-        commands follow the backup controls.
+        Commands that ``raw_ws_refusal`` refuses are rejected: writes that skip their
+        wrapping tool or have no sandbox use case, the ha_mcp_tools server-install,
+        OAuth-callback and service-call frames, and credential, user and SSH-key
+        management. Full-snapshot backup commands follow the backup controls.
         """
         if self._over_invocation_limit():
             return {
@@ -848,7 +848,7 @@ class _SandboxBridge:
         if not isinstance(msg_type, str):
             return {"error": "ws_send(message) requires a 'type' field"}
         if ws_refusal := raw_ws_refusal(msg_type, message, sandbox=True):
-            logger.info("sandbox.ws_send.blocked type=%r", msg_type)
+            logger.info("sandbox.ws_send.blocked %s", ws_refusal.message)
             return {"error": ws_refusal.as_text()}
         if refusal := snapshot_route_refusal(ws_command=msg_type, ws_params=message):
             return {"error": refusal}
@@ -960,9 +960,9 @@ async def _run_sandboxed_code(
     m = Monty(code, script_name="ha_manage_custom_tool.py")
     run_kwargs: dict[str, Any] = {
         "external_functions": {
-            "api_get": bridge.api_get,
-            "api_post": bridge.api_post,
-            "ws_send": bridge.ws_send,
+            "api_get": redacting_replies(bridge.api_get, client),
+            "api_post": redacting_replies(bridge.api_post, client),
+            "ws_send": redacting_replies(bridge.ws_send, client),
             "call_tool": bridge.call_tool,
             "delete_saved_tool": bridge.delete_saved_tool,
         },

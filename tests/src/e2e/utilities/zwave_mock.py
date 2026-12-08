@@ -1,8 +1,11 @@
 """A Z-Wave network with no radio, for the testcontainer lanes.
 
-``tests/zwave_mock`` is a Z-Wave JS server whose driver talks to zwave-js's
-mock controller. It runs in a Node container on Docker's default bridge, where
-the Home Assistant container reaches it by address.
+The dev environment's Z-Wave emulator
+(``.github/dev-ha-env/emulators/zwave_mock/server.mjs``) is a Z-Wave JS server
+whose driver talks to zwave-js's mock controller, and where an S2 device joins
+when an inclusion starts. It runs on the packages pinned in
+``tests/zwave_mock``, in a Node container on Docker's default bridge, where the
+Home Assistant container reaches it by address.
 """
 
 from __future__ import annotations
@@ -20,11 +23,13 @@ from tests.test_constants import ZWAVE_MOCK_IMAGE
 
 logger = logging.getLogger(__name__)
 
-_SOURCE = Path(__file__).resolve().parents[3] / "zwave_mock"
-# The source is mounted read-only; the install needs a directory of its own.
+_REPO = Path(__file__).resolve().parents[4]
+PACKAGES = _REPO / "tests" / "zwave_mock"
+SERVER = _REPO / ".github" / "dev-ha-env" / "emulators" / "zwave_mock" / "server.mjs"
+# The sources are mounted read-only; the install needs a directory of its own.
 _RUN = (
-    "cp -r /rig /srv/zwave && cd /srv/zwave "
-    "&& npm ci --no-audit --no-fund && exec node server.mjs"
+    "cp -r /rig /srv/zwave && cp /emulator.mjs /srv/zwave/server.mjs "
+    "&& cd /srv/zwave && npm ci --no-audit --no-fund && exec node server.mjs"
 )
 # The last line server.mjs prints once the driver is ready.
 _READY = "zwave mock listening"
@@ -40,7 +45,7 @@ _SECONDS_BETWEEN_ROUNDS = 15
 NODE_ID = 2
 
 
-def _pulled_image() -> str:
+def pulled_image() -> str:
     """Pull the Node image from the first registry that serves it."""
     client = docker.from_env()
     failures: list[str] = []
@@ -61,8 +66,9 @@ def _pulled_image() -> str:
 def start_zwave_mock() -> tuple[DockerContainer, str]:
     """Start the server; return its container and the URL Home Assistant uses."""
     container = (
-        DockerContainer(_pulled_image())
-        .with_volume_mapping(str(_SOURCE), "/rig", "ro")
+        DockerContainer(pulled_image())
+        .with_volume_mapping(str(PACKAGES), "/rig", "ro")
+        .with_volume_mapping(str(SERVER), "/emulator.mjs", "ro")
         .with_command(["sh", "-c", _RUN])
         # The install happens inside this wait.
         .waiting_for(LogMessageWaitStrategy(_READY).with_startup_timeout(300))

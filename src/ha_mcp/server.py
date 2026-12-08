@@ -303,7 +303,7 @@ class HomeAssistantSmartMCPServer:
                 HomeAssistantRequestQueueMiddleware(self.settings.ha_tool_concurrency)
             )
 
-        # Known-secret-value scrub (#2157) — registered just before the
+        # Secret redaction (#2157, #3293) — registered just before the
         # visibility outbound half so that half stays innermost (its scan
         # must see truly raw output; a secret value could embed a hidden
         # entity id). Since the visibility scan only refuses or passes
@@ -312,7 +312,7 @@ class HomeAssistantSmartMCPServer:
         # flag per call and is a passthrough while the flag is off.
         from .redaction import RedactSecretsMiddleware
 
-        self.mcp.add_middleware(RedactSecretsMiddleware())
+        self.mcp.add_middleware(RedactSecretsMiddleware(lambda: self.client))
 
         # Entity visibility enforce mode, OUTBOUND half (#2015) — added LAST
         # so it is innermost: its result scan sees the raw tool output before

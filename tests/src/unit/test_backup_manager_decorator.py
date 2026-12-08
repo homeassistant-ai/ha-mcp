@@ -385,7 +385,7 @@ async def blueprint_domains(
 
 
 @uses_blueprint_domains
-async def test_both_blueprint_domains_are_registered_and_snapshot_as_text(
+async def test_both_blueprint_domains_get_a_handler_and_snapshot_as_text(
     hass: HomeAssistant, file_snapshot_manager: bm.BackupManager
 ) -> None:
     await _install(hass, "automation", BLUEPRINT)
@@ -395,12 +395,23 @@ async def test_both_blueprint_domains_are_registered_and_snapshot_as_text(
         ("blueprint_automation", BLUEPRINT),
         ("blueprint_script", SCRIPT_BLUEPRINT),
     ):
-        assert domain in file_snapshot_manager.supported_domains()
+        assert file_snapshot_manager.handler_for(domain) is not None
         captured = await file_snapshot_manager.maybe_snapshot(domain, PATH, force=True)
         assert captured is not None
         held = file_snapshot_manager.read_snapshot(captured.name)
         assert held["kind"] == "text"
         assert held["config"] == text
+
+
+async def test_a_blueprint_domain_that_is_no_plain_name_gets_no_snapshot_handler(
+    snapshot_manager: bm.BackupManager,
+) -> None:
+    """The domain names a directory the snapshot reads from, and without the
+    component nothing checks the domain before the capture: ``..`` would leave
+    the blueprints folder."""
+    assert snapshot_manager.handler_for("blueprint_template") is not None
+    for domain in ("blueprint_..", "blueprint_a/b", "blueprint_", "blueprint_a\\b"):
+        assert snapshot_manager.handler_for(domain) is None, domain
 
 
 @uses_blueprint_domains

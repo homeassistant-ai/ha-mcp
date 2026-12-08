@@ -43,12 +43,19 @@ the info handshake carries no capability entry:
   found/missing onto its per-id error contract.
 * ``ha_mcp_tools/blueprint_get`` — the full body of one installed blueprint
   (``{metadata, config, yaml}``), which core's ``blueprint/list`` never returns (it
-  serves only ``{metadata}``). The path is jailed under
-  ``<config>/blueprints/<domain>/`` (symlink-safe containment, mirroring the
+  serves only ``{metadata}``). The path is jailed under the folder of Core's
+  blueprint store for the domain (symlink-safe containment, mirroring the
   file-tool jail) and the file read + parse run off the event loop in the async
   prep. ``!input`` markers are preserved; every other custom tag (``!secret`` /
   ``!include`` / …) is neutralized to ``None`` at load time, so no resolved
   secret plaintext can ever reach the body.
+* ``ha_mcp_tools/blueprint_validate``, ``ha_mcp_tools/blueprint_consumers``,
+  ``ha_mcp_tools/blueprint_domains`` and ``ha_mcp_tools/blueprint_yaml`` — Core's
+  compatibility check of a blueprint before ``blueprint/save``, which skips it,
+  the entities built on a blueprint, which ``search/related`` cannot list for a
+  template blueprint, the domains Core keeps blueprint stores for, and a
+  blueprint as Core has loaded it (Core's dump: ``!include`` and ``!env_var``
+  already resolved, unlike ``blueprint_get``). See ``blueprint_checks.py``.
 * ``ha_mcp_tools/device_get`` — one device registry entry by id
   (``{device: <DeviceEntry.dict_repr> | None}``), so a single-device lookup no
   longer pulls the entire device registry. The body is core's
@@ -140,17 +147,12 @@ the info handshake carries no capability entry:
   earlier answers is marked, not evaluated. On Home Assistant 2026.12 each
   declared form's fields carry Core's labels and help text, from Core's flow
   formatter. See ``flow_outline.py``.
-* ``ha_mcp_tools/flow_format`` — a flow step as Home Assistant 2026.12's
-  ``llm.flow.format_result`` formats it (titles, field labels and help, errors,
-  menu labels, progress, create-entry and abort texts), with the translations
-  Core's own config and repairs tools use.
-  See ``flow_format.py``.
-* ``ha_mcp_tools/flow_record`` — what a config, options, subentry or Repairs
-  fix flow in progress was started for (its handler, source, entry and issue
-  anchors), read from the flow manager that holds it. Core's flow endpoints
-  do not report it, and the server binds a ``flow_id`` it did not open itself
-  (it restarted, or Core opened the flow, as it opens a reauth flow) to a
-  call's target with it. See ``flow_record.py``.
+* ``ha_mcp_tools/flow_step`` — starts, inspects, answers or aborts a config,
+  options, reconfigure, subentry or Repairs fix flow through Core's own flow
+  tools of its Home Assistant LLM API, called in process as the connection's
+  user, with full ids and the texts Core's formatter does not present (submit
+  label, menu option descriptions, select option and object field labels).
+  See ``flow_step.py``.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,
@@ -408,7 +410,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .. import (
+    app_details,
+    app_ingress,
     automation_config,
+    blueprint_checks,
     config_entry_health,
     config_file_items,
     config_keys,
@@ -420,9 +425,8 @@ from .. import (
     energy_suggestions,
     entity_restore,
     fault_log,
-    flow_format,
     flow_outline,
-    flow_record,
+    flow_step,
     helper_collections,
     history_page,
     loaded_config,
@@ -624,9 +628,8 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *core_contract.command_specs(vol),
         *todo_items.command_specs(vol),
         *update_entities.command_specs(vol),
-        *flow_record.command_specs(vol),
-        *flow_format.command_specs(vol),
         *flow_outline.command_specs(vol),
+        *flow_step.command_specs(vol),
         *scene_editor.command_specs(vol),
         *config_keys.command_specs(vol),
         *energy_suggestions.command_specs(vol),
@@ -636,6 +639,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *config_file_items.command_specs(vol),
         *loaded_config.command_specs(vol),
         *recorder_status.command_specs(vol),
+        *blueprint_checks.command_specs(vol),
         *registry_name_search.command_specs(),
         *dashboard_cards_ws.command_specs(vol),
         *_oauth_callback_specs(),
@@ -645,6 +649,8 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *core_log_window.command_specs(vol),
         *core_log_records.command_specs(vol),
         *supervisor_log.command_specs(vol),
+        *app_details.command_specs(vol),
+        *app_ingress.command_specs(vol),
         *log_time_window.command_specs(vol),
     ]
 

@@ -24,7 +24,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
 from custom_components.ha_mcp_tools.const import DATA_LAST_PIP_SPEC, DOMAIN
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -99,6 +98,7 @@ class TestInfo:
         assert data["component_server_entry"] is None
         assert data["server_version"]
 
+    @pytest.mark.legacy_component_fallback
     async def test_info_reports_the_server_entry_and_closes_every_probe_flow(
         self,
         hass: HomeAssistant,
@@ -159,26 +159,6 @@ class TestInfo:
         warnings = result.get("warnings", [])
         assert not any("ha_mcp_tools component" in w for w in warnings)
 
-    async def test_info_asks_for_a_component_that_can_tell(
-        self,
-        hass: HomeAssistant,
-        client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A component without the flag cannot say whether the spec is
-        installed; info says unknown and how to get the answer."""
-        monkeypatch.setattr(
-            system,
-            "CAPABILITIES",
-            [c for c in system.CAPABILITIES if c != "server_entry_install_pending"],
-        )
-        monkeypatch.setattr(hass.config, "skip_pip", False)
-        server_entry(hass, pip_spec=PIP_SPEC)
-        result = await DevTools(client).ha_dev_manage_server(action="info")
-        assert result["data"]["component_server_entry"]["install_pending"] is None
-        warnings = result.get("warnings", [])
-        assert any("Update the ha_mcp_tools component" in w for w in warnings)
-
     async def test_info_warns_when_home_assistant_does_not_answer(
         self,
         hass: HomeAssistant,
@@ -205,6 +185,7 @@ class TestInfo:
         assert any("component server entry" in w for w in result["warnings"])
         assert result["data"]["server_version"]
 
+    @pytest.mark.legacy_component_fallback
     async def test_an_entry_whose_flow_will_not_open_is_skipped(
         self,
         hass: HomeAssistant,
@@ -331,11 +312,10 @@ class TestUpdateSource:
 
     @pytest.mark.usefixtures("embedded")
     async def test_embedded_the_result_says_this_server_restarts(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
+        self, hass: HomeAssistant, client: HomeAssistantClient
     ) -> None:
-        assert await async_setup_component(hass, "config", {})
         entry = server_entry(hass, pip_spec="")
-        result = await update_source(core_client, PIP_SPEC)
+        result = await update_source(client, PIP_SPEC)
         assert result["data"]["target"] == EMBEDDED_TARGET
         await until(lambda: entry.options.get("pip_spec") == PIP_SPEC)
 
@@ -347,6 +327,7 @@ class TestUpdateSource:
         with pytest.raises(ToolError, match="config_entries/get failed"):
             await update_source(core_client, PIP_SPEC)
 
+    @pytest.mark.legacy_component_fallback
     async def test_a_dead_connection_does_not_read_as_a_missing_entry(
         self,
         core_client: HomeAssistantClient,

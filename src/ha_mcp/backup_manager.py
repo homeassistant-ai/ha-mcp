@@ -408,18 +408,15 @@ _MAX_SAME_SECOND = 100
 # write_file rejects config files. It backs the pre-restore safety snapshot and
 # the legacy-store restore (#1579).
 #
-# ``blueprint_automation`` / ``blueprint_script`` snapshot the blueprint's raw
-# YAML text (#2329): core stores blueprints as files, and ``blueprint/save``
-# takes the same YAML string back, so the round trip is text on both ends.
-_TEXT_DOMAINS = frozenset(
-    {
-        "file",
-        "yaml",
-        "yaml_file",
-        "blueprint_automation",
-        "blueprint_script",
-    }
-)
+# ``blueprint_<domain>`` snapshots the blueprint's raw YAML text (#2329): core
+# stores blueprints as files, and ``blueprint/save`` takes the same YAML string
+# back, so the round trip is text on both ends. Its handler is built on use
+# (``handler_for``) for a domain of word characters; the tools ask Core, through
+# the component, which domains keep blueprints.
+_TEXT_DOMAINS = frozenset({"file", "yaml", "yaml_file"})
+# A blueprint domain becomes a directory name in the snapshot's file reads, so
+# only one that is a single plain name gets a handler (HA-MCP's path jail).
+_BLUEPRINT_SNAPSHOT_DOMAIN = re.compile(r"blueprint_(\w+)", re.ASCII)
 
 # Pre-#1579 backups (``.ha_mcp_tools_backups/*.bak``) are surfaced through the
 # same scope="edits" actions under a synthetic name ``legacy:<filename>``. The
@@ -680,20 +677,33 @@ class BackupManager:
     def handler_for(self, domain: str) -> DomainHandler | None:
         handler = self._handlers.get(domain)
         if handler is None and _is_flow_helper_domain(domain):
-            # Built per call, never registered: a typo stays out of supported_domains().
+            # Built per call, never registered (also blueprint_<domain> below):
+            # a typo stays out of supported_domains().
             handler = _make_flow_helper_handler(domain[7:])
+        if handler is None and (
+            blueprint := _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain)
+        ):
+            handler = DomainHandler(
+                domain,
+                partial(_fetch_blueprint, domain=blueprint[1]),
+                partial(_restore_blueprint, domain=blueprint[1]),
+            )
         return handler
 
     def supported_domains(self) -> list[str]:
-        """Return the sorted registered backup-domain keys, plus a placeholder
-        for the flow helpers, whose handlers are built on use.
+        """Return the sorted registered backup-domain keys, plus placeholders
+        for the blueprint domains and the flow helpers, whose handlers are
+        built on use.
 
         Public accessor for callers that need to surface "what domains
         are supported?" in user-facing error messages (e.g., the
         ``ha_manage_backup(scope='edits', action='create')`` handler
         when ``domain`` is unknown). Sorted for stable output.
         """
-        return [*sorted(self._handlers.keys()), "helper_<flow helper type>"]
+        return [
+            *sorted([*self._handlers, "blueprint_<domain>"]),
+            "helper_<flow helper type>",
+        ]
 
     # ----- capture -------------------------------------------------------
 
@@ -1080,7 +1090,7 @@ class BackupManager:
             "tool": tool_name,
             "config": config,
         }
-        if domain in _TEXT_DOMAINS:
+        if domain in _TEXT_DOMAINS or _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain):
             payload["kind"] = _TEXT_KIND
         elif domain == "dashboard":
             payload["kind"] = _DASHBOARD_KIND
@@ -2376,6 +2386,7 @@ async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
     and can therefore be left off.
     """
     from .config import get_global_settings
+    from .tools.config_write_helpers import add_repair_issues
     from .tools.tools_filesystem import call_mcp_tools_service
     from .tools.util_helpers import unwrap_service_response
     from .tools.yaml_extra_keys import effective_extra_yaml_write_keys
@@ -2394,11 +2405,7 @@ async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
     extra_keys = await effective_extra_yaml_write_keys(client, get_global_settings())
     if extra_keys:
         service_data["extra_allowed_keys"] = extra_keys
-    result = await call_mcp_tools_service(
-        client,
-        "edit_yaml_config",
-        service_data,
-    )
+    result = await call_mcp_tools_service(client, "edit_yaml_config", service_data)
     if isinstance(result, dict):
         result = unwrap_service_response(result)
         if not result.get("success", False):
@@ -2406,6 +2413,7 @@ async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
                 f"edit_yaml_config restore failed for {entity_id!r}: "
                 f"{result.get('error')}"
             )
+        await add_repair_issues(client, result)
     return result
 
 
@@ -2510,7 +2518,7 @@ async def _fetch_blueprint(client: Any, path: str, domain: str) -> Any:
     """Fetch a blueprint's YAML for snapshotting, best copy first.
 
     Delegates to the shared tier ladder in ``tools.blueprint_sources`` — the
-    same one ``ha_manage_blueprints(action="get")`` walks — but only its
+    one ``ha_manage_blueprints(action="get")`` falls back to — but only its
     installed-file tiers: the embedded read, the component's ``blueprint_get``
     text, and the tools entry's ``read_file``. The ``source_url`` re-fetch
     ``get`` may fall back to is deliberately NOT a snapshot source: it is what
@@ -2770,15 +2778,15 @@ async def _apply_and_verify(
         ) from err
     verification = await verify()
     if verification != "matched":
-        outcome = (
-            "verification is unavailable"
-            if verification == "unavailable"
-            else "verification did not match the snapshot"
-        )
+        outcome = "is unavailable" if verification == "unavailable" else "did not match"
+        ran = result if isinstance(result, dict) else {}
+        applied = ran.get("apply_status", "applied")
+        said = "was applied" if applied == "applied" else "may not have been applied"
         raise BackupRestoreError(
-            f"{label} restore was applied but {outcome}; inspect it before retrying",
-            apply_status="applied",
+            f"{label} restore {said}: verification {outcome}; inspect it first",
+            apply_status=applied,
             verification_status=verification,
+            **({"flow_end": ran["flow_end"]} if ran.get("flow_end") else {}),
         )
     return result
 
@@ -3079,11 +3087,10 @@ async def _list_config_subentries(client: Any, entry_id: str) -> list[dict[str, 
             "subentry data cannot be read",
             "component_unavailable",
         )
-    if not component_supports(caps, "config_entries_subentry_data"):
+    if not component_supports(caps, "config_entries"):
         raise _FlowHelperReadError(
-            "Backing up subentry edits needs an ha_mcp_tools component that can "
-            "read subentry data",
-            "config_subentry_read_unsupported",
+            "The ha_mcp_tools component is outdated, so subentry data cannot be read",
+            "component_outdated",
         )
     result = _require_dict(
         await _ws_send(
@@ -3336,16 +3343,6 @@ def register_default_handlers(mgr: BackupManager, _client: Any) -> None:
     # edit_yaml_config(replace_file) since write_file rejects config files.
     # Backs the legacy-restore write path and its pre-restore safety snapshot.
     mgr.register(DomainHandler("yaml_file", _fetch_file_as_stored, _restore_yaml_file))
-    # Blueprint files (#2329): the pre-write snapshot for
-    # ha_manage_blueprints(action="delete" / "save").
-    for blueprint_domain in ("automation", "script"):
-        mgr.register(
-            DomainHandler(
-                f"blueprint_{blueprint_domain}",
-                partial(_fetch_blueprint, domain=blueprint_domain),
-                partial(_restore_blueprint, domain=blueprint_domain),
-            )
-        )
     for helper_type in _KNOWN_HELPER_TYPES:
         mgr.register(
             DomainHandler(

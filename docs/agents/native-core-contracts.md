@@ -49,16 +49,16 @@ Core logic. Use Core's REST or WebSocket endpoint directly when it already
 provides the same behaviour and a new bridge would only relay the response.
 
 Gate component bridges on the component's `capabilities` handshake. Update
-the component producer, server consumer, capability gate and any fallback in
-the same pull request, on both component entry topologies.
+the component producer, server consumer and capability gate in the same pull
+request, on both component entry topologies.
 
-What a tool already does without the component keeps working when the tool
-changes: its REST/WebSocket path stays as the fallback. That fallback may grow
-when Core's native REST/WebSocket endpoints already serve the new behaviour,
-but not by adding handwritten server code. A new feature or option that needs
-the component does not need a fallback. If Core's native endpoints serve it
-directly, it may get one; otherwise an installation without the component
-gets a hint or warning that the feature needs the component. A path can also be
+The routes for installations without the component are frozen. What a tool
+already does without the component keeps working, but such a route gets no new
+behaviour, option or refinement, and no tool gets a new one. A new feature or
+option is built on the component only; an installation without the component
+gets a hint or warning that the feature needs the component. Touch a
+no-component route only to keep it working when the tool around it changes, or
+to remove it. A path can also be
 component-only by design when the fallback would be a copy of Core's rules:
 the reference check on automation, script and scene writes is one, since
 Core's API validates a config's trigger, condition and action lists and serves
@@ -84,11 +84,11 @@ bridge to the actual Core schema, collection or flow, not a tidier copy. Do not
 translate Core's validator into another handwritten validator, and do not keep
 one because the WebSocket API cannot express what Core accepts: that is exactly
 the case the component exists for. "It works without the component" does not
-justify the copy; an installation without the component may get less, and the
-fallback says so. A fallback that says what it could not judge is finished: do
-not refine it case by case (more fields compared, more of what it missed
-named). Bringing the fallback up to the component case by case is the churn
-the component exists to end.
+justify the copy; an installation without the component gets less, and its
+route says so. Do not refine such a route case by case (more fields compared,
+more of what it missed named): bringing it up to the component is the churn
+the component exists to end. The answer for a user who wants more is to
+install the component.
 
 Component and server releases are paired: every release stamps both with one
 version and the component pins the server build it runs. A bridge and its
@@ -96,6 +96,18 @@ consumer therefore ship together. For an external server that meets another
 component version, the capability handshake is the gate for every bridge; only
 the filesystem and YAML path adds its `MIN_COMPONENT_VERSION` floor. Version
 skew is the gate's job, never a reason to avoid the component.
+
+The embedded server is the component, so it never takes the route built for
+installations without it. When a bridge command is missing or refused there,
+the tool fails and names the command; it does not answer from Core's REST or
+WebSocket API instead. A function that exists only for installations without
+the component carries `no_component_only` (`tools/no_component.py`), which
+raises in embedded mode, and the unit suite fails a test in which such a
+function runs while the component is served. A standalone, Docker or app
+server takes that route only when no component answers at all, with the
+install warning; an installed component that is outdated or fails a command
+is an error there too (see the
+[component guide](custom-component.md#compatibility)).
 
 Both routes are native, in this order: the component bridge when its
 capability is advertised, Core's REST/WebSocket API otherwise, and either one
@@ -251,9 +263,10 @@ are). Each entity target also goes to Core's `async_get_services_for_target` /
 `async_get_triggers_for_target` / `async_get_conditions_for_target`, the
 lookups behind the editor's target pickers, and an entity Core does not offer
 for its item is reported with what Core does offer (`offered`). The server
-keeps no copy of these rules: when the component is absent or outdated, the
-check fails, or Core refuses the config, `validation.references_unchecked`
-says why nothing was checked. The tools' own checks are HA-MCP
+keeps no copy of these rules, and the check is advisory: when no component
+answers, the check or its command fails, or Core refuses the config,
+`validation.references_unchecked` says why nothing was checked and the write
+goes on. An outdated component is the tool's error. The tools' own checks are HA-MCP
 policies, not Core rules: the `config_hash` optimistic lock (required to
 replace an existing item, with `force_replace` to opt out), the guard
 against a config `id` passed without an entity_id, the config-`id` mismatch guard, write-mode exclusivity, keeping
@@ -275,7 +288,7 @@ and WebSocket entry reads carry no `options` and Core has no read API for
 them, so without the component `ha_get_integration` returns an entry that has
 an options flow without `options` and says so in `warnings`.
 `ha_get_integration` opens an entry's options flow only when the caller asks
-for its form (`include_schema`), as the frontend opens it only when the user
+for its form (`include_flow="options"`), as the frontend opens it only when the user
 chooses Configure: the flow's first step is the integration's own code and may
 act (#2987). Only that form marks which fields are passwords, so under
 `redact_secrets` a read that does not ask for it withholds every option value
@@ -287,22 +300,27 @@ integration's entry is matched on its title, its config is withheld as
 `options_withheld: custom_integration` (the component's own marker), and the
 result is `partial`.
 
-Where Core ships its own presentation of something a tool returns, the
-component runs it instead of the server copying how Core looks the texts
-up: a flow step's title, field labels and help, errors, menu labels and
-progress, create-entry and abort texts come from Core's flow formatter
-(`homeassistant.components.llm.flow.format_result`) through the
-`ha_mcp_tools/flow_format` bridge (capability `flow_format`), called in
-process and never through Core's LLM API. What it does not present (a
-submit label, menu option descriptions, a select's option labels) is added
-from Core's strings, and an install without the component gets the strings
-lookup it had before.
+Where Core ships its own tool or presentation for something a tool does, the
+component calls it instead of the server rebuilding it. Core's LLM tools are
+called in process through Core's LLM API (`llm.async_get_api` with
+`LLM_API_HOME_ASSISTANT`, then `async_call_tool`), which works with no
+`mcp_server` entry and no conversation agent. What must never be required is
+Home Assistant's own MCP server being set up: a tool does not reach Core
+through it. Core's answer is returned whole. What Core does not present is
+added beside its keys by the component, from Core's translations; nothing of
+Core's is renamed, flattened or filtered on the way. An installation without
+the component gets what Core's REST or WebSocket API serves, as served, and a
+warning that the rest needs the component.
 
-Home Assistant's flows (config, options, reconfigure, subentry) are answered
-one step per tool call, as the frontend's dialog runs them: the tool returns
-Core's step (a form's fields with Core's help text, or a menu's options) and
-its `flow_id`, takes that one step's answer, and returns Core's next step
-(`integration_flow_steps`). Do not pack a flow's steps into one payload or
+Home Assistant's flows (config, options, reconfigure, subentry, a Repairs fix
+flow) are answered one step per tool call, as the frontend's dialog runs them:
+the tool returns Core's step and its `flow_id`, takes that one step's answer,
+and returns Core's next step (`integration_flow_steps`). The component's
+`ha_mcp_tools/flow_step` bridge (capability `flow_step`) starts, answers,
+inspects and aborts a flow with Core's own flow tools (`config__start_flow`,
+`config__configure_flow`, `repairs__start_fix_flow`,
+`repairs__configure_fix_flow`), so the step's fields, texts, errors and
+refusals are Core's. Do not pack a flow's steps into one payload or
 walk it on the server: which step follows, what a form declares and what is
 valid are Core's to say, so a key a form does not declare is sent and refused
 by Core. A caller that already knows a flow's forms may pass their answers as
@@ -315,16 +333,20 @@ helper flows) the component's `ha_mcp_tools/flow_outline` bridge (capability
 and a form response lists them as `later_forms`; a form or next step Core
 computes from the answers is marked as such, never evaluated or copied.
 A `flow_id` continues only the flow opened for
-the call's target; one the server no longer holds (it restarted, or Core
-opened the flow itself) is bound by Core's own record of the flow, read
-through the component's `ha_mcp_tools/flow_record` bridge (capability
-`flow_record`). Without the component, a flow Core lists in
-`config_entries/flow/progress` (the flows no user started) is bound from that
-row, and any other is refused. The one thing the dialog does that Core does not is post back the
-values an edit form shows; Core drops a stored optional value a submit leaves
-out, so a submit to an options or reconfigure form goes over those values
-(`config_entry_flow_form`). A backup restore is the exception: it replays a
-stored snapshot into the flow's forms and is verified by readback.
+the call's target, judged by Core's own record of the flow, which the bridge
+returns with every step. Without the component, the server remembers the
+flows it opened, a flow Core lists in `config_entries/flow/progress` (the
+flows no user started) is bound from that row, and any other is refused. The
+one thing the dialog does that Core does not is post back the values an edit
+form shows. An options flow replaces what is stored with what a submit
+carries (other edit flows store what their integration writes), and Core's own
+flow tool sends a partial answer as given, so a one-field edit can reset the
+fields left out. A submit to a form that edits something existing therefore
+goes over the values the form shows (`config_entry_flow_form`). A step Core
+returns is returned whatever its type: a progress step is not waited on, and
+an abort's reason is not classified. A backup restore is the exception to
+one step per call: it replays a stored snapshot into the flow's forms and is
+verified by readback.
 
 Some API meanings are not discoverable as schemas: Core declares Energy
 statistic references as plain strings. The optional metadata enrichment uses

@@ -21,7 +21,11 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
-from .component_api import REST_LAST_REPORTED_WARNING, ask_component
+from .component_api import (
+    REST_LAST_REPORTED_WARNING,
+    ask_component,
+    component_failed,
+)
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
@@ -32,6 +36,7 @@ from .helpers import (
     validate_identifier_not_empty,
     ws_failure_code,
 )
+from .no_component import no_component_only
 from .response_helpers import build_pagination_metadata
 from .tool_hints import read_only_hints, write_hints
 from .ws_waiters import verify_entity_removed, wait_for_entity_registered
@@ -42,6 +47,13 @@ _OBJECT_ID_DESCRIPTION = (
     "Group identifier: a lowercase slug without the 'group.' prefix "
     "(e.g., 'living_room_lights')"
 )
+
+
+@no_component_only
+async def _rest_states(client: Any) -> list[dict[str, Any]]:
+    """Core's REST states, whose last_reported can lag."""
+    states: list[dict[str, Any]] = await client.get_states()
+    return states
 
 
 class GroupTools:
@@ -154,13 +166,17 @@ class GroupTools:
                     include_states=True,
                 )
             except HomeAssistantConnectionError as exc:
-                # A read: a lost reply falls back to REST like a refusal.
-                logger.warning("Component snapshot failed; using REST: %r", exc)
+                # A lost reply is the component's failure, like a refusal.
+                component_failed("ha_mcp_tools/system_snapshot", repr(exc), exc)
                 snapshot = None
             states = snapshot.get("states") if snapshot else None
+            if snapshot is not None and not isinstance(states, list):
+                component_failed(
+                    "ha_mcp_tools/system_snapshot", "answered without a states list"
+                )
             live = isinstance(states, list)
             if not isinstance(states, list):
-                states = await self._client.get_states()
+                states = await _rest_states(self._client)
 
             groups = []
             for state in states:
@@ -208,6 +224,8 @@ class GroupTools:
                 ),
             }
 
+        except ToolError:
+            raise
         except Exception as e:  # noqa: BLE001
             logger.error(f"Error listing groups: {e}")
             exception_to_structured_error(

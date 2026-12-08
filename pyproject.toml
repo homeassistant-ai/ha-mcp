@@ -62,7 +62,11 @@ dependencies = [
     # so the embedded server's code stays in memory after a restart
     # (chrisguidry/uncalled-for#38).
     "uncalled-for>=0.6.3",
-    "uvicorn>=0.35; sys_platform != 'emscripten'",
+    # With uvicorn 0.56.0 the HAOS E2E embedded lane on Core 2026.12.0 times
+    # out waiting for the embedded server's ingress webhook; with this cap it
+    # passes. Cause unknown. Lift the cap, and its ignore entry in
+    # .github/dependabot.yml, once it is understood.
+    "uvicorn>=0.35,<0.56; sys_platform != 'emscripten'",
     "watchfiles>=1.0.0",
     # Shared with the embedded HA process: admit Core's versions, including
     # compatible updates, instead of requiring it to keep our exact pin.
@@ -345,6 +349,7 @@ markers = [
     # Test types
     "unit: unit tests (isolated, fast)",
     "loop_debug: unit tests whose code crosses threads keep asyncio debug mode on, which Core's test plugin turns on for every test (tests/src/unit/conftest.py)",
+    "legacy_component_fallback: unit tests that run with the legacy_component_fallback setting on, so an outdated or failing ha_mcp_tools component takes the no-component route (tests/src/unit/conftest.py)",
     "e2e: end-to-end tests with full system",
     "performance: performance and load tests",
 
@@ -452,9 +457,9 @@ dev = [
     # --sync-lock). Both stay on the Core version of the
     # e2e image (tests/test_constants.py); Renovate bumps all three together.
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "homeassistant==2026.12.0",
+    "homeassistant==2026.12.1",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "pytest-homeassistant==2026.12.0",
+    "pytest-homeassistant==2026.12.1",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not
@@ -506,16 +511,17 @@ dev = [
     "aiohasupervisor==0.11.0",
     "aiousbwatcher==1.1.2",
     "av==19.0.2",
+    "cronsim==2.8",
     "gazetteer-matcher==1.1.0",
     "ha-ffmpeg==3.2.2",
     "ha-silabs-firmware-client==0.4.0",
     "hass-nabucasa==2.9.1",
     "hassil==3.13.1",
-    "home-assistant-frontend==20261125.4",
+    "home-assistant-frontend==20261125.5",
     "home-assistant-intents==2026.12.1",
     "ical==14.3.1",
-    "infrared-protocols==10.8.0",
-    "knx-frontend==2026.11.29.210756",
+    "infrared-protocols==10.9.0",
+    "knx-frontend==2026.12.3.95500",
     "knx-telegram-store[postgres,sqlite]==0.16.0",
     "matter-ble-proxy==0.7.1",
     "matter-python-client==1.6.1",
@@ -524,6 +530,7 @@ dev = [
     "openai==3.26.0",
     "pygbl==1.2.0",
     "pymicro-vad==1.0.1",
+    "pyotp==2.10.0",
     "pyroute2==0.9.6",
     "pyspeex-noise==1.0.2",
     "python-otbr-api==3.1.0",

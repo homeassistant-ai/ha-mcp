@@ -84,6 +84,8 @@ class HelperResponse(TypedDict, total=False):
     labels: list[str]
     category: str
     applied: list[dict[str, Any]]
+    step: dict[str, Any]  # Core's finishing step of a flow helper
+    new_flows: list[dict[str, Any]]  # flows that appeared during the call
 
 
 def _helper_response(

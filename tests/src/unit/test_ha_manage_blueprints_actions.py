@@ -26,6 +26,7 @@ from ha_mcp.tools.tools_blueprints import BlueprintTools
 
 from ._blueprint_actions_core import (
     BEDTIME,
+    BEDTIME_SCRIPTS,
     MOTION,
     NO_INPUTS,
     PATH,
@@ -135,11 +136,12 @@ async def test_substitute_unknown_blueprint_is_not_found(
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
 
 
-async def test_substitute_other_failure_is_service_call_failed(
+async def test_core_refusing_the_substitute_request_is_an_invalid_parameter(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """Core refusing the command itself (a path outside the blueprint store) is
-    neither a missing input nor a missing blueprint."""
+    neither a missing input nor a missing blueprint, and no log or selector
+    explains it."""
     await set_up_core(hass, {f"automation/{PATH}": MOTION})
 
     body = await rejected_call_body(
@@ -148,7 +150,10 @@ async def test_substitute_other_failure_is_service_call_failed(
         )
     )
 
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert not [
+        s for s in body["error"]["suggestions"] if "logs" in s or "selectors" in s
+    ]
 
 
 # ----------------------------------------------------------------------- list
@@ -184,9 +189,10 @@ async def test_get_surfaces_yaml_and_its_source(
     result = await _get(component_core_client)
 
     data = result["data"]
+    loaded = await hass.data["blueprint"]["automation"].async_get_blueprint(PATH)
     assert data["metadata"]["name"] == "Motion Light"
-    assert data["yaml"] == MOTION
-    assert data["yaml_source"] == "component"
+    assert data["yaml"] == loaded.yaml()
+    assert data["yaml_source"] == "core"
     assert data["config"]["actions"] == [{"action": "light.turn_on"}]
     # Warnings stay top-level, never nested in data (style guide); none apply here.
     assert "warnings" not in result
@@ -297,14 +303,7 @@ async def test_get_used_by_follows_the_script_domain(
     await set_up_core(
         hass,
         {f"script/{SCRIPT_PATH}": BEDTIME},
-        scripts={
-            "bedtime": {
-                "use_blueprint": {
-                    "path": SCRIPT_PATH,
-                    "input": {"light": "light.hall"},
-                }
-            }
-        },
+        scripts=BEDTIME_SCRIPTS,
         search=True,
     )
 
@@ -314,6 +313,23 @@ async def test_get_used_by_follows_the_script_domain(
 
     assert result["data"]["used_by"] == ["script.bedtime"]
     assert frames(sent, "search/related")[0]["item_type"] == "script_blueprint"
+
+
+async def test_the_component_names_a_script_blueprints_consumers(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, sent: AsyncMock
+) -> None:
+    """Core's script lookup answers through the component; search/related is
+    not asked."""
+    await set_up_core(
+        hass,
+        {f"script/{SCRIPT_PATH}": BEDTIME},
+        scripts=BEDTIME_SCRIPTS,
+    )
+
+    result = await _get(component_core_client, SCRIPT_PATH, domain="script")
+
+    assert result["data"]["used_by"] == ["script.bedtime"]
+    assert frames(sent, "search/related") == []
 
 
 # ------------------------------------------------------- parameters and delete
@@ -338,18 +354,6 @@ async def test_required_parameter_missing(
 
     assert body["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
     assert f"'{missing}' is required for action='{action}'" in body["error"]["message"]
-    sent.assert_not_called()
-
-
-async def test_invalid_domain_rejected(
-    core_client: HomeAssistantClient, sent: AsyncMock
-) -> None:
-    body = await rejected_call_body(
-        BlueprintTools(core_client).ha_manage_blueprints(action="list", domain="light")
-    )
-
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "Invalid domain 'light'" in body["error"]["message"]
     sent.assert_not_called()
 
 
@@ -511,14 +515,7 @@ async def test_delete_in_use_script_blueprint_names_script_tools(
     await set_up_core(
         hass,
         {f"script/{SCRIPT_PATH}": BEDTIME},
-        scripts={
-            "bedtime": {
-                "use_blueprint": {
-                    "path": SCRIPT_PATH,
-                    "input": {"light": "light.hall"},
-                }
-            }
-        },
+        scripts=BEDTIME_SCRIPTS,
         search=True,
     )
 

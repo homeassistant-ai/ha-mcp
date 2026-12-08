@@ -4,7 +4,6 @@ import json
 from typing import Any
 
 from .._vendor.fastmcp.exceptions import ToolError
-from .._version import is_running_in_addon
 from ..client.rest_client import HomeAssistantClient
 from ..errors import ErrorCode
 
@@ -82,14 +81,6 @@ def addon_connection_failure_suggestions(
             "Direct-port access requires the MCP host to share Home "
             + "Assistant's container network. On PyPI/uvx installs, drop "
             + "the 'port' parameter to route through Ingress instead.",
-        ]
-    if is_running_in_addon():
-        return [
-            "The target app (add-on) container may not be reachable from this "
-            + "MCP app. Check that the target app is running.",
-            "If the failure persists, the app (add-on) Docker network may be "
-            + "unhealthy — try restarting the target app, then this "
-            + "MCP app.",
         ]
     return [
         f"Verify Home Assistant is reachable at {client.base_url}",

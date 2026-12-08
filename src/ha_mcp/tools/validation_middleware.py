@@ -25,6 +25,7 @@ from typing import Any, Literal
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import ErrorDetails
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.exceptions import ValidationError as FastMCPValidationError
 from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
     CallNext,
@@ -43,7 +44,7 @@ from .component_api import (
     component_unusable_warning,
     get_component_caps,
 )
-from .helpers import raise_tool_error
+from .helpers import extract_tool_error_message, raise_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -107,9 +108,17 @@ async def _config_keys_from_core(
         if isinstance(keys, list) and keys and all(isinstance(k, str) for k in keys):
             return set(keys), None
         caps = await get_component_caps(client)
+        served = component_supports(caps, "config_keys")
     except HomeAssistantError as exc:
         return None, component_unasked_warning(exc, without)
-    if component_supports(caps, "config_keys"):
+    except ToolError as failed:
+        # The hint explains a rejection; the component's own error is a note
+        # on it and never replaces it.
+        return None, (
+            f"The ha_mcp_tools component failed "
+            f"({extract_tool_error_message(failed)}), so {without}."
+        )
+    if served:
         return None, (
             f"The ha_mcp_tools component gave no keys, so {without}; Home "
             "Assistant's log may say why."

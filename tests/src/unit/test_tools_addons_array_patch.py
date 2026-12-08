@@ -13,16 +13,17 @@ from aiohttp import web
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ._tool_errors import error_body, error_of
-from ._tools_addons_core import INGRESS_TOKEN, SLUG, Route, manage
-from ._tools_addons_core import app_route as app_route
+from ._tools_addons_core import SLUG, Route, manage
+from ._tools_addons_core import bridge_route as bridge_route
+from ._tools_addons_core import core_supervisor as core_supervisor
 from ._tools_addons_core import supervisor as supervisor
 from ._tools_addons_core import target_app as target_app
 
 
 @pytest.fixture
-def _registered_tool(app_route: Route):
-    app_route.supervisor.running()
-    return app_route
+def _registered_tool(bridge_route: Route):
+    bridge_route.supervisor.running()
+    return bridge_route
 
 
 async def _patch_array(
@@ -578,20 +579,14 @@ class TestHaManageAddonRequestHeaders:
             for r in route.target.requests
         )
 
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {"path": "/logs", "websocket": True},
-            {"options": {"log_level": "debug"}},
-        ],
-    )
-    async def test_headers_are_rejected_outside_http_proxy_mode(
-        self, _registered_tool, kwargs
-    ):
+    async def test_headers_are_rejected_in_config_mode(self, _registered_tool):
         route = _registered_tool
         with pytest.raises(ToolError) as exc:
             await manage(
-                route.client, slug=SLUG, request_headers={"X-Custom": "v"}, **kwargs
+                route.client,
+                slug=SLUG,
+                request_headers={"X-Custom": "v"},
+                options={"log_level": "debug"},
             )
         assert error_of(exc)["code"] == "VALIDATION_FAILED"
         assert not route.target.requests
@@ -603,14 +598,14 @@ class TestProxyHeaderMerge:
     """
 
     async def test_internal_framing_overrides_caller_headers(
-        self, app_route: Route
+        self, bridge_route: Route
     ) -> None:
         """If a caller tries to override X-Ingress-Path / X-Hass-Source /
         Content-Type, the proxy's internal values must still win."""
-        app_route.supervisor.running()
+        bridge_route.supervisor.running()
 
         await manage(
-            app_route.client,
+            bridge_route.client,
             slug=SLUG,
             path="/api/state",
             method="POST",
@@ -618,17 +613,17 @@ class TestProxyHeaderMerge:
             request_headers={
                 "X-Ingress-Path": "/api/hassio_ingress/EVIL",
                 "X-Hass-Source": "spoofed",
-                "Content-Type": "application/x-attack",
+                "content-type": "application/x-attack",
                 "X-Custom-Allowed": "kept",
             },
         )
 
         # Headers the app received:
-        [seen] = app_route.target.requests
+        [seen] = bridge_route.target.requests
         # Internal framing wins
-        assert seen.headers["X-Ingress-Path"] == f"/api/hassio_ingress/{INGRESS_TOKEN}"
+        seen.assert_core_ingress_mount()
         assert seen.headers["X-Hass-Source"] == "core.ingress"
-        assert seen.headers["Content-Type"] == "application/json"
+        assert seen.headers.getall("Content-Type") == ["application/json"]
         assert seen.body == {"x": 1}
         # Non-conflicting caller headers pass through
         assert seen.headers["X-Custom-Allowed"] == "kept"

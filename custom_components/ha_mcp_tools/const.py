@@ -13,8 +13,6 @@ The two halves keep their constants in separate blocks below; the ``server``
 block was folded in from the former standalone ``ha_mcp_server`` integration.
 """
 
-import re
-
 from annotatedyaml import SECRET_YAML
 from homeassistant.__main__ import FAULT_LOG_FILENAME
 from homeassistant.bootstrap import ERROR_LOG_FILENAME
@@ -151,22 +149,22 @@ ALLOWED_VOLUME_ROOTS = ("/share", "/media", "/ssl")
 
 # Files allowed for managed YAML editing
 ALLOWED_YAML_CONFIG_FILES = [YAML_CONFIG_FILE]
-# Also allows <packages-folder>/*.yaml via pattern matching, where the folder is
-# the one the user binds under ``homeassistant: packages:`` (default "packages",
-# detected at runtime — see _detect_package_dirs), plus themes/*.yaml.
+# Also allows themes/*.yaml and the package files Home Assistant loads: those
+# in a folder the user binds under ``homeassistant: packages:`` (detected at
+# runtime, see _detect_package_dirs), and a file under packages/ that is itself
+# a package (see config_file_items.package_file_loaded).
 
 # Top-level YAML keys allowed for editing in any allowed file
-# (configuration.yaml or packages/*.yaml).
+# (configuration.yaml or a package file).
 # The bar is "YAML is a legitimate way to manage this key", not "this key
 # has no UI alternative": template, utility_meter and group do have helper
-# equivalents and stay allowed for git-managed YAML configs (the caller
-# attaches a routing warning instead – see _HELPER_EQUIVALENT_KEYS in
-# src/ha_mcp/tools/tools_yaml_config.py).
+# equivalents and stay allowed for git-managed YAML configs (the edit names
+# the helper flow instead – see yaml_edit_core.helper_equivalent).
 # Keys manageable via ha_config_set_helper (input_*, counter, timer, schedule)
 # are intentionally excluded. automation/script/scene live in
 # PACKAGES_ONLY_YAML_KEYS below — they have storage-mode equivalents
 # (ha_config_set_automation/script/scene) but are still exposed in
-# packages/*.yaml for the YAML-packages workflow.
+# package files for the YAML-packages workflow.
 ALLOWED_YAML_KEYS = frozenset(
     {
         "template",
@@ -193,7 +191,7 @@ ALLOWED_YAML_KEYS = frozenset(
     }
 )
 
-# Top-level YAML keys allowed ONLY inside packages/*.yaml files, never in
+# Top-level YAML keys allowed ONLY inside package files, never in
 # configuration.yaml. Storage-mode UI/API equivalents already exist
 # (ha_config_set_automation/script/scene), so these are exposed here only
 # for the YAML-packages workflow used by git-managed configs — where users
@@ -252,31 +250,6 @@ YAML_KEY_DENYLIST = frozenset(
         "lovelace",
     }
 )
-
-# YAML-mode dashboard url_path validation (issue #1034).
-# Pattern: lowercase letters/digits, hyphen-separated, must contain at least
-# one hyphen (HA's lovelace dashboard rule). No leading/trailing/double hyphens.
-DASHBOARD_URL_PATH_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
-
-# url_paths reserved by HA core dashboards/routes — must not be registered as
-# YAML-mode dashboards or they will shadow / collide with built-ins.
-RESERVED_DASHBOARD_URL_PATHS = frozenset(
-    {
-        "lovelace",
-        "overview",
-        "map",
-        "logbook",
-        "history",
-        "energy",
-        "developer-tools",
-        "config",
-        "profile",
-        "media-browser",
-        "todo",
-        "calendar",
-    }
-)
-
 
 # ---------------------------------------------------------------------------
 # HA-MCP Server entry (issue #1527)

@@ -215,9 +215,10 @@ separately, for example `domain="light"` and `service="turn_on"`. Use the exact
 lowercase names returned by `ha_list_services`, including any hyphens.
 
 Z-Wave configuration values can be read through `ha_manage_radio` with
-`action="get_config_params"` or `action="get_config_param"`, even when their
-configuration entities are disabled or absent. Reads use the Z-Wave JS cache
-by default; a single full root parameter can explicitly request a device read.
+`command="zwave_js/get_config_parameters"` or
+`command="zwave_js/get_raw_config_parameter"`, even when their configuration
+entities are disabled or absent. The first reads the Z-Wave JS cache; the
+second asks the device for one full root parameter.
 See [parameter reads, freshness, and examples](docs/zwave-parameter-reads.md).
 
 ---
@@ -257,6 +258,8 @@ The **HA-MCP integration** also powers a set of privileged tools that standard H
 | `ha_delete_file` *(beta)* | Delete files from allowed directories |
 
 Template helper edit backups and restores also require the component, using either its Server entry or File & YAML Tools entry. These five tools return an error with installation instructions if the component is missing.
+
+When the server runs as the HA-MCP app, `ha_manage_app` reaches another app's web UI through Ingress only with the component: Supervisor opens Ingress sessions for Home Assistant, not for apps. Without it, the call returns the installation hint; an app's own exposed port (`port`) still works.
 
 A server that runs outside Home Assistant (the app, Docker or pip) needs the component of its own release for these tools. After a server update, update HA-MCP in the Marketplace and restart Home Assistant; until then they return an error that says so. The in-process server always runs the release its component ships with.
 

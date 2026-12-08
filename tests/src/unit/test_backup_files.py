@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -18,8 +17,6 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools.config_flow import HaMcpToolsConfigFlow
 from custom_components.ha_mcp_tools.const import DOMAIN, TOOLS_ENTRY_TITLE
-from custom_components.ha_mcp_tools.websocket_api import system
-from ha_mcp import backup_files
 from ha_mcp.backup_manager import BackupManager, get_backup_manager
 from ha_mcp.client.rest_client import HomeAssistantClient
 
@@ -77,28 +74,3 @@ async def test_a_file_snapshot_restores_crlf_exactly(
 ) -> None:
     """A snapshot that turned CRLF into LF would restore a different file."""
     assert await _snapshot_content(manager, domain, path) == CRLF
-
-
-async def test_older_component_is_not_sent_the_field(
-    manager: BackupManager,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Its strict read_file schema would refuse the call, and with it the write."""
-    # A component from before the flag: it does not advertise it.
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [c for c in system.CAPABILITIES if c != backup_files.LINE_ENDINGS_CAPABILITY],
-    )
-    with patch.object(
-        core_client, "call_service", wraps=core_client.call_service
-    ) as spy:
-        content = await _snapshot_content(manager, "file", "www/a.css")
-
-    reads = [
-        c.args[2] for c in spy.call_args_list if c.args[:2] == (DOMAIN, "read_file")
-    ]
-    assert content == "a: 1\nb: 2\n"
-    assert reads
-    assert all("keep_line_endings" not in data for data in reads)

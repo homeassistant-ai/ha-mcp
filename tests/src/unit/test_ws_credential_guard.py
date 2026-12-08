@@ -167,7 +167,7 @@ async def test_call_service_still_sends_whoami_and_other_supervisor_calls(
 
     result = await tools.ha_call_service(ws_command=command, data=data)
 
-    sent.assert_awaited_once_with({"type": command, **(data or {})})
+    sent.assert_awaited_once_with({"type": command, **(data or {})}, listen=0)
     assert result["success"] is True
 
 

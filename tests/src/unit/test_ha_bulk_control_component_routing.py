@@ -33,8 +33,10 @@ from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
 from ha_mcp.tools.device_control import DeviceControlTools
 
 from ._command_faults import dropped_on, pooled_socket, received
+from ._component_frames import BOTH_SETTINGS
 from ._operations import operations_without_listener  # noqa: F401
 from ._switched_states import Devices, set_up_devices
+from ._tool_errors import rejected_call_body
 
 BULK = "ha_mcp_tools/bulk_call_service"
 TWO_OPS = [
@@ -58,6 +60,22 @@ async def _bulk(
     return await DeviceControlTools(client).bulk_device_control(
         operations=[dict(op) for op in operations], parallel=True
     )
+
+
+async def _never_ran(
+    client: HomeAssistantClient, devices: Devices, *, fallback: bool, error: str
+) -> None:
+    """A batch the component never received: its error, or with the setting on
+    each op posted once."""
+    with _posts(client) as post:
+        if fallback:
+            await _bulk(client, TWO_OPS)
+        else:
+            body = await rejected_call_body(_bulk(client, TWO_OPS))
+            assert body["error"]["code"] == error
+
+    assert post.await_count == (2 if fallback else 0)
+    assert len(devices.calls) == (2 if fallback else 0)
 
 
 def _assert_ambiguous(resp: dict[str, Any]) -> None:
@@ -232,43 +250,51 @@ async def test_a_batch_the_component_cannot_take_never_reaches_it(
         assert (resp["successful_commands"], resp["failed_commands"]) == (0, 1)
 
 
-async def test_a_downgraded_component_is_dropped_and_each_op_posted(
+@BOTH_SETTINGS
+async def test_a_downgraded_component_is_dropped_and_told_to_update(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     devices: Devices,
     monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
 ) -> None:
+    """The component lost the command: update it, or with the setting on, each
+    op (none ran) is posted once."""
     assert await get_component_caps(component_core_client) is not None
     monkeypatch.delitem(hass.data["websocket_api"], BULK)
 
-    with (
-        patch.object(device_control, "invalidate_caps", wraps=invalidate_caps) as drop,
-        _posts(component_core_client) as post,
-    ):
-        await _bulk(component_core_client, TWO_OPS)
+    with patch.object(device_control, "invalidate_caps", wraps=invalidate_caps) as drop:
+        await _never_ran(
+            component_core_client,
+            devices,
+            fallback=fallback,
+            error="COMPONENT_OUTDATED",
+        )
 
-    assert post.await_count == 2
     drop.assert_called_once_with(component_core_client)
 
 
-async def test_a_batch_core_refuses_before_any_dispatch_is_posted_per_op(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient
+@BOTH_SETTINGS
+async def test_an_op_whose_service_core_lacks_fails_alone(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, fallback: bool
 ) -> None:
     """Core has no ``switch.turn_on`` (no switch integration, only the state):
-    the component refuses the whole batch before it fires anything, so each
-    op is posted once."""
+    that op fails with Core's refusal, the light's op runs through the
+    component, and nothing is posted over REST, with the setting on too."""
     devices = await set_up_devices(hass, {"light.a": "off"})
     hass.states.async_set("switch.b", "off")
 
     with _posts(component_core_client) as post:
-        await _bulk(component_core_client, TWO_OPS)
+        resp = await _bulk(component_core_client, TWO_OPS)
 
-    assert post.await_count == 2
+    post.assert_not_awaited()
     assert len(devices.calls) == 1
+    assert (resp["successful_commands"], resp["failed_commands"]) == (1, 1)
 
 
-async def test_a_socket_that_cannot_connect_posts_each_op(
-    component_core_client: HomeAssistantClient, devices: Devices
+@BOTH_SETTINGS
+async def test_a_socket_that_cannot_connect_fails_or_posts_each_op(
+    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
 ) -> None:
     assert await get_component_caps(component_core_client) is not None
     await websocket_manager.disconnect()
@@ -279,16 +305,15 @@ async def test_a_socket_that_cannot_connect_posts_each_op(
             "connect",
             AsyncMock(side_effect=HomeAssistantConnectionError("refused")),
         ),
-        _posts(component_core_client) as post,
     ):
-        await _bulk(component_core_client, TWO_OPS)
+        await _never_ran(
+            component_core_client, devices, fallback=fallback, error="CONNECTION_FAILED"
+        )
 
-    assert post.await_count == 2
-    assert len(devices.calls) == 2
 
-
-async def test_a_frame_never_sent_posts_each_op(
-    component_core_client: HomeAssistantClient, devices: Devices
+@BOTH_SETTINGS
+async def test_a_frame_never_sent_fails_or_posts_each_op(
+    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
 ) -> None:
     assert await get_component_caps(component_core_client) is not None
     socket = await pooled_socket(component_core_client)
@@ -299,12 +324,10 @@ async def test_a_frame_never_sent_posts_each_op(
             "send_command",
             side_effect=HomeAssistantCommandNotSent("WebSocket not authenticated"),
         ),
-        _posts(component_core_client) as post,
     ):
-        await _bulk(component_core_client, TWO_OPS)
-
-    assert post.await_count == 2
-    assert len(devices.calls) == 2
+        await _never_ran(
+            component_core_client, devices, fallback=fallback, error="CONNECTION_FAILED"
+        )
 
 
 # --- the frame was sent: never dispatched again ------------------------------------------

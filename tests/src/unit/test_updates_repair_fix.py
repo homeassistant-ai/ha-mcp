@@ -1,8 +1,9 @@
 """A Repairs issue's fix flow, one step per ha_manage_updates(action='fix_repair') call.
 
 Every flow is the test integration's own (``_repair_flows_core``), run by
-Core's ``RepairsFlowManager``; the server's client drives it over Core's
-fix-flow endpoints, as the Repairs dialog does.
+Core's ``RepairsFlowManager``. ``flow_client`` runs each test with the
+component, where Core's own fix-flow tools answer, and without it, where Core's
+fix-flow REST endpoints do.
 """
 
 from __future__ import annotations
@@ -13,9 +14,6 @@ import pytest
 from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.core import HomeAssistant
 
-from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
-from ha_mcp.tools.integration_flow_steps import reset_opened_flows
 from ha_mcp.tools.tools_updates import UpdateTools
 
 from ._repair_flows_core import (
@@ -28,15 +26,16 @@ from ._repair_flows_core import (
     HANDOFF_ABORT,
     MENU,
     PROGRESS,
-    STEP_DEVICE,
-    STEP_PLACEHOLDER,
-    SUCCESS_REASON_ABORT,
     UNFIXABLE,
     issue_exists,
     open_fix_flows,
 )
 from ._repair_flows_core import fix_tools as fix_tools
 from ._tool_errors import rejected_call_body
+
+WITH_COMPONENT = pytest.mark.parametrize(
+    "flow_client", ["with_component"], indirect=True
+)
 
 
 def _item(issue_id: str, domain: str = DOMAIN) -> list[dict[str, Any]]:
@@ -49,114 +48,93 @@ async def _fix(tools: UpdateTools, issue_id: str, **call: Any) -> dict[str, Any]
     )
 
 
-async def test_the_first_call_shows_cores_step_and_answering_it_fixes_the_issue(
+async def test_the_first_call_returns_cores_step_and_its_answer_fixes_the_issue(
     hass: HomeAssistant, fix_tools: UpdateTools
 ) -> None:
-    """A fixable issue has no description of its own: the step's title and
-    description, filled with the issue's placeholders, are what tells the
-    caller what the fix does. Core deletes the issue once it is fixed."""
-    step = await _fix(fix_tools, CONFIRM)
+    """Core deletes the issue once the flow ends in create_entry."""
+    opened = await _fix(fix_tools, CONFIRM)
 
-    assert step["step_id"] == "confirm"
-    assert step["title"] == "Replace the kettle"
-    assert step["description"] == "Select Submit once the kettle is replaced."
-    assert step["fields"] == []
-    assert list(open_fix_flows(hass)) == [step["flow_id"]]
+    assert (opened["step"]["type"], opened["step"]["step_id"]) == ("form", "confirm")
+    assert list(open_fix_flows(hass)) == [opened["flow_id"]]
 
-    fixed = await _fix(fix_tools, CONFIRM, flow_id=step["flow_id"], config={})
+    fixed = await _fix(fix_tools, CONFIRM, flow_id=opened["flow_id"], config={})
 
     assert fixed["fixed"] is True
-    assert fixed["create_entry_text"] == "The kettle works again."
+    assert fixed["step"]["type"] == "create_entry"
     assert not issue_exists(hass, CONFIRM)
     assert open_fix_flows(hass) == {}
 
 
-async def test_a_steps_own_placeholder_fills_its_text_over_the_issues(
+@WITH_COMPONENT
+async def test_the_step_carries_cores_texts_filled_with_the_issues_placeholders(
     fix_tools: UpdateTools,
 ) -> None:
-    """Where the step and the issue both fill a placeholder, the text shows
-    the step's value, as the Repairs dialog does."""
-    step = await _fix(fix_tools, STEP_PLACEHOLDER)
+    """A fixable issue has no description of its own: the step's title and
+    description, which Core fills with the issue's placeholders, tell the
+    caller what the fix does, and Core's finish text what it did."""
+    opened = await _fix(fix_tools, CONFIRM)
+    fixed = await _fix(fix_tools, CONFIRM, flow_id=opened["flow_id"], config={})
 
-    assert step["title"] == f"Replace {STEP_DEVICE}"
+    assert opened["step"]["title"] == "Replace the kettle"
+    assert opened["step"]["description"] == (
+        "Select Submit once the kettle is replaced."
+    )
+    assert fixed["step"]["description"] == "The kettle works again."
 
 
 async def test_a_refused_answer_keeps_the_flow_open_and_a_corrected_one_fixes(
     hass: HomeAssistant, fix_tools: UpdateTools
 ) -> None:
-    """The form's fields carry Core's help texts, filled with the issue's and
-    the step's placeholders; Core's field error comes back with its text and
-    the flow stays at the form for a corrected answer."""
-    step = await _fix(fix_tools, FORM)
-    assert step["fields"][0]["name"] == "code"
-    assert step["fields"][0]["description"] == (
-        "The code printed on the kettle, 4 digits long"
-    )
-    assert step["submit"] == "Check"
-    # The component outlines config and options flows only.
-    assert COMPONENT_INSTALL_HINT not in step["note"]
+    opened = await _fix(fix_tools, FORM)
 
     body = await rejected_call_body(
-        _fix(fix_tools, FORM, flow_id=step["flow_id"], config={"code": "0000"})
+        _fix(fix_tools, FORM, flow_id=opened["flow_id"], config={"code": "0000"})
     )
 
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert body["errors"] == {"code": "wrong_code"}
-    assert body["error_text"] == {"code": "That code does not fit the kettle"}
-    assert open_fix_flows(hass) == {step["flow_id"]: "code"}
+    assert list(body["errors"]) == ["code"]
+    assert open_fix_flows(hass) == {opened["flow_id"]: "code"}
 
-    fixed = await _fix(fix_tools, FORM, flow_id=step["flow_id"], config={"code": CODE})
+    fixed = await _fix(
+        fix_tools, FORM, flow_id=opened["flow_id"], config={"code": CODE}
+    )
 
     assert fixed["fixed"] is True
     assert not issue_exists(hass, FORM)
 
 
-async def test_a_menu_names_its_options_and_a_choice_answers_it(
+async def test_a_menu_choice_answers_the_menu(
     hass: HomeAssistant, fix_tools: UpdateTools
 ) -> None:
-    step = await _fix(fix_tools, MENU)
+    opened = await _fix(fix_tools, MENU)
 
-    assert step["menu_options"] == ["replace", "later"]
-    assert step["menu_option_labels"] == {"replace": "Replace the kettle"}
-    assert step["menu_option_descriptions"] == {"replace": "Order a new one"}
+    assert opened["step"]["type"] == "menu"
+    assert "replace" in opened["step"]["menu_options"]
 
-    fixed = await _fix(fix_tools, MENU, flow_id=step["flow_id"], menu_choice="replace")
+    fixed = await _fix(
+        fix_tools, MENU, flow_id=opened["flow_id"], menu_choice="replace"
+    )
 
     assert fixed["fixed"] is True
     assert not issue_exists(hass, MENU)
 
 
-async def test_an_abort_by_home_assistant_gives_its_reason_and_keeps_the_issue(
+async def test_an_abort_by_home_assistant_fails_the_call_and_keeps_the_issue(
     hass: HomeAssistant, fix_tools: UpdateTools
 ) -> None:
-    """The reason's text is the issue's own, filled with its placeholders,
-    even when the abort names another translation domain."""
     body = await rejected_call_body(_fix(fix_tools, ABORT))
 
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert body["details"]["reason"] == "not_now"
-    assert body["reason_text"] == "the kettle cannot be fixed now"
+    assert body["reason"] == "not_now"
     assert issue_exists(hass, ABORT)
-
-
-async def test_a_fix_flow_abort_is_never_read_as_an_updated_config_entry(
-    hass: HomeAssistant, fix_tools: UpdateTools
-) -> None:
-    """A reconfigure flow commits with reconfigure_successful; a fix flow
-    that aborts with it changed no entry this call could check."""
-    body = await rejected_call_body(_fix(fix_tools, SUCCESS_REASON_ABORT))
-
-    assert body["details"]["reason"] == "reconfigure_successful"
-    assert "status" not in body
-    assert issue_exists(hass, SUCCESS_REASON_ABORT)
+    assert open_fix_flows(hass) == {}
 
 
 async def test_abort_ends_the_open_fix_flow_and_keeps_the_issue(
     hass: HomeAssistant, fix_tools: UpdateTools
 ) -> None:
-    step = await _fix(fix_tools, CONFIRM)
+    opened = await _fix(fix_tools, CONFIRM)
 
-    ended = await _fix(fix_tools, CONFIRM, flow_id=step["flow_id"], abort=True)
+    ended = await _fix(fix_tools, CONFIRM, flow_id=opened["flow_id"], abort=True)
 
     assert ended["aborted"] is True
     assert open_fix_flows(hass) == {}
@@ -170,23 +148,35 @@ async def test_a_fix_handed_over_to_another_flow_returns_that_flow(
     hass: HomeAssistant, fix_tools: UpdateTools, issue_id: str, fixed: bool
 ) -> None:
     """Core's next_flow is the fix continuing elsewhere, not a failure; Core
-    keeps the issue when the fix flow itself aborted."""
+    keeps the issue when the fix flow itself aborted. Without the component
+    the step names it as next_flow; with it, Core's record of the flow it
+    opened comes as new_flows."""
     result = await _fix(fix_tools, issue_id)
 
     [setup] = hass.config_entries.flow.async_progress()
+    handed = result.get("next_flow") or [
+        flow["flow_id"] for flow in result.get("new_flows", [])
+    ]
     assert result["fixed"] is fixed
-    assert result["next_flow"] == ["config_flow", setup["flow_id"]]
-    assert result["result"] is None
+    assert setup["flow_id"] in handed
     assert issue_exists(hass, issue_id) is not fixed
 
 
-async def test_a_progress_step_is_waited_out(
+async def test_a_progress_step_is_returned_and_read_again_with_flow_id(
     hass: HomeAssistant, fix_tools: UpdateTools
 ) -> None:
-    step = await _fix(fix_tools, PROGRESS)
+    """The call does not wait on a progress step; once its task is done, a
+    call with flow_id alone returns the step that follows."""
+    opened = await _fix(fix_tools, PROGRESS)
 
-    assert step["step_id"] == "confirm"
-    assert open_fix_flows(hass) == {step["flow_id"]: "confirm"}
+    assert opened["step"]["type"] == "progress"
+    assert opened["flow_id"] in open_fix_flows(hass)
+
+    await hass.async_block_till_done()
+    after = await _fix(fix_tools, PROGRESS, flow_id=opened["flow_id"])
+
+    assert after["step"]["step_id"] == "confirm"
+    assert open_fix_flows(hass) == {opened["flow_id"]: "confirm"}
 
 
 @pytest.mark.parametrize("issue_id", [UNFIXABLE, "never_filed"])
@@ -195,10 +185,8 @@ async def test_an_issue_without_a_fix_flow_is_refused_by_home_assistant(
 ) -> None:
     """Core refuses to start a fix flow for an issue that is not fixable or
     that it does not hold; nothing opens."""
-    body = await rejected_call_body(_fix(fix_tools, issue_id))
+    await rejected_call_body(_fix(fix_tools, issue_id))
 
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert body["status_code"] == 400
     assert open_fix_flows(hass) == {}
 
 
@@ -206,31 +194,26 @@ async def test_a_flow_id_given_with_another_issue_is_refused_before_it_is_sent(
     hass: HomeAssistant, fix_tools: UpdateTools
 ) -> None:
     """Core's flow is still at its step and no flow was opened for the other issue."""
-    step = await _fix(fix_tools, CONFIRM)
+    opened = await _fix(fix_tools, CONFIRM)
 
     body = await rejected_call_body(
-        _fix(fix_tools, FORM, flow_id=step["flow_id"], config={})
+        _fix(fix_tools, FORM, flow_id=opened["flow_id"], config={})
     )
 
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert open_fix_flows(hass) == {step["flow_id"]: "confirm"}
+    assert open_fix_flows(hass) == {opened["flow_id"]: "confirm"}
     assert issue_exists(hass, CONFIRM)
 
 
+@WITH_COMPONENT
 @pytest.mark.parametrize(("issue_id", "continued"), [(CONFIRM, True), (FORM, False)])
-async def test_a_flow_the_server_did_not_open_is_bound_by_cores_record(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    fix_tools: UpdateTools,
-    issue_id: str,
-    continued: bool,
+async def test_a_flow_home_assistant_opened_continues_only_for_its_issue(
+    hass: HomeAssistant, fix_tools: UpdateTools, issue_id: str, continued: bool
 ) -> None:
-    """After an ha-mcp restart the component reads which issue Core opened
-    the flow for: it continues only with that issue."""
+    """Core's record of the flow names the issue it was opened for."""
     manager = repairs_flow_manager(hass)
     assert manager is not None
     started = await manager.async_init(DOMAIN, context={"issue_id": CONFIRM})
-    reset_opened_flows()
     call = _fix(fix_tools, issue_id, flow_id=started["flow_id"], config={})
 
     if continued:
@@ -239,23 +222,6 @@ async def test_a_flow_the_server_did_not_open_is_bound_by_cores_record(
         body = await rejected_call_body(call)
         assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
         assert open_fix_flows(hass) == {started["flow_id"]: "confirm"}
-
-
-@pytest.mark.parametrize("flow_client", ["without_component"], indirect=True)
-async def test_a_flow_the_server_did_not_open_is_refused_without_the_component(
-    hass: HomeAssistant, fix_tools: UpdateTools
-) -> None:
-    manager = repairs_flow_manager(hass)
-    assert manager is not None
-    started = await manager.async_init(DOMAIN, context={"issue_id": CONFIRM})
-
-    body = await rejected_call_body(
-        _fix(fix_tools, CONFIRM, flow_id=started["flow_id"], config={})
-    )
-
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "ha_mcp_tools" in body["error"]["suggestion"]
-    assert open_fix_flows(hass) == {started["flow_id"]: "confirm"}
 
 
 async def test_a_fix_flow_of_ha_mcps_own_component_is_refused(

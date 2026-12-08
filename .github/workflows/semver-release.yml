@@ -214,11 +214,15 @@ jobs:
 
         echo "✓ Created draft release $TAG"
 
-    - name: Copy changelog to addon directory
+    - name: Write app changelog from root changelog
       if: steps.semantic.outputs.released == 'true'
+      env:
+        VERSION: ${{ steps.semantic.outputs.version }}
       run: |
         set -e
-        cp CHANGELOG.md homeassistant-addon/CHANGELOG.md
+        # Rewrite the release headings so Home Assistant can cut an app
+        # update's notes to the pending versions (#3301).
+        python3 scripts/app_changelog.py CHANGELOG.md homeassistant-addon/CHANGELOG.md "$VERSION"
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
         git add homeassistant-addon/CHANGELOG.md

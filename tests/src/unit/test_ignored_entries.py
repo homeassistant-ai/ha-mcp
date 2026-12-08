@@ -29,9 +29,9 @@ from ha_mcp.tools.config_entry_flow import (
     OptionsFlowError,
     restore_config_entry_options,
 )
-from ha_mcp.tools.config_entry_identity import check_reconfigure_identity
 from ha_mcp.tools.ignored_entries import normalize_ignored_entry
 from ha_mcp.tools.integration_flow_steps import options_target
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 _FLAGS = {"supports_options": True, "supports_reconfigure": True}
 
@@ -95,7 +95,9 @@ async def test_reconfigure_of_an_ignored_entry_is_refused(
     entry = _add_entry(hass, config_entries.SOURCE_IGNORE)
 
     with pytest.raises(ToolError) as exc_info:
-        await check_reconfigure_identity(core_client, entry.entry_id, {})
+        await IntegrationTools(core_client).ha_set_integration(
+            entry_id=entry.entry_id, reconfigure=True
+        )
 
     error = json.loads(str(exc_info.value))["error"]
     assert error["code"] == "VALIDATION_INVALID_PARAMETER"

@@ -43,9 +43,10 @@ async def test_repair_action_requires_repairs(mcp_client):
 
 @pytest.mark.updates
 async def test_a_fix_flow_walk_fixes_a_kitchen_sink_issue(mcp_client):
-    """The first call returns Home Assistant's confirm step with its texts,
-    the answer fixes the issue, and Home Assistant then holds no such issue
-    to fix again."""
+    """The first call returns Home Assistant's confirm step (with its texts
+    where the component serves them, else a warning that they need it), the
+    answer fixes the issue, and Home Assistant then holds no such issue to
+    fix again."""
     mcp = MCPAssertions(mcp_client)
     repairs = [{"domain": "kitchen_sink", "issue_id": "out_of_blinker_fluid"}]
     flow_id = None
@@ -54,10 +55,9 @@ async def test_a_fix_flow_walk_fixes_a_kitchen_sink_issue(mcp_client):
             "ha_manage_updates", {"action": "fix_repair", "repairs": repairs}
         )
         flow_id = step["flow_id"]
-        assert step["flow_type"] == "form"
-        assert step["step_id"] == "confirm"
-        assert step["title"]
-        assert step["description"]
+        assert step["step"]["type"] == "form"
+        assert step["step"]["step_id"] == "confirm"
+        assert step["step"].get("title") or step.get("warnings"), step
 
         fixed = await mcp.call_tool_success(
             "ha_manage_updates",
@@ -70,11 +70,11 @@ async def test_a_fix_flow_walk_fixes_a_kitchen_sink_issue(mcp_client):
         )
         flow_id = None
         assert fixed["fixed"] is True
+        assert fixed["step"]["type"] == "create_entry"
 
-        again = await mcp.call_tool_failure(
+        await mcp.call_tool_failure(
             "ha_manage_updates", {"action": "fix_repair", "repairs": repairs}
         )
-        assert again["status_code"] == 400
     finally:
         if flow_id is not None:
             await safe_call_tool(

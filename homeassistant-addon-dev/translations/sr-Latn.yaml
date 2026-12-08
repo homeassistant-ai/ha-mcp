@@ -89,14 +89,19 @@ configuration:
       Zahteva ponovno pokretanje da bi stupilo na snagu.
   redact_secrets:
     name: Cenzuriši tajne podatke
-    description: Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
-      asistenta. Opcije aplikacije (add-on) i polja integracije označena kao lozinke
-      zamenjuju se oznakom set/empty (tako da pitanje "da li je ovaj akreditiv podešen?"
-      ostaje odgovorno), a drugi odgovori alata se čiste od tajnih vrednosti koje
-      je server već video (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamenjivanje
-      malih fragmenata oštetilo nepovezani izlaz). Ostala polja se ne detektuju, osim
-      privatnih ključeva u opcijama aplikacije i imena opcija aplikacije navedenih
-      u nastavku. Isključeno po defaultu.
+    description: 'Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
+      asistenta. Oni se zamenjuju oznakom za podešeno/prazno (tako da pitanje „da
+      li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on)
+      i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
+      imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje
+      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Lozinka
+      ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
+      alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata
+      oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće
+      dosledno poštovati opciju „Redact Secrets” ili vidljivost entiteta, jer se smatraju
+      alatima tipa „izlaz u nuždi” (escape-hatch). Čitanje datoteke vraća tekst datoteke
+      kakav je uskladišten, uključujući ID-jeve webhook-ova, minus lozinke i ključeve
+      koje je server već uklonio. Isključeno po defaultu.'
   redact_app_option_keys:
     name: Dodatni ključevi opcija aplikacije za cenzurisanje
     description: Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja
@@ -105,6 +110,12 @@ configuration:
       napišite app_slug:name da biste ga ograničili na jednu aplikaciju. Imenovanje
       grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija Redact
       Secrets uključena. Podrazumevano prazno.
+  legacy_component_fallback:
+    name: Rezervna opcija za zastarelu komponentu
+    description: 'Kada je komponenta ha_mcp_tools instalirana ali zastarela ili ne
+      izvrši komandu, prebaci se na rute za instalacije bez komponente umesto da vraća
+      grešku. Isključeno pod uslovom podrazumevanog: umesto toga ažurirajte komponentu.
+      Nema uticaja na server unutar Home Assistant-a.'
   ipv6_allowed_networks:
     name: Dodatne dozvoljene IPv6 mreže
     description: 'IPv6 klijenti pristupaju sopstvenom portu ovog servera samo sa lokalne
@@ -141,16 +152,19 @@ configuration:
   enable_yaml_config_editing:
     name: Omogući uređivanje YAML konfiguracije (beta)
     description: Beta funkcija. Omogućava AI asistentima da dodaju, zamenjuju ili
-      uklanjaju ključeve nivoa vrha u configuration.yaml i packages/*.yaml. Dozvoljeni
-      su samo ključevi sa bele liste (npr. template, sensor, command_line, mqtt, knx);
-      osnovni ključevi kao što su homeassistant, http i recorder su blokirani. Svaka
-      izmena proverava YAML sintaksu, pokreće proveru konfiguracije i kreira automatsku
-      rezervnu kopiju. Promene većine ključeva zahtevaju potpuno ponovno pokretanje
-      HA da bi stupile na snagu. Pogledajte docs/beta.md za poznata ograničenja. Namenski
-      alati (automatizacije, skripte, scene, pomoćnici, senzori šablona) treba da
-      imaju prednost kada su dostupni. ZAHTEVA da glavni prekidač "Omogući beta funkcije"
-      iznad (i u veb interfejsu) bude uključen — u suprotnom se ova podzastavica ignoriše
-      u radu bez obzira na njenu vrednost ovde.
+      uklanjaju ključeve nivoa korena u fajlu configuration.yaml i paketskim fajlovima.
+      Dozvoljeni su samo beli ključevi (npr. template, sensor, command_line, mqtt,
+      knx); osnovni ključevi poput homeassistant i http su blokirani. Svaka izmena
+      proverava YAML sintaksu, pokreće proveru konfiguracije i pravi automatsku rezervnu
+      kopiju. Svaki upis pokreće ponovna učitavanja koja Home Assistant ima za taj
+      ključ; ključ koji ih nema zahteva potpuno ponovno pokretanje za HA. Pogledajte
+      docs/beta.md za poznata ograničenja. Namenski alati (automatizacije, skripte,
+      scene, pomoćnici, senzori šablona) treba da imaju prednost kada su dostupni.
+      Alati za direktan pristup fajlovima možda neće dosledno poštovati sakrivanje
+      tajni (Redact Secrets) ili vidljivost entiteta, pošto se smatraju alatima u
+      stilu izlaza u nuždi. ZAHTEVA da glavni prekidač „Omogući beta funkcije” iznad
+      (i u veb interfejsu) bude uključen — u suprotnom se ovaj podprekidač ignoriše
+      u toku izvršavanja bez obzira na vrednost ovde.
   enable_yaml_edit_confirm:
     name: Zahtevaj potvrdu za YAML izmene (pregled razlika)
     description: 'Podprekidač za uređivanje YAML konfiguracije, UKLJUČENO podrazumevano
@@ -161,29 +175,26 @@ configuration:
       (problem #1720). Isključite samo da biste uštedeli jedno kružno putovanje (round-trip)
       po izmeni.'
   enable_yaml_packages_automation:
-    name: Dozvoli automatizaciju u packages/*.yaml
-    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključeno,
-      ha_config_set_yaml prihvata yaml_path='automation' unutar packages/*.yaml. Kada
-      je isključeno, poziv se odbija i na strani klijenta i na strani servera. Alat
-      režima skladištenja (ha_config_set_automation) nije pogođen. Podrazumevano ISKLJUČENO;
-      stupa na snagu samo kada je opcija "Omogući uređivanje YAML konfiguracije" iznad
-      takođe uključena.
+    name: Dozvoli automatizaciju u paketskim fajlovima
+    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
+      prihvata yaml_path='automation' unutar paketskih fajlova. Kada je isključen,
+      poziv se odbija. Alat režima skladištenja (ha_config_set_automation) nije pogođen.
+      Podrazumevano ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje
+      YAML konfiguracije” iznad takođe uključeno.
   enable_yaml_packages_script:
-    name: Dozvoli skriptu u packages/*.yaml
-    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključeno,
-      ha_config_set_yaml prihvata yaml_path='script' unutar packages/*.yaml. Kada
-      je isključeno, poziv se odbija i na strani klijenta i na strani servera. Alat
-      režima skladištenja (ha_config_set_script) nije pogođen. Podrazumevano ISKLJUČENO;
-      stupa na snagu samo kada je opcija "Omogući uređivanje YAML konfiguracije" iznad
-      takođe uključena.
+    name: Dozvoli skriptu u paketskim fajlovima
+    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
+      prihvata yaml_path='script' unutar paketskih fajlova. Kada je isključen, poziv
+      se odbija. Alat režima skladištenja (ha_config_set_script) nije pogođen. Podrazumevano
+      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije”
+      iznad takođe uključeno.
   enable_yaml_packages_scene:
-    name: Dozvoli scenu u packages/*.yaml
-    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključeno,
-      ha_config_set_yaml prihvata yaml_path='scene' unutar packages/*.yaml. Kada je
-      isključeno, poziv se odbija i na strani klijenta i na strani servera. Alat režima
-      skladištenja (ha_config_set_scene) nije pogođen. Podrazumevano ISKLJUČENO; stupa
-      na snagu samo kada je opcija "Omogući uređivanje YAML konfiguracije" iznad takođe
-      uključena.
+    name: Dozvoli scenu u paketskim fajlovima
+    description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
+      prihvata yaml_path='scene' unutar paketskih fajlova. Kada je isključen, poziv
+      se odbija. Alat režima skladištenja (ha_config_set_scene) nije pogođen. Podrazumevano
+      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije”
+      iznad takođe uključeno.
   enable_lite_docstrings:
     name: Omogući lake docstring-ove alata (beta)
     description: 'Beta funkcija. Zamenjuje docstring-ove na 15 teških ha-mcp alata
@@ -205,27 +216,31 @@ configuration:
   enable_filesystem_tools:
     name: Omogući alate za fajl sistem (beta)
     description: 'Postavlja HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Omogućava direktan
-      pristup čitanju/pisanju datoteka u vaš fajl sistem Home Assistant-a. UPOZORENJE:
+      pristup čitanju/pisanju datoteka u sistem datoteka vašeg Home Assistant-a. UPOZORENJE:
       Ovo daje MCP serveru osetljiv direktan pristup datotekama vašeg sistema. Omogućite
-      samo ako verujete AI asistentu u vezi sa operacijama nad datotekama. Zahteva
-      ponovno pokretanje da bi stupilo na snagu. ZAHTEVA da glavni prekidač "Omogući
-      beta funkcije" iznad (i u veb interfejsu) bude uključen — u suprotnom se ova
-      podzastavica ignoriše u radu bez obzira na njenu vrednost ovde.'
+      samo ako imate poverenja u AI asistenta kada su u pitanju operacije sa datotekama.
+      Alati za direktan pristup datotekama možda neće dosledno poštovati opciju „Redact
+      Secrets” ili vidljivost entiteta, jer se smatraju alatima tipa „izlaz u nuždi”
+      (escape-hatch). Zahteva ponovno pokretanje da bi stupilo na snagu. ZAHTEVA da
+      glavni prekidač „Enable beta features” iznad (i u veb interfejsu) bude uključen
+      — u suprotnom se ova podopcija ignoriše u radu bez obzira na njenu vrednost
+      ovde.'
   enable_code_mode:
     name: Omogući prilagođeno okruženje alata (sandbox) (beta)
-    description: Beta funkcija. Omogućava ha_manage_custom_tool alat, koji omogućava
-      AI asistentima da kreiraju, pokreću, čuvaju i brišu prilagođeni Python kod u
-      bezbednom okruženju (sandbox) kada nijedan ugrađeni alat ne može da obradi zahtev.
-      Kod se izvršava u izolovani interpreter bez pristupa fajl sistemu ili proizvoljnom
-      mrežnom pristupu. Kod u sandbox-u može da poziva HA REST API (api_get/api_post),
-      šalje WebSocket komande (ws_send), poziva postojeće MCP alate (call_tool) ili
-      uklanja sačuvani alat (delete_saved_tool). Sačuvani alati se podrazumevano čuvaju
-      u /data/saved_tools.json tako da preživljavaju restartovanje aplikacije (add-on)
-      i vidljivi su svakom klijentu koji može da se poveže. Pogledajte docs/beta.md
-      za poznata ograničenja. Zahteva restartovanje da bi stupilo na snagu. ZAHTEVA
-      da glavni prekidač "Enable beta features" iznad (i u veb interfejsu) bude uključen
-      — u suprotnom se ovaj pod-flaj ignorisan u toku izvršavanja bez obzira na njegovu
-      vrednost ovde.
+    description: 'Beta funkcija: zahteva da glavni prekidač „Enable beta features”
+      bude uključen, kao i ponovno pokretanje da bi stupila na snagu. Omogućava alat
+      ha_manage_custom_tool, koji omogućava AI asistentima da kreiraju, pokreću, čuvaju
+      i brišu prilagođene Python alate kada nijedan ugrađeni alat ne može da reši
+      zahtev. Kod se izvršava u ograničenom, bezbednom okruženju (sandbox) bez sopstvenog
+      pristupa sistemu datoteka ili mreži. Same alatke imaju isti pristup koji HA-MCP
+      ima prema HA REST API-ju (api_get/api_post), WebSocket komandama (ws_send) i
+      postojećim MCP alatima (call_tool), i mogu da uklone sačuvani alat (delete_saved_tool).
+      Sačuvani alati se podrazumevano čuvaju u /data/saved_tools.json i vidljivi su
+      svakom klijentu koji može da se poveže. UPOZORENJE: Ovaj alat je namerno širok,
+      napravljen da radi kao izlaz u nuždi (escape hatch). Može skoro sve što i administrator
+      u Home Assistant korisničkom interfejsu, uključujući promenu HA-MCP podešavanja.
+      Nije predviđen za korišćenje bez nadzora. Pogledajte docs/beta.md za poznata
+      ograničenja.'
   enable_dashboard_screenshot:
     name: Omogući režim snimka ekrana kontrolne table (beta)
     description: 'Beta funkcija — isključena podrazumevano. Dodaje alat ha_get_dashboard_screenshot

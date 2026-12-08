@@ -41,6 +41,7 @@ from ha_mcp.tools.blueprint_sources import (
 
 from ._component_frames import drop_connection_on, held, older_component, pooled
 from ._core_setup import set_up_tools_entry
+from ._tool_errors import rejected_call_body
 
 _PATH = "user/motion.yaml"
 _BLUEPRINT_GET = "ha_mcp_tools/blueprint_get"
@@ -73,8 +74,10 @@ def _write_blueprint(config_dir: Path, domain: str, path: str, text: str) -> Pat
     return target
 
 
-def _installed(hass: HomeAssistant, text: str, path: str = _PATH) -> None:
-    """``text`` as an installed automation blueprint in Core's config directory."""
+async def _installed(hass: HomeAssistant, text: str, path: str = _PATH) -> None:
+    """``text`` as an installed automation blueprint in Core's config directory,
+    with the automation integration whose blueprint store the component reads."""
+    assert await async_setup_component(hass, "automation", {})
     _write_blueprint(Path(hass.config.config_dir), "automation", path, text)
 
 
@@ -333,7 +336,7 @@ class TestComponentTier:
     async def test_text_capability_serves_the_file_text_and_its_body(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
 
         found = await _resolve(component_core_client)
 
@@ -343,48 +346,23 @@ class TestComponentTier:
             "blueprint": {"name": "From Disk", "domain": "automation"}
         }
 
-    async def test_body_only_component_keeps_config_and_keeps_looking(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A component without ``blueprint_text`` (2.1.1) serves the parsed
-        body only: it is kept while the ladder finds the text somewhere else."""
-        older_component(monkeypatch, "blueprint_text")
-        await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML)
-
-        with _calls(core_client, socket) as calls:
-            found = await _resolve(core_client)
-
-        assert found.text == _FILE_YAML
-        assert found.source == "tools_entry"
-        assert found.config == {
-            "blueprint": {"name": "From Disk", "domain": "automation"}
-        }
-        assert calls.component_reads() == 1
-        assert [r["path"] for r in calls.tools_reads()] == [
-            f"blueprints/automation/{_PATH}"
-        ]
-
-    async def test_capability_miss_never_sends_the_command(
+    async def test_an_outdated_component_is_refused_and_never_sent_the_command(
         self,
         hass: HomeAssistant,
         component_core_client: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        older_component(monkeypatch, "blueprint_get", "blueprint_text")
-        _installed(hass, _FILE_YAML)
+        older_component(monkeypatch, "blueprint_get")
+        await _installed(hass, _FILE_YAML)
 
         with _calls(component_core_client, socket) as calls:
-            found = await _resolve(component_core_client)
+            body = await rejected_call_body(_resolve(component_core_client))
 
-        assert found.source is None
+        assert body["error"]["code"] == "COMPONENT_OUTDATED"
         assert calls.component_reads() == 0
 
+    @pytest.mark.legacy_component_fallback
     async def test_unknown_command_invalidates_the_cached_caps(
         self,
         hass: HomeAssistant,
@@ -393,7 +371,7 @@ class TestComponentTier:
     ) -> None:
         """A downgraded component must not keep routing to a dead command:
         Core answers ``unknown_command`` for one it no longer registers."""
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
         monkeypatch.delitem(hass.data["websocket_api"], _BLUEPRINT_GET)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)
         monkeypatch.setattr(blueprint_sources, "invalidate_caps", invalidated)
@@ -403,6 +381,7 @@ class TestComponentTier:
         assert found.text is None
         invalidated.assert_called_once_with(component_core_client)
 
+    @pytest.mark.legacy_component_fallback
     async def test_a_late_answer_keeps_the_cached_caps(
         self,
         hass: HomeAssistant,
@@ -413,7 +392,7 @@ class TestComponentTier:
         late (or with an error other than ``unknown_command``, the same branch)
         says nothing about whether the command still exists; dropping the caps
         would re-probe a component that never stopped advertising it."""
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)
         monkeypatch.setattr(blueprint_sources, "invalidate_caps", invalidated)
 
@@ -425,6 +404,7 @@ class TestComponentTier:
         assert found.text is None
         invalidated.assert_not_called()
 
+    @pytest.mark.legacy_component_fallback
     async def test_a_transport_failure_serves_metadata_only(
         self,
         hass: HomeAssistant,
@@ -434,7 +414,7 @@ class TestComponentTier:
     ) -> None:
         """The connection itself failing degrades, it does not raise, and keeps
         the capability."""
-        _installed(hass, _FILE_YAML)
+        await _installed(hass, _FILE_YAML)
         drop_connection_on(hass, _BLUEPRINT_GET, socket)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)
         monkeypatch.setattr(blueprint_sources, "invalidate_caps", invalidated)
@@ -457,26 +437,6 @@ class TestComponentTier:
         assert found.config is None
         assert found.warning is not None
         assert "could not be read or parsed" in found.warning
-
-    async def test_the_warning_goes_once_a_later_tier_supplies_text(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The warning says "returning metadata only"; it must not survive a
-        response that carries the file's contents, even ones that will not
-        parse. A body-only component cannot parse this file, so it returns no
-        body; the tools entry then reads its text."""
-        older_component(monkeypatch, "blueprint_text")
-        await set_up_tools_entry(hass)
-        _installed(hass, "key: [unclosed")
-
-        found = await _resolve(core_client)
-
-        assert found.text == "key: [unclosed"
-        assert found.config is None
-        assert found.warning is None
 
 
 # ------------------------------------------------------------- the source URL
@@ -599,7 +559,7 @@ class TestTierOrder:
     ) -> None:
         """The file on disk is the authoritative copy."""
         await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML, _URL_PATH)
+        await _installed(hass, _FILE_YAML, _URL_PATH)
         _embed(monkeypatch, Path(hass.config.config_dir))
         importer.get(_SOURCE_URL, text=_URL_YAML)
 
@@ -620,7 +580,7 @@ class TestTierOrder:
         importer: AiohttpClientMocker,
     ) -> None:
         await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML, _URL_PATH)
+        await _installed(hass, _FILE_YAML, _URL_PATH)
         importer.get(_SOURCE_URL, text=_URL_YAML)
 
         with _calls(core_client, socket) as calls:
@@ -631,18 +591,18 @@ class TestTierOrder:
         assert calls.tools_reads() == []
         assert calls.imports() == []
 
+    @pytest.mark.legacy_component_fallback
     async def test_tools_entry_beats_source_url(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
         importer: AiohttpClientMocker,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        older_component(monkeypatch, "blueprint_get", "blueprint_text")
         await set_up_tools_entry(hass)
-        _installed(hass, _FILE_YAML, _URL_PATH)
+        await _installed(hass, _FILE_YAML, _URL_PATH)
         importer.get(_SOURCE_URL, text=_URL_YAML)
+        drop_connection_on(hass, _BLUEPRINT_GET, socket)
 
         with _calls(core_client, socket) as calls:
             found = await _resolve(core_client, _URL_PATH, _SOURCE_URL)

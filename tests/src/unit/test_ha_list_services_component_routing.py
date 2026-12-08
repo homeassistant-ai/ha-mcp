@@ -157,6 +157,7 @@ async def test_without_the_component_uses_legacy_fetches(
     assert not _services_list_frames(sent)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_unknown_command_invalidates_and_falls_back(
     client: HomeAssistantClient,
     component: HomeAssistantClient,
@@ -181,6 +182,7 @@ async def test_unknown_command_invalidates_and_falls_back(
     invalidated.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_command_error_falls_back_and_keeps_the_capability(
     client: HomeAssistantClient,
     component: HomeAssistantClient,
@@ -206,6 +208,7 @@ async def test_command_error_falls_back_and_keeps_the_capability(
     invalidated.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_connection_error_falls_back_to_legacy(
     client: HomeAssistantClient,
     component: HomeAssistantClient,

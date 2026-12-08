@@ -86,16 +86,21 @@ configuration:
       defecto. Requiere reiniciar para que surta efecto.
   redact_secrets:
     name: Redactar secretos
-    description: Elimina información confidencial de las respuestas de las herramientas
-      antes de que lleguen al asistente de IA. Las opciones de la aplicación (complemento)
-      y los campos de integración marcados como contraseñas se reemplazan por un marcador
-      de establecido/vacío (para que se pueda responder a "¿está configurada esta
-      credencial?"), y en las respuestas de otras herramientas se eliminan los valores
-      confidenciales que el servidor ya ha visto (se omiten los valores de menos de
-      6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados
-      no relacionados). No se detectan otros campos, excepto las claves privadas en
-      las opciones de la aplicación y los nombres de opciones de la aplicación enumerados
-      a continuación. Desactivado por defecto.
+    description: 'Elimina los secretos de las respuestas de las herramientas antes
+      de que lleguen al asistente de IA. Estos se reemplazan con un marcador de establecido/vacío
+      (para que se pueda responder a "¿está configurada esta credencial?"): opciones
+      de app (complemento) y campos de integración marcados como contraseñas, claves
+      privadas en opciones de app, los nombres de opciones de app enumerados a continuación,
+      ids de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
+      No se detecta ningún otro secreto. Una contraseña o clave redactada de este
+      modo también se elimina de todas las respuestas de herramientas posteriores
+      (se omiten los valores de menos de 6 caracteres, ya que reemplazar fragmentos
+      diminutos corrompería resultados no relacionados). Las herramientas de acceso
+      directo a archivos pueden no respetar de manera consistente la ocultación de
+      secretos o la visibilidad de entidades, ya que se consideran herramientas de
+      tipo vía de escape. Una lectura de archivos devuelve el texto del archivo tal
+      como está almacenado, incluidos los ids de webhook, menos las contraseñas y
+      claves que el servidor ya haya redactado. Desactivado de manera predeterminada.'
   redact_app_option_keys:
     name: Claves adicionales de opciones de aplicación para ocultar
     description: Nombres de opciones de la aplicación (complemento) para ocultar como
@@ -105,6 +110,12 @@ configuration:
       para limitarlo a una sola aplicación. Nombrar un grupo de opciones abarca todas
       las opciones que contiene. Se usa solo mientras la opción Redactar secretos
       esté activada. Vacío por defecto.
+  legacy_component_fallback:
+    name: Alternativa para componentes heredados
+    description: 'Cuando el componente ha_mcp_tools está instalado pero desactualizado
+      o falla un comando, recurre a las rutas para instalaciones sin el componente
+      en lugar de devolver un error. Desactivado por defecto: actualiza el componente
+      en su lugar. No tiene efecto en el servidor dentro de Home Assistant.'
   ipv6_allowed_networks:
     name: Redes IPv6 adicionales permitidas
     description: 'Los clientes IPv6 llegan al puerto propio de este servidor solo

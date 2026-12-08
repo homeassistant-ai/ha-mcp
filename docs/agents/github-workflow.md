@@ -99,9 +99,11 @@ adequate author testing solely to satisfy this requirement.
    keep the PR unready for merge. Static review, green CI, or a checked box
    without supporting evidence does not satisfy the requirement. The exception
    is behavior that needs hardware neither the dev environment nor an emulator
-   provides (a Zigbee radio, for example): a maintainer may accept tests on the
-   real Core integration for it, and the Testing section records what was not
-   live-tested and why.
+   provides: a maintainer may accept tests on the real Core integration for
+   it, and the Testing section records what was not live-tested and why.
+   Something the dev environment lacks but can be given is not such hardware:
+   its [radio emulators](../dev-ha-env.md#radios-without-hardware) cover
+   Z-Wave, Zigbee, Matter and a Thread border router.
 5. Clean up test resources and cancel a dev-environment run when finished.
 
 Reviewers without live access can assess live evidence supplied by the author
@@ -228,8 +230,15 @@ The permission, worktree, draft, testing, scope, and completion rules are in
 `pr.yml` (unit tests, lint, E2E validation and the required gates),
 `codeql-quality.yml` and `performance-tests.yml` run only for pull requests
 that target `master`; HAOS E2E and a few path-filtered
-workflows run for any base. Open a stacked pull request against `master` and
-say in its body which pull request must merge first.
+workflows run for any base. A pull request of a GitHub stack counts as
+targeting the stack's base: open stacked pull requests as a stack on `master`
+(each one based on the branch below it, linked with `gh stack` or the Stacks
+API), so these workflows and `master`'s rules run on every one of them, and
+say in each body which pull request must merge first. Merging a stacked pull
+request merges the ones below it with it, and needs a linear history between
+the branches. A stack needs every branch in this repository, so a contributor
+working from a fork opens each stacked pull request against `master` instead
+and names in its body the pull request that must merge first.
 
 Before recommending merge, verify the current head, applicable live-testing
 evidence, the complete required-check state, and the review-thread state. Post
@@ -356,6 +365,12 @@ httpx). Fast Checks compare the lock with that file on every pull request
 (they warn instead when the file is unreachable). Dependabot ignores the
 runtime dependencies Core pins exactly and the integration pins, since a bump
 of one would only fail that check or the unit tests.
+
+The dev webhook proxy's Python base digest update runs
+`python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh`,
+which raises the dev app's version, as its version guard requires, and adds the
+release-notes entry; it commits only the dev `config.yaml`, `manifest.json`
+and `CHANGELOG.md`. The stable proxy's base moves only through promotion.
 
 Renovate moves those pins only to stable releases. `pr.yml`'s
 `Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta

@@ -9,7 +9,6 @@ import voluptuous as vol
 from ..const import CHANNEL_DEV, CHANNEL_STABLE
 from .constants import (
     ALL_SEARCH_TYPES,
-    BLUEPRINT_DOMAINS,
     CALL_SERVICE_DEFAULT_TIMEOUT,
     CALL_SERVICE_MAX_TIMEOUT,
     DEFAULT_LIMIT,
@@ -177,7 +176,8 @@ def _states_schema() -> dict[Any, Any]:
 def _blueprint_get_schema() -> dict[Any, Any]:
     return {
         vol.Required("type"): WS_BLUEPRINT_GET,
-        vol.Required("domain"): vol.In(BLUEPRINT_DOMAINS),
+        # Any string: the read answers only for a domain Core keeps blueprints for.
+        vol.Required("domain"): str,
         vol.Required("path"): str,
     }
 

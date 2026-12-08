@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiohasupervisor.models.addons import AddonsConfigValidate
 from homeassistant.components.homeassistant import async_set_stop_handler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
@@ -585,6 +586,9 @@ class TestSweepWarningsShape:
                     options={"log_level": "info"},
                     schema=[{"name": "log_level", "required": False, "type": "str"}],
                 ),
+                ("post", "/addons/test_addon/options/validate"): AddonsConfigValidate(
+                    message="", valid=True, pwned=False
+                ).to_dict(),
                 ("post", "/addons/test_addon/options"): {},
             },
         )

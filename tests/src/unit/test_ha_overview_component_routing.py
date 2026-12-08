@@ -30,7 +30,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools import websocket_api as component_ws_api
-from custom_components.ha_mcp_tools.websocket_api import system as component_system
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import (
@@ -174,31 +173,6 @@ class TestRouting:
         assert _total(spies) == 0
         assert _overview_frames(sent) == 1
 
-    async def test_a_component_without_child_device_semantics_uses_legacy(
-        self,
-        client: HomeAssistantClient,
-        component: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A component predating the child-device fix advertises ``overview``
-        but cannot authorize its device-registry slices."""
-        monkeypatch.setattr(
-            component_system,
-            "CAPABILITIES",
-            [
-                c
-                for c in component_system.CAPABILITIES
-                if c != "device_registry_child_semantics"
-            ],
-        )
-
-        with sent_commands(socket) as sent:
-            _, spies = await _overview(client)
-
-        assert _total(spies) > 0
-        assert _overview_frames(sent) == 0
-
     async def test_caps_probed_once_across_overviews(
         self,
         client: HomeAssistantClient,
@@ -227,6 +201,7 @@ class TestRouting:
 
 @pytest.mark.usefixtures("unfiltered")
 class TestFallbacks:
+    @pytest.mark.legacy_component_fallback
     async def test_unknown_command_falls_back_silently(
         self,
         hass: HomeAssistant,
@@ -247,6 +222,7 @@ class TestFallbacks:
         assert sent.count("repairs/list_issues") == 1
         assert not any(_FELL_BACK in w for w in resp.get("warnings", []))
 
+    @pytest.mark.legacy_component_fallback
     async def test_command_timeout_falls_back_with_warning(
         self,
         hass: HomeAssistant,
@@ -262,6 +238,7 @@ class TestFallbacks:
         states.assert_awaited_once()
         assert _fell_back(resp, "component overview path failed")
 
+    @pytest.mark.legacy_component_fallback
     async def test_connection_drop_falls_back_with_warning(
         self,
         hass: HomeAssistant,
@@ -279,6 +256,7 @@ class TestFallbacks:
         states.assert_awaited_once()
         assert _fell_back(resp, "component overview connection error")
 
+    @pytest.mark.legacy_component_fallback
     async def test_a_degraded_slice_falls_back_with_warning(
         self,
         hass: HomeAssistant,

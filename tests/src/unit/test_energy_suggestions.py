@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.components.frontend.storage import UserStore, async_user_store
@@ -196,6 +197,28 @@ async def test_a_power_sensor_built_from_a_meter_does_not_hide_it(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
+async def test_a_failing_suggestions_command_says_to_update_the_component(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The component failing its suggestions command keeps the read and tells
+    the user to update the component."""
+    await _meters(hass, hass_storage)
+    monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=None))
+
+    result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
+        mode="get", include_suggestions=True
+    )
+
+    assert result["config"]["device_consumption"]
+    assert result["energy_suggestions"]["status"] == "unavailable"
+    assert COMPONENT_VIA_MARKETPLACE in result["energy_suggestions"]["reason"]
+
+
+@pytest.mark.usefixtures("fresh_card_state")
 async def test_a_timed_out_read_leaves_the_users_frontend_data_loading(
     recorder_mock: Recorder,
     hass: HomeAssistant,
@@ -229,6 +252,6 @@ async def test_a_timed_out_read_leaves_the_users_frontend_data_loading(
         loaded = await browser
 
     assert result["energy_suggestions"]["status"] == "unavailable"
-    assert COMPONENT_VIA_MARKETPLACE in result["energy_suggestions"]["reason"]
+    assert "Timeout" in result["energy_suggestions"]["reason"]
     assert loaded.data == {}
     assert (await async_user_store(hass, hass_admin_user.id)).data == {}

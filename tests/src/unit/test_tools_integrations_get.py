@@ -38,7 +38,6 @@ from pytest_homeassistant.common import (
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.diagnostics_helpers import fetch_integration_diagnostics
-from ha_mcp.tools.integration_schema import fetch_options_schema
 from ha_mcp.tools.tools_integrations import (
     IntegrationTools,
     fetch_entry_options_with_status,
@@ -420,16 +419,3 @@ async def test_an_options_flow_core_cannot_start_is_an_unread_probe(
 
     assert read == ({}, False)
     abort.assert_not_awaited()
-
-
-async def test_an_unread_options_schema_is_a_warning_not_empty_options(
-    core_client: HomeAssistantClient, probe_entry: ProbeEntry
-) -> None:
-    """#1575: a failed schema probe must not pass off as ``options: {}``."""
-    entry = probe_entry(None, {"kept": 1})
-    resp: dict[str, Any] = {"entry": {"options": {}}}
-
-    await fetch_options_schema(core_client, entry.entry_id, resp)
-
-    assert "options_schema" not in resp
-    assert entry.entry_id in resp["warnings"][0]

@@ -58,23 +58,6 @@ def flows_of_domain(
     return [flow for flow in flows if domain is None or flow.get("handler") == domain]
 
 
-async def progress_record(client: Any, flow_id: str) -> dict[str, Any] | None:
-    """A flow Core lists in progress, in ``flow_record``'s shape; ``None`` when
-    Core does not list it (a user or reconfigure flow, or one that ended) or
-    the read failed."""
-    flows = await read_flows_in_progress(client)
-    flow = next((f for f in flows or [] if f.get("flow_id") == flow_id), None)
-    if flow is None:
-        return None
-    context = _context(flow)
-    return {
-        "found": True,
-        "handler": flow.get("handler"),
-        "source": context.get("source"),
-        "entry_id": context.get("entry_id"),
-    }
-
-
 def reject_ignore_conflicts(
     domain: str | None, flow_id: str | None, others: dict[str, Any]
 ) -> None:

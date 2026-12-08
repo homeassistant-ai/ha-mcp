@@ -39,10 +39,7 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_config_entries import WS_CONFIG_ENTRIES
-from ha_mcp.tools.tools_integrations import (
-    IntegrationTools,
-    fetch_entry_options_with_status,
-)
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from ._component_core import ws_result
 from ._mock_flow_integration import options_only_config_flow
@@ -170,6 +167,8 @@ async def test_subentries_are_their_identity_rows_without_data(
     # Lifted off the entry, not left nested in it.
     assert "subentries" not in resp["entry"]
     assert made == []
+    # The tool that edits them is named once, beside the rows.
+    assert "ha_config_set_helper" in resp["subentries_note"]
 
 
 async def test_the_list_carries_each_entrys_options(
@@ -241,21 +240,18 @@ class _OptionsWithADefault(OptionsFlow):
 
 
 async def test_options_are_the_stored_ones_not_the_forms_defaults(
-    hass: HomeAssistant, client: HomeAssistantClient, tools: IntegrationTools
+    hass: HomeAssistant, tools: IntegrationTools
 ) -> None:
-    """The tool documents this: a field never set is absent, where the options
-    flow's form, which the legacy read uses, shows its default."""
+    """The tool documents this: a field never set is absent, though the
+    options flow's form shows a default for it."""
     mock_integration(hass, MockModule(_FLOW_DOMAIN))
     mock_platform(hass, f"{_FLOW_DOMAIN}.config_flow")
     with mock_config_flow(_FLOW_DOMAIN, options_only_config_flow(_OptionsWithADefault)):
         entry = _entry(hass, domain=_FLOW_DOMAIN, options={"scan_interval": 30})
 
         resp = await tools.ha_get_integration(entry_id=entry.entry_id)
-        from_form, read = await fetch_entry_options_with_status(client, entry.entry_id)
 
     assert resp["entry"]["options"] == {"scan_interval": 30}
-    assert read is True
-    assert from_form == {"scan_interval": 30, "enabled": True}
 
 
 # Stored options with nested dicts (issue #2538).

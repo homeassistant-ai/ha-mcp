@@ -1,19 +1,30 @@
 """E2E: ha_set_integration(domain=...) without config reads a setup form.
 
 A new flow without config starts the domain's config flow and submits
-nothing: the first step comes back open with its flow_id (the form's fields,
-or a menu's menu_options), and flow_id with menu_choice or abort=True
-continues or ends it. A flow Core aborts raises with Core's own reason text,
-read here from Core's translations the way the frontend looks it up (the
-abort's translation_domain, else the handler). An entry_id alone opens the
-entry's options flow the same way; with subentry_type it describes (and
-aborts) a config subentry flow.
+nothing: Core's first step comes back open with its flow_id, and flow_id with
+menu_choice or abort=True continues or ends it. A flow Core aborts raises
+with Core's reason, and, where Core's own flow tool formats the step (through
+the component), its text, read here from Core's translations the way the
+frontend looks it up (the abort's translation_domain, else the handler). An
+entry_id alone opens the entry's options flow the same way;
+ha_get_integration(include_flow="subentry") previews (and aborts) a config
+subentry flow.
 """
+
+from typing import Any
 
 import pytest
 
 from ...utilities.assertions import MCPAssertions, safe_call_tool
 from ...utilities.forecast_solar import create_forecast_solar_entry
+from ...utilities.topology import component_surface_available
+
+
+def _fields(step: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """A form's fields by name: Core's formatted ``fields``, or its raw REST
+    ``data_schema`` without the component."""
+    fields = step.get("fields") or step.get("data_schema") or []
+    return {f["name"]: f for f in fields}
 
 
 async def _config_strings(
@@ -58,28 +69,27 @@ class TestIntegrationSetupSchema:
                     {"domain": "group", "flow_id": flow_id, "abort": True},
                 )
 
-        assert menu["flow_type"] == "menu"
-        assert "light" in menu["menu_options"]
+        assert menu["step"]["type"] == "menu"
+        assert "light" in menu["step"]["menu_options"]
         assert light["flow_id"] == flow_id
-        assert light["flow_type"] == "form"
-        assert light["step_id"] == "light"
-        fields = {f["name"]: f for f in light["fields"]}
+        assert (light["step"]["type"], light["step"]["step_id"]) == ("form", "light")
+        fields = _fields(light["step"])
         assert "entities" in fields
-        assert fields["all"]["description"] == expected_all
+        if component_surface_available():
+            assert fields["all"]["description"] == expected_all
 
     async def test_single_instance_setup_flow_returns_cores_abort_text(
         self, mcp_client, ha_client
     ):
         """sun is already set up in the test instance, so Core aborts its flow;
-        the error carries Core's reason text."""
+        the error carries Core's reason, and its text where Core's own flow
+        tool formats the step."""
         async with MCPAssertions(mcp_client) as mcp:
             entries = await mcp.call_tool_success(
                 "ha_get_integration", {"domain": "sun"}
             )
             assert entries["entries"], "the test instance must have a sun entry"
-            data = await mcp.call_tool_failure(
-                "ha_set_integration", {"domain": "sun"}, expected_error="Flow aborted"
-            )
+            data = await mcp.call_tool_failure("ha_set_integration", {"domain": "sun"})
 
         # Core's own abort for the same request names where its text lives.
         core_abort = await ha_client.start_config_flow("sun")
@@ -90,8 +100,9 @@ class TestIntegrationSetupSchema:
             f"component.{text_domain}.config.abort.{core_abort['reason']}"
         ]
 
-        assert data["details"]["reason"] == core_abort["reason"]
-        assert data["reason_text"] == expected
+        assert data["reason"] == core_abort["reason"]
+        if component_surface_available():
+            assert data["description"] == expected
 
     async def test_an_entry_alone_reads_its_options_form(self, mcp_client):
         """The demo entry's options flow opens with form options_1; the flow
@@ -122,29 +133,35 @@ class TestIntegrationSetupSchema:
                         },
                     )
 
-        assert data["flow_type"] == "form"
-        assert data["step_id"] == "options_1"
-        assert "bool" in {f["name"] for f in data["fields"]}
+        assert (data["step"]["type"], data["step"]["step_id"]) == ("form", "options_1")
+        assert "bool" in _fields(data["step"])
         assert "entry" not in data
         # Only an open flow can be aborted.
         assert aborted and aborted.get("success") is True, aborted
 
+    @pytest.mark.component_topology
     async def test_unknown_domain_fails_the_setup_form(self, mcp_client):
-        """A domain Core has no config flow for has no setup form to describe."""
+        """A domain Core has no config flow for has no setup form to describe.
+        Core's flow tool names the domain; its REST route answers 404 without
+        it."""
+        formatted = component_surface_available()
         async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
+            failed = await mcp.call_tool_failure(
                 "ha_set_integration",
                 {"domain": "no_such_integration_xyz"},
-                expected_error="no_such_integration_xyz",
+                expected_error="no_such_integration_xyz" if formatted else None,
             )
+        if not formatted:
+            assert failed["core_error"]["status_code"] == 404, failed
 
     @pytest.mark.slow
     @pytest.mark.flaky(reruns=2, reruns_delay=10)
-    async def test_subentry_schema_gives_cores_abort_text_and_the_reconfigure_form(
+    async def test_a_subentry_preview_gives_cores_abort_and_the_reconfigure_form(
         self, mcp_client, ha_client
     ):
         """Forecast.Solar: a second plane needs an API key, so Core aborts that
-        subentry flow; the existing plane's reconfigure flow opens with a form."""
+        subentry flow and the preview is Core's abort; the existing plane's
+        reconfigure flow opens with a form."""
         flow_done = await create_forecast_solar_entry(ha_client)
         assert flow_done.get("type") == "create_entry", flow_done
         entry_id = flow_done["result"]["entry_id"]
@@ -169,7 +186,7 @@ class TestIntegrationSetupSchema:
                     "ha_get_integration",
                     {
                         "entry_id": entry_id,
-                        "include_subentry_schema": True,
+                        "include_flow": "subentry",
                         "subentry_type": "plane",
                     },
                 )
@@ -177,15 +194,7 @@ class TestIntegrationSetupSchema:
                     "ha_get_integration",
                     {
                         "entry_id": entry_id,
-                        "include_subentry_schema": True,
-                        "subentry_type": "plane",
-                        "subentry_id": planes[0]["subentry_id"],
-                    },
-                )
-                described_plane = await mcp.call_tool_success(
-                    "ha_set_integration",
-                    {
-                        "entry_id": entry_id,
+                        "include_flow": "subentry",
                         "subentry_type": "plane",
                         "subentry_id": planes[0]["subentry_id"],
                     },
@@ -197,17 +206,10 @@ class TestIntegrationSetupSchema:
                 {"target": entry_id, "confirm": True},
             )
 
-        add_schema = second_plane["subentry_schema"]
-        assert add_schema["aborted"] == reason
-        assert add_schema["reason_text"] == expected
-        assert "fields" not in add_schema
-        edit_schema = existing_plane["subentry_schema"]
-        assert edit_schema["flow_type"] == "form"
-        assert edit_schema["step_id"] == "reconfigure"
-        assert edit_schema["fields"]
-        # ha_set_integration(subentry_type=...) reads the same form.
-        described = described_plane["subentry_schema"]
-        assert (described["flow_type"], described["step_id"]) == ("form", "reconfigure")
-        assert [f["name"] for f in described["fields"]] == [
-            f["name"] for f in edit_schema["fields"]
-        ]
+        add_step = second_plane["flow_preview"]
+        assert (add_step["type"], add_step["reason"]) == ("abort", reason)
+        if component_surface_available():
+            assert add_step["description"] == expected
+        edit_form = existing_plane["flow_preview"]
+        assert (edit_form["type"], edit_form["step_id"]) == ("form", "reconfigure")
+        assert _fields(edit_form)

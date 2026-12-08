@@ -24,7 +24,6 @@ from ha_mcp.tools.automation_registry_details import (
 )
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
 
-from ._component_frames import older_component
 from ._config_dir_yaml import setup_from_configuration, write_config_files
 
 _BLUEPRINT_PATH = "ha_mcp_test/flash.yaml"
@@ -103,19 +102,6 @@ async def test_without_the_component_the_repair_issue_answers(
     core_client: HomeAssistantClient,
 ) -> None:
     got = await _get(core_client, "failing")
-
-    _assert_failed_blueprint(got)
-    assert got["warnings"] == [REFERENCES_OMITTED_WITHOUT_COMPONENT]
-
-
-async def test_a_component_without_the_script_lookup_is_not_asked_for_it(
-    monkeypatch: pytest.MonkeyPatch, component_core_client: HomeAssistantClient
-) -> None:
-    """A released component's lookup refuses ``domain``; the server takes the
-    registry and repairs commands instead."""
-    older_component(monkeypatch, "script_lookup")
-
-    got = await _get(component_core_client, "failing")
 
     _assert_failed_blueprint(got)
     assert got["warnings"] == [REFERENCES_OMITTED_WITHOUT_COMPONENT]

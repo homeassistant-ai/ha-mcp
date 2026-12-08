@@ -14,6 +14,7 @@ and transitions are Core's.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from typing import Any
@@ -40,8 +41,9 @@ from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.ws_waiters import wait_for_state_change
 
 from ._command_faults import dropped_on, pooled_socket, received
+from ._component_frames import BOTH_SETTINGS
 from ._switched_states import UNAVAILABLE, Devices, set_up_devices
-from ._tool_errors import error_of
+from ._tool_errors import error_of, rejected_call_body
 
 CALL_SERVICE = "ha_mcp_tools/call_service"
 NOT_PROOF = "does NOT prove"
@@ -334,12 +336,16 @@ async def test_without_the_component_the_call_is_one_rest_post(
     post.assert_awaited_once()
 
 
-async def test_a_downgraded_component_is_dropped_and_the_call_posted_once(
+@BOTH_SETTINGS
+async def test_a_downgraded_component_is_dropped_and_told_to_update(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     devices: Devices,
     monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
 ) -> None:
+    """The component lost the command: update it, or with the setting on, the
+    call (which never ran) is posted once."""
     assert await get_component_caps(component_core_client) is not None
     monkeypatch.delitem(hass.data["websocket_api"], CALL_SERVICE)
 
@@ -347,36 +353,46 @@ async def test_a_downgraded_component_is_dropped_and_the_call_posted_once(
         patch.object(tools_service, "invalidate_caps", wraps=invalidate_caps) as drop,
         _rest(component_core_client) as (post, _),
     ):
-        resp = await _tools(component_core_client).ha_call_service(
-            domain="light", service="turn_on", entity_id="light.a"
-        )
+        resp = await _outcome(component_core_client)
 
-    assert resp["success"] is True
-    post.assert_awaited_once()
     drop.assert_called_once_with(component_core_client)
-    assert len(devices.calls) == 1
+    if fallback:
+        assert resp["success"] is True
+        post.assert_awaited_once()
+        assert len(devices.calls) == 1
+    else:
+        assert resp["error"]["code"] == "COMPONENT_OUTDATED"
+        post.assert_not_awaited()
+        assert devices.calls == []
 
 
-async def test_a_call_core_refuses_through_the_frame_is_posted_once(
-    component_core_client: HomeAssistantClient, devices: Devices
+@BOTH_SETTINGS
+async def test_a_call_core_refuses_through_the_frame_is_its_error(
+    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
 ) -> None:
-    """The service raised inside the component, before it changed anything:
-    the REST POST is the call's first and only landing."""
+    """The service raised inside the component, which may have changed
+    something first: the refusal is the call's error, never posted again, with
+    the setting on too."""
     devices.behaviour["light.a"] = "fail_once"
 
     with _rest(component_core_client) as (post, _):
-        resp = await _tools(component_core_client).ha_call_service(
-            domain="light", service="turn_on", entity_id="light.a"
+        body = await rejected_call_body(
+            _tools(component_core_client).ha_call_service(
+                domain="light", service="turn_on", entity_id="light.a"
+            )
         )
 
-    assert (resp["success"], resp["verified_state"]) == (True, "on")
-    post.assert_awaited_once()
-    assert len(devices.calls) == 2
+    assert body["service"] == "turn_on"
+    post.assert_not_awaited()
+    assert len(devices.calls) == 1
 
 
-async def test_a_socket_that_cannot_connect_sends_one_rest_post(
-    component_core_client: HomeAssistantClient, devices: Devices
+@BOTH_SETTINGS
+async def test_a_socket_that_cannot_connect_fails_or_sends_one_rest_post(
+    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
 ) -> None:
+    """The call never reached the component: the error, or with the setting on
+    the call's first and only landing by REST."""
     assert await get_component_caps(component_core_client) is not None
     await websocket_manager.disconnect()
 
@@ -388,17 +404,14 @@ async def test_a_socket_that_cannot_connect_sends_one_rest_post(
         ),
         _rest(component_core_client) as (post, _),
     ):
-        resp = await _tools(component_core_client).ha_call_service(
-            domain="light", service="turn_on", entity_id="light.a"
-        )
+        resp = await _outcome(component_core_client)
 
-    assert resp["success"] is True
-    post.assert_awaited_once()
-    assert len(devices.calls) == 1
+    _never_ran_once(resp, post, devices, fallback=fallback)
 
 
-async def test_a_frame_never_sent_falls_to_one_rest_post(
-    component_core_client: HomeAssistantClient, devices: Devices
+@BOTH_SETTINGS
+async def test_a_frame_never_sent_fails_or_falls_to_one_rest_post(
+    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
 ) -> None:
     assert await get_component_caps(component_core_client) is not None
     socket = await pooled_socket(component_core_client)
@@ -411,13 +424,36 @@ async def test_a_frame_never_sent_falls_to_one_rest_post(
         ),
         _rest(component_core_client) as (post, _),
     ):
-        resp = await _tools(component_core_client).ha_call_service(
+        resp = await _outcome(component_core_client)
+
+    _never_ran_once(resp, post, devices, fallback=fallback)
+
+
+async def _outcome(client: HomeAssistantClient) -> dict[str, Any]:
+    """Turn ``light.a`` on: the result, or the rejection's body."""
+    try:
+        result: dict[str, Any] = await _tools(client).ha_call_service(
             domain="light", service="turn_on", entity_id="light.a"
         )
+    except ToolError as exc:
+        body: dict[str, Any] = json.loads(str(exc))
+        return body
+    return result
 
-    assert resp["success"] is True
-    post.assert_awaited_once()
-    assert len(devices.calls) == 1
+
+def _never_ran_once(
+    resp: dict[str, Any], post: AsyncMock, devices: Devices, *, fallback: bool
+) -> None:
+    """A call the component never received: the component's error, or with the
+    setting on exactly one REST landing."""
+    if fallback:
+        assert resp["success"] is True
+        post.assert_awaited_once()
+        assert len(devices.calls) == 1
+    else:
+        assert resp["component_path"] == CALL_SERVICE
+        post.assert_not_awaited()
+        assert devices.calls == []
 
 
 async def test_a_socket_that_drops_after_the_send_is_partial_and_never_posted(

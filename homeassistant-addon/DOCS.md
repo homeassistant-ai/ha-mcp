@@ -47,6 +47,8 @@ Full features and documentation: https://github.com/homeassistant-ai/ha-mcp
 
 5. **Configure your AI client** using one of the options below
 
+To let `ha_manage_app` use another app's web UI (for example File editor or Terminal & SSH), also install the HA-MCP integration from the Marketplace: Supervisor opens Ingress sessions for Home Assistant, not for apps, so the app reaches them through the integration. Without it, `ha_manage_app` can still reach an app's own exposed port.
+
 ---
 
 ## Client Configuration
@@ -375,7 +377,7 @@ Text that is added to the MCP server instructions, which every AI assistant rece
 
 Keep it short: every client receives the whole text on each connection, and it adds to that client's context. Do not put secrets in it, since every connected client can read it.
 
-When empty, nothing is added. It is meant to be set by you — through this option, the web settings UI or the `HAMCP_CUSTOM_INSTRUCTIONS` env var — so it carries the same trust as your own client instructions or memory files. The developer tools refuse to change it. An agent that can edit this app's options (for example through `ha_manage_app`) could still change it, so restrict that tool with a security policy if that matters to you. Some MCP clients do not pass server instructions to the model, so check that yours does.
+When empty, nothing is added. It is meant to be set by you — through this option, the web settings UI or the `HAMCP_CUSTOM_INSTRUCTIONS` env var — so it carries the same trust as your own client instructions or memory files. The developer tools refuse to change it. An agent that can edit this app's options (for example through `ha_manage_app` on a server running outside this app; the app's own server refuses) could still change it, so restrict that tool with a security policy if that matters to you. Some MCP clients do not pass server instructions to the model, so check that yours does.
 
 Requires app restart to take effect; clients see the new text after they reconnect.
 
@@ -481,11 +483,12 @@ read_only_mode: true
 
 Redacts secrets from tool responses before they reach the AI assistant. When enabled:
 
-- **App (add-on) options** (`ha_get_app`, `ha_manage_app`): any option value whose app schema marks it `format: password` is replaced with `<redacted: set>` or `<redacted: empty>` — so "is this credential configured at all?" stays answerable without disclosing the value.
-- **Integration options** (`ha_get_integration`): only an entry's options flow marks which fields are passwords, and a read does not open that flow, because opening it runs the integration's own code. So a read replaces every option value of an entry that has an options flow. With `include_schema=True` the flow is opened and only the fields it marks with a password selector get that treatment, including each field's `current` value. Stored option values are checked against the flow's first form only, so a password field that only a later form declares is not detected in them.
-- **All other tool responses** (logs, file reads, diagnostics, etc.): occurrences of secret values the server has already seen on the surfaces above are scrubbed to `<redacted>`.
+- **App (add-on) options** (`ha_get_app`, `ha_manage_app`): any option value whose app schema marks it `format: password` is replaced with `<redacted: set>` or `<redacted: empty>` — so "is this credential configured at all?" stays answerable without disclosing the value. Supervisor's check of the saved options (`ha_get_app(include=["options_check"])`) quotes a value that fails the app's schema; a secret option value is replaced in that message as well, whatever its length.
+- **Integration options** (`ha_get_integration`): only an entry's options flow marks which fields are passwords, and a read does not open that flow, because opening it runs the integration's own code. So a read replaces every option value of an entry that has an options flow. With `include_flow="options"` the flow is opened and only the fields it marks with a password selector get that treatment, including each field's value in the previewed form. Stored option values are checked against the flow's first form only, so a password field that only a later form declares is not detected in them.
+- **Webhook ids and the backup encryption key**: whoever knows a webhook trigger's `webhook_id` can run its automation, and the automatic-backup settings' `create_backup.password` is the backup encryption key. Each is replaced with `<redacted: set>` where a tool response holds it as that field: in automation and script configs, traces, search results, per-edit backups, Home Assistant's list of registered webhooks (`webhook/list`), Home Assistant Cloud's webhook links (the `cloudhooks` of `cloud/status`), and `backup/config/info` sent as a `ws_command`. When a template builds a webhook id from the trigger variables, the config's trigger variables are redacted as well; a trace redacts a variable only when it equals the webhook id that fired, so a variable the template changes on its way into the id stays readable there. A config built from a blueprint holds a webhook id as an input, so Home Assistant renders the blueprint to find those inputs; when it cannot render it, or the blueprint builds the id from a template, every input value of that config is redacted and `warnings` says so.
+- **All other tool responses** (logs, file reads, diagnostics, etc.): occurrences of the passwords and keys the server has already seen on the surfaces above are scrubbed to `<redacted>`. Webhook ids are not part of this scrub, since a readable one such as `doorbell` would also hide `binary_sensor.doorbell`.
 
-Redaction is schema-driven — fields not marked as passwords by their schema are not detected and are returned as-is until the value scrub has seen them. Two exceptions: app option values holding a private key, and app options named in [`redact_app_option_keys`](#redact_app_option_keys). The value scrub skips secrets shorter than 6 characters (replacing tiny fragments would corrupt unrelated output). Writes through `ha_manage_app` keep working with partial updates (merging uses the real current options server-side), and submitting a redaction marker as a value is rejected so a redacted read can never be written back into a live config.
+App and integration fields not marked as passwords by their schema are not detected and are returned as-is until the value scrub has seen them. Two exceptions: app option values holding a private key, and app options named in [`redact_app_option_keys`](#redact_app_option_keys). Direct file access tools (`ha_list_files`, `ha_read_file`, `ha_write_file`, `ha_delete_file`, `ha_config_get_yaml`, `ha_config_set_yaml`) may not honor `redact_secrets` or entity visibility consistently, as they are considered escape-hatch style tools: file text is returned as stored, webhook ids included, and only the passwords and keys the server has already seen are scrubbed from it. The value scrub skips secrets shorter than 6 characters (replacing tiny fragments would corrupt unrelated output). Writes through `ha_manage_app` keep working with partial updates (merging uses the real current options server-side), and submitting a redaction marker as a value is rejected so a redacted read can never be written back into a live config. An automation or script config and `ws_command` data carrying a marker are rejected too, whether `redact_secrets` is on or off; `python_transform` edits the stored config with its real values.
 
 **When to enable:**
 - App or integration configs hold credentials (API tokens, PATs, database passwords) that must not land in AI conversation transcripts
@@ -516,6 +519,18 @@ Requires app restart to take effect.
 ```yaml
 redact_secrets: true
 redact_app_option_keys: backup_password,snapshot_password
+```
+
+### legacy_component_fallback
+
+**Default:** `false`
+
+When the `ha_mcp_tools` component is installed but outdated or fails a command, tools fall back to the routes for installations without the component instead of returning an error, and say what they could not do. Off by default: update the component instead. Has no effect on the in-Home-Assistant server.
+
+**Example Configuration:**
+
+```yaml
+legacy_component_fallback: true
 ```
 
 ### ipv6_allowed_networks
@@ -846,7 +861,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_config_set_label` — Create or update a Home Assistant label.
 
 ### Matter
-- `ha_manage_radio` — Manage Home Assistant radios — Z-Wave, Zigbee, Matter, and Thread.
+- `ha_manage_radio` — Manage Z-Wave, Zigbee (ZHA), Matter and Thread through their integrations' own WebSocket commands and services.
 
 ### Scenes
 - `ha_config_get_scene` — Get a scene's complete configuration, or list and search scenes without scene_id.
@@ -866,13 +881,13 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 ### Service & Device Control
 - `ha_bulk_control` — Manage explicit operations or one deterministic structural bulk action.
 - `ha_call_event` — Execute a custom event on the Home Assistant event bus.
-- `ha_call_service` — Call any Home Assistant service or one-shot WebSocket command: the catch-all escape hatch.
+- `ha_call_service` — Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 - `ha_get_operation_status` — Get the status of one or more device operations with real-time WebSocket verification.
 - `ha_list_services` — List available Home Assistant services with optional pagination and detail control.
 
 ### System
 - `ha_config_get_yaml` **(beta — dev channel only)** — Get the current YAML fragment under a key, from one config file or across a glob.
-- `ha_config_set_yaml` **(beta — dev channel only)** — Update raw YAML configuration in configuration.yaml, packages/*.yaml, or themes/*.yaml (LAST RESORT).
+- `ha_config_set_yaml` **(beta — dev channel only)** — Update raw YAML configuration in configuration.yaml, package files, or themes/*.yaml (LAST RESORT).
 - `ha_manage_backup` — Polymorphic backup tool. See the tool description for the routing matrix.
 - `ha_manage_custom_tool` **(beta — dev channel only)** — Create and run a custom tool in a sandbox, or manage saved custom tools.
 - `ha_manage_security_policy` — Manage the tool security policy that gates high-stakes tool calls behind user approval.

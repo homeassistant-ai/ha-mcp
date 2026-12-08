@@ -52,7 +52,7 @@ from ._dashboard_edit_routing_core import (
 )
 from ._held_command import held_command
 from ._routing_core import sent_types
-from ._tool_errors import error_body
+from ._tool_errors import error_body, rejected_call_body
 
 HOME = {"views": [{"title": "Before", "path": "home"}]}
 RENAMED = {"views": [{"title": "New", "path": "home"}]}
@@ -268,6 +268,7 @@ async def test_the_components_failure_reason_picks_the_advice(
     assert seen[SAVE] == []
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_command_is_dropped_and_core_saves_once(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
@@ -289,24 +290,25 @@ async def test_a_component_without_the_command_is_dropped_and_core_saves_once(
     assert sent_types(spy).count(EDIT) == 1
 
 
-async def test_a_component_that_does_not_advertise_the_edit_is_not_sent_it(
+async def test_a_component_that_does_not_advertise_the_edit_is_refused(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An older component has other commands but not ``dashboard_edit``:
-    Core's save writes the patch, and the component is never asked."""
+    """An older component has other commands but not ``dashboard_edit``: it is
+    outdated, so nothing is written, neither by it nor by Core's save."""
     older_component(monkeypatch, "dashboard_edit")
     await lovelace(hass, component_core_client)
 
     with received(hass, EDIT, SAVE) as seen:
-        result = await set_dashboard(
-            component_core_client, patch=EDITS["patch"], config_hash=DOCUMENT_HASH
+        body = await rejected_call_body(
+            set_dashboard(
+                component_core_client, patch=EDITS["patch"], config_hash=DOCUMENT_HASH
+            )
         )
 
-    assert result["write_committed"] is True
-    assert await stored(component_core_client) == {"views": []}
-    assert (seen[EDIT], len(seen[SAVE])) == ([], 1)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert (seen[EDIT], seen[SAVE]) == ([], [])
 
 
 async def test_a_conflict_after_a_title_change_reports_the_title_as_written(
@@ -451,6 +453,7 @@ async def test_a_user_no_longer_admin_is_refused_without_a_fallback_save(
         ("connection", False, "config"),
     ],
 )
+@pytest.mark.legacy_component_fallback
 async def test_failed_discovery_refuses_the_edit_instead_of_saving_without_it(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -476,7 +479,11 @@ async def test_failed_discovery_refuses_the_edit_instead_of_saving_without_it(
         )
     )
     with fault as connect, received(hass, INFO, EDIT, SAVE) as seen:
-        if read_first:
+        if read_first and failure == "refused":
+            with pytest.raises(ToolError):
+                await get_component_caps(client)
+        elif read_first:
+            # A lost connection reaches no component: no caps.
             assert await get_component_caps(client) is None
         for _ in range(2):
             body = await refused(

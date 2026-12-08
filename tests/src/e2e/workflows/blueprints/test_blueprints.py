@@ -22,6 +22,7 @@ from ...utilities.assertions import (
     safe_call_tool,
     wait_for_automation,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ action:
 _STABLE_ENTITY = "light.bed_light"
 
 # Every tier the get action can name in ``yaml_source``.
-_YAML_SOURCES = ("file", "component", "tools_entry", "source_url")
+_YAML_SOURCES = ("core", "file", "component", "tools_entry", "source_url")
 
 
 class _ServedBlueprint:
@@ -132,7 +133,10 @@ class TestBlueprintManagement:
                 first_blueprint = blueprints[0]
                 assert "path" in first_blueprint, "Blueprint should have 'path'"
                 assert "domain" in first_blueprint, "Blueprint should have 'domain'"
-                assert "name" in first_blueprint, "Blueprint should have 'name'"
+                # A row carries Core's name, or the error it could not load it with.
+                assert "name" in first_blueprint or first_blueprint.get("error"), (
+                    first_blueprint
+                )
                 logger.info(
                     f"First blueprint: {first_blueprint.get('name')} ({first_blueprint.get('path')})"
                 )
@@ -165,27 +169,36 @@ class TestBlueprintManagement:
 
             logger.info("ha_manage_blueprints (list) for script domain succeeded")
 
-    async def test_list_blueprints_invalid_domain(self, mcp_client):
+    @pytest.mark.component_topology
+    @pytest.mark.parametrize("action", ["list", "get"])
+    async def test_blueprints_invalid_domain(self, mcp_client, action):
         """
-        Test: List blueprints with invalid domain
+        Test: a domain Home Assistant keeps no blueprints for
 
-        Validates proper error handling for invalid domain parameter.
+        With the component the call is refused naming the domains Home
+        Assistant keeps; without it the domain cannot be checked, which the
+        answer says.
         """
-        logger.info("Testing ha_manage_blueprints with invalid domain...")
+        params = {"action": action, "domain": "invalid_domain"}
+        if action == "get":
+            params["path"] = "some/path.yaml"
 
         async with MCPAssertions(mcp_client) as mcp:
-            # Try to list blueprints with invalid domain
-            result = await mcp.call_tool_failure(
-                "ha_manage_blueprints",
-                {"action": "list", "domain": "invalid_domain"},
-                expected_error="Invalid domain",
-            )
-
-            # Verify error response includes valid domains
-            assert "valid_domains" in result, (
-                "Error response should include valid domains"
-            )
-            logger.info("ha_manage_blueprints properly rejects invalid domain")
+            if component_surface_available():
+                result = await mcp.call_tool_failure(
+                    "ha_manage_blueprints", params, expected_error="Invalid domain"
+                )
+                assert "automation" in result["valid_domains"], result
+            elif action == "list":
+                result = await mcp.call_tool_success("ha_manage_blueprints", params)
+                assert any("could not be checked" in w for w in result["warnings"])
+            else:
+                result = await mcp.call_tool_failure(
+                    "ha_manage_blueprints", params, expected_error="not found"
+                )
+                assert any(
+                    "could not be checked" in s for s in result["error"]["suggestions"]
+                ), result
 
     async def test_get_blueprint_details(self, mcp_client):
         """
@@ -203,11 +216,16 @@ class TestBlueprintManagement:
                 {"action": "list", "domain": "automation"},
             )
 
-            blueprints = list_result["data"].get("blueprints", [])
+            # A row Core could not load has no metadata to check.
+            blueprints = [
+                bp
+                for bp in list_result["data"].get("blueprints", [])
+                if "error" not in bp
+            ]
 
             if not blueprints:
-                logger.info("No automation blueprints available, skipping detail test")
-                pytest.skip("No automation blueprints available for testing")
+                logger.info("No loaded automation blueprints, skipping detail test")
+                pytest.skip("No loaded automation blueprints available for testing")
 
             # Get details of the first blueprint
             first_blueprint_path = blueprints[0]["path"]
@@ -222,12 +240,12 @@ class TestBlueprintManagement:
             detail = detail_result["data"]
             assert "path" in detail, "Response should contain 'path'"
             assert "domain" in detail, "Response should contain 'domain'"
-            assert "name" in detail, "Response should contain 'name'"
+            assert "name" in detail["metadata"], "Metadata should contain 'name'"
             assert detail["path"] == first_blueprint_path, (
                 "Path should match requested path"
             )
 
-            logger.info(f"Blueprint details retrieved: {detail.get('name')}")
+            logger.info(f"Blueprint details retrieved: {detail['metadata']['name']}")
 
             # Check for metadata if available
             if "metadata" in detail:
@@ -238,8 +256,8 @@ class TestBlueprintManagement:
                 logger.info(f"  Author: {meta.get('author') or 'N/A'}")
 
             # Check for inputs if available
-            if "inputs" in detail:
-                inputs = detail["inputs"]
+            if "input" in detail.get("metadata", {}):
+                inputs = detail["metadata"]["input"]
                 logger.info(f"  Inputs: {len(inputs)} defined")
 
             logger.info("ha_manage_blueprints succeeded")
@@ -277,27 +295,6 @@ class TestBlueprintManagement:
                 "Error response should include a suggestion"
             )
             logger.info("ha_manage_blueprints properly handles non-existent blueprint")
-
-    async def test_get_blueprint_invalid_domain(self, mcp_client):
-        """
-        Test: Get blueprint with invalid domain
-
-        Validates proper error handling for invalid domain parameter.
-        """
-        logger.info("Testing ha_manage_blueprints with invalid domain...")
-
-        async with MCPAssertions(mcp_client) as mcp:
-            # Try with invalid domain
-            result = await mcp.call_tool_failure(
-                "ha_manage_blueprints",
-                {"action": "get", "path": "some/path.yaml", "domain": "invalid_domain"},
-                expected_error="Invalid domain",
-            )
-
-            assert "valid_domains" in result, (
-                "Error response should include valid domains"
-            )
-            logger.info("ha_manage_blueprints properly rejects invalid domain")
 
     async def test_import_blueprint_invalid_url(self, mcp_client):
         """
@@ -605,10 +602,10 @@ class TestBlueprintManagement:
         self, mcp_client, local_blueprint_server
     ):
         """``get`` carries the blueprint's YAML text and names the tier that
-        produced it. Which tier answers depends on the lane (embedded → file,
-        tools entry → component / tools_entry, bare install → source_url), so
-        this asserts the contract every lane shares; the lane-specific tests
-        below pin the tier."""
+        produced it. Which tier answers depends on the lane (with the
+        component → core, bare install → source_url), so this asserts the
+        contract every lane shares; the lane-specific tests below pin the
+        tier."""
         served = _ServedBlueprint(local_blueprint_server, "get_yaml")
         try:
             async with MCPAssertions(mcp_client) as mcp:
@@ -637,11 +634,12 @@ class TestBlueprintManagement:
 
     @pytest.mark.slow
     @pytest.mark.embedded_only
-    async def test_get_blueprint_reads_the_installed_file_when_embedded(
+    async def test_get_blueprint_returns_the_copy_core_loaded_when_embedded(
         self, mcp_client, local_blueprint_server
     ):
-        """The in-process server reads the blueprint file itself (#2329 tier 1):
-        no component command, no tools entry, no re-download."""
+        """The embedded server's component serves the blueprint Core loaded,
+        the one its metadata describes (#2632): no file read, no
+        re-download."""
         served = _ServedBlueprint(local_blueprint_server, "embedded_file")
         try:
             async with MCPAssertions(mcp_client) as mcp:
@@ -650,7 +648,7 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
-                assert detail["data"].get("yaml_source") == "file", detail
+                assert detail["data"].get("yaml_source") == "core", detail
                 assert served.marker in detail["data"]["yaml"]
                 await served.delete(mcp, path)
         finally:
@@ -661,9 +659,9 @@ class TestBlueprintManagement:
     async def test_get_blueprint_yaml_arrives_without_the_tools_entry(
         self, mcp_client, local_blueprint_server
     ):
-        """Without the File & YAML Tools entry the text still arrives — through
-        the embedded read on the server-entry-only lanes, or the source_url
-        re-fetch on a bare install — never through the filesystem tools."""
+        """Without the File & YAML Tools entry the text still arrives — from
+        Core through the server entry's component, or the source_url re-fetch
+        on a bare install — never through the filesystem tools."""
         served = _ServedBlueprint(local_blueprint_server, "no_tools")
         try:
             async with MCPAssertions(mcp_client) as mcp:
@@ -673,13 +671,9 @@ class TestBlueprintManagement:
                     {"action": "get", "domain": "automation", "path": path},
                 )
                 assert served.marker in detail["data"].get("yaml", ""), detail
-                # Never "tools_entry": that tier is the File & YAML Tools
-                # service, which these lanes deliberately do not have.
-                assert detail["data"].get("yaml_source") in (
-                    "file",
-                    "component",
-                    "source_url",
-                ), detail
+                assert detail["data"].get("yaml_source") in ("core", "source_url"), (
+                    detail
+                )
                 await served.delete(mcp, path)
         finally:
             served.cleanup()
@@ -783,7 +777,9 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
+                # Core's copy means the component can read the file to snapshot.
                 faithful_copy_available = detail["data"].get("yaml_source") in (
+                    "core",
                     "file",
                     "component",
                     "tools_entry",
@@ -1189,6 +1185,7 @@ class TestBlueprintManagement:
                     {"action": "get", "domain": "automation", "path": path},
                 )
                 faithful_copy_available = detail["data"].get("yaml_source") in (
+                    "core",
                     "file",
                     "component",
                     "tools_entry",
@@ -1276,11 +1273,13 @@ async def test_blueprint_discovery_workflow(mcp_client):
             )
 
             explored = detail_result["data"]
-            logger.info(f"Explored blueprint: {explored.get('name')}")
+            logger.info(
+                f"Explored blueprint: {explored.get('metadata', {}).get('name')}"
+            )
 
             # Log input requirements if available
-            if "inputs" in explored:
-                inputs = explored["inputs"]
+            if "input" in explored.get("metadata", {}):
+                inputs = explored["metadata"]["input"]
                 logger.info(f"Blueprint requires {len(inputs)} inputs:")
                 for input_name, input_config in list(inputs.items())[:3]:
                     logger.info(
@@ -1315,7 +1314,7 @@ async def test_blueprint_search_integration(mcp_client):
         # Verify blueprint metadata is searchable/useful
         for bp in blueprints[:3]:  # Check first 3
             assert "path" in bp, "Blueprint should have path for retrieval"
-            assert "name" in bp, "Blueprint should have name for display"
+            assert "name" in bp or bp.get("error"), bp
 
         logger.info("Blueprint search integration test completed")
 
@@ -1352,7 +1351,7 @@ async def test_blueprint_automation_lifecycle(mcp_client):
             {"action": "get", "path": blueprint_path, "domain": "automation"},
         )
 
-        inputs = detail_result["data"].get("inputs", {})
+        inputs = detail_result["data"].get("metadata", {}).get("input", {})
         logger.info(f"Blueprint has {len(inputs)} inputs")
 
         # Step 3: Create automation from blueprint (no trigger/action fields)

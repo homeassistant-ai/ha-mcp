@@ -27,9 +27,8 @@ CATALOG_UNUSED = (
     "domain",
     "integration_type",
     "include_options",
-    "include_schema",
+    "include_flow",
     "include_subentries",
-    "include_subentry_schema",
     "subentry_type",
     "subentry_id",
     "include_diagnostics",
@@ -38,7 +37,6 @@ CATALOG_UNUSED = (
     "include_flows",
     "include_related",
     "include_health",
-    "include_reconfigure_schema",
 )
 
 

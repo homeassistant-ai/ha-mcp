@@ -12,10 +12,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from aiohasupervisor.models import AddonStage, StoreInfo
+from aiohasupervisor.models import AddonStage, AddonState, StoreInfo
 from aiohasupervisor.models.addons import CpuArch, Repository, StoreAddon
 
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.config import get_global_settings
+from ha_mcp.redaction import known_secret_values
 
 from ._haos_build_core import supervisor_info
 from ._supervisor_logs_core import route as route
@@ -24,12 +26,15 @@ from ._tools_addons_core import SLUG, Route, app_info, manage, read
 from ._tools_addons_core import app_route as app_route
 from ._tools_addons_core import core_route as core_route
 from ._tools_addons_core import core_supervisor as core_supervisor
+from ._tools_addons_core import fresh_secrets as fresh_secrets
 from ._tools_addons_core import supervisor as supervisor
 from ._tools_addons_core import target_app as target_app
 
 REPO_URL = "https://github.com/example/home-assistant-apps"
 CORE_APPS_URL = "https://github.com/home-assistant/apps"
 REPOSITORIES = "/store/repositories"
+REGISTRIES = "/docker/registries"
+LOGIN = {"username": "builder", "password": "registry-login-password"}
 
 
 def _app(slug: str, version: str, *, update_available: bool = False) -> StoreAddon:
@@ -62,7 +67,48 @@ def _store(*apps: StoreAddon) -> dict[str, Any]:
     return StoreInfo(repositories=[], addons=list(apps)).to_dict()
 
 
+class TestOwnAndProxyAppSettings:
+    @pytest.mark.parametrize("slug", [SLUG, "self"])
+    async def test_running_server_settings_stay_under_operator_control(
+        self, app_route: Route, slug: str
+    ) -> None:
+        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+        denied = await rejected_call_body(
+            manage(app_route.client, slug=slug, configuration={"watchdog": True})
+        )
+        assert "Apps UI" in denied["error"]["suggestion"]
+        assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
+
+    @pytest.mark.parametrize(
+        "slug", ["local_ha_mcp_webhook_proxy", "local_ha_mcp_webhook_proxy_dev"]
+    )
+    async def test_webhook_proxy_settings_can_be_changed(
+        self, route: Route, slug: str
+    ) -> None:
+        endpoint = f"/addons/{slug}/options"
+        route.supervisor.answer("POST", endpoint, {})
+        await manage(route.client, slug=slug, configuration={"watchdog": True})
+        assert route.supervisor.sent("POST", endpoint) == [{"watchdog": True}]
+
+
 class TestLifecycleActions:
+    @pytest.mark.parametrize(
+        ("action", "settings", "endpoint"),
+        [
+            ("update", {"backup": True}, f"/store/addons/{SLUG}/update"),
+            ("uninstall", {"remove_config": True}, f"/addons/{SLUG}/uninstall"),
+            ("rebuild", {"force": True}, f"/addons/{SLUG}/rebuild"),
+        ],
+    )
+    async def test_lifecycle_options_reach_the_native_action(
+        self, core_route: Route, action: str, settings: dict, endpoint: str
+    ) -> None:
+        core_route.supervisor.answer("POST", endpoint, {})
+        await manage(
+            core_route.client, slug=SLUG, action=action, action_options=settings
+        )
+        assert core_route.supervisor.sent("POST", endpoint) == [settings]
+
     async def test_install_posts_to_the_store_with_a_json_body(
         self, route: Route
     ) -> None:
@@ -75,42 +121,102 @@ class TestLifecycleActions:
         assert (result["action"], result["slug"]) == ("install", SLUG)
         assert route.supervisor.sent("POST", install) == [{}]
 
-    async def test_start_posts_to_the_app(self, core_route: Route) -> None:
+    @pytest.mark.parametrize(
+        ("action", "state", "warned"),
+        [("start", AddonState.STARTED, False), ("restart", AddonState.ERROR, True)],
+    )
+    async def test_a_start_reports_the_state_supervisor_gives_right_after(
+        self, core_route: Route, action: str, state: AddonState, warned: bool
+    ) -> None:
+        """Supervisor accepts a start of an app that exits at startup."""
+        core_route.supervisor.answer("POST", f"/addons/{SLUG}/{action}", {})
+        core_route.supervisor.running(state=state)
+
+        result = await manage(core_route.client, slug=SLUG, action=action)
+
+        assert (result["action"], result["state"]) == (action, state.value)
+        assert ("warnings" in result) is warned
+        if warned:
+            assert state.value in result["warnings"][0]
+        assert core_route.supervisor.requests == [
+            ("POST", f"/addons/{SLUG}/{action}"),
+            ("GET", f"/addons/{SLUG}/info"),
+        ]
+
+    async def test_a_start_whose_state_cannot_be_read_back_still_succeeded(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor already started the app, so a failed read must not look
+        like a failed start an agent would repeat."""
+        refusal = "App info is not available right now"
         core_route.supervisor.answer("POST", f"/addons/{SLUG}/start", {})
+        core_route.supervisor.refuse("GET", f"/addons/{SLUG}/info", refusal)
 
         result = await manage(core_route.client, slug=SLUG, action="start")
 
-        assert result["action"] == "start"
-        assert core_route.supervisor.requests == [("POST", f"/addons/{SLUG}/start")]
+        assert result["success"] is True
+        assert "state" not in result
+        [warning] = result["warnings"]
+        assert refusal in warning
 
-    async def test_inside_the_app_updating_itself_is_refused_with_guidance(
+    async def test_inside_the_app_updating_itself_gets_supervisors_refusal_and_guidance(
         self, app_route: Route
     ) -> None:
-        """Supervisor forbids an app updating itself; nothing is sent."""
-        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+        """Supervisor refuses an app updating itself; the update entity can."""
+        update = f"/store/addons/{SLUG}/update"
+        app_route.supervisor.refuse(
+            "POST", update, f"App {SLUG} can't update itself!", status=403
+        )
 
         body = await rejected_call_body(
             manage(app_route.client, slug=SLUG, action="update")
         )
 
-        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert "can't update itself" in body["error"]["message"]
+        assert "ha_manage_updates" in body["error"]["suggestions"][0]
+        assert app_route.supervisor.requests == [("POST", update)]
+
+    @pytest.mark.parametrize("action", ["stop", "restart", "rebuild", "uninstall"])
+    async def test_inside_the_app_stopping_itself_is_refused_as_a_policy(
+        self, app_route: Route, action: str
+    ) -> None:
+        """Supervisor allows it, but the call would end the server answering it."""
+        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+
+        body = await rejected_call_body(
+            manage(app_route.client, slug="self", action=action)
+        )
+
+        assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
         assert body["self_slug"] == SLUG
-        assert any("Apps UI" in s for s in body["error"]["suggestions"])
+        assert "Apps UI" in body["error"]["suggestion"]
         assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
 
-    async def test_inside_the_app_another_apps_update_goes_ahead(
+    async def test_inside_the_app_a_missing_identity_refuses_rather_than_guesses(
         self, app_route: Route
     ) -> None:
-        update = "/store/addons/core_ssh/update"
-        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
-        app_route.supervisor.answer("POST", update, {})
+        app_route.supervisor.answer("GET", "/addons/self/info", None)
 
-        result = await manage(app_route.client, slug="core_ssh", action="update")
+        body = await rejected_call_body(
+            manage(app_route.client, slug="core_ssh", action="stop")
+        )
+
+        assert "no app identity" in body["error"]["message"]
+        assert app_route.supervisor.requests == [("GET", "/addons/self/info")]
+
+    async def test_inside_the_app_stopping_another_app_goes_ahead(
+        self, app_route: Route
+    ) -> None:
+        stop = "/addons/core_ssh/stop"
+        app_route.supervisor.answer("GET", "/addons/self/info", app_info(SLUG))
+        app_route.supervisor.answer("POST", stop, {})
+
+        result = await manage(app_route.client, slug="core_ssh", action="stop")
 
         assert result["success"] is True
         assert app_route.supervisor.requests == [
             ("GET", "/addons/self/info"),
-            ("POST", update),
+            ("POST", stop),
         ]
 
     async def test_outside_the_app_an_update_asks_for_no_identity(
@@ -168,9 +274,13 @@ class TestLifecycleActions:
             ("wait_for_close", False, "wait_for_close"),
             ("message_limit", 1, "message_limit"),
             ("message_offset", 1, "message_offset"),
-            ("summarize", False, "summarize"),
+            ("summarize", True, "summarize"),
             ("python_transform", "response = response", "python_transform"),
             ("request_headers", {"X-Test": "value"}, "request_headers"),
+            ("subprotocols", ["tty"], "subprotocols"),
+            ("send_messages", ["ls"], "send_messages"),
+            ("timeout", 5, "timeout"),
+            ("body_base64", "YQ==", "body_base64"),
         ],
     )
     async def test_a_lifecycle_action_refuses_another_modes_parameter(
@@ -186,6 +296,73 @@ class TestLifecycleActions:
 
         assert body["error"]["code"] == "VALIDATION_FAILED"
         assert named in body["error"]["message"]
+
+
+class TestStdin:
+    STDIN = f"/addons/{SLUG}/stdin"
+
+    @pytest.mark.parametrize("given", [{"command": "restart"}, "hello"])
+    async def test_the_input_reaches_the_app_through_cores_service(
+        self, core_route: Route, given: dict[str, str] | str
+    ) -> None:
+        """Core JSON-encodes it, a string included."""
+        core_route.supervisor.answer("POST", self.STDIN, {})
+
+        result = await manage(
+            core_route.client,
+            slug=SLUG,
+            action="stdin",
+            action_options={"input": given},
+        )
+
+        assert (result["action"], result["slug"]) == ("stdin", SLUG)
+        assert core_route.supervisor.sent("POST", self.STDIN) == [given]
+
+    async def test_the_app_named_by_slug_is_the_one_written_to(
+        self, core_route: Route
+    ) -> None:
+        """An ``app`` in the payload must not redirect the write while the
+        result names the slug."""
+        core_route.supervisor.answer("POST", self.STDIN, {})
+
+        await manage(
+            core_route.client,
+            slug=SLUG,
+            action="stdin",
+            action_options={"app": "core_other", "input": "x"},
+        )
+
+        assert core_route.supervisor.requests == [("POST", self.STDIN)]
+
+    async def test_a_refusal_carries_its_reason(self, core_route: Route) -> None:
+        core_route.supervisor.refuse(
+            "POST", self.STDIN, f"App {SLUG} does not support writing to stdin!"
+        )
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                action="stdin",
+                action_options={"input": "x"},
+            )
+        )
+
+        assert "does not support writing to stdin" in body["error"]["message"]
+
+    @pytest.mark.parametrize(
+        ("options", "named"), [(None, "input"), ({"input": "x", "extra": 1}, "extra")]
+    )
+    async def test_cores_verdict_on_the_payload_reaches_the_caller(
+        self, core_route: Route, options: dict[str, Any] | None, named: str
+    ) -> None:
+        """Core's action schema judges the payload; nothing reaches the app."""
+        body = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, action="stdin", action_options=options)
+        )
+
+        assert named in body["error"]["message"]
+        assert core_route.supervisor.requests == []
 
 
 class TestCheckUpdates:
@@ -643,3 +820,130 @@ class TestRepositories:
         )
 
         assert body["parameter"] == "repository"
+
+
+class TestRegistries:
+    """The Apps page's Registries tab: Supervisor's container registry logins."""
+
+    async def test_add_posts_the_login_under_its_hostname(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.answer("POST", REGISTRIES, {})
+
+        result = await manage(
+            core_route.client,
+            action="add_registry",
+            registry=" ghcr.io ",
+            action_options=LOGIN,
+        )
+
+        assert (result["action"], result["registry"]) == ("add_registry", "ghcr.io")
+        assert core_route.supervisor.sent("POST", REGISTRIES) == [{"ghcr.io": LOGIN}]
+
+    async def test_remove_deletes_the_hostname(self, core_route: Route) -> None:
+        path = f"{REGISTRIES}/registry.example.com"
+        core_route.supervisor.answer("DELETE", path, {})
+
+        result = await manage(
+            core_route.client,
+            action="remove_registry",
+            registry="registry.example.com",
+        )
+
+        assert result["registry"] == "registry.example.com"
+        assert core_route.supervisor.requests == [("DELETE", path)]
+
+    async def test_supervisors_refusal_reaches_the_caller(
+        self, core_route: Route
+    ) -> None:
+        refusal = "Hostname ghcr.io does not exist in registries"
+        core_route.supervisor.refuse("DELETE", f"{REGISTRIES}/ghcr.io", refusal, 404)
+
+        body = await rejected_call_body(
+            manage(core_route.client, action="remove_registry", registry="ghcr.io")
+        )
+
+        assert refusal in body["error"]["message"]
+
+    @pytest.mark.parametrize(
+        ("overrides", "parameter"),
+        [
+            ({"action": "add_registry", "action_options": LOGIN}, "registry"),
+            ({"action": "remove_registry", "registry": " "}, "registry"),
+            ({"action": "remove_registry", "registry": ".."}, "registry"),
+            ({"action": "remove_registry", "registry": "a/b"}, "registry"),
+            (
+                {"action": "remove_registry", "registry": "x.io", "action_options": {}},
+                "action_options",
+            ),
+            ({"action": "start", "slug": SLUG, "registry": "ghcr.io"}, "registry"),
+            ({"action": "check_updates", "registry": "ghcr.io"}, "registry"),
+            (
+                {"action": "add_repository", "repository": REPO_URL, "registry": "x"},
+                "registry",
+            ),
+        ],
+        ids=[
+            "add-unnamed",
+            "remove-unnamed",
+            "remove-dot-segment",
+            "remove-two-segments",
+            "remove-with-options",
+            "lifecycle-action",
+            "store-action",
+            "repository-action",
+        ],
+    )
+    async def test_a_call_that_misplaces_or_omits_the_registry_is_refused(
+        self, core_route: Route, overrides: dict[str, Any], parameter: str
+    ) -> None:
+        body = await rejected_call_body(manage(core_route.client, **overrides))
+
+        assert body["error"]["code"] == "VALIDATION_FAILED"
+        assert body["parameter"] == parameter
+        assert core_route.supervisor.requests == []
+
+    async def test_supervisor_judges_the_login(self, core_route: Route) -> None:
+        """A login Supervisor refuses comes back with Supervisor's reason."""
+        refusal = "required key not provided @ data['ghcr.io']['password']"
+        core_route.supervisor.refuse("POST", REGISTRIES, refusal)
+
+        body = await rejected_call_body(
+            manage(core_route.client, action="add_registry", registry="ghcr.io")
+        )
+
+        assert refusal in body["error"]["message"]
+
+    async def test_it_refuses_an_apps_slug(self, core_route: Route) -> None:
+        body = await rejected_call_body(
+            manage(
+                core_route.client,
+                slug=SLUG,
+                action="add_registry",
+                registry="ghcr.io",
+                action_options=LOGIN,
+            )
+        )
+
+        assert "slug" in body["error"]["message"]
+        assert core_route.supervisor.requests == []
+
+    async def test_the_password_is_kept_out_of_later_results(
+        self,
+        core_route: Route,
+        monkeypatch: pytest.MonkeyPatch,
+        fresh_secrets: None,
+    ) -> None:
+        """Under redact_secrets the submitted password joins the values scrubbed
+        from every later response."""
+        monkeypatch.setattr(get_global_settings(), "redact_secrets", True)
+        core_route.supervisor.answer("POST", REGISTRIES, {})
+
+        await manage(
+            core_route.client,
+            action="add_registry",
+            registry="ghcr.io",
+            action_options=LOGIN,
+        )
+
+        assert LOGIN["password"] in known_secret_values()

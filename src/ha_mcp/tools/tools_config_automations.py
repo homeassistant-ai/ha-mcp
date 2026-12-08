@@ -34,7 +34,6 @@ from ..utils.python_sandbox import (
     PythonSandboxError,
     format_sandbox_error,
     get_security_documentation,
-    safe_execute,
 )
 from .auto_backup import automation_backup_target, with_auto_backup
 from .automation_action_validation import action_contains_scene_create
@@ -80,6 +79,8 @@ from .config_write_helpers import (
     entry_category,
     merge_validation_meta,
     note_reload_outcome,
+    reject_malformed_config,
+    transform_config,
 )
 from .helpers import (
     bp_warnings_suggestion,
@@ -87,7 +88,6 @@ from .helpers import (
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
-    reject_malformed_list_fields,
     validate_identifier_not_empty,
 )
 from .loaded_config import STORAGE_SOURCE, YamlDefinedError, raise_automation_not_stored
@@ -994,7 +994,7 @@ class AutomationConfigTools:
         self._verify_hash(current_hash, config_hash, entity_id, "python_transform")
 
         try:
-            transformed_config = safe_execute(python_transform, current)
+            transformed_config, held = transform_config(python_transform, current)
         except PythonSandboxError as e:
             message, suggestions = format_sandbox_error(e, python_transform)
             raise_tool_error(
@@ -1006,10 +1006,11 @@ class AutomationConfigTools:
                 )
             )
 
-        reject_malformed_list_fields(
+        reject_malformed_config(
             transformed_config,
             _ROOT_LIST_KEYS,
             {"action": "python_transform", "entity_id": entity_id},
+            held=held,
             source="python_transform",
         )
         # Pop category before sending to HA REST API (rejects unknown keys)
@@ -1361,9 +1362,7 @@ class AutomationConfigTools:
                     details=f"Received type: {type(parsed_config).__name__}",
                 )
             )
-        reject_malformed_list_fields(
-            parsed_config, _ROOT_LIST_KEYS, {"parameter": "config"}
-        )
+        reject_malformed_config(parsed_config, _ROOT_LIST_KEYS, {"parameter": "config"})
         return cast(dict[str, Any], parsed_config)
 
     @staticmethod

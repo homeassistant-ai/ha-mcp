@@ -23,6 +23,7 @@ from homeassistant.components.recorder.statistics import (
 )
 from homeassistant.components.recorder.util import session_scope
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance as recorder_instance
 from homeassistant.setup import async_setup_component
@@ -790,6 +791,24 @@ async def test_a_write_whose_outcome_read_gets_no_answer_still_succeeds(
 
     assert result["success"] is True
     assert any("gave no answer" in warning for warning in result["warnings"])
+
+
+def _refused(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("recorder status unavailable")
+
+
+async def test_a_write_whose_outcome_read_the_component_refuses_still_succeeds(
+    recorder_mock: Recorder, hass: HomeAssistant, component_client: HomeAssistantClient
+) -> None:
+    """Core applied the write; the component's failure to report on the
+    recorder afterwards is a warning, never the write's failure."""
+    with before_handling(hass, "ha_mcp_tools/recorder_status", _refused):
+        result = await _manage(component_client, "recorder.enable")
+
+    assert result["success"] is True
+    assert any("could not be read" in warning for warning in result["warnings"])
+    # A retry would apply the write twice.
+    assert not any("try again" in warning for warning in result["warnings"])
 
 
 async def test_a_logbook_entry_is_recorded_when_the_call_returns(

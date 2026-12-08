@@ -7,6 +7,7 @@ from typing import Any, Literal, NoReturn, cast
 from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
+    component_failed,
     component_supports,
     component_unusable_warning,
     get_component_caps,
@@ -75,6 +76,7 @@ async def _component_context(
         result = await client.send_websocket_message(message)
     except HomeAssistantConnectionError as err:
         logger.warning("%s got no answer: %s", TRACE_CONTEXT_COMMAND, err)
+        component_failed(TRACE_CONTEXT_COMMAND, f"no answer: {err}", err)
         return None
     if not result.get("success"):
         if result.get("error_code") == "unknown_command":
@@ -82,8 +84,17 @@ async def _component_context(
             invalidate_caps(client)
         else:
             logger.warning("%s failed: %s", TRACE_CONTEXT_COMMAND, result.get("error"))
+        component_failed(
+            TRACE_CONTEXT_COMMAND, f"refused: {result.get('error')}", result
+        )
         return None
-    return _component_payload(result.get("result"))
+    payload = result.get("result")
+    parsed = _component_payload(payload)
+    if parsed is None and not (
+        isinstance(payload, dict) and payload.get("available") is False
+    ):
+        component_failed(TRACE_CONTEXT_COMMAND, "malformed reply")
+    return parsed
 
 
 def _component_payload(payload: Any) -> _ComponentContext | None:
@@ -175,7 +186,14 @@ async def resolve_context_trace(
                 component_checked=True,
             )
         return component.match
+    return await _core_context_trace(client, domain, item_id, context_id)
 
+
+async def _core_context_trace(
+    client: Any, domain: str, item_id: str, context_id: str
+) -> ContextTraceMatch:
+    """Core's ``trace/contexts`` for the item: each run's own context only. Also the
+    answer where Core has no trace store, with the component present."""
     result = await client.send_websocket_message(
         {"type": "trace/contexts", "domain": domain, "item_id": item_id}
     )
@@ -225,7 +243,16 @@ async def resolve_global_context(
                 component_checked=True,
             )
         return component.match
+    return await _core_global_context(client, context_id, domain)
 
+
+async def _core_global_context(
+    client: Any,
+    context_id: str,
+    domain: Literal["automation", "script"] | None,
+) -> ContextTraceMatch:
+    """Core's ``trace/contexts`` map: each run's own context only. Also the
+    answer where Core has no trace store, with the component present."""
     result = await client.send_websocket_message({"type": "trace/contexts"})
     if not result.get("success"):
         raise_core_refusal(

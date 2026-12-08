@@ -99,16 +99,17 @@ jobs:
           permission-workflows: write
 
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@acdd6bda8b035c99ce59d5675816af2aa65a1774 # v46.3.14
+        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
         with:
           # Repository config is discovered normally. Loading renovate.json as
           # global config too duplicates its managers and dashboard entries.
-          renovate-version: 44.257.9
+          renovate-version: 45.3.2
           token: ${{ steps.app-token.outputs.token }}
         env:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           RENOVATE_REPOSITORIES: ${{ github.repository }}
-          # Only these isolated generators, the integration pin sync and the lock
-          # refresh may run; they cannot invoke a shell.
-          RENOVATE_ALLOWED_COMMANDS: '["^python3 -I scripts/vendor_websockets\\.py$", "^uv run --no-project --with packaging python -I scripts/vendor_fastmcp\\.py$", "^uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins\\.py$", "^uv lock$", "^uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment\\.py --sync-lock$"]'
+          # Only these isolated generators, the integration pin sync, the lock
+          # refresh and the dev webhook proxy version bump may run; they cannot
+          # invoke a shell.
+          RENOVATE_ALLOWED_COMMANDS: '["^python3 -I scripts/vendor_websockets\\.py$", "^uv run --no-project --with packaging python -I scripts/vendor_fastmcp\\.py$", "^uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins\\.py$", "^uv lock$", "^uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment\\.py --sync-lock$", "^python3 -I scripts/webhook_proxy_sync\\.py --direction bump --bump dev --base-image-refresh$"]'
           RENOVATE_ALLOW_SHELL_EXECUTOR_FOR_POST_UPGRADE_COMMANDS: "false"

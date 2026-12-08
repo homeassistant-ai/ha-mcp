@@ -13,10 +13,12 @@ from typing import Any
 from ..client.rest_client import HomeAssistantConnectionError
 from .component_api import (
     ask_component,
+    component_failed,
     component_unusable_warning,
     get_component_caps,
 )
 from .helpers import core_error_message
+from .no_component import no_component_only
 
 _SHORT_TERM_PERIOD = "5minute"
 _SHORT_TERM_SECONDS = 300
@@ -84,15 +86,17 @@ async def _recorder_status(
 ) -> tuple[dict[str, Any] | None, list[str]]:
     """The component's recorder status, or the warning that it was not read.
 
-    A read that fails, or a reply without the bridge's fields, counts as no
-    component (docs/agents/custom-component.md).
+    A read the component fails is the tool's error (``component_failed``),
+    and with ``legacy_component_fallback`` on it counts as no component, like
+    a reply without the bridge's fields.
     """
     try:
         params = {"statistic_ids": statistic_ids} if statistic_ids else {}
         status = await ask_component(
             client, "recorder_status", entity_ids=entity_ids, **params
         )
-    except HomeAssistantConnectionError:
+    except HomeAssistantConnectionError as exc:
+        component_failed("ha_mcp_tools/recorder_status", repr(exc), exc)
         status = None
     if (
         status is not None
@@ -103,6 +107,8 @@ async def _recorder_status(
         )
     ):
         return status, []
+    if status is not None:
+        component_failed("ha_mcp_tools/recorder_status", "reply without its fields")
     return None, [
         component_unusable_warning(
             await get_component_caps(client),
@@ -113,6 +119,7 @@ async def _recorder_status(
     ]
 
 
+@no_component_only
 async def _unrecorded_by_core(
     client: Any, entity_ids: list[str]
 ) -> tuple[list[str], list[str]]:

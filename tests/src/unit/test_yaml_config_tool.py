@@ -12,28 +12,35 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 import yaml
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceNotFound
+from homeassistant import config as hass_config
+from homeassistant.components import frontend
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.requirements import RequirementsNotFound
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_DASHBOARDS
+from custom_components.ha_mcp_tools import yaml_edit_core
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.exceptions import HomeAssistantConnectionError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools import tools_yaml_config
 from ha_mcp.tools.tools_yaml_config import YAML_PACKAGES_FLAG_BY_KEY, YamlConfigTools
 
 from ._backup_core import backup_settings as backup_settings
-from ._command_faults import dropped_on, pooled_socket, received
 from ._config_dir_yaml import setup_from_configuration, write_config_files
-from ._core_setup import set_up_tools_entry
+from ._tool_errors import error_body
+from ._yaml_config_tool import (
+    CONFIGURATION,
+    PACKAGES,
+    _exists,
+    _loaded,
+    _read,
+)
+from ._yaml_config_tool import tool as tool
 
-DASHBOARDS_LIST = "lovelace/dashboards/list"
-CONFIGURATION = "homeassistant:\n  name: Home\n"
 DASHBOARD = "mode: yaml\ntitle: Energy\nfilename: dashboards/energy.yaml\n"
 TEMPLATE = "- sensor:\n    - name: Doubled\n      state: '{{ 2 * 2 }}'\n"
 COMMAND_LINE = "- sensor:\n    name: Uptime\n    command: uptime\n"
@@ -44,36 +51,6 @@ PACKAGE_CONTENT = {
     "script": "lights:\n  sequence: []\n",
     "scene": "- name: Evening\n  entities: {}\n",
 }
-
-
-@pytest.fixture
-async def tool(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    backup_settings: config.Settings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> YamlConfigTools:
-    """The tool on a ``hass`` with the File & YAML Tools entry: one-call edits,
-    every package key allowed, no extra write keys."""
-    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
-    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "")
-    for flag in YAML_PACKAGES_FLAG_BY_KEY.values():
-        monkeypatch.setattr(backup_settings, flag, True)
-    await write_config_files(hass, {"configuration.yaml": CONFIGURATION})
-    await set_up_tools_entry(hass)
-    return YamlConfigTools(core_client)
-
-
-async def _read(hass: HomeAssistant, name: str) -> str:
-    return await hass.async_add_executor_job(Path(hass.config.path(name)).read_text)
-
-
-async def _loaded(hass: HomeAssistant, name: str) -> Any:
-    return yaml.safe_load(await _read(hass, name))
-
-
-async def _exists(hass: HomeAssistant, name: str) -> bool:
-    return await hass.async_add_executor_job(Path(hass.config.path(name)).exists)
 
 
 def _yaml_files(folder: Path) -> list[Path]:
@@ -110,6 +87,7 @@ async def test_dashboard_a_storage_dashboard_already_serves_is_not_added(
 ) -> None:
     """Two dashboards on one url_path: Home Assistant would refuse the YAML one
     at the next restart."""
+    assert await async_setup_component(hass, "frontend", {})
     assert await async_setup_component(hass, "lovelace", {})
     await _storage_dashboard(core_client, "energy-dash")
 
@@ -126,23 +104,60 @@ async def test_dashboard_a_storage_dashboard_already_serves_is_not_added(
     assert await _read(hass, "configuration.yaml") == CONFIGURATION
 
 
-async def test_dashboard_is_added_beside_storage_dashboards_on_other_url_paths(
-    hass: HomeAssistant, tool: YamlConfigTools, core_client: HomeAssistantClient
+async def test_dashboard_on_a_url_path_another_panel_serves_is_not_added(
+    hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
-    assert await async_setup_component(hass, "lovelace", {})
-    await _storage_dashboard(core_client, "other-dash")
+    """Home Assistant would not register the YAML dashboard's panel at the next
+    restart: the url_path is taken."""
+    assert await async_setup_component(hass, "frontend", {})
+    frontend.async_register_built_in_panel(
+        hass, "iframe", frontend_url_path="router-admin"
+    )
 
-    with received(hass, WS_DASHBOARDS, DASHBOARDS_LIST) as seen:
-        result = await tool.ha_config_set_yaml(
-            yaml_path="lovelace.dashboards.energy-dash",
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            yaml_path="lovelace.dashboards.router-admin",
             action="add",
             content=DASHBOARD,
         )
 
+    assert "panel 'router-admin'" in str(refused.value)
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
+async def test_default_dashboard_is_replaced_by_a_yaml_dashboard(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """Since top-level ``mode: yaml`` is gone, a YAML dashboard on the
+    ``lovelace`` url_path is how the default dashboard is kept in YAML."""
+    assert await async_setup_component(hass, "frontend", {})
+    assert await async_setup_component(hass, "lovelace", {})
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="lovelace.dashboards.lovelace", action="add", content=DASHBOARD
+    )
+
+    assert result["written"] is True
+    written = await _loaded(hass, "configuration.yaml")
+    assert written["lovelace"]["dashboards"]["lovelace"] == yaml.safe_load(DASHBOARD)
+
+
+async def test_dashboard_is_added_beside_storage_dashboards_on_other_url_paths(
+    hass: HomeAssistant, tool: YamlConfigTools, core_client: HomeAssistantClient
+) -> None:
+    assert await async_setup_component(hass, "frontend", {})
+    assert await async_setup_component(hass, "lovelace", {})
+    await _storage_dashboard(core_client, "other-dash")
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="lovelace.dashboards.energy-dash",
+        action="add",
+        content=DASHBOARD,
+    )
+
     assert result["written"] is True
     written = await _loaded(hass, "configuration.yaml")
     assert written["lovelace"]["dashboards"]["energy-dash"] == yaml.safe_load(DASHBOARD)
-    assert seen[WS_DASHBOARDS] or seen[DASHBOARDS_LIST]
 
 
 async def test_yaml_dashboard_on_the_same_url_path_is_not_a_collision(
@@ -157,7 +172,8 @@ async def test_yaml_dashboard_on_the_same_url_path_is_not_a_collision(
             + _indented("mode: yaml\ntitle: Old\nfilename: dashboards/old.yaml", 6)
         },
     )
-    await setup_from_configuration(hass, "lovelace")
+    # lovelace first: the frontend would set it up without the dashboard.
+    await setup_from_configuration(hass, "lovelace", "frontend")
 
     result = await tool.ha_config_set_yaml(
         yaml_path="lovelace.dashboards.energy-dash",
@@ -170,40 +186,20 @@ async def test_yaml_dashboard_on_the_same_url_path_is_not_a_collision(
     assert written["lovelace"]["dashboards"]["energy-dash"]["title"] == "Energy"
 
 
-async def test_dashboard_lookup_that_gets_no_answer_does_not_block_the_write(
-    hass: HomeAssistant,
-    tool: YamlConfigTools,
-    core_client: HomeAssistantClient,
-    caplog: pytest.LogCaptureFixture,
+async def test_dashboard_is_added_while_the_frontend_is_not_loaded(
+    hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
-    """The lookup only guards against a collision; a dropped connection must
-    not stop the user registering a dashboard."""
-    assert await async_setup_component(hass, "lovelace", {})
-    socket = await pooled_socket(core_client)
-
-    with (
-        dropped_on(hass, WS_DASHBOARDS, socket),
-        patch.object(
-            core_client,
-            "send_websocket_message",
-            AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
-        ),
-    ):
-        result = await tool.ha_config_set_yaml(
-            yaml_path="lovelace.dashboards.energy-dash",
-            action="add",
-            content=DASHBOARD,
-        )
+    """With no frontend there is no panel to collide with; the entry is the
+    user's to register."""
+    result = await tool.ha_config_set_yaml(
+        yaml_path="lovelace.dashboards.energy-dash", action="add", content=DASHBOARD
+    )
 
     assert result["written"] is True
     assert (
         "energy-dash"
         in (await _loaded(hass, "configuration.yaml"))["lovelace"]["dashboards"]
     )
-    assert (
-        "lovelace/dashboards/list WS query failed (connection lost); "
-        "skipping collision check"
-    ) in caplog.text
 
 
 async def test_yaml_dashboard_entry_is_removable_while_a_storage_dashboard_owns_its_url_path(
@@ -227,20 +223,6 @@ async def test_yaml_dashboard_entry_is_removable_while_a_storage_dashboard_owns_
 
     assert result["written"] is True
     assert await _read(hass, "configuration.yaml") == CONFIGURATION
-
-
-async def test_edit_of_another_key_makes_no_dashboards_lookup(
-    hass: HomeAssistant, tool: YamlConfigTools
-) -> None:
-    assert await async_setup_component(hass, "lovelace", {})
-
-    with received(hass, WS_DASHBOARDS, DASHBOARDS_LIST) as seen:
-        result = await tool.ha_config_set_yaml(
-            yaml_path="template", action="add", content=TEMPLATE
-        )
-
-    assert result["written"] is True
-    assert seen == {WS_DASHBOARDS: [], DASHBOARDS_LIST: []}
 
 
 # ---------------------------------------------------------------------------
@@ -270,7 +252,7 @@ async def test_package_key_turned_off_is_refused_with_how_to_turn_it_on(
     """Each key has its own setting, and the refusal names the one to turn on."""
     monkeypatch.setattr(backup_settings, YAML_PACKAGES_FLAG_BY_KEY[key], False)
     package = yaml.safe_dump({key: yaml.safe_load(PACKAGE_CONTENT[key])})
-    await write_config_files(hass, {file: package})
+    await write_config_files(hass, {"configuration.yaml": PACKAGES, file: package})
 
     with pytest.raises(ToolError) as refused:
         await tool.ha_config_set_yaml(
@@ -280,7 +262,7 @@ async def test_package_key_turned_off_is_refused_with_how_to_turn_it_on(
             content=None if action == "remove" else PACKAGE_CONTENT[key],
         )
 
-    assert f"Enable 'Allow {key} in packages/*.yaml'" in str(refused.value)
+    assert f"'Allow {key} in package files'" in str(refused.value)
     assert await _read(hass, file) == package
 
 
@@ -356,7 +338,7 @@ async def test_package_only_key_in_configuration_yaml_is_pointed_at_a_package_fi
             yaml_path="automation", action="add", content=PACKAGE_CONTENT["automation"]
         )
 
-    assert "is only allowed in packages/*.yaml files, not in configuration.yaml" in str(
+    assert "is only allowed in package files, not in configuration.yaml" in str(
         refused.value
     )
     assert await _read(hass, "configuration.yaml") == CONFIGURATION
@@ -377,6 +359,50 @@ async def test_key_a_helper_can_replace_points_at_the_helper_tool(
     assert result["written"] is True
     assert any(
         "ha_config_set_helper(helper_type='utility_meter')" in w
+        for w in _helper_advice(result)
+    )
+
+
+async def test_preview_points_at_the_helper_tool(
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The advice reaches the caller before anything is written."""
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", True)
+
+    preview = await tool.ha_config_set_yaml(
+        yaml_path="utility_meter", action="add", content=UTILITY_METER
+    )
+
+    assert preview["written"] is False
+    assert any(
+        "ha_config_set_helper(helper_type='utility_meter')" in w
+        for w in _helper_advice(preview)
+    )
+
+
+async def test_platform_a_helper_can_replace_points_at_the_helper_tool(
+    tool: YamlConfigTools,
+) -> None:
+    """Core lists statistics among its helper flows; YAML writes it as a
+    ``sensor:`` platform, so the entry is matched by its ``platform``."""
+    result = await tool.ha_config_set_yaml(
+        yaml_path="sensor",
+        action="add",
+        content=(
+            "- platform: statistics\n"
+            "  name: mean_power\n"
+            "  entity_id: sensor.power\n"
+            "  state_characteristic: mean\n"
+            "  max_age:\n"
+            "    hours: 1\n"
+        ),
+    )
+
+    assert result["written"] is True
+    assert any(
+        "ha_config_set_helper(helper_type='statistics')" in w
         for w in _helper_advice(result)
     )
 
@@ -492,6 +518,34 @@ async def test_confirm_leg_leaves_out_the_skill_guidance_the_preview_carried(
     assert "skill_content" not in applied
 
 
+async def test_confirmation_turned_off_during_the_call_still_previews(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preview skipped the mandatory backup; turning confirmation off while
+    the call waits must not turn it into a write without one."""
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", True)
+    turned_off: list[bool] = []
+
+    async def turn_confirmation_off(*_args: Any) -> None:
+        monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+        turned_off.append(True)
+
+    monkeypatch.setattr(
+        tools_yaml_config, "refuse_editing_hidden_yaml", turn_confirmation_off
+    )
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="template", action="add", content=TEMPLATE
+    )
+
+    assert turned_off == [True]
+    assert result["written"] is False
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
 async def test_preview_takes_no_backup_and_the_confirm_leg_does(
     hass: HomeAssistant,
     tool: YamlConfigTools,
@@ -531,16 +585,21 @@ async def test_theme_reload_failure_is_reported_beside_the_written_theme(
     hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
     """The file is written but Home Assistant still shows the old theme; the
-    user needs to know the reload did not happen."""
+    user needs to know the reload did not happen and which one it was."""
+
+    async def _fail(call: ServiceCall) -> None:
+        raise HomeAssistantError("boom")
+
+    hass.services.async_register("frontend", "reload_themes", _fail)
     result = await tool.ha_config_set_yaml(
         file="themes/dark.yaml", yaml_path="dark", action="add", content=THEME
     )
 
     assert (await _loaded(hass, "themes/dark.yaml")) == {"dark": yaml.safe_load(THEME)}
-    failure = (
-        f"frontend.reload_themes failed: {ServiceNotFound('frontend', 'reload_themes')}"
+    assert any(
+        "a reload failed: boom (reloads run: frontend.reload_themes)" in w
+        for w in result["warnings"]
     )
-    assert any(failure in w for w in result["warnings"])
 
 
 async def test_key_the_operator_allowed_is_writable(
@@ -602,3 +661,335 @@ async def test_remove_keeps_the_comment_block_above_the_next_key(
 
     assert result["written"] is True
     assert await _read(hass, "configuration.yaml") == kept_head + kept_tail
+
+
+# ---------------------------------------------------------------------------
+# What Home Assistant loads after the write
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "content", "at"),
+    [
+        pytest.param(
+            "automation",
+            "- id: broken\n  triggers:\n    - trigger: state\n  actions: []\n"
+            "- id: fine\n  triggers:\n    - trigger: homeassistant\n"
+            "      event: start\n  actions: []\n",
+            "at 'triggers[0].entity_id'",
+            id="automation",
+        ),
+        pytest.param(
+            "script",
+            "broken:\n  sequence:\n    - delay: soon\nfine:\n  sequence: []\n",
+            "at 'sequence[0].delay'",
+            id="script",
+        ),
+    ],
+)
+async def test_an_item_home_assistant_does_not_load_is_reported(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    key: str,
+    content: str,
+    at: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The file is written, but Home Assistant loads the broken item as an
+    unavailable entity; its validation error names the field. The fine one is
+    not reported, and the component's own log line leaves the list out (Core
+    logs the items it refuses itself)."""
+    await write_config_files(hass, {"configuration.yaml": PACKAGES})
+
+    result = await tool.ha_config_set_yaml(
+        file="packages/broken.yaml", yaml_path=key, action="add", content=content
+    )
+
+    assert result["written"] is True
+    assert result["config_check"] == "warnings"
+    [invalid] = result["config_check_invalid_items"]
+    assert (invalid["domain"], invalid["id"]) == (key, "broken")
+    assert invalid["validation_status"].startswith("failed_")
+    assert at in invalid["validation_error"]
+    assert "config_check_invalid_items" not in caplog.text
+
+
+async def test_an_integration_configuration_home_assistant_refuses_is_not_written(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """The integration's own validation runs before the write, in Core's words."""
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            yaml_path="shell_command", action="add", content="ring: [echo]\n"
+        )
+
+    assert (
+        "Home Assistant refuses this configuration: Invalid config for "
+        "'shell_command' at configuration.yaml, line 4: value should be a string "
+        "for dictionary value 'shell_command->ring'"
+    ) in str(refused.value)
+    assert error_body(refused)["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
+@pytest.mark.parametrize(
+    ("content", "named"),
+    [
+        ("- platform: statistics\n  name: no_source\n", "statistics"),
+        ("- platform: template.sensor\n", "template.sensor"),
+        ("- platform: 1.5\n", "Home Assistant refuses"),
+    ],
+    ids=["schema", "dotted", "number"],
+)
+async def test_a_platform_home_assistant_refuses_is_not_written(
+    hass: HomeAssistant, tool: YamlConfigTools, content: str, named: str
+) -> None:
+    """A platform entry is validated against the platform's own schema; a
+    platform name with a dot is one Core's loader cannot look up."""
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(yaml_path="sensor", action="add", content=content)
+
+    assert "Home Assistant refuses this configuration" in str(refused.value)
+    assert named in str(refused.value)
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
+async def test_content_with_a_secret_that_does_not_exist_yet_is_written(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """Core's loader cannot read it before secrets.yaml has the entry, so the
+    post-write check reports it instead of a refusal."""
+    result = await tool.ha_config_set_yaml(
+        yaml_path="shell_command", action="add", content="ring: !secret ring_cmd\n"
+    )
+
+    assert result["written"] is True
+
+
+async def test_a_template_entry_core_skips_is_written_and_its_reload_reports_it(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """Core's template validator logs an invalid entry and skips it instead of
+    raising, so only the reload's log names it."""
+    for domain in ("system_log", "template"):
+        assert await async_setup_component(hass, domain, {})
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="template",
+        action="add",
+        content="- sensor:\n    - name: t\n      state: 'ok'\n      bogus: 1\n",
+    )
+
+    assert result["written"] is True
+    assert result["reload_service"] == "template.reload"
+    messages = [m for e in result["reload_log"] for m in e["message"]]
+    assert any("Invalid config for 'template'" in m for m in messages), messages
+
+
+async def test_add_without_content_is_refused(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(yaml_path="shell_command", action="add")
+
+    body = error_body(refused)
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "'content' is required for action 'add'" in body["error"]["message"]
+    assert await _read(hass, "configuration.yaml") == CONFIGURATION
+
+
+async def test_a_configuration_home_assistant_loads_checks_ok(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    result = await tool.ha_config_set_yaml(
+        yaml_path="shell_command", action="add", content="ring: echo ring\n"
+    )
+
+    assert result["config_check"] == "ok"
+    assert "config_check_warnings" not in result
+
+
+async def test_a_key_with_a_label_is_validated_by_its_integration(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core reads the platforms under ``sensor extra:`` as ``sensor:`` ones."""
+    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "sensor extra")
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(
+            yaml_path="sensor extra",
+            action="add",
+            content="- platform: statistics\n  name: no_source\n",
+        )
+
+    assert "Home Assistant refuses this configuration" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("module", "missing", "key", "content"),
+    [
+        pytest.param(
+            hass_config,
+            "time_date",
+            "sensor",
+            "- platform: time_date\n",
+            id="platform",
+        ),
+        pytest.param(
+            yaml_edit_core,
+            "shell_command",
+            "shell_command",
+            "ring: echo ring\n",
+            id="integration",
+        ),
+    ],
+)
+async def test_an_integration_whose_requirements_do_not_install_is_written(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    monkeypatch: pytest.MonkeyPatch,
+    module: Any,
+    missing: str,
+    key: str,
+    content: str,
+) -> None:
+    """A requirement that does not install is a load failure, not a
+    validation error; it is left to the post-write check."""
+    real = module.async_get_integration_with_requirements
+
+    async def _no_requirements(hass: HomeAssistant, domain: str) -> Any:
+        if domain == missing:
+            raise RequirementsNotFound(domain, ["unreachable==1"])
+        return await real(hass, domain)
+
+    monkeypatch.setattr(
+        module, "async_get_integration_with_requirements", _no_requirements
+    )
+
+    result = await tool.ha_config_set_yaml(yaml_path=key, action="add", content=content)
+
+    assert result["written"] is True
+
+
+# ---------------------------------------------------------------------------
+# The reloads a write runs
+# ---------------------------------------------------------------------------
+
+
+def _record_reloads(hass: HomeAssistant, domain: str, fail: bool = False) -> list[str]:
+    """Register ``domain``.reload; the list fills with each call."""
+    calls: list[str] = []
+
+    async def _reload(call: ServiceCall) -> None:
+        calls.append(call.service)
+        if fail:
+            raise HomeAssistantError("boom")
+
+    hass.services.async_register(domain, "reload", _reload)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("key", "content"),
+    [
+        pytest.param("sensor", "platform: time_date\n", id="single entry"),
+        pytest.param(
+            "sensor extra",
+            "- platform: time_date\n- platform: time_date\n  display_options: [date]\n",
+            id="labelled key, platform twice",
+        ),
+    ],
+)
+async def test_each_platform_the_key_names_is_reloaded_once(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    content: str,
+) -> None:
+    """Core reads a single entry as a list of one, and a labelled key (an
+    operator's extra key) as the key itself."""
+    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", key)
+    calls = _record_reloads(hass, "time_date")
+
+    result = await tool.ha_config_set_yaml(yaml_path=key, action="add", content=content)
+
+    assert result["reload_service"] == "time_date.reload"
+    assert calls == ["reload"]
+
+
+async def test_a_platform_entry_is_reloaded_only_by_an_integration_with_that_platform(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """``automation`` has no sensor platform, so a sensor entry naming it must
+    not reload every automation."""
+    calls = _record_reloads(hass, "automation")
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: automation\n"
+    )
+
+    assert result["post_action"] == "restart_required"
+    assert calls == []
+
+
+async def test_a_platform_the_key_keeps_is_not_reloaded(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """An ``add`` appends: the entries already there are not reloaded, so
+    their integrations keep their entities and any pending hand edits."""
+    await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: time_date\n"
+    )
+    calls = _record_reloads(hass, "time_date")
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: automation\n"
+    )
+
+    assert result["written"] is True
+    assert calls == []
+
+
+async def test_removing_a_platform_reloads_it_and_names_the_reload_that_failed(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """The removed entry's integration still holds its entities until it
+    reloads; a failed reload is named in the reply and the warning."""
+    await tool.ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: time_date\n"
+    )
+    calls = _record_reloads(hass, "time_date", fail=True)
+
+    result = await tool.ha_config_set_yaml(yaml_path="sensor", action="remove")
+
+    assert calls == ["reload"]
+    assert result["post_action"] == "reload_available"
+    assert result["reload_error"] == "time_date.reload: boom"
+    assert any("time_date.reload: boom" in w for w in result["warnings"])
+
+
+@pytest.mark.parametrize(
+    "content", ["- platform: [a, b]\n", "- platform: a.b\n"], ids=["list", "dotted"]
+)
+async def test_a_platform_that_is_not_a_name_does_not_break_the_write(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    content: str,
+) -> None:
+    """Under a key Core does not validate, ``platform`` can hold anything, and
+    Core's loader raises ``ValueError`` for a name with a dot."""
+    monkeypatch.setattr(backup_settings, "extra_yaml_write_keys", "notes")
+
+    result = await tool.ha_config_set_yaml(
+        yaml_path="notes", action="add", content=content
+    )
+
+    assert result["written"] is True
+    assert result["post_action"] == "restart_required"
+    assert "helper_equivalent" not in result

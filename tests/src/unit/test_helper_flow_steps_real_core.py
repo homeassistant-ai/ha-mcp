@@ -2,6 +2,8 @@
 
 Each call answers one step of Core's own flow through the server's client
 (``_core_client``), so every form, refusal and stored option below is Core's.
+With the ``ha_mcp_tools`` component the step comes from Core's own flow tools;
+without it, from Core's REST flow endpoints.
 """
 
 from __future__ import annotations
@@ -9,7 +11,6 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import probatio
 import pytest
@@ -32,18 +33,15 @@ from pytest_homeassistant.common import (
 )
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import (
-    HomeAssistantClient,
-    HomeAssistantConnectionError,
-)
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.config_entry_flow import (
     CreationFlowError,
     recreate_flow_helper,
     restore_config_entry_options,
 )
-from ha_mcp.tools.config_helpers import describe
-from ha_mcp.tools.integration_flow_steps import reset_opened_flows
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
+
+from ._tool_errors import rejected_call_body
 
 _SOURCES = ["sensor.a", "sensor.b"]
 _MIN_MAX = {"name": "Lowest", "entity_ids": _SOURCES, "type": "min"}
@@ -66,12 +64,31 @@ async def tools(
     await hass.async_block_till_done()
 
 
+async def _with_component(hass: HomeAssistant, tools: HelperConfigTools) -> None:
+    """``hass`` answers the component's commands and serves Core's flow
+    tools (``llm``) to ``tools``' shared client."""
+    from custom_components.ha_mcp_tools import websocket_api
+
+    websocket_api.async_register_commands(hass)
+    assert await async_setup_component(hass, "llm", {})
+
+
 @pytest.fixture
-def component_tools(
-    component_core_client: HomeAssistantClient, tools: HelperConfigTools
+async def component_tools(
+    hass: HomeAssistant, tools: HelperConfigTools
 ) -> HelperConfigTools:
-    """``tools`` on an install with the ``ha_mcp_tools`` component: its client
-    is the shared one, on a ``hass`` that now answers the component's commands."""
+    """``tools`` on an install with the ``ha_mcp_tools`` component."""
+    await _with_component(hass, tools)
+    return tools
+
+
+@pytest.fixture(params=["core", "component"])
+async def any_tools(
+    request: pytest.FixtureRequest, hass: HomeAssistant, tools: HelperConfigTools
+) -> HelperConfigTools:
+    """``tools`` without and with the component."""
+    if request.param == "component":
+        await _with_component(hass, tools)
     return tools
 
 
@@ -143,15 +160,16 @@ async def test_an_empty_menu_choice_and_flow_id_count_as_not_given(
 
 
 async def test_a_call_without_config_returns_cores_form_and_saves_nothing(
-    hass: HomeAssistant, tools: HelperConfigTools
+    hass: HomeAssistant, component_tools: HelperConfigTools
 ) -> None:
-    shown = await tools.ha_config_set_helper(helper_type="min_max")
+    shown = await component_tools.ha_config_set_helper(helper_type="min_max")
 
-    assert shown["flow_type"] == "form"
-    assert {"name", "entity_ids"} <= {field["name"] for field in shown["fields"]}
+    assert shown["step"]["type"] == "form"
+    assert {"name", "entity_ids"} <= {f["name"] for f in shown["step"]["fields"]}
+    assert (shown["action"], shown["helper_type"]) == ("create", "min_max")
     assert hass.config_entries.async_entries("min_max") == []
 
-    created = await tools.ha_config_set_helper(
+    created = await component_tools.ha_config_set_helper(
         helper_type="min_max",
         flow_id=shown["flow_id"],
         config=dict(_MIN_MAX),
@@ -161,21 +179,42 @@ async def test_a_call_without_config_returns_cores_form_and_saves_nothing(
 
 
 async def test_a_name_given_on_a_later_call_is_checked_for_a_duplicate(
-    hass: HomeAssistant, tools: HelperConfigTools
+    hass: HomeAssistant, component_tools: HelperConfigTools
 ) -> None:
     """A flow opened without config has no name to check yet. The call that
-    supplies one is refused like a first call would be, instead of creating
-    ``..._2`` beside the helper the caller meant."""
-    await tools.ha_config_set_helper(helper_type="min_max", config=dict(_MIN_MAX))
-    shown = await tools.ha_config_set_helper(helper_type="min_max")
+    supplies one finds the helper already named so: the new one is created
+    beside it, and the result says so with the existing one's id."""
+    first = await component_tools.ha_config_set_helper(
+        helper_type="min_max", config=dict(_MIN_MAX)
+    )
+    shown = await component_tools.ha_config_set_helper(helper_type="min_max")
 
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_config_set_helper(
-            helper_type="min_max", flow_id=shown["flow_id"], config=dict(_MIN_MAX)
-        )
+    second = await component_tools.ha_config_set_helper(
+        helper_type="min_max", flow_id=shown["flow_id"], config=dict(_MIN_MAX)
+    )
 
-    assert "already exists" in str(exc_info.value)
-    assert len(hass.config_entries.async_entries("min_max")) == 1
+    assert len(hass.config_entries.async_entries("min_max")) == 2
+    assert any(first["entry_id"] in w and "second one" in w for w in second["warnings"])
+
+
+async def test_a_form_after_a_taken_name_says_finishing_makes_a_second_helper(
+    hass: HomeAssistant, component_tools: HelperConfigTools
+) -> None:
+    """Nothing is created while the flow is open, so the form says what
+    finishing it will do beside the helper that already has the name."""
+    first = await component_tools.ha_config_set_helper(
+        helper_type="generic_thermostat", config=[dict(_THERMOSTAT), {}]
+    )
+
+    presets = await component_tools.ha_config_set_helper(
+        helper_type="generic_thermostat", config=dict(_THERMOSTAT)
+    )
+
+    assert any(
+        first["entry_id"] in w and "finishing this flow" in w
+        for w in presets["warnings"]
+    )
+    assert len(hass.config_entries.async_entries("generic_thermostat")) == 1
 
 
 async def test_a_later_form_is_answered_in_its_own_call(
@@ -186,8 +225,7 @@ async def test_a_later_form_is_answered_in_its_own_call(
         helper_type="generic_thermostat", config=dict(_THERMOSTAT)
     )
 
-    assert presets["flow_type"] == "form"
-    assert presets["step_id"] == "presets"
+    assert (presets["step"]["type"], presets["step"]["step_id"]) == ("form", "presets")
     assert hass.config_entries.async_entries("generic_thermostat") == []
 
     created = await tools.ha_config_set_helper(
@@ -227,7 +265,8 @@ async def test_a_refused_answer_of_a_list_leaves_the_flow_at_its_form(
         )
 
     error = json.loads(str(exc_info.value))
-    assert "bogus" in error["error"]["message"]
+    # Core's refusal names the key.
+    assert "bogus" in json.dumps(error["core_error"]), error
     assert hass.config_entries.async_entries("generic_thermostat") == []
 
     created = await tools.ha_config_set_helper(
@@ -266,13 +305,11 @@ async def test_describe_shows_the_later_forms_core_declares(
 
     (presets,) = thermostat["later_forms"]
     assert presets["step_id"] == "presets"
-    assert "away_temp" in {field["name"] for field in presets["fields"]}
+    assert "away_temp" in {field["name"] for field in presets["data_schema"]}
     characteristic, options = statistics["later_forms"]
-    assert characteristic == {
-        "step_id": "state_characteristic",
-        "fields_depend_on_answers": True,
-    }
-    assert "sampling_size" in {field["name"] for field in options["fields"]}
+    assert characteristic["step_id"] == "state_characteristic"
+    assert characteristic["fields_depend_on_answers"] is True
+    assert "sampling_size" in {field["name"] for field in options["data_schema"]}
 
 
 async def test_steps_core_picks_from_the_answers_are_listed_as_candidates(
@@ -292,22 +329,6 @@ async def test_steps_core_picks_from_the_answers_are_listed_as_candidates(
     assert "unverified candidate" in described["note"]
 
 
-async def test_a_connection_lost_reading_the_later_forms_still_returns_the_form(
-    component_tools: HelperConfigTools,
-) -> None:
-    """The flow is open by the time its later forms are read. A connection
-    lost on that read costs the later forms, not the form and its flow_id."""
-    lost = AsyncMock(side_effect=HomeAssistantConnectionError("connection lost"))
-    with patch.object(describe, "flow_outline", lost):
-        shown = await component_tools.ha_config_set_helper(
-            helper_type="generic_thermostat", config=dict(_THERMOSTAT)
-        )
-
-    assert shown["step_id"] == "presets"
-    assert shown["flow_id"]
-    assert any("later forms" in warning for warning in shown["warnings"])
-
-
 async def test_an_open_form_names_the_later_forms_and_the_last_one_none(
     component_tools: HelperConfigTools,
 ) -> None:
@@ -321,86 +342,48 @@ async def test_an_open_form_names_the_later_forms_and_the_last_one_none(
 
     assert [form["step_id"] for form in first["later_forms"]] == ["presets"]
     assert "config list" in first["note"]
-    assert last["step_id"] == "presets"
+    assert last["step"]["step_id"] == "presets"
     assert "later_forms" not in last
-    assert "more_forms" not in last
 
 
-async def test_a_flow_is_continued_after_the_server_forgot_it(
+async def test_a_create_flow_is_not_continued_for_another_target(
     hass: HomeAssistant, component_tools: HelperConfigTools
 ) -> None:
-    """An ha-mcp restart empties its own list of open flows; Home Assistant
-    still holds the flow, and its record says what the flow is for."""
-    entry_id = await _template_sensor(component_tools)
-    create = await component_tools.ha_config_set_helper(helper_type="min_max")
-    update = await component_tools.ha_config_set_helper(
-        helper_type="template", helper_id=entry_id
-    )
-    reset_opened_flows()  # an ha-mcp restart
-
-    created = await component_tools.ha_config_set_helper(
-        helper_type="min_max", flow_id=create["flow_id"], config=dict(_MIN_MAX)
-    )
-    await component_tools.ha_config_set_helper(
-        helper_type="template",
-        helper_id=entry_id,
-        flow_id=update["flow_id"],
-        config={"state": "{{ 2 }}"},
-    )
-
-    assert _options(hass, created["entry_id"])["entity_ids"] == _SOURCES
-    assert _options(hass, entry_id)["state"] == "{{ 2 }}"
-
-
-async def test_a_forgotten_flow_is_not_continued_for_another_target(
-    hass: HomeAssistant, component_tools: HelperConfigTools
-) -> None:
-    """Core's record binds the flow as the server's own list did: a create
-    flow is not answered as the options flow of an existing helper."""
+    """Core's record binds the flow to the call's target: a create flow is
+    not answered as the options flow of an existing helper, nor as another
+    helper type's create."""
     entry_id = await _template_sensor(component_tools)
     shown = await component_tools.ha_config_set_helper(
         helper_type="template", menu_choice="sensor"
     )
-    reset_opened_flows()  # an ha-mcp restart
 
-    with pytest.raises(ToolError):
-        await component_tools.ha_config_set_helper(
+    as_options = await rejected_call_body(
+        component_tools.ha_config_set_helper(
             helper_type="template",
             helper_id=entry_id,
             flow_id=shown["flow_id"],
             config={"name": "Other", "state": "{{ 3 }}"},
         )
-    with pytest.raises(ToolError):
-        await component_tools.ha_config_set_helper(
-            helper_type="min_max", flow_id=shown["flow_id"], config=dict(_MIN_MAX)
+    )
+    # flow_id alone: without the check, the template form would come back.
+    as_other_type = await rejected_call_body(
+        component_tools.ha_config_set_helper(
+            helper_type="min_max", flow_id=shown["flow_id"]
         )
+    )
 
+    assert as_options["flow_kind"] == "options", as_options
+    assert as_other_type["flow_kind"] == "config", as_other_type
     assert len(hass.config_entries.async_entries("template")) == 1
     assert hass.config_entries.async_entries("min_max") == []
 
 
-async def test_without_the_component_a_forgotten_flow_is_refused_unanswered(
-    hass: HomeAssistant, tools: HelperConfigTools
-) -> None:
-    """Core's REST API does not say what a flow is for, so the answer is not
-    sent to a flow the server cannot bind to the call's target."""
-    shown = await tools.ha_config_set_helper(helper_type="min_max")
-    reset_opened_flows()  # an ha-mcp restart
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_config_set_helper(
-            helper_type="min_max", flow_id=shown["flow_id"], config=dict(_MIN_MAX)
-        )
-
-    assert "ha_mcp_tools component" in str(exc_info.value)
-    assert hass.config_entries.async_entries("min_max") == []
-
-
 async def test_an_option_patch_keeps_the_options_it_leaves_out(
-    hass: HomeAssistant, tools: HelperConfigTools
+    hass: HomeAssistant, any_tools: HelperConfigTools
 ) -> None:
     """Core drops a stored optional value an options submit leaves out, so a
     one-field patch goes over the values the form shows (#2254)."""
+    tools = any_tools
     entry_id = await _template_sensor(tools, unit_of_measurement="W")
 
     updated = await tools.ha_config_set_helper(
@@ -409,6 +392,7 @@ async def test_an_option_patch_keeps_the_options_it_leaves_out(
 
     assert updated["action"] == "update"
     assert updated["title"] == "Flow Probe"
+    assert updated["step"]["type"] == "create_entry"
     options = _options(hass, entry_id)
     assert options["state"] == "{{ 2 }}"
     assert options["unit_of_measurement"] == "W"
@@ -444,7 +428,8 @@ async def test_a_null_for_a_key_the_edit_form_lacks_is_cores_to_refuse(
             config={"unit_of_measurment": None},
         )
 
-    assert "unit_of_measurment" in json.loads(str(exc_info.value))["error"]["message"]
+    refused = json.loads(str(exc_info.value))
+    assert "unit_of_measurment" in json.dumps(refused["core_error"]), refused
     assert _options(hass, entry_id)["unit_of_measurement"] == "W"
 
 
@@ -456,7 +441,7 @@ async def test_without_the_component_a_flow_create_says_what_went_unchecked(
     tools: HelperConfigTools,
 ) -> None:
     """Near-duplicate names are found with Core's slugify, through the
-    component. Without it only an exact name is refused."""
+    component. Without it only an exact name is looked for."""
     created = await tools.ha_config_set_helper(
         helper_type="min_max", config=dict(_MIN_MAX)
     )
@@ -474,28 +459,6 @@ async def test_with_the_component_a_flow_create_carries_no_duplicate_warning(
     assert not _says_duplicates_unchecked(created)
 
 
-async def test_a_refusal_on_a_later_form_shows_that_form(
-    tools: HelperConfigTools,
-) -> None:
-    """generic_thermostat is refused on its second form: the error shows
-    that form's fields, not the first form's again (#2632)."""
-    shown = await tools.ha_config_set_helper(
-        helper_type="generic_thermostat", config=dict(_THERMOSTAT)
-    )
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_config_set_helper(
-            helper_type="generic_thermostat",
-            flow_id=shown["flow_id"],
-            config={"away_temp": "warm"},
-        )
-
-    error = json.loads(str(exc_info.value))
-    assert error["step_id"] == "presets"
-    names = {field["name"] for field in error["data_schema"]}
-    assert "away_temp" in names and "heater" not in names
-
-
 async def test_a_key_the_form_lacks_is_refused_by_core_and_the_flow_stays_open(
     hass: HomeAssistant, tools: HelperConfigTools
 ) -> None:
@@ -505,7 +468,8 @@ async def test_a_key_the_form_lacks_is_refused_by_core_and_the_flow_stays_open(
         )
 
     error = json.loads(str(exc_info.value))
-    assert "bogus" in error["error"]["message"]
+    # Core's refusal names the key.
+    assert "bogus" in json.dumps(error["core_error"]), error
     assert hass.config_entries.async_entries("min_max") == []
 
     created = await tools.ha_config_set_helper(
@@ -741,10 +705,15 @@ def parent_entry(hass: HomeAssistant) -> Iterator[MockConfigEntry]:
 
 
 async def test_a_subentry_is_created_and_then_reconfigured_as_a_patch(
-    tools: HelperConfigTools, parent_entry: MockConfigEntry
+    any_tools: HelperConfigTools,
+    parent_entry: MockConfigEntry,
+    request: pytest.FixtureRequest,
 ) -> None:
     """The created subentry is named by its id, and reconfiguring it with one
-    field keeps the other the form shows."""
+    field keeps the other the form shows. With the component the result says
+    the entry changed and its state after Core's reload; without it, that
+    this needs the component."""
+    tools = any_tools
     created = await tools.ha_config_set_helper(
         helper_type="config_subentry",
         entry_id=parent_entry.entry_id,
@@ -764,11 +733,22 @@ async def test_a_subentry_is_created_and_then_reconfigured_as_a_patch(
         config={"state": 20},
     )
 
-    assert updated["operation"] == "reconfigured"
+    with_component = request.node.callspec.params["any_tools"] == "component"
+    # Only the component reads whether the entry changed.
+    assert updated["operation"] == ("reconfigured" if with_component else "ended")
+    assert updated["step"]["reason"] == "reconfigure_successful"
+    if with_component:
+        assert (updated["entry_state"], updated["entry_updated"]) == (
+            parent_entry.state.value,
+            True,
+        )
+    else:
+        assert "entry_state" not in updated and "entry_updated" not in updated
+        assert any("ha_mcp_tools component" in w for w in updated["warnings"])
     assert parent_entry.subentries[subentry_id].data == {"state": 20, "unit": "W"}
 
 
-async def test_a_forgotten_subentry_flow_is_continued_for_its_own_subentry_only(
+async def test_a_subentry_flow_is_continued_for_its_own_subentry_only(
     component_tools: HelperConfigTools,
     parent_entry: MockConfigEntry,
 ) -> None:
@@ -786,7 +766,6 @@ async def test_a_forgotten_subentry_flow_is_continued_for_its_own_subentry_only(
     shown = await component_tools.ha_config_set_helper(
         **subentry, subentry_id=subentry_id
     )
-    reset_opened_flows()  # an ha-mcp restart
 
     with pytest.raises(ToolError):
         await component_tools.ha_config_set_helper(

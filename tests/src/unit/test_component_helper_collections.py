@@ -332,6 +332,7 @@ async def test_a_write_returns_the_components_result(
     assert (result["success"], result["entity_id"]) == (True, "input_boolean.guest")
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_write_falls_back_when_the_type_is_not_set_up(
     component_core_client: HomeAssistantClient,
 ) -> None:
@@ -343,6 +344,7 @@ async def test_a_write_falls_back_when_the_type_is_not_set_up(
     )
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_write_that_was_never_sent_falls_back(
     component_core_client: HomeAssistantClient,
 ) -> None:
@@ -359,6 +361,7 @@ async def test_a_write_that_was_never_sent_falls_back(
     assert result is None
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_write_falls_back_and_is_probed_again(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:

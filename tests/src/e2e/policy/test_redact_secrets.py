@@ -6,8 +6,8 @@ boots without the flag) and verifies the deployable contract:
 
 - reads keep working with the flag on: a plain read opens no options flow, so
   it withholds every option value of an entry that has one, and
-  ``include_schema`` returns options with no password markers unredacted (no
-  false redaction);
+  ``include_flow="options"`` returns options with no password markers
+  unredacted (no false redaction);
 - a config-entry flow write carrying a redaction sentinel is rejected with
   a structured validation error — with the flag ON and with it OFF (the
   round-trip guard is deliberately unconditional).
@@ -106,8 +106,8 @@ async def test_options_are_withheld_until_the_options_form_is_asked_for(
     redacting_mcp,
 ):
     """A plain read opens no options flow (#2987), so it cannot tell the
-    password fields apart and returns no option value; include_schema reads
-    the form and returns options with no password markers as stored."""
+    password fields apart and returns no option value; include_flow="options"
+    previews the form and returns options with no password markers as stored."""
     client, _server = redacting_mcp
     created = parse_mcp_result(
         await client.call_tool(
@@ -140,7 +140,7 @@ async def test_options_are_withheld_until_the_options_form_is_asked_for(
 
         described = parse_mcp_result(
             await client.call_tool(
-                "ha_get_integration", {"entry_id": entry_id, "include_schema": True}
+                "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
             )
         )
         assert described["entry"]["options"]["after_time"] == "08:00:00", described
@@ -191,13 +191,24 @@ async def test_stored_integration_secret_stays_out_of_options_form_reads(
             )
             flow_id = form["flow_id"]
             assert password not in json.dumps(form), form
-            field = next(f for f in form["fields"] if f["name"] == "password")
+            step = form["step"]
+            fields = step.get("fields", step.get("data_schema"))
+            field = next(f for f in fields if f["name"] == "password")
             assert field["default"] == REDACTED_SET, field
 
+            # The form read above recognised the field; start from nothing again.
+            clear_known_secret_values()
             described = await mcp.call_tool_success(
-                "ha_get_integration", {"entry_id": entry_id, "include_schema": True}
+                "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
             )
             assert password not in json.dumps(described), described
+            preview = described["flow_preview"]
+            shown = next(
+                f
+                for f in preview.get("fields", preview.get("data_schema"))
+                if f["name"] == "password"
+            )
+            assert shown["default"] == REDACTED_SET, shown
         finally:
             if flow_id:
                 target = {"entry_id": entry_id} if entry_id else {"domain": "mjpeg"}

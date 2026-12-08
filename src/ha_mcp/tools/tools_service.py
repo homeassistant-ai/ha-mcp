@@ -31,7 +31,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..read_only import require_write_access
+from ..read_only import RADIO_READS, require_write_access
 from ..utils.entity_membership import normalize_member_entity_ids
 from .backup_access import guard_snapshot_route
 from .bulk_selector import (
@@ -45,6 +45,7 @@ from .bulk_selector import (
 )
 from .coercion import JSON_STRING_COERCION, parse_json_param, parse_string_list_param
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -59,6 +60,12 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
 )
+from .integration_ws_commands import (
+    raise_unanswered,
+    refuse_gated_service,
+    refuse_raw_ws_data,
+    released_command_warnings,
+)
 from .response_helpers import compact_service_result, project_entity_record
 from .service_response import (
     COMPONENT_RESPONSE_UNCONFIRMED_WARNING,
@@ -71,7 +78,6 @@ from .tool_hints import read_only_hints, write_hints
 from .util_helpers import (
     _SERVICE_TO_STATE,
     is_single_entity_target,
-    is_streaming_ws_command,
     raw_ws_refusal,
 )
 from .ws_waiters import wait_for_state_change
@@ -660,15 +666,10 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # confirmation hint.
 
 
-# One-shot WS commands that re-enter Home Assistant's service invocation. Through
+# WS commands that re-enter Home Assistant's service invocation. Through
 # the escape hatch they would bypass the service-mode guards (notably the reserved
 # ha_mcp_tools domain block), so they are rejected; the refusal names the tools.
 _WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
-
-# Reserved WebSocket envelope keys the transport owns. Allowing them inside data
-# would let a caller override the validated command type (defeating every check
-# below) or collide with the transport's message id, so they are rejected.
-_WS_RESERVED_ENVELOPE_KEYS = frozenset({"type", "id"})
 
 
 def _build_service_suggestions(
@@ -739,6 +740,7 @@ class ServiceTools(EventCallMixin):
                 )
             )
         assert domain is not None and service is not None
+        refuse_gated_service(domain, service)
         return domain, service
 
     @staticmethod
@@ -1116,13 +1118,25 @@ class ServiceTools(EventCallMixin):
         ``send_websocket_message`` (#1947) would escape the tool unstructured.
         """
         try:
+            # listen=0 releases a subscription the command opened.
             result: dict[str, Any] = await self._client.send_websocket_message(
-                {"type": command_type, **command_params}
+                {"type": command_type, **command_params}, listen=0
             )
             return result
         except ToolError:
             raise
         except Exception as e:
+            if isinstance(e, HomeAssistantConnectionError) and not isinstance(
+                e, HomeAssistantCommandNotSent
+            ):  # sent, but no answer
+                raise_unanswered(
+                    command_type,
+                    e,
+                    command_type in RADIO_READS,
+                    {"ws_command": command_type},
+                    "A radio command that answers once its work is done "
+                    "takes ha_manage_radio(timeout=<seconds>)",
+                )
             exception_to_structured_error(
                 e,
                 context={"ws_command": command_type},
@@ -1141,11 +1155,12 @@ class ServiceTools(EventCallMixin):
         domain: str | None,
         service: str | None,
     ) -> dict[str, Any]:
-        """Send a one-shot WebSocket command via ha_call_service's escape hatch.
+        """Send a WebSocket command via ha_call_service's escape hatch.
 
         Reaches Home Assistant WebSocket commands that are not registered
-        services. Only one-shot request/response commands are supported —
-        streaming / subscription commands are rejected up front.
+        services. The events a command sends before its answer come back; a
+        subscription it still holds is released, and Core's answer to the
+        release decides the warning.
         """
         command_type = ws_command.strip()
         if domain is not None or service is not None:
@@ -1161,16 +1176,6 @@ class ServiceTools(EventCallMixin):
                 create_validation_error(
                     "ws_command must be a non-empty WebSocket command type "
                     "(the message's 'type' field).",
-                    parameter="ws_command",
-                )
-            )
-        if is_streaming_ws_command(command_type):
-            raise_tool_error(
-                create_validation_error(
-                    f"ws_command '{command_type}' is a streaming or two-phase "
-                    "command; ha_call_service only sends one-shot "
-                    "request/response commands. For template rendering or "
-                    "waiting for a trigger (subscribe_trigger) use ha_eval_template.",
                     parameter="ws_command",
                 )
             )
@@ -1197,21 +1202,12 @@ class ServiceTools(EventCallMixin):
             )
             or {}
         )
-        reserved = _WS_RESERVED_ENVELOPE_KEYS & command_params.keys()
-        if reserved:
-            raise_tool_error(
-                create_validation_error(
-                    "data must not contain the reserved WebSocket envelope key(s) "
-                    f"{', '.join(sorted(reserved))}; the command type is set by "
-                    "ws_command, and the message id is managed by the transport.",
-                    parameter="data",
-                )
-            )
+        refuse_raw_ws_data(command_type, command_params)
         if refusal := raw_ws_refusal(command_type, command_params):
             raise_tool_error(
                 create_validation_error(
                     refusal.message,
-                    parameter="ws_command",
+                    parameter=refusal.parameter,
                     suggestions=refusal.suggestions,
                 )
             )
@@ -1239,13 +1235,18 @@ class ServiceTools(EventCallMixin):
                 )
             )
 
-        return {
+        out: dict[str, Any] = {
             "success": True,
             "ws_command": command_type,
             "parameters": command_params or None,
             "result": result.get("result"),
             "message": f"Successfully executed WebSocket command '{command_type}'",
         }
+        if result.get("events"):
+            out["events"] = result["events"]
+        if warnings := released_command_warnings(command_type, result):
+            out["warnings"] = warnings
+        return out
 
     async def _call_service_via_component(
         self,
@@ -1279,16 +1280,12 @@ class ServiceTools(EventCallMixin):
         **D9 — at-most-once (correctness-critical).** The boundary is PRE-SEND vs
         POST-SEND, NOT "error vs success":
 
-        * PRE-SEND → ``None`` (safe legacy first fire): a capability miss, an
-          ``unknown_command``, or a connection-ESTABLISHMENT failure
-          (``get_websocket_client`` raising before the frame is sent) all mean the
-          component never dispatched. A command-ERROR RESPONSE is also ``None``: it is
-          pre-dispatch for the component's own guards (the D1 domain block and
-          ``ServiceNotFound`` raise before any ``async_call``), and for a non-unknown
-          command error it is the ONE documented residual — an ``async_call`` that
-          mutated state and THEN raised could double-apply on the legacy re-POST.
-          A call asking for a response gets ``service_error`` instead, and is
-          reported, never re-POSTed.
+        * PRE-SEND → ``None`` (safe legacy first fire): no component, or, with
+          ``legacy_component_fallback`` on, ``unknown_command`` or an ESTABLISHMENT
+          failure; otherwise those are the call's error (``component_failed``). A
+          command-ERROR RESPONSE is the component's answer (its D1 block, Core's
+          schema, ``ServiceNotFound``): it is the call's error, never re-POSTed.
+          A call asking for a response gets ``service_error``, also not re-POSTed.
         * POST-SEND → never retried: a confirmation that lapsed comes back as a
           normal result dict (``partial=True`` / ``dispatched=True``). A response-wait
           TIMEOUT (``HomeAssistantCommandTimeout`` — the frame was sent) or any
@@ -1305,16 +1302,16 @@ class ServiceTools(EventCallMixin):
         legacy REST fallback, refusing ``ha_mcp_tools`` before either runs — it is the
         authoritative single-call gate. The component's own D1 block is the
         authoritative refusal AT the component for any future consumer that reaches it
-        directly; here a component D1 refusal would surface as a command-error
-        response → ``None`` → legacy REST, and that REST POST is itself gated by the
-        same server guard, so no ``ha_mcp_tools`` invocation can reach REST.
+        directly; here a component D1 refusal surfaces as the call's error, and the
+        REST POST is itself gated by the same server guard, so no ``ha_mcp_tools``
+        invocation can reach REST.
         """
         caps = await get_component_caps(self._client)
         if not component_supports(caps, "call_service"):
             return None
         # PRE-SEND: an establishment failure means the frame provably never reached
         # the component. Split into its own try so a POST-SEND failure below is never
-        # misclassified as pre-send → a safe legacy first fire.
+        # misclassified as pre-send.
         try:
             ws = await get_websocket_client(
                 url=self._client.base_url,
@@ -1322,18 +1319,15 @@ class ServiceTools(EventCallMixin):
                 verify_ssl=getattr(self._client, "verify_ssl", None),
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "%s establishment failed; falling back to legacy: %r",
-                WS_CALL_SERVICE,
-                exc,
-            )
+            component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         # ``send_command`` transmits the frame INSIDE itself, AFTER its readiness guard
         # and the actual socket write — so exception TYPE marks the send boundary:
         # ``HomeAssistantCommandNotSent`` is raised ONLY at the readiness guard (the one
-        # provably-never-sent site → safe legacy first fire); a command-ERROR response is
-        # pre-dispatch by the component's guards / the documented mutate-then-raise
-        # residual → legacy; a response-wait TIMEOUT, a send() that raised (bytes may
+        # provably-never-sent site → the component's failure, and a legacy first fire
+        # only with ``legacy_component_fallback`` on); a command-ERROR response is the
+        # call's error and is never re-sent; a response-wait TIMEOUT, a send() that
+        # raised (bytes may
         # already be on the socket), or a post-send transport drop (a mid-await socket
         # close raises plain ``HomeAssistantConnectionError``) is POST-SEND/AMBIGUOUS →
         # partial, never retried.
@@ -1360,24 +1354,19 @@ class ServiceTools(EventCallMixin):
             # PRE-SEND: the frame provably never left the process (the send_command
             # readiness guard — the one never-sent site). The write never happened, so
             # legacy REST is a safe first fire.
-            logger.warning(
-                "%s not sent; falling back to legacy: %r",
-                WS_CALL_SERVICE,
-                exc,
-            )
+            component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         except HomeAssistantCommandError as exc:
-            # unknown_command means the command vanished: invalidate the cached caps so
-            # the next call re-probes. Any other command error → legacy re-POST (the
-            # documented at-most-once residual, see D9 above).
-            if is_unknown_command(exc):
-                invalidate_caps(self._client)
-            else:
-                logger.warning(
-                    "%s command error; falling back to legacy: %r",
-                    WS_CALL_SERVICE,
+            if not is_unknown_command(exc):
+                self._raise_unexpected_call_service_error(
                     exc,
+                    domain=domain,
+                    service=service,
+                    entity_id=next(iter(entity_ids), None),
                 )
+            # The command vanished: the next call re-probes.
+            invalidate_caps(self._client)
+            component_failed(WS_CALL_SERVICE, f"refused: {exc!r}", exc)
             return None
         except Exception as exc:  # noqa: BLE001
             # HomeAssistantCommandTimeout (response-wait expired — the frame WAS sent)
@@ -1751,7 +1740,8 @@ class ServiceTools(EventCallMixin):
                 description=(
                     "Extra service-call parameters beyond entity_id (e.g. "
                     "{'temperature': 22} for climate.set_temperature). Also carries "
-                    "the raw command payload when ws_command is set. If entity_id "
+                    "the raw command payload when ws_command is set, without "
+                    "'type', 'id' and keys starting with '_'. If entity_id "
                     "is also present in data, the entity_id parameter wins."
                 ),
             ),
@@ -1824,18 +1814,19 @@ class ServiceTools(EventCallMixin):
             Field(
                 default=None,
                 description=(
-                    "Advanced escape hatch: send a raw one-shot Home Assistant "
+                    "Advanced escape hatch: send a raw Home Assistant "
                     "WebSocket command that is NOT a registered service and that "
                     "no dedicated tool covers. When set, "
                     "omit domain/service and the other service params. "
-                    "Streaming/two-phase and "
-                    "service-invoking commands (call_service, execute_script) are "
-                    "rejected."
+                    "Service-invoking (call_service, execute_script) and "
+                    "confirm-gated radio commands are rejected. Events sent "
+                    "before the answer come back under events; a subscription "
+                    "is closed after the answer, with a warning."
                 ),
             ),
         ] = None,
     ) -> dict[str, Any]:
-        """Call any Home Assistant service or one-shot WebSocket command: the catch-all escape hatch.
+        """Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 
         When NOT to use: a dedicated tool that covers the job. It validates the
         request, reports the outcome in its own terms, and stays available where
@@ -1866,9 +1857,7 @@ class ServiceTools(EventCallMixin):
         Some Home Assistant operations are WebSocket-only commands, not
         registered services. Pass ``ws_command`` (instead of domain/service) to
         send one no dedicated tool covers, with its parameters in ``data``:
-        ha_call_service(ws_command="<command type>", data={...}). Only one-shot
-        request/response commands are supported, and the other service
-        parameters (entity_id, return_response, etc.) don't apply.
+        ha_call_service(ws_command="<command type>", data={...}).
 
         Unavailable in Read Only Mode, including read-like services and WebSocket
         commands. Use dedicated read tools while that mode is enabled.
@@ -1877,8 +1866,8 @@ class ServiceTools(EventCallMixin):
         # direct dispatch must never reach either transport in read-only mode.
         require_write_access("ha_call_service")
 
-        # WebSocket-command escape hatch (issue #1839): reach one-shot WS
-        # commands that aren't registered services.
+        # WebSocket-command escape hatch (issue #1839): reach WS commands that
+        # aren't registered services.
         if ws_command is not None:
             self._reject_incompatible_ws_params(
                 entity_id,
@@ -2325,6 +2314,7 @@ class ServiceTools(EventCallMixin):
                 )
             )
         except Exception as exc:
+            # A tool error (the component's own included) passes unchanged.
             exception_to_structured_error(
                 exc,
                 context={"operation": "resolve bulk selector"},

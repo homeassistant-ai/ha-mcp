@@ -11,10 +11,8 @@ The tools will gracefully fail with installation instructions if the component i
 Feature Flag: Set ENABLE_YAML_CONFIG_EDITING=true to enable.
 """
 
-import fnmatch
 import logging
-import os
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
 
@@ -25,7 +23,12 @@ from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
 from .auto_backup import with_auto_backup
+from .config_file_visibility import (
+    omit_hidden_invalid_items,
+    refuse_editing_hidden_yaml,
+)
 from .config_write_helpers import (
+    add_repair_issues,
     attach_skill_content,
     augment_error_dict_with_skill_content,
     augment_tool_error_with_skill_content,
@@ -37,7 +40,6 @@ from .helpers import (
     register_tool_methods,
 )
 from .tool_hints import write_hints
-from .tools_config_dashboards import fetch_dashboards_list
 from .tools_filesystem import _assert_mcp_tools_available, call_mcp_tools_service
 from .util_helpers import unwrap_service_response
 from .yaml_extra_keys import effective_extra_yaml_write_keys
@@ -49,7 +51,6 @@ _YAML_SKILL_FILES: tuple[str, ...] = ("references/template-guidelines.md",)
 
 logger = logging.getLogger(__name__)
 
-_LOVELACE_DASHBOARD_PREFIX = "lovelace.dashboards."
 
 # Maps a per-key Settings flag onto the yaml_path top-level segment it
 # gates. Keep in lockstep with the custom component's
@@ -62,17 +63,6 @@ YAML_PACKAGES_FLAG_BY_KEY = {
     "automation": "enable_yaml_packages_automation",
     "script": "enable_yaml_packages_script",
     "scene": "enable_yaml_packages_scene",
-}
-
-# Keys editable here that ALSO have a storage-mode helper equivalent.
-# Deliberately NOT blocked (git-managed YAML configs are legitimate) —
-# the response instead carries a reactive routing warning, since this
-# exact entry point (utility_meter via raw YAML when the helper tool
-# covered it) is how the #1720 corruption reached a production config.
-_HELPER_EQUIVALENT_KEYS: dict[str, str] = {
-    "template": "template",
-    "utility_meter": "utility_meter",
-    "group": "group",
 }
 
 
@@ -112,181 +102,70 @@ def _disabled_packages_keys(settings: Any) -> list[str]:
     )
 
 
-def _validate_yaml_action_and_content(action: str, content: str | None) -> None:
-    """Raise a ToolError if ``action`` is not a recognized action, or if
-    ``content`` is missing for an action that requires it.
+def _raise_component_failure(
+    result: dict[str, Any], context: dict[str, Any]
+) -> NoReturn:
+    """Raise the component's failure as a structured error.
 
-    Split out of ``ha_config_set_yaml`` purely to keep the caller's
-    complexity down; behavior and messages are unchanged.
+    A failure with an ``error_code`` is not the request's fault: the file
+    holds YAML that does not parse as a mapping (``file_invalid``), could not
+    be written, or the caller token was refused. Every other one is the
+    component refusing the request.
     """
-    # Validate action
-    valid_actions = ("add", "replace", "remove")
-    if action not in valid_actions:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Invalid action '{action}'. Must be one of: {', '.join(valid_actions)}",
-                suggestions=[
-                    "Use action='add' to insert content under a key",
-                    "Use action='replace' to overwrite a key's content",
-                    "Use action='remove' to delete a key entirely",
-                ],
-            )
+    message = str(result.get("error") or "edit_yaml_config failed")
+    code = result.get("error_code")
+    if code == "file_invalid":
+        error = ErrorCode.CONFIG_INVALID
+        suggestions = [
+            "This tool edits only a file whose content parses as a mapping: "
+            'restore the file with ha_manage_backup(scope="edits"), or ask the '
+            "user to repair its YAML"
+        ]
+    elif code:
+        error = ErrorCode.SERVICE_CALL_FAILED
+        suggestions = ["Check the Home Assistant logs for the detailed error"]
+    else:
+        error, suggestions = ErrorCode.VALIDATION_INVALID_PARAMETER, None
+    raise_tool_error(
+        create_error_response(
+            error,
+            message,
+            suggestions=suggestions,
+            context={**context, "component_error_code": code} if code else context,
         )
-
-    # Validate content is provided for add/replace
-    if action in ("add", "replace") and not content:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"'content' is required for action '{action}'.",
-                suggestions=["Provide valid YAML content to insert or replace."],
-            )
-        )
+    )
 
 
-def _reject_disabled_packages_key(
-    yaml_path: str, file: str, settings: Any
-) -> tuple[list[str], str, str]:
-    """Raise a ToolError if ``yaml_path`` targets a disabled PACKAGES_ONLY
-    key in a packages/*.yaml file; otherwise return the values the caller
-    needs for the rest of the request (disabled_keys, top_key,
-    normalized_target).
+def _append_yaml_result_warnings(result: dict[str, Any]) -> None:
+    """Append the advisory warnings of a preview or a write to ``result`` in place.
 
     Split out of ``ha_config_set_yaml`` purely to keep the caller's
-    complexity down; behavior and messages are unchanged.
-    """
-    # Per-key gate: reject before the custom-component round
-    # trip when the yaml_path top-level segment matches a
-    # disabled PACKAGES_ONLY key AND the target file is under
-    # packages/. The keys (automation / script / scene) are
-    # only ACCEPTED in packages/*.yaml in the first place, so
-    # writes to configuration.yaml must fall through here and
-    # let the component-side reject with its own message that
-    # lists the storage-mode tools to use instead.
-    disabled_keys = _disabled_packages_keys(settings)
-    top_key = yaml_path.split(".", 1)[0] if yaml_path else ""
-    # Classify the target exactly like the custom component does
-    # (os.path.normpath + fnmatch against "packages/*.yaml") so the
-    # wrapper's early reject fires for precisely the paths the
-    # component treats as a package — e.g. "./packages/x.yaml" and
-    # "packages/sub/x.yaml" both normalise/match. Any other target
-    # (configuration.yaml, a non-package path) falls through to the
-    # component, which rejects these keys with its own storage-mode-
-    # tools advisory.
-    # os.path.normpath is a pure string transform (no I/O) — same
-    # classification logic the component uses on its identical normpath
-    # check.
-    normalized_target = os.path.normpath(file)
-    is_packages_target = fnmatch.fnmatch(normalized_target, "packages/*.yaml")
-    if is_packages_target and top_key in disabled_keys:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                (
-                    f"yaml_path key {top_key!r} is disabled. Enable "
-                    f"'Allow {top_key} in packages/*.yaml' under "
-                    f"YAML config editing in Server Settings to use "
-                    f"this key, or use the storage-mode tool "
-                    f"(ha_config_set_{top_key})."
-                ),
-                suggestions=[
-                    f"Enable 'Allow {top_key} in packages/*.yaml' under "
-                    "YAML config editing in the ha-mcp Server Settings "
-                    "panel, then retry.",
-                    f"Or use the storage-mode tool ha_config_set_{top_key} "
-                    "instead of editing packages YAML directly.",
-                ],
-                context={
-                    "yaml_path": yaml_path,
-                    "disabled_key": top_key,
-                    "file": file,
-                },
-            )
-        )
-    return disabled_keys, top_key, normalized_target
-
-
-def _append_yaml_result_warnings(
-    result: dict[str, Any], *, action: str, top_key: str, normalized_target: str
-) -> None:
-    """Append any post-write advisory warnings to ``result`` in place.
-
-    Split out of ``ha_config_set_yaml`` purely to keep the caller's
-    complexity down; behavior and messages are unchanged.
+    complexity down.
     """
     if "reload_error" in result:
-        # Theme edits trigger frontend.reload_themes in the
-        # component; the file write succeeded even when that
-        # reload failed, so degrade to a warning instead of
-        # masking the partial failure behind a bare success.
+        # The write succeeded even when a reload the component ran after it
+        # failed, so degrade to a warning instead of masking the partial
+        # failure behind a bare success.
         result.setdefault("warnings", []).append(
-            "The file was updated, but "
-            f"{result.get('reload_service', 'the reload service')} "
-            f"failed: {result['reload_error']}. Re-run the reload "
-            '(e.g. ha_reload_core(target="themes")) or restart '
-            "Home Assistant to apply the change."
+            f"The file was updated, but a reload failed: {result['reload_error']} "
+            f"(reloads run: {result.get('reload_service')}). Fix the cause and "
+            "call that reload service again, or restart Home Assistant to apply "
+            "the change."
         )
-    # themes/*.yaml guard: there the top_key is a THEME NAME, so
-    # a theme that happens to be called 'template'/'group'/
-    # 'utility_meter' must not draw the helper-routing warning.
-    if (
-        action in ("add", "replace")
-        and top_key in _HELPER_EQUIVALENT_KEYS
-        and not fnmatch.fnmatch(normalized_target, "themes/*.yaml")
-    ):
+    # The component names the helper flow Home Assistant offers for what was
+    # added: deliberately not blocked (git-managed YAML configs are
+    # legitimate), since this entry point (utility_meter via raw YAML when the
+    # helper tool covered it) is how the #1720 corruption reached a
+    # production config.
+    if helper := result.get("helper_equivalent"):
         result.setdefault("warnings", []).append(
-            f"Best practice: '{top_key}' has a storage-mode "
+            f"Best practice: '{helper}' has a storage-mode "
             f"equivalent — ha_config_set_helper(helper_type="
-            f"'{_HELPER_EQUIVALENT_KEYS[top_key]}') — which avoids "
+            f"'{helper}') — which avoids "
             "raw YAML file rewrites entirely. Prefer it unless "
             "this configuration is deliberately YAML-managed "
             "(e.g. git-tracked packages)."
         )
-
-
-async def _check_storage_mode_dashboard_collision(client: Any, yaml_path: str) -> None:
-    """Raise a ToolError if a storage-mode dashboard already owns the requested
-    url_path; otherwise return without doing anything.
-
-    Only runs for yaml_path values starting with 'lovelace.dashboards.'.
-    A WebSocket failure or unexpected response shape warns and skips the check
-    (fail-open) so that a transient HA outage doesn't block dashboard creation.
-    """
-    if not yaml_path.startswith(_LOVELACE_DASHBOARD_PREFIX):
-        return
-    url_path = yaml_path[len(_LOVELACE_DASHBOARD_PREFIX) :]
-    try:
-        dashboards = await fetch_dashboards_list(client)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "lovelace/dashboards/list WS query failed (%s); skipping collision check",
-            exc,
-        )
-        return
-
-    for entry in dashboards or []:
-        if (
-            isinstance(entry, dict)
-            and entry.get("url_path") == url_path
-            and entry.get("mode") == "storage"
-        ):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    (
-                        f"A storage-mode dashboard already owns url_path "
-                        f"'{url_path}'. Delete it via ha_config_delete_dashboard "
-                        "or pick a different url_path before registering a "
-                        "YAML-mode dashboard."
-                    ),
-                    context={"url_path": url_path, "existing_id": entry.get("id")},
-                    suggestions=[
-                        f"ha_config_delete_dashboard(url_path='{url_path}')",
-                        "Pick a different url_path for your YAML-mode dashboard.",
-                    ],
-                )
-            )
 
 
 class YamlConfigTools:
@@ -307,6 +186,7 @@ class YamlConfigTools:
         ),
         mandatory=True,
         skip_fn=_is_preview_only_call,
+        precheck=refuse_editing_hidden_yaml,
     )
     @log_tool_usage
     async def ha_config_set_yaml(
@@ -320,15 +200,16 @@ class YamlConfigTools:
                     "'command_line', 'rest', 'shell_command', 'notify', 'knx'). "
                     "For YAML-mode dashboards, "
                     "use the dotted form 'lovelace.dashboards.<url_path>' where "
-                    "<url_path> is lowercase, hyphenated, and not a reserved HA "
-                    "route. For themes in themes/*.yaml, use the theme name "
+                    "<url_path> is lowercase and hyphenated (or 'lovelace', which "
+                    "replaces the default dashboard) and no other panel serves "
+                    "it. For themes in themes/*.yaml, use the theme name "
                     "(simple name without dots; content is the mapping of "
                     "theme variables only, without the theme name)."
                 ),
             ),
         ],
         action: Annotated[
-            str,
+            Literal["add", "replace", "remove"],
             Field(
                 description=(
                     "Action to perform: 'add' (insert content if yaml_path is absent; "
@@ -359,8 +240,11 @@ class YamlConfigTools:
             Field(
                 default="configuration.yaml",
                 description=(
-                    "Relative path to the YAML config file. Also supports 'packages/*.yaml'"
-                    " and 'themes/*.yaml'."
+                    "Relative path to the YAML config file. Also supports "
+                    "'themes/*.yaml' and the package files Home Assistant loads: "
+                    "those in a folder configuration.yaml binds with "
+                    "`packages: !include_dir_*named`, and a file under packages/ "
+                    "that is itself a package (`<name>: !include packages/<file>`)."
                 ),
             ),
         ] = "configuration.yaml",
@@ -379,7 +263,7 @@ class YamlConfigTools:
         # here — see strict_bps.py for the declaration contract.
         BestPracticeKey: BestPracticeKeyParam = None,
     ) -> dict[str, Any]:
-        """Update raw YAML configuration in configuration.yaml, packages/*.yaml, or themes/*.yaml (LAST RESORT).
+        """Update raw YAML configuration in configuration.yaml, package files, or themes/*.yaml (LAST RESORT).
 
         MUST call ha_get_skill_guide OR refer to your locally installed skills first.
         ``template-guidelines.md`` ships under ``skill_content`` by default.
@@ -398,20 +282,57 @@ class YamlConfigTools:
         configuration.yaml carries the ``frontend: themes:`` include (e.g.
         ``!include_dir_merge_named themes``); this tool cannot add that include
         (``frontend`` is not an allowed key). ``automation``, ``script`` and
-        ``scene`` keys are accepted only when ``file`` is a ``packages/*.yaml``
+        ``scene`` keys are accepted only when ``file`` is a package file
         and the operator has turned on that key's packages setting (each is
         off by default); writes of those keys to ``configuration.yaml`` are
         rejected; use the storage-mode tools.
 
-        Check ``post_action`` in the response. For ``themes/*.yaml`` this tool
-        *performs* the reload itself (``frontend.reload_themes``), so
-        ``post_action`` is ``reload_performed`` (or ``reload_available`` plus
-        ``reload_error`` if that reload failed). For any other key it is
-        ``reload_available`` with the ``reload_service`` to call yourself when
-        Home Assistant has ``<key>.reload`` (the key's integration is loaded),
-        and ``restart_required`` otherwise; the edit is on disk but not yet
-        live. Preserves YAML comments and HA tags (``!include``,
-        ``!secret``) on round-trip; ``replace`` swaps the subtree as-is.
+        Check ``post_action`` in the response. A write *performs* the reloads
+        Home Assistant has for it: ``frontend.reload_themes`` for
+        ``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's
+        integration and for every ``platform`` the edit writes or drops
+        whose integration has a platform for that key (a ``sensor:`` entry
+        with ``platform: template`` reloads ``template``; a ``scene:`` entry
+        with ``platform: homeassistant`` is covered by ``scene.reload``, as
+        Home Assistant has no ``homeassistant.reload``). ``post_action`` is
+        then ``reload_performed`` with the ``reload_service`` (or
+        ``reload_available`` plus ``reload_error``, which for a key names each
+        reload that failed as ``<service>: <error>``), and
+        ``restart_required`` when no reload exists, or when one such
+        platform has none while the others run and are named in
+        ``reload_service``, with ``reload_error`` if one of them failed (the
+        edit is on disk but not yet fully live; a YAML dashboard always needs
+        a restart). After a key's reload,
+        ``repair_issues`` lists Home Assistant's ``repairs/list_issues`` rows
+        raised by or about the key's integration or one of those platforms
+        (an ignored one with ``ignored: true``) and ``reload_log`` the
+        warnings and errors its log took in while the reload ran (from any
+        integration; Home Assistant merges repeats of one source into one
+        entry, which keeps the level of its first message): Home Assistant
+        refuses some configurations only when the integration sets up.
+        Preserves YAML comments and HA tags
+        (``!include``, ``!secret``) on round-trip; ``replace`` swaps the
+        subtree as-is.
+
+        Before anything is written, an ``add`` or ``replace`` runs the key's
+        integration validation on the key's whole value as the file will
+        hold it, and is refused with Core's message when that validation
+        raises. Some integrations (template, automation, script) log an
+        invalid entry and skip it instead: such an entry is written, and
+        ``reload_log`` or ``config_check_invalid_items`` reports it. An entry already in the file counts too: fix it with a
+        ``replace`` of the whole value or a ``remove``, which this check
+        never refuses. Content Home Assistant cannot load yet (a ``!secret`` not
+        defined yet), an integration that is not installed or does not load,
+        and theme files are not validated before the write.
+
+        Every applied write then runs Home Assistant's configuration check:
+        ``config_check`` is ``ok``, ``warnings``, ``errors`` or
+        ``unavailable``, with Core's messages in ``config_check_warnings`` /
+        ``config_check_errors`` and the automations and scripts Core refuses
+        in ``config_check_invalid_items``. The check covers the whole
+        configuration, not only this edit: a message about another file or
+        key does not come from this write, so do not undo the write to clear
+        it.
 
         Two-step confirmation (default ON, toggle ENABLE_YAML_EDIT_CONFIRM /
         Server Settings): the first call returns ``preview: true`` with a
@@ -423,18 +344,16 @@ class YamlConfigTools:
         returned token.
         """
         try:
-            _validate_yaml_action_and_content(action, content)
-
+            # Read before the first await, as with_auto_backup read it to skip
+            # the backup for a preview: a toggle in between must not write.
             settings = get_global_settings()
-            disabled_keys, top_key, normalized_target = _reject_disabled_packages_key(
-                yaml_path, file, settings
-            )
-
-            # Storage-mode dashboard collision check (only for lovelace.dashboards.*).
-            # Skip on `remove` so users can clean up YAML entries that conflict
-            # with a storage-mode dashboard (e.g., during a migration).
-            if action in ("add", "replace"):
-                await _check_storage_mode_dashboard_collision(self._client, yaml_path)
+            require_confirm = settings.enable_yaml_edit_confirm
+            # A preview skips with_auto_backup and so its precheck, but its
+            # diff shows the file's lines too.
+            if require_confirm and confirm_token is None:
+                await refuse_editing_hidden_yaml(
+                    self._client, "ha_config_set_yaml", {"file": file}
+                )
 
             # Check if custom component is available
             await _assert_mcp_tools_available(self._client)
@@ -446,8 +365,8 @@ class YamlConfigTools:
                 "file": file,
                 "action": action,
                 "yaml_path": yaml_path,
-                "disabled_packages_keys": disabled_keys,
-                "require_confirm": settings.enable_yaml_edit_confirm,
+                "disabled_packages_keys": _disabled_packages_keys(settings),
+                "require_confirm": require_confirm,
             }
             if extra_keys:
                 service_data["extra_allowed_keys"] = extra_keys
@@ -466,13 +385,15 @@ class YamlConfigTools:
             if isinstance(result, dict):
                 result = unwrap_service_response(result)
                 if not result.get("success", True):
-                    raise_tool_error(result)
-                _append_yaml_result_warnings(
-                    result,
-                    action=action,
-                    top_key=top_key,
-                    normalized_target=normalized_target,
+                    _raise_component_failure(
+                        result,
+                        {"file": file, "yaml_path": yaml_path, "action": action},
+                    )
+                await add_repair_issues(self._client, result)
+                await omit_hidden_invalid_items(
+                    self._client, "ha_config_set_yaml", result
                 )
+                _append_yaml_result_warnings(result)
                 attach_skill_content(
                     result,
                     # The confirm leg (token supplied) skips the bulky skill

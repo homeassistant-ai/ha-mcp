@@ -28,6 +28,7 @@ from typing import Any
 
 import pytest
 
+from ..._conftest_seed import E2E_BRACKETED_FILE
 from ...utilities.assertions import MCPAssertions
 
 logging.basicConfig(level=logging.INFO)
@@ -53,18 +54,18 @@ NON_YAML_FILE = f"{PACKAGES_DIR}/_e2e_not_yaml.md"
 
 
 def _require_seeded_backend(container_info: dict) -> None:
-    """Skip unless the non-YAML package file was staged into the config_path.
+    """Skip unless the pre-boot seeds were staged into the config_path.
 
-    ``_seed_non_yaml_package_file`` runs on the shared testcontainer setup path,
-    used by the ``container`` and ``embedded`` backends; the HAOS backends boot a
-    pre-baked qcow2 that carries no such seed. Nothing else can create the file —
-    package folders are readable but never writable through the file tools — so
-    the test skips rather than seeding at runtime.
+    ``_seed_non_yaml_package_file`` and ``_seed_bracketed_file`` run on the
+    shared testcontainer setup path, used by the ``container`` and ``embedded``
+    backends; the HAOS backends boot a pre-baked qcow2 that carries no such
+    seed. Nothing else can create those files, so the test skips rather than
+    seeding at runtime.
     """
     if container_info.get("backend") not in ("container", "embedded"):
         pytest.skip(
-            "the non-YAML package file is staged pre-boot into the container "
-            "config_path (testcontainer / embedded backends only)"
+            "the file is staged pre-boot into the container config_path "
+            "(testcontainer / embedded backends only)"
         )
 
 
@@ -324,7 +325,7 @@ class TestYamlReadRoundTrip:
         broken end-to-end with nothing else failing — the two tools would
         simply not compose.
         """
-        target = f"{PACKAGES_DIR}/_e2e_roundtrip.yaml"
+        target = f"{PACKAGES_DIR}/e2e_roundtrip.yaml"
         async with MCPAssertions(mcp_client) as mcp:
             await _set_yaml_confirmed(
                 mcp,
@@ -372,7 +373,9 @@ class TestYamlReadGlobDiscovery:
     async def test_glob_discovers_defining_file(self, mcp_client, yaml_editing_enabled):
         """Seed two package files, then discover the one defining the key.
 
-        Globs ``custom_packages/*.yaml`` — the folder is bound via
+        Globs ``custom_packages/e2e_read_*.yaml``, not ``*.yaml``: another test
+        (test_preview_then_confirm) writes a file defining command_line there
+        while it runs. The folder is bound via
         ``!include_dir_named custom_packages``, so listing it works only
         because the component resolves the configured packages folder.
         """
@@ -382,7 +385,7 @@ class TestYamlReadGlobDiscovery:
                 {
                     "yaml_path": "command_line",
                     "action": "add",
-                    "file": f"{PACKAGES_DIR}/_e2e_read_hit.yaml",
+                    "file": f"{PACKAGES_DIR}/e2e_read_hit.yaml",
                     "content": "- sensor:\n    name: e2e_read_probe\n    command: echo 1\n",
                 },
             )
@@ -391,47 +394,41 @@ class TestYamlReadGlobDiscovery:
                 {
                     "yaml_path": "shell_command",
                     "action": "add",
-                    "file": f"{PACKAGES_DIR}/_e2e_read_miss.yaml",
+                    "file": f"{PACKAGES_DIR}/e2e_read_miss.yaml",
                     "content": "e2e_read_noop: echo 2\n",
                 },
             )
 
             data = await mcp.call_tool_success(
                 TOOL_NAME,
-                {"yaml_path": "command_line", "file": f"{PACKAGES_DIR}/*.yaml"},
+                {
+                    "yaml_path": "command_line",
+                    "file": f"{PACKAGES_DIR}/e2e_read_*.yaml",
+                },
             )
 
         # Only the file that defines command_line matches, but both were read.
         assert data["count"] == 1
         assert data["files_searched"] >= 2
         match = data["matches"][0]
-        assert match["file"] == f"{PACKAGES_DIR}/_e2e_read_hit.yaml"
+        assert match["file"] == f"{PACKAGES_DIR}/e2e_read_hit.yaml"
         assert "e2e_read_probe" in match["content"]
         # file + yaml_path address the same fragment for ha_config_set_yaml.
         assert match["yaml_path"] == "command_line"
 
     async def test_bracketed_filename_is_read_by_its_exact_name(
-        self, mcp_client, yaml_editing_enabled
+        self, mcp_client, ha_container_with_fresh_config, yaml_editing_enabled
     ):
         """The behavioural half of the unit coverage, on a real instance.
 
         The unit tests resolve against a replica of the component's matcher;
-        this seeds a file whose name carries a bracket class and reads it back
-        by that exact name, so the two halves are pinned against the same
+        this reads a seeded file whose name carries a bracket class back by
+        that exact name, so the two halves are pinned against the same
         behaviour rather than against each other.
         """
-        target = f"{PACKAGES_DIR}/_e2e_bracket[a].yaml"
+        _require_seeded_backend(ha_container_with_fresh_config)
+        target = E2E_BRACKETED_FILE
         async with MCPAssertions(mcp_client) as mcp:
-            await _set_yaml_confirmed(
-                mcp,
-                {
-                    "yaml_path": "shell_command",
-                    "action": "add",
-                    "file": target,
-                    "content": "e2e_bracket_probe: echo 1\n",
-                },
-            )
-
             data = await mcp.call_tool_success(
                 TOOL_NAME, {"yaml_path": "shell_command", "file": target}
             )
@@ -454,8 +451,8 @@ class TestYamlReadGlobDiscovery:
         split across packages, and the caller needs each ``file`` to address the
         right fragment for an edit.
         """
-        first = f"{PACKAGES_DIR}/_e2e_multi_a.yaml"
-        second = f"{PACKAGES_DIR}/_e2e_multi_b.yaml"
+        first = f"{PACKAGES_DIR}/e2e_multi_a.yaml"
+        second = f"{PACKAGES_DIR}/e2e_multi_b.yaml"
         async with MCPAssertions(mcp_client) as mcp:
             for target, marker in ((first, "a"), (second, "b")):
                 await _set_yaml_confirmed(
@@ -494,7 +491,7 @@ class TestYamlReadGlobDiscovery:
         here" would be a wrong answer to "which file defines it?".
         """
         _require_seeded_backend(ha_container_with_fresh_config)
-        hit = f"{PACKAGES_DIR}/_e2e_read_warn.yaml"
+        hit = f"{PACKAGES_DIR}/e2e_read_warn.yaml"
         async with MCPAssertions(mcp_client) as mcp:
             await _set_yaml_confirmed(
                 mcp,

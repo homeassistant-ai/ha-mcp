@@ -139,19 +139,31 @@ def _check(response: requests.Response, action: str) -> requests.Response:
     return response
 
 
+def _request_restart(env: dict[str, Any], headers: dict[str, str]) -> requests.Response:
+    for attempt in (1, 2):
+        response = requests.post(
+            f"{env['base_url']}/api/services/homeassistant/restart",
+            headers=headers,
+            json={},
+            timeout=30,
+        )
+        # Supervisor can fail a restart that follows its previous one
+        # ("No job for the current asyncio task!"); its job then ends.
+        if response.ok or attempt == 2 or not env["backend"].startswith("haos"):
+            break
+        logger.warning("Core restart refused (%s); retrying", response.text)
+        wait_for_core_job(env)
+        time.sleep(5)
+    return response
+
+
 def _restart_core(env: dict[str, Any]) -> None:
     if env["backend"].startswith("haos"):
         wait_for_core_job(env)
     headers = {"Authorization": f"Bearer {env['token']}"}
     base_url = env["base_url"]
     try:
-        response = requests.post(
-            f"{base_url}/api/services/homeassistant/restart",
-            headers=headers,
-            json={},
-            timeout=30,
-        )
-        _check(response, "Core restart request")
+        _check(_request_restart(env, headers), "Core restart request")
     except requests.ConnectionError:
         logger.debug("Core closed the restart request during shutdown")
     deadline = time.monotonic() + 120
