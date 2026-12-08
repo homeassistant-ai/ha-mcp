@@ -570,12 +570,15 @@ def _release_date(
         if args.date is not None:
             parser.error("--date applies only with --base-image-refresh")
         return None
-    if args.date is None:
+    date: str | None = args.date
+    if date is None:
         return (now or datetime.datetime.now(datetime.UTC)).date().isoformat()
-    try:
-        return datetime.date.fromisoformat(args.date).isoformat()
-    except ValueError:
-        parser.error(f"--date must be YYYY-MM-DD, not {args.date!r}")
+    return date
+
+
+def _iso_date(value: str) -> str:
+    """argparse type for ``--date``: refuses anything but an ISO date."""
+    return datetime.date.fromisoformat(value).isoformat()
 
 
 def main(argv: list[str] | None = None, now: datetime.datetime | None = None) -> int:
@@ -598,6 +601,7 @@ def main(argv: list[str] | None = None, now: datetime.datetime | None = None) ->
     )
     parser.add_argument(
         "--date",
+        type=_iso_date,
         help="with --base-image-refresh: the release date (YYYY-MM-DD, "
         "default today in UTC)",
     )
