@@ -1552,11 +1552,8 @@ class EmbeddedServerManager:
         # lifespan generator raised "athrow(): asynchronous generator is
         # already running"). The CLI never sees this because its process exits.
         # This mirrors fastmcp 3.4.2's run_http_async internals (http_app +
-        # uvicorn.Config defaults + _lifespan_manager), pinned by ha-mcp.
-        # ha-mcp's vendored uvicorn, never the shared copy Home Assistant has
-        # already imported (#3335).
-        from ha_mcp.embedded_uvicorn import Config as UvicornConfig
-        from ha_mcp.embedded_uvicorn import Server as UvicornServer
+        # uvicorn.Config defaults + _lifespan_manager), on ha-mcp's own uvicorn (#3335).
+        import ha_mcp.embedded_uvicorn as uvicorn
 
         # The listener's ha_mcp imports happen before the import window closes.
         default_host_origin_guard_off()
@@ -1575,7 +1572,7 @@ class EmbeddedServerManager:
         app, proxy_headers = listener.wrap(
             server.mcp.http_app(path=self._secret_path, stateless_http=True)
         )
-        config = UvicornConfig(
+        config = uvicorn.Config(
             app,
             host=self._bind_host,
             proxy_headers=proxy_headers,
@@ -1595,7 +1592,7 @@ class EmbeddedServerManager:
             access_log=False,
             timeout_keep_alive=SERVER_KEEPALIVE_SECONDS,
         )
-        uv_server = self._uv_server = UvicornServer(config)
+        uv_server = self._uv_server = uvicorn.Server(config)
 
         self._note_startup_phase("starting the HTTP listener")
         try:

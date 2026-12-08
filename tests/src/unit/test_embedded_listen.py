@@ -129,10 +129,13 @@ class _Uvicorn:
         self.server = SimpleNamespace(
             should_exit=False, started=False, serve=self.serve
         )
-        module = ModuleType("ha_mcp.embedded_uvicorn")
-        monkeypatch.setattr(module, "Config", self.make_config, raising=False)
-        monkeypatch.setattr(module, "Server", lambda config: self.server, raising=False)
-        monkeypatch.setitem(sys.modules, "ha_mcp.embedded_uvicorn", module)
+        # Served through the stubbed ha-mcp surface: a start purges ha_mcp.*
+        # from sys.modules and imports it again.
+        self.module = ModuleType("ha_mcp.embedded_uvicorn")
+        monkeypatch.setattr(self.module, "Config", self.make_config, raising=False)
+        monkeypatch.setattr(
+            self.module, "Server", lambda config: self.server, raising=False
+        )
 
     def make_config(self, app: Any, **config: Any) -> SimpleNamespace:
         self.app = app
@@ -162,12 +165,14 @@ async def _worker(
     ha-mcp installed here against the component's manifest pin.
     """
     _clear_worker_env(monkeypatch)
-    helpers = _install_helpers(
-        monkeypatch
-    )  # before the stub uvicorn: the guard imports it
-    _stub_ha_mcp_surface(monkeypatch, mcp=_FakeMcp(), served=helpers)
-    sys.modules["ha_mcp.config"].get_global_settings().ipv6_allowed_networks = ""
+    helpers = _install_helpers(monkeypatch)
     uvicorn = _Uvicorn(monkeypatch, starts=starts)
+    _stub_ha_mcp_surface(
+        monkeypatch,
+        mcp=_FakeMcp(),
+        served={**helpers, "ha_mcp.embedded_uvicorn": uvicorn.module},
+    )
+    sys.modules["ha_mcp.config"].get_global_settings().ipv6_allowed_networks = ""
     data = {DATA_ADMIN_TOKEN: await issue_admin_token(hass)}
     entry = add_server_entry(hass, data=data, options=options)
     return es.EmbeddedServerManager(hass, entry), uvicorn

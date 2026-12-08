@@ -90,7 +90,6 @@ def _stub_ha_mcp_surface(
     ha_mcp_mod.config = cfg
     ha_mcp_mod.server = server_mod
     ha_mcp_mod.settings_ui = ui_mod
-    ha_mcp_mod.embedded_uvicorn = uvicorn_mod
     mods = {
         "ha_mcp": ha_mcp_mod,
         "ha_mcp.config": cfg,
@@ -110,6 +109,7 @@ def _stub_ha_mcp_surface(
     ha_mcp_mod.log_filters = log_filters_mod
     mods["ha_mcp.log_filters"] = log_filters_mod
     mods.update(served or {})
+    ha_mcp_mod.embedded_uvicorn = mods["ha_mcp.embedded_uvicorn"]
     finder = _SurfaceFinder({n: m for n, m in mods.items() if n.startswith("ha_mcp")})
     # An imported package has a spec; find_spec("ha_mcp") reads it.
     ha_mcp_mod.__spec__ = finder.find_spec("ha_mcp", None)

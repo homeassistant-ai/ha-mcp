@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import vendor_fastmcp
+import vendor_fastmcp  # type: ignore[import-not-found]
 
 _VENDOR_DIR = vendor_fastmcp._VENDOR_DIR
 _TOP_LEVEL = frozenset({"uvicorn"})
