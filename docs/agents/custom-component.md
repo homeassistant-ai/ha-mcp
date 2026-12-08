@@ -159,13 +159,20 @@ ships is therefore replaced under Home Assistant: with uvicorn 0.55 imported
 by Core's `mcp` integrations and 0.56 written over it, the in-process server
 closed every connection (#3335). So ha-mcp never admits a newer version than
 the image of Core `CAPS_CORE` ships: the newest Core release, a beta while
-one is out. Core's exact (`==`) pins in `package_constraints.txt` hold those
+one is out. Core's exact (`==`) pins in `package_constraints.txt`, and what
+those releases pin exactly in turn (pydantic's pydantic-core), hold those
 packages; `scripts/sync_ha_image_caps.py` caps every other runtime package that
-image ships at its version, loosely constrained ones included, re-locks `uv.lock` there (the Docker and app
-installs run the same versions), and lists the capped packages in
-Dependabot's ignores. Renovate moves `CAPS_CORE` to each beta and stable
-release and runs the script. A package ha-mcp needs newer than Home Assistant
-ships waits for Home Assistant or is vendored.
+image ships at its version, loosely constrained ones included, re-locks
+`uv.lock` there (the Docker and app installs run the same versions), and lists
+the capped packages in Dependabot's ignores. Renovate moves `CAPS_CORE` to each
+beta and stable release and runs the script. A package ha-mcp needs newer than
+Home Assistant ships waits for Home Assistant or is vendored.
+
+Home Assistant reinstalls the pin on the first boot after a Core update. Until
+ha-mcp updates too, that install moves the capped packages back to the older
+image's versions (a restart settles them), and a cap the new Core's pins rule
+out fails the component's setup. ha-mcp releases for each Core on its release
+day; the beta E2E lanes show such a conflict before that Core ships.
 
 While the caps follow a beta, dev builds are ready for it, and on the current
 stable Home Assistant's install moves the capped packages to the beta's
@@ -176,7 +183,9 @@ E2E lanes run.
 The script reads the versions from the image itself, streaming its layers
 from the registry (no Docker needed) and following the `.dist-info`
 directories each layer adds and whites out. The embedded E2E no-stomp guard
-installs eagerly against the real image and fails on any package the install
+installs with Home Assistant's own command (`uv pip install --upgrade
+--index-strategy unsafe-first-match` under Core's constraints) against the
+real image and fails on any package the install
 replaces, except a move to exactly what `CAPS_CORE`'s image ships on a Core
 older than `CAPS_CORE`; caps older than the lane's Core fail as stale.
 

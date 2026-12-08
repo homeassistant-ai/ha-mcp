@@ -166,29 +166,46 @@ def _expected_replacements() -> dict[str, str]:
     except image_caps.StaleCapsError as err:
         raise AssertionError(str(err)) from None
     if expected:
-        # A cap can drag along a package the caps' Core pins exactly, which
-        # this older Core's constraints do not hold: httpcore2 down to
-        # 2.14.0 took httpx2 to Core 2026.11's pin.
+        # A cap can drag along a package the caps' Core holds exactly, which
+        # this older Core's constraints do not hold.
         expected |= _caps_core_pins()
     return expected
 
 
+_IMAGE_DISTS = (
+    "import importlib.metadata as m, json, sys; json.dump({d.metadata['Name']: "
+    "[d.version, d.requires or []] for d in m.distributions()}, sys.stdout)"
+)
+
+
 def _caps_core_pins() -> dict[str, str]:
-    """``{package: version}`` that Core ``CAPS_CORE`` pins exactly.
+    """``{package: version}`` that Core ``CAPS_CORE`` holds exactly: its exact
+    pins and what those pin exactly in turn (image_caps.held_exactly).
 
     Read from that Core's own image in a container this test runs, not
     downloaded in the test body (tests/AGENTS.md rule 6).
     """
     image = f"ghcr.io/home-assistant/home-assistant:{image_caps.CAPS_CORE}"
-    constraints = docker.from_env().containers.run(
+    client = docker.from_env()
+    constraints = client.containers.run(
         image, [_IMAGE_PACKAGE_CONSTRAINTS], entrypoint="cat", remove=True
     )
-    return {
+    pinned = {
         name: spec.version
         for name, specs in _parse_requirement_specs(constraints.decode()).items()
         for spec in specs
         if spec.operator in {"==", "==="}
     }
+    dists = {
+        canonicalize_name(name): found
+        for name, found in json.loads(
+            client.containers.run(
+                image, ["-c", _IMAGE_DISTS], entrypoint="python3", remove=True
+            )
+        ).items()
+    }
+    held = image_caps.held_exactly(pinned, dists, lambda name, _v: dists[name][1])
+    return pinned | {name: dists[name][0] for name in held}
 
 
 def assert_image_packages_kept(

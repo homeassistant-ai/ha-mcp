@@ -290,6 +290,26 @@ def test_packages_core_pins_or_the_image_lacks_get_no_cap() -> None:
     }
 
 
+def test_what_a_core_pin_pins_exactly_is_held_too() -> None:
+    """pydantic==2.14.4 pins pydantic-core==2.50.5: a pydantic-core cap below
+    that only makes the install unresolvable (live on Core 2026.12.1). Extras
+    and packages outside ha-mcp's closure are not followed."""
+    requires = {
+        ("pydantic", "2.14.4"): [
+            "pydantic-core==2.50.5",
+            "typing-extensions>=4.14.1",
+            'email-validator==2.3.0; extra == "email"',
+        ],
+        ("pydantic-core", "2.50.5"): ["typing-extensions>=4.14.1"],
+    }
+    held = image_caps.held_exactly(
+        {"pydantic": "2.14.4", "aiohttp": "3.13.0"},
+        {"pydantic", "pydantic-core", "typing-extensions", "email-validator"},
+        lambda name, version: requires[(name, version)],
+    )
+    assert held == {"pydantic", "pydantic-core"}
+
+
 def test_a_package_the_image_build_replaces_keeps_its_final_version() -> None:
     """The image's own requirements_all layer replaces some packages the layer
     below installed (Core 2026.12.1: multidict 7.2.1 -> 6.9.1), and writes the

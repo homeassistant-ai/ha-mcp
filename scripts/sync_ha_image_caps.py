@@ -39,6 +39,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import Version
@@ -347,6 +348,26 @@ def allowed_replacements(
     return {} if Version(caps_core) == Version(image_core) else dict(caps)
 
 
+def exact_requirements(requires_dist: Iterable[str]) -> dict[str, str]:
+    """``{package: version}`` a release's non-extra requirements pin exactly."""
+    found: dict[str, str] = {}
+    for line in requires_dist:
+        req = Requirement(line)
+        if req.marker and "extra" in str(req.marker):
+            continue
+        for s in req.specifier:
+            if s.operator in {"==", "==="}:
+                found[canonicalize_name(req.name)] = s.version
+    return found
+
+
+def _requires_dist(name: str, version: str) -> list[str]:
+    with urllib.request.urlopen(
+        f"https://pypi.org/pypi/{name}/{version}/json", timeout=30
+    ) as response:
+        return list(json.load(response)["info"]["requires_dist"] or [])
+
+
 def core_pins(version: str) -> dict[str, str] | None:
     """``{package: version}`` Core ``version`` pins exactly; None if unreadable."""
     constraints = checker.fetch_core_file(version)
@@ -358,6 +379,29 @@ def core_pins(version: str) -> dict[str, str] | None:
         for s in spec
         if s.operator in {"==", "==="}
     }
+
+
+def held_exactly(
+    pinned: dict[str, str],
+    closure: Iterable[str],
+    requires_dist: Callable[[str, str], list[str]] = _requires_dist,
+) -> set[str]:
+    """Closure packages Core holds at one version: its exact pins, and what
+    those releases pin exactly in turn (pydantic==2.14.4 pins
+    pydantic-core==2.50.5). A cap on one can only make the install
+    unresolvable."""
+    names = set(closure)
+    todo = [(n, v) for n, v in pinned.items() if n in names]
+    held = {n for n, _ in todo}
+    while todo:
+        name, version = todo.pop()
+        for dep, dep_version in exact_requirements(
+            requires_dist(name, version)
+        ).items():
+            if dep in names and dep not in held:
+                held.add(dep)
+                todo.append((dep, dep_version))
+    return held
 
 
 def stable_core(root: Path = _REPO_ROOT) -> str:
@@ -422,7 +466,7 @@ def check_release(root: Path = _REPO_ROOT) -> int:
 
 
 def _cap_and_lock(
-    root: Path, version: str, shipped: dict[str, str], pinned: set[str]
+    root: Path, version: str, shipped: dict[str, str], pinned: dict[str, str]
 ) -> tuple[int, dict[str, str | None]]:
     """Write the caps for uv.lock's runtime closure and re-lock at them.
 
@@ -430,7 +474,7 @@ def _cap_and_lock(
     """
     pyproject, dependabot = root / "pyproject.toml", root / ".github" / "dependabot.yml"
     closure = closure_markers((root / "uv.lock").read_text(encoding="utf-8"))
-    entries = caps(closure, shipped, pinned)
+    entries = caps(closure, shipped, held_exactly(pinned, closure))
     if not entries:
         print(
             "ERROR: nothing to cap: uv.lock's runtime closure is empty", file=sys.stderr
@@ -453,7 +497,7 @@ def _cap_and_lock(
         print("ERROR: uv.lock cannot take the image's versions", file=sys.stderr)
         return 1, closure
     # Ahead of the dev group's stable Core, its pins can hold a package below
-    # the newer image's (pydantic-core through pydantic): lock within the caps.
+    # the newer image's: lock within the caps.
     if subprocess.run(["uv", "lock"], cwd=root, check=False).returncode:
         return 1, closure
     locked = checker.locked_runtime_versions(
@@ -475,7 +519,7 @@ def main(root: Path = _REPO_ROOT) -> int:
     if pinned is None:
         return 1
     return until_settled(
-        lambda: _cap_and_lock(root, version, shipped, set(pinned)),
+        lambda: _cap_and_lock(root, version, shipped, pinned),
         lambda: closure_markers((root / "uv.lock").read_text(encoding="utf-8")),
     )
 
