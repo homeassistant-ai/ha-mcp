@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transform engine for the webhook-proxy add-on promote / reset workflows.
+"""Transform engine for the webhook-proxy add-on promote / reset / dev-bump workflows.
 
 The stable (``homeassistant-addon-webhook-proxy``) and dev
 (``homeassistant-addon-webhook-proxy-dev``) flavors are a hand-maintained
@@ -9,9 +9,10 @@ other as its sibling, and applies it mechanically:
 
 * ``--direction promote``  copies dev -> stable (SRC=dev, DST=stable)
 * ``--direction reset``    copies stable -> dev (SRC=stable, DST=dev)
-* ``--direction bump``     raises the dev version only (``--bump dev`` for the
-  next ``.devN``); ``--base-image-refresh`` also adds the release-notes entry
-  for a Renovate base-image update
+
+``--direction bump`` copies nothing: it only raises the dev version
+(``--bump dev`` for the next ``.devN``), and with ``--base-image-refresh`` adds
+the release-notes entry for a Renovate base-image update.
 
 Beyond the component code, the copy+rename set also spans every top-level
 ``*.py`` module (``start.py`` and its sibling modules; a destination module
@@ -36,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import re
 import shutil
 import subprocess
@@ -179,16 +181,14 @@ def reset_version(current_dev: str, current_stable: str) -> str:
 
 
 def next_dev_version(current_dev: str, bump: str) -> str:
-    """Next dev version: ``dev`` advances ``.devN``, others start a new base."""
+    """``dev`` advances ``.devN``; other levels raise X.Y.Z and restart at ``.dev1``."""
     base, dev_n = parse_dev_version(current_dev)
     if bump == "dev":
         return "{}.{}.{}.dev{}".format(*base, dev_n + 1)
     return "{}.{}.{}.dev1".format(*bump_stable(base, bump))
 
 
-BASE_IMAGE_REFRESH_NOTE = (
-    "- The Python base image moves to the latest `python:3.14-slim` digest."
-)
+BASE_IMAGE_REFRESH_NOTE = "- The Python base image moves to its latest digest."
 
 
 def add_changelog_entry(text: str, version: str, date: str, note: str) -> str:
@@ -435,19 +435,27 @@ def bump_dev_version(
     Renovate runs this when it moves the dev app's Python base digest.
     """
     dev_dir = root / DEV.addon_dir
-    new_dev = next_dev_version(_read_config_version(dev_dir / "config.yaml"), bump)
-    _edit(dev_dir / "config.yaml", lambda t: transform_config_yaml(t, DEV, new_dev))
-    _edit(
-        dev_dir / DEV.component / "manifest.json",
-        lambda t: apply_manifest(t, DEV, new_dev),
-    )
+    config = dev_dir / "config.yaml"
+    manifest = dev_dir / DEV.component / "manifest.json"
+    changelog = dev_dir / "CHANGELOG.md"
+    new_dev = next_dev_version(_read_config_version(config), bump)
+    # Everything is computed before anything is written, so a failure leaves
+    # no half-bumped tree for Renovate to commit.
+    edits = {
+        config: transform_config_yaml(config.read_text(encoding="utf-8"), DEV, new_dev),
+        manifest: apply_manifest(manifest.read_text(encoding="utf-8"), DEV, new_dev),
+    }
+    if json.loads(edits[manifest]).get("version") != new_dev:
+        raise ValueError(f"{manifest} has no version field to set")
     if changelog_date is not None:
-        _edit(
-            dev_dir / "CHANGELOG.md",
-            lambda t: add_changelog_entry(
-                t, new_dev, changelog_date, BASE_IMAGE_REFRESH_NOTE
-            ),
+        edits[changelog] = add_changelog_entry(
+            changelog.read_text(encoding="utf-8"),
+            new_dev,
+            changelog_date,
+            BASE_IMAGE_REFRESH_NOTE,
         )
+    for path, text in edits.items():
+        path.write_text(text, encoding="utf-8")
     return new_dev
 
 
@@ -550,7 +558,27 @@ def sync(direction: str, bump: str | None = None, root: Path = REPO_ROOT) -> str
     return version
 
 
-def main(argv: list[str] | None = None) -> int:
+def _release_date(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    now: datetime.datetime | None,
+) -> str | None:
+    """The changelog entry's date with ``--base-image-refresh``, else None."""
+    if args.direction != "bump" and (args.base_image_refresh or args.date):
+        parser.error("--base-image-refresh and --date apply to --direction bump only")
+    if not args.base_image_refresh:
+        if args.date is not None:
+            parser.error("--date applies only with --base-image-refresh")
+        return None
+    if args.date is None:
+        return (now or datetime.datetime.now(datetime.UTC)).date().isoformat()
+    try:
+        return datetime.date.fromisoformat(args.date).isoformat()
+    except ValueError:
+        parser.error(f"--date must be YYYY-MM-DD, not {args.date!r}")
+
+
+def main(argv: list[str] | None = None, now: datetime.datetime | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Promote (dev -> stable) or reset (stable -> dev) the "
         "webhook-proxy add-on in place, or bump the dev version."
@@ -570,7 +598,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--date",
-        help="bump only: the release date (YYYY-MM-DD, default today in UTC)",
+        help="with --base-image-refresh: the release date (YYYY-MM-DD, "
+        "default today in UTC)",
     )
     args = parser.parse_args(argv)
 
@@ -578,14 +607,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--bump is required for --direction {args.direction}")
     if args.direction == "promote" and args.bump == "dev":
         parser.error("--bump dev applies to --direction bump only")
+    date = _release_date(parser, args, now)
 
     if args.direction == "bump":
-        date = None
-        if args.base_image_refresh:
-            date = args.date or datetime.datetime.now(datetime.UTC).date().isoformat()
         new_version = bump_dev_version(args.bump, date, root=REPO_ROOT)
     else:
-        new_version = sync(args.direction, args.bump)
+        new_version = sync(args.direction, args.bump, root=REPO_ROOT)
     print(new_version)
     return 0
 

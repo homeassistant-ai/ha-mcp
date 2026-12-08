@@ -10,6 +10,7 @@ reproduces the other) run only at sync points; see the note on
 ``_sync_point_only`` below.
 """
 
+import datetime
 import importlib.util
 import json
 import os
@@ -172,14 +173,51 @@ def test_rebase_dev_version_writes_both_files_in_place(tmp_path):
     assert _version_key(new_dev) > _version_key("2.1.0")
 
 
-@pytest.mark.parametrize("bump", ["dev", "patch", "minor", "major"])
-def test_dev_bump_gives_a_version_the_dev_guard_accepts(bump):
+@pytest.mark.parametrize(
+    ("bump", "expected"),
+    [
+        # The next build on the same base: only .devN advances.
+        ("dev", "3.0.7.dev3"),
+        # A level bump moves the base (bump_stable) and restarts at .dev1.
+        ("patch", "3.0.8.dev1"),
+    ],
+)
+def test_dev_bump_gives_a_version_the_dev_guard_accepts(bump, expected):
     """The dev version guard fails a dev app change whose version does not
     increase or is not ``X.Y.Z.devN``."""
     new = sync.next_dev_version("3.0.7.dev2", bump)
 
-    assert re.fullmatch(r"\d+\.\d+\.\d+\.dev\d+", new)
+    assert new == expected
     assert _version_key(new) > _version_key("3.0.7.dev2")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--direction", "reset", "--base-image-refresh"],
+        ["--direction", "bump", "--bump", "dev", "--date", "2026-01-15"],
+        [
+            "--direction",
+            "bump",
+            "--bump",
+            "dev",
+            "--base-image-refresh",
+            "--date",
+            "15/01/2026",
+        ],
+    ],
+)
+def test_a_release_date_option_that_would_be_ignored_is_refused(
+    argv, tmp_path, monkeypatch
+):
+    """An option the run would silently drop, or a date that is not one,
+    must stop the run instead of writing a changelog without it."""
+    monkeypatch.setattr(sync, "REPO_ROOT", tmp_path)
+
+    with pytest.raises(SystemExit) as exc:
+        sync.main(argv)
+
+    assert exc.value.code == 2
 
 
 def test_renovate_dev_proxy_base_update_bumps_the_version_with_release_notes(
@@ -197,12 +235,7 @@ def test_renovate_dev_proxy_base_update_bumps_the_version_with_release_notes(
     )
     (command,) = rule["postUpgradeTasks"]["commands"]
     argv = command.split()
-    # Renovate's run dates the entry from the clock; the test fixes the date.
-    argv = [
-        *argv[argv.index("scripts/webhook_proxy_sync.py") + 1 :],
-        "--date",
-        "2026-01-15",
-    ]
+    argv = argv[argv.index("scripts/webhook_proxy_sync.py") + 1 :]
 
     src = REPO_ROOT / sync.DEV.addon_dir
     dev_dir = tmp_path / sync.DEV.addon_dir
@@ -210,12 +243,22 @@ def test_renovate_dev_proxy_base_update_bumps_the_version_with_release_notes(
     manifest = f"{sync.DEV.component}/manifest.json"
     for rel in ("config.yaml", manifest, "CHANGELOG.md"):
         shutil.copy(src / rel, dev_dir / rel)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     old = json.loads((src / manifest).read_text(encoding="utf-8"))["version"]
     old_changelog = (src / "CHANGELOG.md").read_text(encoding="utf-8")
     monkeypatch.setattr(sync, "REPO_ROOT", tmp_path)
 
-    assert sync.main(argv) == 0
+    # Renovate passes no --date: the entry takes the run's UTC date.
+    now = datetime.datetime(2026, 1, 15, 23, 30, tzinfo=datetime.UTC)
+    assert sync.main(argv, now=now) == 0
 
+    # Renovate commits only the files its fileFilters name.
+    written = {
+        p.relative_to(tmp_path).as_posix()
+        for p in tmp_path.rglob("*")
+        if p.is_file() and before.get(p) != p.read_bytes()
+    }
+    assert written <= set(rule["postUpgradeTasks"]["fileFilters"])
     new = json.loads((dev_dir / manifest).read_text(encoding="utf-8"))["version"]
     assert f'version: "{new}"' in (dev_dir / "config.yaml").read_text(encoding="utf-8")
     assert _version_key(new) > _version_key(old)
