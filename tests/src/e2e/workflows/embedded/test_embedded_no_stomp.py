@@ -33,11 +33,11 @@ import json
 import os
 import re
 import sys
-import time
 from pathlib import Path
+from typing import Any
 
+import docker
 import pytest
-import requests
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
@@ -55,11 +55,6 @@ from ..._conftest_embedded import (
 # rather than a runtime skip, so the mass-skip ceiling accounts for these
 # (the ``embedded_only`` gate lives in conftest's collection hook; #2245).
 pytestmark = pytest.mark.embedded_only
-
-_REQUIREMENTS_ALL_URL = (
-    "https://raw.githubusercontent.com/home-assistant/core/"
-    "{version}/requirements_all.txt"
-)
 
 
 def _component_constant(name: str) -> str:
@@ -127,63 +122,34 @@ def _parse_requirement_specs(text: str) -> dict[str, SpecifierSet]:
     return specs
 
 
-# Seconds between fetch attempts, and the longest a ``Retry-After`` is obeyed.
-_FETCH_WAITS = (5, 15, 30, 60)
-_FETCH_WAIT_CAP = 120
-# Answers that can change: GitHub throttles with 429 or 403, and 408 is a
-# timeout. Any 5xx can change too.
-_FETCH_AGAIN = (403, 408, 429)
+# The image's own copies of Core's integration requirements and constraints.
+_IMAGE_REQUIREMENTS_ALL = "/usr/src/homeassistant/requirements_all.txt"
+_IMAGE_PACKAGE_CONSTRAINTS = (
+    "/usr/src/homeassistant/homeassistant/package_constraints.txt"
+)
 
 
-def fetch_requirements_all(
-    ha_version: str,
-    waits: tuple[int, ...] = _FETCH_WAITS,
-    wait_cap: int = _FETCH_WAIT_CAP,
-) -> dict[str, SpecifierSet]:
-    """Fetch the HA release's direct integration requirements (fail-closed).
+def _governed_specs(config_path: Path, container: Any) -> dict[str, SpecifierSet]:
+    """What HA allows for each package it governs: constraints and pins combined.
 
-    One attempt for each of ``waits`` and one more against
-    raw.githubusercontent, waiting at least as long as GitHub's
-    ``Retry-After`` asks (up to ``wait_cap``) when it throttles the runner.
-    An answer that will not change (a 404 for a release that does not exist)
-    is not asked for again; a throttled one (``_FETCH_AGAIN``), a server error
-    and a lost connection are. A total failure FAILS the test rather than
-    silently weakening the governed set — a guard that can quietly shrink its
-    protection is worse than a loud fetch error.
+    The pins come from the image under test, not from GitHub: a throttled
+    fetch held this sync test for minutes, long enough for Home Assistant to
+    close an async test's idle WebSocket for a missed heartbeat.
     """
-    url = _REQUIREMENTS_ALL_URL.format(version=ha_version)
-    last_error: Exception | None = None
-    for wait in (*waits, None):
-        try:
-            response = requests.get(url, timeout=30)
-            response.raise_for_status()
-            return _parse_requirement_specs(response.text)
-        except requests.exceptions.RequestException as err:
-            last_error = err
-            status = getattr(err.response, "status_code", None)
-            settled = status is not None and status not in _FETCH_AGAIN and status < 500
-            if wait is None or settled:  # no backoff after the final attempt
-                break
-            asked = getattr(err.response, "headers", {}).get("Retry-After", "")
-            longer = min(int(asked), wait_cap) if asked.isdigit() else 0
-            time.sleep(max(wait, longer))
-    raise AssertionError(
-        f"could not fetch {url} to build the governed-package set "
-        f"(last error: {last_error}); the no-stomp guard cannot run "
-        "without it"
-    )
-
-
-def _governed_specs(config_path: Path) -> dict[str, SpecifierSet]:
-    """What HA allows for each package it governs: constraints and pins combined."""
     constraints_file = config_path / EMBEDDED_HA_CONSTRAINTS_COPY
     assert constraints_file.is_file(), (
         f"missing constraints copy {constraints_file} — the entrypoint could "
         "not find the image's package_constraints.txt"
     )
-    ha_version = HA_TEST_IMAGE.rsplit(":", 1)[-1]
     specs = _parse_requirement_specs(constraints_file.read_text(encoding="utf-8"))
-    for name, pin in fetch_requirements_all(ha_version).items():
+    result = container.get_wrapped_container().exec_run(
+        ["cat", _IMAGE_REQUIREMENTS_ALL]
+    )
+    output = (result.output or b"").decode("utf-8", "replace")
+    assert result.exit_code == 0 and output, (
+        f"could not read {_IMAGE_REQUIREMENTS_ALL} in the image: {output[:300]}"
+    )
+    for name, pin in _parse_requirement_specs(output).items():
         specs[name] = specs.get(name, SpecifierSet()) & pin
     return specs
 
@@ -203,10 +169,26 @@ def _expected_replacements() -> dict[str, str]:
         # A cap can drag along a package the caps' Core pins exactly, which
         # this older Core's constraints do not hold: httpcore2 down to
         # 2.14.0 took httpx2 to Core 2026.11's pin.
-        pinned = image_caps.core_pins(image_caps.CAPS_CORE)
-        assert pinned is not None, f"Core {image_caps.CAPS_CORE}'s constraints"
-        expected |= {_canonical(name): v for name, v in pinned.items()}
+        expected |= _caps_core_pins()
     return expected
+
+
+def _caps_core_pins() -> dict[str, str]:
+    """``{package: version}`` that Core ``CAPS_CORE`` pins exactly.
+
+    Read from that Core's own image in a container this test runs, not
+    downloaded in the test body (tests/AGENTS.md rule 6).
+    """
+    image = f"ghcr.io/home-assistant/home-assistant:{image_caps.CAPS_CORE}"
+    constraints = docker.from_env().containers.run(
+        image, [_IMAGE_PACKAGE_CONSTRAINTS], entrypoint="cat", remove=True
+    )
+    return {
+        name: spec.version
+        for name, specs in _parse_requirement_specs(constraints.decode()).items()
+        for spec in specs
+        if spec.operator in {"==", "==="}
+    }
 
 
 def assert_image_packages_kept(
@@ -293,7 +275,7 @@ def test_embedded_preinstall_replaces_nothing_the_image_ships(
     assert_image_packages_kept(
         before,
         after,
-        _governed_specs(config_path),
+        _governed_specs(config_path, info["container"]),
         context="entrypoint preinstall",
         expected=_expected_replacements(),
     )
@@ -369,7 +351,7 @@ def test_embedded_runtime_install_replaces_nothing_the_image_ships(
     assert_image_packages_kept(
         before,
         runtime,
-        _governed_specs(config_path),
+        _governed_specs(config_path, info["container"]),
         context="runtime install",
         expected=_expected_replacements(),
     )
