@@ -284,7 +284,7 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.9"
+          version: "0.13.11"
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
@@ -515,7 +515,7 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.9"
+          version: "0.13.11"
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
@@ -767,7 +767,7 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.9"
+          version: "0.13.11"
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}

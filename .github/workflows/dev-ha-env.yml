@@ -197,7 +197,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.9"
+          version: "0.13.11"
       # setup-python's 3.14 links ubuntu-22.04's SQLite (3.37), older than Core's
       # recorder accepts, and that recorder writes the session's database. uv's
       # Python carries a current one.
