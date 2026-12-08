@@ -178,7 +178,7 @@ async def _default_agent(client: HomeAssistantClient, is_supervised: bool) -> st
     """
     if not is_supervised:
         return "backup.local"
-    from .tools_addons import _supervisor_api_call
+    from .app_supervisor_calls import _supervisor_api_call
 
     mounts = (await _supervisor_api_call(client, "/mounts")).get("result") or {}
     return f"hassio.{mounts.get('default_backup_mount') or 'local'}"
@@ -189,7 +189,7 @@ async def _installed_apps(client: HomeAssistantClient) -> set[str]:
 
     Supervisor leaves any other slug out of a backup without reporting it.
     """
-    from .tools_addons import _supervisor_api_call
+    from .app_supervisor_calls import _supervisor_api_call
 
     result = (await _supervisor_api_call(client, "/addons")).get("result") or {}
     return {app.get("slug") for app in result.get("addons") or []}

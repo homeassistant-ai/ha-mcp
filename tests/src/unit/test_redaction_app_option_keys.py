@@ -22,7 +22,8 @@ from ha_mcp.redaction import (
     collect_addon_secret_values,
     known_secret_values,
 )
-from ha_mcp.tools.tools_addons import get_addon_info, register_addon_tools
+from ha_mcp.tools.app_reads import get_addon_info
+from ha_mcp.tools.tools_addons import register_addon_tools
 
 from ._redaction_registry import clean_registry as clean_registry
 from ._redaction_registry import redacted_options

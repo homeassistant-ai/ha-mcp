@@ -327,7 +327,7 @@ async def add_database_usage(
 async def read_supervisor(client: Any) -> dict[str, Any]:
     """Supervisor's resolution info and the Core and Supervisor container
     stats, which the System information dialog reads on a Supervisor install."""
-    from .tools_addons import _supervisor_api_call
+    from .app_supervisor_calls import _supervisor_api_call
 
     try:
         config = await client.get_config()

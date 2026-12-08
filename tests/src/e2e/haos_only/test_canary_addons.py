@@ -55,7 +55,8 @@ async def test_addons_installed_via_mcp(mcp_client: Any) -> None:
     summary = payload.get("summary", {})
     assert summary.get("total_installed") == len(addons)
     assert "filters_applied" not in payload
-    assert all(addon.get("installed") is True and "state" in addon for addon in addons)
+    # Supervisor's own rows: the version an update brings is listed too.
+    assert all("state" in addon and addon.get("version_latest") for addon in addons)
     installed_names = {addon.get("name") for addon in addons}
     LOG.info("Installed apps on booted HAOS: %s", sorted(installed_names))
 
@@ -81,6 +82,30 @@ async def test_supervisor_info_via_mcp(mcp_client: Any) -> None:
     assert detail.get("name") == "Mosquitto broker", f"Unexpected app detail: {detail}"
 
 
+@pytest.mark.requires_component_surface
+async def test_supervisor_app_details_via_component(mcp_client: Any) -> None:
+    """The component reads an app's changelog, documentation, availability and
+    saved-options check from the real Supervisor through Core's own client."""
+    async with MCPAssertions(mcp_client) as mcp:
+        payload = await mcp.call_tool_success(
+            "ha_get_app",
+            {
+                "slug": "core_mosquitto",
+                "include": [
+                    "changelog",
+                    "documentation",
+                    "availability",
+                    "options_check",
+                ],
+            },
+        )
+
+    assert "warnings" not in payload, payload.get("warnings")
+    assert payload["changelog"].strip() and payload["documentation"].strip()
+    assert payload["availability"] == {"available": True}
+    assert payload["options_check"]["valid"] is True, payload["options_check"]
+
+
 async def test_addon_store_search_via_mcp(mcp_client: Any) -> None:
     """`ha_get_app(source='available')` reaches the real Supervisor store."""
 
@@ -97,11 +122,9 @@ async def test_addon_store_search_via_mcp(mcp_client: Any) -> None:
     assert payload.get("summary", {}).get("total_available") == len(matches)
     assert all("available" in addon for addon in matches)
     assert matches, f"Supervisor store returned no MQTT matches: {payload}"
-    # A store listing's `version` must be the version you would install.
-    # Supervisor puts that in `version_latest` and uses `version` for the
-    # INSTALLED one, which is null for anything not installed — so reading the
-    # wrong field showed null for exactly the apps this listing is for.
-    assert all(addon.get("version") for addon in matches), (
+    # Supervisor's `version_latest` is the version an install brings; its
+    # `version` is the installed one, null for an app that is not installed.
+    assert all(addon.get("version_latest") for addon in matches), (
         f"Store matches missing an installable version: {matches}"
     )
     assert any(

@@ -162,10 +162,28 @@ class TestAnAppsDetails:
 
 
 class TestListings:
-    async def test_the_available_listing_reports_the_installable_version(
+    async def test_the_installed_listing_keeps_every_field_supervisor_lists(
         self, core_route: Route
     ) -> None:
-        """A store entry's ``version`` is the installed one, null if absent."""
+        """An agent sees the version an update would bring, and whether the
+        app can still run here, as Supervisor reports them."""
+        app = replace(
+            _installed("matter", AddonState.STARTED),
+            version_latest="2.0",
+            update_available=True,
+            available=False,
+        )
+        core_route.supervisor.answer("GET", "/addons", _listing(app))
+
+        result = await read(core_route.client)
+
+        assert result["addons"] == [app.to_dict()]
+
+    async def test_the_available_listing_keeps_every_field_supervisor_lists(
+        self, core_route: Route
+    ) -> None:
+        """An installed store entry keeps both its installed and its latest
+        version, and each repository its own fields."""
         store = StoreInfo(
             repositories=[],
             addons=[
@@ -177,11 +195,36 @@ class TestListings:
 
         result = await read(core_route.client, source="available")
 
-        by_slug = {entry["slug"]: entry for entry in result["addons"]}
-        assert by_slug["core_never"]["version"] == "1.4.0"
-        assert by_slug["core_never"]["version_installed"] is None
-        assert by_slug["core_mosquitto"]["version"] == "6.5.2"
-        assert by_slug["core_mosquitto"]["version_installed"] == "6.5.1"
+        assert result["addons"] == store.to_dict()["addons"]
+        assert result["repositories"] == store.to_dict()["repositories"]
+
+    async def test_an_empty_repository_filter_lists_every_store_app(
+        self, core_route: Route
+    ) -> None:
+        store = StoreInfo(
+            repositories=[], addons=[_store_app("core_mosquitto", "6.5.2", None)]
+        )
+        core_route.supervisor.answer("GET", "/store", store.to_dict())
+
+        result = await read(core_route.client, source="available", repository="")
+
+        assert result["addons"] == store.to_dict()["addons"]
+
+    async def test_an_app_that_failed_is_not_counted_as_stopped(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.answer(
+            "GET",
+            "/addons",
+            _listing(
+                _installed("matter", AddonState.ERROR),
+                _installed("parked", AddonState.STOPPED),
+            ),
+        )
+
+        result = await read(core_route.client)
+
+        assert result["summary"]["states"] == {"error": 1, "stopped": 1}
 
     async def test_statistics_come_from_the_running_apps_only(
         self, core_route: Route

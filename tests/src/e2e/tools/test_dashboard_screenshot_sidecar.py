@@ -331,7 +331,7 @@ async def test_wpe_supervisor_discovery_returns_dashboard_image(
 
     import ha_mcp.config
     from ha_mcp.dashboard_screenshot import provision
-    from ha_mcp.tools import tools_addons
+    from ha_mcp.tools import app_supervisor_calls
 
     engine_port = urlparse(fake_engine.url).port
     assert engine_port is not None
@@ -382,7 +382,7 @@ async def test_wpe_supervisor_discovery_returns_dashboard_image(
         return httpx.Response(200, json=payload, request=request)
 
     monkeypatch.setattr(
-        tools_addons,
+        app_supervisor_calls,
         "make_supervisor_httpx_client",
         lambda **kwargs: httpx.AsyncClient(
             base_url="http://supervisor",

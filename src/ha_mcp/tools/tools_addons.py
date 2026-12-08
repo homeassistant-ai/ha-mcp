@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import ssl
-import time
+from collections.abc import Sequence
 from typing import Annotated, Any, ClassVar, Literal, NoReturn
 from urllib.parse import unquote, urlsplit
 
@@ -26,27 +26,18 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from .._version import is_running_in_addon
 from ..client.rest_client import (
-    HomeAssistantAPIError,
     HomeAssistantClient,
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
-from ..client.supervisor_client import make_supervisor_httpx_client
 from ..client.transport_errors import is_ssl_error
-from ..error_wording import (
-    has_command_failed_prefix,
-    supervisor_invalid_options,
-    supervisor_job_collision,
-    supervisor_unserved_endpoint,
-)
 from ..errors import (
     ErrorCode,
     create_error_response,
     create_validation_error,
 )
 from ..redaction import (
-    redact_addon_info,
     redaction_enabled,
     register_known_secret_values,
 )
@@ -57,7 +48,6 @@ from .addon_configuration import (
     validate_action_options,
 )
 from .addon_connection_hints import (
-    add_supervisor_error_suggestions,
     addon_connection_failure_suggestions,
     supervisor_error_parts,
 )
@@ -75,6 +65,17 @@ from .addon_ws_messages import (
     build_ws_result,
     run_ws_session,
     websocket_call,
+)
+from .app_reads import (
+    get_addon_details,
+    get_addon_info,
+    list_addons,
+    list_available_addons,
+)
+from .app_supervisor_calls import (
+    _raise_supervisor_write_outcome_unknown,
+    _supervisor_api_call,
+    _validate_supervisor_slug,
 )
 from .coercion import JSON_STRING_COERCION
 from .helpers import (
@@ -96,606 +97,6 @@ _CORE_REPOSITORY_SOURCES = frozenset(
         "https://github.com/home-assistant/addons",
     }
 )
-
-# Supervisor is local to the app network, so connection acquisition should
-# remain short even when an app operation needs a multi-minute response budget.
-_SUPERVISOR_ACQUIRE_TIMEOUT = 10.0
-_SUPERVISOR_RESPONSE_TRUNCATION_SUFFIX = (
-    f"\n[Supervisor response truncated to {MAX_RESPONSE_SIZE // 1024} KiB]"
-)
-
-
-# The bounded window and backoff used to ride out Supervisor's per-job-group
-# rejection (``error_wording.supervisor_job_collision``). See _supervisor_api_call.
-_JOB_COLLISION_RETRY_WINDOW = 60.0
-JOB_COLLISION_RETRY_INITIAL_DELAY = 1.0
-JOB_COLLISION_RETRY_MAX_DELAY = 5.0
-# Matches Supervisor's canonical app slug grammar. A whole-segment "." or
-# ".." also matches that grammar, but is not a valid identifier here because
-# an HTTP client can normalize it as path traversal.
-_SUPERVISOR_SLUG_PATTERN = re.compile(r"[-_.A-Za-z0-9]+\Z")
-
-
-def _is_valid_supervisor_slug(value: str) -> bool:
-    """Return whether a value is safe as one Supervisor path segment."""
-    return (
-        value not in {".", ".."}
-        and _SUPERVISOR_SLUG_PATTERN.fullmatch(value) is not None
-    )
-
-
-def _validate_supervisor_slug(value: str, parameter: str = "slug") -> None:
-    """Reject values that could escape a Supervisor path segment."""
-    if _is_valid_supervisor_slug(value):
-        return
-    raise_tool_error(
-        create_validation_error(
-            f"{parameter!r} must be a valid Supervisor slug.",
-            parameter=parameter,
-            details=(
-                "Use only ASCII letters, numbers, hyphens, underscores, and periods; "
-                "the complete value cannot be '.' or '..'."
-            ),
-        )
-    )
-
-
-def _supervisor_rest_failure(
-    response: httpx.Response,
-    error: object,
-    response_data: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Normalize direct REST failure and retain 4xx/5xx status metadata."""
-    error_text = str(error)
-    result: dict[str, Any] = {"success": False, "error": error_text}
-    if response.is_error:
-        result["_status_code"] = response.status_code
-        if response_data is not None:
-            result["_response_data"] = response_data
-        return result
-
-    if not has_command_failed_prefix(error_text):
-        result["error"] = f"Command failed: {error_text}"
-    return result
-
-
-def _supervisor_invalid_response(
-    response: httpx.Response,
-    error: object,
-    endpoint: str,
-    method: str,
-) -> dict[str, Any]:
-    """Classify a malformed direct response without replaying an accepted write."""
-    verb = method.upper()
-    if response.is_success and verb not in {"GET", "HEAD"}:
-        _raise_supervisor_write_outcome_unknown(
-            ErrorCode.SERVICE_CALL_FAILED,
-            f"Supervisor API {verb} {endpoint} returned an invalid success response; "
-            "the request outcome is unknown.",
-            endpoint,
-            verb,
-        )
-    return _supervisor_rest_failure(response, error)
-
-
-def _bounded_supervisor_text(value: str) -> str:
-    """Return model-safe Supervisor text, marking any truncation visibly."""
-    if len(value) <= MAX_RESPONSE_SIZE:
-        return value
-    prefix_size = MAX_RESPONSE_SIZE - len(_SUPERVISOR_RESPONSE_TRUNCATION_SUFFIX)
-    return value[:prefix_size] + _SUPERVISOR_RESPONSE_TRUNCATION_SUFFIX
-
-
-def _bounded_supervisor_response_text(response: httpx.Response) -> str:
-    """Return a model-safe Supervisor response body with visible truncation."""
-    return _bounded_supervisor_text(response.text.strip())
-
-
-def _normalize_supervisor_rest_response(
-    response: httpx.Response,
-    endpoint: str,
-    method: str,
-) -> dict[str, Any]:
-    """Normalize a direct Supervisor response and retain write ambiguity."""
-    verb = method.upper()
-    write_outcome_unknown = verb not in {"GET", "HEAD"} and (
-        300 <= response.status_code < 400 or response.status_code >= 500
-    )
-    if write_outcome_unknown:
-        response_body = _bounded_supervisor_response_text(response)
-        _raise_supervisor_write_outcome_unknown(
-            ErrorCode.SERVICE_CALL_FAILED,
-            f"Supervisor API {verb} {endpoint} returned HTTP "
-            f"{response.status_code}; the request outcome is unknown.",
-            endpoint,
-            verb,
-            status_code=response.status_code,
-            response_body=response_body or None,
-        )
-
-    try:
-        payload = response.json()
-    except ValueError:
-        body = _bounded_supervisor_response_text(response)
-        error_message = (
-            body or f"Supervisor returned invalid JSON (HTTP {response.status_code})"
-        )
-        return _supervisor_invalid_response(response, error_message, endpoint, method)
-
-    if not isinstance(payload, dict):
-        return _supervisor_invalid_response(
-            response,
-            f"Supervisor returned an invalid response: {payload!r}",
-            endpoint,
-            method,
-        )
-    result_marker = payload.get("result")
-    valid_result_marker = isinstance(result_marker, str) and result_marker in {
-        "ok",
-        "error",
-    }
-    if response.is_success and not valid_result_marker:
-        return _supervisor_invalid_response(
-            response,
-            f"Supervisor returned an invalid success response: {payload!r}",
-            endpoint,
-            method,
-        )
-    if response.is_error or result_marker != "ok":
-        error = payload.get("message") or payload.get("error")
-        fallback = f"Supervisor API call failed (HTTP {response.status_code})"
-        return _supervisor_rest_failure(
-            response, error or fallback, response_data=payload
-        )
-    return {"success": True, "result": payload.get("data", {})}
-
-
-def _supervisor_unknown_outcome_suggestions(endpoint: str, method: str) -> list[str]:
-    """Return verification guidance suited to the Supervisor operation."""
-    action = endpoint.rstrip("/").rsplit("/", 1)[-1]
-    if action == "stdin":
-        return [
-            "The input may have reached the app; do not send it again automatically",
-            "Check the app's logs for whether it acted on the input",
-        ]
-    if action in {"restart", "rebuild"}:
-        return [
-            f"The {action} request may have been accepted; do not replay it "
-            "automatically",
-            f"Inspect Supervisor jobs and logs for {method} {endpoint} before "
-            "deciding whether manual action is needed",
-        ]
-    return [
-        "The request may have been accepted; check the relevant durable state "
-        "with ha_get_app before retrying",
-        f"Check Supervisor jobs and logs for {method} {endpoint}",
-    ]
-
-
-def _raise_supervisor_write_outcome_unknown(
-    code: ErrorCode,
-    message: str,
-    endpoint: str,
-    method: str,
-    *,
-    status_code: int | None = None,
-    response_body: str | None = None,
-) -> NoReturn:
-    """Report an inconclusive Supervisor write without implying replay is safe."""
-    context: dict[str, Any] = {
-        "endpoint": endpoint,
-        "method": method,
-        "outcome": "unknown",
-    }
-    if status_code is not None:
-        context["status_code"] = status_code
-    if response_body:
-        context["response_body"] = response_body
-    raise_tool_error(
-        create_error_response(
-            code,
-            message,
-            context=context,
-            suggestions=_supervisor_unknown_outcome_suggestions(endpoint, method),
-        )
-    )
-
-
-async def _supervisor_api_call_via_core(
-    client: HomeAssistantClient,
-    endpoint: str,
-    method: str,
-    wait_timeout: float,
-    websocket_kwargs: dict[str, Any],
-) -> dict[str, Any]:
-    """Call Supervisor through Core and preserve ambiguous write outcomes."""
-    verb = method.upper()
-    try:
-        result = await client.send_websocket_message(
-            {
-                "type": "supervisor/api",
-                "_wait_timeout": wait_timeout,
-                **websocket_kwargs,
-            }
-        )
-    except HomeAssistantCommandNotSent:
-        # Nothing was sent (no client obtained, or the socket was not ready).
-        raise
-    except HomeAssistantConnectionError as exc:
-        if verb in {"GET", "HEAD"}:
-            raise
-        timed_out = exc.timed_out
-        code = ErrorCode.TIMEOUT_OPERATION if timed_out else ErrorCode.CONNECTION_FAILED
-        _raise_supervisor_write_outcome_unknown(
-            code,
-            f"Home Assistant WebSocket returned no answer for Supervisor "
-            f"{verb} {endpoint}; the request outcome is unknown: {exc}",
-            endpoint,
-            verb,
-        )
-
-    # Core collapses every Supervisor exception to unknown_error. A blank
-    # exception is indistinguishable from a lost write acknowledgement.
-    if (
-        verb not in {"GET", "HEAD"}
-        and result.get("success") is False
-        and result.get("error_code") == "unknown_error"
-        and result.get("empty_error_message") is True
-    ):
-        _raise_supervisor_write_outcome_unknown(
-            ErrorCode.SERVICE_CALL_FAILED,
-            f"Home Assistant Core returned a blank Supervisor bridge error for "
-            f"{verb} {endpoint}; the request outcome is unknown.",
-            endpoint,
-            verb,
-        )
-    return result
-
-
-async def _supervisor_api_call_once(
-    client: HomeAssistantClient,
-    endpoint: str,
-    method: str,
-    data: dict[str, Any] | None,
-    wait_timeout: float,
-    websocket_kwargs: dict[str, Any],
-) -> dict[str, Any]:
-    """Call Supervisor through the transport allowed for this install mode."""
-    if not is_running_in_addon():
-        return await _supervisor_api_call_via_core(
-            client, endpoint, method, wait_timeout, websocket_kwargs
-        )
-
-    request_kwargs: dict[str, Any] = {}
-    if data is not None or method.upper() == "POST":
-        # Supervisor's install/update/rebuild/uninstall handlers validate an
-        # optional schema by parsing request.json(), so bodyless POST actions
-        # must still carry an empty JSON object.
-        request_kwargs["json"] = data or {}
-    acquire_timeout = min(wait_timeout, _SUPERVISOR_ACQUIRE_TIMEOUT)
-    transport_timeout = httpx.Timeout(
-        wait_timeout,
-        connect=acquire_timeout,
-        pool=acquire_timeout,
-    )
-    try:
-        async with make_supervisor_httpx_client(
-            timeout=transport_timeout,
-            verify=client.verify_ssl,
-        ) as supervisor_client:
-            response = await supervisor_client.request(
-                method,
-                endpoint,
-                **request_kwargs,
-            )
-    except (httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
-        raise HomeAssistantConnectionError(
-            f"Supervisor API {method.upper()} {endpoint} could not start before "
-            f"the {acquire_timeout}s connection-acquisition timeout: {exc}"
-        ) from exc
-    except httpx.TimeoutException as exc:
-        verb = method.upper()
-        if verb in {"GET", "HEAD"}:
-            raise HomeAssistantConnectionError(
-                f"Supervisor API {verb} {endpoint} request timeout after "
-                f"{wait_timeout}s"
-            ) from exc
-        _raise_supervisor_write_outcome_unknown(
-            ErrorCode.TIMEOUT_OPERATION,
-            f"Supervisor API {verb} {endpoint} timed out after {wait_timeout}s; "
-            "the request outcome is unknown.",
-            endpoint,
-            verb,
-        )
-    except (httpx.RequestError, OSError) as exc:
-        verb = method.upper()
-        if verb not in {"GET", "HEAD"} and not isinstance(exc, httpx.ConnectError):
-            _raise_supervisor_write_outcome_unknown(
-                ErrorCode.CONNECTION_FAILED,
-                f"Supervisor API {verb} {endpoint} transport failed; "
-                f"the request outcome is unknown: {exc}",
-                endpoint,
-                verb,
-            )
-        raise HomeAssistantConnectionError(
-            f"Failed to connect to Supervisor API {endpoint}: {exc}"
-        ) from exc
-
-    return _normalize_supervisor_rest_response(response, endpoint, method)
-
-
-def _generic_supervisor_refusal(result: dict[str, Any]) -> bool:
-    """Return whether Supervisor gave no native error key or Core discarded it."""
-    if result.get("error_code") == "unknown_error":
-        return True
-    payload = result.get("_response_data")
-    return (
-        result.get("_status_code") == 400
-        and isinstance(payload, dict)
-        and payload.get("result") == "error"
-        and not payload.get("error_key")
-    )
-
-
-def _raise_supervisor_api_failure(
-    result: dict[str, Any],
-    endpoint: str,
-    method: str,
-) -> NoReturn:
-    """Raise the structured exception represented by a non-retryable result."""
-    # Both transports land here, and both carry Supervisor's own text: the
-    # direct REST payload and the message Core relays over the WebSocket
-    # bridge. Bind the size once, where every failure passes.
-    error_text = _bounded_supervisor_text(
-        str(result.get("error", f"Supervisor API call failed: {endpoint}"))
-    )
-    status_code = result.get("_status_code")
-    response_data = result.get("_response_data")
-    key = response_data.get("error_key") if isinstance(response_data, dict) else None
-    if (
-        method == "POST"
-        and endpoint == "/store/repositories"
-        and status_code == 409
-        and key == "store_repository_already_added_error"
-    ):
-        raise_tool_error(
-            create_error_response(ErrorCode.RESOURCE_ALREADY_EXISTS, error_text)
-        )
-    if method == "POST" and (
-        options := re.fullmatch(r"/addons/([^/]+)/options", endpoint)
-    ):
-        # The bridge strips AppConfigurationInvalidError's key.
-        reason = error_text.removeprefix("Command failed: ")
-        if (status_code == 400 and key == "app_configuration_invalid_error") or (
-            _generic_supervisor_refusal(result)
-            and supervisor_invalid_options(reason, options[1])
-        ):
-            raise_tool_error(
-                create_error_response(ErrorCode.VALIDATION_FAILED, error_text)
-            )
-    if status_code == 401:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.AUTH_INVALID_TOKEN,
-                f"{error_text}. Supervisor rejected the app's managed token.",
-                context={"endpoint": endpoint, "status_code": 401},
-                suggestions=[
-                    "Restart the ha-mcp app to obtain a fresh Supervisor-managed token",
-                    "Check Supervisor logs for token validation failures",
-                ],
-            )
-        )
-    if status_code == 404 or supervisor_unserved_endpoint(result):
-        raise HomeAssistantAPIError(
-            error_text,
-            status_code=404,
-            response_data=response_data if isinstance(response_data, dict) else None,
-        )
-    if status_code == 403:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
-                (
-                    f"{error_text}. Supervisor denied the app request; HTTP 403 "
-                    "can mean either token rejection or insufficient API role."
-                ),
-                context={"endpoint": endpoint, "status_code": 403},
-                suggestions=[
-                    "Restart the app to refresh its Supervisor-managed token",
-                    "Check the ha-mcp app's hassio_api and hassio_role configuration",
-                    "Check Supervisor logs for an invalid token or missing API permission",
-                ],
-            )
-        )
-    if isinstance(status_code, int) and not has_command_failed_prefix(error_text):
-        error_text = f"Command failed: {error_text}"
-    result["error_code"] = result.get("error_code") or key  # Supervisor's own key
-    raise HomeAssistantCommandError.from_reply(result, error_text)
-
-
-def _supervisor_result_mapping(
-    result: dict[str, Any],
-    endpoint: str,
-    method: str,
-) -> dict[str, Any]:
-    """Require the mapping payload used by every supported Supervisor endpoint."""
-    payload = result.get("result", {})
-    if isinstance(payload, dict):
-        return payload
-
-    verb = method.upper()
-    message = _bounded_supervisor_text(
-        f"Supervisor API {verb} {endpoint} returned an invalid result payload: "
-        f"{payload!r}"
-    )
-    if verb not in {"GET", "HEAD"}:
-        _raise_supervisor_write_outcome_unknown(
-            ErrorCode.SERVICE_CALL_FAILED,
-            f"{message}; the request outcome is unknown.",
-            endpoint,
-            verb,
-        )
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.SERVICE_CALL_FAILED,
-            message,
-            context={"endpoint": endpoint, "method": verb},
-        )
-    )
-    raise AssertionError("unreachable: raise_tool_error always raises")
-
-
-async def _supervisor_api_call(
-    client: HomeAssistantClient,
-    endpoint: str,
-    method: str = "GET",
-    data: dict[str, Any] | None = None,
-    timeout: int | None = None,
-) -> dict[str, Any]:
-    """Make a Supervisor API call through the supported install-mode transport.
-
-    App (add-on) installs call Supervisor REST directly, over their socket if mounted.
-    Other installs retain Home Assistant Core's ``supervisor/api`` WebSocket proxy.
-
-    Args:
-        client: Home Assistant client used for off-host WebSocket calls and
-            as the TLS-verification source for direct REST.
-        endpoint: Supervisor API endpoint (e.g., "/addons", "/addons/{slug}/info")
-        method: HTTP method (default "GET")
-        data: Optional request body data
-        timeout: Optional timeout override
-
-    A transient Supervisor job-group collision is retried while the
-    ``_JOB_COLLISION_RETRY_WINDOW`` deadline remains. Individual transport
-    attempts retain their normal timeout, so total elapsed time can exceed it.
-
-    Returns:
-        ``{"success": True, "result": ...}``. Every failure raises — this
-        never returns an error dict.
-    """
-    try:
-        kwargs: dict[str, Any] = {"endpoint": endpoint, "method": method}
-        if data is not None:
-            kwargs["data"] = data
-        # On the WebSocket route, ``timeout`` tells the Supervisor proxy how
-        # long to wait on the underlying REST operation. On the direct route,
-        # only the local httpx timeout is needed. In both cases it must outlast
-        # a multi-minute app operation; the default local wait is only 30s.
-        wait_timeout = 30.0
-        if timeout is not None:
-            kwargs["timeout"] = timeout
-            wait_timeout = float(timeout) + 15.0
-
-        # Non-app deployments, including embedded mode, use the shared pooled
-        # Home Assistant Core WebSocket (issue #1813).
-        # App installs call Supervisor REST directly because its app-to-Core
-        # proxy rejects app-originated ``supervisor/api`` commands.
-        # Both transports feed the common retry and error-normalization path:
-        # direct 4xx/5xx responses retain status metadata, while WebSocket
-        # failures carry Core's code, with Supervisor's own text behind it.
-        #
-        # Supervisor serialises jobs per app job group and rejects a
-        # state-changing call while a still-settling job (a watchdog restart,
-        # a prior start/stop, or a store reload) holds that group. The rejection
-        # happens before the job body runs, so retrying cannot double-execute.
-        # Each collision response checks the shared retry deadline before
-        # backing off. Individual attempts retain their transport timeout, so
-        # the final retry and total elapsed time may extend past that window.
-        # Any other failure raises immediately.
-        deadline = time.monotonic() + _JOB_COLLISION_RETRY_WINDOW
-        delay = JOB_COLLISION_RETRY_INITIAL_DELAY
-        attempts = 0
-        while True:
-            attempts += 1
-            result = await _supervisor_api_call_once(
-                client,
-                endpoint,
-                method,
-                data,
-                wait_timeout,
-                kwargs,
-            )
-
-            if result.get("success"):
-                return {
-                    "success": True,
-                    "result": _supervisor_result_mapping(result, endpoint, method),
-                }
-
-            error_text = str(
-                result.get("error", f"Supervisor API call failed: {endpoint}")
-            )
-            # JobGroupExecutionLimitExceeded has no error_key. A specific
-            # refusal (including authentication) always wins over the wording.
-            if not _generic_supervisor_refusal(result) or not supervisor_job_collision(
-                error_text
-            ):
-                _raise_supervisor_api_failure(result, endpoint, method.upper())
-
-            # The collision test runs on the raw text; everything below reports
-            # it, so bind the size once the classification is settled.
-            error_text = _bounded_supervisor_text(error_text)
-
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                # The retry budget is exhausted; the group may be stuck or
-                # legitimately occupied by a long-running operation. Raise a
-                # ToolError here so the caller gets guidance about the busy
-                # job instead of the generic connectivity suggestion attached
-                # to other failures.
-                waited = _JOB_COLLISION_RETRY_WINDOW - remaining
-                logger.warning(
-                    "Supervisor job group still busy on %s after %.0fs "
-                    "(%d attempts); giving up: %s",
-                    endpoint,
-                    waited,
-                    attempts,
-                    error_text,
-                )
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        error_text,
-                        context={
-                            "endpoint": endpoint,
-                            "attempts": attempts,
-                            "waited_seconds": round(waited, 1),
-                        },
-                        suggestions=[
-                            "Another job has held this app (add-on)'s job group for "
-                            f"over {_JOB_COLLISION_RETRY_WINDOW:.0f}s — check "
-                            "Supervisor logs for a stuck or long-running job",
-                            "Retry once the in-flight app operation "
-                            "(install, update, restart or backup) finishes",
-                        ],
-                    )
-                )
-
-            logger.info(
-                "Supervisor job-group collision on %s; retrying in %.1fs (%s)",
-                endpoint,
-                delay,
-                error_text,
-            )
-            await asyncio.sleep(min(delay, remaining))
-            delay = min(delay * 2, JOB_COLLISION_RETRY_MAX_DELAY)
-
-    except ToolError:
-        raise
-    except Exception as e:  # noqa: BLE001
-        logger.error(f"Error calling Supervisor API {endpoint}: {e}")
-        error_response = exception_to_structured_error(
-            e,
-            context={
-                "endpoint": endpoint,
-                "operation": f"Supervisor API {endpoint}",
-                "timeout_seconds": wait_timeout,
-            },
-            raise_error=False,
-        )
-        add_supervisor_error_suggestions(error_response["error"])
-        raise_tool_error(error_response)
-        return None  # unreachable: raise_tool_error always raises
 
 
 async def _create_ingress_session(client: HomeAssistantClient, slug: str) -> str:
@@ -804,254 +205,6 @@ def _add_route_headers(request_headers: httpx.Headers, route: dict[str, str]) ->
     if "Cookie" in route and "Cookie" in request_headers:
         route = {**route, "Cookie": f"{request_headers['Cookie']}; {route['Cookie']}"}
     request_headers.update(route)
-
-
-async def get_addon_info(client: HomeAssistantClient, slug: str) -> dict[str, Any]:
-    """Get detailed info for a specific app (add-on).
-
-    Args:
-        client: Home Assistant REST client
-        slug: App slug (e.g., "<prefix>_nodered")
-
-    Returns:
-        Dictionary with app details including ingress info, state, options, etc.
-        Top-level ``log_level`` is surfaced when the app exposes one via its
-        Supervisor options or schema (e.g., ``"debug"``, ``"info"``, etc.).
-    """
-    _validate_supervisor_slug(slug)
-    response = await _supervisor_api_call(client, f"/addons/{slug}/info")
-
-    addon = response["result"]
-    result: dict[str, Any] = {"success": True, "addon": addon}
-
-    if redaction_enabled():
-        result["addon"], warnings = redact_addon_info(addon, slug)
-        if warnings:
-            result["warnings"] = warnings
-
-    # Extracted AFTER redaction so an app (add-on) that schema-marks log_level as
-    # a password surfaces the sentinel here, never the live value.
-    log_level = _extract_addon_log_level(result["addon"])
-    if log_level is not None:
-        result["log_level"] = log_level
-
-    return result
-
-
-def _extract_addon_log_level(addon: dict[str, Any]) -> str | None:
-    """Return the app (add-on)'s configured log level, if any.
-
-    Checks the app's current options first (``options.log_level`` — what the
-    user set), then falls back to the schema (Supervisor serializes ``schema``
-    as a list of ``{name, type, ...}`` field descriptors) so apps that ship a
-    log_level option without a value still surface ``"default"``. Returns
-    ``None`` when the app exposes no log_level option at all.
-
-    The lower-case ``"default"`` is the literal Supervisor sentinel; the
-    integration path uses ``"DEFAULT"`` (uppercase) — these are distinct values
-    by design and should not be cross-compared.
-    """
-    options = addon.get("options")
-    if isinstance(options, dict):
-        level = options.get("log_level")
-        if isinstance(level, str) and level.strip():
-            return level
-
-    schema = addon.get("schema")
-    if isinstance(schema, list) and any(
-        isinstance(item, dict) and item.get("name") == "log_level" for item in schema
-    ):
-        return "default"
-
-    return None
-
-
-def _running_addon_slugs(addons: list[dict[str, Any]]) -> list[str]:
-    """Return valid slugs for installed apps that Supervisor reports as running."""
-    running_slugs: list[str] = []
-    for addon in addons:
-        if addon.get("state") != "started":
-            continue
-        slug = addon.get("slug")
-        if not isinstance(slug, str) or not _is_valid_supervisor_slug(slug):
-            raise TypeError("Supervisor returned a running app without a valid slug")
-        running_slugs.append(slug)
-    return running_slugs
-
-
-async def list_addons(
-    client: HomeAssistantClient, include_stats: bool = False
-) -> dict[str, Any]:
-    """List installed Home Assistant apps (add-ons).
-
-    Args:
-        client: Home Assistant REST client
-        include_stats: Include CPU/memory usage statistics
-
-    Returns:
-        Dictionary with installed apps and their status.
-    """
-    response = await _supervisor_api_call(client, "/addons")
-
-    data = response["result"]
-    addons = data.get("addons", [])
-
-    # Fetch stats for running apps in parallel to avoid sequential overhead
-    stats_by_slug: dict[str, dict[str, Any] | None] = {}
-    stats_warnings: list[str] = []
-    if include_stats:
-        running_slugs = _running_addon_slugs(addons)
-
-        async def _fetch_stats(
-            slug: str,
-        ) -> tuple[str, dict[str, Any] | None, str | None]:
-            try:
-                resp = await _supervisor_api_call(client, f"/addons/{slug}/stats")
-                s = resp["result"]
-                return (
-                    slug,
-                    {
-                        "cpu_percent": s.get("cpu_percent"),
-                        "memory_percent": s.get("memory_percent"),
-                        "memory_usage": s.get("memory_usage"),
-                        "memory_limit": s.get("memory_limit"),
-                    },
-                    None,
-                )
-            except ToolError as exc:
-                warning = f"Statistics unavailable for app {slug!r}: {exc}"
-                logger.warning("%s", warning)
-                return slug, None, warning
-
-        results = await asyncio.gather(*[_fetch_stats(slug) for slug in running_slugs])
-        for slug, stats, warning in results:
-            stats_by_slug[slug] = stats
-            if warning is not None:
-                stats_warnings.append(warning)
-
-    # Format app information
-    formatted_addons = []
-    for addon in addons:
-        addon_info = {
-            "name": addon.get("name"),
-            "slug": addon.get("slug"),
-            "description": addon.get("description"),
-            "version": addon.get("version"),
-            "installed": True,
-            "state": addon.get("state"),
-            "update_available": addon.get("update_available", False),
-            "repository": addon.get("repository"),
-        }
-
-        if include_stats:
-            addon_info["stats"] = stats_by_slug.get(addon.get("slug"))
-
-        formatted_addons.append(addon_info)
-
-    # Count apps by state
-    running_count = sum(1 for a in addons if a.get("state") == "started")
-    update_count = sum(1 for a in addons if a.get("update_available"))
-
-    result: dict[str, Any] = {
-        "success": True,
-        "addons": formatted_addons,
-        "summary": {
-            "total_installed": len(formatted_addons),
-            "running": running_count,
-            "stopped": len(formatted_addons) - running_count,
-            "updates_available": update_count,
-        },
-    }
-    if stats_warnings:
-        result["warnings"] = stats_warnings
-    return result
-
-
-async def list_available_addons(
-    client: HomeAssistantClient,
-    repository: str | None = None,
-    query: str | None = None,
-) -> dict[str, Any]:
-    """List apps (add-ons) available in the app store.
-
-    Args:
-        client: Home Assistant REST client
-        repository: Filter by repository slug (e.g., "core", "community")
-        query: Search filter for app names/descriptions
-
-    Returns:
-        Dictionary with available apps and repositories.
-    """
-    response = await _supervisor_api_call(client, "/store")
-
-    data = response["result"]
-    repositories = data.get("repositories", [])
-    addons = data.get("addons", [])
-
-    # Format repository information
-    formatted_repos = [
-        {
-            "slug": repo.get("slug"),
-            "name": repo.get("name"),
-            "source": repo.get("source"),
-            "maintainer": repo.get("maintainer"),
-        }
-        for repo in repositories
-    ]
-
-    # Filter and format apps
-    formatted_addons = []
-    for addon in addons:
-        # Apply repository filter
-        if repository and addon.get("repository") != repository:
-            continue
-
-        # Apply search query filter
-        if query:
-            query_lower = query.lower()
-            name = (addon.get("name") or "").lower()
-            description = (addon.get("description") or "").lower()
-            if query_lower not in name and query_lower not in description:
-                continue
-
-        addon_info = {
-            "name": addon.get("name"),
-            "slug": addon.get("slug"),
-            "description": addon.get("description"),
-            # A /store entry's `version` is the INSTALLED version and is None
-            # for anything not installed; `version_latest` is what you would
-            # get by installing it (supervisor/api/store.py). A store listing
-            # means the latter, so report that as `version` and keep the
-            # installed one alongside it.
-            "version": addon.get("version_latest"),
-            "version_installed": addon.get("version"),
-            "available": addon.get("available", True),
-            "installed": addon.get("installed", False),
-            "repository": addon.get("repository"),
-            "url": addon.get("url"),
-            "icon": addon.get("icon"),
-            "logo": addon.get("logo"),
-        }
-        formatted_addons.append(addon_info)
-
-    # Count statistics
-    installed_count = sum(1 for a in formatted_addons if a.get("installed"))
-
-    return {
-        "success": True,
-        "repositories": formatted_repos,
-        "addons": formatted_addons,
-        "summary": {
-            "total_available": len(formatted_addons),
-            "installed": installed_count,
-            "not_installed": len(formatted_addons) - installed_count,
-            "repository_count": len(formatted_repos),
-        },
-        "filters_applied": {
-            "repository": repository,
-            "query": query,
-        },
-    }
 
 
 def _validate_addon_access(
@@ -2098,9 +1251,17 @@ class AddOnTools:
         include_stats: bool,
         repository: str | None,
         query: str | None,
+        include: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         if slug:
-            return await get_addon_info(self._client, slug)
+            return await get_addon_details(self._client, slug, include or [])
+        if include is not None:
+            raise_tool_error(
+                create_validation_error(
+                    "include needs slug: it reads more about one app.",
+                    parameter="include",
+                )
+            )
 
         effective_source = (source or "installed").lower()
 
@@ -3437,11 +2598,9 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             Field(
                 description="App (add-on) source. 'registries' lists the container "
                 "registries Supervisor holds a login for (hostname and username). "
-                "With source='available', 'version' is the version you would "
-                "get by installing (Supervisor's version_latest) and "
-                "'version_installed' is the running one, null when the app is "
-                "not installed — so compare the two, not 'version' alone, to "
-                "tell whether an installed app is current.",
+                "Rows are Supervisor's own: 'version' is the installed version "
+                "(null for a store app that is not installed) and "
+                "'version_latest' the one an install or update brings.",
                 default=None,
             ),
         ] = None,
@@ -3475,6 +2634,20 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
                 default=None,
             ),
         ] = None,
+        include: Annotated[
+            list[Literal["changelog", "documentation", "availability", "options_check"]]
+            | None,
+            JSON_STRING_COERCION,
+            Field(
+                description="Only with slug: more of Supervisor's data on the app. "
+                "'changelog' and 'documentation' are the app's own Markdown; "
+                "'availability' says whether it can be installed on this system "
+                "and Supervisor's reason when not; 'options_check' is "
+                "Supervisor's check of the saved options. Needs the ha_mcp_tools "
+                "component.",
+                default=None,
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Get installed or available Home Assistant apps (add-ons), or details for one.
 
@@ -3491,6 +2664,7 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             include_stats=include_stats,
             repository=repository,
             query=query,
+            include=include,
         )
 
     @mcp.tool(
