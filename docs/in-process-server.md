@@ -52,6 +52,10 @@ The bring-up runs in the background, so it never delays Home Assistant startup.
 
 The minimum is Home Assistant 2026.12.1. Of the versions that meet it, the
 current stable release is supported, and the next beta while one is out.
+Update ha-mcp with Home Assistant: each ha-mcp release follows the newest Core.
+Until ha-mcp is updated after a Home Assistant update, the in-process server
+can need one more restart, or fail to load. When the minimum moves up, an
+older Home Assistant stops getting ha-mcp updates until it is updated.
 
 - **The Marketplace installs the component only on Home Assistant 2026.12.1
   or newer** (`hacs.json`), and Supervisor installs and updates the app only

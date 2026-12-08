@@ -244,6 +244,10 @@ jobs:
           **Docker (dev channel):** \`docker pull ghcr.io/${GITHUB_REPOSITORY}:dev\`
 
           **PyPI (dev channel):** \`pip install ha-mcp-dev\`
+
+          While ha-mcp follows a Home Assistant beta, installing this build on
+          stable Home Assistant can leave the in-process server failing every
+          request: restart Home Assistant once more.
           EOF
 
           # Delete old pre-release with same tag if exists
