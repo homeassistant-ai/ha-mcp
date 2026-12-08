@@ -24,7 +24,7 @@ may be committed directly on `master` or `main`:
 
 ```bash
 git fetch origin master
-git worktree add worktree/<name> -b <branch> origin/master
+git worktree add --no-track worktree/<name> -b <branch> origin/master
 ```
 
 Before committing, verify that the working directory is the intended checkout.

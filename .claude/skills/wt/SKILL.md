@@ -15,12 +15,11 @@ Create a new worktree in `worktree/<branch-name>` with branch `<branch-name>`.
 # Return to repo root
 cd "$(git rev-parse --show-toplevel)"
 
-# Pull latest master
-git checkout master
-git pull origin master
+# Fetch latest master without touching the current checkout
+git fetch origin master
 
 # Create worktree
-git worktree add worktree/"$ARGUMENTS" -b "$ARGUMENTS"
+git worktree add --no-track worktree/"$ARGUMENTS" -b "$ARGUMENTS" origin/master
 
 # Initialize submodules (skills-vendor)
 git -C worktree/"$ARGUMENTS" submodule update --init --recursive
