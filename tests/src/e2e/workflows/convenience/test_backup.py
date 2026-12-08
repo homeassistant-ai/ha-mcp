@@ -60,12 +60,13 @@ async def _create_snapshot(mcp_client, arguments: dict) -> dict:
 
 async def _vanished_mid_archive(mcp_client) -> set[str]:
     """Core's logged "file vanished while archiving" errors, one key each."""
-    logs = await safe_call_tool(
-        mcp_client, "ha_get_logs", {"source": "system", "search": "to tarfile"}
-    )
+    async with MCPAssertions(mcp_client) as mcp:
+        logs = await mcp.call_tool_success(
+            "ha_get_logs", {"source": "system", "search": "to tarfile"}
+        )
     return {
         f"{entry.get('timestamp')} {json.dumps(entry.get('message'))}"
-        for entry in logs.get("entries", [])
+        for entry in (logs.get("data") or logs).get("entries", [])
         if "No such file or directory" in json.dumps(entry.get("message"))
     }
 
