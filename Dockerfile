@@ -32,6 +32,17 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # --- Runtime stage: clean image without uv ---
 FROM ${PYTHON_BASE}
 
+# The base image ships Debian packages as of its last upstream rebuild, which
+# can lag Debian security fixes by weeks; take them at build time (#3333).
+# BUILD_VERSION is declared first because every RUN after it takes it as an
+# environment variable: a new version misses the layer cache, so a cached
+# package set from an earlier build cannot be reused. --error-on=any fails the
+# build when an index cannot be fetched instead of upgrading nothing.
+ARG BUILD_VERSION=""
+RUN apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 LABEL org.opencontainers.image.title="Home Assistant MCP Server" \
       org.opencontainers.image.description="AI assistant integration for Home Assistant via Model Context Protocol" \
       org.opencontainers.image.source="https://github.com/homeassistant-ai/ha-mcp" \
@@ -85,11 +96,10 @@ ENV HOME=/home/mcpuser
 # Activate virtual environment via PATH
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Propagate dev build version into the runtime so startup logs / bug reports can
-# surface e.g. '7.3.0.dev390' instead of the bare pyproject base version.
-# Stable builds leave BUILD_VERSION unset; ha_mcp._version.get_version() then
-# falls back to package metadata.
-ARG BUILD_VERSION=""
+# Propagate the build version into the runtime so startup logs / bug reports can
+# surface e.g. '7.3.0.dev390' instead of the bare pyproject base version. Every
+# publish sets BUILD_VERSION; a local build without it leaves
+# ha_mcp._version.get_version() to fall back to package metadata.
 ENV HA_MCP_BUILD_VERSION=${BUILD_VERSION}
 
 # Environment variables (can be overridden)

@@ -366,6 +366,12 @@ httpx). Fast Checks compare the lock with that file on every pull request
 runtime dependencies Core pins exactly and the integration pins, since a bump
 of one would only fail that check or the unit tests.
 
+The dev webhook proxy's Python base digest update runs
+`python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh`,
+which raises the dev app's version, as its version guard requires, and adds the
+release-notes entry; it commits only the dev `config.yaml`, `manifest.json`
+and `CHANGELOG.md`. The stable proxy's base moves only through promotion.
+
 Renovate moves those pins only to stable releases. `pr.yml`'s
 `Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta
 Core from `beta.json`, installs that `homeassistant` and `pytest-homeassistant`

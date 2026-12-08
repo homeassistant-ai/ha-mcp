@@ -9,6 +9,14 @@ history from before the fork.
 -->
 
 
+## 3.0.7.dev3
+
+_Released 2026-12-07_
+
+- The Python base image moves to the latest `python:3.14-slim` digest
+  (OpenSSL 3.5.7 to 3.5.9), and Renovate now keeps this app's base image
+  current (#3333).
+
 ## 3.0.7.dev2
 
 _Released 2026-12-07_

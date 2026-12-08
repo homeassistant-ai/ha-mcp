@@ -7,11 +7,11 @@
 # webhook-proxy add-ons build from in this bake. No apt, no npm, no Chromium.
 # Digest-pinned (tracks the coordinated Python base every managed Dockerfile
 # shares -- see the "python" packageRule in renovate.json) so the
-# in-Supervisor build is reproducible and Renovate-bumpable. The
-# webhook-proxy add-ons are excluded from that automation and update only
-# through their own dev-first promotion workflow, so their pin can lag this
-# one. An unpinned tag here would reintroduce the floating-base bake failure
-# this change exists to eliminate.
+# in-Supervisor build is reproducible and Renovate-bumpable. The stable
+# webhook-proxy app is excluded from that automation and changes only through
+# the dev-first promotion workflow, so its pin can lag this one. An unpinned
+# tag here would reintroduce the floating-base bake failure this change exists
+# to eliminate.
 # PYTHON_BASE lets CI point the runtime base at another registry holding the
 # same digest when ECR Public rate-limits the pull; the default is the pin.
 ARG PYTHON_BASE=public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
