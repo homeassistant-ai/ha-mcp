@@ -17,11 +17,12 @@ each layer adds and whites out. Everything between the markers in
 is re-locked at the image's versions.
 
 ``--check-release`` fails unless ``CAPS_CORE`` is the stable Core the E2E lanes
-run: a stable release must not carry a beta's caps.
+run (a stable release must not carry a beta's caps), and when a cap is newer
+than the image of the ``hacs.json`` minimum ships.
 
 Usage:
     uv run --no-project --with packaging --with zstandard python scripts/sync_ha_image_caps.py
-    uv run --no-project --with packaging python scripts/sync_ha_image_caps.py --check-release
+    uv run --no-project --with packaging --with zstandard python scripts/sync_ha_image_caps.py --check-release
 """
 
 from __future__ import annotations
@@ -119,7 +120,7 @@ def _layer_dist_infos(
 ) -> tuple[dict[str, str], set[tuple[str, str]]]:
     """The ``.dist-info`` directories one layer adds, and those it whites out."""
     # Renovate's Python is built without compression.zstd, so the command
-    # supplies this package; imported here so --check-release runs without it.
+    # supplies this package; imported only when an image is read.
     import zstandard  # type: ignore[import-not-found]
 
     added: dict[str, str] = {}
@@ -390,6 +391,32 @@ def check_release(root: Path = _REPO_ROOT) -> int:
             "is out and Renovate has moved both pins to it."
         )
         return 1
+    # The release installs on every Core from the hacs.json minimum up; on an
+    # older one, a cap past its image's version moves that package too.
+    hacs = json.loads((root / "hacs.json").read_text(encoding="utf-8"))
+    minimum = hacs["homeassistant"]
+    if Version(minimum) < Version(CAPS_CORE):
+        shipped = image_versions(minimum)
+        if "homeassistant" not in shipped:
+            print(
+                f"::error title=Stable release blocked::no packages found in "
+                f"Core {minimum}'s image, the hacs.json minimum"
+            )
+            return 1
+        newer = {
+            name: f"{shipped[name]} -> {version}"
+            for name, version in caps.items()
+            if name in shipped and Version(version) > Version(shipped[name])
+        }
+        if newer:
+            print(
+                f"::error title=Stable release blocked::ha-mcp's dependency caps "
+                f"admit newer versions than Core {minimum}, the hacs.json minimum, "
+                f"ships: {newer}. Home Assistant would move them there under the "
+                "modules it has loaded (#3335). Raise the minimum in hacs.json "
+                "and MIN_EMBEDDED_HOME_ASSISTANT_VERSION to a Core that ships them."
+            )
+            return 1
     print(f"The dependency caps follow stable Core {stable}.")
     return 0
 

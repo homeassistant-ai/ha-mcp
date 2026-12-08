@@ -131,7 +131,7 @@ jobs:
           # renovate: datasource=github-releases depName=astral-sh/uv
           version: "0.13.9"
       - name: Refuse while the caps follow another Core
-        run: uv run --no-project --with packaging python -I scripts/sync_ha_image_caps.py --check-release
+        run: uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py --check-release
 
   # Validate Docker build before committing to a release
   validate-docker:

@@ -32,6 +32,7 @@ from custom_components.ha_mcp_tools.const import (
     DOMAIN,
     ENTRY_TYPE_SERVER,
     ENTRY_TYPE_TOOLS,
+    MIN_EMBEDDED_HOME_ASSISTANT_VERSION,
     OPT_BIND_HOST,
     OPT_ENABLE_WEBHOOK,
     OPT_WEBHOOK_AUTH,
@@ -87,8 +88,8 @@ def saved_options(hass: HomeAssistant) -> dict[str, Any]:
 async def test_server_branch_shows_the_setup_form(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first December beta can set up the server, not only the final release."""
-    monkeypatch.setattr(config_flow, "HA_VERSION", "2026.12.0b0")
+    """The minimum Home Assistant version itself can set up the server."""
+    monkeypatch.setattr(config_flow, "HA_VERSION", MIN_EMBEDDED_HOME_ASSISTANT_VERSION)
     form = await start_entry_type_flow(hass, ENTRY_TYPE_SERVER)
 
     assert form["type"] is FlowResultType.FORM

@@ -341,10 +341,48 @@ def test_a_stable_release_waits_until_the_caps_follow_stable_core(
         '_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.1"\n',
         encoding="utf-8",
     )
+    (tmp_path / "hacs.json").write_text(
+        '{"homeassistant": "2026.12.1"}', encoding="utf-8"
+    )
     monkeypatch.setattr(image_caps, "CAPS_CORE", caps_core)
 
     assert image_caps.check_release(tmp_path) == (1 if refused else 0)
     assert ("::error" in capsys.readouterr().out) is refused
+
+
+@pytest.mark.parametrize(
+    ("minimum_ships", "refused"),
+    [("0.55.0", True), ("0.56.0", False)],
+    ids=["minimum-core-ships-older", "minimum-core-ships-the-cap"],
+)
+def test_a_release_is_refused_while_a_cap_is_newer_than_the_minimum_core_ships(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    minimum_ships: str,
+    refused: bool,
+) -> None:
+    """The release installs on every Core from the hacs.json minimum up. On
+    2026.12.0 (uvicorn 0.55) the 2026.12.1 caps moved uvicorn to 0.56 under
+    Core's loaded MCP integrations, the #3335 failure."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_constants.py").write_text(
+        '_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.1"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '# ha-image-caps:start\n"uvicorn<=0.56.0",\n# ha-image-caps:end\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "hacs.json").write_text(
+        '{"homeassistant": "2026.12.0"}', encoding="utf-8"
+    )
+    monkeypatch.setattr(image_caps, "CAPS_CORE", "2026.12.1")
+    images = {"2026.12.0": {"homeassistant": "2026.12.0", "uvicorn": minimum_ships}}
+    monkeypatch.setattr(image_caps, "image_versions", images.__getitem__)
+
+    assert image_caps.check_release(tmp_path) == (1 if refused else 0)
+    assert ("uvicorn" in capsys.readouterr().out) is refused
 
 
 def test_the_release_check_reads_the_core_the_e2e_lanes_run() -> None:
@@ -367,6 +405,9 @@ def test_a_release_is_refused_while_the_caps_follow_a_beta_even_with_no_caps(
     )
     (tmp_path / "pyproject.toml").write_text(
         "# ha-image-caps:start\n# ha-image-caps:end\n", encoding="utf-8"
+    )
+    (tmp_path / "hacs.json").write_text(
+        '{"homeassistant": "2026.12.1"}', encoding="utf-8"
     )
     monkeypatch.setattr(image_caps, "CAPS_CORE", "2027.1.0b0")
     assert image_caps.check_release(tmp_path) == 1

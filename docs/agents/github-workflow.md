@@ -452,7 +452,11 @@ the stable one the E2E lanes run
 a beta, release once that Core is out and Renovate has moved both pins to it.
 For stale caps, merge Renovate's `CAPS_CORE` update. An urgent release while
 the caps follow a beta first sets `CAPS_CORE` back to the stable Core and runs
-`scripts/sync_ha_image_caps.py` in a pull request.
+`scripts/sync_ha_image_caps.py` in a pull request. The job also fails while a
+cap is newer than the image of the `hacs.json` minimum ships: the release
+installs there too. Raise the minimum (with `MIN_EMBEDDED_HOME_ASSISTANT_VERSION`,
+`core_floor.py` and the app configs, which `test_component_metadata.py` keeps
+level) to a Core that ships the caps' versions.
 
 The Home Assistant app flavors and custom component have additional release
 rules in [Home Assistant apps](home-assistant-apps.md) and
