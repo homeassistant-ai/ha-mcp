@@ -13,11 +13,9 @@ history from before the fork.
 
 _Released 2026-12-07_
 
-- The image now installs Debian's pending security updates when it is built,
-  so fixes such as the OpenSSL and zstd updates no longer wait for the next
-  Python base image (#3333).
-- The Python base image moves to the latest `python:3.14-slim` digest, and
-  Renovate now keeps this app's base image current.
+- The Python base image moves to the latest `python:3.14-slim` digest
+  (OpenSSL 3.5.7 to 3.5.9), and Renovate now keeps this app's base image
+  current (#3333).
 
 ## 3.0.7.dev2
 

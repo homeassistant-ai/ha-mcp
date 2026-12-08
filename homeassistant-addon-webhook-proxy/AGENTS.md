@@ -69,7 +69,9 @@ is `started`. `start.py:_sibling_is_running` matches the sibling by exact slug o
   entries below `2.0.3.dev1` follow an older, independent numbering.
 - Renovate keeps the dev flavor's Python base digest current; its update runs that
   bump with `--base-image-refresh`, which also adds the release-notes entry. Stable's
-  base moves only through promotion.
+  base moves only through promotion. Supervisor builds this app on each install, so
+  its Dockerfile takes no `apt-get upgrade`: one version must give the same image
+  everywhere, and Debian's fixes arrive with the digest updates.
 - Stable keeps its own version line and never inherits a `.devN` label; the promote
   workflow assigns the stable number.
 - Each `CHANGELOG.md` heading is the bare version (`## 3.0.7.dev2`) with a

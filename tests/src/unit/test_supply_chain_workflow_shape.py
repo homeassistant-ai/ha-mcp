@@ -331,11 +331,12 @@ def test_debian_security_refresh_reruns_for_every_build_version() -> None:
     """A published image must not ship the base image's stale Debian packages.
 
     The base image lags Debian security fixes until upstream rebuilds it
-    (#3333), so each runtime image upgrades its packages at build time. The
-    layer cache keys a RUN on the build args declared before it, so the
-    upgrade misses the cache only when BUILD_VERSION, which every publish and
-    every Supervisor build sets, is declared ahead of it. The stable webhook
-    proxy gets the upgrade with its next promotion.
+    (#3333), so each image CI publishes upgrades its packages at build time.
+    The layer cache keys a RUN on the build args declared before it, so the
+    upgrade misses the cache only when BUILD_VERSION, which every publish
+    sets, is declared ahead of it. Supervisor builds the webhook proxy apps on
+    each install, where an upgrade would give one version different packages
+    per install, so they take Debian's fixes through Renovate's digest updates.
     """
     upgrading = set()
     for path in _tracked_dockerfiles():
@@ -354,8 +355,13 @@ def test_debian_security_refresh_reruns_for_every_build_version() -> None:
         "Dockerfile",
         "homeassistant-addon/Dockerfile",
         "homeassistant-addon-dev/Dockerfile",
-        "homeassistant-addon-webhook-proxy-dev/Dockerfile",
     }
+    assert upgrading.isdisjoint(
+        {
+            "homeassistant-addon-webhook-proxy/Dockerfile",
+            "homeassistant-addon-webhook-proxy-dev/Dockerfile",
+        }
+    )
 
 
 def test_dev_release_tag_cleanup_uses_authenticated_github_api() -> None:
