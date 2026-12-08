@@ -145,8 +145,8 @@ async def fetch_integration_diagnostics(
 
     Returns an embeddable sub-dict so callers can attach it to a larger response
     without raising on diagnostics-specific failures (matches the
-    ``_fetch_repairs`` / ``_fetch_zha_network`` convention in
-    ``tools_system.py``). The ``DIAGNOSTICS_DEFAULT_TIMEOUT_SECONDS`` default
+    ``_fetch_repairs`` convention in ``tools_system.py`` and
+    ``read_zha_network`` in ``system_health_sections.py``). The ``DIAGNOSTICS_DEFAULT_TIMEOUT_SECONDS`` default
     covers slow integrations like ZHA on large networks.
 
     Args:

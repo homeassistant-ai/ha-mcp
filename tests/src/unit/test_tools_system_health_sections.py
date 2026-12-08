@@ -11,6 +11,7 @@ open fails the plugin's leftover-task check.
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from unittest.mock import AsyncMock, patch
 
@@ -198,6 +199,29 @@ async def test_zha_network_full_returns_zhas_whole_device(
     summary_device = next(d for d in summary["devices"] if d["ieee"] == IEEE)
     full_device = next(d for d in full["devices"] if d["ieee"] == IEEE)
     assert set(full_device) > set(summary_device)
+
+
+async def test_zha_network_on_a_home_without_zha_logs_no_warning(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A home on Zigbee2MQTT has no ZHA, so Core does not know ``zha/devices``.
+    That is not a failure: every health call logged a warning for it (#3342)."""
+    await _health(hass)
+
+    with caplog.at_level(logging.WARNING, logger="ha_mcp"):
+        result = await SystemTools(core_client).ha_get_system_health(
+            include="zha_network"
+        )
+
+    assert result["zha_network"] == {
+        "devices": [],
+        "count": 0,
+        "total_count": 0,
+        "error": "ZHA integration is not loaded",
+    }
+    assert not [r for r in caplog.records if r.name.startswith("ha_mcp")]
 
 
 async def test_ws_sections_run_at_the_same_time(

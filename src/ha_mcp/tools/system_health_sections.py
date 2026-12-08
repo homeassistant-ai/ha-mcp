@@ -20,6 +20,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from .component_api import is_unknown_command
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
 
 logger = logging.getLogger(__name__)
@@ -349,6 +350,60 @@ async def read_supervisor(client: Any) -> dict[str, Any]:
         else:
             section[key] = reply.get("result")
     return section
+
+
+async def read_zha_network(ws_client: Any, *, full: bool) -> dict[str, Any]:
+    """Fetch ZHA Zigbee network device data.
+
+    Core registers ``zha/devices`` only while ZHA is loaded, so its
+    ``unknown_command`` refusal means this home has no ZHA (for example it
+    runs Zigbee2MQTT). That is reported in ``error`` without a warning (#3342).
+    """
+    ZHA_SUMMARY_LIMIT = 50
+    ZHA_FULL_LIMIT = 25
+    zha_network: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
+    try:
+        zha_result = await ws_client.send_command("zha/devices")
+        if zha_result.get("success"):
+            raw_devices = zha_result.get("result", [])
+            total = len(raw_devices)
+            device_limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
+            truncated = total > device_limit
+            capped_devices = raw_devices[:device_limit]
+            if full:
+                zha_devices = capped_devices
+            else:
+                zha_devices = [
+                    {
+                        "ieee": d.get("ieee"),
+                        "name": d.get("user_given_name") or d.get("name"),
+                        "manufacturer": d.get("manufacturer"),
+                        "model": d.get("model"),
+                        "lqi": d.get("lqi"),
+                        "rssi": d.get("rssi"),
+                        "available": d.get("available"),
+                    }
+                    for d in capped_devices
+                ]
+            zha_network = {
+                "devices": zha_devices,
+                "count": len(zha_devices),
+                "total_count": total,
+            }
+            if truncated:
+                zha_network["truncated"] = True
+                zha_network["hint"] = (
+                    f"Showing {device_limit} of {total} devices. "
+                    "Use ha_get_device(integration='zha') for full device list."
+                )
+    except Exception as e:  # noqa: BLE001
+        reraise_if_fatal(e)
+        if is_unknown_command(e):
+            zha_network["error"] = "ZHA integration is not loaded"
+            return zha_network
+        logger.warning("Failed to fetch ZHA network data: %s", e)
+        zha_network["error"] = f"ZHA integration not available or error: {e}"
+    return zha_network
 
 
 async def read_matter_network(ws_client: Any) -> dict[str, Any]:
