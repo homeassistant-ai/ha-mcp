@@ -47,7 +47,6 @@ gh pr view $ARGUMENTS --repo homeassistant-ai/ha-mcp --json comments --jq '.comm
 ```
 
 **If either bot flagged security issues:**
-- Review the findings carefully
 - Verify if concerns are valid
 - Do NOT approve until issues addressed or confirmed false positives
 
