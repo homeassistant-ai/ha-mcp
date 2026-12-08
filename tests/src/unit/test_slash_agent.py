@@ -171,7 +171,7 @@ def test_worker_failure_metadata_does_not_print_model_log(tmp_path: Path) -> Non
         '{"type":"thread.started"}\nsecret-token-DO-NOT-PUBLISH\n'
         '{"type":"turn.failed","message":"secret-token-DO-NOT-PUBLISH"}\n'
     )
-    node = shutil.which("node.exe") or shutil.which("node")
+    node = shutil.which("node")
     if node is None:
         pytest.skip("Node is unavailable for slash-agent failure-log test")
     result = subprocess.run(

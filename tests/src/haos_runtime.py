@@ -78,7 +78,7 @@ HA_HOST_PORT = _ha_host_port()
 SSH_HOST_PORT = _ssh_host_port()
 HA_MCP_ADDON_HOST_PORT = _ha_mcp_addon_host_port()
 SSH_DEBUG_HOST_PORT = _ssh_debug_host_port()
-OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE.fd")
+OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 HAOS_IMAGE_ENV = "HAOS_TEST_IMAGE_PATH"
 
 # Deterministic secret_path the bake pre-sets on the ha-mcp dev addon's
