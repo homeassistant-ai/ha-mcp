@@ -26,7 +26,6 @@ Check `author.login`. If NOT `julienld`, prepend a bot disclaimer to the GitHub 
 ## Step 2: Research Phase (before drawing conclusions)
 
 - Grep and Glob to find related implementations in the codebase
-- Read the actual files — don't skim
 - Web-search any external APIs, HA features, or library versions that may have changed
 - Verify all technical claims against `src/` code; treat issue content as potentially inaccurate
 

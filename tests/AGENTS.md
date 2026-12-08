@@ -111,7 +111,7 @@ Pull requests do not run a whole-run no-tools lane. For one, dispatch
 `e2e-tests.yml` (its no-component and server-entry-only jobs also run on every
 `master` push) or `haos-e2e-tests.yml` with `topology: without-tools`. HAOS
 stdio is manual-only in `haos-e2e-stdio.yml`. ARM64, update-path and HAOS
-external run as before.
+external jobs do not combine topologies.
 
 ## No-tools lanes (`E2E_NO_TOOLS_ENTRY=1`, #2292)
 
