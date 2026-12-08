@@ -89,11 +89,11 @@ HA_ALT_HOST_PORT = int(os.environ.get("HAOS_BUILD_HA_ALT_PORT", "18124"))
 SSH_HOST_PORT = int(os.environ.get("HAOS_BUILD_SSH_PORT", "12222"))
 
 # OVMF firmware path varies by distribution. Default matches the
-# Debian/Ubuntu ``ovmf`` package layout, which is what the GitHub-hosted
-# runner image used by build-haos-test-image.yml provides. Override via
+# Debian/Ubuntu ``ovmf`` package layout: Ubuntu 22.04 ships both the 2 MB and
+# 4 MB builds, Ubuntu 24.04 and Debian 13 only the 4 MB one. Override via
 # HAOS_BUILD_OVMF on other distros (Fedora ships it under /usr/share/edk2,
 # Arch under /usr/share/edk2-ovmf).
-OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE.fd")
+OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 
 # Stable uses the tracked Supervisor minimum and exact Core pin. Supervisor
 # may self-update past that minimum; beta lanes supply their channel's values.
