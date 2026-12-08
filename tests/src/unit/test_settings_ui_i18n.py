@@ -27,7 +27,9 @@ from ha_mcp.settings_ui.i18n import (
 )
 from ha_mcp.settings_ui.locale_policy import BEST_EFFORT_LOCALES
 
+from ._js_harness import _assert_clean_init, extract_script_body, run_script
 from ._settings_ui_app import settings_http
+from ._settings_ui_dom import DEFAULT_FETCHES
 
 
 def _shipped_locales() -> list[str]:
@@ -470,6 +472,34 @@ async def test_render_uses_home_assistant_language_hint() -> None:
     assert '"locale":"ru"' in html
     assert '"app.title":"Настройки HA-MCP"' in html
     assert "__HA_MCP_" not in html
+
+
+@pytest.mark.parametrize(
+    ("locale", "left", "right"),
+    [("en", "accessibility", "server"), ("he", "server", "accessibility")],
+)
+async def test_tab_arrows_follow_page_direction(
+    locale: str, left: str, right: str
+) -> None:
+    page = await _page(f"?ha_lang={locale}")
+    result = run_script(
+        extract_script_body(page),
+        initial_html=page,
+        fetch_map=DEFAULT_FETCHES,
+        invoke="""
+          const tools = document.getElementById('tab-tools');
+          for (const key of ['ArrowLeft', 'ArrowRight']) {
+            tools.focus();
+            tools.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+            const tab = document.activeElement;
+            console.log(key, tab.dataset.panel, tab.getAttribute('aria-selected'));
+          }
+        """,
+    )
+    _assert_clean_init(result)
+    logs = [entry["args"] for entry in result.console if entry["level"] == "log"]
+    assert ["ArrowLeft", left, "true"] in logs
+    assert ["ArrowRight", right, "true"] in logs
 
 
 async def test_render_cookie_overrides_home_assistant_and_browser_language() -> None:

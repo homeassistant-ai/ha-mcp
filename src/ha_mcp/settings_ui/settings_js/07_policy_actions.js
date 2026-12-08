@@ -685,9 +685,11 @@ document.querySelectorAll('.tab').forEach(tab => {
       const currentIndex = tabs.indexOf(document.activeElement);
       if (currentIndex === -1) return;
       let nextIndex = null;
-      if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
-      else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-      else if (e.key === 'Home') nextIndex = 0;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const forwardKey = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+        const step = e.key === forwardKey ? 1 : -1;
+        nextIndex = (currentIndex + step + tabs.length) % tabs.length;
+      } else if (e.key === 'Home') nextIndex = 0;
       else if (e.key === 'End') nextIndex = tabs.length - 1;
       if (nextIndex === null) return;
       e.preventDefault();
