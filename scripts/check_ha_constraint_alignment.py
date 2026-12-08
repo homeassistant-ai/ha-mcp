@@ -42,7 +42,8 @@ fails when an eager install against the real image replaces any of them.
 
 Scope limit worth knowing: rules 1-2 read ``[project.dependencies]`` only;
 rule 3 covers the transitive packages HA pins exactly, for the image's Core
-only. Every package at the hacs.json minimum is unchecked.
+only. Transitive packages at the hacs.json minimum are unchecked; rules 1-2
+cover its direct dependencies.
 
 Usage:
     python scripts/check_ha_constraint_alignment.py --ha-version 2026.7.4

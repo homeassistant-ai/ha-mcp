@@ -115,10 +115,12 @@ jobs:
   # (scripts/sync_ha_image_caps.py, #3335). A stable release must wait until
   # that Core is stable: on the current stable it would make Home Assistant
   # move shared packages under the modules it has loaded. This job fails the
-  # run (GitHub emails the failure) instead of releasing; it has no repository
-  # guard, so a fork's run shows the same verdict.
+  # run (GitHub emails the failure) instead of releasing. It runs only when a
+  # release would, so a skipped week or a week without changes sends nothing.
   caps-follow-stable:
     name: Dependency caps follow stable Core
+    needs: check-changes
+    if: needs.check-changes.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

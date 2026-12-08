@@ -379,7 +379,7 @@ tags excluded), and runs that script, which caps the runtime packages that
 image ships at its versions and re-locks them
 ([custom component](custom-component.md#dependencies-shared-with-core)).
 
-Renovate moves those pins only to stable releases. `pr.yml`'s
+Renovate moves the dev group's Core pins only to stable releases. `pr.yml`'s
 `Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta
 Core from `beta.json`, installs that `homeassistant` and `pytest-homeassistant`
 with the integration requirements of its manifests over the locked
@@ -445,10 +445,14 @@ flow, then manually dispatch `semver-release.yml` from `master`. Use
 `force` only when a release is required but no releasable commit has landed
 since the previous stable tag.
 
-`semver-release.yml`'s `Dependency caps follow stable Core` job fails the run
-while ha-mcp's dependency caps follow a Core other than the stable one the E2E
-lanes run (a beta, or a stale one): release on that Core's release day, once
-both pins agree ([custom component](custom-component.md#dependencies-shared-with-core)).
+When a release is due, `semver-release.yml`'s `Dependency caps follow stable
+Core` job fails the run while ha-mcp's dependency caps follow a Core other than
+the stable one the E2E lanes run
+([custom component](custom-component.md#dependencies-shared-with-core)). For
+a beta, release once that Core is out and Renovate has moved both pins to it.
+For stale caps, merge Renovate's `CAPS_CORE` update. An urgent release while
+the caps follow a beta first sets `CAPS_CORE` back to the stable Core and runs
+`scripts/sync_ha_image_caps.py` in a pull request.
 
 The Home Assistant app flavors and custom component have additional release
 rules in [Home Assistant apps](home-assistant-apps.md) and

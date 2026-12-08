@@ -122,8 +122,8 @@ updates:
       - dependency-name: "zha-quirks"
       - dependency-name: "zwave-js-server-python"
       # core-integration-pins:end
-      # Capped at the stable Home Assistant image's versions; Renovate moves
-      # the caps with Core (scripts/sync_ha_image_caps.py rewrites the block).
+      # Capped at the versions the image of Core CAPS_CORE ships; Renovate
+      # moves CAPS_CORE and scripts/sync_ha_image_caps.py rewrites the block.
       # ha-image-caps:start
       - dependency-name: "annotated-types"
       - dependency-name: "authlib"

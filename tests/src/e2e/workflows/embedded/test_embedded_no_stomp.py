@@ -9,17 +9,17 @@ connection without a response (#3335); an interrupted replacement can also
 leave a package torn between two releases (#2135/#2146, ``websockets``).
 
 ha-mcp therefore admits nothing newer than the image ships: Core's exact
-pins hold the packages ``package_constraints.txt`` names, and
-``scripts/sync_ha_image_caps.py`` caps the rest at the versions of Core
-``CAPS_CORE``, the newest release (a beta while one is out). The preinstall is
-eager, as Home Assistant's is, so a missing cap shows here as a replaced
-package:
+(``==``) pins in ``package_constraints.txt`` hold those packages, and
+``scripts/sync_ha_image_caps.py`` caps every other one the image ships at the
+versions of Core ``CAPS_CORE``, the newest release (a beta while one is out).
+The preinstall is eager, as Home Assistant's is, so a missing cap shows here as
+a replaced package:
 
 - **Replacements** of any package the image shipped fail, upgrades and
   downgrades alike. The one exception is a lane on an older Core than
-  ``CAPS_CORE`` (stable while the caps follow a beta): there an upgrade to
-  exactly the cap is expected. Caps that follow an older Core than the lane
-  fail: the caps went stale.
+  ``CAPS_CORE`` (stable while the caps follow a beta): there a move to
+  exactly what that Core's image ships is expected. Caps that follow an older
+  Core than the lane fail: the caps went stale.
 - **Removals** are never legitimate.
 - **Additions** of a package Home Assistant governs (its constraints or
   ``requirements_all.txt``) but the image does not ship are legitimate only
@@ -30,6 +30,7 @@ package:
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import time
@@ -39,6 +40,7 @@ import pytest
 import requests
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 from test_constants import HA_TEST_IMAGE
 
@@ -87,10 +89,12 @@ DATA_LAST_PIP_SPEC = _component_constant("DATA_LAST_PIP_SPEC")
 
 
 def _canonical(name: str) -> str:
-    return name.strip().lower().replace("_", "-")
+    # pip prints the metadata name (``jaraco.classes``); the caps are keyed
+    # by the normalized one (``jaraco-classes``).
+    return canonicalize_name(name.strip())
 
 
-def _parse_freeze(text: str) -> dict[str, str]:
+def parse_freeze(text: str) -> dict[str, str]:
     """Parse ``pip list --format=freeze`` output into {canonical_name: version}.
 
     Lines without ``==`` (editable installs, direct URLs) are recorded with
@@ -190,36 +194,48 @@ def _expected_replacements() -> dict[str, str]:
         (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     )
     try:
-        return image_caps.allowed_replacements(
+        expected = image_caps.allowed_replacements(
             image_caps.CAPS_CORE, HA_TEST_IMAGE.rsplit(":", 1)[-1], caps
         )
     except image_caps.StaleCapsError as err:
         raise AssertionError(str(err)) from None
+    if expected:
+        # A cap can drag along a package the caps' Core pins exactly, which
+        # this older Core's constraints do not hold: httpcore2 down to
+        # 2.14.0 took httpx2 to Core 2026.11's pin.
+        pinned = image_caps.core_pins(image_caps.CAPS_CORE)
+        assert pinned is not None, f"Core {image_caps.CAPS_CORE}'s constraints"
+        expected |= {_canonical(name): v for name, v in pinned.items()}
+    return expected
 
 
-def _assert_image_packages_kept(
+def assert_image_packages_kept(
     before: dict[str, str],
     after: dict[str, str],
     governed: dict[str, SpecifierSet],
     context: str,
+    expected: dict[str, str],
 ) -> None:
-    expected = _expected_replacements()
     changed = {
         name: (version, after[name])
         for name, version in before.items()
         if name in after and after[name] != version
     }
-    upgraded_to_caps = {
+    moved_to_caps = {
         name: (old, new)
         for name, (old, new) in changed.items()
-        if expected.get(name) == new and Version(new) > Version(old)
+        if name in expected and Version(expected[name]) == Version(new)
     }
-    if upgraded_to_caps:
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if moved_to_caps and summary:
         # The lane runs an older Core than the caps follow (stable during a
-        # beta): these are the beta's versions, which this Core is expected to
-        # take. Printed so a green run shows what it allowed.
-        print(f"no-stomp guard [{context}]: upgraded to the caps: {upgraded_to_caps}")
-    replaced = {n: c for n, c in changed.items() if n not in upgraded_to_caps}
+        # beta): these are the caps' image's versions. In the run's summary,
+        # since pytest drops a passing test's output.
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write(
+                f"no-stomp guard [{context}]: moved to the caps' Core: {moved_to_caps}\n"
+            )
+    replaced = {n: c for n, c in changed.items() if n not in moved_to_caps}
     removed = sorted(name for name in before if name not in after)
     assert not removed, (
         f"[{context}] packages present before the install are GONE after it: "
@@ -262,8 +278,8 @@ def test_embedded_preinstall_replaces_nothing_the_image_ships(
     assert before_file.is_file(), f"missing preinstall snapshot {before_file}"
     assert after_file.is_file(), f"missing postinstall snapshot {after_file}"
 
-    before = _parse_freeze(before_file.read_text(encoding="utf-8"))
-    after = _parse_freeze(after_file.read_text(encoding="utf-8"))
+    before = parse_freeze(before_file.read_text(encoding="utf-8"))
+    after = parse_freeze(after_file.read_text(encoding="utf-8"))
     assert before, "empty pip freeze snapshot — entrypoint capture broke"
     # The bracketed install must have actually DONE something, or the guard
     # is green while proving nothing (e.g. the install moved outside the
@@ -274,8 +290,12 @@ def test_embedded_preinstall_replaces_nothing_the_image_ships(
         " ...) — the freeze bracket no longer surrounds the wheel install"
     )
 
-    _assert_image_packages_kept(
-        before, after, _governed_specs(config_path), context="entrypoint preinstall"
+    assert_image_packages_kept(
+        before,
+        after,
+        _governed_specs(config_path),
+        context="entrypoint preinstall",
+        expected=_expected_replacements(),
     )
 
 
@@ -297,7 +317,7 @@ def test_embedded_runtime_install_replaces_nothing_the_image_ships(
     config_path = Path(info["config_path"])
     before_file = config_path / EMBEDDED_FREEZE_BEFORE
     assert before_file.is_file(), f"missing preinstall snapshot {before_file}"
-    before = _parse_freeze(before_file.read_text(encoding="utf-8"))
+    before = parse_freeze(before_file.read_text(encoding="utf-8"))
     assert before, "empty pip freeze snapshot — entrypoint capture broke"
 
     container = info["container"]
@@ -306,7 +326,7 @@ def test_embedded_runtime_install_replaces_nothing_the_image_ships(
     )
     output = (result.output or b"").decode("utf-8", "replace")
     assert result.exit_code == 0, f"in-container pip list failed: {output[:500]}"
-    runtime = _parse_freeze(output)
+    runtime = parse_freeze(output)
     assert "ha-mcp" in runtime or "ha-mcp-dev" in runtime, (
         "ha-mcp missing from the live container environment — the bring-up "
         "never installed the server at all"
@@ -346,13 +366,17 @@ def test_embedded_runtime_install_replaces_nothing_the_image_ships(
         "to pass vacuously"
     )
 
-    _assert_image_packages_kept(
-        before, runtime, _governed_specs(config_path), context="runtime install"
+    assert_image_packages_kept(
+        before,
+        runtime,
+        _governed_specs(config_path),
+        context="runtime install",
+        expected=_expected_replacements(),
     )
     # The runtime install must also leave the image's packages as the
     # preinstall left them: an upgrade to a cap there and a downgrade here
     # would both pass the comparison with the image alone.
-    after = _parse_freeze(
+    after = parse_freeze(
         (config_path / EMBEDDED_FREEZE_AFTER).read_text(encoding="utf-8")
     )
     moved_since_preinstall = {

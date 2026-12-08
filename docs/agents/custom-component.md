@@ -159,34 +159,32 @@ ships is therefore replaced under Home Assistant: with uvicorn 0.55 imported
 by Core's `mcp` integrations and 0.56 written over it, the in-process server
 closed every connection (#3335). So ha-mcp never admits a newer version than
 the image of Core `CAPS_CORE` ships: the newest Core release, a beta while
-one is out. Core's exact pins hold the packages `package_constraints.txt`
-names; `scripts/sync_ha_image_caps.py` caps every other runtime package that
-image ships at its version, re-locks `uv.lock` there (the Docker and app
+one is out. Core's exact (`==`) pins in `package_constraints.txt` hold those
+packages; `scripts/sync_ha_image_caps.py` caps every other runtime package that
+image ships at its version, loosely constrained ones included, re-locks `uv.lock` there (the Docker and app
 installs run the same versions), and lists the capped packages in
 Dependabot's ignores. Renovate moves `CAPS_CORE` to each beta and stable
 release and runs the script. A package ha-mcp needs newer than Home Assistant
 ships waits for Home Assistant or is vendored.
 
 While the caps follow a beta, dev builds are ready for it, and on the current
-stable Home Assistant's install moves the capped packages up to the beta's
+stable Home Assistant's install moves the capped packages to the beta's
 versions (a restart settles them). `semver-release.yml` therefore refuses a
 stable release, failing the run, until `CAPS_CORE` equals the stable Core the
-E2E lanes run; releases follow Core's release day.
+E2E lanes run.
 
 The script reads the versions from the image itself, streaming its layers
 from the registry (no Docker needed) and following the `.dist-info`
 directories each layer adds and whites out. The embedded E2E no-stomp guard
 installs eagerly against the real image and fails on any package the install
-replaces, except an upgrade to exactly the cap on a Core older than
-`CAPS_CORE`; caps older than the lane's Core fail as stale.
+replaces, except a move to exactly what `CAPS_CORE`'s image ships on a Core
+older than `CAPS_CORE`; caps older than the lane's Core fail as stale.
 
-Dependabot continues updating Pydantic and HTTPX for standalone, Docker, and
-app installations. Their standalone lock versions may advance independently
-of Core's pins while the package requirements still admit those pins. Review
-requirement changes against that range; an incompatible floor
-must fail alignment checks rather than silently strand embedded users.
-Never fix an embedded resolver failure by dropping HA's constraints or
-eagerly upgrading its shared packages.
+Dependabot ignores Pydantic and HTTPX: the lock takes the versions Core pins
+(`check_ha_constraint_alignment.py --sync-lock`). An incompatible floor must
+fail alignment checks rather than silently strand embedded users. Never fix an
+embedded resolver failure by dropping HA's constraints or by raising a shared
+package past what the image ships.
 
 Fast Checks verifies direct dependency alignment against both the current
 Core image and the `hacs.json` minimum, without adding E2E lanes. Existing

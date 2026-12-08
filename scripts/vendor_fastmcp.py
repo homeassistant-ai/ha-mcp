@@ -390,8 +390,8 @@ def _raise_floor(entry: str, floors: dict[str, Version]) -> tuple[str, str | Non
         and all(s.operator in {"<", "<="} for s in caps)
         and caps.contains(target, prereleases=True)
     ):
-        # A cap at the Home Assistant image's version that admits the need:
-        # the package's own entry holds its floor.
+        # A cap-only entry (the image caps) that admits the need; any floor
+        # sits in the package's separate ``>=`` entry, raised on its own.
         return entry, None
     lows = [s for s in requirement.specifier if s.operator == ">="]
     others = [s for s in requirement.specifier if s.operator != ">="]

@@ -269,4 +269,23 @@ await exerciseCoreBlock({
   script: 'scripts/sync_ha_image_caps.py', label: 'The image caps sync',
 });
 
-console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins, the Home Assistant image caps and their Dependabot ignores and re-locked.');
+// The caps follow each beta and stable Core tag, never a nightly: Renovate's
+// own release filter, with the rules the caps manager's dependency matches.
+{
+  const { filterVersions } = await load('workers/repository/process/lookup/filter.js');
+  const { get: getVersioning } = await load('modules/versioning/index.js');
+  const core = 'ghcr.io/home-assistant/home-assistant';
+  const config = await applyPackageRules({
+    ...getConfig(), ...repository, depName: core, packageName: core, datasource: 'docker',
+    manager: 'custom.regex', packageFile: 'scripts/sync_ha_image_caps.py',
+  });
+  const tags = ['2026.12.1', '2027.1.0.dev202612080217', '2027.1.0b0', '2027.1.0b3', '2027.1.0'];
+  const offered = filterVersions(
+    config, '2026.12.1', '2027.1.0', tags.map((version) => ({ version })),
+    getVersioning(config.versioning),
+  ).map((release) => release.version);
+  assert.deepEqual(offered, ['2027.1.0b0', '2027.1.0b3', '2027.1.0'],
+    'The caps must follow each beta and stable Core, never a nightly');
+}
+
+console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins, the Home Assistant image caps and their Dependabot ignores and re-locked; offered the caps each beta and stable Core, no nightly.');

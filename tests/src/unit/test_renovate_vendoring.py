@@ -201,7 +201,7 @@ def test_the_caps_never_follow_a_nightly_dev_build() -> None:
     )
 
 
-def test_the_caps_core_bump_regenerates_the_caps_before_anything_else() -> None:
+def test_the_caps_core_bump_regenerates_the_caps() -> None:
     _, rule = _caps_rule()
     tasks = rule["postUpgradeTasks"]
     assert tasks["commands"] == [_CAPS_SYNC_COMMAND]

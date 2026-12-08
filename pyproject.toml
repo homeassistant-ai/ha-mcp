@@ -98,10 +98,11 @@ dependencies = [
     "pydantic-monty==0.0.18",
     "tzdata>=2024.1",
     "packaging>=24.0",
-    # Never newer than the stable Home Assistant image ships: Home Assistant
-    # installs this package with uv's eager --upgrade, in place, under the
-    # modules it has already imported (#3335). scripts/sync_ha_image_caps.py
-    # rewrites everything between the markers when Renovate bumps Core.
+    # Never newer than the image of Core CAPS_CORE ships (the newest release, a
+    # beta while one is out): Home Assistant installs this package with uv's
+    # eager --upgrade, in place, under the modules it has already imported
+    # (#3335). scripts/sync_ha_image_caps.py rewrites everything between the
+    # markers when Renovate moves CAPS_CORE.
     # ha-image-caps:start
     "annotated-types<=0.8.0",
     "authlib<=1.9.11",

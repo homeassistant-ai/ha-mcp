@@ -13,18 +13,20 @@ out, so master is ready for the next stable on its release day. Renovate moves
 ``CAPS_CORE`` and runs this, which reads the versions from the image's layers
 in the registry (no Docker needed) and follows the ``.dist-info`` directories
 each layer adds and whites out. Everything between the markers in
-``pyproject.toml`` and ``.github/dependabot.yml`` is replaced.
+``pyproject.toml`` and ``.github/dependabot.yml`` is replaced, and ``uv.lock``
+is re-locked at the image's versions.
 
 ``--check-release`` fails unless ``CAPS_CORE`` is the stable Core the E2E lanes
 run: a stable release must not carry a beta's caps.
 
 Usage:
     uv run --no-project --with packaging --with zstandard python scripts/sync_ha_image_caps.py
-    uv lock
+    uv run --no-project --with packaging python scripts/sync_ha_image_caps.py --check-release
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -32,7 +34,7 @@ import sys
 import tarfile
 import tomllib
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +58,7 @@ _STABLE_PIN = re.compile(
 _CAP = re.compile(r'^\s*"(?P<name>[A-Za-z0-9._-]+)<=(?P<version>[^";]+)', re.MULTILINE)
 _MARKERS = ("# ha-image-caps:start", "# ha-image-caps:end")
 _IMAGE = "home-assistant/home-assistant"
+_ZSTD_LAYER = "application/vnd.oci.image.layer.v1.tar+zstd"
 _REGISTRY = "https://ghcr.io"
 # A layer's ``site-packages/<name>-<version>.dist-info``, or its whiteout
 # (``.wh.<name>-<version>.dist-info``: the layer removed it).
@@ -63,6 +66,8 @@ _DIST_INFO = re.compile(
     r"^/usr/local/lib/python3\.\d+/site-packages/"
     r"(?P<whiteout>\.wh\.)?(?P<name>[^/]+?)-(?P<version>[^/-]+)\.dist-info(?:/|$)"
 )
+# An opaque whiteout hides everything the layers below put in site-packages.
+_OPAQUE = re.compile(r"^/usr/local/lib/python3\.\d+/site-packages/\.wh\.\.wh\.\.opq$")
 
 
 def _registry_json(path: str, token: str, accept: str = "") -> dict[str, Any]:
@@ -89,24 +94,32 @@ def _amd64_layers(version: str, token: str) -> list[str]:
         "application/vnd.oci.image.index.v1+json",
     )
     amd64 = next(
-        m["digest"]
-        for m in index["manifests"]
-        if m.get("platform", {}).get("architecture") == "amd64"
+        (
+            m["digest"]
+            for m in index["manifests"]
+            if m.get("platform", {}).get("architecture") == "amd64"
+        ),
+        None,
     )
-    manifest = _registry_json(
+    if amd64 is None:
+        raise SystemExit(f"ERROR: Core {version}'s image has no amd64 manifest")
+    layers = _registry_json(
         f"/v2/{_IMAGE}/manifests/{amd64}",
         token,
         "application/vnd.oci.image.manifest.v1+json",
-    )
-    return [layer["digest"] for layer in manifest["layers"]]
+    )["layers"]
+    unread = sorted({x["mediaType"] for x in layers} - {_ZSTD_LAYER})
+    if unread:
+        raise SystemExit(f"ERROR: Core {version}'s image has {unread} layers, not zstd")
+    return [layer["digest"] for layer in layers]
 
 
 def _layer_dist_infos(
     digest: str, token: str
 ) -> tuple[dict[str, str], set[tuple[str, str]]]:
     """The ``.dist-info`` directories one layer adds, and those it whites out."""
-    # The layers are zstd, and Renovate's Python is built without
-    # compression.zstd; the command supplies this package.
+    # Renovate's Python is built without compression.zstd, so the command
+    # supplies this package; imported here so --check-release runs without it.
     import zstandard  # type: ignore[import-not-found]
 
     added: dict[str, str] = {}
@@ -121,13 +134,24 @@ def _layer_dist_infos(
         tarfile.open(fileobj=raw, mode="r|") as layer,
     ):
         for member in layer:
-            if found := _DIST_INFO.search("/" + member.name):
-                name = canonicalize_name(found["name"])
-                if found["whiteout"]:
-                    removed.add((name, found["version"]))
+            if _OPAQUE.search("/" + member.name):
+                raise SystemExit(f"ERROR: layer {digest} replaces all of site-packages")
+            if found := layer_entry(member.name):
+                whiteout, name, version = found
+                if whiteout:
+                    removed.add((name, version))
                 else:
-                    added[name] = found["version"]
+                    added[name] = version
     return added, removed
+
+
+def layer_entry(member: str) -> tuple[bool, str, str] | None:
+    """``(whiteout, package, version)`` when a layer's ``member`` is an installed
+    package's ``.dist-info`` in site-packages, or its whiteout."""
+    found = _DIST_INFO.search("/" + member)
+    if found is None:
+        return None
+    return bool(found["whiteout"]), canonicalize_name(found["name"]), found["version"]
 
 
 def apply_layers(
@@ -161,7 +185,10 @@ def _clause(marker: str) -> str:
 
 
 def _atoms(marker: str | None) -> frozenset[str]:
-    """A marker's ``and``-ed parts, so one condition reads the same on every path."""
+    """A marker split into its ``and``-ed conditions, so paths compare as sets.
+
+    A marker with ``or`` or parentheses stays whole.
+    """
     if not marker:
         return frozenset()
     if " or " in marker or "(" in marker:
@@ -184,31 +211,51 @@ def _render(paths: set[frozenset[str]]) -> str | None:
     return " or ".join(f"({c})" if " and " in c else c for c in clauses)
 
 
-def _parents(
-    lock_text: str, closure: set[str], caps_only: frozenset[str]
-) -> dict[str, list[tuple[str, str | None]]]:
-    """``{package: [(parent, edge marker)]}`` within ha-mcp's runtime closure.
+_Node = tuple[str, tuple[str, ...]]
 
-    ha-mcp's own edge to a package it lists only as a cap is left out: a cap
-    must not keep alive a package nothing else needs any more.
+
+def _parents(
+    lock_text: str, caps_only: frozenset[str]
+) -> dict[_Node, list[tuple[_Node, str | None]]]:
+    """``{(package, extras): [((parent, extras), edge marker)]}`` for the edges
+    ha-mcp's runtime uses.
+
+    Walked from ha-mcp like ``locked_runtime_versions``, a package with the
+    extras an edge requests being its own node: what an optional group adds is
+    needed only where something requests that extra. ha-mcp's own edge to a
+    package it lists only as a cap is left out: a cap must not keep alive a
+    package nothing else needs any more.
     """
-    parents: dict[str, list[tuple[str, str | None]]] = {}
-    for package in tomllib.loads(lock_text)["package"]:
-        parent = canonicalize_name(package["name"])
-        if parent != "ha-mcp" and parent not in closure:
-            continue
+    packages: dict[str, Any] = {
+        canonicalize_name(p["name"]): p for p in tomllib.loads(lock_text)["package"]
+    }
+    root: _Node = ("ha-mcp", ())
+    parents: dict[_Node, list[tuple[_Node, str | None]]] = {}
+    seen = {root}
+    pending = [root]
+    while pending:
+        parent = pending.pop()
+        package = packages[parent[0]]
         edges = list(package.get("dependencies", []))
-        for extra in package.get("optional-dependencies", {}).values():
-            edges += extra
+        for extra in parent[1]:
+            edges += package.get("optional-dependencies", {}).get(extra, [])
         for edge in edges:
-            child = canonicalize_name(edge["name"])
-            if child in closure and not (parent == "ha-mcp" and child in caps_only):
-                parents.setdefault(child, []).append((parent, edge.get("marker")))
+            child: _Node = (
+                canonicalize_name(edge["name"]),
+                tuple(edge.get("extra", ())),
+            )
+            if parent == root and child[0] in caps_only:
+                continue
+            if (parent, edge.get("marker")) not in parents.setdefault(child, []):
+                parents[child].append((parent, edge.get("marker")))
+            if child not in seen:
+                seen.add(child)
+                pending.append(child)
     return parents
 
 
 def _caps_only(lock_text: str) -> frozenset[str]:
-    """Packages ha-mcp requires only through a cap (``<=``), never with a floor.
+    """Packages ha-mcp requires only through a cap (``<``/``<=``), never a floor.
 
     Read from the lock's record of ha-mcp's requirements, the same source the
     walk uses, so the result does not depend on the caps block's current state.
@@ -233,10 +280,10 @@ def _caps_only(lock_text: str) -> frozenset[str]:
 def closure_markers(lock_text: str) -> dict[str, str | None]:
     """ha-mcp's runtime packages, each with the marker it is needed under (None: always)."""
     closure = set(checker.locked_runtime_versions(lock_text))
-    parents = _parents(lock_text, closure, _caps_only(lock_text))
+    parents = _parents(lock_text, _caps_only(lock_text))
     # Every package's set of paths from ha-mcp, grown until nothing changes:
     # the sets only grow and the edge markers are finite, so cycles end.
-    paths: dict[str, set[frozenset[str]]] = {"ha-mcp": {frozenset()}}
+    paths: dict[_Node, set[frozenset[str]]] = {("ha-mcp", ()): {frozenset()}}
     changed = True
     while changed:
         changed = False
@@ -248,13 +295,20 @@ def closure_markers(lock_text: str) -> dict[str, str | None]:
                     if longer not in found:
                         found.add(longer)
                         changed = True
-    return {name: _render(paths[name]) for name in sorted(closure) if paths.get(name)}
+    # A package is installed wherever any of its nodes is reached.
+    by_name: dict[str, set[frozenset[str]]] = {}
+    for (name, _), found in paths.items():
+        by_name.setdefault(name, set()).update(found)
+    return {
+        name: _render(by_name[name]) for name in sorted(closure) if by_name.get(name)
+    }
 
 
 def caps(
     closure: dict[str, str | None], shipped: dict[str, str], core_pins: set[str]
 ) -> dict[str, str]:
-    """``{package: cap entry}`` for each runtime package the image ships unpinned."""
+    """``{package: cap entry}`` for each runtime package the image ships that
+    Core does not pin exactly."""
     return {
         name: f"{name}<={shipped[name]}"
         + (f"; {closure[name]}" if closure[name] else "")
@@ -280,8 +334,8 @@ def allowed_replacements(
     """``{package: version}`` an eager install may move the image's copy to.
 
     Nothing on the Core the caps follow. On an older Core (stable while the
-    caps follow a beta), only an upgrade to exactly the cap: the beta's
-    version, which the stable release on that beta's release day ships with.
+    caps follow a beta, or an E2E pin that has not caught up yet), a move
+    either way to exactly the cap: the version the caps' image ships.
     """
     if Version(caps_core) < Version(image_core):
         raise StaleCapsError(
@@ -290,6 +344,19 @@ def allowed_replacements(
             "scripts/sync_ha_image_caps.py"
         )
     return {} if Version(caps_core) == Version(image_core) else dict(caps)
+
+
+def core_pins(version: str) -> dict[str, str] | None:
+    """``{package: version}`` Core ``version`` pins exactly; None if unreadable."""
+    constraints = checker.fetch_core_file(version)
+    if constraints is None:
+        return None
+    return {
+        name: s.version
+        for name, spec in checker.parse_requirement_lines(constraints).items()
+        for s in spec
+        if s.operator in {"==", "==="}
+    }
 
 
 def stable_core(root: Path = _REPO_ROOT) -> str:
@@ -308,69 +375,106 @@ def check_release(root: Path = _REPO_ROOT) -> int:
     stable = stable_core(root)
     caps = pyproject_caps((root / "pyproject.toml").read_text(encoding="utf-8"))
     try:
-        ahead = allowed_replacements(CAPS_CORE, stable, caps)
+        allowed_replacements(CAPS_CORE, stable, caps)
     except StaleCapsError as err:
         print(
             f"::error title=Stable release blocked::ha-mcp's dependency caps are stale: {err}"
         )
         return 1
-    if ahead or Version(CAPS_CORE) != Version(stable):
+    if Version(CAPS_CORE) != Version(stable):
         print(
             f"::error title=Stable release blocked::ha-mcp's dependency caps follow "
-            f"Core {CAPS_CORE}, but stable Core is {stable}. A stable release now "
-            "would make Home Assistant move shared packages under the modules it "
-            f"has loaded (#3335). Release on Core {Version(CAPS_CORE).base_version}'s release day, once "
-            "Renovate has moved both pins to it."
+            f"Core {CAPS_CORE}, but the E2E lanes run Core {stable}. A stable release "
+            "now would make Home Assistant move shared packages under the modules it "
+            f"has loaded (#3335). Release once Core {Version(CAPS_CORE).base_version} "
+            "is out and Renovate has moved both pins to it."
         )
         return 1
     print(f"The dependency caps follow stable Core {stable}.")
     return 0
 
 
-def main(root: Path = _REPO_ROOT) -> int:
+def _cap_and_lock(
+    root: Path, version: str, shipped: dict[str, str], pinned: set[str]
+) -> tuple[int, dict[str, str | None]]:
+    """Write the caps for uv.lock's runtime closure and re-lock at them.
+
+    Returns the exit code and the closure, with markers, the caps were written for.
+    """
     pyproject, dependabot = root / "pyproject.toml", root / ".github" / "dependabot.yml"
-    pyproject_text = pyproject.read_text(encoding="utf-8")
+    closure = closure_markers((root / "uv.lock").read_text(encoding="utf-8"))
+    entries = caps(closure, shipped, pinned)
+    if not entries:
+        print(
+            "ERROR: nothing to cap: uv.lock's runtime closure is empty", file=sys.stderr
+        )
+        return 1, closure
+    for path, lines in (
+        (pyproject, (f"{json.dumps(e)}," for e in entries.values())),
+        (dependabot, (f"- dependency-name: {json.dumps(name)}" for name in entries)),
+    ):
+        text = pins.replace_block(path.read_text(encoding="utf-8"), lines, _MARKERS)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    print(f"Capped {len(entries)} packages at Core {version}'s image versions.")
+    # The Docker and app images install from uv.lock: hold it at the same versions.
+    command = ["uv", "lock"]
+    for name in entries:
+        command += ["--upgrade-package", f"{name}=={shipped[name]}"]
+    if subprocess.run(command, cwd=root, check=False).returncode == 0:
+        return 0, closure
+    if Version(version) <= Version(stable_core(root)):
+        print("ERROR: uv.lock cannot take the image's versions", file=sys.stderr)
+        return 1, closure
+    # Ahead of the dev group's stable Core, its pins can hold a package below
+    # the newer image's (pydantic-core through pydantic): lock within the caps.
+    if subprocess.run(["uv", "lock"], cwd=root, check=False).returncode:
+        return 1, closure
+    locked = checker.locked_runtime_versions(
+        (root / "uv.lock").read_text(encoding="utf-8")
+    )
+    below = {n: locked.get(n) for n in entries if locked.get(n) != shipped[n]}
+    print(f"Locked below the cap until the dev group's Core moves: {below}")
+    return 0, closure
+
+
+def main(root: Path = _REPO_ROOT) -> int:
     version = CAPS_CORE
     shipped = image_versions(version)
     if "homeassistant" not in shipped:
         # The image's layout moved past the reader: writing would drop every cap.
         print(f"ERROR: no packages found in Core {version}'s image", file=sys.stderr)
         return 1
-    constraints = checker.fetch_core_file(version)
-    if constraints is None:
+    pinned = core_pins(version)
+    if pinned is None:
         return 1
-    core_pins = {
-        name
-        for name, spec in checker.parse_requirement_lines(constraints).items()
-        if any(s.operator in {"==", "==="} for s in spec)
-    }
-    closure = closure_markers((root / "uv.lock").read_text(encoding="utf-8"))
-    entries = caps(closure, shipped, core_pins)
-    updated = {
-        pyproject: pins.replace_block(
-            pyproject_text, (f"{json.dumps(e)}," for e in entries.values()), _MARKERS
-        ),
-        dependabot: pins.replace_block(
-            dependabot.read_text(encoding="utf-8"),
-            (f"- dependency-name: {json.dumps(name)}" for name in entries),
-            _MARKERS,
-        ),
-    }
-    for path, text in updated.items():
-        path.write_text(text, encoding="utf-8", newline="\n")
-    print(f"Capped {len(entries)} packages at Core {version}'s image versions.")
-    # The Docker and app images install from uv.lock: hold it at the same
-    # versions. While the caps follow a beta, the dev group's stable Core can
-    # pin a package below the beta's (pydantic-core through pydantic); the lock
-    # then keeps what resolves within the caps.
-    command = ["uv", "lock"]
-    for name in entries:
-        command += ["--upgrade-package", f"{name}=={shipped[name]}"]
-    if subprocess.run(command, cwd=root, check=False).returncode == 0:
-        return 0
-    print("The lock cannot take every cap's version; re-locking within the caps.")
-    return subprocess.run(["uv", "lock"], cwd=root, check=False).returncode
+    return until_settled(
+        lambda: _cap_and_lock(root, version, shipped, set(pinned)),
+        lambda: closure_markers((root / "uv.lock").read_text(encoding="utf-8")),
+    )
+
+
+def until_settled(
+    cap_and_lock: Callable[[], tuple[int, dict[str, str | None]]],
+    locked_closure: Callable[[], dict[str, str | None]],
+) -> int:
+    """Cap and re-lock until the re-locked closure is the one the caps follow.
+
+    A package's new version can need one the old lock lacked, or need one under
+    another marker: either takes another pass.
+    """
+    for _ in range(3):
+        code, capped = cap_and_lock()
+        if code or locked_closure() == capped:
+            return code
+    print("ERROR: uv.lock's runtime closure kept changing", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":
-    sys.exit(check_release() if sys.argv[1:] == ["--check-release"] else main())
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--check-release",
+        action="store_true",
+        help="fail unless CAPS_CORE is the stable Core the E2E lanes run",
+    )
+    sys.exit(check_release() if parser.parse_args().check_release else main())

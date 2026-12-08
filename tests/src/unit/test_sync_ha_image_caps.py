@@ -2,9 +2,9 @@
 
 Home Assistant installs the component's ha-mcp pin with uv's eager
 ``--upgrade``, in place, under the modules it has already imported (#3335).
-``scripts/sync_ha_image_caps.py`` caps each such package at the stable image's
-version; the embedded E2E no-stomp guard checks the caps against the real
-image.
+``scripts/sync_ha_image_caps.py`` caps each such package at the version the
+image of Core ``CAPS_CORE`` ships; the embedded E2E no-stomp guard checks the
+caps against the real image.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from packaging.markers import Marker
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
@@ -82,7 +83,9 @@ def test_the_docker_and_app_installs_run_the_versions_the_image_ships() -> None:
             else cap.specifier.contains(locked.get(canonicalize_name(cap.name), "0"))
         )
     }
-    assert not off, f"uv.lock is off the image's versions: {off}"
+    assert not off, (
+        f"uv.lock is off the image's versions (run scripts/sync_ha_image_caps.py): {off}"
+    )
 
 
 def test_dependabot_leaves_every_capped_package_to_the_core_bump() -> None:
@@ -123,6 +126,158 @@ def test_a_cap_marker_is_the_same_whichever_way_the_lock_is_walked() -> None:
             ("ha-mcp", order),
         )
         assert image_caps.closure_markers(lock)["colorama"] == win
+
+
+_ENVIRONMENTS = [
+    {"sys_platform": p, "python_version": v, "python_full_version": f"{v}.0"}
+    for p in ("linux", "win32", "darwin")
+    for v in ("3.13", "3.14")
+]
+
+
+def _needed_where(marker: str | None) -> list[bool]:
+    return [Marker(marker).evaluate(env) if marker else True for env in _ENVIRONMENTS]
+
+
+def test_a_cap_needed_along_two_paths_holds_wherever_either_path_does() -> None:
+    """A package reached through two conditional parents is needed wherever
+    either path is; the joined marker must hold exactly there."""
+    py314 = "python_version >= '3.14'"
+    lock = _lock(
+        (
+            "ha-mcp",
+            [
+                {"name": "a", "marker": "sys_platform == 'linux'"},
+                {"name": "b", "marker": py314},
+            ],
+        ),
+        ("a", [{"name": "q"}]),
+        (
+            "b",
+            [
+                {
+                    "name": "q",
+                    "marker": "sys_platform == 'darwin' or sys_platform == 'win32'",
+                }
+            ],
+        ),
+        ("q", []),
+    )
+    expected = [
+        env["sys_platform"] == "linux"
+        or (env["python_version"] == "3.14" and env["sys_platform"] != "linux")
+        for env in _ENVIRONMENTS
+    ]
+    assert _needed_where(image_caps.closure_markers(lock)["q"]) == expected
+
+
+def test_a_cap_ignores_an_optional_group_nothing_requests() -> None:
+    """Only the extras an edge requests are part of ha-mcp's runtime, as in
+    the closure; an unrequested group listing the package must not widen its
+    marker to every platform."""
+    lock = """version = 1
+
+[[package]]
+name = "ha-mcp"
+version = "1.0"
+dependencies = [{ name = "b" }, { name = "q", marker = "sys_platform == 'win32'" }]
+
+[[package]]
+name = "b"
+version = "1.0"
+dependencies = []
+
+[package.optional-dependencies]
+x = [{ name = "q" }]
+
+[[package]]
+name = "q"
+version = "1.0"
+dependencies = []
+"""
+    assert image_caps.closure_markers(lock)["q"] == "sys_platform == 'win32'"
+
+
+def test_a_cap_through_an_extra_holds_only_where_the_extra_is_requested() -> None:
+    """Only Linux requests ``a[x]``, so what ``x`` adds is needed on Linux
+    only, although ``a`` itself is always needed."""
+    lock = """version = 1
+
+[[package]]
+name = "ha-mcp"
+version = "1.0"
+dependencies = [{ name = "a" }, { name = "b", marker = "sys_platform == 'linux'" }]
+
+[[package]]
+name = "b"
+version = "1.0"
+dependencies = [{ name = "a", extra = ["x"] }]
+
+[[package]]
+name = "a"
+version = "1.0"
+dependencies = []
+
+[package.optional-dependencies]
+x = [{ name = "q" }]
+
+[[package]]
+name = "q"
+version = "1.0"
+dependencies = []
+"""
+    markers = image_caps.closure_markers(lock)
+    assert markers["a"] is None
+    assert markers["q"] == "sys_platform == 'linux'"
+
+
+def test_the_committed_caps_match_uv_lock() -> None:
+    """A dependency change re-locks without Renovate's Core update: the
+    committed caps must still name the packages uv.lock's runtime needs, each
+    under the marker it is needed under."""
+    closure = image_caps.closure_markers(
+        (_REPO / "uv.lock").read_text(encoding="utf-8")
+    )
+    pyproject = (_REPO / "pyproject.toml").read_text(encoding="utf-8")
+    off = {
+        str(cap.name): (str(cap.marker), closure.get(canonicalize_name(cap.name), "-"))
+        for cap in (Requirement(entry.strip('"')) for entry in _block(pyproject))
+        if canonicalize_name(cap.name) not in closure
+        or cap.marker
+        != (Marker(m) if (m := closure[canonicalize_name(cap.name)]) else None)
+    }
+    assert not off, f"run scripts/sync_ha_image_caps.py: {off}"
+
+
+@pytest.mark.parametrize(
+    ("member", "found"),
+    [
+        (
+            "usr/local/lib/python3.14/site-packages/jaraco.classes-3.4.0.dist-info/",
+            (False, "jaraco-classes", "3.4.0"),
+        ),
+        (
+            "usr/local/lib/python3.14/site-packages/typing_extensions-4.16.0.dist-info/METADATA",
+            (False, "typing-extensions", "4.16.0"),
+        ),
+        (
+            "usr/local/lib/python3.14/site-packages/.wh.uvicorn-0.55.0.dist-info",
+            (True, "uvicorn", "0.55.0"),
+        ),
+        (
+            "usr/local/lib/python3.14/site-packages/pip/_vendor/rich-14.0.0.dist-info/",
+            None,
+        ),
+        ("usr/lib/python3.14/site-packages/six-1.17.0.dist-info/", None),
+        ("usr/local/lib/python3.14/site-packages/uvicorn/__init__.py", None),
+    ],
+)
+def test_a_layer_entry_names_an_installed_package_only_at_top_level(
+    member: str, found: tuple[bool, str, str] | None
+) -> None:
+    """Only a top-level ``.dist-info`` in the interpreter's site-packages is an
+    installed package; a vendored copy inside another package is not."""
+    assert image_caps.layer_entry(member) == found
 
 
 def test_packages_core_pins_or_the_image_lacks_get_no_cap() -> None:
@@ -234,6 +389,30 @@ def test_a_scan_that_finds_no_image_packages_writes_nothing(
 
     assert image_caps.main(tmp_path) == 1
     assert (tmp_path / "pyproject.toml").read_text(encoding="utf-8") == before
+
+
+def test_a_marker_the_relock_changes_takes_another_pass() -> None:
+    """The re-lock can keep every package but need one under another marker
+    (Windows-only before, everywhere after); caps written from the old marker
+    would be wrong, so the sync caps again from the new closure."""
+    sequence: list[dict[str, str | None]] = [
+        {"q": "sys_platform == 'win32'"},
+        {"q": None},
+        {"q": None},
+        {"q": None},
+    ]
+    closures = iter(sequence)
+    passes: list[dict[str, str | None]] = []
+
+    def cap_and_lock() -> tuple[int, dict[str, str | None]]:
+        passes.append(next(closures))
+        return 0, passes[-1]
+
+    def locked_closure() -> dict[str, str | None]:
+        return next(closures)
+
+    assert image_caps.until_settled(cap_and_lock, locked_closure) == 0
+    assert passes == [{"q": "sys_platform == 'win32'"}, {"q": None}]
 
 
 def test_a_cap_does_not_keep_alive_a_package_nothing_needs_any_more() -> None:
