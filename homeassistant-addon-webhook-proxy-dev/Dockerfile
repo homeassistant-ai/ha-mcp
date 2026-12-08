@@ -12,9 +12,10 @@ FROM ${PYTHON_BASE}
 # can lag Debian security fixes by weeks; take them at build time (#3333).
 # BUILD_VERSION is declared first because every RUN after it takes it as an
 # environment variable: a new version misses the layer cache, so a cached
-# package set from an earlier build cannot be reused.
+# package set from an earlier build cannot be reused. --error-on=any fails the
+# build when an index cannot be fetched instead of upgrading nothing.
 ARG BUILD_VERSION
-RUN apt-get update \
+RUN apt-get update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 

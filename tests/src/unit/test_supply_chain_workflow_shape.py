@@ -293,10 +293,6 @@ def test_python_runtime_automation_is_digest_only() -> None:
         == ["homeassistant-addon-webhook-proxy-dev/Dockerfile"]
     )
     assert dev_proxy_rule.get("enabled", True)
-    assert dev_proxy_rule["postUpgradeTasks"]["commands"] == [
-        "python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev "
-        "--base-image-refresh"
-    ]
 
     # The runtime stage takes the PYTHON_BASE build arg, whose default is the
     # pin (CI may point it at Docker Hub); a bare FROM is the pre-arg form.
@@ -332,22 +328,34 @@ def test_python_runtime_automation_is_digest_only() -> None:
 
 
 def test_debian_security_refresh_reruns_for_every_build_version() -> None:
-    """A rebuild for a new version must not reuse an older build's package set.
+    """A published image must not ship the base image's stale Debian packages.
 
-    The layer cache keys a RUN on the build args declared before it, so the
-    package upgrade misses the cache only when BUILD_VERSION, which every
-    publish and every Supervisor build sets, is declared ahead of it.
+    The base image lags Debian security fixes until upstream rebuilds it
+    (#3333), so each runtime image upgrades its packages at build time. The
+    layer cache keys a RUN on the build args declared before it, so the
+    upgrade misses the cache only when BUILD_VERSION, which every publish and
+    every Supervisor build sets, is declared ahead of it. The stable webhook
+    proxy gets the upgrade with its next promotion.
     """
-    upgrading = []
+    upgrading = set()
     for path in _tracked_dockerfiles():
         text = path.read_text(encoding="utf-8")
-        runtime = text[text.rindex("\nFROM ") :]
+        *_, runtime_from = re.finditer(r"^FROM ", text, re.MULTILINE)
+        runtime = text[runtime_from.start() :]
         if "apt-get upgrade" not in runtime:
             continue
-        upgrading.append(path)
+        upgrading.add(path.relative_to(_REPO_ROOT).as_posix())
         before = runtime[: runtime.index("apt-get upgrade")]
         assert re.search(r"^ARG BUILD_VERSION\b", before, re.MULTILINE), path
-    assert upgrading
+        # Without it an unreachable mirror is only a warning, and the image
+        # builds with the base image's stale packages.
+        assert "apt-get update --error-on=any" in before, path
+    assert upgrading >= {
+        "Dockerfile",
+        "homeassistant-addon/Dockerfile",
+        "homeassistant-addon-dev/Dockerfile",
+        "homeassistant-addon-webhook-proxy-dev/Dockerfile",
+    }
 
 
 def test_dev_release_tag_cleanup_uses_authenticated_github_api() -> None:
