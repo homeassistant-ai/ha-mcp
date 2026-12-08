@@ -193,9 +193,9 @@ await exercise({
   },
 });
 
-// The Core rule: a copy of this repository whose integration pin blocks are
-// empty must come back with both blocks rewritten from Core's manifests, then
-// lock, through the same executor and allowlist.
+// The Core rule: a copy of this repository whose integration pin and image
+// cap blocks are empty must come back with them rewritten from Core's
+// manifests and image, then lock, through the same executor and allowlist.
 async function exerciseCorePins() {
   const core = 'ghcr.io/home-assistant/home-assistant';
   const matched = await applyPackageRules({
@@ -214,9 +214,9 @@ async function exerciseCorePins() {
   });
   mkdirSync(localDir);
   const written = ['pyproject.toml', '.github/dependabot.yml'];
-  const emptied = (path) => readFileSync(join('/source', path), 'utf8').replace(
-    /(# core-integration-pins:start\n)[\s\S]*?(\n[ \t]*# core-integration-pins:end)/, '$1$2'
-  );
+  const emptied = (path) => readFileSync(join('/source', path), 'utf8')
+    .replace(/(# core-integration-pins:start\n)[\s\S]*?(\n[ \t]*# core-integration-pins:end)/, '$1$2')
+    .replace(/(# ha-image-caps:start\n)[\s\S]*?(\n[ \t]*# ha-image-caps:end)/, '$1$2');
   for (const path of written) {
     assert.notEqual(emptied(path), readFileSync(join('/source', path), 'utf8'));
     writeFileSync(join(seed, path), emptied(path));
@@ -244,7 +244,7 @@ async function exerciseCorePins() {
     updatedPackageFiles: [{ type: 'addition', path: 'pyproject.toml', contents: emptied('pyproject.toml') }],
     updatedArtifacts: [], artifactErrors: [],
   });
-  assert.deepEqual(result.artifactErrors, [], 'The pin sync, uv lock and the lock sync must succeed');
+  assert.deepEqual(result.artifactErrors, [], 'The pin sync, the image caps sync, uv lock and the lock sync must succeed');
   const artifacts = new Map(result.updatedArtifacts.map((file) => [file.path, file]));
   for (const path of written) {
     assert.equal(String(artifacts.get(path)?.contents), readFileSync(join('/source', path), 'utf8'),
@@ -256,4 +256,4 @@ async function exerciseCorePins() {
 
 await exerciseCorePins();
 
-console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins and their Dependabot ignores and re-locked.');
+console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins, the Home Assistant image caps and their Dependabot ignores and re-locked.');

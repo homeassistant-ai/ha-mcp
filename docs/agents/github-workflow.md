@@ -358,13 +358,17 @@ image's Core version (`tests/test_constants.py`). Both carry the image's
 pull request. Its post-upgrade tasks run
 `scripts/sync_dev_integration_pins.py`, which rewrites the dev group's Core
 integration pins and their Dependabot ignore entries from the new Core's
-manifests, then `uv lock`, which takes the new Core's requirement pins, then
+manifests, then `scripts/sync_ha_image_caps.py`, which caps the runtime
+packages the new Core's image ships at the image's versions and re-locks them
+there ([custom component](custom-component.md#dependencies-shared-with-core)),
+then `uv lock`, which takes the new Core's requirement pins, then
 `scripts/check_ha_constraint_alignment.py --sync-lock`, which moves the
 runtime packages Core pins only in `package_constraints.txt` (pydantic,
 httpx). Fast Checks compare the lock with that file on every pull request
 (they warn instead when the file is unreachable). Dependabot ignores the
-runtime dependencies Core pins exactly and the integration pins, since a bump
-of one would only fail that check or the unit tests.
+runtime dependencies Core pins exactly, the capped packages and the
+integration pins, since a bump of one would only fail that check, the caps
+or the unit tests.
 
 The dev webhook proxy's Python base digest update runs
 `python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh`,

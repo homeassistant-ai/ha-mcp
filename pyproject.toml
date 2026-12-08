@@ -62,11 +62,7 @@ dependencies = [
     # so the embedded server's code stays in memory after a restart
     # (chrisguidry/uncalled-for#38).
     "uncalled-for>=0.6.3",
-    # With uvicorn 0.56.0 the HAOS E2E embedded lane on Core 2026.12.0 times
-    # out waiting for the embedded server's ingress webhook; with this cap it
-    # passes. Cause unknown. Lift the cap, and its ignore entry in
-    # .github/dependabot.yml, once it is understood.
-    "uvicorn>=0.35,<0.56; sys_platform != 'emscripten'",
+    "uvicorn>=0.35; sys_platform != 'emscripten'",
     "watchfiles>=1.0.0",
     # Shared with the embedded HA process: admit Core's versions, including
     # compatible updates, instead of requiring it to keep our exact pin.
@@ -102,6 +98,54 @@ dependencies = [
     "pydantic-monty==0.0.18",
     "tzdata>=2024.1",
     "packaging>=24.0",
+    # Never newer than the stable Home Assistant image ships: Home Assistant
+    # installs this package with uv's eager --upgrade, in place, under the
+    # modules it has already imported (#3335). scripts/sync_ha_image_caps.py
+    # rewrites everything between the markers when Renovate bumps Core.
+    # ha-image-caps:start
+    "annotated-types<=0.8.0",
+    "authlib<=1.9.11",
+    "cachetools<=7.3.6",
+    "certifi<=2026.11.20",
+    "click<=8.1.8; sys_platform != 'emscripten'",
+    "colorama<=0.4.6; sys_platform == 'win32'",
+    "dnspython<=2.9.2",
+    "docstring-parser<=0.18.0",
+    "httpcore2<=2.14.0; sys_platform != 'emscripten'",
+    "idna<=3.21",
+    "jaraco-classes<=3.4.0",
+    "jaraco-context<=6.1.2",
+    "jaraco-functools<=4.6.0",
+    "jeepney<=0.9.0; sys_platform == 'linux'",
+    "joserfc<=1.8.0",
+    "jsonschema<=4.26.0",
+    "jsonschema-specifications<=2025.9.1",
+    "keyring<=25.7.0",
+    "markdown-it-py<=4.3.0",
+    "mdurl<=0.1.2",
+    "more-itertools<=11.2.1",
+    "opentelemetry-api<=1.46.1",
+    "packaging<=26.4",
+    "platformdirs<=4.14.9",
+    "psutil<=7.2.2",
+    "pycparser<=3.12; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'",
+    "pydantic-core<=2.50.5",
+    "pydantic-settings<=2.16.4",
+    "pygments<=2.21.0",
+    "python-dotenv<=1.2.4",
+    "python-multipart<=0.0.34",
+    "referencing<=0.37.0",
+    "rich<=15.0.0",
+    "rpds-py<=2026.9.1",
+    "secretstorage<=3.5.0; sys_platform == 'linux'",
+    "socksio<=1.0.0",
+    "sse-starlette<=3.7.1",
+    "starlette<=1.10.0",
+    "typing-extensions<=4.16.0",
+    "typing-inspection<=0.4.5",
+    "tzdata<=2026.6",
+    "uvicorn<=0.56.0; sys_platform != 'emscripten'",
+    # ha-image-caps:end
 ]
 
 [project.urls]

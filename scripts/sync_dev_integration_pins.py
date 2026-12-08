@@ -92,12 +92,14 @@ def _marker(lines: list[str], marker: str) -> int:
     raise SystemExit(f"ERROR: no '{marker}' line")
 
 
-def replace_block(text: str, entries: Iterable[str]) -> str:
+def replace_block(
+    text: str, entries: Iterable[str], markers: tuple[str, str] = (_START, _END)
+) -> str:
     """Put ``entries`` between the marker lines, at the start marker's indent."""
     lines = text.splitlines(keepends=True)
-    start, end = _marker(lines, _START), _marker(lines, _END)
+    start, end = _marker(lines, markers[0]), _marker(lines, markers[1])
     if end < start:
-        raise SystemExit(f"ERROR: '{_END}' comes before '{_START}'")
+        raise SystemExit(f"ERROR: '{markers[1]}' comes before '{markers[0]}'")
     indent = lines[start][: -len(lines[start].lstrip())]
     lines[start + 1 : end] = [f"{indent}{entry}\n" for entry in entries]
     return "".join(lines)

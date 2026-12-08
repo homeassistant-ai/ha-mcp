@@ -536,6 +536,18 @@ def test_the_checked_in_pyproject_already_meets_the_vendored_needs():
     assert vendor.raise_dependency_floors(pyproject, requirements) == (pyproject, [])
 
 
+def test_a_need_past_the_home_assistant_image_cap_is_reported():
+    """A cap entry beside the package's floor stays quiet while it admits the
+    need; a need past it means Home Assistant does not ship that version yet,
+    so the sync names it for a person to wait or vendor."""
+    pyproject = _project("uvicorn>=0.35", "uvicorn<=0.56.0")
+    raised, notes = vendor.raise_dependency_floors(pyproject, ["uvicorn>=0.40"])
+    assert notes == ["raised 'uvicorn>=0.35' to 'uvicorn>=0.40'"]
+
+    _, notes = vendor.raise_dependency_floors(raised, ["uvicorn>=0.57"])
+    assert any("uvicorn<=0.56.0" in note for note in notes)
+
+
 def test_vendor_sync_refuses_a_dependencies_array_outside_project():
     """Another table's ``dependencies`` array is never taken for ha-mcp's own."""
     pyproject = (

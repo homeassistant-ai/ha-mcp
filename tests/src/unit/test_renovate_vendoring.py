@@ -16,6 +16,7 @@ _FASTMCP_COMMAND = (
 )
 _LOCK_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock"
 _PIN_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py"
+_CAPS_SYNC_COMMAND = "uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py"
 
 
 class _Hook(NamedTuple):
@@ -116,6 +117,7 @@ def test_vendored_fastmcp_packages_update_together() -> None:
         _LOCK_SYNC_COMMAND + " --extra",
         "uv run --no-project --with packaging python -I scripts/other.py",
         _PIN_SYNC_COMMAND + " --extra",
+        _CAPS_SYNC_COMMAND + " --extra",
     ],
 )
 def test_a_variant_of_a_post_upgrade_command_is_not_authorized(command: str) -> None:
@@ -139,6 +141,7 @@ def test_every_configured_post_upgrade_command_is_authorized() -> None:
         _WEBSOCKETS_COMMAND,
         _FASTMCP_COMMAND,
         _PIN_SYNC_COMMAND,
+        _CAPS_SYNC_COMMAND,
         "uv lock",
         _LOCK_SYNC_COMMAND,
     } <= set(commands)
@@ -146,9 +149,9 @@ def test_every_configured_post_upgrade_command_is_authorized() -> None:
         assert any(re.search(pattern, command) for pattern in patterns), command
 
 
-def test_core_bump_syncs_integration_pins_before_it_locks() -> None:
-    # uv lock reads pyproject.toml, so pins synced after it would leave the
-    # lock on the old Core's versions.
+def test_core_bump_syncs_integration_pins_and_image_caps_before_it_locks() -> None:
+    # uv lock reads pyproject.toml, so pins or caps synced after it would
+    # leave the lock on the old Core's versions.
     config, _ = _configuration()
     tasks = next(
         rule["postUpgradeTasks"]
@@ -156,7 +159,11 @@ def test_core_bump_syncs_integration_pins_before_it_locks() -> None:
         if _PIN_SYNC_COMMAND in rule.get("postUpgradeTasks", {}).get("commands", [])
     )
     commands = tasks["commands"]
-    assert commands.index(_PIN_SYNC_COMMAND) < commands.index("uv lock")
+    assert (
+        commands.index(_PIN_SYNC_COMMAND)
+        < commands.index(_CAPS_SYNC_COMMAND)
+        < commands.index("uv lock")
+    )
     assert {"pyproject.toml", ".github/dependabot.yml", "uv.lock"} <= set(
         tasks["fileFilters"]
     )

@@ -152,19 +152,38 @@ standalone lock's selected versions when widening a range; widen or raise a
 floor only with compatibility evidence. Pydantic follows its major-version
 boundary; HTTPX is pre-1.0, so its minor-version boundary remains capped.
 
+Home Assistant installs the manifest's `ha-mcp` pin with uv's eager
+`--upgrade`, in place in the image's site-packages, under the modules it has
+already imported. A package ha-mcp admits a newer version of than the image
+ships is therefore replaced under Home Assistant: with uvicorn 0.55 imported
+by Core's `mcp` integrations and 0.56 written over it, the in-process server
+closed every connection (#3335). So ha-mcp never admits a newer version than
+the stable image ships. Core's exact pins hold the packages
+`package_constraints.txt` names; `scripts/sync_ha_image_caps.py` caps every
+other runtime package the image ships at the image's version, re-locks
+`uv.lock` there (the Docker and app installs run the same versions), and
+lists the capped packages in Dependabot's ignores. Renovate runs it on each
+Core bump. A package ha-mcp needs newer than Home Assistant ships waits for
+Home Assistant or is vendored.
+
+The script reads the versions from the image itself, streaming its layers
+from the registry (no Docker needed) and following the `.dist-info`
+directories each layer adds and whites out. The embedded E2E no-stomp guard
+installs eagerly against the real image and fails on any package the install
+replaces.
+
 Dependabot continues updating Pydantic and HTTPX for standalone, Docker, and
 app installations. Their standalone lock versions may advance independently
 of Core's pins while the package requirements still admit those pins. Review
 requirement changes against that range; an incompatible floor
 must fail alignment checks rather than silently strand embedded users.
-Renovate advances the Core E2E image, not these package requirements. Never
-fix an embedded resolver failure by dropping HA's constraints or eagerly
-upgrading its shared packages.
+Never fix an embedded resolver failure by dropping HA's constraints or
+eagerly upgrading its shared packages.
 
 Fast Checks verifies direct dependency alignment against both the current
 Core image and the `hacs.json` minimum, without adding E2E lanes. Existing
 current-Core embedded E2E on x64/ARM64 covers transitive installation and
-preinstall/runtime replacement of HA-governed packages; nightly beta E2E
+eager preinstall/runtime replacement of any package the image ships; nightly beta E2E
 provides advance notice of upcoming Core regressions.
 
 The minimum-version check does not prove transitive installability or runtime
