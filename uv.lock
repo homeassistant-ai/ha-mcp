@@ -1610,7 +1610,7 @@ requires-dist = [
     { name = "tzdata", specifier = ">=2024.1" },
     { name = "ulid-transform", specifier = ">=2.2.9,<3" },
     { name = "uncalled-for", specifier = ">=0.6.3" },
-    { name = "uvicorn", marker = "sys_platform != 'emscripten'", specifier = ">=0.35,<0.56" },
+    { name = "uvicorn", marker = "sys_platform != 'emscripten'", specifier = ">=0.35" },
     { name = "watchfiles", specifier = ">=1.0.0" },
 ]
 
