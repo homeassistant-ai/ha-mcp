@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import importlib
 import logging
 import os
 import socket
@@ -47,10 +48,21 @@ pytestmark = [pytest.mark.usefixtures("socket_enabled"), pytest.mark.loop_debug]
 
 _SRC = Path(__file__).parents[3] / "src" / "ha_mcp"
 
+# The IPv6 guard imports the vendored uvicorn's middleware. A start purges
+# ha_mcp.* from sys.modules, so a second worker in one test gets them back here.
+importlib.import_module("ha_mcp._vendor.uvicorn.middleware.proxy_headers")
+_VENDORED_UVICORN = {
+    name: module
+    for name, module in sys.modules.items()
+    if name == "ha_mcp._vendor" or name.startswith("ha_mcp._vendor.uvicorn")
+}
+
 
 def _install_helpers(monkeypatch: pytest.MonkeyPatch) -> dict[str, ModuleType]:
     """Make the bundled ha-mcp ship the listener helpers."""
-    modules = {}
+    modules = dict(_VENDORED_UVICORN)
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
     for name in ("listen_sockets", "ipv6_lan_guard"):
         module = _load(_SRC / f"{name}.py", f"ha_mcp.{name}")
         monkeypatch.setitem(sys.modules, f"ha_mcp.{name}", module)
