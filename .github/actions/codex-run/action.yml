@@ -358,10 +358,14 @@ runs:
           apparmor-utils \
           bubblewrap
 
+        # Ubuntu 24.04 ships the profile in apparmor-profiles' extra-profiles;
+        # Ubuntu 26.04 ships it in the apparmor package, already in place.
         profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
         profile_target=/etc/apparmor.d/bwrap-userns-restrict
         if [[ -f "$profile_source" ]]; then
           sudo install -m 0644 "$profile_source" "$profile_target"
+        fi
+        if [[ -f "$profile_target" ]]; then
           sudo apparmor_parser -r "$profile_target"
           echo "Loaded the Bubblewrap AppArmor profile."
         else

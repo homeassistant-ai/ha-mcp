@@ -734,6 +734,7 @@ async def _probe_component_caps(
 # component's own list.
 REQUIRED_CAPABILITIES = frozenset(
     {
+        "app_details",
         "app_ingress",
         "app_ingress_frames",
         "automation_config",

@@ -14,7 +14,7 @@
   "src/ha_mcp/stdio_settings_sidecar.py": 1503,
   "src/ha_mcp/tools/device_control.py": 1654,
   "src/ha_mcp/tools/smart_search/_deep.py": 1518,
-  "src/ha_mcp/tools/tools_addons.py": 3905,
+  "src/ha_mcp/tools/tools_addons.py": 3079,
   "src/ha_mcp/tools/tools_bug_report.py": 1163,
   "src/ha_mcp/tools/tools_code.py": 1419,
   "src/ha_mcp/tools/tools_config_automations.py": 1504,

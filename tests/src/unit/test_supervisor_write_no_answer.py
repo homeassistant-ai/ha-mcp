@@ -35,7 +35,8 @@ from ha_mcp.client.websocket_client import (
     websocket_manager,
 )
 from ha_mcp.errors import DEFAULT_SUGGESTIONS, ErrorCode
-from ha_mcp.tools.tools_addons import AddOnTools, get_addon_info
+from ha_mcp.tools.app_reads import get_addon_info
+from ha_mcp.tools.tools_addons import AddOnTools
 
 from ._core_client import refused_url
 

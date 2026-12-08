@@ -287,6 +287,7 @@ CAPABILITIES: list[str] = [
     "core_log_records",
     "supervisor_log",
     "log_time_window",
+    "app_details",
     "app_ingress",
     # app_ingress's WebSocket (every frame both ways, subprotocols, queued
     # sends) and a raw-bytes HTTP body.

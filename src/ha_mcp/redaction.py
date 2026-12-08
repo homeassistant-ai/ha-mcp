@@ -52,7 +52,7 @@ import copy
 import json
 import re
 import threading
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any
 
 from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
@@ -276,6 +276,55 @@ def redact_addon_info(
     )
     redacted = _redact_addon_options(options, schema, listed)
     return {**addon, "options": redacted}, warnings
+
+
+def scrub_addon_option_values(text: str, addon: dict[str, Any], slug: str) -> str:
+    """``text`` with every quoted secret option value of the app replaced.
+
+    Supervisor's options check quotes the saved value that fails the schema,
+    as voluptuous's ``humanize_error`` prints it: the ``repr`` of the option
+    or group at the failing path, cut to a prefix past
+    ``_HUMANIZED_VALUE_LENGTH``. The known-value scrub matches only
+    whole values of six characters or more, so a short password or a cut one
+    would pass it. Each option or group whose redacted copy differs is
+    replaced in both printed forms by its redacted copy's.
+    """
+    options = addon.get("options")
+    if not isinstance(options, dict):
+        return text
+    redacted = redact_addon_info(addon, slug)[0]["options"]
+    swaps: dict[str, str] = {}
+    for shown, safe in _changed_option_nodes(options, redacted):
+        swaps[repr(shown)] = repr(safe)
+        swaps[_humanized(repr(shown))] = _humanized(repr(safe))
+    for printed in sorted(swaps, key=len, reverse=True):
+        text = text.replace(printed, swaps[printed])
+    return text
+
+
+# voluptuous.humanize.MAX_VALIDATION_ERROR_ITEM_LENGTH, the default
+# Supervisor's options check prints with; voluptuous is not a server dependency.
+_HUMANIZED_VALUE_LENGTH = 500
+
+
+def _humanized(printed: str) -> str:
+    """``printed`` as ``humanize_error`` shows it: cut past its length limit."""
+    if len(printed) <= _HUMANIZED_VALUE_LENGTH:
+        return printed
+    return printed[: _HUMANIZED_VALUE_LENGTH - 3] + "..."
+
+
+def _changed_option_nodes(shown: Any, safe: Any) -> Iterator[tuple[Any, Any]]:
+    """Each option value or group, paired with its redacted copy where they differ."""
+    if shown == safe:
+        return
+    yield shown, safe
+    if isinstance(shown, dict) and isinstance(safe, dict):
+        for key in shown.keys() & safe.keys():
+            yield from _changed_option_nodes(shown[key], safe[key])
+    elif isinstance(shown, list) and isinstance(safe, list) and len(shown) == len(safe):
+        for item, copy in zip(shown, safe, strict=True):
+            yield from _changed_option_nodes(item, copy)
 
 
 def _redact_addon_options(

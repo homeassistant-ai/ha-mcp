@@ -279,7 +279,7 @@ async def _discover_engine_via_supervisor(
     available. ``preferred_engine`` is used only for the best-effort Puppet
     theme guard when the operator configured an explicit URL.
     """
-    from ..tools.tools_addons import _supervisor_api_call
+    from ..tools.app_supervisor_calls import _supervisor_api_call
 
     try:
         listing = await _supervisor_api_call(client, "/addons")

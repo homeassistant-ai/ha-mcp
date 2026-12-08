@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools import tools_addons
+from ha_mcp.tools import app_supervisor_calls
 
 from ._core_client import refused_url
 from ._supervisor_logs_core import route as route
@@ -62,7 +62,9 @@ class _JumpingClock:
 def retry_window_elapses(core_route: Route, monkeypatch: pytest.MonkeyPatch) -> None:
     """A busy job group is given up on after its first refusal, not a minute
     later. Only the tools' clock moves, so Core's own timeouts are untouched."""
-    monkeypatch.setattr(tools_addons, "time", _JumpingClock(core_route.supervisor))
+    monkeypatch.setattr(
+        app_supervisor_calls, "time", _JumpingClock(core_route.supervisor)
+    )
 
 
 def _bounded(text: str) -> None:

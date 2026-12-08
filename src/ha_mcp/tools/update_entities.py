@@ -197,7 +197,7 @@ async def mark_server_app(
     apps = [row for row in rows if row["category"] == "addons"]
     if not apps or not is_running_in_addon():
         return None
-    from .tools_addons import _supervisor_api_call
+    from .app_supervisor_calls import _supervisor_api_call
 
     try:
         reply = await _supervisor_api_call(client, "/addons/self/info")
