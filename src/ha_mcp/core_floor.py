@@ -27,8 +27,8 @@ def core_floor_warning(version: Any) -> str | None:
         return None
     return (
         f"Home Assistant {version} is older than {MIN_HOME_ASSISTANT_VERSION}, the "
-        "oldest this ha-mcp release supports: some tools may fail. Update Home "
-        f"Assistant to {MIN_HOME_ASSISTANT_VERSION} or newer."
+        "oldest this ha-mcp release supports. Update Home Assistant to "
+        f"{MIN_HOME_ASSISTANT_VERSION} or newer."
     )
 
 
