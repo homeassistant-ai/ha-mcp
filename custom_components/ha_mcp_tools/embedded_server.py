@@ -82,7 +82,7 @@ from .dependency_diagnostics import (
 )
 from .embedded_listen import (
     DirectListener,
-    async_probe_loopback,
+    LoopbackProbe,
     default_host_origin_guard_off,
 )
 from .embedded_read_only import prepare_runtime_config
@@ -163,19 +163,20 @@ PENDING_PACKAGE_JOB_WAIT_SECONDS = 600.0
 MIN_EMBEDDED_SERVER_VERSION = "7.10.0"
 
 
+_FailureKind = Literal["package", "restart", "start", "token"]
+
+
 class EmbeddedServerError(Exception):
     """Raised when the in-process ha-mcp server could not be installed or started.
 
     ``kind`` classifies the failure so the caller can file the matching repair
     issue: ``"package"`` for a pip install / import failure, ``"token"`` when
     there is no usable Home Assistant credential (the message is the reason's
-    translation key), ``"start"`` for everything else (thread crash,
-    readiness timeout).
+    translation key), ``"restart"`` when the started server answers no request
+    (#3335), ``"start"`` for everything else (thread crash, readiness timeout).
     """
 
-    def __init__(
-        self, message: str, *, kind: Literal["package", "start", "token"] = "start"
-    ) -> None:
+    def __init__(self, message: str, *, kind: _FailureKind = "start") -> None:
         """Store the message and the failure ``kind``."""
         super().__init__(message)
         self.kind = kind
@@ -1671,6 +1672,7 @@ class EmbeddedServerManager:
         start = self._hass.loop.time()
         last_progress = start
         last_signature = self._progress_signature()
+        probe = LoopbackProbe(self._port)
         while True:
             if self._thread_exc is not None:
                 raise _worker_startup_failure(self._thread_exc)
@@ -1678,7 +1680,7 @@ class EmbeddedServerManager:
                 raise EmbeddedServerError(
                     "HA-MCP in-process server thread exited during startup."
                 )
-            if await self._async_server_ready():
+            if await self._async_server_ready(probe):
                 _LOGGER.info(
                     "HA-MCP in-process server is listening on %s:%d",
                     self._bind_host,
@@ -1712,18 +1714,15 @@ class EmbeddedServerManager:
         await self.async_stop()
         raise EmbeddedServerError(failure)
 
-    async def _async_server_ready(self) -> bool:
-        """Return True once this worker's uvicorn serves and loopback reaches it.
-
-        A loopback connect alone also succeeds when another process already
-        holds the port, which reported a dead server as running (#2915).
-        """
-        server = self._uv_server
-        return bool(server and server.started) and await self._async_probe_port()
-
-    async def _async_probe_port(self) -> bool:
-        """Return True if a loopback TCP connection to the server port succeeds."""
-        return await async_probe_loopback(self._port, READY_POLL_INTERVAL_SECONDS)
+    async def _async_server_ready(self, probe: LoopbackProbe) -> bool:
+        """Return True once this worker's uvicorn answers ``probe``."""
+        if not (self._uv_server and self._uv_server.started):
+            return False
+        answered = await probe.async_answered(self._hass)
+        if probe.failure is not None:
+            await self.async_stop()
+            raise EmbeddedServerError(probe.failure, kind="restart")
+        return answered
 
 
 # Worker threads that may still be executing their ha_mcp imports. Purging

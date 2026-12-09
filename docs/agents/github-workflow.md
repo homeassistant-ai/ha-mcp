@@ -363,8 +363,9 @@ manifests, then `uv lock`, which takes the new Core's requirement pins, then
 runtime packages Core pins only in `package_constraints.txt` (pydantic,
 httpx). Fast Checks compare the lock with that file on every pull request
 (they warn instead when the file is unreachable). Dependabot ignores the
-runtime dependencies Core pins exactly and the integration pins, since a bump
-of one would only fail that check or the unit tests.
+runtime dependencies Core pins exactly, the capped packages and the
+integration pins, since a bump of one would only fail that check, the caps
+or the unit tests.
 
 The dev webhook proxy's Python base digest update runs
 `python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh`,
@@ -372,7 +373,13 @@ which raises the dev app's version, as its version guard requires, and adds the
 release-notes entry; it commits only the dev `config.yaml`, `manifest.json`
 and `CHANGELOG.md`. The stable proxy's base moves only through promotion.
 
-Renovate moves those pins only to stable releases. `pr.yml`'s
+A separate rule moves `CAPS_CORE` in `scripts/sync_ha_image_caps.py` to
+the newest Core tag, betas included (`ignoreUnstable: false`, nightly `.dev`
+tags excluded), and runs that script, which caps the runtime packages that
+image ships at its versions and re-locks them
+([custom component](custom-component.md#dependencies-shared-with-core)).
+
+Renovate moves the dev group's Core pins only to stable releases. `pr.yml`'s
 `Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta
 Core from `beta.json`, installs that `homeassistant` and `pytest-homeassistant`
 with the integration requirements of its manifests over the locked
@@ -437,6 +444,19 @@ For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use
 `force` only when a release is required but no releasable commit has landed
 since the previous stable tag.
+
+When a release is due, `semver-release.yml`'s `Dependency caps follow stable
+Core` job fails the run while ha-mcp's dependency caps follow a Core other than
+the stable one the E2E lanes run
+([custom component](custom-component.md#dependencies-shared-with-core)). For
+a beta, release once that Core is out and Renovate has moved both pins to it.
+For stale caps, merge Renovate's `CAPS_CORE` update. An urgent release while
+the caps follow a beta first sets `CAPS_CORE` back to the stable Core and runs
+`scripts/sync_ha_image_caps.py` in a pull request. The job also fails while a
+cap is newer than the image of the `hacs.json` minimum ships: the release
+installs there too. Raise the minimum (with `MIN_EMBEDDED_HOME_ASSISTANT_VERSION`,
+`core_floor.py` and the app configs, which `test_component_metadata.py` keeps
+level) to a Core that ships the caps' versions.
 
 The Home Assistant app flavors and custom component have additional release
 rules in [Home Assistant apps](home-assistant-apps.md) and

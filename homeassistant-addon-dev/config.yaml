@@ -4,7 +4,7 @@ version: "9.5.0.dev3965"
 slug: "ha_mcp_dev"
 url: "https://github.com/homeassistant-ai/ha-mcp"
 # Level with hacs.json: Supervisor offers no install or update below it.
-homeassistant: "2026.12.0b0"
+homeassistant: "2026.12.1"
 stage: experimental
 arch:
   - aarch64

@@ -12,6 +12,7 @@ on:
       - scripts/vendor_websockets.py
       - scripts/vendor_fastmcp.py
       - scripts/sync_dev_integration_pins.py
+      - scripts/sync_ha_image_caps.py
       - scripts/check_ha_constraint_alignment.py
       - tests/renovate/**
   workflow_dispatch:

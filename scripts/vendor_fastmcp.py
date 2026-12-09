@@ -384,6 +384,15 @@ def _raise_floor(entry: str, floors: dict[str, Version]) -> tuple[str, str | Non
     declared = requirement_floor(requirement)
     if target is None or (declared is not None and declared >= target):
         return entry, None
+    caps = requirement.specifier
+    if (
+        len(caps)
+        and all(s.operator in {"<", "<="} for s in caps)
+        and caps.contains(target, prereleases=True)
+    ):
+        # A cap-only entry (the image caps) that admits the need; any floor
+        # sits in the package's separate ``>=`` entry, raised on its own.
+        return entry, None
     lows = [s for s in requirement.specifier if s.operator == ">="]
     others = [s for s in requirement.specifier if s.operator != ">="]
     raised_specifiers = SpecifierSet(

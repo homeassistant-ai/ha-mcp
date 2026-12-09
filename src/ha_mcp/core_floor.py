@@ -14,9 +14,8 @@ from .client.exceptions import HomeAssistantError
 
 logger = logging.getLogger(__name__)
 
-# Level with hacs.json (test_component_metadata.py): b0 lets the betas in.
-MIN_HOME_ASSISTANT_VERSION = "2026.12.0b0"
-_REQUIRED = "2026.12"
+# Level with hacs.json (test_component_metadata.py).
+MIN_HOME_ASSISTANT_VERSION = "2026.12.1"
 
 
 def core_floor_warning(version: Any) -> str | None:
@@ -27,9 +26,9 @@ def core_floor_warning(version: Any) -> str | None:
     except InvalidVersion:
         return None
     return (
-        f"Home Assistant {version} is older than {_REQUIRED}, which this ha-mcp "
-        "release requires: some tools fail, or skip checks Home Assistant "
-        f"{_REQUIRED} makes itself. Update Home Assistant to {_REQUIRED} or newer."
+        f"Home Assistant {version} is older than {MIN_HOME_ASSISTANT_VERSION}, the "
+        "oldest this ha-mcp release supports. Update Home Assistant to "
+        f"{MIN_HOME_ASSISTANT_VERSION} or newer."
     )
 
 

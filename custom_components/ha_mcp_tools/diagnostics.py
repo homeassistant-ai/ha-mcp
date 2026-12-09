@@ -46,6 +46,7 @@ from .const import (
     ENTRY_TYPE_SERVER,
     ENTRY_TYPE_TOOLS,
     ISSUE_PACKAGE_FAILED,
+    ISSUE_RESTART_NEEDED,
     ISSUE_START_FAILED,
     OPT_ENABLE_WEBHOOK,
     OPT_EXTERNAL_URL,
@@ -94,7 +95,7 @@ _SECRET_OPTION_KEYS = (
     OPT_WEBHOOK_ID_OVERRIDE,
     OPT_SECRET_PATH_OVERRIDE,
 )
-_STARTUP_ISSUE_IDS = (ISSUE_PACKAGE_FAILED, ISSUE_START_FAILED)
+_STARTUP_ISSUE_IDS = (ISSUE_PACKAGE_FAILED, ISSUE_RESTART_NEEDED, ISSUE_START_FAILED)
 # Credentials in a URL's userinfo, e.g. a pip index or tarball URL that never
 # reached the entry (pip echoes its index URLs in errors). Up to the last "@"
 # before the path, so a raw "@" in a password is covered. It does not stop at

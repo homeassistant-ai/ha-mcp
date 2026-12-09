@@ -303,6 +303,25 @@ def _hand_back_pip_cache_command(container_dir: str) -> str:
     )
 
 
+def _ha_install_command(wheel: str, constraints: str | None = None) -> str:
+    """Home Assistant's ``install_package`` command for ``wheel``.
+
+    A failed install retries without the image's extra index, as Core does
+    when that index fails. The image sets UV_NO_CACHE, which a mounted cache
+    has to lift.
+    """
+    mount = pip_cache_mount()
+    command = (
+        ("python3" if mount is None else "env -u UV_NO_CACHE python3")
+        + " -m uv pip install --quiet "
+        + ("--no-cache" if mount is None else f"--cache-dir {mount[1]}")
+        + " --index-strategy unsafe-first-match --upgrade "
+        + ("" if constraints is None else f'--constraint "{constraints}" ')
+        + wheel
+    )
+    return f"{{ {command} || env -u UV_EXTRA_INDEX_URL {command}; }}"
+
+
 def _build_ha_testcontainer(
     config_path: Path, embedded: bool, embedded_wheel_name: str | None
 ) -> DockerContainer:
@@ -414,7 +433,10 @@ def _build_ha_testcontainer(
         # ha-mcp pin above an image-shipped version forces a non-atomic
         # in-place replacement — interrupt it and the package is torn). The
         # snapshots land in the bind-mounted /config so the test reads them
-        # host-side.
+        # host-side. The install is Home Assistant's own command for the
+        # manifest's ha-mcp pin (util/package.py install_package): uv with
+        # --upgrade, so every package ha-mcp admits a newer version of moves
+        # (#3335), resolved the way Home Assistant resolves it.
         quoted_wheel = shlex.quote(f"/config/{embedded_wheel_name}")
         constraints_probe = (
             "HACONS=\"$(python3 -c 'import homeassistant, os; "
@@ -426,8 +448,8 @@ def _build_ha_testcontainer(
             f"{constraints_probe} && "
             f'if [ -f "$HACONS" ]; then '
             f'cp "$HACONS" /config/{EMBEDDED_HA_CONSTRAINTS_COPY} && '
-            f'pip install {cache_flags}--constraint "$HACONS" {quoted_wheel}; '
-            f"else pip install {cache_flags}{quoted_wheel}; fi && "
+            f"{_ha_install_command(quoted_wheel, constraints='$HACONS')}; "
+            f"else {_ha_install_command(quoted_wheel)}; fi && "
             f"pip list --format=freeze > /config/{EMBEDDED_FREEZE_AFTER}"
         )
         logger.info(

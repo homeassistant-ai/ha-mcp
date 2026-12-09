@@ -111,6 +111,28 @@ jobs:
             echo "No releasable changes since $LATEST_TAG"
           fi
 
+  # ha-mcp's dependency caps follow the newest Core, a beta while one is out
+  # (scripts/sync_ha_image_caps.py, #3335). A stable release must wait until
+  # that Core is stable: on the current stable it would make Home Assistant
+  # move shared packages under the modules it has loaded. This job fails the
+  # run (GitHub emails the failure) instead of releasing. It runs only when a
+  # release would, so a skipped week or a week without changes sends nothing.
+  caps-follow-stable:
+    name: Dependency caps follow stable Core
+    needs: check-changes
+    if: needs.check-changes.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.9"
+      - name: Refuse while the caps follow another Core
+        run: uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py --check-release
+
   # Validate Docker build before committing to a release
   validate-docker:
     name: Validate Docker Build
@@ -136,7 +158,7 @@ jobs:
 
   # Semantic versioning and release creation
   semantic-release:
-    needs: [check-changes, validate-docker]
+    needs: [check-changes, validate-docker, caps-follow-stable]
     if: needs.check-changes.outputs.has_changes == 'true'
     # This display name is load-bearing: sync-integration-mirror.yml's gate
     # matches the triggering run's jobs by this exact name to decide whether a

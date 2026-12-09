@@ -35,16 +35,15 @@ group and the e2e image share:
    only in ``package_constraints.txt`` (pydantic, httpx) is moved by
    ``--sync-lock``, which Renovate runs after it bumps the dev group's Core.
 
-Dependencies HA does not constrain at all are not managed here — renovate
-keeps them current, and the embedded-lane no-stomp guard
-(tests/src/e2e/workflows/embedded/test_embedded_no_stomp.py) still catches a
-collision with an image-shipped transitive package empirically.
+Packages HA does not pin exactly but its image ships are capped at the
+image's versions by scripts/sync_ha_image_caps.py, and the embedded-lane
+no-stomp guard (tests/src/e2e/workflows/embedded/test_embedded_no_stomp.py)
+fails when an eager install against the real image replaces any of them.
 
 Scope limit worth knowing: rules 1-2 read ``[project.dependencies]`` only;
 rule 3 covers the transitive packages HA pins exactly, for the image's Core
-only. A transitive package HA pins loosely, and every package at the
-hacs.json minimum, is the no-stomp guard's job, which diffs the real install against the
-real image.
+only. Transitive packages at the hacs.json minimum are unchecked; rules 1-2
+cover its direct dependencies.
 
 Usage:
     python scripts/check_ha_constraint_alignment.py --ha-version 2026.7.4

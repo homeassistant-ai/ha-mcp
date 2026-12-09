@@ -49,9 +49,10 @@ ENTRY_TYPE_SERVER = "server"
 TOOLS_ENTRY_TITLE = "HA-MCP File & YAML Tools"
 TOOLS_ENTRY_LEGACY_TITLE = "HA MCP Tools"
 SERVER_ENTRY_TITLE = "HA-MCP Server"
-# Level with the hacs.json minimum. b0 is the first 2026.12 release, so the
-# series' betas and release candidates install too.
-MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.0b0"
+# Level with the hacs.json minimum: no dependency cap is newer than this
+# Core's image ships (scripts/sync_ha_image_caps.py --check-release), so the
+# embedded install moves nothing under the modules Home Assistant has loaded.
+MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.1"
 
 # Allowed directories for file operations (relative to config dir).
 # "blueprints" is read-only BY DEFAULT — in ALLOWED_READ_DIRS but not
@@ -474,6 +475,9 @@ LLM_API_DOCS_URL = (
 # Repair-issue ids surfaced when server bring-up fails.
 ISSUE_PACKAGE_FAILED = "server_package_install_failed"
 ISSUE_START_FAILED = "server_start_failed"
+# Fixable repair issue: the started server answers no request because a package
+# it uses was replaced on disk under it (#3335). Its fix restarts Home Assistant.
+ISSUE_RESTART_NEEDED = "server_restart_needed"
 # Fixable repair issue: the server has no usable Home Assistant credential
 # (#2427). Its fix flow asks for an administrator's long-lived access token.
 ISSUE_TOKEN_NEEDED = "server_token_needed"

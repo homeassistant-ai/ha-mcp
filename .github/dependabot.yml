@@ -51,11 +51,6 @@ updates:
       # there is no narrower update-type that holds the line.
       # Drop this entry when tools_code.py is ported to the pool API.
       - dependency-name: "pydantic-monty"
-      # Held below 0.56 by the cap in pyproject.toml (reason there); 0.55.x
-      # patches still come through. Drop this entry with the cap.
-      - dependency-name: "uvicorn"
-        versions:
-          - ">=0.56"
       # Renovate moves the dev pin with the version the component installs
       # (custom_components/ha_mcp_tools/card_runtime.py) in one update; a
       # Dependabot bump of the dev pin alone would only fail the unit tests.
@@ -127,6 +122,50 @@ updates:
       - dependency-name: "zha-quirks"
       - dependency-name: "zwave-js-server-python"
       # core-integration-pins:end
+      # Capped at the versions the image of Core CAPS_CORE ships; Renovate
+      # moves CAPS_CORE and scripts/sync_ha_image_caps.py rewrites the block.
+      # ha-image-caps:start
+      - dependency-name: "annotated-types"
+      - dependency-name: "authlib"
+      - dependency-name: "cachetools"
+      - dependency-name: "certifi"
+      - dependency-name: "click"
+      - dependency-name: "colorama"
+      - dependency-name: "dnspython"
+      - dependency-name: "docstring-parser"
+      - dependency-name: "idna"
+      - dependency-name: "jaraco-classes"
+      - dependency-name: "jaraco-context"
+      - dependency-name: "jaraco-functools"
+      - dependency-name: "jeepney"
+      - dependency-name: "joserfc"
+      - dependency-name: "jsonschema"
+      - dependency-name: "jsonschema-specifications"
+      - dependency-name: "keyring"
+      - dependency-name: "markdown-it-py"
+      - dependency-name: "mdurl"
+      - dependency-name: "more-itertools"
+      - dependency-name: "opentelemetry-api"
+      - dependency-name: "packaging"
+      - dependency-name: "platformdirs"
+      - dependency-name: "psutil"
+      - dependency-name: "pycparser"
+      - dependency-name: "pydantic-settings"
+      - dependency-name: "pygments"
+      - dependency-name: "python-dotenv"
+      - dependency-name: "python-multipart"
+      - dependency-name: "referencing"
+      - dependency-name: "rich"
+      - dependency-name: "rpds-py"
+      - dependency-name: "secretstorage"
+      - dependency-name: "socksio"
+      - dependency-name: "sse-starlette"
+      - dependency-name: "starlette"
+      - dependency-name: "typing-extensions"
+      - dependency-name: "typing-inspection"
+      - dependency-name: "tzdata"
+      - dependency-name: "uvicorn"
+      # ha-image-caps:end
     groups:
       # Group dev dependencies together
       dev-dependencies:

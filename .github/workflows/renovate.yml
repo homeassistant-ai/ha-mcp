@@ -108,8 +108,8 @@ jobs:
         env:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           RENOVATE_REPOSITORIES: ${{ github.repository }}
-          # Only these isolated generators, the integration pin sync, the lock
-          # refresh and the dev webhook proxy version bump may run; they cannot
-          # invoke a shell.
-          RENOVATE_ALLOWED_COMMANDS: '["^python3 -I scripts/vendor_websockets\\.py$", "^uv run --no-project --with packaging python -I scripts/vendor_fastmcp\\.py$", "^uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins\\.py$", "^uv lock$", "^uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment\\.py --sync-lock$", "^python3 -I scripts/webhook_proxy_sync\\.py --direction bump --bump dev --base-image-refresh$"]'
+          # Only these isolated generators, the integration pin sync, the image
+          # caps sync, the lock refresh and the dev webhook proxy version bump
+          # may run; they cannot invoke a shell.
+          RENOVATE_ALLOWED_COMMANDS: '["^python3 -I scripts/vendor_websockets\\.py$", "^uv run --no-project --with packaging python -I scripts/vendor_fastmcp\\.py$", "^uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins\\.py$", "^uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps\\.py$", "^uv lock$","^uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment\\.py --sync-lock$", "^python3 -I scripts/webhook_proxy_sync\\.py --direction bump --bump dev --base-image-refresh$"]'
           RENOVATE_ALLOW_SHELL_EXECUTOR_FOR_POST_UPGRADE_COMMANDS: "false"

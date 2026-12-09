@@ -14,6 +14,7 @@ from .const import (
     DATA_REINSTALL_REQUESTED,
     ISSUE_LEGACY_OAUTH_RESTART,
     ISSUE_PACKAGE_FAILED,
+    ISSUE_RESTART_NEEDED,
     ISSUE_STORE_RECORDS_CONFLICT,
     ISSUE_TOKEN_NEEDED,
 )
@@ -22,8 +23,13 @@ from .const import (
 _ADMIN_TOKEN = DATA_ADMIN_TOKEN
 
 
-class LegacyOAuthRestartRepairFlow(RepairsFlow):
-    """Confirm and apply a legacy OAuth change by restarting Home Assistant."""
+class RestartRepairFlow(RepairsFlow):
+    """Restart Home Assistant: applies a legacy OAuth change, or settles a
+    package replaced under the in-process server (#3335)."""
+
+    def __init__(self, detail: str = "") -> None:
+        """Remember the failure to show, if the repair names one."""
+        self._detail = detail
 
     async def async_step_init(
         self, user_input: dict[str, str] | None = None
@@ -51,6 +57,7 @@ class LegacyOAuthRestartRepairFlow(RepairsFlow):
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema({}),
+            description_placeholders={"detail": self._detail} if self._detail else None,
         )
 
 
@@ -207,7 +214,9 @@ async def async_create_fix_flow(
             str(data.get("entry_id", "")), str(data.get("detail", ""))
         )
     if issue_id == ISSUE_LEGACY_OAUTH_RESTART:
-        return LegacyOAuthRestartRepairFlow()
+        return RestartRepairFlow()
+    if issue_id == ISSUE_RESTART_NEEDED:
+        return RestartRepairFlow(str(data.get("detail", "")))
     if issue_id == ISSUE_STORE_RECORDS_CONFLICT:
         return StoreRecordsRepairFlow()
     raise ValueError(f"no fix flow for repair issue {issue_id!r}")

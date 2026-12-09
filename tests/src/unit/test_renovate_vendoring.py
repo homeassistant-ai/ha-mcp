@@ -16,6 +16,7 @@ _FASTMCP_COMMAND = (
 )
 _LOCK_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock"
 _PIN_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py"
+_CAPS_SYNC_COMMAND = "uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py"
 
 
 class _Hook(NamedTuple):
@@ -116,6 +117,7 @@ def test_vendored_fastmcp_packages_update_together() -> None:
         _LOCK_SYNC_COMMAND + " --extra",
         "uv run --no-project --with packaging python -I scripts/other.py",
         _PIN_SYNC_COMMAND + " --extra",
+        _CAPS_SYNC_COMMAND + " --extra",
     ],
 )
 def test_a_variant_of_a_post_upgrade_command_is_not_authorized(command: str) -> None:
@@ -139,6 +141,7 @@ def test_every_configured_post_upgrade_command_is_authorized() -> None:
         _WEBSOCKETS_COMMAND,
         _FASTMCP_COMMAND,
         _PIN_SYNC_COMMAND,
+        _CAPS_SYNC_COMMAND,
         "uv lock",
         _LOCK_SYNC_COMMAND,
     } <= set(commands)
@@ -160,3 +163,56 @@ def test_core_bump_syncs_integration_pins_before_it_locks() -> None:
     assert {"pyproject.toml", ".github/dependabot.yml", "uv.lock"} <= set(
         tasks["fileFilters"]
     )
+
+
+def _caps_rule() -> tuple[dict, dict]:
+    config, _ = _configuration()
+    manager = next(
+        m
+        for m in config["customManagers"]
+        if r"/^scripts/sync_ha_image_caps\.py$/" in m["managerFilePatterns"]
+    )
+    rule = next(
+        r
+        for r in config["packageRules"]
+        if r.get("matchFileNames") == ["scripts/sync_ha_image_caps.py"]
+    )
+    return manager, rule
+
+
+@pytest.mark.parametrize("version", ["2026.12.1", "2027.1.0b0", "2027.1.0b12"])
+def test_the_caps_follow_a_core_beta_as_well_as_a_stable_release(version: str) -> None:
+    """Master is ready for the next stable on its release day only if the caps
+    move to each beta: the manager reads a beta pin, and the rule offers betas
+    (Renovate leaves pre-releases out by default)."""
+    manager, rule = _caps_rule()
+    script = (_ROOT / "scripts/sync_ha_image_caps.py").read_text(encoding="utf-8")
+    pinned = re.sub(r'CAPS_CORE = "[^"]+"', f'CAPS_CORE = "{version}"', script)
+    found = [m for p in manager["matchStrings"] if (m := re.search(_js(p), pinned))]
+    assert [m["currentValue"] for m in found] == [version]
+    assert rule["ignoreUnstable"] is False
+    assert re.search(_js(rule["allowedVersions"].strip("/")), version)
+
+
+def test_the_caps_never_follow_a_nightly_dev_build() -> None:
+    _, rule = _caps_rule()
+    assert not re.search(
+        _js(rule["allowedVersions"].strip("/")), "2027.2.0.dev20270105"
+    )
+
+
+def test_the_caps_core_bump_regenerates_the_caps() -> None:
+    _, rule = _caps_rule()
+    tasks = rule["postUpgradeTasks"]
+    assert tasks["commands"] == [_CAPS_SYNC_COMMAND]
+    assert set(tasks["fileFilters"]) == {
+        "pyproject.toml",
+        ".github/dependabot.yml",
+        "uv.lock",
+    }
+    assert "minimumReleaseAge" not in rule
+
+
+def _js(pattern: str) -> str:
+    """A Renovate (JavaScript) pattern in Python's syntax: named groups."""
+    return pattern.replace("(?<", "(?P<")

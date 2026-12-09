@@ -50,13 +50,20 @@ The bring-up runs in the background, so it never delays Home Assistant startup.
 
 ## Requirements
 
-December prereleases meet the 2026.12 minimum. Of the versions that meet it,
-the current stable release is supported, and the next beta while one is out.
+The minimum is Home Assistant 2026.12.1. Of the versions that meet it, the
+current stable release is supported, and the next beta while one is out.
+Update ha-mcp with Home Assistant: each ha-mcp release follows the newest Core.
+Until ha-mcp is updated after a Home Assistant update, the in-process server
+can need one more restart, or fail to load. When the minimum moves up, an
+older Home Assistant stops getting ha-mcp updates until it is updated.
 
-- **The Marketplace installs the component only on Home Assistant 2026.12 or
-  newer** (`hacs.json`), and Supervisor installs and updates the app only
-  there. A manual copy on an older release fails to load: the component
-  imports Core APIs that arrive in 2026.12.
+- **The Marketplace installs the component only on Home Assistant 2026.12.1
+  or newer** (`hacs.json`), and Supervisor installs and updates the app only
+  there. On 2026.12.0, its install would replace uvicorn under Core's loaded
+  MCP integrations (#3335), so the in-process server refuses to start there:
+  update Home Assistant to 2026.12.1, then reload the integration. A manual
+  copy on a release before 2026.12 fails to load: the component imports Core
+  APIs that arrive in 2026.12.
 
 Older Core releases also constrain other dependencies to versions that cannot
 run current `ha-mcp` servers.
