@@ -278,7 +278,7 @@ jobs:
       # job's container image tag (group "uv"), so both move in one Renovate
       # PR and cannot drift apart.
       if: success() || failure()
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
         version: "0.13.11"
@@ -454,7 +454,7 @@ jobs:
         persist-credentials: false
 
     - name: Setup Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "22"
@@ -525,7 +525,7 @@ jobs:
         submodules: true
 
     - name: Set up Node.js
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "24"
@@ -722,7 +722,7 @@ jobs:
 
     - name: Set up Node.js
       if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "24"
@@ -808,7 +808,7 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
         version: "0.13.11"
@@ -917,7 +917,7 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
         version: "0.13.11"
@@ -1029,7 +1029,7 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
         version: "0.13.11"
@@ -1109,7 +1109,7 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
         version: "0.13.11"
