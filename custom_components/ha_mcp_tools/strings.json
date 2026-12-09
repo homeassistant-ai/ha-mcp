@@ -130,6 +130,17 @@
             "title": "The HA-MCP in-process server failed to start",
             "description": "The HA-MCP in-process server could not be started inside Home Assistant:\n\n{detail}\n\nCheck the Home Assistant logs, then reload the integration (or fix the underlying problem and reload) to retry."
         },
+        "server_restart_needed": {
+            "title": "Restart Home Assistant to start the HA-MCP in-process server",
+            "fix_flow": {
+                "step": {
+                    "confirm": {
+                        "title": "Restart Home Assistant?",
+                        "description": "{detail}\n\nClick **Submit** to restart now."
+                    }
+                }
+            }
+        },
         "server_package_install_failed": {
             "title": "The HA-MCP in-process server package could not be installed",
             "fix_flow": {

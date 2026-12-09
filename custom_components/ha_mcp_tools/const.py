@@ -475,6 +475,9 @@ LLM_API_DOCS_URL = (
 # Repair-issue ids surfaced when server bring-up fails.
 ISSUE_PACKAGE_FAILED = "server_package_install_failed"
 ISSUE_START_FAILED = "server_start_failed"
+# Fixable repair issue: the started server answers no request because a package
+# it uses was replaced on disk under it (#3335). Its fix restarts Home Assistant.
+ISSUE_RESTART_NEEDED = "server_restart_needed"
 # Fixable repair issue: the server has no usable Home Assistant credential
 # (#2427). Its fix flow asks for an administrator's long-lived access token.
 ISSUE_TOKEN_NEEDED = "server_token_needed"

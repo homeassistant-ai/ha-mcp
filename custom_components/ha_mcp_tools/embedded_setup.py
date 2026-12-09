@@ -42,6 +42,7 @@ from .const import (
     ISSUE_COMPONENT_OUTDATED,
     ISSUE_LEGACY_OAUTH_RESTART,
     ISSUE_PACKAGE_FAILED,
+    ISSUE_RESTART_NEEDED,
     ISSUE_START_FAILED,
     ISSUE_TOKEN_NEEDED,
     OPT_BIND_HOST,
@@ -67,7 +68,12 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _NOTIFICATION_ID = "ha_mcp_tools_server_connect"
-_ISSUE_IDS = (ISSUE_PACKAGE_FAILED, ISSUE_START_FAILED, ISSUE_TOKEN_NEEDED)
+_ISSUE_IDS = (
+    ISSUE_PACKAGE_FAILED,
+    ISSUE_RESTART_NEEDED,
+    ISSUE_START_FAILED,
+    ISSUE_TOKEN_NEEDED,
+)
 
 
 async def async_bring_up_server(
@@ -504,6 +510,7 @@ def _async_update_legacy_oauth_issue(hass: HomeAssistant, restart_needed: bool) 
 
 _ISSUE_BY_KIND = {
     "package": ISSUE_PACKAGE_FAILED,
+    "restart": ISSUE_RESTART_NEEDED,
     "start": ISSUE_START_FAILED,
 }
 
@@ -515,10 +522,11 @@ def _create_issue(
 
     Exhaustive lookup on purpose: an unknown kind is a coding error and must
     raise here rather than silently filing the wrong user-facing repair issue.
-    A package failure is fixable: its fix flow reinstalls the server.
+    A package failure is fixable: its fix flow reinstalls the server. A
+    restart failure's fix flow restarts Home Assistant.
     """
     issue_id = _ISSUE_BY_KIND[kind]
-    if kind == "package":
+    if kind in ("package", "restart"):
         ir.async_create_issue(
             hass,
             DOMAIN,

@@ -36,6 +36,7 @@ from custom_components.ha_mcp_tools.const import (
     DOMAIN,
     ISSUE_LEGACY_OAUTH_RESTART,
     ISSUE_PACKAGE_FAILED,
+    ISSUE_RESTART_NEEDED,
     ISSUE_STORE_RECORDS_CONFLICT,
     ISSUE_TOKEN_NEEDED,
 )
@@ -193,6 +194,35 @@ def test_legacy_oauth_repair_catalog_has_fix_flow(catalog_path: str) -> None:
     confirm = issue["fix_flow"]["step"]["confirm"]
     assert confirm["title"]
     assert confirm["description"]
+
+
+# --- server_restart_needed (#3335): a package replaced under the server -------
+
+
+async def test_restart_repair_names_the_failure_then_restarts(
+    hass: HomeAssistant,
+    flows: RepairsFlowManager,
+    stop: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    opened = await _open(
+        flows, hass, ISSUE_RESTART_NEEDED, {"detail": "changed: uvicorn 0.56.0"}
+    )
+    assert opened["step_id"] == "confirm"
+    assert "uvicorn 0.56.0" in opened["description_placeholders"]["detail"]
+    stop.assert_not_awaited()
+
+    result = await _answer(flows, opened, {})
+
+    assert result["type"] == "create_entry"
+    stop.assert_awaited_once_with(hass, True)
+    assert _issue(issue_registry, ISSUE_RESTART_NEEDED) is None
+
+
+@pytest.mark.parametrize("catalog_path", CATALOGS)
+def test_restart_repair_catalog_shows_the_failure(catalog_path: str) -> None:
+    issue = _catalog(catalog_path)["issues"]["server_restart_needed"]
+    assert "{detail}" in issue["fix_flow"]["step"]["confirm"]["description"]
 
 
 # --- server_token_needed (#2427): replace the server's credential --------------
