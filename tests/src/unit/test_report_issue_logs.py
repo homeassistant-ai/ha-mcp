@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 from aiohttp import web
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.bug_report_redaction import sanitize_log_text
@@ -20,7 +22,9 @@ from ha_mcp.utils.usage_logger import log_tool_call
 
 from ._bug_report_core import JWT, record_startup_log, serve_supervisor
 from ._bug_report_core import write_error_log as write_error_log
+from ._command_faults import before_handling
 from ._core_client import refused_url
+from ._log_tool_calls import set_up_core_logs
 from ._report_issue import report_issue, report_line
 
 # A secret path in the shape the server generates for its connect URL.
@@ -93,6 +97,80 @@ class TestHomeAssistantLog:
         assert report["core_error_log"] == ""
         assert "Home Assistant Error Log" not in report["formatted_report"]
         assert "Home Assistant Error Log" not in report["issue_body"]
+
+
+class TestComponentLog:
+    async def test_the_component_and_its_server_get_their_own_section(
+        self,
+        write_error_log: Callable[[str], None],
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+    ) -> None:
+        """A busy home-assistant.log pushes the component's lines out of the
+        Home Assistant Error Log window; Core keeps the lines of the
+        component's package and of the ha_mcp logger its manifest names,
+        each under its own heading."""
+        await set_up_core_logs(hass)
+        write_error_log(
+            "2026-11-12 10:00:01.000 ERROR (MainThread) "
+            "[custom_components.ha_mcp_tools] COMPONENT_LINE\n"
+            "2026-11-12 10:00:02.000 ERROR (MainThread) "
+            "[ha_mcp.server] SERVER_LINE\n"
+            "2026-11-12 10:00:03.000 ERROR (MainThread) "
+            "[homeassistant.components.other] OTHER_LINE\n"
+        )
+
+        report = await report_issue(component_core_client)
+
+        log = report["component_log"]
+        assert "COMPONENT_LINE" in log
+        assert "SERVER_LINE" in log
+        assert "OTHER_LINE" not in log
+        for surface in ("formatted_report", "issue_body"):
+            # The component's section is the last log section on both surfaces.
+            section = report[surface].split("HA-MCP Component Log", 1)[1]
+            assert "COMPONENT_LINE" in section
+            assert "OTHER_LINE" not in section
+
+    async def test_without_the_component_there_is_no_section(
+        self, write_error_log: Callable[[str], None], core_client: HomeAssistantClient
+    ) -> None:
+        """The report asks only the component for Core's per-integration
+        lines; without it they stay in the Home Assistant Error Log section."""
+        write_error_log(
+            "2026-11-12 10:00:01.000 ERROR (MainThread) "
+            "[custom_components.ha_mcp_tools] COMPONENT_LINE\n"
+        )
+
+        report = await report_issue(core_client)
+
+        assert "COMPONENT_LINE" in report["core_error_log"]
+        assert report["component_log"] == ""
+        assert "HA-MCP Component Log" not in report["issue_body"]
+
+    async def test_a_component_that_fails_the_read_says_so(
+        self,
+        write_error_log: Callable[[str], None],
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+    ) -> None:
+        """An installed component that fails is an error, not an absent
+        section the reader cannot tell from a quiet log."""
+        await set_up_core_logs(hass)
+        write_error_log(
+            "2026-11-12 10:00:01.000 ERROR (MainThread) "
+            "[custom_components.ha_mcp_tools] COMPONENT_LINE\n"
+        )
+
+        def _fail(msg: dict[str, Any]) -> None:
+            raise HomeAssistantError("backlog unreadable")
+
+        with before_handling(hass, "ha_mcp_tools/core_log_window", _fail):
+            report = await report_issue(component_core_client)
+
+        assert "backlog unreadable" in report["component_log"]
+        assert "COMPONENT_LINE" not in report["component_log"]
+        assert "HA-MCP Component Log" in report["issue_body"]
 
 
 class TestAddOnLog:

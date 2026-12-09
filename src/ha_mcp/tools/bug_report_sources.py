@@ -1,5 +1,6 @@
 """Best-effort collectors for ha_report_issue: logs, this instance's own
-identifiers, and Home Assistant's install facts. None of them raises."""
+identifiers, Home Assistant's install facts and the component's server-entry
+status. None of them raises."""
 
 import asyncio
 import contextlib
@@ -17,7 +18,9 @@ from ..client.supervisor_client import make_supervisor_httpx_client
 from ..config import get_global_settings
 from .bug_report_redaction import KnownIdentifiers, sanitize_log_text
 from .coercion import ANSI_ESCAPE_RE
+from .component_api import get_component_caps
 from .core_log_reader import core_log_window
+from .diagnostics_helpers import fetch_integration_diagnostics
 from .helpers import get_connected_ws_client
 
 logger = logging.getLogger(__name__)
@@ -90,29 +93,41 @@ async def _fetch_addon_logs() -> str:
     return ""
 
 
-async def _fetch_core_error_log(client: Any) -> str:
+async def _fetch_core_error_log(client: Any, integration: str | None = None) -> str:
     """Fetch the Home Assistant error log (home-assistant.log) via the client.
 
     Read through the shared component window when available. Without it the
     read goes to Core's public logging APIs, and the report opens with a
     bracketed notice saying so.
 
+    ``integration`` keeps only the lines of that integration's package and of
+    the loggers its manifest names. ha-mcp asks only the component for that
+    filter, so without one this returns "". An installed component that fails
+    the read is an error: the text is then a bracketed notice saying why.
+
     Best-effort: returns sanitized text (last ``_CORE_LOG_MAX_CHARS`` chars of a
     ``_CORE_LOG_WINDOW_LINES`` window, with a truncation marker prepended) or an
-    empty string on any failure, so a log-fetch problem never breaks the
-    bug-report path.
+    empty string on any failure of the unfiltered read, so a log-fetch problem
+    never breaks the bug-report path.
     """
     try:
-        page = await core_log_window(client, lines=_CORE_LOG_WINDOW_LINES)
+        if integration and await get_component_caps(client) is None:
+            return ""
+        page = await core_log_window(
+            client, lines=_CORE_LOG_WINDOW_LINES, integration=integration
+        )
     except Exception as e:  # noqa: BLE001
         # Broad by design — the bug-report path must stay robust whatever the
         # client raises (auth, role, connection, transport). Logged at INFO so
         # a missing error log is visible without alarming on a routine 403.
         logger.info(
-            "Could not fetch HA error log for bug report: %s (%s)",
+            "Could not fetch HA error log%s for bug report: %s (%s)",
+            f" for {integration}" if integration else "",
             e,
             type(e).__name__,
         )
+        if integration:
+            return f"[The component did not serve its log lines: {sanitize_log_text(str(e))}]"
         return ""
 
     notice = f"[{page.warning}]\n" if page.warning else ""
@@ -281,6 +296,69 @@ async def fetch_ha_install(client: Any) -> dict[str, Any] | None:
         if ws_client is not None:
             with contextlib.suppress(Exception):
                 await ws_client.disconnect()
+
+
+async def read_server_entry_status(client: Any, webhook_auth: str | None) -> str | None:
+    """Describe the in-process "HA-MCP Server" entry, best-effort.
+
+    Core's entry rows do not say which ``ha_mcp_tools`` entry is the server
+    entry; the component's "Download diagnostics" file does, and a found server
+    entry gets ``webhook_auth`` appended. When the file is not served or lists
+    no entries, Core's rows are listed unclassified (title and state). None
+    when ``config_entries/get`` fails; the report must not break. Call it
+    inside ``known_identifiers_scope``: the line is sanitized.
+    """
+    try:
+        response = await client.send_websocket_message(
+            {"type": "config_entries/get", "domain": "ha_mcp_tools"}
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.info("Server-entry status probe failed: %s", e)
+        return None
+    if not isinstance(response, dict) or not response.get("success"):
+        return None
+    rows = response.get("result")
+    if not isinstance(rows, list):
+        return None
+    if not rows:
+        return "not added"
+    # Any entry's file describes every entry of the component. Core serves it
+    # once the domain is loaded, whatever the entries' states (failed ones
+    # included); when the domain never loaded (every entry disabled at startup)
+    # or the diagnostics component is absent, the rows below are listed instead.
+    download = await fetch_integration_diagnostics(
+        client, rows[0].get("entry_id"), timeout_seconds=10.0, data_path="data.entries"
+    )
+    entries = download.get("data")
+    if not isinstance(entries, list):
+        listed = ", ".join(
+            f'"{row.get("title")}" ({_entry_state(row)})' for row in rows
+        )
+        error = download.get("error")
+        cause = (
+            f"Core did not serve the component's diagnostics file: {error}"
+            if error
+            else "the component's diagnostics file lists no entries"
+        )
+        return sanitize_log_text(f"not identified ({cause}): {listed}")
+    servers = [
+        e for e in entries if isinstance(e, dict) and e.get("entry_type") == "server"
+    ]
+    if not servers:
+        return "not added"
+    status = sanitize_log_text(", ".join(f"added ({_entry_state(e)})" for e in servers))
+    if webhook_auth:
+        status += f", webhook auth: {webhook_auth}"
+    return status
+
+
+def _entry_state(entry: dict[str, Any]) -> str:
+    """A config entry's state, with its reason when it has one: scrubbed of
+    stored secrets by the component in its file, Core's raw text in Core's
+    rows. The caller sanitizes the line either way."""
+    state = str(entry.get("state") or "unknown state")
+    reason = entry.get("reason")
+    return f"{state}: {reason}" if reason else state
 
 
 def detect_platform() -> dict[str, str]:
