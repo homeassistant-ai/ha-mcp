@@ -130,6 +130,7 @@ class TestComponentLog:
             # The component's section is the last log section on both surfaces.
             section = report[surface].split("HA-MCP Component Log", 1)[1]
             assert "COMPONENT_LINE" in section
+            assert "SERVER_LINE" in section
             assert "OTHER_LINE" not in section
 
     async def test_without_the_component_there_is_no_section(
@@ -155,7 +156,8 @@ class TestComponentLog:
         component_core_client: HomeAssistantClient,
     ) -> None:
         """An installed component that fails is an error, not an absent
-        section the reader cannot tell from a quiet log."""
+        section the reader cannot tell from a quiet log; the error's text is
+        scrubbed like the log."""
         await set_up_core_logs(hass)
         write_error_log(
             "2026-11-12 10:00:01.000 ERROR (MainThread) "
@@ -163,12 +165,13 @@ class TestComponentLog:
         )
 
         def _fail(msg: dict[str, Any]) -> None:
-            raise HomeAssistantError("backlog unreadable")
+            raise HomeAssistantError(f"backlog unreadable, token {JWT}")
 
         with before_handling(hass, "ha_mcp_tools/core_log_window", _fail):
             report = await report_issue(component_core_client)
 
         assert "backlog unreadable" in report["component_log"]
+        assert "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" not in report["component_log"]
         assert "COMPONENT_LINE" not in report["component_log"]
         assert "HA-MCP Component Log" in report["issue_body"]
 
