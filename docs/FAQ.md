@@ -578,6 +578,16 @@ Keep **Authentication mode** on `ha_auth` — Copilot CLI registers automaticall
 
 The legacy fallback is the same self-hosted authorization path used for [Google Gemini Spark](#google-gemini-spark-legacy-mode-is-verified-ha_auth-expected), which can also use it as a fallback.
 
+### Claude Code: `ha_auth` OAuth fails after browser sign-in on a LAN `http://` URL
+
+When Home Assistant is only reachable over plain `http://` on a local network address (such as `http://192.168.x.x:8123/api/webhook/<id>`), Claude Code completes the browser sign-in redirect (`Returning code verifier`) and then fails client-side during token exchange (often logged as minified error `Hc` / `Refusing to send credentials to non-https token endpoint`), with no request reaching Home Assistant and no refresh token created in your profile.
+
+The MCP TypeScript SDK enforces HTTPS on OAuth `token_endpoint` URLs and exempts only loopback hosts (`localhost`, `127.0.0.1`, `::1`).
+
+- **Keep plain HTTP on your LAN:** Switch **Authentication mode** to **Secret webhook URL (`none`)** in the **HA-MCP Server** options — no OAuth token exchange runs, so plain `http://` works directly.
+- **Use `ha_auth` directly:** Expose Home Assistant over **HTTPS** (Home Assistant Cloud / Nabu Casa, a TLS reverse proxy, Cloudflare Tunnel, or Tailscale HTTPS).
+- **Use `ha_auth` without TLS via SSH tunnel:** Forward the port to loopback (`ssh -N -L 8123:127.0.0.1:8123 <user>@<ha-lan-ip>`) and connect Claude Code to `http://127.0.0.1:8123/api/webhook/<id>`.
+
 ### Test ha-mcp without configuring a client
 
 Before setting up a client, you can run a quick smoke test against the public demo server to confirm `uvx` is installed and ha-mcp launches correctly:

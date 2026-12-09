@@ -464,6 +464,17 @@ The in-process server offers three authentication postures, chosen with the
   its own administrator token, so a non-admin login is refused rather than
   silently granted admin-equivalent control. There is no separate password or
   credential to manage — it is your existing Home Assistant admin login.
+
+  **HTTPS or loopback required:** Standard MCP client SDKs (including Claude
+  Code) require the OAuth `token_endpoint` to use `https://`, allowing plain
+  `http://` only on loopback hosts (`localhost`, `127.0.0.1`, `::1`).
+  Connecting to `ha_auth` over plain `http://` on a LAN IP (such as
+  `http://192.168.x.x:8123`) fails client-side (`Refusing to send credentials
+  to non-https token endpoint`) before any token request reaches Home
+  Assistant, even after the browser sign-in succeeds. Over plain HTTP on a
+  local network, use `none` (the secret webhook URL) or tunnel to `localhost`
+  over SSH; expose Home Assistant over HTTPS (Nabu Casa or a TLS reverse
+  proxy) to use `ha_auth` directly.
 - **`legacy`: a self-hosted OAuth server with a static Client ID + Secret.** For
   clients that need a credential to paste (`ha_auth` also serves
   Google Gemini Spark and GitHub Copilot CLI, so this is a fallback). The
