@@ -261,7 +261,7 @@ def _parents(
             for marker in markers:
                 if (parent, marker) not in parents.setdefault(child, []):
                     parents[child].append((parent, marker))
-            if markers and child not in seen:
+            if child not in seen:
                 seen.add(child)
                 pending.append(child)
     return parents
@@ -408,7 +408,7 @@ def held_exactly(
         for dep, dep_version in exact_requirements(
             requires_dist(name, version)
         ).items():
-            if dep in names and dep not in held:
+            if dep not in held:
                 held.add(dep)
                 todo.append((dep, dep_version))
     return held
