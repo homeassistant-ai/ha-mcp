@@ -179,11 +179,17 @@ class TestRefusals:
     async def test_unknown_entry_is_unavailable(
         self, core_client: HomeAssistantClient, diagnosed: Diagnosed
     ) -> None:
+        """Core answers the same bare 404 for an unknown entry and for an entry
+        whose integration has not been set up (its diagnostics platform
+        registers only then); the refusal names each common cause, not a wrong id
+        only."""
         result = await fetch_integration_diagnostics(core_client, "missing_entry")
 
         assert result["config_entry_id"] == "missing_entry"
         assert "Diagnostics not available" in result["error"]
-        assert "config entry" in result["error"]
+        assert "Core has no such config entry," in result["error"]
+        assert "has not been set up since Home Assistant started" in result["error"]
+        assert "provides no config entry diagnostics" in result["error"]
         assert "ha_get_integration" in result["error"]
 
     async def test_unknown_device_names_the_device(
@@ -192,6 +198,10 @@ class TestRefusals:
         result = await _fetch(core_client, diagnosed, device_id="dev_xyz")
 
         assert "Diagnostics not available for this device" in result["error"]
+        assert (
+            "Core has no such config entry or no such device on that entry"
+            in (result["error"])
+        )
 
     async def test_banned_host_names_proxy_or_ip_ban(
         self, hass: HomeAssistant, core_client: HomeAssistantClient

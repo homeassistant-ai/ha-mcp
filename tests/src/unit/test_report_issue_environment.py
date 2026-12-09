@@ -15,9 +15,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
+from homeassistant.core_config import async_process_ha_core_config
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components import ha_mcp_tools
 from custom_components.ha_mcp_tools.const import COMPONENT_VERSION, DOMAIN
 from ha_mcp import __version__
 from ha_mcp._vendor import websockets as vendored_websockets
@@ -192,7 +195,8 @@ async def _tools_absent_server_added(hass: HomeAssistant) -> None:
 
 async def _tools_set_up_server_not_added(hass: HomeAssistant) -> None:
     await set_up_tools_entry(hass)
-    # The pre-#1853 tools-entry title an unloaded legacy entry may carry.
+    # An unloaded legacy entry without an entry_type marker counts as a tools
+    # entry, not a server entry.
     MockConfigEntry(domain=DOMAIN, title="HA MCP Tools").add_to_hass(hass)
 
 
@@ -219,12 +223,13 @@ async def _old_tools_renamed_entry(hass: HomeAssistant) -> None:
             "not added",
             id="server-entry-not-added",
         ),
-        # A renamed entry cannot be classified by title: it is listed, not
-        # wrongly reported as "not added".
+        # The component's file names the entry type, so a renamed tools
+        # entry still reads as the tools entry. Only the services are aged
+        # here: a real pre-0.5.0 component serves no diagnostics file.
         pytest.param(
             _old_tools_renamed_entry,
             "set up, but the component is pre-0.5.0",
-            'not identified — unrecognized ha_mcp_tools entries: "My Renamed Entry" (loaded)',
+            "not added",
             id="old-component-renamed-entry",
         ),
     ],
@@ -241,6 +246,7 @@ async def test_both_component_entries_are_named_next_to_each_other(
     or an add-on install that also added the server entry, must each be
     readable from the report next to Installation Method."""
     assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, "diagnostics", {})
     replace_server(monkeypatch)
     await set_up(hass)
 
@@ -249,6 +255,68 @@ async def test_both_component_entries_are_named_next_to_each_other(
     assert report_line(report, "File & YAML Tools entry").startswith(tools_line)
     assert report_line(report, "In-process Server entry") == server_line
     assert f"- **In-process Server entry:** {server_line}\n" in report["issue_body"]
+
+
+async def _failed_server_entry(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A server entry Core failed to set up, with a reason naming the
+    instance's own internal URL host."""
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, "network", {})
+    await async_process_ha_core_config(
+        hass, {"internal_url": "http://nas.example:8123"}
+    )
+    refuse = AsyncMock(side_effect=ConfigEntryError("no answer from nas.example:8123"))
+    monkeypatch.setattr(ha_mcp_tools, "async_setup_entry", refuse)
+    assert not await set_up_entry(hass, add_server_entry(hass))
+
+
+async def test_a_failure_reason_loses_this_instances_own_host(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core's reason for a failed setup is what a maintainer asks for first.
+    It often echoes the URL it could not reach, and the issue body is public,
+    so the instance's own host is redacted from it."""
+    assert await async_setup_component(hass, "diagnostics", {})
+    await _failed_server_entry(hass, monkeypatch)
+
+    report = await report_issue(core_client)
+
+    assert report_line(report, "In-process Server entry") == (
+        "added (setup_error: no answer from [HA_HOST]:8123)"
+    )
+
+
+async def test_without_entries_the_server_entry_is_not_added(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """The common install: Core runs ``config``, the component has no entry."""
+    assert await async_setup_component(hass, "config", {})
+
+    report = await report_issue(core_client)
+
+    assert report_line(report, "In-process Server entry") == "not added"
+
+
+async def test_an_unserved_diagnostics_download_lists_cores_rows(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the download the entry types are unknown: Core's rows are
+    listed unclassified with their state and reason, after why the download
+    failed. Core's raw reason loses the instance's own host there too."""
+    await _failed_server_entry(hass, monkeypatch)
+
+    line = report_line(await report_issue(core_client), "In-process Server entry")
+
+    assert line.startswith("not identified (Core did not serve the component's ")
+    assert line.endswith(
+        '): "HA-MCP Server" (setup_error: no answer from [HA_HOST]:8123)'
+    )
 
 
 async def test_failed_entry_probes_read_unknown(
@@ -276,6 +344,7 @@ async def test_component_version_and_entry_line_share_one_info_read(
     """A second ``info`` read could answer for a component updated in
     between, and the version and webhook mode would then disagree."""
     assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, "diagnostics", {})
     replace_server(monkeypatch)
     assert await set_up_entry(hass, add_server_entry(hass))
     await get_component_caps(component_core_client)

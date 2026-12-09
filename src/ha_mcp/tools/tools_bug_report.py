@@ -49,6 +49,7 @@ from .bug_report_sources import (
     detect_platform,
     fetch_ha_install,
     llm_connection_route,
+    read_server_entry_status,
 )
 from .bug_report_templates import (
     LOCAL_STDIO_WARNING,
@@ -350,39 +351,6 @@ def detect_mcp_transport() -> str:
     return "unknown"
 
 
-# Entry titles assigned by the component's config flow (config_flow.py /
-# const.py in custom_components/ha_mcp_tools) — the server code cannot import
-# the separately-shipped component package, so the defaults are mirrored here.
-# "HA MCP Tools" is the pre-#1853 tools-entry title an unloaded legacy entry
-# may still carry. A user-renamed entry lands in the "unrecognized" bucket
-# rather than being misclassified.
-_SERVER_ENTRY_TITLE = "HA-MCP Server"
-_TOOLS_ENTRY_TITLES = frozenset({"HA-MCP File & YAML Tools", "HA MCP Tools"})
-
-
-def _classify_component_entries(
-    entries: list[Any],
-) -> tuple[list[str], list[str]]:
-    """Split ha_mcp_tools config entries into server-entry and unrecognized.
-
-    Tools-entry titles are dropped: their functional state comes from the
-    services probe (``_detect_tools_entry_status``), which sees whether the
-    entry actually serves, not just whether it exists.
-    """
-    server: list[str] = []
-    unrecognized: list[str] = []
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        title = str(entry.get("title") or "untitled")
-        state = str(entry.get("state") or "unknown state")
-        if title == _SERVER_ENTRY_TITLE:
-            server.append(f"added ({state})")
-        elif title not in _TOOLS_ENTRY_TITLES:
-            unrecognized.append(f'"{title}" ({state})')
-    return server, unrecognized
-
-
 def _build_formatted_report(
     diagnostic_info: dict[str, Any],
     mcp_transport: str,
@@ -395,6 +363,7 @@ def _build_formatted_report(
     log_summary: str,
     addon_logs: str,
     core_error_log: str,
+    component_log: str,
 ) -> str:
     report_lines = [
         "=== ha-mcp Bug Report Info ===",
@@ -448,10 +417,13 @@ def _build_formatted_report(
                 log_summary,
             ]
         )
-    if addon_logs:
-        report_lines.extend(["", "=== Add-on Container Logs ===", addon_logs])
-    if core_error_log:
-        report_lines.extend(["", "=== Home Assistant Error Log ===", core_error_log])
+    for header, log in (
+        ("Add-on Container Logs", addon_logs),
+        ("Home Assistant Error Log", core_error_log),
+        ("HA-MCP Component Log", component_log),
+    ):
+        if log:
+            report_lines.extend(["", f"=== {header} ===", log])
     return "\n".join(report_lines)
 
 
@@ -517,40 +489,6 @@ class BugReportTools:
         if not bootstrap_registered:
             return "set up, but the component is pre-0.5.0 (update it)"
         return "set up (ha_mcp_tools services registered)"
-
-    async def _detect_server_entry_status(self, info: InfoResult | None) -> str | None:
-        """Describe the in-process "HA-MCP Server" entry state, best-effort.
-
-        Both parts of the component share the ``ha_mcp_tools`` domain; the File
-        & YAML part is covered by the services probe. Entries are classified by
-        flow-assigned title, so e.g. an add-on install that also added a redundant
-        server entry shows next to Installation Method. A recognized server entry
-        gets the webhook auth mode when the report's ``info`` read has one.
-        Returns None when ``config_entries/get`` fails; the report must not break.
-        """
-        try:
-            response = await self._client.send_websocket_message(
-                {"type": "config_entries/get", "domain": "ha_mcp_tools"}
-            )
-            if not isinstance(response, dict) or not response.get("success"):
-                return None
-            result = response.get("result")
-            if not isinstance(result, list):
-                return None
-        except Exception as e:  # noqa: BLE001
-            logger.info("Server-entry status probe failed: %s", e)
-            return None
-        server, unrecognized = _classify_component_entries(result)
-        if server:
-            auth = webhook_auth(info)
-            return ", ".join(server) + (f", webhook auth: {auth}" if auth else "")
-        if unrecognized:
-            # A renamed entry cannot be classified by title — report it
-            # rather than claiming the server entry is absent.
-            return "not identified — unrecognized ha_mcp_tools entries: " + ", ".join(
-                unrecognized
-            )
-        return "not added"
 
     async def _detect_supervisor_info(self) -> dict[str, str]:
         """Read the Supervisor version and host OS, best-effort.
@@ -721,7 +659,7 @@ class BugReportTools:
                     "already embeds the relevant logs, so the raw log keys are "
                     "only needed for your own analysis. "
                     "Available keys: diagnostic_info, recent_logs, "
-                    "startup_logs, addon_logs, core_error_log, log_count, "
+                    "startup_logs, addon_logs, core_error_log, component_log, log_count, "
                     "startup_log_count, formatted_report, issue_title, "
                     "issue_body, issue_url, anonymization_guide, "
                     "duplicate_check_urls, missing_tool_hint, "
@@ -803,7 +741,6 @@ class BugReportTools:
         component_info = await read_info(self._client)
         component_version = await self._detect_component_version(component_info)
         tools_entry_status = await self._detect_tools_entry_status()
-        server_entry_status = await self._detect_server_entry_status(component_info)
 
         diagnostic_info: dict[str, Any] = {
             "ha_mcp_version": __version__,
@@ -811,7 +748,7 @@ class BugReportTools:
             "version_mismatch": version_mismatch(installed_version),
             "component_version": component_version,
             "tools_entry_status": tools_entry_status,
-            "server_entry_status": server_entry_status,
+            "server_entry_status": None,
             "supervisor": {"error": "not probed"},
             "instance": _instance_identity(),
             "installation_method": install_method,
@@ -840,6 +777,9 @@ class BugReportTools:
         # Every text sanitized from here on also loses this instance's own
         # hostnames and addresses.
         with known_identifiers_scope(known_identifiers):
+            diagnostic_info["server_entry_status"] = await read_server_entry_status(
+                self._client, webhook_auth(component_info)
+            )
             await self._add_home_assistant_info(diagnostic_info)
 
             # Calculate how many log entries to retrieve
@@ -855,11 +795,15 @@ class BugReportTools:
             if install_method == "addon":
                 addon_logs = await _fetch_addon_logs()
 
-            # Fetch the Home Assistant error log (home-assistant.log) on every
-            # install type. It's pulled over REST — which stays up even when the
-            # WebSocket path is failing — so the report captures auth / integration
-            # errors (issue #1694) that never appear in the add-on log above.
-            core_error_log = await _fetch_core_error_log(self._client)
+            # Home Assistant's error log on every install type: it carries the
+            # auth / integration errors (issue #1694) the add-on log above lacks.
+            # The second read keeps only the lines of the component's package and
+            # of the server's ha_mcp loggers, which a busy log pushes out of the
+            # first window.
+            core_error_log, component_log = await asyncio.gather(
+                _fetch_core_error_log(self._client),
+                _fetch_core_error_log(self._client, integration="ha_mcp_tools"),
+            )
 
             # Format logs for inclusion (sanitized summary)
             log_summary = _format_logs_for_report(recent_logs)
@@ -878,6 +822,7 @@ class BugReportTools:
                 log_summary,
                 addon_logs,
                 core_error_log,
+                component_log,
             )
 
             # Without the agent's title, a fallback keeps reports from being filed
@@ -898,6 +843,7 @@ class BugReportTools:
                         startup_logs,
                         addon_logs=addon_logs,
                         core_error_log=core_error_log,
+                        component_log=component_log,
                         text=text,
                         include_logs=include_logs,
                         text_cap=text_cap,
@@ -943,8 +889,9 @@ class BugReportTools:
                     for entry in startup_logs
                 ],
                 "addon_logs": addon_logs,
-                # Already sanitized + truncated by _fetch_core_error_log.
+                # Both already sanitized + truncated by _fetch_core_error_log.
                 "core_error_log": core_error_log,
+                "component_log": component_log,
                 "log_count": len(recent_logs),
                 "startup_log_count": len(startup_logs),
                 "formatted_report": formatted_report,

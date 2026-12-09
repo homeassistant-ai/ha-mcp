@@ -87,11 +87,20 @@ async def _fetch_raw_diagnostics(
     except HomeAssistantAPIError as e:
         status = getattr(e, "status_code", None)
         if status == 404:
-            scope = "device" if device_id else "config entry"
+            if device_id:
+                # A device download also gets a 404 for an unknown entry id:
+                # Core resolves the entry before the device.
+                scope = "device"
+                unknown = "no such config entry or no such device on that entry"
+            else:
+                scope = "config entry"
+                unknown = "no such config entry"
             result["error"] = (
-                f"Diagnostics not available for this {scope}: integration may "
-                "not implement the diagnostics platform, or the id is invalid. "
-                "Verify via ha_get_integration()."
+                f"Diagnostics not available for this {scope}: Core has "
+                f"{unknown}, the integration has not been set up since Home "
+                "Assistant started (for instance every entry was disabled at "
+                f"startup), or it provides no {scope} diagnostics. Check the "
+                "entry via ha_get_integration()."
             )
             logger.debug("Diagnostics not available (404): %s", e)
         elif status == 403:
@@ -139,7 +148,8 @@ async def fetch_integration_diagnostics(
 
     Hits ``GET /api/diagnostics/config_entry/{entry_id}`` (or the device-scoped
     variant when ``device_id`` is set). Requires a valid admin-scope token —
-    401 surfaces as invalid/expired token, 403 as insufficient scope. Same
+    401 surfaces as an invalid, expired or non-admin token, 403 as a
+    reverse-proxy block or an http.ban IP ban. Same
     artifact users grab via Settings → Devices & Services → [integration] → ⋯
     → Download diagnostics.
 
