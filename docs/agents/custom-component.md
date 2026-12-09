@@ -163,7 +163,8 @@ one is out. Core's exact (`==`) pins in `package_constraints.txt`, and what
 those releases pin exactly in turn (pydantic's pydantic-core), hold those
 packages; `scripts/sync_ha_image_caps.py` caps every other runtime package that
 image ships at its version, loosely constrained ones included, re-locks
-`uv.lock` there (the Docker and app installs run the same versions), and lists
+`uv.lock` there (the Docker and app installs run the lock's versions; while the
+caps follow a beta, the dev group's stable Core can hold some below them), and lists
 the capped packages in Dependabot's ignores. Renovate moves `CAPS_CORE` to each
 beta and stable release and runs the script. A package ha-mcp needs newer than
 Home Assistant ships waits for Home Assistant or is vendored.

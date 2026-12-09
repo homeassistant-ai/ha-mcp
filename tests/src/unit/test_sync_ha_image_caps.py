@@ -110,6 +110,29 @@ def test_a_cap_applies_only_where_its_package_is_needed() -> None:
     assert markers["jeepney"] == "sys_platform == 'linux'"
 
 
+def test_a_cap_merged_into_a_conditional_floor_keeps_the_floor_marker() -> None:
+    """uv merges ha-mcp's unconditional cap and its Linux-only floor into one
+    unmarked edge; the cap must not widen the package to every platform."""
+    linux = "sys_platform == 'linux'"
+    lock = _lock(
+        ("ha-mcp", [{"name": "idna"}]),
+        ("idna", []),
+        requires=[
+            {"name": "idna", "specifier": "<=3.21"},
+            {"name": "idna", "specifier": ">=3", "marker": linux},
+        ],
+    )
+    assert image_caps.closure_markers(lock)["idna"] == linux
+
+
+def test_a_lock_that_forks_a_package_is_refused() -> None:
+    """Two rows for one name would be read as one: refuse rather than drop
+    the packages only the other row needs."""
+    lock = _lock(("ha-mcp", [{"name": "q"}]), ("q", []), ("q", []))
+    with pytest.raises(SystemExit):
+        image_caps.closure_markers(lock)
+
+
 def test_a_cap_marker_is_the_same_whichever_way_the_lock_is_walked() -> None:
     """Renovate's regenerated caps must equal the committed ones: a package
     needed on Windows directly and through a conditional parent is needed
@@ -310,6 +333,18 @@ def test_what_a_core_pin_pins_exactly_is_held_too() -> None:
     assert held == {"pydantic", "pydantic-core"}
 
 
+def test_only_a_pin_active_in_the_image_holds_a_package() -> None:
+    """httpx2 pins httpcore2 off emscripten, so the Linux image holds it; a
+    pin for another platform or a wildcard does not hold anything."""
+    assert image_caps.exact_requirements(
+        [
+            'httpcore2==2.14.0; sys_platform != "emscripten"',
+            'q==1.0; sys_platform == "win32"',
+            "click==8.*",
+        ]
+    ) == {"httpcore2": "2.14.0"}
+
+
 def test_a_package_the_image_build_replaces_keeps_its_final_version() -> None:
     """The image's own requirements_all layer replaces some packages the layer
     below installed (Core 2026.12.1: multidict 7.2.1 -> 6.9.1), and writes the
@@ -365,26 +400,42 @@ def test_a_stable_release_waits_until_the_caps_follow_stable_core(
         '{"homeassistant": "2026.12.1"}', encoding="utf-8"
     )
     monkeypatch.setattr(image_caps, "CAPS_CORE", caps_core)
+    shipped = image_caps.pyproject_caps(
+        (_REPO / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    monkeypatch.setattr(
+        image_caps, "image_versions", lambda _v: {"homeassistant": "x", **shipped}
+    )
 
     assert image_caps.check_release(tmp_path) == (1 if refused else 0)
     assert ("::error" in capsys.readouterr().out) is refused
 
 
 @pytest.mark.parametrize(
-    ("minimum_ships", "refused"),
-    [("0.55.0", True), ("0.56.0", False)],
-    ids=["minimum-core-ships-older", "minimum-core-ships-the-cap"],
+    ("minimum", "minimum_ships", "refused"),
+    [
+        ("2026.12.0", "0.55.0", True),
+        ("2026.12.0", "0.56.0", False),
+        ("2026.12.1", "0.55.0", True),
+    ],
+    ids=[
+        "minimum-core-ships-older",
+        "minimum-core-ships-the-cap",
+        "cap-edited-past-the-caps-core",
+    ],
 )
 def test_a_release_is_refused_while_a_cap_is_newer_than_the_minimum_core_ships(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    minimum: str,
     minimum_ships: str,
     refused: bool,
 ) -> None:
     """The release installs on every Core from the hacs.json minimum up. On
     2026.12.0 (uvicorn 0.55) the 2026.12.1 caps moved uvicorn to 0.56 under
-    Core's loaded MCP integrations, the #3335 failure."""
+    Core's loaded MCP integrations, the #3335 failure. A minimum equal to
+    CAPS_CORE is checked too."""
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_constants.py").write_text(
         '_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.1"\n',
@@ -395,10 +446,10 @@ def test_a_release_is_refused_while_a_cap_is_newer_than_the_minimum_core_ships(
         encoding="utf-8",
     )
     (tmp_path / "hacs.json").write_text(
-        '{"homeassistant": "2026.12.0"}', encoding="utf-8"
+        f'{{"homeassistant": "{minimum}"}}', encoding="utf-8"
     )
     monkeypatch.setattr(image_caps, "CAPS_CORE", "2026.12.1")
-    images = {"2026.12.0": {"homeassistant": "2026.12.0", "uvicorn": minimum_ships}}
+    images = {minimum: {"homeassistant": minimum, "uvicorn": minimum_ships}}
     monkeypatch.setattr(image_caps, "image_versions", images.__getitem__)
 
     assert image_caps.check_release(tmp_path) == (1 if refused else 0)

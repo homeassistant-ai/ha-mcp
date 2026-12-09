@@ -70,6 +70,13 @@ _DIST_INFO = re.compile(
 )
 # An opaque whiteout hides everything the layers below put in site-packages.
 _OPAQUE = re.compile(r"^/usr/local/lib/python3\.\d+/site-packages/\.wh\.\.wh\.\.opq$")
+# Overrides for evaluating a requirement's marker in the Home Assistant image.
+_IMAGE_ENVIRONMENT = {
+    "sys_platform": "linux",
+    "platform_system": "Linux",
+    "os_name": "posix",
+    "extra": "",
+}
 
 
 def _registry_json(path: str, token: str, accept: str = "") -> dict[str, Any]:
@@ -217,20 +224,22 @@ _Node = tuple[str, tuple[str, ...]]
 
 
 def _parents(
-    lock_text: str, caps_only: frozenset[str]
+    lock_text: str, root_markers: dict[str, set[str | None]]
 ) -> dict[_Node, list[tuple[_Node, str | None]]]:
     """``{(package, extras): [((parent, extras), edge marker)]}`` for the edges
     ha-mcp's runtime uses.
 
     Walked from ha-mcp like ``locked_runtime_versions``, a package with the
     extras an edge requests being its own node: what an optional group adds is
-    needed only where something requests that extra. ha-mcp's own edge to a
-    package it lists only as a cap is left out: a cap must not keep alive a
-    package nothing else needs any more.
+    needed only where something requests that extra. ha-mcp's own edges take
+    the markers of its non-cap requirements (``root_markers``): uv merges a
+    cap's edge into a floor's, and a cap must not keep alive or widen a
+    package nothing else needs.
     """
-    packages: dict[str, Any] = {
-        canonicalize_name(p["name"]): p for p in tomllib.loads(lock_text)["package"]
-    }
+    rows = tomllib.loads(lock_text)["package"]
+    packages: dict[str, Any] = {canonicalize_name(p["name"]): p for p in rows}
+    if len(packages) != len(rows):
+        raise SystemExit("ERROR: uv.lock forks a package into several rows")
     root: _Node = ("ha-mcp", ())
     parents: dict[_Node, list[tuple[_Node, str | None]]] = {}
     seen = {root}
@@ -246,18 +255,21 @@ def _parents(
                 canonicalize_name(edge["name"]),
                 tuple(edge.get("extra", ())),
             )
-            if parent == root and child[0] in caps_only:
-                continue
-            if (parent, edge.get("marker")) not in parents.setdefault(child, []):
-                parents[child].append((parent, edge.get("marker")))
-            if child not in seen:
+            markers = {edge.get("marker")}
+            if parent == root:
+                markers = root_markers.get(child[0], markers)
+            for marker in markers:
+                if (parent, marker) not in parents.setdefault(child, []):
+                    parents[child].append((parent, marker))
+            if markers and child not in seen:
                 seen.add(child)
                 pending.append(child)
     return parents
 
 
-def _caps_only(lock_text: str) -> frozenset[str]:
-    """Packages ha-mcp requires only through a cap (``<``/``<=``), never a floor.
+def _root_markers(lock_text: str) -> dict[str, set[str | None]]:
+    """``{package: markers}`` of ha-mcp's requirements other than a cap
+    (``<``/``<=``); empty for a package it requires only through a cap.
 
     Read from the lock's record of ha-mcp's requirements, the same source the
     walk uses, so the result does not depend on the caps block's current state.
@@ -267,22 +279,19 @@ def _caps_only(lock_text: str) -> frozenset[str]:
         for p in tomllib.loads(lock_text)["package"]
         if canonicalize_name(p["name"]) == "ha-mcp"
     )
-    specs: dict[str, list[SpecifierSet]] = {}
+    found: dict[str, set[str | None]] = {}
     for entry in root.get("metadata", {}).get("requires-dist", []):
-        specs.setdefault(canonicalize_name(entry["name"]), []).append(
-            SpecifierSet(entry.get("specifier", ""))
-        )
-    return frozenset(
-        name
-        for name, sets in specs.items()
-        if all(spec and all(s.operator in {"<", "<="} for s in spec) for spec in sets)
-    )
+        markers = found.setdefault(canonicalize_name(entry["name"]), set())
+        spec = SpecifierSet(entry.get("specifier", ""))
+        if not spec or any(s.operator not in {"<", "<="} for s in spec):
+            markers.add(entry.get("marker"))
+    return found
 
 
 def closure_markers(lock_text: str) -> dict[str, str | None]:
     """ha-mcp's runtime packages, each with the marker it is needed under (None: always)."""
     closure = set(checker.locked_runtime_versions(lock_text))
-    parents = _parents(lock_text, _caps_only(lock_text))
+    parents = _parents(lock_text, _root_markers(lock_text))
     # Every package's set of paths from ha-mcp, grown until nothing changes:
     # the sets only grow and the edge markers are finite, so cycles end.
     paths: dict[_Node, set[frozenset[str]]] = {("ha-mcp", ()): {frozenset()}}
@@ -349,14 +358,15 @@ def allowed_replacements(
 
 
 def exact_requirements(requires_dist: Iterable[str]) -> dict[str, str]:
-    """``{package: version}`` a release's non-extra requirements pin exactly."""
+    """``{package: version}`` a release's requirements pin exactly in the
+    Linux image, extras left out."""
     found: dict[str, str] = {}
     for line in requires_dist:
         req = Requirement(line)
-        if req.marker and "extra" in str(req.marker):
+        if req.marker and not req.marker.evaluate(_IMAGE_ENVIRONMENT):
             continue
         for s in req.specifier:
-            if s.operator in {"==", "==="}:
+            if s.operator in {"==", "==="} and not s.version.endswith(".*"):
                 found[canonicalize_name(req.name)] = s.version
     return found
 
@@ -435,11 +445,11 @@ def check_release(root: Path = _REPO_ROOT) -> int:
             "is out and Renovate has moved both pins to it."
         )
         return 1
-    # The release installs on every Core from the hacs.json minimum up; on an
-    # older one, a cap past its image's version moves that package too.
+    # The release installs on every Core from the hacs.json minimum up: a cap
+    # past the minimum image's version moves that package there.
     hacs = json.loads((root / "hacs.json").read_text(encoding="utf-8"))
     minimum = hacs["homeassistant"]
-    if Version(minimum) < Version(CAPS_CORE):
+    if Version(minimum) <= Version(CAPS_CORE):
         shipped = image_versions(minimum)
         if "homeassistant" not in shipped:
             print(
