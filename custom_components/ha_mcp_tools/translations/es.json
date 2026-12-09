@@ -130,6 +130,17 @@
       "title": "El servidor HA-MCP integrado en el proceso no ha podido arrancar",
       "description": "El servidor HA-MCP integrado en el proceso no se ha podido iniciar dentro de Home Assistant:\n\n{detail}\n\nRevisa los registros de Home Assistant y vuelve a cargar la integración (o corrige el problema de fondo y recárgala) para reintentarlo."
     },
+    "server_restart_needed": {
+      "title": "Reinicia Home Assistant para iniciar el servidor en proceso de HA-MCP",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "¿Reiniciar Home Assistant?",
+            "description": "{detail}\n\nHaz clic en **Enviar** para reiniciar ahora."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "No se ha podido instalar el paquete del servidor HA-MCP integrado en el proceso",
       "fix_flow": {

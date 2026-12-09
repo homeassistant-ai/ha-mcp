@@ -130,6 +130,17 @@
       "title": "Serwer HA-MCP w procesie nie uruchomił się",
       "description": "Serwer HA-MCP w procesie nie mógł zostać uruchomiony wewnątrz Home Assistant:\n\n{detail}\n\nSprawdź logi Home Assistant, a następnie przeładuj integrację (lub napraw podstawowy problem i przeładuj), aby spróbować ponownie."
     },
+    "server_restart_needed": {
+      "title": "Uruchom ponownie Home Assistanta, aby uruchomić serwer wewnątrzprocesowy HA-MCP",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Uruchomić ponownie Home Assistanta?",
+            "description": "{detail}\n\nKliknij **Wyślij**, aby uruchomić ponownie teraz."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "Pakiet serwera HA-MCP w procesie nie mógł zostać zainstalowany",
       "fix_flow": {

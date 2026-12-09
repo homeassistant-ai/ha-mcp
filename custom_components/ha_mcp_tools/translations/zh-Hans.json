@@ -130,6 +130,17 @@
       "title": "HA-MCP 进程内服务器启动失败",
       "description": "无法在 Home Assistant 内部启动 HA-MCP 进程内服务器：\n\n{detail}\n\n请检查 Home Assistant 日志，然后重新加载该集成（或先修复根本问题再重新加载）以重试。"
     },
+    "server_restart_needed": {
+      "title": "重启 Home Assistant 以启动 HA-MCP 进程内服务器",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "重启 Home Assistant？",
+            "description": "{detail}\n\n点击**提交**以立即重启。"
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "无法安装 HA-MCP 进程内服务器软件包",
       "fix_flow": {

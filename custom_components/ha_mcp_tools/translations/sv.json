@@ -130,6 +130,17 @@
       "title": "HA-MCP-servern i processen misslyckades att starta",
       "description": "HA-MCP-servern i processen kunde inte startas inuti Home Assistant:\n\n{detail}\n\nKontrollera Home Assistant-loggarna, ladda sedan om integrationen (eller åtgärda det underliggande problemet och ladda om) för att försöka igen."
     },
+    "server_restart_needed": {
+      "title": "Starta om Home Assistant för att starta HA-MCP-servern i processen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Starta om Home Assistant?",
+            "description": "{detail}\n\nKlicka på **Skicka** för att starta om nu."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "HA-MCP-serverpaketet i processen kunde inte installeras",
       "fix_flow": {

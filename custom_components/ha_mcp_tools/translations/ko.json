@@ -130,6 +130,17 @@
       "title": "HA-MCP 프로세스 내 서버를 시작하지 못했습니다",
       "description": "Home Assistant 안에서 HA-MCP 프로세스 내 서버를 시작하지 못했습니다:\n\n{detail}\n\nHome Assistant 로그를 확인한 뒤 통합 구성요소를 다시 불러와(또는 근본 원인을 해결한 뒤 다시 불러와) 재시도하세요."
     },
+    "server_restart_needed": {
+      "title": "Home Assistant를 다시 시작하여 인프로세스 HA-MCP 서버를 시작하세요.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Home Assistant를 다시 시작하시겠습니까?",
+            "description": "{detail}\n\n지금 다시 시작하려면 **제출**을 클릭하세요."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "HA-MCP 프로세스 내 서버 패키지를 설치하지 못했습니다",
       "fix_flow": {

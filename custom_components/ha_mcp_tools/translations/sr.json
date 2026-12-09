@@ -130,6 +130,17 @@
       "title": "Покретање уграђеног HA-MCP сервера није успело",
       "description": "Уграђени HA-MCP сервер није могао бити покренут унутар Home Assistant-а:\n\n{detail}\n\nПроверите дневнике (логове) Home Assistant-а, а затим поново учитајте интеграцију (или решите основни проблем и поново учитајте) да бисте покушали поново."
     },
+    "server_restart_needed": {
+      "title": "Поново покрените Home Assistant да бисте покренули HA-MCP сервер у процесу",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Поново покренути Home Assistant?",
+            "description": "{detail}\n\nКликните на **Submit** да покренете поново сада."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "Инсталација пакета уграђеног HA-MCP сервера није успела",
       "fix_flow": {

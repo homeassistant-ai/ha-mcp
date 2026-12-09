@@ -130,6 +130,17 @@
       "title": "Il server HA-MCP nel processo non è riuscito ad avviarsi",
       "description": "Non è stato possibile avviare il server HA-MCP nel processo dentro Home Assistant:\n\n{detail}\n\nControlla i registri di Home Assistant, poi ricarica l'integrazione (o risolvi il problema di fondo e ricaricala) per riprovare."
     },
+    "server_restart_needed": {
+      "title": "Riavvia Home Assistant per avviare il server in-process di HA-MCP",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Riavviare Home Assistant?",
+            "description": "{detail}\n\nFai clic su **Invia** per riavviare ora."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "Non è stato possibile installare il pacchetto del server HA-MCP nel processo",
       "fix_flow": {

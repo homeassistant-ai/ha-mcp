@@ -130,6 +130,17 @@
       "title": "Échec du démarrage du serveur HA-MCP intégré",
       "description": "Le serveur HA-MCP intégré n'a pas pu être démarré à l'intérieur de Home Assistant :\n\n{detail}\n\nVérifiez les journaux Home Assistant, puis rechargez l'intégration (ou corrigez le problème sous-jacent et rechargez) pour réessayer."
     },
+    "server_restart_needed": {
+      "title": "Redémarrez Home Assistant pour lancer le serveur in-process HA-MCP",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Redémarrer Home Assistant ?",
+            "description": "{detail}\n\nCliquez sur **Soumettre** pour redémarrer maintenant."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "Échec de l'installation du paquet serveur HA-MCP intégré",
       "fix_flow": {
