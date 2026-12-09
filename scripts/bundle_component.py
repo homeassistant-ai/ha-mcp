@@ -30,7 +30,11 @@ def image_pins(version: str, *, check: bool, inspect_image: bool) -> set[str]:
     # Renovate receives a read-only snapshot from its host runner, which owns
     # the Docker daemon. Ordinary generators query the versioned image directly.
     host_snapshot = Path("/opt/ha-mcp-image/stable.json")
-    contract = json.loads(host_snapshot.read_text()) if host_snapshot.exists() else {}
+    contract = (
+        json.loads(host_snapshot.read_text())
+        if not inspect_image and host_snapshot.exists()
+        else {}
+    )
     if contract.get("core") != version:
         result = subprocess.run(
             [
@@ -90,7 +94,7 @@ def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
         runtime.update(("ruamel-yaml", "voluptuous-openapi"))
         for name in sorted(runtime - shared):
             candidates = []
-            for wheel in rows[name]["wheels"]:
+            for wheel in rows[name].get("wheels", []):
                 filename = Path(urlsplit(wheel["url"]).path).name
                 wheel_tags = parse_wheel_filename(filename)[3]
                 if compatible := order.keys() & wheel_tags:
