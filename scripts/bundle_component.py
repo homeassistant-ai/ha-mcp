@@ -1,0 +1,170 @@
+"""Collect the locked dependency wheels for the official Home Assistant images."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import runpy
+import subprocess
+import tomllib
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from packaging.tags import compatible_tags, cpython_tags
+from packaging.utils import canonicalize_name, parse_wheel_filename
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE = ROOT / "custom_components/ha_mcp_tools/bundle"
+IMAGE_PINS = ROOT / "scripts/component-image-pins.json"
+# Shared with Core for schema types, its TLS trust store, and native Pydantic errors.
+SHARED_BOUNDARIES = {"typing-extensions", "certifi", "pydantic-core"}
+
+
+def image_pins(version: str, *, check: bool, inspect_image: bool) -> set[str]:
+    """Reuse the recorded image facts for lock changes; recapture on a Core bump."""
+    recorded = json.loads(IMAGE_PINS.read_text()) if IMAGE_PINS.exists() else {}
+    if recorded.get("core") == version and not inspect_image:
+        return set(recorded["exact"])
+    # Renovate receives a read-only snapshot from its host runner, which owns
+    # the Docker daemon. Ordinary generators query the versioned image directly.
+    host_snapshot = Path("/opt/ha-mcp-image/stable.json")
+    contract = json.loads(host_snapshot.read_text()) if host_snapshot.exists() else {}
+    if contract.get("core") != version:
+        result = subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "-i",
+                "--network=none",
+                "--entrypoint",
+                "python",
+                f"ghcr.io/home-assistant/home-assistant:{version}",
+                "-",
+            ],
+            input=Path(__file__).with_name("component_image.py").read_bytes(),
+            check=True,
+            stdout=subprocess.PIPE,
+        )
+        contract = json.loads(result.stdout)
+    if (
+        contract["core"] != version
+        or not set(contract["installed"]) >= SHARED_BOUNDARIES
+    ):
+        raise ValueError(f"Unexpected runtime in the Home Assistant {version} image")
+    snapshot = {"core": version, "exact": sorted(contract["exact"])}
+    if check and recorded != snapshot:
+        raise SystemExit("Stale Core image pins; regenerate the component bundle")
+    if not check:
+        IMAGE_PINS.write_text(json.dumps(snapshot, indent=2) + "\n", newline="\n")
+    return set(snapshot["exact"])
+
+
+def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
+    """Relative path, download URL and SHA-256 for each supported wheel."""
+    lock = (ROOT / "uv.lock").read_text()
+    rows = {row["name"]: row for row in tomllib.loads(lock)["package"]}
+    contracts = runpy.run_path(str(ROOT / "scripts/check_ha_constraint_alignment.py"))
+    result = {}
+    for arch in ("x86_64", "aarch64"):
+        platforms = [f"musllinux_1_{minor}_{arch}" for minor in (2, 1)]
+        tags = list(cpython_tags((3, 14), abis=["cp314"], platforms=platforms))
+        tags.extend(compatible_tags((3, 14), interpreter="cp314", platforms=platforms))
+        order = {tag: i for i, tag in enumerate(tags)}
+        environment = {
+            "sys_platform": "linux",
+            "os_name": "posix",
+            "platform_system": "Linux",
+            "platform_machine": arch,
+            "platform_python_implementation": "CPython",
+            "implementation_name": "cpython",
+            "python_version": "3.14",
+            "python_full_version": "3.14.0",
+        }
+        runtime = set(
+            contracts["locked_runtime_versions"](lock, environment=environment)
+        )
+        # Component-only dependencies are absent from the server's package metadata.
+        runtime.update(("ruamel-yaml", "voluptuous-openapi"))
+        for name in sorted(runtime - shared):
+            candidates = []
+            for wheel in rows[name]["wheels"]:
+                filename = Path(urlsplit(wheel["url"]).path).name
+                wheel_tags = parse_wheel_filename(filename)[3]
+                if compatible := order.keys() & wheel_tags:
+                    candidates.append(
+                        (min(order[tag] for tag in compatible), filename, wheel)
+                    )
+            if not candidates:
+                raise ValueError(f"No compatible wheel in uv.lock for {name} on {arch}")
+            _, filename, wheel = min(candidates, key=lambda item: item[:2])
+            directory = (
+                "common" if filename.endswith("-none-any.whl") else f"cp314-musl-{arch}"
+            )
+            result[f"{directory}/{filename}"] = (
+                wheel["url"],
+                wheel["hash"].split(":", 1)[1],
+            )
+    return result
+
+
+def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
+    """Verify locked wheel bytes before installing them in the component."""
+    contracts = runpy.run_path(str(ROOT / "scripts/check_ha_constraint_alignment.py"))
+    version = contracts["dev_group_core_version"]((ROOT / "pyproject.toml").read_text())
+    shared = (
+        image_pins(version, check=check, inspect_image=inspect_image)
+        | SHARED_BOUNDARIES
+    )
+    wheels = locked_wheels(shared)
+    for relative, (url, digest) in wheels.items():
+        refresh_wheel(relative, url, digest, check=check)
+    index = json.dumps(sorted(wheels), indent=2) + "\n"
+    inventory = BUNDLE / "wheels.json"
+    if check:
+        if inventory.read_text(encoding="utf-8") != index:
+            raise SystemExit("Stale component wheel inventory")
+    else:
+        inventory.write_text(index, encoding="utf-8", newline="\n")
+    for old in BUNDLE.glob("*/*.whl"):
+        if old.relative_to(BUNDLE).as_posix() not in wheels:
+            if check:
+                raise SystemExit(f"Obsolete wheel {old.name}")
+            old.unlink()
+
+
+def refresh_wheel(relative: str, url: str, digest: str, *, check: bool) -> None:
+    """Download a missing locked wheel and verify it before replacing the old one."""
+    path = BUNDLE / relative
+    if path.is_file():
+        with path.open("rb") as existing:
+            if hashlib.file_digest(existing, "sha256").hexdigest() == digest:
+                return
+    if check:
+        raise SystemExit(
+            f"Missing or stale {relative}; run scripts/bundle_component.py"
+        )
+    with urllib.request.urlopen(url, timeout=60) as response:
+        payload = response.read()
+    if hashlib.sha256(payload).hexdigest() != digest:
+        raise ValueError(f"Wheel hash mismatch: {relative}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument(
+        "--inspect-image",
+        action="store_true",
+        help="Compare the recorded pins with the official image",
+    )
+    args = parser.parse_args()
+    refresh_dependencies(check=args.check, inspect_image=args.inspect_image)
+
+
+if __name__ == "__main__":
+    main()

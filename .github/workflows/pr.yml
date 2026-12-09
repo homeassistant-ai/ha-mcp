@@ -348,6 +348,10 @@ jobs:
       if: success() || failure()
       run: uv sync --dev
 
+    - name: Check the component dependency wheels
+      if: success() || failure()
+      run: uv run --locked python scripts/bundle_component.py --check --inspect-image
+
     - name: Run ruff check
       if: success() || failure()
       run: uv run ruff check src/ tests/ custom_components/ homeassistant-addon/ homeassistant-addon-webhook-proxy/ homeassistant-addon-webhook-proxy-dev/ scripts/

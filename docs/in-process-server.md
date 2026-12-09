@@ -597,3 +597,11 @@ find an external or internal URL, the Configure screen shows the
 webhook path on its own (`/api/webhook/<webhook-id>`); prefix it with your Home
 Assistant URL. Set your internal/external URLs under **Settings → System →
 Network** so the full URL is shown.
+
+## Component dependency wheels
+
+The component repository includes a dependency wheel inventory for the official
+Home Assistant images on amd64 and arm64. To refresh it after a lockfile change,
+run `uv run --locked python scripts/bundle_component.py`. Use `--check` to
+verify the wheel hashes and `--inspect-image` to refresh the package pins from
+the official image.

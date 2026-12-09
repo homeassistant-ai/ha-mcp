@@ -63,6 +63,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from packaging.markers import Marker
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import NormalizedName, canonicalize_name
@@ -177,7 +178,9 @@ def check_alignment(
     return violations
 
 
-def locked_runtime_versions(lock_text: str, root: str = "ha-mcp") -> dict[str, str]:
+def locked_runtime_versions(
+    lock_text: str, root: str = "ha-mcp", *, environment: dict[str, str] | None = None
+) -> dict[str, str]:
     """Return ``{canonical_name: version}`` for ``root``'s runtime closure in a uv.lock.
 
     Follows ``dependencies`` and the optional-dependency groups named by a
@@ -199,6 +202,9 @@ def locked_runtime_versions(lock_text: str, root: str = "ha-mcp") -> dict[str, s
         for extra in extras:
             edges += package.get("optional-dependencies", {}).get(extra, [])
         for edge in edges:
+            if environment is not None and (marker := edge.get("marker")):
+                if not Marker(marker).evaluate(environment):
+                    continue
             node = (canonicalize_name(edge["name"]), tuple(edge.get("extra", ())))
             if node in seen:
                 continue
