@@ -123,8 +123,8 @@ async def async_probe_loopback(port: int, timeout: float) -> bool | None:
     try:
         writer.write(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
         await writer.drain()
-        head = await asyncio.wait_for(reader.read(5), timeout=timeout)
-    except TimeoutError, OSError:
+        head = await asyncio.wait_for(reader.readexactly(5), timeout=timeout)
+    except TimeoutError, OSError, asyncio.IncompleteReadError:
         head = b""
     finally:
         writer.close()
@@ -185,10 +185,13 @@ def unanswered_failure(port: int) -> str:
     }
     changed = []
     for name in sorted(names):
-        dist = importlib.metadata.distribution(name)
-        meta = next((f for f in dist.files or () if f.name == "METADATA"), None)
-        if meta is not None and os.stat(meta.locate()).st_mtime > started:
-            changed.append(f"{name} {dist.version}")
+        try:  # a package can be replaced again while this reads it
+            dist = importlib.metadata.distribution(name)
+            meta = next((f for f in dist.files or () if f.name == "METADATA"), None)
+            if meta is not None and os.stat(meta.locate()).st_mtime > started:
+                changed.append(f"{name} {dist.version}")
+        except importlib.metadata.PackageNotFoundError, OSError:
+            continue
     return (
         f"The HA-MCP in-process server accepts connections on port {port} but "
         "answers no request: a package it uses was replaced on disk after Home "

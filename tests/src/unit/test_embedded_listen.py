@@ -288,3 +288,32 @@ async def test_a_server_that_answers_no_request_asks_for_a_restart(
 
     assert exc.value.kind == "restart"
     assert manager.is_running is False
+
+
+async def test_a_response_that_arrives_in_pieces_counts_as_an_answer() -> None:
+    async def split(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readline()
+        writer.write(b"HT")
+        await writer.drain()
+        await asyncio.sleep(0.05)
+        writer.write(b"TP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(split, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        assert await embedded_listen.async_probe_loopback(port, 2.0) is True
+    finally:
+        server.close()
+
+
+def test_a_package_gone_mid_scan_keeps_the_restart_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def gone(name: str) -> Any:
+        raise embedded_listen.importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(embedded_listen.importlib.metadata, "distribution", gone)
+
+    assert "Restart Home Assistant" in embedded_listen.unanswered_failure(9584)
