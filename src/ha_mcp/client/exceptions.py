@@ -29,6 +29,25 @@ class HomeAssistantConnectionError(HomeAssistantError):
             cause, (TimeoutError, httpx.TimeoutException, HomeAssistantCommandTimeout)
         )
 
+    @property
+    def never_sent(self) -> bool:
+        """Whether the request provably never reached Home Assistant: no
+        connection or proxy tunnel opened, a redirect was not followed, or a
+        WebSocket command never left the process. Unlike timed_out it does
+        not look through a wrapping HomeAssistantConnectionError, so a
+        wrapped error counts as possibly sent."""
+        if isinstance(self, (HomeAssistantNotReached, HomeAssistantCommandNotSent)):
+            return True
+        return isinstance(
+            self.__cause__,
+            (
+                httpx.ConnectError,
+                httpx.ConnectTimeout,
+                httpx.PoolTimeout,
+                httpx.ProxyError,
+            ),
+        )
+
 
 class HomeAssistantResponseTooLarge(HomeAssistantConnectionError):
     """A WebSocket closed because a message exceeded its size limit."""
@@ -53,19 +72,22 @@ class HomeAssistantNotReached(HomeAssistantConnectionError):
 class HomeAssistantCommandNotSent(HomeAssistantConnectionError):
     """A WS command that provably never left the process.
 
-    Raised by ``HomeAssistantWebSocketClient.send_command``'s entry guard (socket not
-    authenticated) and by ``send_websocket_message`` when no attempt obtained a client
-    (raised from the acquisition error, so a rejected token survives as ``__cause__``).
+    Raised, among others, by the entry guards (socket not ready) of
+    ``send_command``, ``subscribe_command`` and ``send_command_collecting``, by
+    ``send_json_message`` when no socket is left to send on, and by
+    ``send_websocket_message`` when it cannot obtain a client (raised from the
+    acquisition error, so a rejected token survives as ``__cause__``).
     A subclass of ``HomeAssistantConnectionError``, so broad handlers are unaffected,
     yet a write consumer can catch it FIRST: the write provably never happened, so a
     legacy first fire cannot double-apply. Check ``__cause__`` before such a fallback:
     resending a rejected token over REST adds a 401 toward Home Assistant's IP ban. A
-    ``send_json_message`` failure is NOT this type: ``websocket.send()`` raising does
-    not prove the frame was untransmitted (bytes may already be on the socket when the
-    close surfaces), so send_command re-raises the original exception and the consumer
-    treats it as ambiguous. A post-send socket close (mid-await) likewise raises a plain
-    ``HomeAssistantConnectionError`` (the close handler sets it on the pending future),
-    so type alone distinguishes never-sent from sent-then-dropped/ambiguous.
+    ``websocket.send()`` failure is NOT this type: it does not prove the frame was
+    untransmitted (bytes may already be on the socket when the close surfaces), so
+    these methods re-raise the original exception and the consumer treats it as
+    ambiguous. A post-send socket close (mid-await) likewise
+    raises a plain ``HomeAssistantConnectionError`` (the close handler sets it on the
+    pending future): such an error counts as possibly sent; use ``never_sent`` to
+    tell the cases apart.
     """
 
 

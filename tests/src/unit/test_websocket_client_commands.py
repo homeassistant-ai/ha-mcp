@@ -398,6 +398,20 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
         await client.send_command("ping")
     with pytest.raises(HomeAssistantCommandNotSent):
         await client.send_command_collecting("ping", listen=0)
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.subscribe_command("ping")
+
+
+async def test_a_command_left_without_a_socket_is_never_sent(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The readiness check passed, but a disconnect took the socket while the
+    command waited to send: nothing went out."""
+    async with connected_ws(core_client) as client:
+        with monkeypatch.context() as gone:
+            gone.setattr(client, "websocket", None)
+            with pytest.raises(HomeAssistantCommandNotSent):
+                await client.send_command("ping")
 
 
 async def test_an_explicit_wait_replaces_the_default(

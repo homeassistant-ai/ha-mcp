@@ -1323,14 +1323,14 @@ class ServiceTools(EventCallMixin):
             return None
         # ``send_command`` transmits the frame INSIDE itself, AFTER its readiness guard
         # and the actual socket write — so exception TYPE marks the send boundary:
-        # ``HomeAssistantCommandNotSent`` is raised ONLY at the readiness guard (the one
-        # provably-never-sent site → the component's failure, and a legacy first fire
-        # only with ``legacy_component_fallback`` on); a command-ERROR response is the
-        # call's error and is never re-sent; a response-wait TIMEOUT, a send() that
-        # raised (bytes may
-        # already be on the socket), or a post-send transport drop (a mid-await socket
-        # close raises plain ``HomeAssistantConnectionError``) is POST-SEND/AMBIGUOUS →
-        # partial, never retried.
+        # ``HomeAssistantCommandNotSent`` is raised ONLY before the socket write (the
+        # readiness guard, or send_json_message finding no socket) → the component's
+        # failure, and a legacy first fire only with ``legacy_component_fallback`` on; a
+        # command-ERROR response is the call's error and is never re-sent; a
+        # response-wait TIMEOUT, a send() that raised (bytes may already be on the
+        # socket), or a post-send transport drop (a mid-await socket close raises plain
+        # ``HomeAssistantConnectionError``) is POST-SEND/AMBIGUOUS → partial, never
+        # retried.
         # The confirmation HINT: the expected primary state after ``service`` (or
         # ``None`` for a service with no known primary state). The component confirms
         # only on REACHING this state — skipping a multi-phase service's intermediate
@@ -1351,9 +1351,9 @@ class ServiceTools(EventCallMixin):
                 expected_state=expected_state,
             )
         except HomeAssistantCommandNotSent as exc:
-            # PRE-SEND: the frame provably never left the process (the send_command
-            # readiness guard — the one never-sent site). The write never happened, so
-            # legacy REST is a safe first fire.
+            # PRE-SEND: the frame provably never left the process (send_command's
+            # readiness guard, or no socket left at send time). The write never
+            # happened, so legacy REST is a safe first fire.
             component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         except HomeAssistantCommandError as exc:

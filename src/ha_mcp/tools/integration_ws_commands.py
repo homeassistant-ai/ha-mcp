@@ -243,9 +243,9 @@ def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
                 "releases it as soon as Core answers, before the run is done.",
                 parameter="ws_command",
                 suggestions=[
-                    "Run a sentence through a pipeline's conversation agent with "
-                    "ha_manage_pipeline("
-                    "action='process', sentence=..., pipeline_id=...)."
+                    "Run a sentence through a pipeline with ha_manage_pipeline("
+                    "action='process', sentence=..., pipeline_id=...), which "
+                    "holds the run until its intent stage answers."
                 ],
             )
         )

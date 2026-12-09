@@ -185,8 +185,11 @@ class TestExemptionRules:
         [
             ({"action": "list"}, True),
             ({"action": "get", "pipeline_id": "p1"}, True),
-            ({"action": "create", "name": "x"}, False),
+            ({"action": "options", "language": "en"}, True),
+            ({"action": "runs", "pipeline_id": "p1"}, True),
+            ({"action": "create", "config": {"name": "x"}}, False),
             ({"action": "update", "pipeline_id": "p1"}, False),
+            ({"action": "delete", "pipeline_id": "p1"}, False),
             ({"action": "set_preferred", "pipeline_id": "p1"}, False),
             ({"action": "process", "sentence": "turn on the light"}, False),
             ({}, False),
@@ -783,28 +786,17 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         "include_suggestions",
     },
     "ha_manage_pipeline": {
-        # Selector for action='get' (read) and the blocked write actions.
-        "pipeline_id",
+        # Selectors of the allowed reads (get, options, runs) and of the
+        # blocked write actions.
+        *("pipeline_id", "language", "engine_id", "run_id"),
         # create/update payloads — those actions are blocked.
-        "name",
-        "conversation_engine",
-        "base_pipeline_id",
-        "conversation_language",
-        "language",
-        "stt_engine",
-        "stt_language",
-        "tts_engine",
-        "tts_language",
-        "tts_voice",
-        "wake_word_entity",
-        "wake_word_id",
-        "prefer_local_intents",
+        *("config", "base_pipeline_id"),
         # Extra set_preferred write, but it only fires on create/update,
         # which the action check blocks.
         "make_preferred",
         # action='process' runs a sentence through Assist, where a matched
-        # intent executes; the action check blocks it, and these three only
-        # shape that already-blocked call.
+        # intent executes; the action check blocks it, and these three (with
+        # language above) only shape that already-blocked call.
         "sentence",
         "conversation_id",
         "agent_id",

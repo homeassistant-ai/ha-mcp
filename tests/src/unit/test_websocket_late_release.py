@@ -118,12 +118,13 @@ async def _release_in_background(
     failure: str,
     hass: HomeAssistant,
     client: HomeAssistantWebSocketClient,
-    released: int,
+    released: int | None,
     monkeypatch: pytest.MonkeyPatch,
-) -> AsyncMock:
+) -> tuple[AsyncMock, int]:
     """Start the background release, meet ``failure``, wait for its end.
 
-    Returns the ``send_command`` the background release called.
+    Returns the ``send_command`` the background release called, and the id
+    it released.
     """
     with ExitStack() as stack:
         injected: list[AsyncMock] = []
@@ -140,8 +141,15 @@ async def _release_in_background(
         else:
             # The deadline cut the inline release short after it
             # went out; the failure meets the one finished later.
+            monkeypatch.setattr(
+                "ha_mcp.client.websocket_client.CLEANUP_TIMEOUT_SECONDS", 0
+            )
             with spawned_by(client) as spawned:
-                await client.release_subscription(released)
+                if release_path == "abandon_deadline":
+                    released = await _abandon_a_late_acknowledgement(hass, client)
+                else:
+                    assert released is not None
+                    await client.release_subscription(released)
             inject()
             task = await spawned.last()
         (release,) = injected
@@ -156,10 +164,13 @@ async def _release_in_background(
         await asyncio.sleep(0)
         gc.collect()
 
-        return release
+        assert released is not None
+        return release, released
 
 
-@pytest.mark.parametrize("release_path", ["late_ack", "cleanup_deadline"])
+@pytest.mark.parametrize(
+    "release_path", ["late_ack", "cleanup_deadline", "abandon_deadline"]
+)
 @pytest.mark.parametrize(
     "failure",
     ["answered", "disconnect", "send_closed", "timeout", "cancel", "unexpected"],
@@ -177,9 +188,11 @@ async def test_background_release_collects_outcome(
     ``late_ack``: Core acknowledges a command after its caller gave up, and
     the dispatch releases it in the background. ``cleanup_deadline``: a
     release from a ``finally`` runs out of time and finishes in the
-    background. Either way exactly one ``unsubscribe_events`` goes out for
-    that id, a timeout Core never answered stays visible at WARNING and a bug
-    at ERROR, and nothing reaches the loop's unhandled-exception handler.
+    background. ``abandon_deadline``: the same for the release a caller who
+    gave up before the acknowledgement leaves behind. Each way exactly one
+    ``unsubscribe_events`` goes out for that id, a timeout Core never answered
+    stays visible at WARNING and a bug at ERROR, and nothing reaches the loop's
+    unhandled-exception handler.
     Never await the background task or read its exception here: that would
     hide the bug.
     """
@@ -190,19 +203,17 @@ async def test_background_release_collects_outcome(
     caplog.set_level(logging.DEBUG, logger=WS_LOGGER)
     try:
         async with connected_ws(core_client) as client:
+            released: int | None = None
             if release_path == "late_ack":
                 released = await _abandon_a_late_acknowledgement(hass, client)
-            else:
+            elif release_path == "cleanup_deadline":
                 released, _queue = await client.subscribe_command(
                     "subscribe_events", event_type=EVENT
                 )
                 assert _subscribed(hass) == 1
-                monkeypatch.setattr(
-                    "ha_mcp.client.websocket_client.CLEANUP_TIMEOUT_SECONDS", 0
-                )
             caplog.clear()
 
-            release = await _release_in_background(
+            release, released = await _release_in_background(
                 release_path, failure, hass, client, released, monkeypatch
             )
 

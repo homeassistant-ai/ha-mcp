@@ -176,7 +176,7 @@ def _energy_write(args: dict[str, Any]) -> str | None:
 
 def _pipeline_write(args: dict[str, Any]) -> str | None:
     action = args.get("action")
-    if action in ("list", "get"):
+    if action in ("list", "get", "options", "runs"):
         return None
     return f"action={action!r}"
 
@@ -359,7 +359,8 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     ),
     "ha_manage_pipeline": ReadOnlyExemption(
         _pipeline_write,
-        "listing and inspecting pipelines (action='list' or 'get')",
+        "listing and inspecting pipelines, their options and past runs "
+        "(action='list', 'get', 'options' or 'runs')",
     ),
     "ha_manage_custom_tool": ReadOnlyExemption(
         _custom_tool_write,

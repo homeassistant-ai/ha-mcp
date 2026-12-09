@@ -345,18 +345,18 @@ class HomeAssistantClient:
     def _error_message_from_response(
         response: httpx.Response,
     ) -> tuple[str, dict[str, Any]]:
-        """Build a human message and structured error data from a 4xx/5xx body.
-
-        Prefers the JSON ``message`` field; falls back to reason phrase or a
-        placeholder when the body is empty or unparseable.
-        """
+        """Build a human message and structured error data from a 4xx/5xx body: the
+        JSON object's ``message`` if a string, else the body text; if blank, the reason
+        phrase or a placeholder. The data is the object, else ``{"message": <body>}``."""
         try:
             error_data = response.json()
         except Exception:  # noqa: BLE001
+            error_data = None
+        if not isinstance(error_data, dict):
             error_data = {"message": response.text}
-
         message = error_data.get("message")
-        if not message or not message.strip():
+        message = message if isinstance(message, str) else response.text
+        if not message.strip():
             message = response.reason_phrase or "<empty body>"
         return message, error_data
 

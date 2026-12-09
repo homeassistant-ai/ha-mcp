@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -40,15 +40,14 @@ async def _dispatched_and_logged(
         hass.bus.async_fire(APPROVAL, data)
         await until(lambda: bool(seen))
 
-    # A single mapping argument is the record's ``args`` itself.
-    logged = [
-        record.args
-        for record in caplog.records
-        if record.name == WS_LOGGER
-        and record.msg == "WebSocket received: %s"
-        and isinstance(record.args, dict)
-        and record.args.get("event", {}).get("event_type") == APPROVAL
-    ]
+    logged = []
+    for record in caplog.records:
+        if record.name != WS_LOGGER or record.msg != "WebSocket %s: %s":
+            continue
+        direction, frame = cast(tuple[str, Any], record.args)
+        event = frame.get("event", {})
+        if direction == "received" and event.get("event_type") == APPROVAL:
+            logged.append(frame)
     return seen[0]["data"], logged
 
 
@@ -92,6 +91,28 @@ async def test_a_pin_is_redacted_at_any_depth_and_in_any_case(
     assert frame["event"]["data"] == {
         "a": 1,
         "nested": {"pin": "<redacted>", "keep": ["x", {"PIN": "<redacted>"}]},
+    }
+
+
+async def test_the_words_of_an_assist_run_stay_out_of_the_debug_log(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Assist's intent-start event carries the typed sentence and its stt-end
+    event the transcript of a spoken one, also in a stored run read back."""
+    data = {
+        "intent_input": "unlock the side door",
+        "stt_output": {"text": "unlock the side door"},
+    }
+
+    dispatched, logged = await _dispatched_and_logged(hass, core_client, caplog, data)
+
+    assert dispatched == data
+    (frame,) = logged
+    assert frame["event"]["data"] == {
+        "intent_input": "<redacted>",
+        "stt_output": "<redacted>",
     }
 
 

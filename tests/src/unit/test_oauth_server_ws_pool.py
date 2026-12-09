@@ -63,6 +63,38 @@ async def test_a_full_pool_closes_the_least_recently_used_connection(
     assert websocket_manager.pooled_client(url, tokens[2]) is not None
 
 
+async def test_a_full_pool_keeps_the_connections_a_caller_listens_on(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Eviction passes over a subscribed connection and the one just handed out.
+
+    Closing either would end a stream its caller still reads, so with no other
+    idle connection the pool stays over its limit.
+    """
+    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
+    url = core_client.base_url
+    tokens = [core_client.token] + [
+        await long_lived_token(hass, name) for name in ("second", "third", "fourth")
+    ]
+
+    listening = await websocket_manager.get_client(url=url, token=tokens[0])
+    await listening.subscribe_command("subscribe_events", event_type="state_changed")
+    idle = await websocket_manager.get_client(url=url, token=tokens[1])
+    third = await websocket_manager.get_client(url=url, token=tokens[2])
+
+    assert listening.is_connected
+    assert not idle.is_connected
+
+    await third.subscribe_command("subscribe_events", event_type="state_changed")
+    fourth = await websocket_manager.get_client(url=url, token=tokens[3])
+
+    assert listening.is_connected
+    assert third.is_connected
+    assert fourth.is_connected
+
+
 async def test_shutdown_closes_every_connection_when_one_close_fails(
     core_client: HomeAssistantClient,
     hass_read_only_access_token: str,
