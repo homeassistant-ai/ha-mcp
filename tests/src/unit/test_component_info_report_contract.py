@@ -2,8 +2,9 @@
 
 ``ha_report_issue`` runs on the server's own client against a real ``hass``
 that answers the component's commands (``component_core_client``), so a name
-or shape drift between the component's ``info`` and the report's component
-version and server-entry line (#2584) fails here. The server entry is a real
+or shape drift between the component's ``info`` (version, webhook auth) or its
+diagnostics file (entry types and states) and the report's component version
+and server-entry line (#2584) fails here. The server entry is a real
 config entry; its webhook registration is the component's own.
 """
 
@@ -11,11 +12,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any
-from unittest.mock import PropertyMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.core_config import Config
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
@@ -31,6 +32,7 @@ from ha_mcp.client.websocket_client import get_websocket_client
 from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.tools_bug_report import BugReportTools
 
+from ._command_faults import before_handling
 from ._component_core import ws_result
 from ._core_client import free_port
 from ._core_setup import set_up_tools_entry
@@ -51,8 +53,10 @@ async def _server(hass: HomeAssistant, **options: Any) -> MockConfigEntry:
 
 @pytest.fixture
 async def reporting(hass: HomeAssistant) -> None:
-    """``config`` answers the report's ``config_entries/get``."""
+    """``config`` answers the report's ``config_entries/get``, ``diagnostics``
+    serves the component's file that names the server entry."""
     assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, "diagnostics", {})
 
 
 @pytest.fixture
@@ -114,21 +118,15 @@ async def test_a_failed_fresh_read_keeps_the_snapshot_version_and_the_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The snapshot still shows the component is installed, and the entry
-    status came from ``config_entries/get``; a failing ``info`` takes neither
-    out of the report."""
+    status comes from the diagnostics download; a failing ``info`` takes
+    neither out of the report."""
     await _registered(hass, await _server(hass, webhook_auth="ha_auth"))
     monkeypatch.setattr(system, "COMPONENT_VERSION", "2.1.0")
     await get_component_caps(component_core_client)
     monkeypatch.setattr(system, "COMPONENT_VERSION", "2.2.0")
 
     with (
-        patch.object(
-            Config,
-            "time_zone",
-            new_callable=PropertyMock,
-            create=True,
-            side_effect=RuntimeError("core drift"),
-        ),
+        before_handling(hass, WS_INFO, _fail),
         _call_service_spy(component_core_client) as call_service,
     ):
         info = await _report(component_core_client)
@@ -136,6 +134,10 @@ async def test_a_failed_fresh_read_keeps_the_snapshot_version_and_the_line(
     assert info["component_version"] == "2.1.0"
     assert info["server_entry_status"] == "added (loaded)"
     call_service.assert_not_called()
+
+
+def _fail(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("core drift")
 
 
 @pytest.mark.usefixtures("reporting")
