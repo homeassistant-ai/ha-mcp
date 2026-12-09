@@ -416,7 +416,8 @@ class Settings(BaseSettings):
     # and are lost on restart). The addon sets this to /data/saved_tools.json
     # by default so saved tools survive addon restarts (the /data directory
     # is mapped per-addon by Supervisor and is preserved across addon
-    # updates).
+    # updates). The in-process server defaults it to saved_tools.json in its
+    # data directory (config._apply_embedded_connection).
     code_mode_saved_tools_path: Annotated[
         str,
         Setting(surface="advanced", section="beta_codemode", restart_required=True),

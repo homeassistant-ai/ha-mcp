@@ -233,6 +233,8 @@ def reset_embedded_connection() -> None:
 def _apply_embedded_connection(settings: Settings) -> None:
     """Apply the in-process embedded HA connection (url/token/verify_ssl) if registered.
 
+    Also defaults ``code_mode_saved_tools_path`` to the data directory when unset.
+
     No-op outside embedded mode. Plain ``setattr`` (``validate_assignment`` is off
     on ``Settings``, mirroring ``_apply_backup_overrides``), so the loopback URL
     and admin token are set in memory without ever passing through ``os.environ``.
@@ -247,6 +249,12 @@ def _apply_embedded_connection(settings: Settings) -> None:
     verify_ssl = _EMBEDDED_CONNECTION.get("verify_ssl")
     if isinstance(verify_ssl, bool):
         settings.verify_ssl = verify_ssl
+    if _EMBEDDED_CONNECTION and not settings.code_mode_saved_tools_path:
+        # The integration has no option for this path, so saved custom tools
+        # go to the server's data directory and survive a restart (#3359).
+        from .utils.data_paths import get_data_dir
+
+        settings.code_mode_saved_tools_path = str(get_data_dir() / "saved_tools.json")
 
 
 def get_global_settings() -> Settings:

@@ -13,8 +13,8 @@ saved custom tool. ``api_get``/``api_post`` reject absolute URLs so the HA
 bearer token cannot be redirected off-instance.
 
 Saved tools persist to disk when ``CODE_MODE_SAVED_TOOLS_PATH`` is set (the
-addon sets this by default), letting users build their own "MCP within an
-MCP" — a personal library of one-off tools that survives restarts.
+app and the in-process server set it by default): a personal library of
+one-off tools, an "MCP within an MCP", that survives restarts.
 
 **Requires** ``ENABLE_CODE_MODE=true`` (disabled by default).
 
@@ -1352,8 +1352,8 @@ def register_code_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
           Returns ``{"deleted": True, "name": name}`` or ``{"error": ...}``.
 
         Saved tools persist across server restarts when
-        ``CODE_MODE_SAVED_TOOLS_PATH`` is set (the app sets this by default to
-        ``/data/saved_tools.json``).
+        ``CODE_MODE_SAVED_TOOLS_PATH`` is set. The app and the in-process
+        server of the integration set it by default.
 
         Example — list areas via WebSocket:
         ```python
