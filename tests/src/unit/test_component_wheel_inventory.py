@@ -10,6 +10,13 @@ import pytest
 from scripts import bundle_component as bundle
 
 
+def test_embedded_inventory_omits_the_client_email_extra():
+    pins = set(json.loads(bundle.IMAGE_PINS.read_text())["exact"])
+    wheels = bundle.locked_wheels(pins | bundle.SHARED_BOUNDARIES)
+    names = {Path(path).name.split("-")[0] for path in wheels}
+    assert "email_validator" not in names
+
+
 def test_inspect_image_reads_docker_even_with_a_matching_host_snapshot(
     tmp_path, monkeypatch
 ):

@@ -179,12 +179,17 @@ def check_alignment(
 
 
 def locked_runtime_versions(
-    lock_text: str, root: str = "ha-mcp", *, environment: dict[str, str] | None = None
+    lock_text: str,
+    root: str = "ha-mcp",
+    *,
+    environment: dict[str, str] | None = None,
+    exclude_root_extras: dict[str, frozenset[str]] | None = None,
 ) -> dict[str, str]:
     """Return ``{canonical_name: version}`` for ``root``'s runtime closure in a uv.lock.
 
     Follows ``dependencies`` and the optional-dependency groups named by a
-    dependency's ``extra``; the dev group is not part of the closure.
+    dependency's ``extra``. The embedded profile can omit extras on the root's
+    direct edges. Other dependents can still activate those same extras.
     """
     packages = {
         canonicalize_name(package["name"]): package
@@ -205,7 +210,11 @@ def locked_runtime_versions(
             if environment is not None and (marker := edge.get("marker")):
                 if not Marker(marker).evaluate(environment):
                     continue
-            node = (canonicalize_name(edge["name"]), tuple(edge.get("extra", ())))
+            child = canonicalize_name(edge["name"])
+            active = tuple(edge.get("extra", ()))
+            if name == root and exclude_root_extras and child in exclude_root_extras:
+                active = tuple(e for e in active if e not in exclude_root_extras[child])
+            node = (child, active)
             if node in seen:
                 continue
             seen.add(node)

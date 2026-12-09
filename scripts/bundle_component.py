@@ -18,6 +18,9 @@ from packaging.utils import parse_wheel_filename
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "custom_components/ha_mcp_tools/bundle"
 IMAGE_PINS = ROOT / "scripts/component-image-pins.json"
+STANDALONE_ONLY_EXTRAS = runpy.run_path(str(BUNDLE.parent / "bundle_requirements.py"))[
+    "STANDALONE_ONLY_EXTRAS"
+]
 # Shared with Core for schema types, its TLS trust store, and native Pydantic errors.
 SHARED_BOUNDARIES = {"typing-extensions", "certifi", "pydantic-core"}
 
@@ -88,7 +91,11 @@ def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
             "python_full_version": "3.14.0",
         }
         runtime = set(
-            contracts["locked_runtime_versions"](lock, environment=environment)
+            contracts["locked_runtime_versions"](
+                lock,
+                environment=environment,
+                exclude_root_extras=STANDALONE_ONLY_EXTRAS,
+            )
         )
         # Component-only dependencies are absent from the server's package metadata.
         runtime.update(("ruamel-yaml", "voluptuous-openapi"))
