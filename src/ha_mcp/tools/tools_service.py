@@ -678,6 +678,96 @@ def _build_service_suggestions(
     ]
 
 
+# The members Home Assistant's WebSocket ``call_service`` target block takes.
+TARGET_SCOPE_KEYS = ("device_id", "area_id", "floor_id", "label_id")
+TARGET_KEYS = ("entity_id", *TARGET_SCOPE_KEYS)
+
+
+def _target_member_ids(value: Any) -> list[str]:
+    """The entity IDs in ``target.entity_id``: a string, a CSV or a list."""
+    if isinstance(value, str):
+        parts: list[Any] = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        parts = list(value)
+    else:
+        raise_tool_error(
+            create_validation_error(
+                "target.entity_id must be a string or a list of strings",
+                parameter="target",
+            )
+        )
+    ids: list[str] = []
+    for part in parts:
+        if not isinstance(part, str):
+            raise_tool_error(
+                create_validation_error(
+                    "target.entity_id must hold only strings", parameter="target"
+                )
+            )
+        ids.extend(chunk.strip() for chunk in part.split(",") if chunk.strip())
+    return ids
+
+
+def _parse_target_entity_id(
+    target: dict[str, Any] | None, entity_id: str | None
+) -> str | None:
+    """The entity list the REST dispatch can carry, from ``target`` or a parameter.
+
+    ``target`` is the shape Home Assistant's WebSocket ``call_service`` takes.
+    Only ``entity_id`` can reach today's REST dispatch, so the other four
+    members are refused with a message that names the WebSocket path (#2632)
+    rather than dropped silently. The top-level ``entity_id`` parameter wins
+    over ``target.entity_id``, the same rule that already applies to an
+    ``entity_id`` inside ``data``.
+    """
+    if target is None:
+        return entity_id
+    if not isinstance(target, dict):
+        raise_tool_error(
+            create_validation_error(
+                "target must be an object with entity_id, device_id, area_id, "
+                "floor_id or label_id",
+                parameter="target",
+            )
+        )
+    unknown = sorted(set(target) - set(TARGET_KEYS))
+    if unknown:
+        raise_tool_error(
+            create_validation_error(
+                f"target does not take {', '.join(unknown)}; it takes "
+                f"{', '.join(TARGET_KEYS)}",
+                parameter="target",
+            )
+        )
+    scoped = [key for key in TARGET_SCOPE_KEYS if target.get(key) is not None]
+    if scoped:
+        raise_tool_error(
+            create_validation_error(
+                f"target.{scoped[0]} cannot be dispatched yet: only "
+                "target.entity_id is expanded today, and device, area, floor "
+                "and label targets land with the WebSocket path (#2632). "
+                "Pass entity_id for now.",
+                parameter="target",
+            )
+        )
+    if entity_id and entity_id.strip():
+        return entity_id
+    value = target.get("entity_id")
+    if value is None:
+        raise_tool_error(
+            create_validation_error(
+                "target is empty: give target.entity_id, or omit target",
+                parameter="target",
+            )
+        )
+    ids = _target_member_ids(value)
+    if not ids:
+        raise_tool_error(
+            create_validation_error("target.entity_id is empty", parameter="target")
+        )
+    return ",".join(ids)
+
+
 class ServiceTools(EventCallMixin):
     """Service call and device operation tools for Home Assistant."""
 
@@ -739,6 +829,7 @@ class ServiceTools(EventCallMixin):
     @staticmethod
     def _reject_incompatible_ws_params(
         entity_id: str | None,
+        target: dict[str, Any] | None,
         return_response: bool,
         verbose: bool,
         result_fields: str | list[str] | None,
@@ -754,6 +845,7 @@ class ServiceTools(EventCallMixin):
             name
             for name, is_set in (
                 ("entity_id", entity_id is not None),
+                ("target", target is not None),
                 ("return_response", return_response),
                 ("verbose", verbose),
                 ("result_fields", result_fields is not None),
@@ -1696,7 +1788,20 @@ class ServiceTools(EventCallMixin):
                 description=(
                     "Entity ID(s) the service call targets — one ID ('light.living_room') "
                     "or several comma-separated ('light.a,light.b'). Optional for services "
-                    "that don't target a specific entity."
+                    "that don't target a specific entity. Wins over target.entity_id "
+                    "and over an entity_id inside data."
+                ),
+            ),
+        ] = None,
+        target: Annotated[
+            dict[str, Any] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description=(
+                    "Home Assistant target block, the shape the WebSocket "
+                    "call_service takes: entity_id, device_id, area_id, floor_id, "
+                    "label_id. Only target.entity_id dispatches today; the other "
+                    "four are refused until the WebSocket path lands (#2632)."
                 ),
             ),
         ] = None,
@@ -1813,6 +1918,13 @@ class ServiceTools(EventCallMixin):
         EXAMPLES:
         - ha_call_service("light", "turn_on", entity_id="light.living_room")
         - ha_call_service("climate", "set_temperature", entity_id="climate.thermostat", data={"temperature": 22})
+        - ha_call_service("light", "turn_on", target={"entity_id": "light.kitchen"})
+
+        Target block: ``target`` takes the members Home Assistant's
+        ``call_service`` takes (``entity_id``, ``device_id``, ``area_id``,
+        ``floor_id``, ``label_id``). Only ``target.entity_id`` is expanded
+        today; the other four are refused until this tool dispatches over the
+        WebSocket path (#2632).
 
         Result compaction (default ON): ``result`` is trimmed to the targeted
         entity's record (drops parent-group propagation) and stripped of
@@ -1839,6 +1951,7 @@ class ServiceTools(EventCallMixin):
         if ws_command is not None:
             self._reject_incompatible_ws_params(
                 entity_id,
+                target,
                 return_response,
                 verbose,
                 result_fields,
@@ -1849,6 +1962,9 @@ class ServiceTools(EventCallMixin):
             )
 
         domain, service = self._validate_service_call_params(domain, service)
+        # Collapse the target block onto the single entity list the REST
+        # dispatch carries; every other member is refused until the WS path.
+        entity_id = _parse_target_entity_id(target, entity_id)
         try:
             service_data = self._parse_service_data(data, entity_id)
 
