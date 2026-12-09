@@ -400,6 +400,8 @@ async function policyLoadPending() {
     const text = policyPendingExpiry(p);
     if (expiry.textContent !== text) {
       expiry.textContent = text;
+      // With focus still on a decision button, this announcement is what
+      // tells a screen reader that the deadline changed.
       changed.push(p.tool_name + ': ' + text);
     }
     return card;
