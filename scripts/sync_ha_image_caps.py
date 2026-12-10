@@ -267,7 +267,7 @@ def _parents(
     return parents
 
 
-def _root_markers(lock_text: str) -> dict[str, set[str | None]]:
+def root_markers(lock_text: str) -> dict[str, set[str | None]]:
     """``{package: markers}`` of ha-mcp's requirements other than a cap
     (``<``/``<=``); empty for a package it requires only through a cap.
 
@@ -291,7 +291,7 @@ def _root_markers(lock_text: str) -> dict[str, set[str | None]]:
 def closure_markers(lock_text: str) -> dict[str, str | None]:
     """ha-mcp's runtime packages, each with the marker it is needed under (None: always)."""
     closure = set(checker.locked_runtime_versions(lock_text))
-    parents = _parents(lock_text, _root_markers(lock_text))
+    parents = _parents(lock_text, root_markers(lock_text))
     # Every package's set of paths from ha-mcp, grown until nothing changes:
     # the sets only grow and the edge markers are finite, so cycles end.
     paths: dict[_Node, set[frozenset[str]]] = {("ha-mcp", ()): {frozenset()}}

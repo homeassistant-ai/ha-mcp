@@ -20,9 +20,7 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "custom_components/ha_mcp_tools/bundle"
 IMAGE_PINS = ROOT / "scripts/component-image-pins.json"
-STANDALONE_ONLY_EXTRAS = runpy.run_path(str(BUNDLE.parent / "bundle_requirements.py"))[
-    "STANDALONE_ONLY_EXTRAS"
-]
+EMBEDDED_PROFILE = runpy.run_path(str(BUNDLE.parent / "bundle_requirements.py"))
 # Shared with Core for schema types, its TLS trust store, and native Pydantic errors.
 SHARED_BOUNDARIES = {"typing-extensions", "certifi", "pydantic-core"}
 
@@ -76,6 +74,20 @@ def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
     lock = (ROOT / "uv.lock").read_text()
     rows = {row["name"]: row for row in tomllib.loads(lock)["package"]}
     contracts = runpy.run_path(str(ROOT / "scripts/check_ha_constraint_alignment.py"))
+    # Image caps constrain versions even for standalone-only dependencies. They
+    # do not make an otherwise unreachable package part of the embedded server.
+    caps = runpy.run_path(str(Path(__file__).with_name("sync_ha_image_caps.py")))
+    cap_only = {
+        name for name, markers in caps["root_markers"](lock).items() if not markers
+    }
+    # Only disregard caps from the omitted CLI and storage backend trees.
+    # A dependency reached through any retained package still wins.
+    unused = set(EMBEDDED_PROFILE["STANDALONE_ONLY_PACKAGES"])
+    store = rows.get("py-key-value-aio", {}).get("optional-dependencies", {})
+    for extra in EMBEDDED_PROFILE["STANDALONE_ONLY_EXTRAS"]["py-key-value-aio"]:
+        unused.update(edge["name"] for edge in store.get(extra, []))
+    for name in tuple(unused & rows.keys()):
+        unused.update(contracts["locked_runtime_versions"](lock, root=name))
     result = {}
     for arch in ("x86_64", "aarch64"):
         platforms = [f"musllinux_1_{minor}_{arch}" for minor in (2, 1)]
@@ -96,7 +108,9 @@ def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
             contracts["locked_runtime_versions"](
                 lock,
                 environment=environment,
-                exclude_root_extras=STANDALONE_ONLY_EXTRAS,
+                exclude_root_extras=EMBEDDED_PROFILE["STANDALONE_ONLY_EXTRAS"],
+                exclude_root_packages=EMBEDDED_PROFILE["STANDALONE_ONLY_PACKAGES"]
+                | (cap_only & unused),
             )
         )
         # Component-only dependencies are absent from the server's package metadata.

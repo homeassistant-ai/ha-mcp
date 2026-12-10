@@ -184,6 +184,7 @@ def locked_runtime_versions(
     *,
     environment: dict[str, str] | None = None,
     exclude_root_extras: dict[str, frozenset[str]] | None = None,
+    exclude_root_packages: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """Return ``{canonical_name: version}`` for ``root``'s runtime closure in a uv.lock.
 
@@ -211,6 +212,8 @@ def locked_runtime_versions(
                 if not Marker(marker).evaluate(environment):
                     continue
             child = canonicalize_name(edge["name"])
+            if name == root and child in exclude_root_packages:
+                continue
             active = tuple(edge.get("extra", ()))
             if name == root and exclude_root_extras and child in exclude_root_extras:
                 active = tuple(e for e in active if e not in exclude_root_extras[child])

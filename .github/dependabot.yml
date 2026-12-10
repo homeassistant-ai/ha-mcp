@@ -44,10 +44,7 @@ updates:
       # Renovate updates these locked wheels, including transitives, and
       # regenerates the embedded component in the same pull request.
       # component-wheels:start
-      - dependency-name: "aiofile"
       - dependency-name: "beartype"
-      - dependency-name: "caio"
-      - dependency-name: "cyclopts"
       - dependency-name: "exceptiongroup"
       - dependency-name: "griffelib"
       - dependency-name: "httpcore2"
@@ -57,7 +54,6 @@ updates:
       - dependency-name: "pathable"
       - dependency-name: "py-key-value-aio"
       - dependency-name: "pyperclip"
-      - dependency-name: "rich-rst"
       - dependency-name: "ruamel-yaml"
       - dependency-name: "uncalled-for"
       - dependency-name: "voluptuous-openapi"
