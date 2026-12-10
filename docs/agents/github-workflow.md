@@ -216,6 +216,9 @@ The permission, worktree, draft, testing, scope, and completion rules are in
 [`AGENTS.md`](../../AGENTS.md). Once a pull request exists, use this loop:
 
 1. Update tests and documentation when the root testing rules require them.
+   A behaviour change also updates every user guide that describes it: the
+   `docs/` guides (read on GitHub; the website and README link to them), the
+   app `DOCS.md`, and settings-panel help in `src/ha_mcp/settings_ui/locales/en.json`.
 2. Commit and push the scoped change.
 3. Monitor CI; do not use a fixed sleep as a substitute for checking state.
 4. Inspect failures with `gh run view <run-id> --log-failed`.
