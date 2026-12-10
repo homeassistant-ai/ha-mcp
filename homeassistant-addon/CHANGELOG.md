@@ -3,7 +3,156 @@
 <!-- version list -->
 
 
-## v9.4.0 (2026-12-03)
+## 9.5.0
+
+_Released 2026-12-10_
+
+### Added
+
+- Read ha_get_app's app lists and details from Supervisor (#2632)
+  ([#3338](https://github.com/homeassistant-ai/ha-mcp/pull/3338))
+- Component flow_step command over Core's own flow tools; legacy_component_fallback setting
+  ([#3315](https://github.com/homeassistant-ai/ha-mcp/pull/3315))
+- Send each radio's own Core commands through the integration bridge (#2632)
+  ([#3292](https://github.com/homeassistant-ai/ha-mcp/pull/3292))
+- Validate ha_config_set_yaml targets with Core's own rules (#2632)
+  ([#3297](https://github.com/homeassistant-ai/ha-mcp/pull/3297))
+- Carry WebSocket subprotocols, binary frames, cookies and raw bytes through ha_manage_app's proxy
+  ([#3306](https://github.com/homeassistant-ai/ha-mcp/pull/3306))
+- Manage template blueprints and take blueprint names, errors and checks from Core (#2632)
+  ([#3284](https://github.com/homeassistant-ai/ha-mcp/pull/3284))
+- Reach app ingress through Core in every install and finish ha_manage_app's #2632 rework
+  ([#3286](https://github.com/homeassistant-ai/ha-mcp/pull/3286))
+
+### Fixed
+
+- Never admit a newer dependency than the Home Assistant image ships
+  ([#3346](https://github.com/homeassistant-ai/ha-mcp/pull/3346))
+- **docker**: Install Debian security updates in runtime images
+  ([#3340](https://github.com/homeassistant-ai/ha-mcp/pull/3340))
+- Cap uvicorn below 0.56 and give the LLM API timeout tests room for the session setup
+  ([#3334](https://github.com/homeassistant-ai/ha-mcp/pull/3334))
+- Cut app update release notes to the pending releases and page them past 40,000 characters
+  ([#3330](https://github.com/homeassistant-ai/ha-mcp/pull/3330))
+- An outdated or failing component is an error, never a silent fallback
+  ([#3317](https://github.com/homeassistant-ai/ha-mcp/pull/3317))
+- Return Core's own flow steps instead of hand-shaped forms
+  ([#3316](https://github.com/homeassistant-ai/ha-mcp/pull/3316))
+- **yaml**: Refuse a platform name Core's loader cannot look up before the write (#2632)
+  ([#3320](https://github.com/homeassistant-ai/ha-mcp/pull/3320))
+- Redact webhook trigger ids and the backup encryption key under redact_secrets
+  ([#3302](https://github.com/homeassistant-ai/ha-mcp/pull/3302))
+- Accept and ignore BestPracticeKey on tools outside the strict-BPS gate
+  ([#3209](https://github.com/homeassistant-ai/ha-mcp/pull/3209))
+- Keep Code Mode away from the privileged parts of ha_mcp_tools
+  ([#3296](https://github.com/homeassistant-ai/ha-mcp/pull/3296))
+
+---
+<details>
+<summary>Internal Changes</summary>
+
+
+### Changed
+
+- Align skill worktree steps with AGENTS.md and trim boosters
+  ([#3349](https://github.com/homeassistant-ai/ha-mcp/pull/3349))
+
+### Chores
+
+- Machine-translate locale updates
+  ([`5939113`](https://github.com/homeassistant-ai/ha-mcp/commit/5939113358264740f3bef42e84cdb0334c3f0a45))
+- Sync ratchet baselines after merge [skip ci]
+  ([`5895739`](https://github.com/homeassistant-ai/ha-mcp/commit/5895739013f85438366a40a8d2cb7b78316d1e55))
+- **deps**: Update uv
+  ([#3348](https://github.com/homeassistant-ai/ha-mcp/pull/3348))
+- **deps**: Update dependency fastmcp-slim to v4.2.6
+  ([#3347](https://github.com/homeassistant-ai/ha-mcp/pull/3347))
+- Sync ratchet baselines after merge [skip ci]
+  ([`8251a6d`](https://github.com/homeassistant-ai/ha-mcp/commit/8251a6da9469fc1691ea1161dd0c4d907c80f495))
+- Sync tool docs after merge [skip ci]
+  ([`a390d08`](https://github.com/homeassistant-ai/ha-mcp/commit/a390d0818a5ae3bc418e7a8d47e049c8c40e9fcc))
+- **deps**: Update ghcr.io/home-assistant/home-assistant docker tag to v2026.12.1
+  ([#3339](https://github.com/homeassistant-ai/ha-mcp/pull/3339))
+- **i18n**: Repin the reviewed YAML tool description
+  ([#3336](https://github.com/homeassistant-ai/ha-mcp/pull/3336))
+- Machine-translate locale updates
+  ([`278b4e4`](https://github.com/homeassistant-ai/ha-mcp/commit/278b4e461edbdc192cb10ff455ea5a6f79a28a28))
+- Sync tool docs after merge [skip ci]
+  ([`95112ef`](https://github.com/homeassistant-ai/ha-mcp/commit/95112efa852065b383f6339dec2685c1e7631a1f))
+- **deps**: Update src/ha_mcp/resources/skills-vendor digest to 44adb82
+  ([#3327](https://github.com/homeassistant-ai/ha-mcp/pull/3327))
+- Sync tool docs after merge [skip ci]
+  ([`18ee377`](https://github.com/homeassistant-ai/ha-mcp/commit/18ee3777e7c002dbf09568f7aa0c5c65577b394c))
+- Sync ratchet baselines after merge [skip ci]
+  ([`030c730`](https://github.com/homeassistant-ai/ha-mcp/commit/030c7304d9d52b40ca8b06ab0791c66bfd1b053f))
+- Machine-translate locale updates
+  ([`edffb1f`](https://github.com/homeassistant-ai/ha-mcp/commit/edffb1faa2719cf9819d0aaacdce838e8bc676b2))
+- Sync tool docs after merge [skip ci]
+  ([`cce7e8c`](https://github.com/homeassistant-ai/ha-mcp/commit/cce7e8caf305f8dc57c2145f11ff4232d173c025))
+- Sync ratchet baselines after merge [skip ci]
+  ([`9e9906f`](https://github.com/homeassistant-ai/ha-mcp/commit/9e9906f9f276a37d325afe43de70531f00343696))
+- Sync ratchet baselines after merge [skip ci]
+  ([`ddf64d0`](https://github.com/homeassistant-ai/ha-mcp/commit/ddf64d0268aff6fa86a51f91ea9197bd05dd198e))
+- Sync tool docs after merge [skip ci]
+  ([`6998396`](https://github.com/homeassistant-ai/ha-mcp/commit/6998396ff27c5131fd9ecb64be107db72f75942e))
+- Machine-translate locale updates
+  ([`d912426`](https://github.com/homeassistant-ai/ha-mcp/commit/d9124268aab8147d6c81ecd49909b1dcba6289f0))
+- **deps**: Update dependency renovatebot/renovate to v45
+  ([#3312](https://github.com/homeassistant-ai/ha-mcp/pull/3312))
+- **deps**: Update public.ecr.aws/docker/library/python:3.14-slim docker digest to f57c4c2
+  ([#3310](https://github.com/homeassistant-ai/ha-mcp/pull/3310))
+- **deps**: Update src/ha_mcp/resources/skills-vendor digest to 0e4850d
+  ([#3311](https://github.com/homeassistant-ai/ha-mcp/pull/3311))
+- Sync tool docs after merge [skip ci]
+  ([`3ca8600`](https://github.com/homeassistant-ai/ha-mcp/commit/3ca8600032c419571e3627f554c0ed1fb77d870a))
+- Sync ratchet baselines after merge [skip ci]
+  ([`9e60f19`](https://github.com/homeassistant-ai/ha-mcp/commit/9e60f19d0f7c7ef938df8a621ffd6d0219b197d8))
+- Sync ratchet baselines after merge [skip ci]
+  ([`6207566`](https://github.com/homeassistant-ai/ha-mcp/commit/62075669cef837e462666f6cfeea7be5f2ea452f))
+- Add radio emulators to the dev environment
+  ([#3300](https://github.com/homeassistant-ai/ha-mcp/pull/3300))
+- Sync ratchet baselines after merge [skip ci]
+  ([`71724f2`](https://github.com/homeassistant-ai/ha-mcp/commit/71724f2281c5d6daa5fc9f7b664e60077af4cae5))
+- Sync tool docs after merge [skip ci]
+  ([`41c2dee`](https://github.com/homeassistant-ai/ha-mcp/commit/41c2deead7f0c870d084a48ead3305ea717446fe))
+- **deps**: Update dependency home-assistant/supervisor to v2026.12.0
+  ([#3295](https://github.com/homeassistant-ai/ha-mcp/pull/3295))
+- Sync ratchet baselines after merge [skip ci]
+  ([`afe9854`](https://github.com/homeassistant-ai/ha-mcp/commit/afe9854038f57a05ed7b6bb0f1486f7e80ef8fc2))
+- Sync tool docs after merge [skip ci]
+  ([`61a281f`](https://github.com/homeassistant-ai/ha-mcp/commit/61a281f9f452705435248854ee996c818a71939c))
+- **addon**: Publish version 9.4.0 [skip ci]
+  ([`cd70af0`](https://github.com/homeassistant-ai/ha-mcp/commit/cd70af063cfb7b4170371e1ef1b17d2be55df86a))
+
+### Continuous Integration
+
+- **deps**: Bump the github-actions group with 2 updates
+  ([#3352](https://github.com/homeassistant-ai/ha-mcp/pull/3352))
+- Load the Bubblewrap AppArmor profile on Ubuntu 26.04 runners
+  ([#3337](https://github.com/homeassistant-ai/ha-mcp/pull/3337))
+- **deps**: Bump renovatebot/github-action
+  ([#3332](https://github.com/homeassistant-ai/ha-mcp/pull/3332))
+- **deps**: Bump the github-actions group with 2 updates
+  ([#3326](https://github.com/homeassistant-ai/ha-mcp/pull/3326))
+- **deps**: Bump minimatch from 11.0.8 to 11.0.10 in /tests/zwave_mock
+  ([#3314](https://github.com/homeassistant-ai/ha-mcp/pull/3314))
+- **deps-dev**: Bump cross-spawn from 7.0.6 to 7.1.2 in /site
+  ([#3303](https://github.com/homeassistant-ai/ha-mcp/pull/3303))
+- **deps**: Bump cross-spawn from 7.0.6 to 7.1.2 in /tests/zwave_mock
+  ([#3289](https://github.com/homeassistant-ai/ha-mcp/pull/3289))
+- **deps**: Bump ws from 8.21.0 to 8.23.1 in /tests/js
+  ([#3288](https://github.com/homeassistant-ai/ha-mcp/pull/3288))
+
+### Testing
+
+- Default the HAOS VM firmware to OVMF_CODE_4M.fd
+  ([#3343](https://github.com/homeassistant-ai/ha-mcp/pull/3343))
+</details>
+
+
+## 9.4.0
+
+_Released 2026-12-03_
 
 ### Added
 
@@ -226,7 +375,9 @@
 </details>
 
 
-## v9.3.0 (2026-11-25)
+## 9.3.0
+
+_Released 2026-11-25_
 
 ### Added
 
@@ -566,7 +717,9 @@
 </details>
 
 
-## v9.2.0 (2026-11-11)
+## 9.2.0
+
+_Released 2026-11-11_
 
 ### Added
 
@@ -688,7 +841,9 @@
 </details>
 
 
-## v9.1.2 (2026-11-08)
+## 9.1.2
+
+_Released 2026-11-08_
 
 ### Fixed
 
@@ -725,7 +880,9 @@
 </details>
 
 
-## v9.1.1 (2026-11-07)
+## 9.1.1
+
+_Released 2026-11-07_
 
 ### Changed
 
@@ -789,7 +946,9 @@
 </details>
 
 
-## v9.1.0 (2026-11-04)
+## 9.1.0
+
+_Released 2026-11-04_
 
 ### Added
 
@@ -985,7 +1144,9 @@
 </details>
 
 
-## v9.0.0 (2026-10-28)
+## 9.0.0
+
+_Released 2026-10-28_
 
 ### Added
 
@@ -1242,7 +1403,9 @@
 </details>
 
 
-## v8.7.0 (2026-10-14)
+## 8.7.0
+
+_Released 2026-10-14_
 
 ### Added
 
@@ -1567,7 +1730,9 @@
 </details>
 
 
-## v8.6.0 (2026-09-30)
+## 8.6.0
+
+_Released 2026-09-30_
 
 ### Added
 
@@ -1750,7 +1915,9 @@
 </details>
 
 
-## v8.5.0 (2026-09-16)
+## 8.5.0
+
+_Released 2026-09-16_
 
 ### Added
 
@@ -1941,7 +2108,9 @@
 </details>
 
 
-## v8.4.3 (2026-09-04)
+## 8.4.3
+
+_Released 2026-09-04_
 
 ### Fixed
 
@@ -1973,7 +2142,9 @@
 </details>
 
 
-## v8.4.2 (2026-09-04)
+## 8.4.2
+
+_Released 2026-09-04_
 
 ### Changed
 
@@ -2003,7 +2174,9 @@
 </details>
 
 
-## v8.4.1 (2026-09-02)
+## 8.4.1
+
+_Released 2026-09-02_
 
 ### Changed
 
@@ -2069,7 +2242,9 @@
 </details>
 
 
-## v8.4.0 (2026-08-29)
+## 8.4.0
+
+_Released 2026-08-29_
 
 ### Added
 
@@ -2230,7 +2405,9 @@
 </details>
 
 
-## v8.3.0 (2026-08-19)
+## 8.3.0
+
+_Released 2026-08-19_
 
 ### Added
 
@@ -2344,7 +2521,9 @@
 </details>
 
 
-## v8.2.0 (2026-08-10)
+## 8.2.0
+
+_Released 2026-08-10_
 
 ### Added
 
@@ -2421,7 +2600,9 @@
 </details>
 
 
-## v8.1.1 (2026-08-06)
+## 8.1.1
+
+_Released 2026-08-06_
 
 ### Changed
 
@@ -2447,7 +2628,9 @@
 </details>
 
 
-## v8.1.0 (2026-08-05)
+## 8.1.0
+
+_Released 2026-08-05_
 
 ### Added
 
@@ -2513,7 +2696,9 @@
 </details>
 
 
-## v8.0.0 (2026-08-02)
+## 8.0.0
+
+_Released 2026-08-02_
 
 ### Added
 
@@ -2686,7 +2871,9 @@
 </details>
 
 
-## v7.14.2 (2026-07-22)
+## 7.14.2
+
+_Released 2026-07-22_
 
 ### Fixed
 
@@ -2724,7 +2911,9 @@
 </details>
 
 
-## v7.14.1 (2026-07-19)
+## 7.14.1
+
+_Released 2026-07-19_
 
 ### Changed
 
@@ -2764,7 +2953,9 @@
 </details>
 
 
-## v7.14.0 (2026-07-19)
+## 7.14.0
+
+_Released 2026-07-19_
 
 ### Added
 
@@ -2888,7 +3079,9 @@
 </details>
 
 
-## v7.13.0 (2026-07-16)
+## 7.13.0
+
+_Released 2026-07-16_
 
 ### Added
 
@@ -3036,7 +3229,9 @@
 </details>
 
 
-## v7.12.3 (2026-07-10)
+## 7.12.3
+
+_Released 2026-07-10_
 
 ### Fixed
 
@@ -3060,7 +3255,9 @@
 </details>
 
 
-## v7.12.2 (2026-07-10)
+## 7.12.2
+
+_Released 2026-07-10_
 
 ### Fixed
 
@@ -3084,7 +3281,9 @@
 </details>
 
 
-## v7.12.1 (2026-07-10)
+## 7.12.1
+
+_Released 2026-07-10_
 
 ### Changed
 
@@ -3122,7 +3321,9 @@
 </details>
 
 
-## v7.12.0 (2026-07-09)
+## 7.12.0
+
+_Released 2026-07-09_
 
 ### Added
 
@@ -3148,7 +3349,9 @@
 </details>
 
 
-## v7.11.0 (2026-07-08)
+## 7.11.0
+
+_Released 2026-07-08_
 
 ### Added
 
@@ -3187,7 +3390,9 @@
 </details>
 
 
-## v7.10.0 (2026-07-06)
+## 7.10.0
+
+_Released 2026-07-06_
 
 ### Added
 
@@ -3314,7 +3519,9 @@
 </details>
 
 
-## v7.9.0 (2026-06-24)
+## 7.9.0
+
+_Released 2026-06-24_
 
 ### Added
 
@@ -3436,7 +3643,9 @@
 </details>
 
 
-## v7.8.0 (2026-06-15)
+## 7.8.0
+
+_Released 2026-06-15_
 
 ### Added
 
@@ -3513,7 +3722,9 @@
 </details>
 
 
-## v7.7.0 (2026-06-10)
+## 7.7.0
+
+_Released 2026-06-10_
 
 ### Added
 
@@ -3755,7 +3966,9 @@
 </details>
 
 
-## v7.6.0 (2026-05-27)
+## 7.6.0
+
+_Released 2026-05-27_
 
 ### Added
 
@@ -4044,7 +4257,9 @@
 </details>
 
 
-## v7.5.0 (2026-05-13)
+## 7.5.0
+
+_Released 2026-05-13_
 
 ### Added
 
@@ -4325,7 +4540,9 @@
 </details>
 
 
-## v7.4.1 (2026-05-02)
+## 7.4.1
+
+_Released 2026-05-02_
 
 ### Fixed
 
@@ -4344,7 +4561,9 @@
 </details>
 
 
-## v7.4.0 (2026-04-29)
+## 7.4.0
+
+_Released 2026-04-29_
 
 ### Added
 
@@ -4464,7 +4683,9 @@
 </details>
 
 
-## v7.3.0 (2026-04-15)
+## 7.3.0
+
+_Released 2026-04-15_
 
 ### Added
 
@@ -4659,7 +4880,9 @@
 </details>
 
 
-## v7.2.0 (2026-04-01)
+## 7.2.0
+
+_Released 2026-04-01_
 
 ### Added
 
@@ -4764,7 +4987,9 @@
 </details>
 
 
-## v7.1.0 (2026-03-18)
+## 7.1.0
+
+_Released 2026-03-18_
 
 ### Added
 
@@ -4840,7 +5065,9 @@
 </details>
 
 
-## v7.0.0 (2026-03-11)
+## 7.0.0
+
+_Released 2026-03-11_
 
 ### Added
 
@@ -4929,7 +5156,9 @@
 </details>
 
 
-## v6.7.2 (2026-03-04)
+## 6.7.2
+
+_Released 2026-03-04_
 
 ### Changed
 
@@ -4986,7 +5215,9 @@
 </details>
 
 
-## v6.7.1 (2026-02-20)
+## 6.7.1
+
+_Released 2026-02-20_
 
 ### Fixed
 
@@ -4998,7 +5229,9 @@
   ([#628](https://github.com/homeassistant-ai/ha-mcp/pull/628))
 
 
-## v6.7.0 (2026-02-17)
+## 6.7.0
+
+_Released 2026-02-17_
 
 ### Added
 
@@ -5085,7 +5318,9 @@
 </details>
 
 
-## v6.6.1 (2026-02-10)
+## 6.6.1
+
+_Released 2026-02-10_
 
 ### Fixed
 
@@ -5093,7 +5328,9 @@
   ([#599](https://github.com/homeassistant-ai/ha-mcp/pull/599))
 
 
-## v6.6.0 (2026-02-10)
+## 6.6.0
+
+_Released 2026-02-10_
 
 ### Added
 
@@ -5168,7 +5405,9 @@
 </details>
 
 
-## v6.5.0 (2026-02-03)
+## 6.5.0
+
+_Released 2026-02-03_
 
 ### Added
 
@@ -5210,7 +5449,9 @@
 </details>
 
 
-## v6.4.0 (2026-01-27)
+## 6.4.0
+
+_Released 2026-01-27_
 
 ### Added
 
@@ -5300,7 +5541,9 @@
 </details>
 
 
-## v6.3.1 (2026-01-20)
+## 6.3.1
+
+_Released 2026-01-20_
 
 ### Changed
 
@@ -5336,7 +5579,9 @@
 </details>
 
 
-## v6.3.0 (2026-01-17)
+## 6.3.0
+
+_Released 2026-01-17_
 
 ### Added
 
@@ -5379,7 +5624,9 @@
 </details>
 
 
-## v6.2.0 (2026-01-12)
+## 6.2.0
+
+_Released 2026-01-12_
 
 ### Added
 
@@ -5416,7 +5663,9 @@
 </details>
 
 
-## v6.1.0 (2026-01-10)
+## 6.1.0
+
+_Released 2026-01-10_
 
 ### Added
 
@@ -5451,7 +5700,9 @@
 </details>
 
 
-## v6.0.0 (2026-01-07)
+## 6.0.0
+
+_Released 2026-01-07_
 
 ### Added
 
@@ -5479,7 +5730,9 @@
 </details>
 
 
-## v5.1.0 (2026-01-06)
+## 5.1.0
+
+_Released 2026-01-06_
 
 ### Changed
 
@@ -5536,7 +5789,9 @@
 </details>
 
 
-## v5.0.6 (2025-12-28)
+## 5.0.6
+
+_Released 2025-12-28_
 
 ### Fixed
 
@@ -5544,7 +5799,9 @@
   ([#371](https://github.com/homeassistant-ai/ha-mcp/pull/371))
 
 
-## v5.0.5 (2025-12-24)
+## 5.0.5
+
+_Released 2025-12-24_
 
 ### Fixed
 
@@ -5584,7 +5841,9 @@
 </details>
 
 
-## v5.0.4 (2025-12-23)
+## 5.0.4
+
+_Released 2025-12-23_
 
 ### Fixed
 
@@ -5592,7 +5851,9 @@
   ([#359](https://github.com/homeassistant-ai/ha-mcp/pull/359))
 
 
-## v5.0.3 (2025-12-23)
+## 5.0.3
+
+_Released 2025-12-23_
 
 ### Fixed
 
@@ -5600,7 +5861,9 @@
   ([#356](https://github.com/homeassistant-ai/ha-mcp/pull/356))
 
 
-## v5.0.2 (2025-12-22)
+## 5.0.2
+
+_Released 2025-12-22_
 
 No user-facing changes.
 
@@ -5655,7 +5918,9 @@ No user-facing changes.
 </details>
 
 
-## v5.0.1 (2025-12-21)
+## 5.0.1
+
+_Released 2025-12-21_
 
 ### Added
 
@@ -5694,7 +5959,9 @@ No user-facing changes.
 </details>
 
 
-## v4.22.1 (2025-12-18)
+## 4.22.1
+
+_Released 2025-12-18_
 
 ### Changed
 
@@ -5731,7 +5998,9 @@ No user-facing changes.
 </details>
 
 
-## v4.22.0 (2025-12-16)
+## 4.22.0
+
+_Released 2025-12-16_
 
 ### Added
 
@@ -5771,7 +6040,9 @@ No user-facing changes.
 </details>
 
 
-## v4.21.0 (2025-12-11)
+## 4.21.0
+
+_Released 2025-12-11_
 
 ### Added
 
@@ -5784,7 +6055,9 @@ No user-facing changes.
   ([`67d03df`](https://github.com/homeassistant-ai/ha-mcp/commit/67d03df80eac5f4e581ef43727b9bbbe04612cc3))
 
 
-## v4.20.0 (2025-12-09)
+## 4.20.0
+
+_Released 2025-12-09_
 
 ### Added
 
@@ -5843,7 +6116,9 @@ No user-facing changes.
 </details>
 
 
-## v4.19.0 (2025-12-07)
+## 4.19.0
+
+_Released 2025-12-07_
 
 ### Added
 
@@ -5898,7 +6173,9 @@ No user-facing changes.
 </details>
 
 
-## v4.18.2 (2025-12-07)
+## 4.18.2
+
+_Released 2025-12-07_
 
 ### Fixed
 
@@ -5906,7 +6183,9 @@ No user-facing changes.
   ([`0fbf5e8`](https://github.com/homeassistant-ai/ha-mcp/commit/0fbf5e8e81bec93f3f003311082b57e92724606e))
 
 
-## v4.18.1 (2025-12-07)
+## 4.18.1
+
+_Released 2025-12-07_
 
 ### Fixed
 
@@ -5914,7 +6193,9 @@ No user-facing changes.
   ([`75f7f8b`](https://github.com/homeassistant-ai/ha-mcp/commit/75f7f8b914731e45d8d1102a88f6e05f8aefb3e1))
 
 
-## v4.18.0 (2025-12-06)
+## 4.18.0
+
+_Released 2025-12-06_
 
 ### Added
 
@@ -5922,7 +6203,9 @@ No user-facing changes.
   ([`2320fa6`](https://github.com/homeassistant-ai/ha-mcp/commit/2320fa68cd445f60aaac7839314314ba034bdcfa))
 
 
-## v4.17.1 (2025-12-06)
+## 4.17.1
+
+_Released 2025-12-06_
 
 ### Fixed
 
@@ -5930,7 +6213,9 @@ No user-facing changes.
   ([`3462d5e`](https://github.com/homeassistant-ai/ha-mcp/commit/3462d5e4b1a8c77c21d84d2cce0791ceed8704bd))
 
 
-## v4.17.0 (2025-12-06)
+## 4.17.0
+
+_Released 2025-12-06_
 
 ### Added
 
@@ -5938,7 +6223,9 @@ No user-facing changes.
   ([#286](https://github.com/homeassistant-ai/ha-mcp/pull/286))
 
 
-## v4.16.2 (2025-12-06)
+## 4.16.2
+
+_Released 2025-12-06_
 
 ### Fixed
 
@@ -5946,7 +6233,9 @@ No user-facing changes.
   ([#268](https://github.com/homeassistant-ai/ha-mcp/pull/268))
 
 
-## v4.16.1 (2025-12-06)
+## 4.16.1
+
+_Released 2025-12-06_
 
 No user-facing changes.
 
@@ -5962,7 +6251,9 @@ No user-facing changes.
 </details>
 
 
-## v4.16.0 (2025-12-06)
+## 4.16.0
+
+_Released 2025-12-06_
 
 ### Added
 
@@ -5970,7 +6261,9 @@ No user-facing changes.
   ([#291](https://github.com/homeassistant-ai/ha-mcp/pull/291))
 
 
-## v4.15.1 (2025-12-05)
+## 4.15.1
+
+_Released 2025-12-05_
 
 ### Fixed
 
@@ -5978,7 +6271,9 @@ No user-facing changes.
   ([#284](https://github.com/homeassistant-ai/ha-mcp/pull/284))
 
 
-## v4.15.0 (2025-12-05)
+## 4.15.0
+
+_Released 2025-12-05_
 
 ### Added
 
@@ -5991,7 +6286,9 @@ No user-facing changes.
   ([#282](https://github.com/homeassistant-ai/ha-mcp/pull/282))
 
 
-## v4.14.2 (2025-12-05)
+## 4.14.2
+
+_Released 2025-12-05_
 
 ### Fixed
 
@@ -5999,7 +6296,9 @@ No user-facing changes.
   ([#281](https://github.com/homeassistant-ai/ha-mcp/pull/281))
 
 
-## v4.14.1 (2025-12-05)
+## 4.14.1
+
+_Released 2025-12-05_
 
 ### Changed
 
@@ -6023,7 +6322,9 @@ No user-facing changes.
 </details>
 
 
-## v4.14.0 (2025-12-05)
+## 4.14.0
+
+_Released 2025-12-05_
 
 ### Added
 
@@ -6031,7 +6332,9 @@ No user-facing changes.
   ([#262](https://github.com/homeassistant-ai/ha-mcp/pull/262))
 
 
-## v4.13.0 (2025-12-05)
+## 4.13.0
+
+_Released 2025-12-05_
 
 No user-facing changes.
 
@@ -6057,7 +6360,9 @@ No user-facing changes.
 </details>
 
 
-## v4.12.0 (2025-12-03)
+## 4.12.0
+
+_Released 2025-12-03_
 
 ### Added
 
@@ -6088,7 +6393,9 @@ No user-facing changes.
 </details>
 
 
-## v4.11.9 (2025-12-03)
+## 4.11.9
+
+_Released 2025-12-03_
 
 ### Fixed
 
@@ -6096,7 +6403,9 @@ No user-facing changes.
   ([#256](https://github.com/homeassistant-ai/ha-mcp/pull/256))
 
 
-## v4.11.8 (2025-12-03)
+## 4.11.8
+
+_Released 2025-12-03_
 
 No user-facing changes.
 
@@ -6112,7 +6421,9 @@ No user-facing changes.
 </details>
 
 
-## v4.11.7 (2025-12-03)
+## 4.11.7
+
+_Released 2025-12-03_
 
 ### Fixed
 
@@ -6120,7 +6431,9 @@ No user-facing changes.
   ([#255](https://github.com/homeassistant-ai/ha-mcp/pull/255))
 
 
-## v4.11.6 (2025-12-03)
+## 4.11.6
+
+_Released 2025-12-03_
 
 ### Fixed
 
@@ -6128,7 +6441,9 @@ No user-facing changes.
   ([#254](https://github.com/homeassistant-ai/ha-mcp/pull/254))
 
 
-## v4.11.5 (2025-12-03)
+## 4.11.5
+
+_Released 2025-12-03_
 
 No user-facing changes.
 
@@ -6144,7 +6459,9 @@ No user-facing changes.
 </details>
 
 
-## v4.11.4 (2025-12-03)
+## 4.11.4
+
+_Released 2025-12-03_
 
 No user-facing changes.
 
@@ -6160,7 +6477,9 @@ No user-facing changes.
 </details>
 
 
-## v4.11.3 (2025-12-03)
+## 4.11.3
+
+_Released 2025-12-03_
 
 ### Changed
 
@@ -6168,7 +6487,9 @@ No user-facing changes.
   ([#248](https://github.com/homeassistant-ai/ha-mcp/pull/248))
 
 
-## v4.11.2 (2025-12-02)
+## 4.11.2
+
+_Released 2025-12-02_
 
 ### Changed
 
@@ -6181,7 +6502,9 @@ No user-facing changes.
   ([#246](https://github.com/homeassistant-ai/ha-mcp/pull/246))
 
 
-## v4.11.1 (2025-12-02)
+## 4.11.1
+
+_Released 2025-12-02_
 
 ### Changed
 
@@ -6189,7 +6512,9 @@ No user-facing changes.
   ([#237](https://github.com/homeassistant-ai/ha-mcp/pull/237))
 
 
-## v4.11.0 (2025-12-02)
+## 4.11.0
+
+_Released 2025-12-02_
 
 ### Added
 
@@ -6197,7 +6522,9 @@ No user-facing changes.
   ([#235](https://github.com/homeassistant-ai/ha-mcp/pull/235))
 
 
-## v4.10.0 (2025-12-02)
+## 4.10.0
+
+_Released 2025-12-02_
 
 ### Added
 
@@ -6218,7 +6545,9 @@ No user-facing changes.
   ([#234](https://github.com/homeassistant-ai/ha-mcp/pull/234))
 
 
-## v4.9.0 (2025-12-02)
+## 4.9.0
+
+_Released 2025-12-02_
 
 No user-facing changes.
 
@@ -6234,7 +6563,9 @@ No user-facing changes.
 </details>
 
 
-## v4.8.5 (2025-12-01)
+## 4.8.5
+
+_Released 2025-12-01_
 
 ### Fixed
 
@@ -6242,7 +6573,9 @@ No user-facing changes.
   ([#230](https://github.com/homeassistant-ai/ha-mcp/pull/230))
 
 
-## v4.8.4 (2025-12-01)
+## 4.8.4
+
+_Released 2025-12-01_
 
 ### Fixed
 
@@ -6250,7 +6583,9 @@ No user-facing changes.
   ([#229](https://github.com/homeassistant-ai/ha-mcp/pull/229))
 
 
-## v4.8.3 (2025-12-01)
+## 4.8.3
+
+_Released 2025-12-01_
 
 ### Fixed
 
@@ -6258,7 +6593,9 @@ No user-facing changes.
   ([#227](https://github.com/homeassistant-ai/ha-mcp/pull/227))
 
 
-## v4.8.2 (2025-12-01)
+## 4.8.2
+
+_Released 2025-12-01_
 
 ### Fixed
 
@@ -6266,7 +6603,9 @@ No user-facing changes.
   ([#228](https://github.com/homeassistant-ai/ha-mcp/pull/228))
 
 
-## v4.8.1 (2025-12-01)
+## 4.8.1
+
+_Released 2025-12-01_
 
 ### Fixed
 
@@ -6274,12 +6613,16 @@ No user-facing changes.
   ([#226](https://github.com/homeassistant-ai/ha-mcp/pull/226))
 
 
-## v4.8.0 (2025-12-01)
+## 4.8.0
+
+_Released 2025-12-01_
 
 No user-facing changes.
 
 
-## v4.7.7 (2025-12-01)
+## 4.7.7
+
+_Released 2025-12-01_
 
 ### Fixed
 
@@ -6287,7 +6630,9 @@ No user-facing changes.
   ([#221](https://github.com/homeassistant-ai/ha-mcp/pull/221))
 
 
-## v4.7.6 (2025-12-01)
+## 4.7.6
+
+_Released 2025-12-01_
 
 ### Fixed
 
@@ -6295,7 +6640,9 @@ No user-facing changes.
   ([#219](https://github.com/homeassistant-ai/ha-mcp/pull/219))
 
 
-## v4.7.5 (2025-12-01)
+## 4.7.5
+
+_Released 2025-12-01_
 
 ### Added
 
@@ -6420,7 +6767,9 @@ No user-facing changes.
 </details>
 
 
-## v4.7.4 (2025-11-29)
+## 4.7.4
+
+_Released 2025-11-29_
 
 ### Changed
 
@@ -6433,7 +6782,9 @@ No user-facing changes.
   ([#196](https://github.com/homeassistant-ai/ha-mcp/pull/196))
 
 
-## v4.7.3 (2025-11-29)
+## 4.7.3
+
+_Released 2025-11-29_
 
 ### Fixed
 
@@ -6441,7 +6792,9 @@ No user-facing changes.
   ([#193](https://github.com/homeassistant-ai/ha-mcp/pull/193))
 
 
-## v4.7.2 (2025-11-29)
+## 4.7.2
+
+_Released 2025-11-29_
 
 ### Changed
 
@@ -6473,7 +6826,9 @@ No user-facing changes.
 </details>
 
 
-## v4.7.1 (2025-11-28)
+## 4.7.1
+
+_Released 2025-11-28_
 
 ### Changed
 
@@ -6483,7 +6838,9 @@ No user-facing changes.
   ([#178](https://github.com/homeassistant-ai/ha-mcp/pull/178))
 
 
-## v4.7.0 (2025-11-28)
+## 4.7.0
+
+_Released 2025-11-28_
 
 ### Added
 
@@ -6496,7 +6853,9 @@ No user-facing changes.
   ([#177](https://github.com/homeassistant-ai/ha-mcp/pull/177))
 
 
-## v4.6.0 (2025-11-28)
+## 4.6.0
+
+_Released 2025-11-28_
 
 ### Added
 
@@ -6504,7 +6863,9 @@ No user-facing changes.
   ([#175](https://github.com/homeassistant-ai/ha-mcp/pull/175))
 
 
-## v4.5.0 (2025-11-28)
+## 4.5.0
+
+_Released 2025-11-28_
 
 ### Added
 
@@ -6512,7 +6873,9 @@ No user-facing changes.
   ([#174](https://github.com/homeassistant-ai/ha-mcp/pull/174))
 
 
-## v4.4.0 (2025-11-28)
+## 4.4.0
+
+_Released 2025-11-28_
 
 ### Added
 
@@ -6520,7 +6883,9 @@ No user-facing changes.
   ([#172](https://github.com/homeassistant-ai/ha-mcp/pull/172))
 
 
-## v4.3.0 (2025-11-28)
+## 4.3.0
+
+_Released 2025-11-28_
 
 ### Added
 
@@ -6528,7 +6893,9 @@ No user-facing changes.
   ([#171](https://github.com/homeassistant-ai/ha-mcp/pull/171))
 
 
-## v4.2.0 (2025-11-28)
+## 4.2.0
+
+_Released 2025-11-28_
 
 ### Added
 
@@ -6536,7 +6903,9 @@ No user-facing changes.
   ([#170](https://github.com/homeassistant-ai/ha-mcp/pull/170))
 
 
-## v4.1.0 (2025-11-27)
+## 4.1.0
+
+_Released 2025-11-27_
 
 ### Changed
 
@@ -6555,7 +6924,9 @@ No user-facing changes.
 </details>
 
 
-## v4.0.1 (2025-11-27)
+## 4.0.1
+
+_Released 2025-11-27_
 
 ### Fixed
 
@@ -6563,7 +6934,9 @@ No user-facing changes.
   ([#165](https://github.com/homeassistant-ai/ha-mcp/pull/165))
 
 
-## v4.0.0 (2025-11-27)
+## 4.0.0
+
+_Released 2025-11-27_
 
 ### Added
 
@@ -6582,7 +6955,9 @@ No user-facing changes.
 </details>
 
 
-## v3.7.0 (2025-11-27)
+## 3.7.0
+
+_Released 2025-11-27_
 
 ### Added
 
@@ -6601,7 +6976,9 @@ No user-facing changes.
 </details>
 
 
-## v3.6.2 (2025-11-26)
+## 3.6.2
+
+_Released 2025-11-26_
 
 ### Changed
 
@@ -6630,7 +7007,9 @@ No user-facing changes.
 </details>
 
 
-## v3.6.1 (2025-11-25)
+## 3.6.1
+
+_Released 2025-11-25_
 
 ### Fixed
 
@@ -6654,7 +7033,9 @@ No user-facing changes.
 </details>
 
 
-## v3.6.0 (2025-11-23)
+## 3.6.0
+
+_Released 2025-11-23_
 
 ### Added
 
@@ -6662,7 +7043,9 @@ No user-facing changes.
   ([#88](https://github.com/homeassistant-ai/ha-mcp/pull/88))
 
 
-## v3.5.1 (2025-11-18)
+## 3.5.1
+
+_Released 2025-11-18_
 
 ### Changed
 
@@ -6681,7 +7064,9 @@ No user-facing changes.
 </details>
 
 
-## v3.5.0 (2025-11-17)
+## 3.5.0
+
+_Released 2025-11-17_
 
 ### Added
 
@@ -6716,7 +7101,9 @@ No user-facing changes.
 </details>
 
 
-## v3.4.3 (2025-11-09)
+## 3.4.3
+
+_Released 2025-11-09_
 
 ### Fixed
 
@@ -6724,7 +7111,9 @@ No user-facing changes.
   ([#64](https://github.com/homeassistant-ai/ha-mcp/pull/64))
 
 
-## v3.4.2 (2025-11-09)
+## 3.4.2
+
+_Released 2025-11-09_
 
 No user-facing changes.
 
@@ -6740,7 +7129,9 @@ No user-facing changes.
 </details>
 
 
-## v3.4.1 (2025-11-09)
+## 3.4.1
+
+_Released 2025-11-09_
 
 No user-facing changes.
 
@@ -6761,7 +7152,9 @@ No user-facing changes.
 </details>
 
 
-## v3.4.0 (2025-11-07)
+## 3.4.0
+
+_Released 2025-11-07_
 
 ### Added
 
@@ -6780,7 +7173,9 @@ No user-facing changes.
 </details>
 
 
-## v3.3.2 (2025-11-07)
+## 3.3.2
+
+_Released 2025-11-07_
 
 No user-facing changes.
 
@@ -6796,7 +7191,9 @@ No user-facing changes.
 </details>
 
 
-## v3.3.1 (2025-11-07)
+## 3.3.1
+
+_Released 2025-11-07_
 
 ### Changed
 
@@ -6820,7 +7217,9 @@ No user-facing changes.
 </details>
 
 
-## v3.3.0 (2025-11-06)
+## 3.3.0
+
+_Released 2025-11-06_
 
 No user-facing changes.
 
@@ -6855,7 +7254,9 @@ No user-facing changes.
 </details>
 
 
-## v3.2.3 (2025-10-25)
+## 3.2.3
+
+_Released 2025-10-25_
 
 No user-facing changes.
 
@@ -6871,7 +7272,9 @@ No user-facing changes.
 </details>
 
 
-## v3.2.2 (2025-10-24)
+## 3.2.2
+
+_Released 2025-10-24_
 
 No user-facing changes.
 
@@ -6887,7 +7290,9 @@ No user-facing changes.
 </details>
 
 
-## v3.2.1 (2025-10-23)
+## 3.2.1
+
+_Released 2025-10-23_
 
 ### Fixed
 
@@ -6906,7 +7311,9 @@ No user-facing changes.
 </details>
 
 
-## v3.2.0 (2025-10-23)
+## 3.2.0
+
+_Released 2025-10-23_
 
 ### Added
 
@@ -6919,7 +7326,9 @@ No user-facing changes.
   ([#34](https://github.com/homeassistant-ai/ha-mcp/pull/34))
 
 
-## v3.1.6 (2025-10-21)
+## 3.1.6
+
+_Released 2025-10-21_
 
 ### Fixed
 
@@ -6938,7 +7347,9 @@ No user-facing changes.
 </details>
 
 
-## v3.1.5 (2025-10-20)
+## 3.1.5
+
+_Released 2025-10-20_
 
 ### Changed
 
@@ -6946,7 +7357,9 @@ No user-facing changes.
   ([#26](https://github.com/homeassistant-ai/ha-mcp/pull/26))
 
 
-## v3.1.4 (2025-10-20)
+## 3.1.4
+
+_Released 2025-10-20_
 
 ### Changed
 
@@ -6954,7 +7367,9 @@ No user-facing changes.
   ([#25](https://github.com/homeassistant-ai/ha-mcp/pull/25))
 
 
-## v3.1.3 (2025-10-18)
+## 3.1.3
+
+_Released 2025-10-18_
 
 ### Fixed
 
@@ -6962,7 +7377,9 @@ No user-facing changes.
   ([#23](https://github.com/homeassistant-ai/ha-mcp/pull/23))
 
 
-## v3.1.2 (2025-10-18)
+## 3.1.2
+
+_Released 2025-10-18_
 
 ### Fixed
 
@@ -6970,7 +7387,9 @@ No user-facing changes.
   ([#22](https://github.com/homeassistant-ai/ha-mcp/pull/22))
 
 
-## v3.1.1 (2025-10-18)
+## 3.1.1
+
+_Released 2025-10-18_
 
 ### Changed
 
@@ -6980,7 +7399,9 @@ No user-facing changes.
   ([#20](https://github.com/homeassistant-ai/ha-mcp/pull/20))
 
 
-## v3.1.0 (2025-10-17)
+## 3.1.0
+
+_Released 2025-10-17_
 
 ### Added
 
@@ -6988,7 +7409,9 @@ No user-facing changes.
   ([#19](https://github.com/homeassistant-ai/ha-mcp/pull/19))
 
 
-## v3.0.1 (2025-10-17)
+## 3.0.1
+
+_Released 2025-10-17_
 
 ### Fixed
 
@@ -7007,7 +7430,9 @@ No user-facing changes.
 </details>
 
 
-## v3.0.0 (2025-10-17)
+## 3.0.0
+
+_Released 2025-10-17_
 
 ### Changed
 
@@ -7015,7 +7440,9 @@ No user-facing changes.
   ([#15](https://github.com/homeassistant-ai/ha-mcp/pull/15))
 
 
-## v2.5.7 (2025-10-10)
+## 2.5.7
+
+_Released 2025-10-10_
 
 No user-facing changes.
 
@@ -7031,7 +7458,9 @@ No user-facing changes.
 </details>
 
 
-## v2.5.6 (2025-10-10)
+## 2.5.6
+
+_Released 2025-10-10_
 
 ### Fixed
 
@@ -7039,7 +7468,9 @@ No user-facing changes.
   ([`0d50f24`](https://github.com/homeassistant-ai/ha-mcp/commit/0d50f24b95ae132efa53342a65236c43ebac92f8))
 
 
-## v2.5.5 (2025-10-10)
+## 2.5.5
+
+_Released 2025-10-10_
 
 ### Fixed
 
@@ -7069,7 +7500,9 @@ No user-facing changes.
 </details>
 
 
-## v2.5.4 (2025-10-10)
+## 2.5.4
+
+_Released 2025-10-10_
 
 ### Fixed
 
@@ -7093,7 +7526,9 @@ No user-facing changes.
 </details>
 
 
-## v2.5.3 (2025-10-10)
+## 2.5.3
+
+_Released 2025-10-10_
 
 ### Fixed
 
@@ -7101,7 +7536,9 @@ No user-facing changes.
   ([`22ddb0b`](https://github.com/homeassistant-ai/ha-mcp/commit/22ddb0b75bd07048fb10bd394903ea18a130e20a))
 
 
-## v2.5.2 (2025-10-10)
+## 2.5.2
+
+_Released 2025-10-10_
 
 ### Fixed
 
@@ -7109,7 +7546,9 @@ No user-facing changes.
   ([`bcb6568`](https://github.com/homeassistant-ai/ha-mcp/commit/bcb6568d57c82815b4ec23227cd1abce15577ef2))
 
 
-## v2.5.1 (2025-10-10)
+## 2.5.1
+
+_Released 2025-10-10_
 
 ### Fixed
 
@@ -7117,7 +7556,9 @@ No user-facing changes.
   ([`3e94860`](https://github.com/homeassistant-ai/ha-mcp/commit/3e94860c51916e5d8b84a7a62d328122b88380b7))
 
 
-## v2.5.0 (2025-10-10)
+## 2.5.0
+
+_Released 2025-10-10_
 
 ### Added
 
@@ -7125,7 +7566,9 @@ No user-facing changes.
   ([#14](https://github.com/homeassistant-ai/ha-mcp/pull/14))
 
 
-## v2.4.0 (2025-10-10)
+## 2.4.0
+
+_Released 2025-10-10_
 
 ### Added
 
@@ -7144,7 +7587,9 @@ No user-facing changes.
 </details>
 
 
-## v2.3.2 (2025-10-09)
+## 2.3.2
+
+_Released 2025-10-09_
 
 ### Changed
 
@@ -7170,7 +7615,9 @@ No user-facing changes.
 </details>
 
 
-## v2.3.1 (2025-10-09)
+## 2.3.1
+
+_Released 2025-10-09_
 
 ### Fixed
 
@@ -7178,7 +7625,9 @@ No user-facing changes.
   ([#12](https://github.com/homeassistant-ai/ha-mcp/pull/12))
 
 
-## v2.3.0 (2025-10-09)
+## 2.3.0
+
+_Released 2025-10-09_
 
 ### Added
 
@@ -7199,7 +7648,9 @@ No user-facing changes.
   ([`8d0c574`](https://github.com/homeassistant-ai/ha-mcp/commit/8d0c574f21a940d49b6d1aa9eb7950ca7fe5b5b8))
 
 
-## v2.2.0 (2025-10-05)
+## 2.2.0
+
+_Released 2025-10-05_
 
 ### Added
 
@@ -7207,7 +7658,9 @@ No user-facing changes.
   ([#9](https://github.com/homeassistant-ai/ha-mcp/pull/9))
 
 
-## v2.1.0 (2025-10-02)
+## 2.1.0
+
+_Released 2025-10-02_
 
 ### Added
 
@@ -7220,7 +7673,9 @@ No user-facing changes.
   ([`291ce86`](https://github.com/homeassistant-ai/ha-mcp/commit/291ce86c8302dd8c532b0c39125adb7eb7cfa721))
 
 
-## v2.0.0 (2025-10-02)
+## 2.0.0
+
+_Released 2025-10-02_
 
 ### Added
 
@@ -7241,7 +7696,9 @@ No user-facing changes.
 </details>
 
 
-## v1.0.3 (2025-10-01)
+## 1.0.3
+
+_Released 2025-10-01_
 
 ### Changed
 
@@ -7251,7 +7708,9 @@ No user-facing changes.
   ([`ebfa004`](https://github.com/homeassistant-ai/ha-mcp/commit/ebfa004f76143c3c53735bc1834ee17539980e4d))
 
 
-## v1.0.2 (2025-09-19)
+## 1.0.2
+
+_Released 2025-09-19_
 
 ### Fixed
 
@@ -7272,7 +7731,9 @@ No user-facing changes.
 </details>
 
 
-## v1.0.1 (2025-09-18)
+## 1.0.1
+
+_Released 2025-09-18_
 
 No user-facing changes.
 
@@ -7288,6 +7749,8 @@ No user-facing changes.
 </details>
 
 
-## v1.0.0 (2025-09-18)
+## 1.0.0
+
+_Released 2025-09-18_
 
 No user-facing changes.
