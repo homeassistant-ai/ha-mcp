@@ -294,6 +294,41 @@ function policyPendingExpiry(entry) {
   return t('policies.pending.expires', {time: entry.expires_at}, 'Expires: ' + entry.expires_at);
 }
 
+// A token binds the tool name and arguments; only its expiry can change.
+function policyCreatePendingCard(p) {
+  const card = document.createElement('div');
+  card.className = 'policy-pending-card';
+  card.dataset.pendingToken = p.token;
+  const title = document.createElement('strong');
+  title.id = 'policy-pending-tool-' + p.token;
+  title.textContent = p.tool_name;
+  const args = document.createElement('pre');
+  args.className = 'policy-pending-args';
+  args.setAttribute('role', 'group');
+  args.tabIndex = 0;
+  args.setAttribute('aria-labelledby', title.id);
+  args.textContent = JSON.stringify(p.args, null, 2);
+  const expiry = document.createElement('div');
+  expiry.className = 'policy-pending-expires';
+  expiry.textContent = policyPendingExpiry(p);
+  const actions = document.createElement('div');
+  actions.className = 'policy-pending-actions';
+  for (const [action, className, label] of [
+    ['approve', 'restart-btn', t('actions.approve', {}, 'Approve')],
+    ['deny', 'danger-btn', t('actions.deny', {}, 'Deny')],
+  ]) {
+    const button = document.createElement('button');
+    button.className = className;
+    button.dataset.policyToken = p.token;
+    button.dataset.policyAction = action;
+    button.textContent = label;
+    button.addEventListener('click', () => policyDecide(p.token, action));
+    actions.append(button);
+  }
+  card.append(title, args, expiry, actions);
+  return card;
+}
+
 async function policyLoadPending() {
   const list = document.getElementById('policy-pending-list');
   let resp;
@@ -348,48 +383,47 @@ async function policyLoadPending() {
     );
     return pending;
   }
-  // Rebuilding unchanged cards would drop keyboard focus from Approve/Deny on
-  // every poll and reset a screen reader's cursor. A deadline can still be cut
-  // under an unchanged token, so that text is updated in place and announced:
-  // with focus held on a button, nothing else tells a screen reader.
+  // Retain cards by token, even when other approvals arrive or disappear.
+  // Replacing a surviving node would reset its scroll, focus and reading cursor.
   const tokens = JSON.stringify(pending.map(p => p.token));
-  if (list.dataset.pendingTokens === tokens) {
-    const expiries = list.querySelectorAll('.policy-pending-expires');
-    const changed = [];
-    pending.forEach((p, i) => {
-      const text = policyPendingExpiry(p);
-      if (expiries[i].textContent === text) return;
-      expiries[i].textContent = text;
-      changed.push(p.tool_name + ': ' + text);
-    });
-    if (changed.length) policyAnnouncePending(changed.join(' '), {repeat: true});
-    return pending;
-  }
+  const queueChanged = list.dataset.pendingTokens !== tokens;
+  if (list.classList.contains('backup-empty')) list.replaceChildren();
   list.dataset.pendingTokens = tokens;
   list.classList.remove('backup-empty');
-  policyAnnouncePending(t(
+  const existing = new Map(Array.from(list.children, card => [card.dataset.pendingToken, card]));
+  const changed = [];
+  const cards = pending.map(p => {
+    const card = existing.get(p.token);
+    if (!card) return policyCreatePendingCard(p);
+    existing.delete(p.token);
+    const expiry = card.querySelector('.policy-pending-expires');
+    const text = policyPendingExpiry(p);
+    if (expiry.textContent !== text) {
+      expiry.textContent = text;
+      // With focus still on a decision button, this announcement is what
+      // tells a screen reader that the deadline changed.
+      changed.push(p.tool_name + ': ' + text);
+    }
+    return card;
+  });
+  existing.forEach(card => card.remove());
+  // Walk backwards to retain server order without moving the focused card.
+  // Other cards can move around it if the queue is reordered.
+  let next = null;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const card = cards[i];
+    if (!card.contains(document.activeElement) &&
+        (card.parentNode !== list || card.nextElementSibling !== next)) {
+      list.insertBefore(card, next);
+    }
+    next = card;
+  }
+  if (queueChanged) changed.unshift(t(
     'policies.pending.announcement',
     {count: pending.length},
     'Pending approvals: ' + pending.length
-  ), {repeat: true});
-  list.innerHTML = pending.map(p => (
-    '<div class="policy-pending-card" data-pending-token="' + escapeHtml(p.token) + '">' +
-    '<strong>' + escapeHtml(p.tool_name) + '</strong>' +
-    '<pre class="policy-pending-args">' +
-    escapeHtml(JSON.stringify(p.args, null, 2)) + '</pre>' +
-    '<div class="policy-pending-expires">' + escapeHtml(policyPendingExpiry(p)) + '</div>' +
-    '<div class="policy-pending-actions">' +
-    '<button class="restart-btn" data-policy-token="' + escapeHtml(p.token) + '" data-policy-action="approve">' + escapeHtml(t('actions.approve', {}, 'Approve')) + '</button>' +
-    '<button class="danger-btn" data-policy-token="' + escapeHtml(p.token) + '" data-policy-action="deny">' + escapeHtml(t('actions.deny', {}, 'Deny')) + '</button>' +
-    '</div></div>'
-  )).join('');
-  // Bind decision buttons each render (no event delegation needed — the
-  // pending list is small and rebuilt whenever the queue changes).
-  list.querySelectorAll('button[data-policy-token]').forEach(btn => {
-    btn.addEventListener('click', () =>
-      policyDecide(btn.dataset.policyToken, btn.dataset.policyAction)
-    );
-  });
+  ));
+  if (changed.length) policyAnnouncePending(changed.join(' '), {repeat: true});
   // Returned so a deep link can wait for the render instead of racing it:
   // undefined means the queue could not be read (its own message says why).
   return pending;

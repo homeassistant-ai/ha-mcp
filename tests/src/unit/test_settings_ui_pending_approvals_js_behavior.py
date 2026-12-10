@@ -221,6 +221,51 @@ def test_a_poll_of_the_same_queue_keeps_focus_on_the_decision_button(
     assert probe(result, "focus-after-poll") == "true"
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (("tok-1",), ("tok-1", "tok-2")),
+        (("tok-1", "tok-2"), ("tok-1",)),
+    ],
+    ids=["another-arrives", "another-is-decided"],
+)
+def test_queue_change_preserves_the_focused_approval_card(
+    settings_script: str, before: tuple[str, ...], after: tuple[str, ...]
+) -> None:
+    """Adding or removing another approval must not interrupt the current one."""
+    result = _run(
+        settings_script,
+        _fetches(
+            {
+                "responses": [
+                    _queue(*(_entry(token) for token in before)),
+                    _queue(*(_entry(token) for token in after)),
+                ]
+            }
+        ),
+        """
+          await window.policyLoadPending();
+          const selector = '[data-pending-token="tok-1"]';
+          const original = list.querySelector(selector);
+          const button = original.querySelector('[data-policy-action="approve"]');
+          button.focus();
+          list.dataset.initialFocus = String(document.activeElement === button);
+
+          await window.policyLoadPending();
+          list.dataset.retainedCard = String(list.querySelector(selector) === original);
+          list.dataset.retainedFocus = String(document.activeElement === button);
+          list.dataset.queueOrder = Array.from(
+            list.querySelectorAll('[data-pending-token]'), card => card.dataset.pendingToken
+          ).join(',');
+        """,
+    )
+
+    assert probe(result, "initial-focus") == "true"
+    assert probe(result, "retained-card") == "true"
+    assert probe(result, "retained-focus") == "true"
+    assert probe(result, "queue-order") == ",".join(after)
+
+
 def test_a_replaced_approval_is_announced_though_the_count_is_unchanged(
     settings_script: str,
 ) -> None:
