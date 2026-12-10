@@ -49,6 +49,7 @@ _ACTIONS = (
     "get",
     "refresh",
     "install",
+    "install_os",
     "skip",
     "clear_skipped",
     "set_channel",
@@ -529,32 +530,30 @@ class UpdateTools:
             )
         return results
 
-    async def _execute_batch_action(
+    async def _build_install_response(
         self,
         action: str,
-        entity_ids: list[str] | str | None,
-        categories: list[str] | str | None,
+        targets: list[dict[str, Any]],
+        results: list[dict[str, Any]],
+        warnings: list[str],
         backup: bool | None,
         version: str | None,
     ) -> dict[str, Any]:
-        """Resolve targets, apply the update service, and build the batch response."""
-        ids, cats = self._validate_batch(action, entity_ids, categories, version)
-        rows, warnings = await read_update_rows(self._client)
-        targets, results = _resolve_targets(rows, ids, cats)
+        """Run the update service on ``targets`` and assemble the batch response."""
         requested = len(targets) + len(results)
-
         settings: dict[str, Any] = {}
-        if action == "install":
+        if action in ("install", "install_os"):
             await self._send_server_app_last(targets, warnings)
             if backup is None:
                 settings, unread = await self._backup_settings(targets)
                 warnings.extend(unread)
+        service_action = "install" if action == "install_os" else action
         call_results = await self._call_update_service(
-            action, targets, backup, version, settings
+            service_action, targets, backup, version, settings
         )
         results.extend(call_results)
         if any(r["success"] for r in call_results):
-            warnings.extend(await self._read_back(action, call_results))
+            warnings.extend(await self._read_back(service_action, call_results))
 
         failed = sum(1 for r in results if not r["success"])
         response: dict[str, Any] = {
@@ -574,7 +573,7 @@ class UpdateTools:
             ]
         if not requested:
             response["note"] = "No matching pending updates to act on."
-        elif action == "install" and (
+        elif service_action == "install" and (
             unconfirmed := _unconfirmed_installs(call_results, targets)
         ):
             response["note"] = (
@@ -585,6 +584,70 @@ class UpdateTools:
         if warnings:
             response["warnings"] = warnings
         return response
+
+    async def _execute_batch_action(
+        self,
+        action: str,
+        entity_ids: list[str] | str | None,
+        categories: list[str] | str | None,
+        backup: bool | None,
+        version: str | None,
+    ) -> dict[str, Any]:
+        """Resolve targets, apply the update service, and build the batch response."""
+        ids, cats = self._validate_batch(action, entity_ids, categories, version)
+        rows, warnings = await read_update_rows(self._client)
+        targets, results = _resolve_targets(rows, ids, cats)
+        return await self._build_install_response(
+            action, targets, results, warnings, backup, version
+        )
+
+    async def _install_os_update(
+        self,
+        entity_ids: list[str] | str | None,
+        categories: list[str] | str | None,
+        backup: bool | None,
+        version: str | None,
+    ) -> dict[str, Any]:
+        """Install the Home Assistant Operating System update."""
+        if entity_ids is not None or categories is not None:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    "'install_os' targets the Home Assistant Operating System "
+                    "update automatically and does not accept entity_ids or categories.",
+                )
+            )
+        rows, warnings = await read_update_rows(self._client)
+        os_rows = [row for row in rows if row["category"] == "os"]
+        if not os_rows:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.ENTITY_NOT_FOUND,
+                    "Home Assistant Operating System update entity not found "
+                    "(requires Home Assistant OS / Supervisor).",
+                    suggestions=["Use ha_manage_updates() to list available update entities"],
+                )
+            )
+        os_row = os_rows[0]
+        if version is None and not _offers_install(os_row):
+            response: dict[str, Any] = {
+                "success": True,
+                "action": "install_os",
+                "requested": 0,
+                "succeeded": 0,
+                "failed": 0,
+                "results": [],
+                "entity_id": os_row["entity_id"],
+                "installed_version": os_row.get("installed_version"),
+                "latest_version": os_row.get("latest_version"),
+                "note": "Home Assistant Operating System is already up to date.",
+            }
+            if warnings:
+                response["warnings"] = warnings
+            return response
+        return await self._build_install_response(
+            "install_os", [os_row], [], warnings, backup, version
+        )
 
     async def _read_back(self, action: str, results: list[dict[str, Any]]) -> list[str]:
         """Add the fresh row to each successful item; the warning when the rows
@@ -663,7 +726,8 @@ class UpdateTools:
                 "integration check for updates now, as the Updates page's "
                 "'Check for updates' does, then list; about 15 seconds on a "
                 "Supervisor install), 'install' (apply "
-                "pending updates), 'skip' (hide the offered version), "
+                "pending updates), 'install_os' (install the Home Assistant "
+                "Operating System update), 'skip' (hide the offered version), "
                 "'clear_skipped' (re-offer a skipped version), 'set_channel' "
                 "(Supervisor's release channel), 'ignore_repair' (dismiss "
                 "Repairs issues, as the Repairs UI's Ignore does), "
@@ -819,7 +883,7 @@ class UpdateTools:
             ),
         ] = 0,
     ) -> dict[str, Any]:
-        """Manage Home Assistant updates (list, get, refresh, install, skip, clear_skipped, set_channel) and Repairs issues (ignore, unignore, fix).
+        """Manage Home Assistant updates (list, get, refresh, install, install_os, skip, clear_skipped, set_channel) and Repairs issues (ignore, unignore, fix).
 
         Covers Core, OS, Supervisor, apps (add-ons), device firmware and
         Marketplace update entities, plus the issues under Settings > System >
@@ -856,6 +920,7 @@ class UpdateTools:
 
         EXAMPLES:
         - Pre-update analysis: ha_manage_updates(action="get", entity_ids=["update.home_assistant_core_update"], include_release_notes=True)
+        - Install OS update: ha_manage_updates(action="install_os")
         - Update everything pending in a category: ha_manage_updates(action="install", categories=["addons", "hacs"])
         - Dismiss a repair: ha_manage_updates(action="ignore_repair", repairs=[{"domain": "sun", "issue_id": "abc"}])
         - Fix a repair: ha_manage_updates(action="fix_repair", repairs=[{"domain": "sun", "issue_id": "abc"}]), then the same call with flow_id and config={}
@@ -889,6 +954,11 @@ class UpdateTools:
                     config=config,
                     menu_choice=menu_choice,
                     abort=bool(abort),
+                )
+
+            if action == "install_os":
+                return await self._install_os_update(
+                    entity_ids, categories, backup, version
                 )
 
             if action not in ("install", "skip", "clear_skipped"):

@@ -663,3 +663,77 @@ class TestInstallTarget:
         assert item["success"] is True
         assert any("connection lost" in w for w in result["warnings"])
         assert "update.thing" in result["note"]
+
+
+class TestInstallOs:
+    """``action='install_os'`` targets the Home Assistant OS update directly."""
+
+    async def test_install_os_installs_pending_os_update(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        os_update = SoftwareUpdate(
+            "update.home_assistant_operating_system_update",
+            title="Home Assistant Operating System",
+            installed="14.1",
+            latest="14.2",
+            features=INSTALL | BACKUP,
+        )
+        await set_up_updates(hass, os_update, integration="hassio")
+
+        result = await manage_updates(
+            component_core_client, action="install_os", backup=True
+        )
+
+        assert os_update.installs == [(None, True)]
+        assert (result["success"], result["action"], result["requested"]) == (
+            True,
+            "install_os",
+            1,
+        )
+        assert result["results"][0]["entity_id"] == os_update.entity_id
+
+    async def test_install_os_when_up_to_date_is_a_clean_noop(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        os_update = SoftwareUpdate(
+            "update.home_assistant_operating_system_update",
+            title="Home Assistant Operating System",
+            installed="14.2",
+            latest="14.2",
+            features=INSTALL,
+        )
+        await set_up_updates(hass, os_update, integration="hassio")
+
+        result = await manage_updates(component_core_client, action="install_os")
+
+        assert os_update.installs == []
+        assert (result["success"], result["action"], result["requested"]) == (
+            True,
+            "install_os",
+            0,
+        )
+        assert "already up to date" in result["note"]
+
+    async def test_install_os_errors_when_no_os_entity_exists(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        await set_up_updates(hass, SoftwareUpdate("update.other", features=INSTALL))
+
+        with pytest.raises(ToolError) as exc:
+            await manage_updates(component_core_client, action="install_os")
+
+        assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
+
+    async def test_install_os_rejects_entity_ids_or_categories(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        await set_up_updates(hass)
+
+        with pytest.raises(ToolError) as exc:
+            await manage_updates(
+                component_core_client,
+                action="install_os",
+                entity_ids=["update.home_assistant_operating_system_update"],
+            )
+
+        assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
