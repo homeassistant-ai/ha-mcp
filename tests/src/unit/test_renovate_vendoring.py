@@ -7,9 +7,12 @@ from typing import NamedTuple
 
 import pytest
 import yaml
+from packaging.utils import canonicalize_name
 
 _ROOT = Path(__file__).resolve().parents[3]
 _PIN_FILE = "src/ha_mcp/_vendor/requirements.txt"
+_WHEEL_FILE = "custom_components/ha_mcp_tools/bundle/wheels.json"
+_WHEEL_LOCK_COMMAND = "uv lock --upgrade-package={{{depName}}}=={{{newValue}}}"
 _WEBSOCKETS_COMMAND = "python3 -I scripts/vendor_websockets.py"
 _FASTMCP_COMMAND = (
     "uv run --no-project --with packaging python -I scripts/vendor_fastmcp.py"
@@ -17,6 +20,9 @@ _FASTMCP_COMMAND = (
 _LOCK_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock"
 _PIN_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py"
 _CAPS_SYNC_COMMAND = "uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py"
+_BUNDLE_COMMAND = (
+    "uv run --no-project --with packaging python -I scripts/bundle_component.py"
+)
 
 
 class _Hook(NamedTuple):
@@ -30,22 +36,28 @@ class _Hook(NamedTuple):
 _HOOKS = {
     _WEBSOCKETS_COMMAND: _Hook(
         packages=["websockets"],
-        commands=[_WEBSOCKETS_COMMAND],
-        file_filters=["src/ha_mcp/_vendor/websockets/**"],
-        tools={"python": {}},
+        commands=[_WEBSOCKETS_COMMAND, _BUNDLE_COMMAND],
+        file_filters=[
+            "src/ha_mcp/_vendor/websockets/**",
+            ".github/dependabot.yml",
+            "custom_components/ha_mcp_tools/bundle/**",
+        ],
+        tools={"python": {}, "uv": {}},
         python=">=3.14,<3.15",
     ),
     # The generator raises pyproject.toml floors, so the lock must follow; uv
     # lock resolves the dev group's homeassistant, which needs Python 3.14.2 or later.
     _FASTMCP_COMMAND: _Hook(
         packages=["fastmcp-slim", "mcp", "mcp-types"],
-        commands=[_FASTMCP_COMMAND, "uv lock"],
+        commands=[_FASTMCP_COMMAND, "uv lock", _BUNDLE_COMMAND],
         file_filters=[
             "src/ha_mcp/_vendor/fastmcp/**",
             "src/ha_mcp/_vendor/mcp/**",
             "src/ha_mcp/_vendor/mcp_types/**",
             "pyproject.toml",
             "uv.lock",
+            ".github/dependabot.yml",
+            "custom_components/ha_mcp_tools/bundle/**",
         ],
         tools={"python": {}, "uv": {}},
         python=">=3.14.2,<3.15",
@@ -98,6 +110,40 @@ def test_vendored_fastmcp_packages_update_together() -> None:
     assert rule["groupName"] == "vendored fastmcp"
 
 
+def test_renovate_tracks_each_bundled_distribution_once_and_dependabot_ignores_it():
+    config, _ = _configuration()
+    manager = next(
+        m
+        for m in config["customManagers"]
+        if any(re.fullmatch(p[1:-1], _WHEEL_FILE) for p in m["managerFilePatterns"])
+    )
+    inventory = (_ROOT / _WHEEL_FILE).read_text()
+    names = [
+        canonicalize_name(match["depName"])
+        for match in re.finditer(_js(manager["matchStrings"][0]), inventory)
+    ]
+    wheels = {
+        canonicalize_name(Path(path).name.split("-")[0])
+        for path in json.loads(inventory)
+    }
+    assert sorted(names) == sorted(wheels)
+    updates = yaml.safe_load((_ROOT / ".github/dependabot.yml").read_text())["updates"]
+    ignores = next(
+        entry["ignore"] for entry in updates if entry["package-ecosystem"] == "uv"
+    )
+    assert wheels <= {
+        item["dependency-name"] for item in ignores if "update-types" not in item
+    }
+    rule, monty = [
+        r for r in config["packageRules"] if r.get("matchFileNames") == [_WHEEL_FILE]
+    ]
+    assert rule["postUpgradeTasks"]["commands"] == [
+        _WHEEL_LOCK_COMMAND,
+        _BUNDLE_COMMAND,
+    ]
+    assert monty["matchPackageNames"] == ["pydantic_monty"] and not monty["enabled"]
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -113,11 +159,14 @@ def test_vendored_fastmcp_packages_update_together() -> None:
         "uv run --no-project --with packaging python scripts/vendor_fastmcp.py",
         "python3 -I scripts/another_script.py",
         "uv lock --upgrade",
+        "uv lock --upgrade-package=aiofile==3.12.3 --upgrade",
+        "uv lock --upgrade-package=aiofile@https://example.invalid",
         "uv lock; echo unsafe",
         _LOCK_SYNC_COMMAND + " --extra",
         "uv run --no-project --with packaging python -I scripts/other.py",
         _PIN_SYNC_COMMAND + " --extra",
         _CAPS_SYNC_COMMAND + " --extra",
+        _BUNDLE_COMMAND + " --extra",
     ],
 )
 def test_a_variant_of_a_post_upgrade_command_is_not_authorized(command: str) -> None:
@@ -142,11 +191,15 @@ def test_every_configured_post_upgrade_command_is_authorized() -> None:
         _FASTMCP_COMMAND,
         _PIN_SYNC_COMMAND,
         _CAPS_SYNC_COMMAND,
+        _BUNDLE_COMMAND,
         "uv lock",
         _LOCK_SYNC_COMMAND,
     } <= set(commands)
     for command in commands:
-        assert any(re.search(pattern, command) for pattern in patterns), command
+        rendered = command.replace("{{{depName}}}", "py_key_value_aio").replace(
+            "{{{newValue}}}", "0.5.0"
+        )
+        assert any(re.search(pattern, rendered) for pattern in patterns), rendered
 
 
 def test_core_bump_syncs_integration_pins_before_it_locks() -> None:
@@ -159,10 +212,14 @@ def test_core_bump_syncs_integration_pins_before_it_locks() -> None:
         if _PIN_SYNC_COMMAND in rule.get("postUpgradeTasks", {}).get("commands", [])
     )
     commands = tasks["commands"]
-    assert commands.index(_PIN_SYNC_COMMAND) < commands.index("uv lock")
-    assert {"pyproject.toml", ".github/dependabot.yml", "uv.lock"} <= set(
-        tasks["fileFilters"]
-    )
+    assert commands == [_PIN_SYNC_COMMAND, "uv lock", _LOCK_SYNC_COMMAND, _BUNDLE_COMMAND]
+    assert {
+        "pyproject.toml",
+        ".github/dependabot.yml",
+        "scripts/component-image-pins.json",
+        "uv.lock",
+        "custom_components/ha_mcp_tools/bundle/**",
+    } <= set(tasks["fileFilters"])
 
 
 def _caps_rule() -> tuple[dict, dict]:
@@ -204,11 +261,12 @@ def test_the_caps_never_follow_a_nightly_dev_build() -> None:
 def test_the_caps_core_bump_regenerates_the_caps() -> None:
     _, rule = _caps_rule()
     tasks = rule["postUpgradeTasks"]
-    assert tasks["commands"] == [_CAPS_SYNC_COMMAND]
+    assert tasks["commands"] == [_CAPS_SYNC_COMMAND, _BUNDLE_COMMAND]
     assert set(tasks["fileFilters"]) == {
         "pyproject.toml",
         ".github/dependabot.yml",
         "uv.lock",
+        "custom_components/ha_mcp_tools/bundle/**",
     }
     assert "minimumReleaseAge" not in rule
 

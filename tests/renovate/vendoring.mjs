@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const engine = process.env.RENOVATE_TEST_ROOT;
@@ -31,7 +31,12 @@ const scannerEnv = workflow.jobs.renovate.steps.find(
   (step) => step.name === 'Self-hosted Renovate'
 ).env;
 const allowedCommands = JSON.parse(scannerEnv.RENOVATE_ALLOWED_COMMANDS);
+const bundleCommand = 'uv run --no-project --with packaging python -I scripts/bundle_component.py';
 const pinFile = 'src/ha_mcp/_vendor/requirements.txt';
+const wheelFile = 'custom_components/ha_mcp_tools/bundle/wheels.json';
+const probeWheel = 'custom_components/ha_mcp_tools/bundle/' + JSON.parse(
+  readFileSync(join('/source', wheelFile), 'utf8'),
+).find((path) => path.startsWith('common/pyperclip-'));
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
 
 // Resolving a Python range uses GitHub GraphQL, which requires authentication.
@@ -42,17 +47,17 @@ const fixturePython = '3.14.2';
 
 async function exercise({
   script, command = `python3 -I scripts/${script}`, depName, pins, bumped, vendorDirs, extraFiles,
-  seedFiles = {}, followUp = [], check,
+  packageFile = pinFile, seedFiles = {}, followUp = [], check, invalidBump,
 }) {
   const dependency = {
-    depName, packageName: depName, datasource: 'pypi', manager: 'custom.regex', packageFile: pinFile,
+    depName, packageName: depName, datasource: 'pypi', manager: 'custom.regex', packageFile,
   };
   const matched = await applyPackageRules({ ...getConfig(), ...repository, ...dependency });
   assert.deepEqual(matched.postUpgradeTasks.commands, [command, ...followUp],
     `${depName} updates must regenerate source with ${script}`);
   for (const other of [
     { ...dependency, packageFile: 'other/requirements.txt' },
-    { ...dependency, depName: 'other', packageName: 'other' },
+    ...(packageFile === pinFile ? [{ ...dependency, depName: 'other', packageName: 'other' }] : []),
     { ...dependency, datasource: 'docker' },
     { ...dependency, manager: 'pip_requirements' },
   ]) {
@@ -69,11 +74,17 @@ async function exercise({
   const scratch = mkdtempSync(join(tmpdir(), 'renovate-vendoring-'));
   const seed = join(scratch, 'seed');
   const localDir = join(scratch, 'checkout');
+  cpSync('/source', seed, {
+    recursive: true,
+    filter: (path) => !/\/(\.git|node_modules)$/.test(path)
+      && !vendorDirs.some((dir) => path === '/source/' + dir)
+      && path !== join('/source', probeWheel),
+  });
   mkdirSync(join(seed, 'scripts'), { recursive: true });
   mkdirSync(join(seed, 'src/ha_mcp/_vendor'), { recursive: true });
   mkdirSync(localDir);
   copyFileSync(`/source/scripts/${script}`, join(seed, `scripts/${script}`));
-  writeFileSync(join(seed, pinFile), pins);
+  writeFileSync(join(seed, packageFile), pins);
   for (const [path, contents] of Object.entries(seedFiles)) {
     writeFileSync(join(seed, path), contents);
   }
@@ -99,10 +110,10 @@ async function exercise({
   await syncGit(); // Clone only the local seed before writing the changed pin.
   writeFileSync(join(localDir, 'unrelated.txt'), 'Never include this in the bot commit.\n');
 
-  const branch = (contents) => ({
+  const branch = (contents, upgrade = bumped) => ({
     ...matched, branchName: `renovate/${depName}`, baseBranch: 'master',
-    upgrades: [{ ...fixtureUpgrade, ...bumped }],
-    updatedPackageFiles: [{ type: 'addition', path: pinFile, contents }],
+    upgrades: [{ ...fixtureUpgrade, ...upgrade }],
+    updatedPackageFiles: [{ type: 'addition', path: packageFile, contents }],
     updatedArtifacts: [], artifactErrors: [],
   });
 
@@ -131,20 +142,21 @@ async function exercise({
       assert.equal(createHash('sha256').update(readFileSync(join(localDir, dir, path))).digest('hex'), digest);
     }
   }
-  const isAllowedArtifact = (path) => vendorDirs.some((dir) => path.startsWith(`${dir}/`))
-    || matched.postUpgradeTasks.fileFilters.includes(path);
-  assert.ok([...artifacts.keys()].every(isAllowedArtifact),
+  assert.ok([...artifacts.keys()].every((path) =>
+    matched.postUpgradeTasks.fileFilters.some((filter) => matchesGlob(path, filter))),
     'Only vendored outputs and the files the rule names belong in the generated artifacts');
+  assert.deepEqual(Buffer.from(artifacts.get(probeWheel).contents), readFileSync(join('/source', probeWheel)));
   check(localDir, artifacts);
 
   // A failed regeneration must stay visible, not silently accept a pin-only bump.
-  const failed = await executePostUpgradeCommands(branch('not-a-valid-pin\n'));
+  const failed = await executePostUpgradeCommands(branch('not-a-valid-pin\n', invalidBump));
   assert.ok(failed.artifactErrors.length, 'A failed generator must report an artifact error');
   check(localDir, null);
 }
 
 await exercise({
   script: 'vendor_websockets.py',
+  followUp: [bundleCommand],
   depName: 'websockets',
   pins: 'websockets==17.0.1\n',
   bumped: { currentValue: '17.0.1', newValue: '17.1', pins: 'websockets==17.1\n' },
@@ -159,14 +171,8 @@ await exercise({
 
 // A floor below what fastmcp-slim 4.0.3 needs (authlib>=1.6.11) must come back
 // raised, and re-locked, in the same update.
-const fixtureProject = `[project]
-name = "fixture"
-version = "0"
-requires-python = ">=3.14,<3.15"
-dependencies = [
-    "authlib>=1.0",
-]
-`;
+const fixtureProject = readFileSync('/source/pyproject.toml', 'utf8')
+  .replace(/"authlib>=[^"]+"/, '"authlib>=1.0"');
 
 await exercise({
   script: 'vendor_fastmcp.py',
@@ -179,7 +185,7 @@ await exercise({
   vendorDirs: ['src/ha_mcp/_vendor/fastmcp', 'src/ha_mcp/_vendor/mcp', 'src/ha_mcp/_vendor/mcp_types'],
   extraFiles: {},
   seedFiles: { 'pyproject.toml': fixtureProject },
-  followUp: ['uv lock'],
+  followUp: ['uv lock', bundleCommand],
   check: (localDir, artifacts) => {
     const vendor = join(localDir, 'src/ha_mcp/_vendor');
     assert.match(readFileSync(join(vendor, 'fastmcp/VENDORED'), 'utf8'), /^fastmcp-slim==4\.0\.3\n/);
@@ -193,10 +199,7 @@ await exercise({
   },
 });
 
-// The two Core rules: a copy of this repository whose generated block is
-// empty must come back with it rewritten (the integration pins from Core's
-// manifests, the dependency caps from Core's image), then lock, through the
-// same executor and allowlist.
+// Regenerate the integration pins from Core's manifests through the same executor.
 async function exerciseCoreBlock({ packageFile, block, script, label }) {
   const core = 'ghcr.io/home-assistant/home-assistant';
   const matched = await applyPackageRules({
@@ -216,13 +219,20 @@ async function exerciseCoreBlock({ packageFile, block, script, label }) {
   mkdirSync(localDir);
   const written = ['pyproject.toml', '.github/dependabot.yml'];
   const blocks = {
-    'core-integration-pins': /(# core-integration-pins:start\n)[\s\S]*?(\n[ \t]*# core-integration-pins:end)/,
     'ha-image-caps': /(# ha-image-caps:start\n)[\s\S]*?(\n[ \t]*# ha-image-caps:end)/,
+    'core-integration-pins': /(# core-integration-pins:start\n)[\s\S]*?(\n[ \t]*# core-integration-pins:end)/,
   };
   const emptied = (path) => readFileSync(join('/source', path), 'utf8').replace(blocks[block], '$1$2');
   for (const path of written) {
     assert.notEqual(emptied(path), readFileSync(join('/source', path), 'utf8'));
     writeFileSync(join(seed, path), emptied(path));
+  }
+  if (block === 'core-integration-pins') {
+    const snapshot = 'scripts/component-image-pins.json';
+    const previous = JSON.parse(readFileSync(join(seed, snapshot), 'utf8'));
+    previous.core = '0.0.0';
+    writeFileSync(join(seed, snapshot), JSON.stringify(previous));
+    written.push(snapshot);
   }
   git(seed, 'init', '-b', 'master');
   git(seed, 'add', '.');
@@ -256,7 +266,8 @@ async function exerciseCoreBlock({ packageFile, block, script, label }) {
     assert.equal(String(artifacts.get(path)?.contents), readFileSync(join('/source', path), 'utf8'),
       `${path} must be committed with its ${block} block rewritten`);
   }
-  assert.ok([...artifacts.keys()].every((path) => tasks.fileFilters.includes(path)),
+  assert.ok([...artifacts.keys()].every((path) =>
+    tasks.fileFilters.some((filter) => matchesGlob(path, filter))),
     `Only the files the ${block} rule names belong in the generated artifacts`);
 }
 
@@ -264,6 +275,7 @@ await exerciseCoreBlock({
   packageFile: 'pyproject.toml', block: 'core-integration-pins',
   script: 'scripts/sync_dev_integration_pins.py', label: 'The pin sync, uv lock and the lock sync',
 });
+
 await exerciseCoreBlock({
   packageFile: 'scripts/sync_ha_image_caps.py', block: 'ha-image-caps',
   script: 'scripts/sync_ha_image_caps.py', label: 'The image caps sync',
@@ -288,4 +300,36 @@ await exerciseCoreBlock({
     'The caps must follow each beta and stable Core, never a nightly');
 }
 
-console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins, the Home Assistant image caps and their Dependabot ignores and re-locked; offered the caps each beta and stable Core, no nightly.');
+// Exercise a transitive wheel. Start with a stale lock and wheel, then let
+// Renovate request the version in the checked-in inventory through uv.
+const wheels = readFileSync(join('/source', wheelFile), 'utf8');
+const wheel = JSON.parse(wheels).find((path) => path.startsWith('common/pyperclip-'));
+const version = wheel.split('-')[1];
+const before = '1.10.0';
+const lock = readFileSync('/source/uv.lock', 'utf8');
+// uv validates the filenames and versions even in the *old* lock. Use the
+// real preceding wheel so the test starts from a resolvable environment.
+const oldEntry = `name = "pyperclip"
+version = "${before}"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1e/bc/22540e73c5f5ae18f02924cd3954a6c9a4aa6b713c841a94c98335d333a1/pyperclip-1.10.0-py3-none-any.whl", hash = "sha256:596fbe55dc59263bff26e61d2afbe10223e2fccb5210c9c96a28d6887cfcc7ec", size = 11062 },
+]`;
+const staleLock = lock.replace(/^name = "pyperclip"\n[\s\S]*?(?=\n\n)/m, oldEntry);
+assert.notEqual(staleLock, lock);
+const wheelPath = 'custom_components/ha_mcp_tools/bundle/' + wheel;
+await exercise({
+  script: 'bundle_component.py', packageFile: wheelFile, depName: 'pyperclip',
+  command: 'uv lock --upgrade-package={{{depName}}}=={{{newValue}}}',
+  followUp: [bundleCommand], vendorDirs: [], extraFiles: {},
+  pins: wheels.replace(wheel, wheel.replace(version, before)),
+  bumped: { currentValue: before, newValue: version, pins: wheels },
+  invalidBump: { currentValue: before, newValue: '999999.0' },
+  seedFiles: { 'uv.lock': staleLock, [wheelPath]: 'stale wheel' },
+  check: (localDir, artifacts) => {
+    if (!artifacts) return;
+    assert.match(String(artifacts.get('uv.lock')?.contents), new RegExp(`name = "pyperclip"\nversion = "${version.replaceAll('.', '\\.')}"`));
+    assert.deepEqual(Buffer.from(artifacts.get(wheelPath).contents), readFileSync(join('/source', wheelPath)));
+  },
+});
+console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins and their Dependabot ignores and re-locked.');

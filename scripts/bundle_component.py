@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from packaging.tags import compatible_tags, cpython_tags
-from packaging.utils import parse_wheel_filename
+from packaging.utils import canonicalize_name, parse_wheel_filename
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "custom_components/ha_mcp_tools/bundle"
@@ -130,6 +130,20 @@ def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
         | SHARED_BOUNDARIES
     )
     wheels = locked_wheels(shared)
+    # Monty's separate ignore documents the HA-MCP API pin it protects.
+    names = {canonicalize_name(Path(path).name.split("-")[0]) for path in wheels}
+    dependabot = ROOT / ".github/dependabot.yml"
+    original = dependabot.read_text(encoding="utf-8")
+    sync = runpy.run_path(str(ROOT / "scripts/sync_dev_integration_pins.py"))
+    updated = sync["replace_block"](
+        original,
+        [f'- dependency-name: "{name}"' for name in sorted(names - {"pydantic-monty"})],
+        ("# component-wheels:start", "# component-wheels:end"),
+    )
+    if check and original != updated:
+        raise SystemExit("Stale Dependabot component wheel ignores")
+    if not check:
+        dependabot.write_text(updated, encoding="utf-8", newline="\n")
     for relative, (url, digest) in wheels.items():
         refresh_wheel(relative, url, digest, check=check)
     index = json.dumps(sorted(wheels), indent=2) + "\n"
