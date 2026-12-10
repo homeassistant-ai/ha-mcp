@@ -1,5 +1,6 @@
 """``send_command``, ``send_command_collecting`` and ``send_command_with_event``
-against Core's ``websocket_api``.
+against Core's ``websocket_api``, plus the never-sent guards of the subscribing
+commands.
 
 Core's answer, rejection or silence reaches the caller as what it is, and a
 caller that goes away leaves nothing registered behind it.
