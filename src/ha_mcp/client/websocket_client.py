@@ -610,7 +610,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             A (result_response, event_response) tuple.
         """
         if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
+            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         message_id = self.get_next_message_id()
         message = {"id": message_id, "type": command_type, **kwargs}
@@ -698,7 +698,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             Subscription ID (the message_id used when subscribing)
         """
         if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
+            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         message_id = self.get_next_message_id()
         message: dict[str, Any] = {"id": message_id, "type": "subscribe_events"}

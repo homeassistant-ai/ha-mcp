@@ -400,6 +400,10 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
         await client.send_command_collecting("ping", listen=0)
     with pytest.raises(HomeAssistantCommandNotSent):
         await client.subscribe_command("ping")
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.send_command_with_event("ping")
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.subscribe_events("state_changed")
 
 
 @pytest.mark.parametrize("send", ["send_command", "subscribe_command"])

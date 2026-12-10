@@ -73,7 +73,8 @@ class HomeAssistantCommandNotSent(HomeAssistantConnectionError):
     """A WS command that provably never left the process.
 
     Raised, among others, by the entry guards (socket not ready) of
-    ``send_command``, ``subscribe_command`` and ``send_command_collecting``, by
+    ``send_command``, ``send_command_with_event``, ``subscribe_events``,
+    ``subscribe_command`` and ``send_command_collecting``, by
     ``send_json_message`` when no socket is left to send on, and by
     ``send_websocket_message`` when it cannot obtain a client (raised from the
     acquisition error, so a rejected token survives as ``__cause__``).
