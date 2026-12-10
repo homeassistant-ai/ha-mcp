@@ -111,17 +111,14 @@ time:
 
 `E2E_BACKEND=embedded` runs the session on the embedded backend: one Home
 Assistant container with the checkout's wheel installed and the in-process
-server entry seeded. It is the local alternative to the fork routes above
-(dispatching `pr.yml` on a fork branch, or the
-[live dev environment](../dev-ha-env.md)) for exercising in-process
-behaviour, a Core restart included:
+server entry seeded. It exercises in-process behaviour, a Core restart
+included, on the local machine; the fork routes above (`pr.yml` on a fork
+branch, or the [live dev environment](../dev-ha-env.md)) do the same on GitHub
+runners. Either is fine:
 
 ```bash
 (cd tests && E2E_BACKEND=embedded uv run pytest src/e2e/workflows/embedded/<file> -n0 -v)
 ```
-
-A machine that cannot run Docker uses the fork routes instead; they need only a
-GitHub fork.
 
 The in-process server reads its feature flags from `_EMBEDDED_FEATURE_FLAGS` in
 `tests/src/e2e/_conftest_embedded.py`, not from pytest's environment, so a flag
