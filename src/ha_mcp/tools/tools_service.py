@@ -38,9 +38,9 @@ from .bulk_selector import (
     _NON_AGGREGATE_ROOT_DOMAINS,
     BulkControlSelector,
     BulkSelectorInfrastructureError,
-    BulkSelectorResolution,
     BulkSelectorValidationError,
     InfrastructureErrorCause,
+    attach_resolution_to_response,
     resolve_bulk_selector,
 )
 from .coercion import JSON_STRING_COERCION, parse_json_param, parse_string_list_param
@@ -55,7 +55,9 @@ from .config_entry_flow import is_component_domain
 from .event_call import EventCallMixin
 from .helpers import (
     _parse_json_dict_param,
+    build_service_suggestions,
     exception_to_structured_error,
+    format_member_list,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
@@ -74,10 +76,12 @@ from .service_response import (
     response_call_failed_hint,
     split_return_response_envelope,
 )
+from .service_target import resolve_target
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import (
     _SERVICE_TO_STATE,
     is_single_entity_target,
+    merge_visibility_warnings,
 )
 from .ws_waiters import wait_for_state_change
 
@@ -273,26 +277,6 @@ class _GroupConflict(NamedTuple):
     redundant_members: list[str]
 
 
-# Every listed member beyond this many is summarized as "+N more" rather
-# than enumerated: `unlisted_members` is bounded by instance topology size
-# (a group's total member count), not batch size, so a large group produces
-# an unbounded error message otherwise. This is a fail-closed path -- the
-# remedy sentence at the end is the entire value of the error -- and
-# visibility/enforcement.py scans tool-error text for hidden entity IDs,
-# refusing the whole call if one appears; enumerating every member makes
-# that materially more likely for no benefit once the caller already has
-# the point.
-_MAX_LISTED_GROUP_MEMBERS = 10
-
-
-def _format_member_list(members: list[str]) -> str:
-    """Render a member list for an error message, capped at
-    ``_MAX_LISTED_GROUP_MEMBERS`` (see its docstring)."""
-    shown = ", ".join(members[:_MAX_LISTED_GROUP_MEMBERS])
-    overflow = len(members) - _MAX_LISTED_GROUP_MEMBERS
-    return f"{shown} (+{overflow} more)" if overflow > 0 else shown
-
-
 def _find_group_member_conflicts(
     entity_ids: set[str], states: list[Any]
 ) -> dict[str, _GroupConflict]:
@@ -402,11 +386,11 @@ async def _reject_operations_group_member_conflicts(
     # (no unlisted ones exist to report).
     detail = "; ".join(
         (
-            f"'{group}' will also affect {_format_member_list(conflict.unlisted_members)}, "
+            f"'{group}' will also affect {format_member_list(conflict.unlisted_members)}, "
             "which this batch did not list"
             if conflict.unlisted_members
             else f"'{group}' is redundant with its own already-listed "
-            f"member(s) {_format_member_list(conflict.redundant_members)}"
+            f"member(s) {format_member_list(conflict.redundant_members)}"
         )
         for group, conflict in sorted(conflicts.items())
     )
@@ -575,26 +559,6 @@ INFRASTRUCTURE_ERROR_SUGGESTIONS: dict[
 }
 
 
-def _attach_resolution_to_response(
-    response: dict[str, Any], resolution: BulkSelectorResolution
-) -> None:
-    """Attach ``resolution.summary()`` to a response, surfacing its warnings
-    at the top level.
-
-    Per .gemini/styleguide.md "Tool Tags and Return Values", ``warnings``
-    is always a top-level ``list[str]``, never nested inside another field.
-    ``resolution.summary()`` nests its own warnings (e.g. "N entities were
-    hidden") under ``resolution`` for internal cohesion, so this pops them
-    back out. ``response`` may already carry dispatch-time warnings (e.g.
-    from ``bulk_device_control``) -- those are extended, not overwritten.
-    """
-    summary = resolution.summary()
-    resolution_warnings = summary.pop("warnings", [])
-    response["resolution"] = summary
-    if resolution_warnings:
-        response.setdefault("warnings", []).extend(resolution_warnings)
-
-
 class _AmbiguousDispatch:
     """Sentinel type for a post-send-ambiguous component write (see below)."""
 
@@ -664,108 +628,6 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # consumer (``device_control``) so both write paths hand the component the same
 # confirmation hint.
 
-
-def _build_service_suggestions(
-    domain: str, service: str, entity_id: str | None
-) -> list[str]:
-    """Build common error suggestions for service call failures."""
-    return [
-        f"Verify {entity_id} exists using ha_get_state()"
-        if entity_id
-        else "Specify an entity_id for targeted service calls",
-        f"Check available services for {domain} domain using ha_get_skill_guide",
-        "Use ha_search() to find correct entity IDs",
-    ]
-
-
-# The members Home Assistant's WebSocket ``call_service`` target block takes.
-TARGET_SCOPE_KEYS = ("device_id", "area_id", "floor_id", "label_id")
-TARGET_KEYS = ("entity_id", *TARGET_SCOPE_KEYS)
-
-
-def _target_member_ids(value: Any) -> list[str]:
-    """The entity IDs in ``target.entity_id``: a string, a CSV or a list."""
-    if isinstance(value, str):
-        parts: list[Any] = value.split(",")
-    elif isinstance(value, (list, tuple)):
-        parts = list(value)
-    else:
-        raise_tool_error(
-            create_validation_error(
-                "target.entity_id must be a string or a list of strings",
-                parameter="target",
-            )
-        )
-    ids: list[str] = []
-    for part in parts:
-        if not isinstance(part, str):
-            raise_tool_error(
-                create_validation_error(
-                    "target.entity_id must hold only strings", parameter="target"
-                )
-            )
-        ids.extend(chunk.strip() for chunk in part.split(",") if chunk.strip())
-    return ids
-
-
-def _parse_target_entity_id(
-    target: dict[str, Any] | None, entity_id: str | None
-) -> str | None:
-    """The entity list the REST dispatch can carry, from ``target`` or a parameter.
-
-    ``target`` is the shape Home Assistant's WebSocket ``call_service`` takes.
-    Only ``entity_id`` can reach today's REST dispatch, so the other four
-    members are refused with a message that names the WebSocket path (#2632)
-    rather than dropped silently. The top-level ``entity_id`` parameter wins
-    over ``target.entity_id``, the same rule that already applies to an
-    ``entity_id`` inside ``data``.
-    """
-    if target is None:
-        return entity_id
-    if not isinstance(target, dict):
-        raise_tool_error(
-            create_validation_error(
-                "target must be an object with entity_id, device_id, area_id, "
-                "floor_id or label_id",
-                parameter="target",
-            )
-        )
-    unknown = sorted(set(target) - set(TARGET_KEYS))
-    if unknown:
-        raise_tool_error(
-            create_validation_error(
-                f"target does not take {', '.join(unknown)}; it takes "
-                f"{', '.join(TARGET_KEYS)}",
-                parameter="target",
-            )
-        )
-    scoped = [key for key in TARGET_SCOPE_KEYS if target.get(key) is not None]
-    if scoped:
-        raise_tool_error(
-            create_validation_error(
-                f"target.{scoped[0]} cannot be dispatched yet: only "
-                "target.entity_id is expanded today, and device, area, floor "
-                "and label targets land with the WebSocket path (#2632). "
-                "Pass entity_id for now.",
-                parameter="target",
-            )
-        )
-    if entity_id and entity_id.strip():
-        return entity_id
-    value = target.get("entity_id")
-    if value is None:
-        raise_tool_error(
-            create_validation_error(
-                "target is empty: give target.entity_id, or omit target",
-                parameter="target",
-            )
-        )
-    ids = _target_member_ids(value)
-    if not ids:
-        raise_tool_error(
-            create_validation_error("target.entity_id is empty", parameter="target")
-        )
-    return ",".join(ids)
 
 
 class ServiceTools(EventCallMixin):
@@ -1161,7 +1023,7 @@ class ServiceTools(EventCallMixin):
                 "service": service,
                 "entity_id": entity_id,
             },
-            suggestions=_build_service_suggestions(domain, service, entity_id),
+            suggestions=build_service_suggestions(domain, service, entity_id),
         )
         return None  # unreachable: exception_to_structured_error always raises
 
@@ -1176,7 +1038,7 @@ class ServiceTools(EventCallMixin):
     ) -> NoReturn:
         """Raise a structured ToolError for an unexpected ha_call_service failure;
         ``hint`` leads the suggestions when the service may have run."""
-        suggestions = _build_service_suggestions(domain, service, entity_id)
+        suggestions = build_service_suggestions(domain, service, entity_id)
         if hint:
             suggestions.insert(0, hint)
         if entity_id:
@@ -1800,8 +1662,12 @@ class ServiceTools(EventCallMixin):
                 description=(
                     "Home Assistant target block, the shape the WebSocket "
                     "call_service takes: entity_id, device_id, area_id, floor_id, "
-                    "label_id. Only target.entity_id dispatches today; the other "
-                    "four are refused until the WebSocket path lands (#2632)."
+                    "label_id. Core expands a device, area, floor or label to its "
+                    "entities, so the call reaches every match; a target that "
+                    "matches nothing is refused, and IDs Core did not find come "
+                    "back under warnings. A target that resolves to several "
+                    "entities is not state-confirmed, because there is no single "
+                    "entity to wait on."
                 ),
             ),
         ] = None,
@@ -1836,7 +1702,9 @@ class ServiceTools(EventCallMixin):
                 description=(
                     "If True (default), wait for the entity state to change "
                     "before returning. Applies only to state-changing services "
-                    "called with a single entity_id. A comma-separated "
+                    "called with a single entity_id. A target that resolves to "
+                    "several entities is not confirmed either: there is no "
+                    "single entity to watch. A comma-separated "
                     "multi-target does not get confirmed by this: without "
                     "return_response it falls through to a legacy path that "
                     "polls for the literal composite entity_id and times out "
@@ -1922,9 +1790,14 @@ class ServiceTools(EventCallMixin):
 
         Target block: ``target`` takes the members Home Assistant's
         ``call_service`` takes (``entity_id``, ``device_id``, ``area_id``,
-        ``floor_id``, ``label_id``). Only ``target.entity_id`` is expanded
-        today; the other four are refused until this tool dispatches over the
-        WebSocket path (#2632).
+        ``floor_id``, ``label_id``). Core expands a device, area, floor or label
+        target to its entities, the way its own ``call_service`` command does,
+        and the call reaches every match. A target that matches nothing is
+        refused; IDs Core did not find come back under warnings. The top-level
+        ``entity_id`` parameter wins over ``target.entity_id`` and joins the
+        resolved set beside a scope member. A scope target that resolves to more
+        than one entity is not state-confirmed: there is no single entity to
+        watch, and ``wait`` has nothing to wait on.
 
         Result compaction (default ON): ``result`` is trimmed to the targeted
         entity's record (drops parent-group propagation) and stripped of
@@ -1962,10 +1835,11 @@ class ServiceTools(EventCallMixin):
             )
 
         domain, service = self._validate_service_call_params(domain, service)
-        # Collapse the target block onto the single entity list the REST
-        # dispatch carries; every other member is refused until the WS path.
-        entity_id = _parse_target_entity_id(target, entity_id)
         try:
+            # Resolve the target to the entity list every dispatch path carries;
+            # a target that matches nothing is refused, not dispatched at nothing.
+            resolved = await resolve_target(self._client, target, entity_id)
+            entity_id = resolved.entity_id
             service_data = self._parse_service_data(data, entity_id)
 
             return_response_bool = return_response
@@ -1978,19 +1852,16 @@ class ServiceTools(EventCallMixin):
             )
 
             # Determine if we should wait for state change:
-            # Only for state-changing services with an entity_id set, not for
+            # Only for state-changing services with ONE entity to watch, not for
             # trigger/reload/fire-and-forget services or services without entities.
-            # A comma-separated multi-target entity_id is not excluded here — it
-            # still falls through to the legacy path (unless the call asks for a
-            # response), which polls for the literal composite entity_id and times
-            # out after 10s (see the wait Field description and
-            # _maybe_component_call_service).
-            # This server-side decision (D6) also chooses whether to hand the
-            # component wait+entity_ids: a non-state-changing call passes wait
-            # implicitly false and no confirmation targets.
+            # An expanded target of several entities has no single entity to
+            # confirm, so it is not waited on; a CSV the caller wrote keeps today's
+            # behaviour (see the wait Field description). This decision (D6) also
+            # chooses whether to hand the component wait+entity_ids.
             should_wait = (
                 wait_bool
                 and entity_id is not None
+                and not resolved.expands_to_many
                 and service in _STATE_CHANGING_SERVICES
                 and domain not in _NON_STATE_CHANGING_DOMAINS
             )
@@ -2012,7 +1883,9 @@ class ServiceTools(EventCallMixin):
                 attribute_keys=parsed_result_attribute_keys,
             )
             if component_response is not None:
-                return component_response
+                return merge_visibility_warnings(
+                    component_response, list(resolved.warnings)
+                )
 
             # Legacy REST path (component absent, or it never dispatched): capture
             # initial state before the call for the WS-subscribe verification. A
@@ -2056,7 +1929,11 @@ class ServiceTools(EventCallMixin):
                 "result": projected_result,
                 "message": f"Successfully executed {domain}.{service}",
             }
-            call_warnings = [*projection_warnings, *envelope_warnings]
+            call_warnings = [
+                *projection_warnings,
+                *envelope_warnings,
+                *resolved.warnings,
+            ]
             if call_warnings:
                 response.setdefault("warnings", []).extend(call_warnings)
 
@@ -2411,7 +2288,7 @@ class ServiceTools(EventCallMixin):
                 "dry_run": True,
                 "dispatched": False,
             }
-            _attach_resolution_to_response(response, resolution)
+            attach_resolution_to_response(response, resolution)
             return response
         try:
             result = await self._device_tools.bulk_device_control(
@@ -2447,7 +2324,7 @@ class ServiceTools(EventCallMixin):
             )
             raise  # unreachable: exception_to_structured_error always raises
         response = cast(dict[str, Any], result)
-        _attach_resolution_to_response(response, resolution)
+        attach_resolution_to_response(response, resolution)
         return response
 
 

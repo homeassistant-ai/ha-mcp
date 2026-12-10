@@ -791,3 +791,36 @@ def redacting_replies(
         return await ConfigCredentialRedactor(lambda: client).redact(reply)
 
     return redacted
+
+
+def build_service_suggestions(
+    domain: str, service: str, entity_id: str | None
+) -> list[str]:
+    """Build common error suggestions for service call failures."""
+    return [
+        f"Verify {entity_id} exists using ha_get_state()"
+        if entity_id
+        else "Specify an entity_id for targeted service calls",
+        f"Check available services for {domain} domain using ha_get_skill_guide",
+        "Use ha_search() to find correct entity IDs",
+    ]
+
+
+# Every listed member beyond this many is summarized as "+N more" rather
+# than enumerated: `unlisted_members` is bounded by instance topology size
+# (a group's total member count), not batch size, so a large group produces
+# an unbounded error message otherwise. This is a fail-closed path -- the
+# remedy sentence at the end is the entire value of the error -- and
+# visibility/enforcement.py scans tool-error text for hidden entity IDs,
+# refusing the whole call if one appears; enumerating every member makes
+# that materially more likely for no benefit once the caller already has
+# the point.
+MAX_LISTED_GROUP_MEMBERS = 10
+
+
+def format_member_list(members: list[str]) -> str:
+    """Render a member list for an error message, capped at
+    ``MAX_LISTED_GROUP_MEMBERS`` (see its docstring)."""
+    shown = ", ".join(members[:MAX_LISTED_GROUP_MEMBERS])
+    overflow = len(members) - MAX_LISTED_GROUP_MEMBERS
+    return f"{shown} (+{overflow} more)" if overflow > 0 else shown
