@@ -1,8 +1,8 @@
 # OAuth Authentication for ha-mcp (Beta)
 
-> **Status:** Beta — OAuth provides an alternative to the private URL method. Fully functional but still being refined.
+> **Status:** Beta. OAuth is an alternative to the private URL method. It works fully but is still being refined.
 
-OAuth authentication lets multiple users authenticate with their own Home Assistant Long-Lived Access Token via a consent form. An administrator's token is recommended: non-admin tokens are not officially supported but still work, with limitations — ha-mcp refuses admin-only operations for them (see the [FAQ](FAQ.md#token-invalid-or-authentication-errors)).
+OAuth lets multiple users authenticate with their own Home Assistant Long-Lived Access Token through a consent form. An administrator's token is best. Non-admin tokens are not officially supported but still work, with limits: ha-mcp refuses admin-only operations for them (see the [FAQ](FAQ.md#token-invalid-or-authentication-errors)).
 
 ## Migrating from v6.x
 
@@ -39,11 +39,11 @@ The consent form now accepts only the Long-Lived Access Token. Everything else s
 ## When to Use OAuth
 
 **Use OAuth if you want:**
-- Real authentication instead of relying on secret URLs
+- Real authentication instead of secret URLs
 - Multi-user support with per-user credentials
-- Users to authenticate themselves via consent form
+- Users to authenticate themselves through a consent form
 
-**Use private URL method if you want:**
+**Use the private URL method if you want:**
 - Simpler setup (recommended for most users)
 - Single-user access
 
@@ -90,10 +90,10 @@ uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth
 | `MCP_BASE_URL` | **Required.** Public URL where this server is accessible | None |
 | `MCP_PORT` | Server port | `8086` |
 | `MCP_SECRET_PATH` | MCP endpoint path (does **not** gate the settings UI in this mode) | `/mcp` |
-| `MCP_SETTINGS_SECRET_PATH` | Dedicated secret path for the web settings UI. In OAuth mode the settings UI never shares the MCP path (its custom routes bypass OAuth auth), so it is served under this separate secret. Auto-generated and printed in the startup log when unset. | Auto-generated `/private_<token>` |
-| `HA_MCP_DISABLE_SETTINGS_UI` | Set truthy (`1`/`true`/`yes`/`on`) to not serve the web settings UI at all. | unset (UI served) |
+| `MCP_SETTINGS_SECRET_PATH` | Dedicated secret path for the web settings UI. In OAuth mode the settings UI never shares the MCP path, because its custom routes bypass OAuth auth. It is served under this separate secret instead. When unset, ha-mcp generates one and prints it in the startup log. | Auto-generated `/private_<token>` |
+| `HA_MCP_DISABLE_SETTINGS_UI` | Set truthy (`1`/`true`/`yes`/`on`) to stop serving the web settings UI. | unset (UI served) |
 
-> **Note:** `HOMEASSISTANT_TOKEN` is NOT required in OAuth mode. Each user provides their own Long-Lived Access Token (an administrator's is recommended) via the consent form.
+> **Note:** `HOMEASSISTANT_TOKEN` is NOT required in OAuth mode. Each user provides their own Long-Lived Access Token (an administrator's is recommended) through the consent form.
 
 ### 4. Connect in Claude.ai
 
@@ -112,14 +112,14 @@ uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth
 
 ### "404 Not Found" when connecting
 
-Make sure you're using the correct URL in Claude.ai:
+Use the correct URL in Claude.ai:
 
 ```
 ✅ Correct: https://your-tunnel.com/mcp
 ❌ Wrong:   https://your-tunnel.com
 ```
 
-The `/mcp` path is required - this is where the MCP server endpoints are mounted.
+The `/mcp` path is required. The MCP server endpoints are mounted there.
 
 ### "Invalid credentials" after authorizing
 
@@ -127,11 +127,11 @@ Verify your Long-Lived Access Token:
 - Generate a fresh token in HA: Profile → Security → Long-lived access tokens
 - Copy the complete token
 
-Check that `HOMEASSISTANT_URL` is correct and accessible from the server running ha-mcp.
+Check that `HOMEASSISTANT_URL` is correct and reachable from the server running ha-mcp.
 
 ### Do tokens persist across server restarts?
 
-**Yes!** Access tokens are stateless and self-contained - they work across server restarts and multi-instance deployments without any configuration.
+**Yes.** Access tokens are stateless and self-contained. They work across server restarts and multi-instance deployments with no configuration.
 
 ### Can I use OAuth with Home Assistant OS?
 

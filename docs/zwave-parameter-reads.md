@@ -2,13 +2,13 @@
 
 `ha_manage_radio(radio="zwave", ...)` reads configuration parameters with
 Home Assistant's own `zwave_js` WebSocket commands. It never creates or enables
-parameter entities. An administrator's HA connection is required by those
-commands.
+parameter entities. Those commands require an administrator's HA
+connection.
 
 Pass a Home Assistant `device_id` in `data`: the `id` field of a row from
 `ha_get_device(integration="zwave_js")`, or the `device_id` of an entity from
 `ha_get_entity`, a disabled one included. A parameter entity is not required.
-Bare node numbers are not accepted: device IDs disambiguate nodes across
+Bare node numbers are not accepted: device IDs tell nodes apart across
 multiple Z-Wave controllers.
 
 ## Examples
@@ -47,4 +47,4 @@ ha_manage_radio(radio="zwave", command="zwave_js/get_raw_config_parameter",
   still be queued until the node wakes. Wake or check the node and let that
   queued request finish before retrying. An HA
   `unknown_error` on the raw read also produces no value: verify parameter
-  support and node availability, and inspect HA logs if it persists.
+  support and node availability, and check HA logs if it persists.

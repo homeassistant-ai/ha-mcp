@@ -1,13 +1,13 @@
 # Dev Channel
 
-Want to test the latest changes before the biweekly stable release? The dev channel provides early access to features, bug fixes, and improvements as soon as they're merged to master.
+The dev channel gives early access to features, bug fixes, and improvements as soon as they are merged to master, before the biweekly stable release.
 
 **Who should use this:**
 - Contributors testing their PRs
 - Issue reporters verifying fixes
-- Early adopters wanting the latest features
+- Early adopters who want the latest features
 
-**Important:** Dev releases (`.devN`) may contain bugs. For production use, stick with stable releases.
+**Important:** Dev releases (`.devN`) may contain bugs. For production, use stable releases.
 
 ## Release Schedule
 
@@ -18,11 +18,11 @@ Want to test the latest changes before the biweekly stable release? The dev chan
 
 **Docker tags at a glance** (image `ghcr.io/homeassistant-ai/ha-mcp`):
 
-- `:latest` / `:stable` — the most recent stable release; both point at identical bits. `:latest` is the default tag pulled when none is given; use `:stable` to make "stable only" explicit in a compose file or config.
-- `:dev` — the rolling dev channel, rebuilt on every push to master.
-- `:dev-<sha>` — an immutable tag pinned to one specific dev build (see the Docker section below).
+- `:latest` / `:stable`: the most recent stable release. Both point at the same image. Docker pulls `:latest` when no tag is given. Use `:stable` to make "stable only" explicit in a compose file or config.
+- `:dev`: the rolling dev channel, rebuilt on every push to master.
+- `:dev-<sha>`: an immutable tag pinned to one dev build (see the Docker section below).
 
-`:latest` only ever tracks stable, never dev.
+`:latest` tracks only stable, never dev.
 
 ## Installation Methods
 
@@ -35,7 +35,7 @@ high-entropy `MCP_SECRET_PATH`; the
 
 ### uvx (Recommended)
 
-The simplest method - no installation required, no virtual environments, just run:
+The simplest method. It needs no installation and no virtual environment:
 
 ```bash
 # Run the dev version as an HTTP server
@@ -57,7 +57,7 @@ uvx --python 3.14 --from ha-mcp@latest ha-mcp-web
 
 ### pip (Alternative)
 
-If you prefer installing the package:
+To install the package instead:
 
 ```bash
 # Install system-wide (requires sudo/admin on some systems)
@@ -80,7 +80,7 @@ pip install --user ha-mcp
 
 ### uv (Alternative)
 
-Using uv's package installer:
+With uv's package installer:
 
 ```bash
 # Create a virtual environment (one-time setup)
@@ -116,15 +116,15 @@ docker pull ghcr.io/homeassistant-ai/ha-mcp:dev
 
 **Pin a specific dev build:**
 
-Every dev build is also published under an immutable `:dev-<sha>` tag (the short commit SHA), so you can pin to one exact build — handy when verifying a fix on a specific commit. Unlike `:dev`, a `:dev-<sha>` tag never moves:
+Every dev build is also published under an immutable `:dev-<sha>` tag (the short commit SHA), so you can pin one exact build. This helps when you verify a fix on a specific commit. Unlike `:dev`, a `:dev-<sha>` tag never moves:
 ```bash
 docker pull ghcr.io/homeassistant-ai/ha-mcp:dev-a1b2c3d
 ```
 
 These commands mount `ha-mcp-dev-data` rather than the `ha-mcp-data` volume the
 stable recipes use, so trying a dev build never writes to the settings your
-stable install depends on — a dev build can persist data a released version
-doesn't expect to read back.
+stable install depends on. A dev build can save data that a released version
+does not expect to read back.
 
 **Run the HTTP server:**
 ```bash
@@ -160,7 +160,7 @@ The dev channel is available as a **separate app (add-on)** in the Home Assistan
 5. Configure with your token (if not using auto-discovery)
 6. Start the app
 
-**Key differences from stable app:**
+**Key differences from the stable app:**
 
 | Property | Stable | Dev |
 |----------|--------|-----|
@@ -169,20 +169,20 @@ The dev channel is available as a **separate app (add-on)** in the Home Assistan
 | **Stage** | Stable | Experimental |
 | **Updates** | Biweekly (Wednesday) | Every master push |
 
-**Can I run both?** Yes! Both apps can be installed simultaneously. They use different slugs and configuration.
+**Can I run both?** Yes. You can install both apps at the same time. They use different slugs and configuration.
 
-**Switch back to stable:** Simply stop the dev app and start/install the stable "Home Assistant MCP Server" app instead.
+**Switch back to stable:** Stop the dev app, then start or install the stable "Home Assistant MCP Server" app.
 
 ### Claude Desktop Configuration
 
-If you're using Claude Desktop, update your `claude_desktop_config.json`:
+If you use Claude Desktop, update your `claude_desktop_config.json`:
 
 **Location:**
 - **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
 - **Windows (traditional installer):** `%APPDATA%\Claude\claude_desktop_config.json`
-- **Windows (Microsoft Store):** path varies by package — see the [Windows setup guide](https://homeassistant-ai.github.io/ha-mcp/guide-windows) for a detection snippet
+- **Windows (Microsoft Store):** path varies by package. See the [Windows setup guide](https://homeassistant-ai.github.io/ha-mcp/guide-windows) for a detection snippet
 
-Claude Desktop connects to the HTTP server above through `mcp-remote`; the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates that entry. Moving between dev and stable changes only the server command, not this config.
+Claude Desktop connects to the HTTP server above through `mcp-remote`. The [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates that entry. Switching between dev and stable changes only the server command, not this config.
 
 ## Checking Your Version
 
@@ -202,14 +202,14 @@ uv pip show ha-mcp-dev | grep Version
 docker run --rm ghcr.io/homeassistant-ai/ha-mcp:dev ha-mcp --version
 ```
 
-Dev versions follow the format: `6.3.1.dev140` where `.dev140` indicates the 140th commit since the last stable release.
+Dev versions use the format `6.3.1.dev140`, where `.dev140` means the 140th commit since the last stable release.
 
 ## Reporting Issues
 
-If you encounter issues with a dev release:
+If you find a problem in a dev release:
 
 1. **Note the exact version number** (e.g., `6.3.1.dev140`)
-2. **Check if the issue exists in stable** - Try the [latest stable release](https://github.com/homeassistant-ai/ha-mcp/releases/latest) to confirm it's dev-specific
+2. **Check if the issue exists in stable**: try the [latest stable release](https://github.com/homeassistant-ai/ha-mcp/releases/latest) to confirm it is dev-specific
 3. **Report the issue:**
    - If it's a regression (worked in stable, broken in dev), comment on the related PR or issue
    - If it's a new bug, [open a bug report](https://github.com/homeassistant-ai/ha-mcp/issues/new?template=runtime_bug.yml) and include:

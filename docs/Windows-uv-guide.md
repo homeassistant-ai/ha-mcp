@@ -2,7 +2,7 @@
 
 Control Home Assistant with Claude Desktop in about 10 minutes.
 
-**Works with free Claude account** - no subscription needed.
+**Works with a free Claude account.** No subscription needed.
 
 ## Step 1: Create a Claude Account
 
@@ -44,7 +44,7 @@ The demo environment is a real Home Assistant you can experiment with:
 
 - **Web UI:** https://ha-mcp-demo-server.qc-h.net
 - **Login:** `mcp` / `mcp`
-- **Note:** Resets weekly - your changes won't persist
+- **Note:** Resets weekly, so your changes are not kept
 
 Try asking Claude:
 - "Turn on the kitchen lights"
@@ -57,10 +57,10 @@ For uvx, stop the demo process. For `docker run`, run `docker stop ha-mcp` and `
 
 ## Step 7: Share Your Feedback
 
-We'd love to hear how you're using ha-mcp!
+Tell us how you use ha-mcp:
 
-- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)** — Share your automations, ask questions
-- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)** — Report bugs or request features
+- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)**: share your automations and ask questions
+- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)**: report bugs or request features
 
 ---
 
