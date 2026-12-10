@@ -211,11 +211,12 @@ configuration:
       sandbox with no filesystem or network access of its own. The tools themselves
       have the same access that HA-MCP itself has to the HA REST API (api_get/api_post),
       WebSocket commands (ws_send) and existing MCP tools (call_tool), and can remove
-      a saved tool (delete_saved_tool). Saved tools persist to /data/saved_tools.json
-      by default and are visible to any client that can connect. WARNING: This tool
-      is deliberately broad, intended to work as an escape hatch. It can do almost
-      anything an administrator can do in the Home Assistant UI, including changing
-      HA-MCP settings. It is not intended to be used unattended. See docs/beta.md
+      a saved tool (delete_saved_tool). Saved tools persist by default (to /data/saved_tools.json
+      in the app, and to .ha_mcp/saved_tools.json in the Home Assistant config directory
+      for the in-process server) and are visible to any client that can connect. WARNING:
+      This tool is deliberately broad, intended to work as an escape hatch. It can
+      do almost anything an administrator can do in the Home Assistant UI, including
+      changing HA-MCP settings. It is not intended to be used unattended. See docs/beta.md
       for known limitations.'
   enable_dashboard_screenshot:
     name: Enable dashboard screenshot mode (beta)

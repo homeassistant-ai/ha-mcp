@@ -412,11 +412,13 @@ class Settings(BaseSettings):
         ),
     ] = Field(100, alias="CODE_MODE_MAX_INVOCATIONS")
     # Path to a JSON file for persisting saved custom tools across restarts.
-    # Empty string disables persistence (saved tools live in process memory
-    # and are lost on restart). The addon sets this to /data/saved_tools.json
+    # Outside the in-process server, an empty string disables persistence
+    # (saved tools live in process memory and are lost on restart). The addon sets this to /data/saved_tools.json
     # by default so saved tools survive addon restarts (the /data directory
     # is mapped per-addon by Supervisor and is preserved across addon
-    # updates).
+    # updates). The in-process server replaces an empty value with
+    # saved_tools.json in its data directory (config._apply_embedded_connection),
+    # so it has no in-memory-only mode.
     code_mode_saved_tools_path: Annotated[
         str,
         Setting(surface="advanced", section="beta_codemode", restart_required=True),
