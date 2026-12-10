@@ -591,9 +591,9 @@ external URL, the file only says whether they are set.
 log (**Settings → System → Logs**, or `home-assistant.log`). Its working data
 lives in `.ha_mcp/` under your Home Assistant config directory. Custom tools
 saved with `ha_manage_custom_tool` are kept there in `saved_tools.json`. To
-start with no saved tools, disable the HA-MCP Server entry, delete the file
-shown as **Saved-tools path** in the settings panel (`saved_tools.json` unless
-you changed it), then enable the entry again: the running server keeps its tools in memory and
+start with no saved tools, note the file shown as **Saved-tools path** in the
+settings panel (`saved_tools.json` unless you changed it), disable the HA-MCP
+Server entry, delete that file, then enable the entry again: the running server keeps its tools in memory and
 writes them all back on its next save.
 
 **The Configure screen shows only a webhook path.** If Home Assistant cannot
