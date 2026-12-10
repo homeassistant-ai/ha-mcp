@@ -30,6 +30,19 @@ async def long_lived_token(hass: HomeAssistant, name: str) -> str:
     return hass.auth.async_create_access_token(refresh)
 
 
+@pytest.fixture
+async def pool_of_two(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[str, list[str]]:
+    """A pool limited to two connections: Core's URL and four users' tokens."""
+    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
+    return core_client.base_url, [core_client.token] + [
+        await long_lived_token(hass, name) for name in ("second", "third", "fourth")
+    ]
+
+
 async def test_a_second_user_gets_a_connection_of_their_own(
     core_client: HomeAssistantClient, hass_read_only_access_token: str
 ) -> None:
@@ -47,15 +60,9 @@ async def test_a_second_user_gets_a_connection_of_their_own(
 
 
 async def test_a_full_pool_closes_the_least_recently_used_connection(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
+    pool_of_two: tuple[str, list[str]],
 ) -> None:
-    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
-    url = core_client.base_url
-    tokens = [core_client.token] + [
-        await long_lived_token(hass, name) for name in ("second", "third")
-    ]
+    url, tokens = pool_of_two
 
     oldest = await websocket_manager.get_client(url=url, token=tokens[0])
     await websocket_manager.get_client(url=url, token=tokens[1])
@@ -67,9 +74,7 @@ async def test_a_full_pool_closes_the_least_recently_used_connection(
 
 
 async def test_a_full_pool_keeps_the_connections_a_caller_listens_on(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
+    pool_of_two: tuple[str, list[str]],
 ) -> None:
     """Eviction passes over a subscribed connection and the one just handed out.
 
@@ -77,11 +82,7 @@ async def test_a_full_pool_keeps_the_connections_a_caller_listens_on(
     would hand its caller a closed client, so with no other idle connection the
     pool stays over its limit.
     """
-    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
-    url = core_client.base_url
-    tokens = [core_client.token] + [
-        await long_lived_token(hass, name) for name in ("second", "third", "fourth")
-    ]
+    url, tokens = pool_of_two
 
     listening = await websocket_manager.get_client(url=url, token=tokens[0])
     await listening.subscribe_command("subscribe_events", event_type="state_changed")
@@ -100,16 +101,10 @@ async def test_a_full_pool_keeps_the_connections_a_caller_listens_on(
 
 
 async def test_a_full_pool_keeps_a_connection_with_an_event_handler(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
+    pool_of_two: tuple[str, list[str]],
 ) -> None:
     """Closing it would stop the events its handler waits for."""
-    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
-    url = core_client.base_url
-    tokens = [core_client.token] + [
-        await long_lived_token(hass, name) for name in ("second", "third")
-    ]
+    url, tokens = pool_of_two
 
     handled = await websocket_manager.get_client(url=url, token=tokens[0])
     handled.add_event_handler("state_changed", AsyncMock())
@@ -120,17 +115,29 @@ async def test_a_full_pool_keeps_a_connection_with_an_event_handler(
     assert not idle.is_connected
 
 
+async def test_a_full_pool_closes_a_connection_whose_handler_was_removed(
+    pool_of_two: tuple[str, list[str]],
+) -> None:
+    """Once its last handler is gone nothing waits on it, so it is evictable."""
+    url, tokens = pool_of_two
+
+    handled = await websocket_manager.get_client(url=url, token=tokens[0])
+    handler = AsyncMock()
+    handled.add_event_handler("state_changed", handler)
+    handled.remove_event_handler("state_changed", handler)
+    idle = await websocket_manager.get_client(url=url, token=tokens[1])
+    await websocket_manager.get_client(url=url, token=tokens[2])
+
+    assert not handled.is_connected
+    assert idle.is_connected
+
+
 async def test_a_full_pool_keeps_a_connection_awaiting_a_reply(
     hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
+    pool_of_two: tuple[str, list[str]],
 ) -> None:
     """Closing it would fail the command its caller is waiting on."""
-    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
-    url = core_client.base_url
-    tokens = [core_client.token] + [
-        await long_lived_token(hass, name) for name in ("second", "third")
-    ]
+    url, tokens = pool_of_two
     close_gate(hass)
     try:
         waiting = await websocket_manager.get_client(url=url, token=tokens[0])
@@ -148,17 +155,11 @@ async def test_a_full_pool_keeps_a_connection_awaiting_a_reply(
 
 
 async def test_a_pool_over_its_limit_trims_back_once_connections_are_idle(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
+    pool_of_two: tuple[str, list[str]],
 ) -> None:
     """Two listeners push it over; once they stop, the next new connection
     closes both, not one."""
-    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
-    url = core_client.base_url
-    tokens = [core_client.token] + [
-        await long_lived_token(hass, name) for name in ("second", "third", "fourth")
-    ]
+    url, tokens = pool_of_two
     subscribed = []
     for token in tokens[:2]:
         listener = await websocket_manager.get_client(url=url, token=token)

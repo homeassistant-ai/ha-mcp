@@ -402,28 +402,18 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
         await client.subscribe_command("ping")
 
 
+@pytest.mark.parametrize("send", ["send_command", "subscribe_command"])
 async def test_a_command_left_without_a_socket_is_never_sent(
-    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch, send: str
 ) -> None:
     """The readiness check passed, but a disconnect took the socket while the
-    command waited to send: nothing went out."""
+    command waited to send: nothing went out, and nothing is left registered
+    to keep the connection out of the pool's eviction."""
     async with connected_ws(core_client) as client:
         with monkeypatch.context() as gone:
             gone.setattr(client, "websocket", None)
             with pytest.raises(HomeAssistantCommandNotSent):
-                await client.send_command("ping")
-
-
-async def test_a_subscription_left_without_a_socket_is_never_sent(
-    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Nothing went out, so nothing is left registered to keep the
-    connection out of the pool's eviction."""
-    async with connected_ws(core_client) as client:
-        with monkeypatch.context() as gone:
-            gone.setattr(client, "websocket", None)
-            with pytest.raises(HomeAssistantCommandNotSent):
-                await client.subscribe_command("subscribe_events")
+                await getattr(client, send)("ping")
         assert not client.in_use
 
 

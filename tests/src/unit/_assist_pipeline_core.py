@@ -106,6 +106,20 @@ async def stored_pipeline(
     return await core_result(client, type="assist_pipeline/pipeline/get", **ids)
 
 
+async def point_pipeline_at(
+    client: HomeAssistantClient, pipeline_id: str, conversation_engine: str
+) -> None:
+    """Store a pipeline with another conversation agent, the rest unchanged."""
+    stored = await stored_pipeline(client, pipeline_id)
+    await core_result(
+        client,
+        **{key: value for key, value in stored.items() if key != "id"}
+        | {"conversation_engine": conversation_engine},
+        type="assist_pipeline/pipeline/update",
+        pipeline_id=pipeline_id,
+    )
+
+
 @pytest.fixture
 async def preferred(hass: HomeAssistant, core_client: HomeAssistantClient) -> str:
     """Core's Assist pipelines; returns the id of the one it creates and prefers."""

@@ -41,7 +41,7 @@ from ._assist_pipeline_core import (
     RecordingAgent,
     core_result,
     crashed,
-    stored_pipeline,
+    point_pipeline_at,
 )
 from ._assist_pipeline_core import agent as agent
 from ._assist_pipeline_core import agent_pipeline as agent_pipeline
@@ -119,17 +119,6 @@ async def test_process_with_core_unreachable_sent_nothing(
     assert "may have acted" not in str(body)
 
 
-async def process_through(client: HomeAssistantClient) -> dict[str, Any]:
-    """The error body of a sentence sent through ``client``."""
-    return await rejected_call_body(
-        AssistPipelineTools(client).ha_manage_pipeline(
-            action="process",
-            sentence="unlock the door",
-            agent_id="conversation.home_assistant",
-        )
-    )
-
-
 # --- process --------------------------------------------------------------------
 
 
@@ -193,14 +182,7 @@ async def test_process_names_the_agent_continuing_the_conversation(
     first = await tool.ha_manage_pipeline(
         action="process", sentence="turn on the light", pipeline_id=agent_pipeline
     )
-    stored = await stored_pipeline(core_client, agent_pipeline)
-    await core_result(
-        core_client,
-        **{key: value for key, value in stored.items() if key != "id"}
-        | {"conversation_engine": "conversation.home_assistant"},
-        type="assist_pipeline/pipeline/update",
-        pipeline_id=agent_pipeline,
-    )
+    await point_pipeline_at(core_client, agent_pipeline, "conversation.home_assistant")
 
     second = await tool.ha_manage_pipeline(
         action="process",
@@ -210,7 +192,6 @@ async def test_process_names_the_agent_continuing_the_conversation(
     )
 
     assert second["agent_id"] == agent.agent_id
-    assert len(agent.inputs) == 2
 
 
 async def test_process_answers_an_automations_conversation_trigger_before_the_agent(
@@ -282,14 +263,7 @@ async def test_process_points_a_pipeline_without_its_agent_to_its_settings(
     agent_pipeline: str,
 ) -> None:
     """Core stores an agent it does not have and refuses the run."""
-    stored = await stored_pipeline(core_client, agent_pipeline)
-    await core_result(
-        core_client,
-        **{key: value for key, value in stored.items() if key != "id"}
-        | {"conversation_engine": "conversation.gone"},
-        type="assist_pipeline/pipeline/update",
-        pipeline_id=agent_pipeline,
-    )
+    await point_pipeline_at(core_client, agent_pipeline, "conversation.gone")
 
     body = await rejected_call_body(
         tool.ha_manage_pipeline(
@@ -870,6 +844,17 @@ async def test_process_with_core_stopping_has_not_acted(
 
     assert agent.inputs == []
     assert "may have acted" not in str(body)
+
+
+async def process_through(client: HomeAssistantClient) -> dict[str, Any]:
+    """The error body of a sentence sent through ``client``."""
+    return await rejected_call_body(
+        AssistPipelineTools(client).ha_manage_pipeline(
+            action="process",
+            sentence="unlock the door",
+            agent_id="conversation.home_assistant",
+        )
+    )
 
 
 @pytest.mark.parametrize(

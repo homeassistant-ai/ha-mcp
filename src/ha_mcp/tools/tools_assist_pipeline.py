@@ -51,7 +51,7 @@ PipelineAction = Literal[
 # How long the tool waits for Core's error event once a run has ended without
 # an answer: Core reports its own run timeout only after the run-end event.
 RUN_GRACE_S = 5
-# The longest wait for a run's answer: Core's default run timeout (300 s), which
+# The wait for a run's answer until run-end: Core's default run timeout (300 s), which
 # stops only a cancellable agent, plus the grace; run-end resets it to the grace.
 RUN_DEADLINE_S = 300 + RUN_GRACE_S
 
