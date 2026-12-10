@@ -18,7 +18,12 @@ from ..client.exceptions import (
 )
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
-from .component_api import UNKNOWN_COMMAND_CODE
+from .component_api import (
+    UNKNOWN_COMMAND_CODE,
+    component_serves,
+    component_unusable_warning,
+    get_component_caps,
+)
 from .core_release_analysis import core_release_analysis
 from .helpers import (
     core_error_message,
@@ -617,6 +622,20 @@ class UpdateTools:
                     "update automatically and does not accept entity_ids or categories.",
                 )
             )
+        if not await component_serves(self._client, "update_entities"):
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.COMPONENT_NOT_INSTALLED,
+                    component_unusable_warning(
+                        await get_component_caps(self._client),
+                        "action='install_os' requires the ha_mcp_tools component",
+                    ),
+                    suggestions=[
+                        "Without the component, target the OS update explicitly via "
+                        "ha_manage_updates(action='install', entity_ids=[...])",
+                    ],
+                )
+            )
         rows, warnings = await read_update_rows(self._client)
         os_rows = [row for row in rows if row["category"] == "os"]
         if not os_rows:
@@ -629,7 +648,11 @@ class UpdateTools:
                 )
             )
         os_row = os_rows[0]
-        if version is None and not _offers_install(os_row):
+        if (
+            version is None
+            and os_row["state"] == "off"
+            and not _offers_install(os_row)
+        ):
             response: dict[str, Any] = {
                 "success": True,
                 "action": "install_os",

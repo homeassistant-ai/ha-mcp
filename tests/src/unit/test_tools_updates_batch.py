@@ -737,3 +737,28 @@ class TestInstallOs:
             )
 
         assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
+
+    async def test_install_os_requires_component(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        await set_up_updates(hass)
+
+        with pytest.raises(ToolError) as exc:
+            await manage_updates(core_client, action="install_os")
+
+        assert error_of(exc)["code"] == "COMPONENT_NOT_INSTALLED"
+
+    async def test_install_os_unavailable_reports_failure(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        await set_up_updates(hass, integration="hassio")
+        restore_update(hass, "update.home_assistant_operating_system_update")
+
+        result = await manage_updates(component_core_client, action="install_os")
+
+        assert (result["success"], result["action"], result["failed"]) == (
+            False,
+            "install_os",
+            1,
+        )
+        assert result["results"][0]["error"]["code"] == "ENTITY_UNAVAILABLE"
