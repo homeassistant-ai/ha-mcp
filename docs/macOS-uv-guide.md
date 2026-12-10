@@ -2,7 +2,7 @@
 
 Control Home Assistant with Claude Desktop in about 10 minutes.
 
-**Works with free Claude account** - no subscription needed.
+**Works with a free Claude account.** No subscription needed.
 
 ## Step 1: Create a Claude Account
 
@@ -34,7 +34,7 @@ The demo environment is a real Home Assistant you can experiment with:
 
 - **Web UI:** https://ha-mcp-demo-server.qc-h.net
 - **Login:** `mcp` / `mcp`
-- **Note:** Resets weekly - your changes won't persist
+- **Note:** Resets weekly, so your changes are not kept
 
 Try asking Claude:
 - "Turn on the kitchen lights"
@@ -47,10 +47,10 @@ For uvx, stop the demo process. For `docker run`, run `docker stop ha-mcp` and `
 
 ## Step 7: Share Your Feedback
 
-We'd love to hear how you're using ha-mcp!
+Tell us how you use ha-mcp:
 
-- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)** — Share your automations, ask questions
-- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)** — Report bugs or request features
+- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)**: share your automations and ask questions
+- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)**: report bugs or request features
 
 ## Troubleshooting
 
@@ -58,17 +58,17 @@ We'd love to hear how you're using ha-mcp!
 
 If the demo server works but your local HA (`192.168.x.x`) doesn't:
 
-1. **macOS Local Network Privacy (Sequoia 15+)** — macOS may silently block the terminal running HA-MCP from accessing local network IPs. Check **System Settings → Privacy & Security → Local Network**. As a workaround, use an SSH tunnel:
+1. **macOS Local Network Privacy (Sequoia 15+)**: macOS may silently block the terminal running HA-MCP from reaching local network IPs. Check **System Settings → Privacy & Security → Local Network**. As a workaround, use an SSH tunnel:
    ```bash
    ssh -N -L 8123:localhost:8123 user@your-ha-server-ip
    ```
    Then set `HOMEASSISTANT_URL` to `http://localhost:8123`.
 
-2. **Firewall software** — Little Snitch, Lulu, or similar tools may block `python`/`node` connections from your HA-MCP process. Add firewall rules to allow them.
+2. **Firewall software**: Little Snitch, Lulu, or similar tools may block `python`/`node` connections from your HA-MCP process. Add firewall rules to allow them.
 
-3. **http:// vs https://** — HA in container mode (Docker, K3s) uses HTTP by default. Use `http://` unless you configured SSL/TLS.
+3. **http:// vs https://**: HA in container mode (Docker, K3s) uses HTTP by default. Use `http://` unless you configured SSL/TLS.
 
-4. **Python 3.14 required** — ha-mcp requires Python 3.14+. Older versions get outdated ha-mcp with known bugs. Install Python with `brew install python@3.14`. To restart the server, repeat the complete uvx startup steps from the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) with your existing Home Assistant credentials and any custom host, port and secret path. In a new terminal, set those environment variables again before starting the server.
+4. **Python 3.14 required**: ha-mcp requires Python 3.14+. Older Python versions get an outdated ha-mcp with known bugs. Install Python with `brew install python@3.14`. To restart the server, repeat all the uvx startup steps from the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) with your existing Home Assistant credentials and any custom host, port and secret path. In a new terminal, set those environment variables again before starting the server.
 
 See the [FAQ](FAQ.md) for full details.
 

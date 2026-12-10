@@ -6,17 +6,17 @@ Common questions and solutions for ha-mcp setup.
 
 ### Do I need a Claude Pro subscription?
 
-**No.** Claude Desktop works with a free Claude account. The MCP integration is available to all users, though free accounts have usage limits.
+**No.** Claude Desktop works with a free Claude account. The MCP integration is available to all users. Free accounts have usage limits.
 
 You can also use ha-mcp with other AI clients. See the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) for 15+ supported clients.
 
 ### Do I need the Home Assistant app (add-on)?
 
-**No.** The app is one installation method. The recommended one is the [HA-MCP integration](#custom-component-ha_mcp_tools)'s in-process server, which runs inside Home Assistant on every installation type. The app also runs inside Home Assistant (Home Assistant OS / Supervised). For advanced setups, Docker and the Python package run a standalone HTTP server.
+**No.** The app is one installation method. The recommended method is the [HA-MCP integration](#custom-component-ha_mcp_tools)'s in-process server, which runs inside Home Assistant on every installation type. The app also runs inside Home Assistant (Home Assistant OS / Supervised). For advanced setups, Docker and the Python package run a standalone HTTP server.
 
-If you *do* run the app, you don't also need `uvx` — that would be a second, separate instance. HTTP-native clients can connect directly to the server URL. If the client has trouble connecting, use the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) for its connection options.
+If you run the app, you don't also need `uvx`: that would start a second, separate instance. HTTP-native clients can connect directly to the server URL. If the client has trouble connecting, use the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) for its connection options.
 
-**Don't run both for the same client.** If you switch to the app, remove any local/stdio entry from your client config — a Claude Desktop server running `uvx --python 3.14 ha-mcp@latest` with `HOMEASSISTANT_URL` / `HOMEASSISTANT_TOKEN` is the local version and bypasses the app entirely. Pointing both at the same Home Assistant can leave the connection wedged until you restart. The app's Claude Desktop config uses `npx mcp-remote` with the app's URL and **no** token.
+**Don't run both for the same client.** If you switch to the app, remove any local/stdio entry from your client config. A Claude Desktop server running `uvx --python 3.14 ha-mcp@latest` with `HOMEASSISTANT_URL` / `HOMEASSISTANT_TOKEN` is the local version and bypasses the app entirely. Pointing both at the same Home Assistant can leave the connection stuck until you restart. The app's Claude Desktop config uses `npx mcp-remote` with the app's URL and **no** token.
 
 ### What's the difference between ha-mcp and Home Assistant's built-in MCP?
 
@@ -28,27 +28,27 @@ If you *do* run the app, you don't also need `uvx` — that would be a second, s
 | Dashboards | No | Full dashboard management |
 | Cameras | No | Screenshot and analysis |
 
-Using Home Assistant’s built-in MCP server (`/api/mcp` or `/api/mcp/<api-id>`) to connect an external client to ha-mcp is unsupported. The ha-mcp tools listed under **Settings → System → AI** are intended for Home Assistant conversation agents, including Assist chat and voice.
+Connecting an external client to ha-mcp through Home Assistant’s built-in MCP server (`/api/mcp` or `/api/mcp/<api-id>`) is not supported. The ha-mcp tools listed under **Settings → System → AI** are for Home Assistant conversation agents, including Assist chat and voice.
 
 If you installed the ha-mcp app, use the MCP server URL from the app logs. For the embedded server, copy the connect URL from the **HA-MCP Server** entry’s **Configure** screen. For Docker and other installations, follow the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/).
 
 ### How do I open the ha-mcp settings page?
 
-ha-mcp ships a web settings page where you can enable, disable, and pin individual MCP tools, toggle feature flags and advanced (beta) settings, manage automatic backups, and review tool-approval requests. How you reach it depends on how ha-mcp is running:
+ha-mcp ships a web settings page where you can enable, disable, and pin individual MCP tools, toggle feature flags and advanced (beta) settings, manage automatic backups, and review tool-approval requests. How you open it depends on how ha-mcp runs:
 
 - **Local stdio is deprecated and unsupported.** [Migrate using settings export/import](https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio).
-- **Existing deprecated Python Local stdio install (`uvx ha-mcp`):** a localhost settings server spawns automatically alongside the MCP process. The easiest way to find the URL is to **ask the AI** something like *"how do I open the ha-mcp settings page?"* — the URL is included in `ha_get_overview`'s response. You can also read it directly from `~/.ha-mcp/ui.url` (Windows: `%USERPROFILE%\.ha-mcp\ui.url`). The URL is bound to `127.0.0.1` only and gated by a random secret path generated on first launch and reused afterwards, so the URL stays stable. To rotate it, stop the sidecar with the **Permanently disable settings server** button at the bottom of the settings page's Server tab, then delete **both** `~/.ha-mcp/ui.state` and `~/.ha-mcp/ui.url`, and remove the `~/.ha-mcp/settings_ui_disabled` sentinel that button writes so the next launch spawns again. Deleting `ui.state` alone is not enough: the next startup re-seeds it from a surviving `ui.url` and serves the same secret path, and since the sidecar outlives the client that spawned it, quitting your client does not stop it.
+- **Existing deprecated Python Local stdio install (`uvx ha-mcp`):** a localhost settings server starts automatically next to the MCP process. The easiest way to find the URL is to **ask the AI** something like *"how do I open the ha-mcp settings page?"*: `ha_get_overview`'s response includes the URL. You can also read it from `~/.ha-mcp/ui.url` (Windows: `%USERPROFILE%\.ha-mcp\ui.url`). The URL is bound to `127.0.0.1` only. A random secret path protects it; ha-mcp generates the path on first launch and reuses it afterwards, so the URL stays stable. To rotate it, stop the sidecar with the **Permanently disable settings server** button at the bottom of the settings page's Server tab. Then delete **both** `~/.ha-mcp/ui.state` and `~/.ha-mcp/ui.url`, and remove the `~/.ha-mcp/settings_ui_disabled` sentinel that the button writes, so the next launch starts the server again. Deleting `ui.state` alone is not enough: the next startup re-seeds it from a surviving `ui.url` and serves the same secret path. The sidecar also outlives the client that started it, so quitting your client does not stop it.
 - **Docker as a stdio server (`docker run --rm -i …` in a client config):** the settings server starts inside the container, bound to the container's own `127.0.0.1`, and writes its URL into the `ha-mcp-data` volume, so it is not reachable from your machine. Run ha-mcp as an HTTP server instead (the `ha-mcp-web` / Docker bullet below) to use the settings page.
-- **HA Custom Component (in-process server):** open the admin-only **HA-MCP** panel in the Home Assistant sidebar — it serves the settings page through Home Assistant itself, no URL or secret needed.
-- **HA App:** easiest is the **"Open Web UI"** button on the app page (served over Home Assistant ingress — no secret needed). For direct access outside the HA UI **on your trusted LAN**, the page lives behind the app's secret path: `http://<home-assistant-ip>:9583/<secret-path>/settings`. That URL is plain HTTP, so it carries the secret path in cleartext — don't use it across an untrusted network. Reach it remotely through ingress or an HTTPS reverse proxy instead (see the Remote bullet below). Find `<secret-path>` in the app's **Configuration** tab ("Secret path override") or in `/data/secret_path.txt`. The bare `:9583/settings` without the secret path is rejected for non-ingress callers.
+- **HA Custom Component (in-process server):** open the admin-only **HA-MCP** panel in the Home Assistant sidebar. It serves the settings page through Home Assistant itself, so you need no URL or secret.
+- **HA App:** the easiest way is the **"Open Web UI"** button on the app page (served over Home Assistant ingress, no secret needed). For direct access outside the HA UI **on your trusted LAN**, the page lives behind the app's secret path: `http://<home-assistant-ip>:9583/<secret-path>/settings`. That URL is plain HTTP, so it carries the secret path in cleartext. Don't use it across an untrusted network. Reach it remotely through ingress or an HTTPS reverse proxy instead (see the Remote bullet below). Find `<secret-path>` in the app's **Configuration** tab ("Secret path override") or in `/data/secret_path.txt`. The app rejects the bare `:9583/settings` without the secret path for non-ingress callers.
 - **`ha-mcp-web` / Docker (HTTP):** append `/settings` to your MCP secret-path URL. The default `MCP_SECRET_PATH` is `/mcp`, so the page is at `http://<host>:8086/mcp/settings`; if you set a custom secret path, use that instead (e.g. `http://<host>:8086/private_xxx/settings`).
-- **Remote (Cloudflare Tunnel / reverse proxy):** same as Docker/HTTP — the page sits under your secret path wherever the MCP endpoint is reachable, e.g. `https://<your-host>/<secret-path>/settings`.
+- **Remote (Cloudflare Tunnel / reverse proxy):** same as Docker/HTTP. The page sits under your secret path wherever the MCP endpoint is reachable, e.g. `https://<your-host>/<secret-path>/settings`.
 
 Tool enable/disable and the server-wide feature flags apply on the next MCP-server restart, after which your client needs its tool list refreshed. Entity Visibility edits apply on the next call, and tool-approval decisions apply immediately. To stop the stdio sidecar entirely, click the "Permanently disable settings server" button on the page, set `HA_MCP_DISABLE_SETTINGS_UI=1` in your MCP client config, or create an empty `~/.ha-mcp/settings_ui_disabled` file.
 
 ### My settings reset every time I re-create the Docker container
 
-ha-mcp stores its tool configuration, feature flags, backup settings and OAuth client registrations under `~/.ha-mcp` — which is `/home/mcpuser/.ha-mcp` inside the container. That lives in the container's writable layer, so it disappears whenever the container is replaced (`docker rm`, `docker compose down`, pulling a new image, or any `--rm` run). Mount a volume there to keep it:
+ha-mcp stores its tool configuration, feature flags, backup settings and OAuth client registrations under `~/.ha-mcp`, which is `/home/mcpuser/.ha-mcp` inside the container. That directory lives in the container's writable layer, so it disappears whenever the container is replaced (`docker rm`, `docker compose down`, pulling a new image, or any `--rm` run). Mount a volume there to keep it:
 
 ```bash
 docker run -d --name ha-mcp -p 8086:8086 \
@@ -71,17 +71,17 @@ volumes:
     name: ha-mcp-data
 ```
 
-Keep the `name:` line — without it Compose creates `<project>_ha-mcp-data` instead, which is not the volume the `docker run` command above or the `docker volume rm` below refer to.
+Keep the `name:` line. Without it, Compose creates `<project>_ha-mcp-data` instead, which is not the volume that the `docker run` command above or the `docker volume rm` below refer to.
 
-A volume mount stays writable even with `read_only: true`, so keep it when you harden the container — without it ha-mcp can't write to `~/.ha-mcp` under a read-only root filesystem and falls back to a temporary directory that's wiped on every restart. To store the data elsewhere, mount your own path and set `HA_MCP_CONFIG_DIR` to it. This doesn't apply to the HA app (add-on) or the custom component, which persist to Home Assistant's own storage automatically.
+A volume mount stays writable even with `read_only: true`, so keep it when you harden the container. Without it, ha-mcp can't write to `~/.ha-mcp` under a read-only root filesystem and falls back to a temporary directory that is wiped on every restart. To store the data elsewhere, mount your own path and set `HA_MCP_CONFIG_DIR` to it. This does not apply to the HA app or the custom component: both save to Home Assistant's own storage automatically.
 
-Whatever you mount must be writable by the UID the container actually runs as. A named volume is initialised as UID 999 (the image's `mcpuser`) and needs nothing further; a host bind mount needs `chown 999:999` first; and if you run with `--user` to override the UID, chown the mounted directory to that UID instead — a named volume stays owned by 999 and the overridden user can't write to it. If ha-mcp still can't persist, it says so at startup — look for *"Cannot write ha-mcp data to ... data will NOT persist across restarts"* in `docker logs ha-mcp`. A volume created by an older image can be left owned by root. Repair the ownership in place rather than deleting the volume, which would destroy your settings, backups, and OAuth client registrations:
+Whatever you mount must be writable by the UID the container runs as. A named volume is initialised as UID 999 (the image's `mcpuser`) and needs nothing more. A host bind mount needs `chown 999:999` first. If you run with `--user` to override the UID, chown the mounted directory to that UID instead: a named volume stays owned by 999, and the overridden user can't write to it. If ha-mcp still can't save its data, it says so at startup. Look for *"Cannot write ha-mcp data to ... data will NOT persist across restarts"* in `docker logs ha-mcp`. A volume created by an older image can be left owned by root. Do not delete the volume: that would destroy your settings, backups, and OAuth client registrations. Fix the ownership in place instead:
 
 ```bash
 docker run --rm -v ha-mcp-data:/data alpine chown -R 999:999 /data
 ```
 
-Only if that fails and you accept losing the stored data, `docker volume rm ha-mcp-data` lets the current image recreate it from scratch — back the volume up first.
+Only if that fails and you accept losing the stored data, `docker volume rm ha-mcp-data` lets the current image recreate it from scratch. Back the volume up first.
 
 ---
 
@@ -95,7 +95,7 @@ Want to test before connecting to your own Home Assistant? Use our public demo:
 | **Token** | `demo` |
 | **Web UI** | Login with `mcp` / `mcp` |
 
-Just set `HOMEASSISTANT_TOKEN` to `demo` and ha-mcp will automatically use the demo credentials.
+Set `HOMEASSISTANT_TOKEN` to `demo`, and ha-mcp uses the demo credentials automatically.
 
 The demo environment resets weekly. Your changes won't persist.
 
@@ -106,9 +106,9 @@ The demo environment resets weekly. Your changes won't persist.
 ### `ha-mcp-sse` is gone / my SSE config stopped connecting
 
 The legacy `ha-mcp-sse` entry point (deprecated HTTP+SSE transport on port 8087)
-was removed — the MCP specification deprecated the HTTP+SSE transport. Switch to
-`ha-mcp-web`, which serves Streamable HTTP at `/mcp` on port 8086, and change any
-SSE-style client config accordingly (Gemini CLI users: use the `httpUrl` key, not
+was removed. The MCP specification deprecated the HTTP+SSE transport. Switch to
+`ha-mcp-web`, which serves Streamable HTTP at `/mcp` on port 8086, and update any
+SSE-style client config to match (Gemini CLI users: use the `httpUrl` key, not
 `url`). An SSE / `--transport sse` client config pointed at `ha-mcp-web` returns
 `405` and won't connect.
 
@@ -134,40 +134,40 @@ The consent form now accepts only the token. See the [OAuth migration guide](OAU
 
 ### Claude.ai says "Couldn't reach the MCP server"
 
-**This is normal.** Claude.ai shows this error during its initial connection handshake, but the server connects successfully afterward. To verify you're actually connected:
+**This is normal.** Claude.ai shows this error during its initial connection handshake, but the server connects successfully afterward. To check that you are connected:
 
-1. Look for a **"Configure"** button on the connector — click it
-2. If you see tools listed, you're connected and ready to go
+1. Look for a **"Configure"** button on the connector and click it
+2. If tools are listed, you are connected and ready to go
 
-You can also start a new conversation and ask Claude if it can see your Home Assistant via the MCP connection — this is the easiest way to confirm it's truly connected. Checking your server logs for successful requests (HTTP 200) after the initial error also confirms the connection is working.
+The easiest check is to start a new conversation and ask Claude if it can see your Home Assistant through the MCP connection. Successful requests (HTTP 200) in your server logs after the initial error also confirm that the connection works.
 
 This is a known Claude.ai behavior that affects all MCP servers, not just ha-mcp.
 
-**If it genuinely won't connect** (not just the transient handshake error above): Claude.ai connects from Anthropic's servers, so the MCP URL must be reachable from the public internet — not just your LAN. A URL that works in Claude Code or a local browser can still be unreachable for Claude.ai web. Open the URL on your **phone with Wi-Fi off** (cellular): if it doesn't load there, it isn't publicly reachable (DNS / port-forward / TLS / reverse-proxy) and Claude.ai can't reach it either. Also check whether the connector shows a **Connect** button: if it does, click it (and, with OAuth enabled, **Allow** on the consent page) — adding the connector does not always complete the connection.
+**If it really won't connect** (not just the short-lived handshake error above): Claude.ai connects from Anthropic's servers, so the MCP URL must be reachable from the public internet, not just your LAN. A URL that works in Claude Code or a local browser can still be unreachable for Claude.ai web. Open the URL on your **phone with Wi-Fi off** (cellular): if it doesn't load there, it isn't publicly reachable (DNS / port-forward / TLS / reverse-proxy) and Claude.ai can't reach it either. Also check whether the connector shows a **Connect** button: if it does, click it (and, with OAuth enabled, **Allow** on the consent page). Adding the connector does not always complete the connection.
 
 ### Claude.ai connects from my browser but the connector fails — ports, firewalls, timeouts
 
-Hosted Claude surfaces (claude.ai, Claude Desktop connectors) reach your server from *Anthropic's backend*, not from your browser. Three environment rules apply that no server-side setting can work around:
+Hosted Claude surfaces (claude.ai, Claude Desktop connectors) reach your server from *Anthropic's backend*, not from your browser. Three rules apply, and no server-side setting can work around them:
 
-- **Port `443` only.** The connector URL must use standard HTTPS with no explicit port. Anthropic's backend only connects on 443, so `https://ha.example.com:8123/...` is unreachable from a hosted connector even though it loads fine in your own browser and passes an external HTTP check. Put a reverse proxy, tunnel, or 443 port-forward in front and keep Home Assistant on 8123 internally, then paste the port-less URL. To check, open just the base address (e.g. `https://ha.example.com`, without the `/api/webhook/...` secret path) in a browser — it should bring up your HA login page.
-- **Allowlist Anthropic's egress range.** Backend traffic originates from `160.79.104.0/21`. A WAF, geo-block, or bot filter covering that range (Cloudflare's AI-crawler rules included) breaks registration, token exchange, and the post-OAuth handshake even though your browser works fine. See [Anthropic's IP ranges](https://platform.claude.com/docs/en/api/ip-addresses) and the Cloudflare entry below.
+- **Port `443` only.** The connector URL must use standard HTTPS with no explicit port. Anthropic's backend only connects on 443, so `https://ha.example.com:8123/...` is unreachable from a hosted connector even though it loads fine in your own browser and passes an external HTTP check. Put a reverse proxy, tunnel, or 443 port-forward in front and keep Home Assistant on 8123 internally, then paste the port-less URL. To check, open just the base address (e.g. `https://ha.example.com`, without the `/api/webhook/...` secret path) in a browser. It should show your HA login page.
+- **Allowlist Anthropic's egress range.** Backend traffic comes from `160.79.104.0/21`. A WAF, geo-block, or bot filter covering that range (Cloudflare's AI-crawler rules included) breaks registration, token exchange, and the post-OAuth handshake even though your browser works fine. See [Anthropic's IP ranges](https://platform.claude.com/docs/en/api/ip-addresses) and the Cloudflare entry below.
 - **Answer fast.** Claude waits at most 10 seconds for discovery, registration, and token responses (30 for refresh), per [Anthropic's connector authentication documentation](https://claude.com/docs/connectors/building/authentication). Slow reverse proxies or cold paths cause intermittent connection failures.
 
-**Tailscale Funnel: use port `443`.** Funnel can also serve on the alternate HTTPS ports it offers (`8443`, `10000`), but Claude.ai's connector backend does not reliably reach non-standard ports: the connection fails identically in every auth mode, and no request from Anthropic's range (`160.79.104.0/21`) ever reaches the server — nothing appears in any log. Use standard port `443` instead, where the same setup connects on the first try. The official Tailscale app's built-in **"Share Home Assistant with Serve or Funnel"** option already exposes Home Assistant on `443`, so use that hostname in the connector URL (same webhook path). See [#2080](https://github.com/homeassistant-ai/ha-mcp/issues/2080).
+**Tailscale Funnel: use port `443`.** Funnel can also serve on the alternate HTTPS ports it offers (`8443`, `10000`), but Claude.ai's connector backend does not reliably reach non-standard ports: the connection fails identically in every auth mode, and no request from Anthropic's range (`160.79.104.0/21`) ever reaches the server, so nothing appears in any log. Use standard port `443` instead, where the same setup connects on the first try. The official Tailscale app's built-in **"Share Home Assistant with Serve or Funnel"** option already exposes Home Assistant on `443`, so use that hostname in the connector URL (same webhook path). See [#2080](https://github.com/homeassistant-ai/ha-mcp/issues/2080).
 
 ### "Terminating session: None" in server logs
 
-**This is normal.** ha-mcp runs in stateless HTTP mode, which means each request creates and discards a temporary session. The `Terminating session: None` log message is the MCP SDK reporting this routine cleanup — the connection stays active.
+**This is normal.** ha-mcp runs in stateless HTTP mode: each request creates and discards a temporary session. The `Terminating session: None` log message is the MCP SDK reporting this routine cleanup. The connection stays active.
 
 ### Cloudflare: LLM can't connect ("Block AI training bots")
 
-If you're using Cloudflare and your LLM client can't connect to the MCP server (but visiting the URL in your browser works), Cloudflare's **"Block AI training bots"** setting is almost certainly the cause. This is the most common connection issue for Cloudflare users.
+If you use Cloudflare and your LLM client can't connect to the MCP server, but the URL works in your browser, Cloudflare's **"Block AI training bots"** setting is almost certainly the cause. This is the most common connection issue for Cloudflare users.
 
 To disable it:
 
 1. Log in to [Cloudflare](https://dash.cloudflare.com)
 2. In the left sidebar, click **Domains**, then click **Overview**
-3. Click on the domain you use for connecting to Home Assistant
+3. Click the domain you use to connect to Home Assistant
 4. On the right side of the page, find **"Control AI Crawlers"**
 5. Under **"Block AI training bots"**, open the dropdown
 6. Select **"do not block (allow crawlers)"**
@@ -176,22 +176,22 @@ To disable it:
 
 See [#783](https://github.com/homeassistant-ai/ha-mcp/issues/783) for more details.
 
-**Also check geo / country blocking.** This applies to Cloudflare (WAF custom rules) and to any other reverse proxy (NGINX, Traefik, Zoraxy, etc.). Most AI/LLM services connect from US-based cloud infrastructure, so if you block US IP addresses (or only allow your own country), your client cannot connect even with AI-bot blocking disabled. Allow your AI provider's IP ranges — Claude.ai connects from Anthropic's network, `160.79.104.0/21` (see [Anthropic's IP ranges](https://platform.claude.com/docs/en/api/ip-addresses)). Your proxy's access logs will show the blocked attempts.
+**Also check geo / country blocking.** This applies to Cloudflare (WAF custom rules) and to any other reverse proxy (NGINX, Traefik, Zoraxy, etc.). Most AI/LLM services connect from US-based cloud infrastructure, so if you block US IP addresses (or only allow your own country), your client cannot connect even with AI-bot blocking disabled. Allow your AI provider's IP ranges. Claude.ai connects from Anthropic's network, `160.79.104.0/21` (see [Anthropic's IP ranges](https://platform.claude.com/docs/en/api/ip-addresses)). Your proxy's access logs will show the blocked attempts.
 
 ### macOS: "All connection attempts failed" to local Home Assistant
 
-If ha-mcp connects to the demo server but fails to reach your local Home Assistant (`192.168.x.x`, `10.x.x.x`, etc.) on macOS, the most common causes are listed below. See [#867](https://github.com/homeassistant-ai/ha-mcp/issues/867) (Local Network Privacy), [#630](https://github.com/homeassistant-ai/ha-mcp/issues/630) (env vars not reaching ha-mcp), and [#773](https://github.com/homeassistant-ai/ha-mcp/issues/773) (Python version/read-only filesystem) for related reports.
+If ha-mcp on macOS connects to the demo server but cannot reach your local Home Assistant (`192.168.x.x`, `10.x.x.x`, etc.), check the common causes below. See [#867](https://github.com/homeassistant-ai/ha-mcp/issues/867) (Local Network Privacy), [#630](https://github.com/homeassistant-ai/ha-mcp/issues/630) (env vars not reaching ha-mcp), and [#773](https://github.com/homeassistant-ai/ha-mcp/issues/773) (Python version/read-only filesystem) for related reports.
 
 **1. macOS Local Network Privacy (Sequoia 15+)**
 
 macOS Sequoia silently blocks subprocess connections to local network IPs. Claude Desktop spawns `uvx` as a child process, and macOS may block its outbound LAN connections without showing a permission dialog.
 
 - Check **System Settings → Privacy & Security → Local Network** for Claude Desktop
-- If Claude Desktop is not listed, try restarting it to trigger the permission prompt
+- If Claude Desktop is not listed, restart it to trigger the permission prompt
 
-**Workaround — SSH tunnel to localhost:**
+**Workaround (SSH tunnel to localhost):**
 
-Since macOS does not restrict connections to `localhost`, an SSH port forward bypasses the restriction:
+macOS does not restrict connections to `localhost`, so an SSH port forward avoids the restriction:
 
 ```bash
 ssh -N -L 8123:localhost:8123 user@your-ha-server-ip
@@ -201,7 +201,7 @@ Then set `HOMEASSISTANT_URL` to `http://localhost:8123` in your config.
 
 **2. Firewall software (Little Snitch, Lulu, etc.)**
 
-Third-party firewalls may block `python` or `node` processes spawned by Claude Desktop from making network connections. Check your firewall rules and allow connections for these processes. See [#780](https://github.com/homeassistant-ai/ha-mcp/issues/780) for an example resolution.
+Third-party firewalls may stop `python` or `node` processes that Claude Desktop starts from making network connections. Check your firewall rules and allow connections for these processes. See [#780](https://github.com/homeassistant-ai/ha-mcp/issues/780) for an example resolution.
 
 **3. http:// vs https://**
 
@@ -242,16 +242,16 @@ The [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates a
 
 ### uvx fails with `invalid peer certificate: UnknownIssuer`
 
-If `uvx` can't download ha-mcp and the log shows a certificate error fetching from PyPI, the failure is in `uv`'s package download — it never reaches Home Assistant:
+If `uvx` can't download ha-mcp and the log shows a certificate error fetching from PyPI, the failure is in `uv`'s package download. It never reaches Home Assistant:
 
 ```text
 Failed to fetch: https://pypi.org/simple/ha-mcp/
   invalid peer certificate: UnknownIssuer
 ```
 
-In Claude Desktop this often shows up as the server briefly connecting, then "transport closed unexpectedly" — `uvx` exits when it can't fetch the package.
+In Claude Desktop, the server often connects briefly and then shows "transport closed unexpectedly": `uvx` exits when it can't fetch the package.
 
-**Cause:** `uv` (which backs `uvx`) ships its own bundled root-certificate store and ignores the operating-system certificate store by default. If anything on your machine intercepts HTTPS — a corporate proxy, Zscaler, or antivirus with HTTPS/SSL scanning (Kaspersky, ESET, Bitdefender, etc.) — it presents a certificate chained to a root your OS trusts but `uv`'s bundled store does not, producing `UnknownIssuer`. This is most common on Windows.
+**Cause:** `uv` (which backs `uvx`) ships its own bundled root-certificate store and ignores the operating-system certificate store by default. If anything on your machine intercepts HTTPS, such as a corporate proxy, Zscaler, or antivirus with HTTPS/SSL scanning (Kaspersky, ESET, Bitdefender, etc.), it presents a certificate chained to a root your OS trusts but `uv`'s bundled store does not. `uv` then reports `UnknownIssuer`. This is most common on Windows.
 
 **Fix:** follow the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) steps for uvx (Python). Set the Home Assistant URL and token in the same terminal, then start the server with `uvx --native-tls --python 3.14 --from ha-mcp@latest ha-mcp-web`. See [#1506](https://github.com/homeassistant-ai/ha-mcp/issues/1506).
 
@@ -259,7 +259,7 @@ Connecting to the HA app through `npx mcp-remote` instead? Node.js also ignores 
 
 ### Windows: pywin32 installation fails
 
-If you see `Failed to install: pywin32` or `os error 32` ("file is used by another process") when starting ha-mcp on Windows, this is caused by two upstream bugs:
+If you see `Failed to install: pywin32` or `os error 32` ("file is used by another process") when starting ha-mcp on Windows, two upstream bugs cause it:
 
 1. The MCP Python SDK requires `pywin32` on Windows even though server-only users don't need it ([python-sdk#2233](https://github.com/modelcontextprotocol/python-sdk/issues/2233))
 2. `uv` has a known issue installing `pywin32` on Windows ([uv#17679](https://github.com/astral-sh/uv/issues/17679))
@@ -295,7 +295,7 @@ source ~/.zshrc
 2. **Check config file location:**
    - Mac: `~/Library/Application Support/Claude/claude_desktop_config.json`
    - Windows (traditional installer): `%APPDATA%\Claude\claude_desktop_config.json`
-   - Windows (Microsoft Store): path varies by package — see the [Windows setup guide](https://homeassistant-ai.github.io/ha-mcp/guide-windows) for a detection snippet
+   - Windows (Microsoft Store): path varies by package; see the [Windows setup guide](https://homeassistant-ai.github.io/ha-mcp/guide-windows) for a detection snippet
 3. **Verify JSON syntax** - No trailing commas, proper quotes
 4. **Check the MCP icon** - Bottom left of Claude Desktop shows connected servers
 
@@ -329,21 +329,21 @@ source ~/.zshrc
 
 ### Claude Desktop shows the server connected but exposes zero tools
 
-**Fingerprint:** The server shows as connected and both `initialize` and `tools/list` complete successfully in `mcp.log` and the per-server log, yet the model sees no tools – and nothing surfaces an error in the UI or the logs.
+**Fingerprint:** The server shows as connected, and both `initialize` and `tools/list` succeed in `mcp.log` and the per-server log. Yet the model sees no tools, and no error appears in the UI or the logs.
 
 **Fix:** Check the server's key in `claude_desktop_config.json` for parentheses and remove them. For example, renaming the key from `"Home Assistant (ha-mcp)"` to `"HASS ha-mcp"` (same URL, everything else unchanged) makes the full tool catalog reappear after a restart. Spaces in the key are fine; parentheses are the characters observed to trigger the drop. If in doubt, keep the key to letters, digits, spaces, `_`, and `-`.
 
 **Why:** The Anthropic API requires every tool name to match `^[a-zA-Z0-9_-]{1,64}$` ([tool-definition docs](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)), and Claude Desktop appears to derive each exposed tool's namespaced name from the `mcpServers` key. Spaces in a key are fine (the reporter confirmed spaces work), but a key with `(` or `)` leaves the derived names outside that grammar, so the client discards the affected tools before it ever calls the API – which is why the drop leaves no trace in the logs. (Claude Desktop's exact key-to-name handling is not publicly documented; this explanation is inferred from the reporter's bidirectional repro – same URL, only the key changes – together with the published name constraint.)
 
-None of the shipped example configs use parentheses in the key, so a default setup never hits this – it is specifically a hand-authored key like `Home Assistant (ha-mcp)` that trips it. This is a Claude Desktop client behavior, not a ha-mcp problem: ha-mcp's own tool names are all valid `snake_case`. See [#1743](https://github.com/homeassistant-ai/ha-mcp/issues/1743).
+None of the shipped example configs use parentheses in the key, so a default setup never hits this. Only a hand-written key like `Home Assistant (ha-mcp)` triggers it. This is a Claude Desktop client behavior, not a ha-mcp problem: ha-mcp's own tool names are all valid `snake_case`. See [#1743](https://github.com/homeassistant-ai/ha-mcp/issues/1743).
 
 ### Can't connect remotely? Try the Webhook Proxy app
 
-Using the [HA-MCP custom component](#custom-component-ha_mcp_tools)'s in-process server? Remote access is built in — its webhook connect URL already works through Nabu Casa or any reverse proxy pointed at Home Assistant, so you don't need the Webhook Proxy app. The rest of this answer applies to the app (add-on), Docker, and pip installs.
+Using the [HA-MCP custom component](#custom-component-ha_mcp_tools)'s in-process server? Remote access is built in: its webhook connect URL already works through Nabu Casa or any reverse proxy pointed at Home Assistant, so you don't need the Webhook Proxy app. The rest of this answer applies to the app, Docker, and pip installs.
 
-If you're having trouble setting up remote access — TLS errors, Cloudflare configuration issues, or port forwarding problems — the **Webhook Proxy app** may be a simpler alternative.
+If you have trouble setting up remote access (TLS errors, Cloudflare configuration issues, or port forwarding problems), the **Webhook Proxy app** may be a simpler alternative.
 
-Instead of requiring a dedicated tunnel to port 9583, the Webhook Proxy routes MCP traffic through Home Assistant's main port (8123) via a webhook. If you already have **Nabu Casa** or any reverse proxy pointing at your HA instance, this can be the easiest remote setup.
+The Webhook Proxy needs no dedicated tunnel to port 9583. It routes MCP traffic through Home Assistant's main port (8123) via a webhook. If you already have **Nabu Casa** or any reverse proxy pointing at your HA instance, this can be the easiest remote setup.
 
 1. Install the **MCP Server app** and the **Webhook Proxy app** from **Settings > Apps > Install app**
 2. Start the webhook proxy and restart Home Assistant when prompted
@@ -354,11 +354,11 @@ See [#784](https://github.com/homeassistant-ai/ha-mcp/issues/784) for an example
 
 ### Webhook Proxy: securing the URL
 
-By default the Webhook Proxy app registers an **unauthenticated** webhook endpoint. The webhook URL itself is the shared secret — anyone with the full URL can reach your MCP server, which exposes powerful Home Assistant control. Treat the URL like a password.
+By default the Webhook Proxy app registers an **unauthenticated** webhook endpoint. The webhook URL itself is the shared secret. Anyone with the full URL can reach your MCP server, which gives powerful control over Home Assistant. Treat the URL like a password.
 
 **Don't share the URL**
 
-- Avoid pasting it into screenshots, log paste-bins, public configs, or chat transcripts.
+- Don't paste it into screenshots, log paste-bins, public configs, or chat transcripts.
 - Mask the part after `/api/webhook/` if you have to share anything.
 - Anyone with the full URL can call your MCP tools.
 
@@ -369,49 +369,49 @@ By default the Webhook Proxy app registers an **unauthenticated** webhook endpoi
 3. Start the app. A new webhook ID and URL are generated on first launch.
 4. Copy the new URL from the app logs into your MCP client(s). The old URL stops working immediately.
 
-**Reinstalling the app also changes the URL.** Uninstalling wipes the app's `/data` (where `webhook_id.txt` lives), so the next start generates a fresh webhook ID and overwrites `/config/.mcp_proxy_config.json` with it. Update your MCP client — and re-add the Claude.ai connector — with the new URL afterwards.
+**Reinstalling the app also changes the URL.** Uninstalling wipes the app's `/data` (where `webhook_id.txt` lives), so the next start generates a fresh webhook ID and overwrites `/config/.mcp_proxy_config.json` with it. Afterwards, update your MCP client with the new URL, and re-add the Claude.ai connector with it.
 
 **Optional: Enable OAuth (Beta)**
 
-For a real auth layer on top of the URL secret, the Webhook Proxy app (v1.1.0 and later) ships an optional OAuth 2.1 mode. Toggle **Show unused optional configuration options**, turn **Enable OAuth (Beta)** on, set **OAuth Mode** to `legacy` if you want the Client ID + Secret flow described here (a first-time enable with the mode left unset defaults to `ha_auth`, which generates no credentials), leave Client ID and Client Secret blank, and restart the app. Legacy mode also needs a **full Home Assistant restart** (a Repair prompts you) — restarting only the app is not enough; `ha_auth` needs no Home Assistant restart. In legacy mode the app generates a strong Client ID and Client Secret on first start, persists them at `/data/oauth_creds.json`, and prints them in the app log.
+For a real auth layer on top of the URL secret, the Webhook Proxy app (v1.1.0 and later) ships an optional OAuth 2.1 mode. Toggle **Show unused optional configuration options**, turn **Enable OAuth (Beta)** on, set **OAuth Mode** to `legacy` if you want the Client ID + Secret flow described here (a first-time enable with the mode left unset defaults to `ha_auth`, which generates no credentials), leave Client ID and Client Secret blank, and restart the app. Legacy mode also needs a **full Home Assistant restart** (a Repair prompts you). Restarting only the app is not enough. `ha_auth` needs no Home Assistant restart. In legacy mode the app generates a strong Client ID and Client Secret on first start, persists them at `/data/oauth_creds.json`, and prints them in the app log.
 
-That is the app's `legacy` OAuth mode. Webhook Proxy 3.x defaults a first-time enable to `ha_auth` instead: you sign in with your Home Assistant account and no Client ID or Secret exists. In Claude.ai's connector form, `ha_auth` is **Sign in now** or **Sign in when needed** + **Use Claude's published identity** (both auto-detected); for `legacy`, choose **Use your own OAuth client** and paste the Client ID and Client Secret from the app log. Click **Add**, then the connector's **Connect** button if it shows one — Claude.ai handles the rest of the OAuth handshake. When the toggle is off, the webhook URL behaves exactly as before with no auth check.
+That is the app's `legacy` OAuth mode. Webhook Proxy 3.x defaults a first-time enable to `ha_auth` instead: you sign in with your Home Assistant account and no Client ID or Secret exists. In Claude.ai's connector form, `ha_auth` is **Sign in now** or **Sign in when needed** + **Use Claude's published identity** (both auto-detected); for `legacy`, choose **Use your own OAuth client** and paste the Client ID and Client Secret from the app log. Click **Add**, then the connector's **Connect** button if it shows one. Claude.ai handles the rest of the OAuth handshake. When the toggle is off, the webhook URL behaves exactly as before with no auth check.
 
 **OAuth flow end-to-end**
 
 1. Claude.ai redirects your browser to `https://<host>/authorize?...` with PKCE parameters.
-2. The app serves a consent page showing the redirect destination — verify it's Claude.ai's callback URL.
+2. The app serves a consent page showing the redirect destination. Check that it is Claude.ai's callback URL.
 3. Click **Allow**. The app issues a one-time auth code and redirects back to Claude.ai.
 4. Claude.ai exchanges the code at `https://<host>/token` using your Client ID + Client Secret + the PKCE verifier. The app returns a 1-hour access token and a 30-day refresh token, both HMAC-signed.
 5. From then on Claude.ai sends every MCP request with `Authorization: Bearer <token>`; expired access tokens are refreshed automatically.
 
 **The Client Secret is the real security boundary**
 
-The `/authorize` consent page is reachable without being logged into Home Assistant or Nabu Casa — that's how OAuth works (the consent page must be reachable from the OAuth client's browser session). What stops an attacker who clicks "Allow" on a phishing authorize URL: the resulting auth code is bound to PKCE and useless without your **OAuth Client Secret** at the token endpoint. So the Client Secret is the actual gate, not the consent page.
+The `/authorize` consent page is reachable without being logged into Home Assistant or Nabu Casa. That is how OAuth works (the consent page must be reachable from the OAuth client's browser session). An attacker who clicks "Allow" on a phishing authorize URL still gets nothing useful: the resulting auth code is bound to PKCE and useless without your **OAuth Client Secret** at the token endpoint. The Client Secret is the real gate, not the consent page.
 
-**Treat the Client Secret like a password.** Don't paste it into screenshots, support threads, or public configs. If you suspect it has leaked — or want a clean slate after sharing logs for debugging — rotate it immediately. After rotation, any tokens issued under the old credentials stop refreshing, forcing the client to redo OAuth.
+**Treat the Client Secret like a password.** Don't paste it into screenshots, support threads, or public configs. Rotate it immediately if you suspect it has leaked, or if you want a clean slate after sharing logs for debugging. After rotation, any tokens issued under the old credentials stop refreshing, and the client must redo OAuth.
 
 **Rotating OAuth credentials**
 
-- **From the app UI (recommended):** turn on **Regenerate OAuth Credentials on Next Start**, save, restart the app. The app wipes the stored credentials, generates fresh ones, prints them in the log, and auto-clears the regenerate toggle. Update your MCP client to match. Takes ~30 seconds.
-- **Custom values:** type new strings into the Client ID and Client Secret fields and restart — your values override the stored file.
+- **From the app UI (recommended):** turn on **Regenerate OAuth Credentials on Next Start**, save, restart the app. The app wipes the stored credentials, generates fresh ones, prints them in the log, and auto-clears the regenerate toggle. Update your MCP client to match. This takes ~30 seconds.
+- **Custom values:** type new strings into the Client ID and Client Secret fields and restart. Your values override the stored file.
 - **Filesystem:** stop the app, delete `/data/oauth_creds.json`, start the app. Equivalent to the UI option but requires SSH/Terminal access.
 
-**Getting "Invalid client id" — or OAuth/credential changes not taking effect**
+**Getting "Invalid client id", or OAuth/credential changes not taking effect**
 
-This applies to `legacy` mode (`ha_auth` needs only an app restart). Legacy mode's OAuth provider views are bound into Home Assistant's HTTP layer when the integration first loads, and HA can't re-register or drop them on a config reload (the webhook endpoint itself re-registers on reload — it's specifically the OAuth views). So switching legacy mode on/off, regenerating its credentials, or reinstalling the app in legacy mode only takes effect after a **full Home Assistant restart** (Settings → System → Restart) — reloading the integration or restarting the app is not enough. After restarting, delete and re-add the Claude.ai connector with the current URL (and current Client ID/Secret, if OAuth is on).
+This applies to `legacy` mode (`ha_auth` needs only an app restart). Legacy mode's OAuth provider views are bound into Home Assistant's HTTP layer when the integration first loads, and HA can't re-register or drop them on a config reload (the webhook endpoint itself re-registers on reload; only the OAuth views do not). So switching legacy mode on/off, regenerating its credentials, or reinstalling the app in legacy mode only takes effect after a **full Home Assistant restart** (Settings → System → Restart). Reloading the integration or restarting the app is not enough. After restarting, delete and re-add the Claude.ai connector with the current URL (and current Client ID/Secret, if OAuth is on).
 
-Beta status: the OAuth flow is built against the MCP 2025-06-18 spec and tested with Claude.ai. Other clients' OAuth coverage may vary. Report issues on GitHub.
+Beta status: the OAuth flow is built against the MCP 2025-06-18 spec and tested with Claude.ai. OAuth support in other clients may vary. Report issues on GitHub.
 
 ### ChatGPT behind a firewall? Try the community OpenAI Tunnel integration
 
 ChatGPT connectors require a URL reachable from the public internet. If your Home Assistant sits behind a firewall or CGNAT and you don't want to expose it, the community-maintained [OpenAI Tunnel for HA-MCP](https://github.com/norpol/hass-codex-tunnel-mcp) integration by [@norpol](https://github.com/norpol) is an outbound-only alternative:
 
 - It downloads, verifies, and supervises OpenAI's [`tunnel-client`](https://github.com/openai/tunnel-client) as a Home Assistant subprocess (installed as a Marketplace custom repository; Linux `amd64`/`aarch64` on HA OS / Supervised initially).
-- The client connects your MCP server URL to an OpenAI-hosted tunnel, so ChatGPT, Codex, and other OpenAI products can reach it — no port forwarding, reverse proxy, or public URL needed.
+- The client connects your MCP server URL to an OpenAI-hosted tunnel, so ChatGPT, Codex, and other OpenAI products can reach it with no port forwarding, reverse proxy, or public URL.
 - Create a tunnel on the [Tunnels page](https://platform.openai.com/settings/organization/tunnels) and a runtime API key with **Tunnels Read** and **Tunnels Use** permissions on the [API keys page](https://platform.openai.com/settings/organization/api-keys), point the integration at your local ha-mcp URL, and add the ChatGPT connector using the same tunnel ID.
 
-See the [integration's README](https://github.com/norpol/hass-codex-tunnel-mcp#readme) for full setup and [#1811](https://github.com/homeassistant-ai/ha-mcp/issues/1811) for background. This is a third-party project — report tunnel issues on its tracker, not here.
+See the [integration's README](https://github.com/norpol/hass-codex-tunnel-mcp#readme) for full setup and [#1811](https://github.com/homeassistant-ai/ha-mcp/issues/1811) for background. This is a third-party project: report tunnel issues on its tracker, not here.
 
 ### Server works but responses are slow
 
@@ -443,7 +443,7 @@ repeating a write that is not idempotent. Tracked upstream as
 in-flight calls when several conversations share one local server). Our
 thread: [#2367](https://github.com/homeassistant-ai/ha-mcp/issues/2367).
 
-Workarounds, any one of them:
+Any one of these workarounds helps:
 
 1. **Wait a few seconds before clicking Allow once**, longer for large
    dashboard writes. Desktop gives no "generation finished" signal, so this
@@ -529,14 +529,14 @@ An AI client stores the server's tool list and keeps using it until the connecti
 
 ChatGPT (web, including Codex Work Mode) caches a connector's tool list and keeps serving it until the connector is refreshed. Enabling new tools on the server, updating ha-mcp, or restarting it does not change what ChatGPT has stored. Newly enabled tools (for example the beta filesystem/YAML tools) never appear in ChatGPT's tool list, even though the server logs show them registered, and other tools on the stale connection may fail with MCP internal errors. After an ha-mcp update that renames a tool parameter, ChatGPT keeps calling the tool with the old name and the server rejects it with `VALIDATION_FAILED` and `unknown parameter`.
 
-**Solution:** refresh the connector's tool list. If you enabled tools or changed a setting, restart the ha-mcp server first; the refresh only fetches the tools the server exposes at that moment. The steps are the same for the app (add-on) and the embedded server (custom component):
+**Solution:** refresh the connector's tool list. If you enabled tools or changed a setting, restart the ha-mcp server first; the refresh only fetches the tools the server exposes at that moment. The steps are the same for the app and the embedded server (custom component):
 
 1. In ChatGPT, open **Settings**, then the plugin settings.
 2. Find your ha-mcp connector and select it.
 3. Click **Refresh tools**.
 4. Start a new conversation.
 
-If the refresh returns an error, start a new conversation first. ChatGPT then prompts you to reconnect and sign in to the connector again; once that is done, go back and click **Refresh tools**.
+If the refresh returns an error, start a new conversation first. ChatGPT then prompts you to reconnect and sign in to the connector again. After that, go back and click **Refresh tools**.
 
 If the old tool list is still there after a refresh, delete the connector on that same screen and create a new one with a **different name**. Re-adding it under the original name is not enough; ChatGPT can keep the cached list across the re-add.
 
@@ -548,39 +548,39 @@ If the old tool list is still there after a refresh, delete the connector on tha
 
 ### Claude.ai connection issues
 
-Claude.ai connector setup is known to be flaky, but usually works after repeated attempts. Enter the URL, click **Continue**, and keep the settings Claude detected and selected. If authentication is not auto-detected, the connection may not be working: **delete any existing connector and create a new one, then try again**. You can try selecting settings manually, but connections typically only work when the settings are auto-detected, so manually forcing them — including **No sign in** — may not help.
+Claude.ai connector setup is often unreliable but usually works after a few attempts. Enter the URL, click **Continue**, and keep the settings Claude detected and selected. If authentication is not auto-detected, the connection may not be working: **delete any existing connector and create a new one, then try again**. You can try selecting settings manually, but connections typically only work when the settings are auto-detected, so forcing them manually (including **No sign in**) may not help.
 
-If you installed the embedded HA-MCP server, make sure you have **restarted Home Assistant** after installation so everything registers properly.
+If you installed the embedded HA-MCP server, **restart Home Assistant** after installation so everything registers properly.
 
 If tools stop responding or the connector appears disconnected in Claude.ai:
 
-1. **Restart both Claude.ai and the MCP server.** Refresh the Claude.ai page in your browser and restart the ha-mcp process (or Docker container). Either side can hold stale connection state. An intermittent connect failure is usually a transient tunnel/relay hiccup, so a restart and retry often clears it.
+1. **Restart both Claude.ai and the MCP server.** Refresh the Claude.ai page in your browser and restart the ha-mcp process (or Docker container). Either side can hold stale connection state. An intermittent connect failure is usually a short tunnel/relay problem, so a restart and retry often clears it.
 2. A `405 Method Not Allowed` on a `GET` in your ha-mcp logs is **normal** and not the cause of a failed connect. Claude.ai pre-flights with a `GET` and the Streamable HTTP MCP endpoint only accepts `POST` (and `DELETE`), not `GET`, so a `405` shows up even on a successful connection (the log annotates it *NORMAL for most non-SSE connections*).
 3. Check that your tunnel (Cloudflare, ngrok, etc.) is still running and the URL has not changed.
-4. Verify the server is reachable by visiting the MCP URL directly in your browser — you should see a response from the server (with OAuth enabled on the webhook proxy, an `Unauthorized` response is expected and correct).
-5. **Reachability from Anthropic's servers:** Claude.ai connects from the cloud, not your network — a URL that works in Claude Code or your browser (both on your LAN) can still be unreachable for Claude.ai web. Open the URL on your **phone with Wi-Fi off**; if it doesn't load, it isn't publicly reachable and Claude.ai can't reach it either.
-6. **Don't forget to click *Connect* on the connector** — and, with OAuth enabled, click **Allow** on the consent page. Adding the connector alone does not complete the connection.
-7. **URL works in your browser but the LLM can't connect?** Your reverse proxy is filtering the AI client — see [Cloudflare: LLM can't connect](#cloudflare-llm-cant-connect-block-ai-training-bots) above (Cloudflare's "Block AI training bots" and geo/country blocking are the usual causes).
+4. Open the MCP URL directly in your browser to check that the server is reachable. You should see a response from the server (with OAuth enabled on the webhook proxy, an `Unauthorized` response is expected and correct).
+5. **Reachability from Anthropic's servers:** Claude.ai connects from the cloud, not your network. A URL that works in Claude Code or your browser (both on your LAN) can still be unreachable for Claude.ai web. Open the URL on your **phone with Wi-Fi off**; if it doesn't load, it isn't publicly reachable and Claude.ai can't reach it either.
+6. **Click *Connect* on the connector.** With OAuth enabled, also click **Allow** on the consent page. Adding the connector alone does not complete the connection.
+7. **URL works in your browser but the LLM can't connect?** Your reverse proxy is filtering the AI client. See [Cloudflare: LLM can't connect](#cloudflare-llm-cant-connect-block-ai-training-bots) above (Cloudflare's "Block AI training bots" and geo/country blocking are the usual causes).
 
 ### Google Gemini Spark: legacy mode is verified; ha_auth expected
 
 Gemini Spark's custom connected apps are OAuth-only, and they authenticate using a cross-origin redirect URI (a Client ID Metadata Document). Home Assistant core's native OAuth provider only fetches these from 2026.9 onward ([home-assistant/core#176286](https://github.com/home-assistant/core/pull/176286), fixing [#176282](https://github.com/home-assistant/core/issues/176282)); older cores reject Spark's authorization request with **"Invalid redirect URI"**.
 
-The HA-MCP component validates Client ID Metadata Documents itself and hands Home Assistant core an identity it accepts on any core version, so **ha_auth** mode is expected to work with Spark (live verification in progress). **Legacy** mode remains the verified fallback: a self-hosted authorization server with a static Client ID and Client Secret you paste into Spark's Advanced settings. One limitation of the automatic path: registrations without exactly one stable web redirect origin — multiple origins (as Spark's), loopback-only callbacks (CLI clients), or a mix — sign in normally but cannot refresh; the client must re-authorize when the token expires, which most handle automatically but some surface to the user. See the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) and pick **Gemini Spark** for the full walkthrough.
+The HA-MCP component validates Client ID Metadata Documents itself and hands Home Assistant core an identity it accepts on any core version, so **ha_auth** mode is expected to work with Spark (live verification in progress). **Legacy** mode remains the verified fallback: a self-hosted authorization server with a static Client ID and Client Secret you paste into Spark's Advanced settings. One limitation of the automatic path: registrations without exactly one stable web redirect origin (multiple origins as in Spark, loopback-only callbacks as in CLI clients, or a mix) sign in normally but cannot refresh. The client must re-authorize when the token expires. Most clients do this automatically, but some show it to the user. See the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) and pick **Gemini Spark** for the full walkthrough.
 
 This page will be updated once ha_auth mode is verified end-to-end with Spark.
 
 ### Copilot CLI: remote OAuth works with ha_auth; legacy as a fallback
 
-Copilot CLI's remote MCP setup requires an OAuth **Client ID** — its `/mcp add` form won't accept a blank field — and it gets one via dynamic client registration, which the component serves in `ha_auth` mode.
+Copilot CLI's remote MCP setup requires an OAuth **Client ID**: its `/mcp add` form won't accept a blank field. It gets one via dynamic client registration, which the component serves in `ha_auth` mode.
 
-Keep **Authentication mode** on `ha_auth` — Copilot CLI registers automatically and signs in with your Home Assistant account. If registration fails: set **Authentication mode** to `legacy`, restart Home Assistant when the repair prompts you, and copy the generated **Client ID** and **Client Secret** from the entry's **Configure** screen into Copilot CLI's required fields.
+Keep **Authentication mode** on `ha_auth`. Copilot CLI registers automatically and signs in with your Home Assistant account. If registration fails: set **Authentication mode** to `legacy`, restart Home Assistant when the repair prompts you, and copy the generated **Client ID** and **Client Secret** from the entry's **Configure** screen into Copilot CLI's required fields.
 
 The legacy fallback is the same self-hosted authorization path used for [Google Gemini Spark](#google-gemini-spark-legacy-mode-is-verified-ha_auth-expected), which can also use it as a fallback.
 
 ### Test ha-mcp without configuring a client
 
-Before setting up a client, you can run a quick smoke test against the public demo server to confirm `uvx` is installed and ha-mcp launches correctly:
+Before you set up a client, run a quick smoke test against the public demo server. It confirms that `uvx` is installed and ha-mcp launches correctly:
 
 ```bash
 MCP_HOST=127.0.0.1 HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 --from ha-mcp@latest ha-mcp-web
@@ -606,8 +606,8 @@ Both variables are required: without them ha-mcp-web exits immediately, and beca
 
 When running ha-mcp-web in Docker, the port is set in *two* independent places and they must match:
 
-- The **second** number in `-p HOST:CONTAINER` — this is the container-side port Docker listens on
-- The `MCP_PORT` environment variable — this is the port ha-mcp binds inside the container
+- The **second** number in `-p HOST:CONTAINER`: the container-side port Docker listens on
+- The `MCP_PORT` environment variable: the port ha-mcp binds inside the container
 
 If these differ, the container starts but requests never reach the server. Example using port 9000:
 
@@ -622,13 +622,13 @@ docker run -d --name ha-mcp \
   ha-mcp-web
 ```
 
-The first number in `-p` (the host port) can be anything — only the second number must match `MCP_PORT`.
+The first number in `-p` (the host port) can be anything. Only the second number must match `MCP_PORT`.
 
 ---
 
 ## Custom Component (ha_mcp_tools)
 
-The **HA-MCP integration** (`ha_mcp_tools`) has two config-entry types under one integration: the **File & YAML services entry** (**HA-MCP File & YAML Tools**) adds the privileged file and YAML-configuration services described below, and the **HA-MCP Server** entry runs the full ha-mcp server in-process inside Home Assistant — now the recommended way to install ha-mcp, working on every Home Assistant installation type (HAOS, Supervised, Container, Core). The **HA-MCP Server** entry is a complete, standalone install that replaces the app, Docker, and uvx/stdio methods — run only one ha-mcp server, never two side by side. See the [in-process server guide](in-process-server.md) for the full walkthrough.
+The **HA-MCP integration** (`ha_mcp_tools`) has two config-entry types under one integration: the **File & YAML services entry** (**HA-MCP File & YAML Tools**) adds the privileged file and YAML-configuration services described below, and the **HA-MCP Server** entry runs the full ha-mcp server in-process inside Home Assistant. It is now the recommended way to install ha-mcp and works on every Home Assistant installation type (HAOS, Supervised, Container, Core). The **HA-MCP Server** entry is a complete, standalone install that replaces the app, Docker, and uvx/stdio methods. Run only one ha-mcp server, never two side by side. See the [in-process server guide](in-process-server.md) for the full walkthrough.
 
 ### What is the custom component and why do I need it?
 
@@ -636,14 +636,14 @@ Some tools require a companion custom component installed in Home Assistant. Sta
 
 **Tools that require the component:**
 
-- `ha_config_set_yaml` — Safely add, replace, or remove top-level YAML keys in configuration.yaml and package files (automatic backup, validation, and config check)
-- `ha_config_get_yaml` — Read the YAML fragment under a key, or find which file defines it (the round-trip parse needs `ruamel`, which the component carries and the server does not)
-- `ha_list_files` — List files in the allowed directories
-- `ha_read_file` — Read files from the allowed paths
-- `ha_write_file` — Write files to the allowed directories
-- `ha_delete_file` — Delete files from the allowed directories
+- `ha_config_set_yaml`: Safely add, replace, or remove top-level YAML keys in configuration.yaml and package files (automatic backup, validation, and config check)
+- `ha_config_get_yaml`: Read the YAML fragment under a key, or find which file defines it (the round-trip parse needs `ruamel`, which the component carries and the server does not)
+- `ha_list_files`: List files in the allowed directories
+- `ha_read_file`: Read files from the allowed paths
+- `ha_write_file`: Write files to the allowed directories
+- `ha_delete_file`: Delete files from the allowed directories
 
-The allowed directories are not repeated here — they differ between read and write, are extensible per install, and each tool's own description carries the current list.
+The allowed directories are not listed here. They differ between read and write, can be extended per install, and each tool's own description carries the current list.
 
 Template helper edit backups and restores also require the component, using either its Server entry or File & YAML Tools entry. The tools listed above return an error with installation instructions if the component is missing.
 
@@ -651,7 +651,7 @@ Template helper edit backups and restores also require the component, using eith
 
 **Using the Marketplace (recommended, Home Assistant 2026.12.1 or newer):** open [this Marketplace repository link](https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration), or open **Settings → Marketplace**, accept its first-run warning, search for **HA-MCP**, and **Install**. HA-MCP is in the default catalog; installing it and receiving updates do not require a GitHub connection or a custom repository.
 
-After installing, restart Home Assistant. Then open **Settings** > **Devices & Services** > **Add Integration** and search for **HA-MCP**, then pick the entry type: **HA-MCP Server** (the in-process server — the recommended install) or **HA-MCP File & YAML Tools** (the file/YAML services described above).
+After installing, restart Home Assistant. Then open **Settings** > **Devices & Services** > **Add Integration** and search for **HA-MCP**, then pick the entry type: **HA-MCP Server** (the in-process server, the recommended install) or **HA-MCP File & YAML Tools** (the file/YAML services described above).
 
 **Manual install:** Copy `custom_components/ha_mcp_tools/` from the [repository](https://github.com/homeassistant-ai/ha-mcp) into your HA config's `custom_components/` directory. Restart Home Assistant, then add the integration as described above.
 
@@ -753,7 +753,7 @@ before importing their policy.
 
 Yes. Every HA-MCP settings page has **Server Settings → Download settings
 JSON** and **Import settings**: the **HA-MCP** sidebar panel of the in-process
-server, the app's (add-on's) page, and the standalone or Docker server's
+server, the app's page, and the standalone or Docker server's
 `/settings` page. A file from any of them imports into any other, for example
 from a standalone server into the in-process server.
 
@@ -798,7 +798,7 @@ one.
 
 **No.** The custom component's **HA-MCP Server** entry runs the whole ha-mcp server inside Home Assistant and is completely independent of the Home Assistant app. For remote access it registers its own built-in Home Assistant webhook, so you do not need the separate Webhook Proxy app either.
 
-The app remains a fully supported alternative on Home Assistant OS and Supervised — pick whichever install you prefer; you never need to run both.
+The app remains a fully supported alternative on Home Assistant OS and Supervised. Pick whichever install you prefer. You never need to run both.
 
 ---
 
@@ -838,7 +838,7 @@ commands, and Supervisor `/backups` requests). Full snapshot deletion through
 escape hatch and is not fully covered by these settings. Scripts and
 automations that call these services run inside Home Assistant and are not
 covered. Human backup actions in the settings page remain available. App
-(add-on) saves require a restart; other installations apply saved overrides
+saves require a restart; other installations apply saved overrides
 immediately. An explicitly set environment variable locks its setting in the
 UI. Disabling snapshot actions takes precedence over read-only listing.
 
@@ -922,12 +922,12 @@ The filter uses a precedence ladder:
   and no `allow_entity_ids` are configured, no allow match remains to authorize
   past Assist, so this filter applies again.
   Because HA offers no single "effective exposure" API, the decision is
-  reconstructed client-side from two extra websocket reads per search — the set
+  reconstructed client-side from two extra websocket reads per search: the set
   of entities explicitly exposed to the assistant (`expose_entity/list`, which
   reports only the *exposed* ones) and the "expose new entities" flag that drives
   the default branch; if either read fails the dimension is skipped with a
   `warnings` note rather than hiding everything. A registry entity's explicit
-  override — exposed *or* un-exposed — is read directly from the entity-registry
+  override (exposed *or* un-exposed) is read directly from the entity-registry
   `options` the registry list already carries, so an explicit un-expose is honored.
   One residual limit: for an entity that lives only in the state machine (a
   YAML/template entity with no entity-registry entry), HA surfaces it through
@@ -940,9 +940,9 @@ The filter uses a precedence ladder:
 Set `"enforce": true` (or the **Enforce mode** toggle in the Entity Visibility
 tab) to turn the same hidden set into a genuine read barrier applied across tool
 reads, not just `ha_search` / `ha_get_overview`. The default exception is
-`ha_report_issue`, described below. `enforce` is not a hide dimension — it does
-not change *which* entities are hidden, only how strongly the hiding is applied —
-so it is inert unless the filter is also `enabled` with at least one active hide
+`ha_report_issue`, described below. `enforce` is not a hide dimension: it does
+not change *which* entities are hidden, only how strongly the hiding is applied.
+So it has no effect unless the filter is also `enabled` with at least one active hide
 dimension. What it covers:
 
 - **Direct reads are concealed.** A call whose arguments name a hidden entity_id
@@ -951,14 +951,14 @@ dimension. What it covers:
   attributes never flow. Concealment of *existence* is best-effort: per-tool
   not-found shapes vary (a bulk `ha_get_state` normally partial-succeeds, and
   details/suggestions differ per tool), so a caller deliberately comparing
-  error shapes may infer that an id is hidden rather than absent. Note this
-  also means a bulk read that co-lists one hidden entity is refused as a whole
-  — retry without the hidden id to read the rest.
+  error shapes may infer that an id is hidden rather than absent. A bulk read
+  that lists one hidden entity among others is also refused as a whole. Retry
+  without the hidden id to read the rest.
 - **Collection reads omit** hidden entities, exactly as they do without enforce.
   In enforce mode this extends to `ha_search`'s configuration-body matches: an
   automation, script, scene, helper, or dashboard record that references a
-  hidden entity is omitted from the config results (in the default soft mode
-  such records still appear — that is the documented soft-filter behavior).
+  hidden entity is omitted from the config results. (In the default soft mode
+  such records still appear; that is the documented soft-filter behavior.)
 - **Allowed state reads filter hidden content.** A JSON `ha_get_state` result for
   a visible entity may contain fields, mapping keys, list items, or related
   records that name hidden entities (for example, a person's diagnostic device
@@ -995,8 +995,8 @@ dimension. What it covers:
   script, scene and automation config tools also accept a bare storage key
   (`unlock_house`) or config `id` (`1727266720448`) instead of the entity_id,
   and Home Assistant exposes every script as a `script.<storage key>` service.
-  When such a key belongs to a hidden script, scene or automation — including
-  a renamed one whose key no longer matches its entity_id — the
+  When such a key belongs to a hidden script, scene or automation (including
+  a renamed one whose key no longer matches its entity_id), the
   `ha_config_get_*` / `ha_config_set_*` / `ha_config_remove_*` call, a
   `ha_get_automation_traces` call for `script.<storage key>` or with `domain`
   and `item_id` naming a hidden script or automation, or a `ha_call_service`
@@ -1055,7 +1055,7 @@ dimension. What it covers:
   An automation's bare `identifier` is only ever read as its config `id`.
 
 What it deliberately **refuses** (their output cannot be text-scanned): sandbox
-code execution via `ha_manage_custom_tool` (`code` / `run_saved` — pure
+code execution via `ha_manage_custom_tool` (`code` / `run_saved`; pure
 `list_saved` stays allowed) and screenshot/pixel output
 (`ha_get_dashboard_screenshot`, `ha_config_get_dashboard` with
 `include_screenshot`, or `ha_config_set_dashboard` with `return_screenshot`).
@@ -1082,7 +1082,7 @@ returned as written.
 
 Another surface is deliberately **exempt by default**: `ha_report_issue`.
 While `"restrict_report_issue": false`, it bypasses both visibility scans on
-every call — not only during a registry failure — and can return diagnostic
+every call (not only during a registry failure) and can return diagnostic
 fields such as core, app/add-on, recent, and startup logs that contain hidden
 entity_ids. This keeps the troubleshooting path available when visibility
 configuration or Home Assistant registry inputs are the problem. Set
@@ -1091,8 +1091,8 @@ configuration or Home Assistant registry inputs are the problem. Set
 Except for those always-exempt tools and that default diagnostic escape hatch,
 enforce mode **fails closed**:
 if the entity registry (or the config file itself) cannot be loaded, the server
-falls back to the last good read from this session — and with none available,
-tool calls are refused rather than risk leaking a restricted entity. If no
+falls back to the last good read from this session. With none available, tool
+calls are refused rather than risk leaking a restricted entity. If no
 config can be read, `ha_report_issue` follows its safe unrestricted default;
 if a last-good config opted it in, it fails closed too.
 
@@ -1109,14 +1109,14 @@ Because refuse-on-contact applies to the *whole* hidden set, broad hide
 dimensions make refusals frequent: with the default `diagnostic`/`config`
 category excludes still active, any log, automation, or dashboard read that
 mentions a diagnostic entity is refused wholesale. Enforce mode works best with
-a *targeted* deny — the private areas, labels, or entity_ids you actually need
-concealed — rather than broad decluttering dimensions.
+a *targeted* deny (the private areas, labels, or entity_ids you need concealed)
+rather than broad decluttering dimensions.
 
 **Honest residual limits.** This is a strong barrier against *incidental*
 exposure, not a cryptographic guarantee. A Jinja template (or code) that *derives*
-a hidden entity's state without ever naming its entity_id or its friendly name — e.g.
+a hidden entity's state without ever naming its entity_id or its friendly name (e.g.
 `{{ states | selectattr('state','eq','on') | list | count }}`, or a list of bare
-states — cannot be caught by a text scan. Treat enforce mode as robust protection against an agent stumbling
+states) cannot be caught by a text scan. Treat enforce mode as robust protection against an agent stumbling
 onto hidden entities, not as a boundary against an adversarial prompt author who
 is deliberately trying to exfiltrate a hidden entity's state.
 
@@ -1125,7 +1125,7 @@ on each save so two tabs can't clobber each other); when hand-editing the file,
 leave it as-is. The config is read live per request, so edits apply on the next
 call. A missing file leaves the filter off; an *invalid* one leaves the filter
 off for search/overview (with a `warnings` note) while enforce-mode safety falls
-back to the session's last good config — with none, tool calls are refused until
+back to the session's last good config; with none, tool calls are refused until
 the file is fixed (see *Enforce mode* above). When the filter is enabled but the
 registry read degrades, registry-derived dimensions (categories, hidden-state,
 areas, labels, Assist) are skipped with a `warnings` note; `deny_entity_ids` and
@@ -1138,8 +1138,8 @@ and a rule does not follow the capability across them: requiring approval for
 `ha_call_event` does not restrict event firing through `ha_call_service`,
 whose raw `ws_command` escape hatch reaches the same WebSocket command.
 
-That is deliberate — gating one tool must not silently withdraw another — so
-write the rules for every tool that reaches what you want held. One partial
+That is deliberate: gating one tool must not silently withdraw another. Write
+the rules for every tool that reaches what you want held. One partial
 safety net exists: an unmatched `ws_command` call is held whenever the policy
 has any rule targeting `ha_call_service` or `*`, so the escape hatch cannot
 slip past a policy that already watches that tool.
@@ -1213,22 +1213,22 @@ The event data carries `token`, `tool_name`, `args`, `created_at` and
 `expires_at`, plus `matched_rule` whenever a rule matched the call: the rule's
 `tool_name` and `when`, and a `reason` when the rule reads an argument its tool
 no longer takes, so it holds every call of that tool. A policy
-can also gate a call no rule matched — through one of the fail-safes for raw
+can also gate a call no rule matched, through one of the fail-safes for raw
 WebSocket commands, for selector-based bulk calls and for scene writes with
-`capture_entities` or `capture_devices` — and then there is no
+`capture_entities` or `capture_devices`. Then there is no
 rule to name and the key is absent.
 
 Two things to know about `args`: each value is capped, so a long one is
 shortened with an `omitted` marker and the settings UI stays the place to
 read it in full; and the event bus reaches every listener, so treat those
 arguments as you would any other bus traffic. The cap is a size limit, not
-a redaction — a short argument is broadcast exactly as it is.
+a redaction: a short argument is broadcast exactly as it is.
 
 The announcement is one best-effort attempt per held request, not a
 delivery guarantee. If firing the event fails or times out it is logged as
 a warning and the request still waits in the settings UI; nothing re-sends
 it. A retry of the same call joins the same held request and is not
-announced a second time — one request, one notification — except for the
+announced a second time (one request, one notification), except for the
 single-use requests below, where each fresh call gets its own. Only a request
 that is replaced by a new one is announced again, with the new token; the
 token from the previous event is dead by then.
@@ -1237,7 +1237,7 @@ A selector-based `ha_bulk_control` request, and a `ha_config_set_scene`
 request with `capture_devices`, is announced with `single_use: true` and
 **no** `expires_at`. It is bound to the one call that created it
 and is gone once that call stops waiting, which is well before the policy's
-TTL — approving it later does nothing, and the agent has to call the tool
+TTL. Approving it later does nothing, and the agent has to call the tool
 again.
 
 Every other request stays approvable for the policy's `approval_ttl_minutes`
@@ -1252,7 +1252,7 @@ the event and logs that to the server log and nowhere else. The embedded
 component requires an administrator's token, so it is not affected.
 
 Approving happens in the Tool Security Policies tab by default. Answering
-from an automation is possible too, behind a switch and a PIN — see the next
+from an automation is possible too, behind a switch and a PIN; see the next
 question. (`ha_dev_manage_server` can also decide a pending request, but only
 where two separate settings are both on: developer mode, and
 `dev_tools_security_policy_access`. That is a testing tool and it says so.)
@@ -1278,52 +1278,51 @@ script:
           pin: !secret ha_mcp_approval_pin
 ```
 
-Call that script from whatever answers for you — a notification action, a
-dashboard button, Developer Tools — passing the token the request event
-carried. Keep the PIN in `secrets.yaml` rather than inline. The server does
-not care how the event was fired, which is exactly the limitation below.
+Call that script from whatever answers for you (a notification action, a
+dashboard button, Developer Tools), passing the token the request event
+carried. Keep the PIN in `secrets.yaml`, not inline. The server does not
+care how the event was fired, which is exactly the limitation below.
 
 **What the PIN does and does not protect.** Home Assistant cannot tell an
 event fired by your automation from one fired by an AI agent: the agent can
 author an automation of its own, and an automation-fired event carries
 neither a distinguishing origin nor a user. The PIN is therefore the only
-thing separating them, and an agent with enough access can obtain it — by
+thing separating them, and an agent with enough access can obtain it: by
 asking you, or by writing an automation that reads it out of a response
-event you fire. Switching this on accepts that; leaving it off means no
-event can decide a request — an agent then has no way to approve its own
+event you fire. Switching this on accepts that. Leaving it off means no
+event can decide a request, so an agent has no way to approve its own
 requests over the bus. (It says nothing about the developer tool above,
 which stays available wherever developer mode and
 `dev_tools_security_policy_access` are both on.) The PIN is stored as a
-salted hash and is set only through the settings UI — no MCP tool takes it,
+salted hash and is set only through the settings UI: no MCP tool takes it,
 returns it, or can write the file it lives in. Five wrong PINs within five
 minutes close the channel for the rest of that window; the Pending list in the
 settings UI, which the server itself serves, keeps working throughout. (The
 stdio sidecar's settings page sets the PIN and edits the policy, but cannot
 list or decide pending approvals: those live in the server process it cannot
 reach.) The PIN is kept out of the policy document on purpose, so no surface
-that reads or writes policy — the settings UI, `ha_manage_security_policy`, a
-version-conflict error body — carries it. The file itself is mode 0600 and
+that reads or writes policy (the settings UI, `ha_manage_security_policy`, a
+version-conflict error body) carries it. The file itself is mode 0600 and
 holds only the digest; on an embedded install it lives under the `.ha_mcp`
 folder of your configuration directory, where the component's non-overridable
 deny floor blocks its filename on read, write and deletion, and keeps it out
 of directory listings. Adding that folder to the component's **Extra file
-paths** setting therefore cannot hand a tool the digest — but it does grant
+paths** setting therefore cannot hand a tool the digest. But it does grant
 read *and* write over everything else in there, which is its own decision to
 make.
 
 Removing the PIN switches the feature off with it. Events that arrive
 without a matching PIN are refused and logged at WARNING. An event that
-arrives while the feature is off is refused too, but logged at INFO — and
-while the switch has been off for every request announced so far, nothing
-has subscribed to the response event at all, so such an event is never even
-received. Either way the request
-stays pending and decidable in the tab.
+arrives while the feature is off is refused too, but logged at INFO. While
+the switch has been off for every request announced so far, nothing has
+subscribed to the response event at all, so such an event is never even
+received. Either way, the request stays pending and decidable in the tab.
 
 ### Finding out what became of a response
 
 Every response event the server can make sense of is answered on the bus with
-`ha_mcp_approval_result`, best effort — on the same terms as the announcement,
-so a result that cannot be delivered is logged rather than raised and the
+`ha_mcp_approval_result`, best effort, on the same terms as the announcement.
+A result that cannot be delivered is logged rather than raised, and the
 decision itself stands either way:
 
 ```yaml
@@ -1354,7 +1353,7 @@ tokens, so an automation can branch on them without matching prose.
 
 Four things it deliberately does not do.
 
-It never carries the PIN or its digest, in any form — not even a hint about
+It never carries the PIN or its digest, in any form, not even a hint about
 how close a wrong one was.
 
 It makes no claim about **who** responded. The bus cannot tell a response
@@ -1362,14 +1361,14 @@ your automation fired from one an agent wrote itself, so nothing in the
 payload pretends it can. That limitation is the same one the PIN exists to
 bound, and it does not change here.
 
-`applied: true` means the decision that was asked for was applied — an approval
+`applied: true` means the decision that was asked for was applied: an approval
 let the held call run, a denial rejected it. It is **not** a report that the
-tool then succeeded — that is the tool's own business and has its own result.
+tool then succeeded. The tool reports that in its own result.
 
 And silence is **not** a refusal. A result is produced only for a well-formed
 response the server actually received. Fire a response before anything has
-subscribed — which is the case while the feature has never been switched on —
-and there is no result event, because nothing was listening. An event whose
+subscribed (the case while the feature has never been switched on), and there
+is no result event, because nothing was listening. An event whose
 data is not an object, or whose `token` or `decision` is missing or invalid, is
 dropped with a log line and no result: there is nothing in it to answer. A
 well-formed response that does arrive is answered where it can be, including
@@ -1377,22 +1376,22 @@ when the feature was switched off after the subscription opened: that one comes
 back with the reason `feature_off`. Where the credentials the result would be
 fired with cannot be resolved at all, the decision still stands and the result
 event does not go out. An automation that treats a missing result as a denial
-will be wrong in exactly the case where you most need to open the settings tab
-— so use the reason when one arrives, and the tab when none does.
+will be wrong in exactly the case where you most need to open the settings
+tab. Use the reason when one arrives, and the tab when none does.
 
 **If you run more than one ha-mcp server against the same Home Assistant**, and
 more than one of them has this channel open, every response event reaches all
 of them. Only the server that announced the request holds the token, so it is
-the one that decides; the others answer the same event on their own terms —
+the one that decides. The others answer the same event on their own terms:
 `unknown_token` for a token they never issued, or a refusal if the PIN was
-wrong, which they check before they look the token up. Two consequences worth
-knowing before you wire an automation to this: one response can produce several
+wrong, which they check before they look the token up. Note two consequences
+before you wire an automation to this: one response can produce several
 result events, only one of which is the deciding server's, and each server
 counts the wrong PIN against its own budget, so a run of bad guesses closes the
 channel on all of them at once rather than on one at a time. Matching on the
 tool name picks out the deciding server's result, since only it can name the
 tool; a refusal names none, by design. Several clients sharing one server do
-not run into any of this — it takes two servers on one Home Assistant.
+not run into any of this. It takes two servers on one Home Assistant.
 
 ---
 
@@ -1400,6 +1399,6 @@ not run into any of this — it takes two servers on one Home Assistant.
 
 We'd love to hear how you're using ha-mcp!
 
-- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)** — Share how you use it, ask questions, show off your automations
-- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)** — Report bugs or request features
-- **[Home Assistant Forum](https://community.home-assistant.io/t/brand-new-claude-ai-chatgpt-integration-ha-mcp/937847)** — Community discussion thread
+- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)**: Share how you use it, ask questions, show off your automations
+- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)**: Report bugs or request features
+- **[Home Assistant Forum](https://community.home-assistant.io/t/brand-new-claude-ai-chatgpt-integration-ha-mcp/937847)**: Community discussion thread
