@@ -9,10 +9,11 @@ import runpy
 import subprocess
 import tomllib
 import urllib.request
+from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 from packaging.tags import compatible_tags, cpython_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
@@ -122,15 +123,8 @@ def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
     return result
 
 
-def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
-    """Verify locked wheel bytes before installing them in the component."""
-    contracts = runpy.run_path(str(ROOT / "scripts/check_ha_constraint_alignment.py"))
-    version = contracts["dev_group_core_version"]((ROOT / "pyproject.toml").read_text())
-    shared = (
-        image_pins(version, check=check, inspect_image=inspect_image)
-        | SHARED_BOUNDARIES
-    )
-    wheels = locked_wheels(shared)
+def sync_wheel_ignores(wheels: Iterable[str], *, check: bool) -> None:
+    """Let other root uv ignores take precedence over generated wheel entries."""
     names = {canonicalize_name(Path(path).name.split("-")[0]) for path in wheels}
     dependabot = ROOT / ".github/dependabot.yml"
     original = dependabot.read_text(encoding="utf-8")
@@ -156,6 +150,18 @@ def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
         raise SystemExit("Stale Dependabot component wheel ignores")
     if not check:
         dependabot.write_text(updated, encoding="utf-8", newline="\n")
+
+
+def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
+    """Verify locked wheel bytes before installing them in the component."""
+    contracts = runpy.run_path(str(ROOT / "scripts/check_ha_constraint_alignment.py"))
+    version = contracts["dev_group_core_version"]((ROOT / "pyproject.toml").read_text())
+    shared = (
+        image_pins(version, check=check, inspect_image=inspect_image)
+        | SHARED_BOUNDARIES
+    )
+    wheels = locked_wheels(shared)
+    sync_wheel_ignores(wheels, check=check)
     for relative, (url, digest) in wheels.items():
         refresh_wheel(relative, url, digest, check=check)
     index = json.dumps(sorted(wheels), indent=2) + "\n"
