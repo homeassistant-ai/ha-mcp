@@ -51,8 +51,8 @@ PipelineAction = Literal[
 # How long the tool waits for Core's error event once a run has ended without
 # an answer: Core reports its own run timeout only after the run-end event.
 RUN_GRACE_S = 5
-# The longest wait for a run's answer (RUN_GRACE_S more after run-end): past
-# Core's default run timeout (300 s), which stops only a cancellable agent.
+# The longest wait for a run's answer: Core's default run timeout (300 s), which
+# stops only a cancellable agent, plus the grace; run-end resets it to the grace.
 RUN_DEADLINE_S = 300 + RUN_GRACE_S
 
 _FIND_PIPELINE_IDS = (
@@ -111,8 +111,8 @@ def _read_the_run(pipeline_id: str | None) -> str:
 def _connection_lost(
     message: str, *, timeout: bool = False, **context: str | None
 ) -> NoReturn:
-    """Raise a sentence whose fate the client cannot tell: it may not have
-    been sent, or Core may have acted on it."""
+    """Raise the error for a sentence whose fate the client cannot tell: it may
+    not have been sent, or Core may have acted on it."""
     raise_tool_error(
         create_connection_error(
             message,
@@ -553,8 +553,8 @@ class AssistPipelineTools:
             elif kind == "intent-start":
                 engine = data.get("engine")
             elif kind == "intent-end":
-                # Core records the conversation's state before it sends
-                # anything further, so the run has nothing left to wait for.
+                # Core sets the continuing agent right after intent-end, with no
+                # await between, so the release that cancels the run loses nothing.
                 return ran, engine, data
             elif kind == "error":
                 _refuse_run(
@@ -860,8 +860,7 @@ class AssistPipelineTools:
             Field(
                 description=(
                     "For process, the conversation agent to ask, e.g. "
-                    "'conversation.home_assistant', without a pipeline; "
-                    "cannot be combined with pipeline_id."
+                    "'conversation.home_assistant'; not with pipeline_id."
                 ),
                 default=None,
             ),
@@ -870,9 +869,8 @@ class AssistPipelineTools:
             str | None,
             Field(
                 description=(
-                    "For process, the language to recognise the sentence in, "
-                    "asking one agent without a pipeline; cannot be combined "
-                    "with pipeline_id. For options, narrows each listed agent's "
+                    "For process, the language to recognise the sentence in; "
+                    "not with pipeline_id. For options, narrows each listed agent's "
                     "and engine's supported_languages to this language: an "
                     "empty list means it does not support it, an agent's '*' every "
                     "language. A pipeline's own language is set in config."
@@ -910,10 +908,10 @@ class AssistPipelineTools:
         'delete' to change pipelines, and action='set_preferred' to choose
         the preferred one. action='options' lists what a pipeline's fields
         accept: languages, conversation agents, and speech-to-text and
-        text-to-speech engines, and with engine_id an engine's voices or a
-        wake_word entity's wake words. action='runs' reads the debug record Home
+        text-to-speech engines. action='runs' reads the debug record Home
         Assistant keeps of a pipeline's recent runs, the one its Assist debug
-        view shows.
+        view shows. create, update, delete, set_preferred and runs need an
+        administrator's token.
 
         action='process' runs a sentence through a pipeline's intent stage as
         typed text, without a satellite's device or area. A matched intent
@@ -939,7 +937,9 @@ class AssistPipelineTools:
 
         Home Assistant cannot restore a deleted pipeline; the delete result
         returns its settings as read just before the delete, for an
-        action='create', which gives the new pipeline a new ID.
+        action='create', which gives the new pipeline a new ID. Satellites set
+        to a deleted or renamed pipeline fall back to the preferred one, and
+        re-creating it does not set them back: set their pipeline select again.
 
         EXAMPLES:
         - Read the preferred pipeline: ha_manage_pipeline(action="get")

@@ -21,7 +21,8 @@ _INTENT_MATCH_TIMEOUT = 20
 
 @pytest.mark.core
 class TestAssistPipeline:
-    """Run a matched sentence through Assist against a live Home Assistant."""
+    """ha_manage_pipeline over MCP against a live Home Assistant: process, and
+    config writes Core accepts or refuses."""
 
     async def test_process_executes_a_matched_intent(self, mcp_client, cleanup_tracker):
         """A matched sentence turns on a throwaway helper through the built-in

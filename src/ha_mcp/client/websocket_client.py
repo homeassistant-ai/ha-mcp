@@ -732,9 +732,9 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         try:
             response = await asyncio.wait_for(future, timeout=30.0)
         except BaseException:
-            # A cancelled caller leaks the pending future, and the command is on
-            # the wire: Home Assistant may hold the subscription, and only this
-            # method knows its id. The original exception re-raises unchanged.
+            # A timeout or a cancelled caller leaks the pending future, and the
+            # command is on the wire: Home Assistant may hold the subscription and
+            # only this method knows its id. The exception re-raises unchanged.
             await self._abandon(
                 message_id, "subscribe_events", f"release subscription({message_id})"
             )
@@ -988,9 +988,9 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         try:
             response = await asyncio.wait_for(result_future, timeout=wait_timeout)
         except BaseException:
-            # A cancelled caller leaks the future and the queue, and never gets
-            # the id Home Assistant may have subscribed under, so the release is
-            # this method's job. The original exception re-raises unchanged.
+            # A timeout or a cancelled caller leaks the future and the queue and
+            # never gets the id Home Assistant may have subscribed under, so the
+            # release is this method's job. The exception re-raises unchanged.
             await self._abandon(
                 message_id, command_type, f"abandoned {command_type}({message_id})"
             )

@@ -33,7 +33,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools.tools_assist_pipeline import AssistPipelineTools
 
-from ._assist_pipeline_core import RecordingAgent, core_result
+from ._assist_pipeline_core import RecordingAgent, core_result, stored_pipeline
 from ._assist_pipeline_core import agent as agent
 from ._assist_pipeline_core import agent_pipeline as agent_pipeline
 from ._assist_pipeline_core import preferred as preferred
@@ -201,17 +201,13 @@ async def test_core_not_finding_the_pipeline_points_to_the_list(
 async def test_create_clones_the_preferred_pipeline_under_the_config(
     tool: AssistPipelineTools, core_client: HomeAssistantClient, preferred: str
 ) -> None:
-    stored = await core_result(core_client, type="assist_pipeline/pipeline/get")
+    stored = await stored_pipeline(core_client)
 
     result = await tool.ha_manage_pipeline(
         action="create", config={"name": "Kitchen", "tts_voice": "Ryan"}
     )
 
-    created = await core_result(
-        core_client,
-        type="assist_pipeline/pipeline/get",
-        pipeline_id=result["pipeline_id"],
-    )
+    created = await stored_pipeline(core_client, result["pipeline_id"])
     assert result["pipeline"] == created
     assert created == {
         **stored,
@@ -225,19 +221,13 @@ async def test_create_clones_the_preferred_pipeline_under_the_config(
 async def test_create_clones_the_base_pipeline_it_is_given(
     tool: AssistPipelineTools, core_client: HomeAssistantClient, agent_pipeline: str
 ) -> None:
-    base = await core_result(
-        core_client, type="assist_pipeline/pipeline/get", pipeline_id=agent_pipeline
-    )
+    base = await stored_pipeline(core_client, agent_pipeline)
 
     result = await tool.ha_manage_pipeline(
         action="create", base_pipeline_id=agent_pipeline, config={"name": "Copy"}
     )
 
-    created = await core_result(
-        core_client,
-        type="assist_pipeline/pipeline/get",
-        pipeline_id=result["pipeline_id"],
-    )
+    created = await stored_pipeline(core_client, result["pipeline_id"])
     assert created == {**base, "id": result["pipeline_id"], "name": "Copy"}
 
 
@@ -269,8 +259,7 @@ async def test_update_changes_only_the_config_fields_and_null_clears_one(
     await tool.ha_manage_pipeline(
         action="update", pipeline_id=agent_pipeline, config={"tts_voice": "Ryan"}
     )
-    read = {"type": "assist_pipeline/pipeline/get", "pipeline_id": agent_pipeline}
-    before = await core_result(core_client, **read)
+    before = await stored_pipeline(core_client, agent_pipeline)
 
     result = await tool.ha_manage_pipeline(
         action="update",
@@ -278,7 +267,7 @@ async def test_update_changes_only_the_config_fields_and_null_clears_one(
         config={"tts_voice": None, "prefer_local_intents": True},
     )
 
-    after = await core_result(core_client, **read)
+    after = await stored_pipeline(core_client, agent_pipeline)
     assert after == {**before, "tts_voice": None, "prefer_local_intents": True}
     assert after["conversation_engine"] == agent.agent_id
     assert result["pipeline"] == after
@@ -319,8 +308,7 @@ async def test_the_pipeline_made_preferred_is_what_core_prefers(
 ) -> None:
     """create prefers the pipeline it wrote, update and set_preferred the one
     they name; update needs no config for it and leaves the fields alone."""
-    read = {"type": "assist_pipeline/pipeline/get", "pipeline_id": agent_pipeline}
-    before = await core_result(core_client, **read)
+    before = await stored_pipeline(core_client, agent_pipeline)
     target = (
         {"base_pipeline_id": agent_pipeline}
         if request_["action"] == "create"
@@ -335,7 +323,7 @@ async def test_the_pipeline_made_preferred_is_what_core_prefers(
         assert result["pipeline_id"] != agent_pipeline
     else:
         assert result["pipeline_id"] == agent_pipeline
-    assert await core_result(core_client, **read) == before
+    assert await stored_pipeline(core_client, agent_pipeline) == before
     if request_["action"] != "set_preferred":
         assert result["preferred_changed"] is True
 
@@ -425,9 +413,7 @@ async def test_create_reports_a_preferred_change_never_sent_as_not_made(
 async def test_delete_returns_the_settings_of_the_deleted_pipeline(
     tool: AssistPipelineTools, core_client: HomeAssistantClient, agent_pipeline: str
 ) -> None:
-    stored = await core_result(
-        core_client, type="assist_pipeline/pipeline/get", pipeline_id=agent_pipeline
-    )
+    stored = await stored_pipeline(core_client, agent_pipeline)
 
     result = await tool.ha_manage_pipeline(action="delete", pipeline_id=agent_pipeline)
 
@@ -492,15 +478,22 @@ async def test_an_update_that_got_no_answer_is_a_plain_connection_failure(
     assert "status" not in body
 
 
-async def test_a_create_never_sent_is_not_called_possibly_applied(
+@pytest.mark.parametrize("action", ["create", "delete"])
+async def test_a_write_never_sent_is_not_called_possibly_applied(
     monkeypatch: pytest.MonkeyPatch,
     hass: HomeAssistant,
     tool: AssistPipelineTools,
     core_client: HomeAssistantClient,
-    preferred: str,
+    agent_pipeline: str,
+    action: str,
 ) -> None:
-    """Core answers the read of the pipeline to copy; the create after it
-    cannot leave the process."""
+    """Core answers the read of the pipeline to copy or delete; the write
+    after it cannot leave the process."""
+    request: dict[str, Any] = (
+        {"config": {"name": "Copy"}}
+        if action == "create"
+        else {"pipeline_id": agent_pipeline}
+    )
 
     def refuse_later_sends(msg: dict[str, Any]) -> None:
         monkeypatch.setattr(
@@ -511,7 +504,7 @@ async def test_a_create_never_sent_is_not_called_possibly_applied(
 
     with before_handling(hass, "assist_pipeline/pipeline/get", refuse_later_sends):
         body = await rejected_call_body(
-            tool.ha_manage_pipeline(action="create", config={"name": "Copy"})
+            tool.ha_manage_pipeline(action=action, **request)
         )
 
     assert body["error"]["code"] == "CONNECTION_FAILED"
@@ -525,9 +518,7 @@ async def test_a_delete_that_got_no_answer_keeps_the_settings(
     agent_pipeline: str,
 ) -> None:
     """Core may have deleted the pipeline, which it cannot restore."""
-    stored = await core_result(
-        core_client, type="assist_pipeline/pipeline/get", pipeline_id=agent_pipeline
-    )
+    stored = await stored_pipeline(core_client, agent_pipeline)
 
     with dropped_on(
         hass, "assist_pipeline/pipeline/delete", await pooled_socket(core_client)

@@ -73,8 +73,9 @@ async def test_a_full_pool_keeps_the_connections_a_caller_listens_on(
 ) -> None:
     """Eviction passes over a subscribed connection and the one just handed out.
 
-    Closing either would end a stream its caller still reads, so with no other
-    idle connection the pool stays over its limit.
+    Closing the first would end a stream its caller still reads, the second
+    would hand its caller a closed client, so with no other idle connection the
+    pool stays over its limit.
     """
     monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
     url = core_client.base_url
@@ -96,6 +97,27 @@ async def test_a_full_pool_keeps_the_connections_a_caller_listens_on(
     assert listening.is_connected
     assert third.is_connected
     assert fourth.is_connected
+
+
+async def test_a_full_pool_keeps_a_connection_with_an_event_handler(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Closing it would stop the events its handler waits for."""
+    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
+    url = core_client.base_url
+    tokens = [core_client.token] + [
+        await long_lived_token(hass, name) for name in ("second", "third")
+    ]
+
+    handled = await websocket_manager.get_client(url=url, token=tokens[0])
+    handled.add_event_handler("state_changed", AsyncMock())
+    idle = await websocket_manager.get_client(url=url, token=tokens[1])
+    await websocket_manager.get_client(url=url, token=tokens[2])
+
+    assert handled.is_connected
+    assert not idle.is_connected
 
 
 async def test_a_full_pool_keeps_a_connection_awaiting_a_reply(

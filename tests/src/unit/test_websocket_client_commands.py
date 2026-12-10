@@ -414,6 +414,19 @@ async def test_a_command_left_without_a_socket_is_never_sent(
                 await client.send_command("ping")
 
 
+async def test_a_subscription_left_without_a_socket_is_never_sent(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing went out, so nothing is left registered to keep the
+    connection out of the pool's eviction."""
+    async with connected_ws(core_client) as client:
+        with monkeypatch.context() as gone:
+            gone.setattr(client, "websocket", None)
+            with pytest.raises(HomeAssistantCommandNotSent):
+                await client.subscribe_command("subscribe_events")
+        assert not client.in_use
+
+
 async def test_an_explicit_wait_replaces_the_default(
     core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -41,6 +41,7 @@ from ._assist_pipeline_core import (
     RecordingAgent,
     core_result,
     crashed,
+    stored_pipeline,
 )
 from ._assist_pipeline_core import agent as agent
 from ._assist_pipeline_core import agent_pipeline as agent_pipeline
@@ -100,9 +101,11 @@ async def test_process_without_a_usable_sentence_sends_nothing(
 
 
 @pytest.mark.parametrize("agent_id", [None, "conversation.home_assistant"])
-async def test_process_keeps_the_sentence_out_of_a_transport_error(
+async def test_process_with_core_unreachable_sent_nothing(
     hass: HomeAssistant, unreachable_client: HomeAssistantClient, agent_id: str | None
 ) -> None:
+    """A connection that never opened sent no sentence: the error neither says
+    the agent may have acted nor carries the sentence."""
     body = await rejected_call_body(
         AssistPipelineTools(unreachable_client).ha_manage_pipeline(
             action="process",
@@ -113,6 +116,7 @@ async def test_process_keeps_the_sentence_out_of_a_transport_error(
 
     assert body["success"] is False
     assert "Alex" not in str(body)
+    assert "may have acted" not in str(body)
 
 
 async def process_through(client: HomeAssistantClient) -> dict[str, Any]:
@@ -124,15 +128,6 @@ async def process_through(client: HomeAssistantClient) -> dict[str, Any]:
             agent_id="conversation.home_assistant",
         )
     )
-
-
-async def test_process_with_core_unreachable_has_not_acted(
-    hass: HomeAssistant, unreachable_client: HomeAssistantClient
-) -> None:
-    """A connection that never opened sent no sentence."""
-    body = await process_through(unreachable_client)
-
-    assert "may have acted" not in str(body)
 
 
 # --- process --------------------------------------------------------------------
@@ -185,6 +180,37 @@ async def test_process_continues_the_conversation_core_returned(
     assert [seen.conversation_id for seen in agent.inputs] == [
         first["conversation_id"]
     ] * 2
+
+
+async def test_process_names_the_agent_continuing_the_conversation(
+    tool: AssistPipelineTools,
+    core_client: HomeAssistantClient,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+) -> None:
+    """agent_id is the agent continuing the conversation, not the one the
+    pipeline names now."""
+    first = await tool.ha_manage_pipeline(
+        action="process", sentence="turn on the light", pipeline_id=agent_pipeline
+    )
+    stored = await stored_pipeline(core_client, agent_pipeline)
+    await core_result(
+        core_client,
+        **{key: value for key, value in stored.items() if key != "id"}
+        | {"conversation_engine": "conversation.home_assistant"},
+        type="assist_pipeline/pipeline/update",
+        pipeline_id=agent_pipeline,
+    )
+
+    second = await tool.ha_manage_pipeline(
+        action="process",
+        sentence="and the hallway?",
+        pipeline_id=agent_pipeline,
+        conversation_id=first["conversation_id"],
+    )
+
+    assert second["agent_id"] == agent.agent_id
+    assert len(agent.inputs) == 2
 
 
 async def test_process_answers_an_automations_conversation_trigger_before_the_agent(
@@ -256,9 +282,7 @@ async def test_process_points_a_pipeline_without_its_agent_to_its_settings(
     agent_pipeline: str,
 ) -> None:
     """Core stores an agent it does not have and refuses the run."""
-    stored = await core_result(
-        core_client, type="assist_pipeline/pipeline/get", pipeline_id=agent_pipeline
-    )
+    stored = await stored_pipeline(core_client, agent_pipeline)
     await core_result(
         core_client,
         **{key: value for key, value in stored.items() if key != "id"}
@@ -429,8 +453,8 @@ async def test_the_sentence_stays_out_of_the_debug_log(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The run command, Core's intent-start event and the stored run that
-    runs reads back all carry the sentence, and a debug log reaches Home
-    Assistant's log, which bug reports attach."""
+    runs reads back all carry the sentence, and bug reports attach the debug
+    log."""
     caplog.set_level(logging.DEBUG, logger="ha_mcp")
     await tool.ha_manage_pipeline(
         action="process", sentence="unlock the side door", pipeline_id=agent_pipeline

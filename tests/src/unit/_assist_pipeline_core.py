@@ -98,6 +98,14 @@ async def core_result(client: HomeAssistantClient, **message: Any) -> Any:
     return reply["result"]
 
 
+async def stored_pipeline(
+    client: HomeAssistantClient, pipeline_id: str | None = None
+) -> Any:
+    """Core's copy of a pipeline, or of its preferred one."""
+    ids = {} if pipeline_id is None else {"pipeline_id": pipeline_id}
+    return await core_result(client, type="assist_pipeline/pipeline/get", **ids)
+
+
 @pytest.fixture
 async def preferred(hass: HomeAssistant, core_client: HomeAssistantClient) -> str:
     """Core's Assist pipelines; returns the id of the one it creates and prefers."""
@@ -112,7 +120,7 @@ async def agent_pipeline(
     core_client: HomeAssistantClient, agent: RecordingAgent, preferred: str
 ) -> str:
     """A stored pipeline whose conversation engine is the recording agent."""
-    stored = await core_result(core_client, type="assist_pipeline/pipeline/get")
+    stored = await stored_pipeline(core_client)
     created = await core_result(
         core_client,
         **{
