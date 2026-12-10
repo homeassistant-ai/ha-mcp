@@ -843,3 +843,23 @@ async def resolve_bulk_selector(
         warnings=tuple(warnings),
         _operation_common=operation_common,
     )
+
+
+def attach_resolution_to_response(
+    response: dict[str, Any], resolution: BulkSelectorResolution
+) -> None:
+    """Attach ``resolution.summary()`` to a response, surfacing its warnings
+    at the top level.
+
+    Per .gemini/styleguide.md "Tool Tags and Return Values", ``warnings``
+    is always a top-level ``list[str]``, never nested inside another field.
+    ``resolution.summary()`` nests its own warnings (e.g. "N entities were
+    hidden") under ``resolution`` for internal cohesion, so this pops them
+    back out. ``response`` may already carry dispatch-time warnings (e.g.
+    from ``bulk_device_control``) -- those are extended, not overwritten.
+    """
+    summary = resolution.summary()
+    resolution_warnings = summary.pop("warnings", [])
+    response["resolution"] = summary
+    if resolution_warnings:
+        response.setdefault("warnings", []).extend(resolution_warnings)
