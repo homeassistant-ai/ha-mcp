@@ -244,21 +244,23 @@ configuration:
   enable_code_mode:
     name: Activar el entorno aislado de herramientas personalizadas (beta)
     description: 'Función beta: requiere que el interruptor maestro "Enable beta features"
-      esté activado y un reinicio para surtir efecto. Habilita la herramienta ha_manage_custom_tool,
+      esté activado y un reinicio para que surta efecto. Habilita la herramienta ha_manage_custom_tool,
       que permite a los asistentes de IA crear, ejecutar, guardar y eliminar herramientas
-      personalizadas de Python cuando ninguna herramienta integrada pueda resolver
-      la solicitud. El código se ejecuta en un espacio aislado (sandbox) seguro y
-      limitado, sin acceso propio al sistema de archivos ni a la red. Las herramientas
+      de Python personalizadas cuando ninguna herramienta integrada pueda resolver
+      la solicitud. El código se ejecuta en un espacio aislado (sandbox) limitado
+      y seguro, sin acceso propio al sistema de archivos ni a la red. Las herramientas
       en sí tienen el mismo acceso que HA-MCP tiene a la API REST de HA (api_get/api_post),
-      comandos de WebSocket (ws_send) y herramientas MCP existentes (call_tool), y
-      pueden eliminar una herramienta guardada (delete_saved_tool). Las herramientas
-      guardadas persisten en /data/saved_tools.json de forma predeterminada y son
-      visibles para cualquier cliente que pueda conectarse. ADVERTENCIA: Esta herramienta
-      es deliberadamente amplia y está diseñada para funcionar como una vía de escape.
-      Puede hacer casi cualquier cosa que un administrador pueda hacer en la interfaz
-      de usuario de Home Assistant, incluido cambiar la configuración de HA-MCP. No
-      está diseñada para usarse sin supervisión. Consulta docs/beta.md para conocer
-      las limitaciones conocidas.'
+      a los comandos de WebSocket (ws_send) y a las herramientas de MCP existentes
+      (call_tool), y pueden eliminar una herramienta guardada (delete_saved_tool).
+      Las herramientas guardadas persisten de forma predeterminada (en /data/saved_tools.json
+      en la aplicación y en .ha_mcp/saved_tools.json en el directorio de configuración
+      de Home Assistant para el servidor en proceso) y son visibles para cualquier
+      cliente que pueda conectarse. ⚠️ ADVERTENCIA: Esta herramienta es deliberadamente
+      amplia y está diseñada para funcionar como una salida de emergencia. Puede hacer
+      casi cualquier cosa que un administrador pueda hacer en la interfaz de usuario
+      de Home Assistant, incluido cambiar la configuración de HA-MCP. No está diseñada
+      para usarse sin supervisión. Consulta docs/beta.md para conocer las limitaciones
+      conocidas.'
   enable_dashboard_screenshot:
     name: Activar el modo de captura de pantalla de paneles (beta)
     description: 'Función beta — desactivada por defecto. Añade la herramienta ha_get_dashboard_screenshot

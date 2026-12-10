@@ -243,21 +243,23 @@ configuration:
       hagyva, függetlenül az itt megadott értékétől.'
   enable_code_mode:
     name: Egyéni eszközök homokozójának engedélyezése (béta)
-    description: 'Béta funkció: a működéshez a „Béta funkciók engedélyezése” fő kapcsoló
-      bekapcsolása, valamint egy újraindítás szükséges. Engedélyezi az ha_manage_custom_tool
+    description: 'Béta funkció: megköveteli az „Enable beta features” fő kapcsoló
+      bekapcsolását, és egy újraindítást a hatálybalépéshez. Engedélyezi a ha_manage_custom_tool
       eszközt, amely lehetővé teszi az AI-asszisztensek számára egyéni Python-eszközök
       létrehozását, futtatását, mentését és törlését, ha egyetlen beépített eszköz
-      sem képes kezelni a kérést. A kód egy korlátozott, biztonságos homokozóban (sandboxban)
-      fut, önálló fájlrendszer- vagy hálózati hozzáférés nélkül. Maguk az eszközök
-      ugyanazzal a hozzáféréssel rendelkeznek, amellyel maga a HA-MCP is a HA REST
+      sem képes kezelni a kérést. A kód egy korlátozott, biztonságos homokozóban fut,
+      saját fájlrendszer- vagy hálózati hozzáférés nélkül. Maguk az eszközök ugyanazzal
+      a hozzáféréssel rendelkeznek, amellyel maga a HA-MCP is rendelkezik a HA REST
       API-hoz (api_get/api_post), a WebSocket-parancsokhoz (ws_send) és a meglévő
-      MCP-eszközökhöz (call_tool), és képesek eltávolítani a mentett eszközeiket (delete_saved_tool).
-      A mentett eszközök alapértelmezés szerint a /data/saved_tools.json fájlba mentődnek,
-      és minden kapcsolódni képes kliens számára láthatóak. FIGYELMEZTETÉS: Ez az
-      eszköz szándékosan tágan definiált, menekülőútnak szánva. Szinte bármit megtehet,
-      amit egy administrator megtehet a Home Assistant felületén, beleértve a HA-MCP
-      beállításainak módosítását is. Nem felügyelet nélküli használatra tervezték.
-      Az ismert korlátozásokkal kapcsolatban lásd a docs/beta.md fájlt.'
+      MCP-eszközökhöz (call_tool), valamint eltávolíthatnak egy mentett eszközt (delete_saved_tool).
+      A mentett eszközök alapértelmezés szerint megmaradnak (az alkalmazásban a /data/saved_tools.json
+      fájlban, a folyamaton belüli szerver esetén pedig a Home Assistant konfigurációs
+      könyvtárában lévő .ha_mcp/saved_tools.json fájlban), és láthatók minden csatlakozni
+      képes kliens számára. FIGYELMEZTETÉS: Ez az eszköz szándékosan tágan értelmezett,
+      menekülőútként való működésre tervezték. Szinte mindent megtehet, amit egy adminisztrátor
+      megtehet a Home Assistant felületén, beleértve a HA-MCP beállítások módosítását
+      is. Nem felügyelet nélküli használatra szánták. Az ismert korlátozásokat lásd
+      a docs/beta.md fájlban.'
   enable_dashboard_screenshot:
     name: Vezérlőpult-képernyőkép mód engedélyezése (béta)
     description: 'Béta funkció — alapértelmezés szerint letiltva. Hozzáadja a ha_get_dashboard_screenshot

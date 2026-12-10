@@ -233,21 +233,23 @@ configuration:
       unabhängig von seinem Wert hier ignoriert.'
   enable_code_mode:
     name: Benutzerdefinierte Tool-Sandbox aktivieren (Beta)
-    description: 'Beta-Funktion: Erfordert, dass der Hauptschalter „Enable beta features“
-      eingeschaltet ist, und einen Neustart, um wirksam zu werden. Aktiviert das Werkzeug
-      ha_manage_custom_tool, mit dem KI-Assistenten benutzerdefinierte Python-Werkzeuge
-      erstellen, ausführen, speichern und löschen können, wenn kein integriertes Werkzeug
-      die Anfrage verarbeiten kann. Der Code läuft in einer eingeschränkten, sicheren
-      Sandbox ohne eigenen Datei- oder Netzzugriff. Die Werkzeuge selbst haben denselben
-      Zugriff, den HA-MCP selbst auf die HA REST API (api_get/api_post), WebSocket-Befehle
-      (ws_send) und bestehende MCP-Werkzeuge (call_tool) hat, und können ein gespeichertes
-      Werkzeug entfernen (delete_saved_tool). Gespeicherte Werkzeuge werden standardmäßig
-      unter /data/saved_tools.json gespeichert und sind für jeden Client sichtbar,
-      der eine Verbindung herstellen kann. WARNUNG: Dieses Werkzeug ist bewusst breit
-      gefasst und dazu gedacht, als Notausgang zu dienen. Es kann fast alles tun,
-      was ein Administrator in der Home Assistant-Oberfläche tun kann, einschließlich
-      des Änderns von HA-MCP-Einstellungen. Es ist nicht für die unbeaufsichtigte
-      Verwendung gedacht. Siehe docs/beta.md für bekannte Einschränkungen.'
+    description: 'Beta-Funktion: Erfordert, dass der Master-Schalter „Beta-Funktionen
+      aktivieren“ eingeschaltet ist, und einen Neustart, um wirksam zu werden. Aktiviert
+      das ha_manage_custom_tool-Werkzeug, mit dem KI-Assistenten benutzerdefinierte
+      Python-Werkzeuge erstellen, ausführen, speichern und löschen können, wenn kein
+      integriertes Werkzeug die Anfrage bearbeiten kann. Der Code läuft in einer eingeschränkten,
+      sicheren Sandbox ohne eigenen Dateisystem- oder Netzzugriff. Die Werkzeuge selbst
+      haben denselben Zugriff auf die HA-REST-API (api_get/api_post), WebSocket-Befehle
+      (ws_send) und bestehende MCP-Werkzeuge (call_tool), den HA-MCP selbst hat, und
+      können ein gespeichertes Werkzeug löschen (delete_saved_tool). Gespeicherte
+      Werkzeuge bleiben standardmäßig erhalten (unter /data/saved_tools.json in der
+      App und unter .ha_mcp/saved_tools.json im Home Assistant-Konfigurationsverzeichnis
+      für den In-Process-Server) und sind für jeden Client sichtbar, der eine Verbindung
+      herstellen kann. WARNUNG: Dieses Werkzeug ist bewusst sehr weitreichend und
+      als Notausgang gedacht. Es kann fast alles tun, was ein Administrator in der
+      Home Assistant-Benutzeroberfläche tun kann, einschließlich des Änderns von HA-MCP-Einstellungen.
+      Es ist nicht für die unbeaufsichtigte Verwendung gedacht. Siehe docs/beta.md
+      für bekannte Einschränkungen.'
   enable_dashboard_screenshot:
     name: Dashboard-Screenshot-Modus aktivieren (Beta)
     description: 'Beta-Funktion — standardmäßig deaktiviert. Fügt das ha_get_dashboard_screenshot-Tool

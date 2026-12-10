@@ -152,14 +152,14 @@ configuration:
   enable_code_mode:
     name: 사용자 지정 도구 샌드박스 사용(베타)
     description: '베타 기능: 마스터 "베타 기능 활성화" 토글이 켜져 있어야 하며, 적용하려면 재시작이 필요합니다. 기본 제공 도구로
-      요청을 처리할 수 없을 때 AI 어시스턴트가 사용자 지정 Python 도구를 생성, 실행, 저장, 삭제할 수 있게 해주는 ha_manage_custom_tool
-      도구를 활성화합니다. 코드는 파일 시스템이나 네트워크 접근 권한이 없는 제한된 보안 샌드박스에서 실행됩니다. 도구 자체는 HA-MCP 자체가
+      요청을 처리할 수 없을 때 AI 어시스턴트가 커스텀 Python 도구를 만들고, 실행하고, 저장하고, 삭제할 수 있는 ha_manage_custom_tool
+      도구를 활성화합니다. 코드는 파일 시스템이나 네트워크에 자체적으로 접근할 수 없는 제한된 보안 샌드박스에서 실행됩니다. 도구 자체는 HA-MCP가
       HA REST API(api_get/api_post), WebSocket 명령(ws_send) 및 기존 MCP 도구(call_tool)에
-      대해 가지는 것과 동일한 접근 권한을 가지며, 저장된 도구를 제거(delete_saved_tool)할 수 있습니다. 저장된 도구는 기본적으로
-      /data/saved_tools.json에 지속되며 연결할 수 있는 모든 클라이언트에 표시됩니다. 경고: 이 도구는 의도적으로 광범위하며,
-      탈출구 역할을 하도록 설계되었습니다. HA-MCP 설정 변경을 포함하여 관리자가 Home Assistant UI에서 수행할 수 있는 거의
-      모든 작업을 수행할 수 있습니다. 무인(unattended) 상태로 사용하도록 설계되지 않았습니다. 알려진 제한 사항은 docs/beta.md를
-      참조하세요.'
+      대해 가지는 것과 동일한 권한을 가지며, 저장된 도구를 삭제(delete_saved_tool)할 수 있습니다. 저장된 도구는 기본적으로
+      유지되며(앱 내 /data/saved_tools.json, 인프로세스 서버의 경우 Home Assistant 설정 디렉토리 내 .ha_mcp/saved_tools.json에
+      저장됨), 연결할 수 있는 모든 클라이언트에게 표시됩니다. 경고: 이 도구는 의도적으로 권한이 광범위하며 탈출구(escape hatch)로
+      작동하도록 설계되었습니다. HA-MCP 설정 변경을 포함하여 관리자가 Home Assistant UI에서 수행할 수 있는 거의 모든 작업을
+      수행할 수 있습니다. 무인 상태로 사용하도록 설계되지 않았습니다. 알려진 제한 사항은 docs/beta.md를 참조하세요.'
   enable_dashboard_screenshot:
     name: 대시보드 스크린샷 모드 사용(베타)
     description: 베타 기능 — 기본적으로 비활성화되어 있습니다. ha_get_dashboard_screenshot 도구와 대시보드 get/set

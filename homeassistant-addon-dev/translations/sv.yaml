@@ -223,17 +223,18 @@ configuration:
     name: Aktivera sandlåda för anpassade verktyg (beta)
     description: 'Betafunktion: kräver att huvudreglaget "Aktivera betafunktioner"
       är på och en omstart för att träda i kraft. Aktiverar verktyget ha_manage_custom_tool,
-      vilket låter AI-assistenter skapa, köra, spara och ta bort anpassade Python-verktyg
-      när inget inbyggt verktyg kan hantera förfrågan. Koden körs i en begränsad,
-      säker sandlåda utan egen filsystems- eller nätverksåtkomst. Själva verktygen
-      har samma åtkomst som HA-MCP själv har till Home Assistant REST API (api_get/api_post),
-      WebSocket-kommandon (ws_send) och befintliga MCP-verktyg (call_tool), och kan
-      ta bort ett sparat verktyg (delete_saved_tool). Sparade verktyg sparas i /data/saved_tools.json
-      som standard och är synliga för alla klienter som kan ansluta. VARNING: Detta
-      verktyg är medvetet brett och avsett att fungera som en utväg. Det kan göra
-      nästan vad som helst som en administratör kan göra i gränssnittet för Home Assistant,
-      inklusive att ändra inställningar för HA-MCP. Det är inte avsett att användas
-      utan uppsikt. Se docs/beta.md för kända begränsningar.'
+      som låter AI-assistenter skapa, köra, spara och ta bort anpassade Python-verktyg
+      när inget inbyggt verktyg kan hantera begäran. Koden körs i en begränsad, säker
+      sandlåda utan egen åtkomst till filsystem eller nätverk. Själva verktygen har
+      samma åtkomst som HA-MCP själv har till HA REST API (api_get/api_post), WebSocket-kommandon
+      (ws_send) och befintliga MCP-verktyg (call_tool), och kan ta bort ett sparat
+      verktyg (delete_saved_tool). Sparade verktyg sparas som standard (till /data/saved_tools.json
+      i appen och till .ha_mcp/saved_tools.json i Home Assistant-konfigurationskatalogen
+      för servern i processen) och är synliga för alla klienter som kan ansluta. VARNING:
+      Detta verktyg är medvetet brett och avsett att fungera som en utväg. Det kan
+      göra nästan vad som helst som en administratör kan göra i Home Assistant-gränssnittet,
+      inklusive att ändra HA-MCP-inställningar. Det är inte avsett att användas utan
+      uppsikt. Se docs/beta.md för kända begränsningar.'
   enable_dashboard_screenshot:
     name: Aktivera skärmbildsläge för instrumentpanel (beta)
     description: 'Betafunktion — inaktiverad som standard. Lägger till verktyget ha_get_dashboard_screenshot

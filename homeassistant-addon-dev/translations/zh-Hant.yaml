@@ -108,11 +108,12 @@ configuration:
       UI 中）的主「啟用 Beta 功能」切換開關，否則此子旗標在執行時將被忽略，不論此處的值為何。
   enable_code_mode:
     name: 啟用自訂工具沙盒 (beta)
-    description: Beta 功能：需要開啟主「啟用 Beta 功能」切換開關，且重新啟動後才能生效。啟用 ha_manage_custom_tool
-      工具，當沒有內建工具可以處理請求時，讓 AI 助理能夠建立、執行、儲存和刪除自訂 Python 工具。程式碼在受限制且安全的沙箱中執行，本身無法存取檔案系統或網路。工具本身擁有與
-      HA-MCP 本身相同的權限，可存取 HA REST API (api_get/api_post)、WebSocket 指令 (ws_send) 以及現有的
-      MCP 工具 (call_tool)，並且可以移除已儲存的工具 (delete_saved_tool)。已儲存的工具預設會持久化至 /data/saved_tools.json，且可被任何能連線的客戶端看見。警告：此工具範圍故意設計得很廣，旨在作為逃生口使用。它幾乎可以執行管理員在
-      Home Assistant UI 中能做的任何事情，包括更改 HA-MCP 設定。它不適合在無人看管的情況下使用。已知限制請參閱 docs/beta.md。
+    description: Beta 功能：需要開啟主「啟用 beta 功能」切換開關，並重新啟動才能生效。啟用 ha_manage_custom_tool
+      工具，讓 AI 助理在沒有內建工具能處理請求時，能夠建立、執行、儲存和刪除自訂 Python 工具。程式碼會在有限且安全的沙箱中執行，本身無法存取檔案系統或網路。工具本身擁有與
+      HA-MCP 相同的權限，可存取 Home Assistant REST API (api_get/api_post)、WebSocket 指令 (ws_send)
+      與現有的 MCP 工具 (call_tool)，並可移除已儲存的工具 (delete_saved_tool)。已儲存的工具預設會持久化（應用程式中的 /data/saved_tools.json，以及行程內伺服器的
+      Home Assistant 設定目錄中的 .ha_mcp/saved_tools.json），並且可供任何能連線的客戶端檢視。警告：此工具範圍故意設計得很廣，旨在作為逃生口。它幾乎能執行管理員在
+      Home Assistant UI 中能做的任何事情，包含變更 HA-MCP 設定。它不適合在無人看管的情況下使用。已知限制請參閱 docs/beta.md。
   enable_dashboard_screenshot:
     name: 啟用儀表板截圖模式 (測試版)
     description: 測試版功能 — 預設為停用。新增了 ha_get_dashboard_screenshot 工具以及儀表板取得/設定工具上的 include_screenshot

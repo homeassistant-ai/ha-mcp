@@ -237,21 +237,22 @@ configuration:
       w tym miejscu.'
   enable_code_mode:
     name: Włącz piaskownicę niestandardowych narzędzi (beta)
-    description: 'Funkcja w wersji beta: wymaga włączenia głównego przełącznika „Włącz
-      funkcje beta” oraz ponownego uruchomienia, aby zaczęła obowiązywać. Włącza narzędzie
+    description: 'Funkcja w fazie beta: wymaga włączenia głównego przełącznika „Włącz
+      funkcje beta” oraz ponownego uruchomienia, aby zaczęła działać. Włącza narzędzie
       ha_manage_custom_tool, które pozwala asystentom AI tworzyć, uruchamiać, zapisywać
       i usuwać niestandardowe narzędzia w języku Python, gdy żadne wbudowane narzędzie
-      nie może obsłużyć żądania. Kod działa w ograniczonym, bezpiecznym piaskownicy
-      (sandboxie) bez własnego dostępu do systemu plików czy sieci. Same narzędzia
-      mają taki sam dostęp do interfejsu REST API Home Assistant (api_get/api_post),
-      poleceń WebSocket (ws_send) i istniejących narzędzi MCP (call_tool), jaki ma
-      sam HA-MCP, i mogą usuwać zapisane narzędzie (delete_saved_tool). Zapisane narzędzia
-      są domyślnie zachowywane w /data/saved_tools.json i są widoczne dla każdego
-      klienta, który może się połączyć. OSTRZEŻENIE: Narzędzie to ma celowo szerokie
-      zastosowanie i ma działać jako wyjście awaryjne. Pozwala zrobić niemal wszystko,
-      co administrator może wykonać w interfejsie Home Assistant, w tym zmienić ustawienia
-      HA-MCP. Nie jest przeznaczone do użytku bez nadzoru. Znane ograniczenia opisano
-      w pliku docs/beta.md.'
+      nie obsługuje danego żądania. Kod działa w ograniczonym, bezpiecznym piaskowniczu
+      (sandbox) bez własnego dostępu do systemu plików ani sieci. Same narzędzia mają
+      taki sam dostęp, jaki HA-MCP ma do interfejsu REST API Home Assistant (api_get/api_post),
+      poleceń WebSocket (ws_send) oraz istniejących narzędzi MCP (call_tool), a także
+      mogą usuwać zapisane narzędzie (delete_saved_tool). Zapisane narzędzia są domyślnie
+      trwałe (w pliku /data/saved_tools.json w aplikacji oraz w .ha_mcp/saved_tools.json
+      w katalogu konfiguracji Home Assistant dla serwera w procesie) i są widoczne
+      dla każdego klienta, który może się połączyć. OSTRZEŻENIE: To narzędzie jest
+      celowo szerokie w działaniu i ma służyć jako „koło ratunkowe”. Może zrobić niemal
+      wszystko, co administrator może wykonać w interfejsie Home Assistant, w tym
+      zmienić ustawienia HA-MCP. Nie jest przeznaczone do użytku bez nadzoru. Znane
+      ograniczenia opisano w pliku docs/beta.md.'
   enable_dashboard_screenshot:
     name: Włącz tryb zrzutów ekranu pulpitu nawigacyjnego (beta)
     description: 'Funkcja w fazie beta — domyślnie wyłączona. Dodaje narzędzie ha_get_dashboard_screenshot

@@ -243,22 +243,24 @@ configuration:
       que soit sa valeur ici.'
   enable_code_mode:
     name: Activer le bac à sable d'outils personnalisés (bêta)
-    description: 'Fonctionnalité bêta : nécessite que le commutateur principal « Activer
-      les fonctionnalités bêta » soit activé, et un redémarrage pour prendre effet.
-      Active l''outil ha_manage_custom_tool, qui permet aux assistants IA de créer,
-      exécuter, enregistrer et supprimer des outils Python personnalisés lorsqu''aucun
-      outil intégré ne peut traiter la demande. Le code s''exécute dans un bac à sable
-      sécurisé et limité, sans accès propre au système de fichiers ni au réseau. Les
-      outils eux-mêmes disposent du même accès que HA-MCP lui-même à l''API REST de
-      HA (api_get/api_post), aux commandes WebSocket (ws_send) et aux outils MCP existants
-      (call_tool), et peuvent supprimer un outil enregistré (delete_saved_tool). Les
-      outils enregistrés persistent par défaut dans /data/saved_tools.json et sont
-      visibles par tout client capable de se connecter. AVERTISSEMENT : cet outil
-      est délibérément étendu, conçu pour fonctionner comme une porte de secours.
-      Il peut faire presque tout ce qu''un administrateur peut faire dans l''interface
-      utilisateur de Home Assistant, y compris modifier les paramètres de HA-MCP.
-      Il n''est pas conçu pour être utilisé sans surveillance. Consultez docs/beta.md
-      pour connaître les limitations connues.'
+    description: 'Fonctionnalité bêta : nécessite l''activation de l''interrupteur
+      principal "Activer les fonctionnalités bêta" et un redémarrage pour prendre
+      effet. Active l''outil ha_manage_custom_tool, qui permet aux assistants IA de
+      créer, d''exécuter, d''enregistrer et de supprimer des outils Python personnalisés
+      lorsqu''aucun outil intégré ne peut traiter la demande. Le code s''exécute dans
+      un bac à sable sécurisé et limité, sans accès direct au système de fichiers
+      ou au réseau. Les outils eux-mêmes disposent du même accès que HA-MCP à l''API
+      REST de Home Assistant (api_get/api_post), aux commandes WebSocket (ws_send)
+      et aux outils MCP existants (call_tool), et peuvent supprimer un outil enregistré
+      (delete_saved_tool). Les outils enregistrés persistent par défaut (dans /data/saved_tools.json
+      dans l''application, et dans .ha_mcp/saved_tools.json dans le répertoire de
+      configuration de Home Assistant pour le serveur en cours d''exécution) et sont
+      visibles par tout client pouvant s''y connecter. AVERTISSEMENT : Cet outil est
+      délibérément étendu et conçu pour servir d''échappatoire. Il peut faire presque
+      tout ce qu''un administrateur peut faire dans l''interface utilisateur de Home
+      Assistant, y compris modifier les paramètres de HA-MCP. Il n''est pas conçu
+      pour être utilisé sans surveillance. Consultez docs/beta.md pour connaître les
+      limitations.'
   enable_dashboard_screenshot:
     name: Activer le mode capture d'écran du tableau de bord (bêta)
     description: 'Fonctionnalité bêta — désactivée par défaut. Ajoute l''outil ha_get_dashboard_screenshot

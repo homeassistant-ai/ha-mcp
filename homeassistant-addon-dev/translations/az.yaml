@@ -234,19 +234,21 @@ configuration:
   enable_code_mode:
     name: Fərdi alətlər üçün təcrid olunmuş mühiti aktivləşdir (beta)
     description: 'Beta xüsusiyyət: əsas "Enable beta features" keçidinin aktiv olmasını
-      və qüvvəyə minməsi üçün yenidən başladılmasını tələb edir. Heç bir daxili alət
-      sorğunu yerinə yetirə bilmədikdə süni intellekt köməkçilərinə xüsusi Python
-      alətləri yaratmağa, işlətməyə, saxlamağa və silməyə imkan verən ha_manage_custom_tool
-      alətini aktivləşdirir. Kod öz fayl sistemi və ya şəbəkə girişi olmayan məhdud,
-      təhlükəsiz sandqutda işləyir. Alətlərin özləri HA-MCP-nin özünün HA REST API-yə
-      (api_get/api_post), WebSocket əmrlərinə (ws_send) və mövcud MCP alətlərinə (call_tool)
-      malik olduğu eyni girişə malikdir və saxlanılmış aləti silə bilər (delete_saved_tool).
-      Saxlanılmış alətlər defolt olaraq /data/saved_tools.json ünvanında saxlanılır
-      və qoşula bilən istənilən müştəriyə görünür. XƏBƏRDARLIQ: Bu alət qaçış yolu
-      kimi işləmək üçün nəzərdə tutulmuş qəsdən geniş alətdir. O, HA-MCP parametrlərini
-      dəyişdirmək daxil olmaqla, administratorun Home Assistant interfeysində edə
-      biləcəyi demək olar ki, hər şeyi edə bilər. O, nəzarətsiz istifadə üçün nəzərdə
-      tutulmayıb. Məlum məhdudiyyətlər üçün docs/beta.md faylına baxın.'
+      və qüvvəyə minməsi üçün yenidən başladılmasını tələb edir. Daxili alət sorğunu
+      yerinə yetirə bilmədikdə süni intellekt köməkçilərinə xüsusi Python alətləri
+      yaratmağa, işlətməyə, saxlamağa və silməyə imkan verən ha_manage_custom_tool
+      alətini aktivləşdirir. Kod öz fayl sisteminə və ya şəbəkə girişinə malik olmayan
+      məhdud, təhlükəsiz sandbox mühitində işləyir. Alətlərin özləri HA-MCP-nin özünün
+      HA REST API-yə (api_get/api_post), WebSocket əmrlərinə (ws_send) və mövcud MCP
+      alətlərinə (call_tool) malik olduğu eyni giriş hüquqlarına malikdir və saxlanılmış
+      aləti silə bilər (delete_saved_tool). Saxlanılmış alətlər standart olaraq yadda
+      saxlanılır (tətbiqdə /data/saved_tools.json ünvanına və prosesdaxili server
+      üçün Home Assistant konfiqurasiya qovluğunda .ha_mcp/saved_tools.json ünvanına)
+      və qoşula bilən istənilən klient üçün görünəndir. XƏBƏRDARLIQ: Bu alət qəsdən
+      genişdir və qaçış люк (escape hatch) kimi işləmək üçün nəzərdə tutulub. O, administratorun
+      Home Assistant UI-də edə biləcəyi bir çox şeyləri, o cümlədən HA-MCP parametrlərini
+      dəyişdirməyi edə bilər. Nəzarətsiz istifadə üçün nəzərdə tutulmayıb. Məlum məhdudiyyətlər
+      üçün docs/beta.md faylına baxın.'
   enable_dashboard_screenshot:
     name: İdarə panelinin ekran görüntüsü rejimini aktivləşdir (beta)
     description: 'Beta xüsusiyyət — standart olaraq söndürülüb. Süni intellekt köməkçilərinin

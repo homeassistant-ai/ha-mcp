@@ -223,19 +223,21 @@ configuration:
       dílčí příznak za běhu ignorován bez ohledu na svou hodnotu.'
   enable_code_mode:
     name: Povolit sandbox vlastních nástrojů (beta)
-    description: 'Beta funkce: vyžaduje zapnutý hlavní přepínač „Enable beta features“
+    description: 'Beta funkce: vyžaduje zapnutý hlavní přepínač "Enable beta features"
       a restart, aby se projevila. Povoluje nástroj ha_manage_custom_tool, který umožňuje
-      AI asistentům vytvářet, spouštět, ukládat a mazat vlastní nástroje v jazyce
-      Python, když požadavek nezvládne žádný vestavěný nástroj. Kód běží v omezeném,
-      zabezpečeném sandboxu bez vlastního přístupu k souborovému systému nebo síti.
-      Samotné nástroje mají stejný přístup, jaký má samotný HA-MCP k HA REST API (api_get/api_post),
+      AI asistentům vytvářet, spouštět, ukládat a mazat vlastní nástroje v Pythonu,
+      když požadavek nezvládne žádný vestavěný nástroj. Kód běží v omezeném, zabezpečeném
+      sandboxu bez vlastního přístupu k souborovému systému nebo síti. Samotné nástroje
+      mají stejný přístup, jaký má samotný HA-MCP k REST API Home Assistant (api_get/api_post),
       příkazům WebSocket (ws_send) a existujícím nástrojům MCP (call_tool), a mohou
       odstranit uložený nástroj (delete_saved_tool). Uložené nástroje se ve výchozím
-      nastavení ukládají do /data/saved_tools.json a jsou viditelné pro každého klienta,
-      který se může připojit. VAROVÁNÍ: Tento nástroj je záměrně široký a je navržen
-      tak, aby fungoval jako únikový východ. Dokáže téměř cokoliv, co správce může
-      provést v rozhraní Home Assistant, včetně změny nastavení HA-MCP. Není určen
-      k použití bez dozoru. Známá omezení naleznete v docs/beta.md.'
+      nastavení ukládají (do /data/saved_tools.json v aplikaci a do .ha_mcp/saved_tools.json
+      v konfiguračním adresáři Home Assistant pro server běžící v procesu) a jsou
+      viditelné pro každého klienta, který se může připojit. VAROVÁNÍ: Tento nástroj
+      je záměrně široký a je zamýšlen tak, aby fungoval jako úniková cesta. Může dělat
+      téměř cokoliv, co může správce dělat v uživatelském rozhraní Home Assistant,
+      včetně změny nastavení HA-MCP. Není určen k použití bez dozoru. Známá omezení
+      naleznete v docs/beta.md.'
   enable_dashboard_screenshot:
     name: Povolit režim snímání obrazovky dashboardu (beta)
     description: 'BETA funkce — ve výchozím nastavení zakázána. Přidává nástroj ha_get_dashboard_screenshot

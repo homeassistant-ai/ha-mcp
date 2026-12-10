@@ -228,21 +228,23 @@ configuration:
       olarak çalışma zamanında yok sayılır.'
   enable_code_mode:
     name: Özel araç korumalı alanını etkinleştir (beta)
-    description: 'Beta özelliği: ana "Beta özelliklerini etkinleştir" anahtarının
-      açık olmasını ve etkili olması için yeniden başlatmayı gerektirir. Yerleşik
-      hiçbir aracın isteği karşılayamadığı durumlarda yapay zeka asistanlarının özel
+    description: 'Beta özelliği: "Beta özelliklerini etkinleştir" ana anahtarının
+      açık olmasını ve değişikliklerin geçerli olması için yeniden başlatma gerektirir.
+      Yerleşik hiçbir araç isteği karşılayamadığında yapay zeka asistanlarının özel
       Python araçları oluşturmasına, çalıştırmasına, kaydetmesine ve silmesine olanak
       tanıyan ha_manage_custom_tool aracını etkinleştirir. Kod, kendi dosya sistemi
       veya ağ erişimi olmayan, sınırlı ve güvenli bir korumalı alanda (sandbox) çalışır.
-      Araçların kendisi, HA-MCP''nin HA REST API''sine (api_get/api_post), WebSocket
+      Araçların kendisi, HA-MCP''nin HA REST API''ye (api_get/api_post), WebSocket
       komutlarına (ws_send) ve mevcut MCP araçlarına (call_tool) sahip olduğu erişimin
       aynısına sahiptir ve kaydedilmiş bir aracı silebilir (delete_saved_tool). Kaydedilen
-      araçlar varsayılan olarak /data/saved_tools.json konumunda kalıcı olur ve bağlanabilen
-      tüm istemciler tarafından görülebilir. UYARI: Bu araç, bir kaçış kapısı olarak
-      çalışması amaçlanan, bilinçli olarak geniş kapsamlıdır. HA-MCP ayarlarını değiştirmek
-      dahil, bir yöneticinin Home Assistant arayüzünde yapabileceği hemen her şeyi
-      yapabilir. Gözetimsiz olarak kullanılması amaçlanmamıştır. Bilinen sınırlamalar
-      için docs/beta.md dosyasına bakın.'
+      araçlar varsayılan olarak kalıcıdır (uygulamadaki /data/saved_tools.json dosyasına
+      ve süreç içi sunucu için Home Assistant yapılandırma dizinindeki .ha_mcp/saved_tools.json
+      dosyasına) ve bağlanabilen tüm istemciler tarafından görülebilir. UYARI: Bu
+      araç, bir kaçış kapısı (escape hatch) olarak çalışmak üzere tasarlanmış olup
+      bilerek geniş kapsamlıdır. HA-MCP ayarlarını değiştirmek dahil, bir yöneticinin
+      Home Assistant UI içinde yapabileceği hemen her şeyi yapabilir. Gözetimsiz olarak
+      kullanılmak üzere tasarlanmamıştır. Bilinen sınırlamalar için docs/beta.md dosyasına
+      bakın.'
   enable_dashboard_screenshot:
     name: Pano ekran görüntüsü modunu etkinleştir (beta)
     description: 'Beta özelliği — varsayılan olarak devre dışıdır. Yapay zeka asistanlarının

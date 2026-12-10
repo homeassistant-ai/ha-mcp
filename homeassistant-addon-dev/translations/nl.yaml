@@ -231,20 +231,21 @@ configuration:
       de waarde hiervan.'
   enable_code_mode:
     name: Aangepaste tool-sandbox inschakelen (bèta)
-    description: 'Bètafunctie: vereist dat de hoofdschakelaar "Enable beta features"
-      is ingeschakeld en een herstart om van kracht te worden. Schakelt de tool ha_manage_custom_tool
-      in, waarmee AI-assistenten aangepaste Python-tools kunnen maken, uitvoeren,
-      opslaan en verwijderen wanneer geen enkele ingebouwde tool het verzoek kan verwerken.
-      De code wordt uitgevoerd in een beperkte, veilige sandbox zonder eigen bestands-
-      of netwerktoegang. De tools zelf hebben dezelfde toegang die HA-MCP zelf heeft
-      tot de HA REST API (api_get/api_post), WebSocket-commando''s (ws_send) en bestaande
-      MCP-tools (call_tool), en kunnen een opgeslagen tool verwijderen (delete_saved_tool).
-      Opgeslagen tools worden standaard bewaard in /data/saved_tools.json en zijn
-      zichtbaar voor elke client die verbinding kan maken. WAARSCHUWING: Deze tool
-      is bewust breed opgezet en bedoeld om te werken als een nooduitgang. Deze kan
-      bijna alles doen wat een beheerder kan doen in de Home Assistant-gebruikersinterface,
-      inclusief het wijzigen van HA-MCP-instellingen. Het is niet bedoeld om onbeheerd
-      te worden gebruikt. Zie docs/beta.md voor bekende beperkingen.'
+    description: 'Bètafunctie: vereist dat de hoofdoptie "Bètafuncties inschakelen"
+      aan staat en dat de toepassing wordt herstart om te werken. Schakelt de ha_manage_custom_tool
+      tool in, waarmee AI-assistenten aangepaste Python-tools kunnen maken, uitvoeren,
+      opslaan en verwijderen wanneer geen enkele ingebouwde tool het verzoek kan afhandelen.
+      De code wordt uitgevoerd in een beperkte, veilige sandbox zonder eigen toegang
+      tot het bestandssysteem of netwerk. De tools zelf hebben dezelfde toegang tot
+      de HA REST API (api_get/api_post), WebSocket-commando''s (ws_send) en bestaande
+      MCP-tools (call_tool) die HA-MCP zelf heeft, en kunnen een opgeslagen tool verwijderen
+      (delete_saved_tool). Opgeslagen tools blijven standaard behouden (naar /data/saved_tools.json
+      in de app, en naar .ha_mcp/saved_tools.json in de Home Assistant-configuratiemap
+      voor de in-process server) en zijn zichtbaar voor elke client die verbinding
+      kan maken. WAARSCHUWING: Deze tool is bewust breed opgezet en bedoeld als ontsnappingsroute.
+      Deze kan bijna alles wat een beheerder kan doen in de Home Assistant UI, inclusief
+      het wijzigen van HA-MCP-instellingen. Deze is niet bedoeld om onbeheerd te worden
+      gebruikt. Zie docs/beta.md voor bekende beperkingen.'
   enable_dashboard_screenshot:
     name: Dashboard-screenshotmodus inschakelen (bèta)
     description: 'Bètafunctie — standaard uitgeschakeld. Voegt de ha_get_dashboard_screenshot-tool
