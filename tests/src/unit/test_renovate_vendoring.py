@@ -20,9 +20,7 @@ _FASTMCP_COMMAND = (
 _LOCK_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock"
 _PIN_SYNC_COMMAND = "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py"
 _CAPS_SYNC_COMMAND = "uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py"
-_BUNDLE_COMMAND = (
-    "uv run --no-project --with packaging python -I scripts/bundle_component.py"
-)
+_BUNDLE_COMMAND = "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
 
 
 class _Hook(NamedTuple):
@@ -212,7 +210,12 @@ def test_core_bump_syncs_integration_pins_before_it_locks() -> None:
         if _PIN_SYNC_COMMAND in rule.get("postUpgradeTasks", {}).get("commands", [])
     )
     commands = tasks["commands"]
-    assert commands == [_PIN_SYNC_COMMAND, "uv lock", _LOCK_SYNC_COMMAND, _BUNDLE_COMMAND]
+    assert commands == [
+        _PIN_SYNC_COMMAND,
+        "uv lock",
+        _LOCK_SYNC_COMMAND,
+        _BUNDLE_COMMAND,
+    ]
     assert {
         "pyproject.toml",
         ".github/dependabot.yml",

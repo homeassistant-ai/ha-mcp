@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import yaml
 from packaging.tags import compatible_tags, cpython_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
@@ -130,15 +131,26 @@ def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
         | SHARED_BOUNDARIES
     )
     wheels = locked_wheels(shared)
-    # Monty's separate ignore documents the HA-MCP API pin it protects.
     names = {canonicalize_name(Path(path).name.split("-")[0]) for path in wheels}
     dependabot = ROOT / ".github/dependabot.yml"
     original = dependabot.read_text(encoding="utf-8")
     sync = runpy.run_path(str(ROOT / "scripts/sync_dev_integration_pins.py"))
+    markers = ("# component-wheels:start", "# component-wheels:end")
+    outside = sync["replace_block"](original, [], markers)
+    root_uv = next(
+        entry
+        for entry in yaml.safe_load(outside)["updates"]
+        if entry["package-ecosystem"] == "uv" and entry.get("directory") == "/"
+    )
+    for rule in root_uv.get("ignore", []):
+        name = canonicalize_name(rule["dependency-name"])
+        if name in names and rule.keys() != {"dependency-name"}:
+            raise ValueError(
+                f"Bundled dependency {name} has a partial Dependabot ignore"
+            )
+        names.discard(name)
     updated = sync["replace_block"](
-        original,
-        [f'- dependency-name: "{name}"' for name in sorted(names - {"pydantic-monty"})],
-        ("# component-wheels:start", "# component-wheels:end"),
+        outside, [f'- dependency-name: "{name}"' for name in sorted(names)], markers
     )
     if check and original != updated:
         raise SystemExit("Stale Dependabot component wheel ignores")

@@ -4,11 +4,22 @@ from __future__ import annotations
 
 import json
 import posixpath
+from collections import Counter
 from pathlib import Path
 
 import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_each_dependabot_ignore_list_has_unique_dependency_names() -> None:
+    updates = yaml.safe_load((_REPO_ROOT / ".github/dependabot.yml").read_text())[
+        "updates"
+    ]
+    for entry in updates:
+        counts = Counter(rule["dependency-name"] for rule in entry.get("ignore", []))
+        duplicates = sorted(name for name, count in counts.items() if count > 1)
+        assert not duplicates, (entry["package-ecosystem"], duplicates)
 
 
 def _renovate_pip_requirements_dirs() -> set[str]:

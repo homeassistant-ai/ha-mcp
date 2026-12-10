@@ -31,7 +31,7 @@ const scannerEnv = workflow.jobs.renovate.steps.find(
   (step) => step.name === 'Self-hosted Renovate'
 ).env;
 const allowedCommands = JSON.parse(scannerEnv.RENOVATE_ALLOWED_COMMANDS);
-const bundleCommand = 'uv run --no-project --with packaging python -I scripts/bundle_component.py';
+const bundleCommand = 'uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py';
 const pinFile = 'src/ha_mcp/_vendor/requirements.txt';
 const wheelFile = 'custom_components/ha_mcp_tools/bundle/wheels.json';
 const probeWheel = 'custom_components/ha_mcp_tools/bundle/' + JSON.parse(

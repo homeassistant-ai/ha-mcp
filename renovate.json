@@ -159,7 +159,7 @@
       "postUpgradeTasks": {
         "commands": [
           "uv lock --upgrade-package={{{depName}}}=={{{newValue}}}",
-          "uv run --no-project --with packaging python -I scripts/bundle_component.py"
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": ["uv.lock", ".github/dependabot.yml", "custom_components/ha_mcp_tools/bundle/**"],
         "executionMode": "update",
@@ -201,7 +201,7 @@
       "postUpgradeTasks": {
         "commands": [
           "python3 -I scripts/vendor_websockets.py",
-          "uv run --no-project --with packaging python -I scripts/bundle_component.py"
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
           "src/ha_mcp/_vendor/websockets/**",
@@ -239,7 +239,7 @@
         "commands": [
           "uv run --no-project --with packaging python -I scripts/vendor_fastmcp.py",
           "uv lock",
-          "uv run --no-project --with packaging python -I scripts/bundle_component.py"
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
           "src/ha_mcp/_vendor/fastmcp/**",
@@ -299,7 +299,7 @@
           "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py",
           "uv lock",
           "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock",
-          "uv run --no-project --with packaging python -I scripts/bundle_component.py"
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
           "pyproject.toml",
@@ -335,7 +335,7 @@
       "postUpgradeTasks": {
         "commands": [
           "uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py",
-          "uv run --no-project --with packaging python -I scripts/bundle_component.py"
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
           "pyproject.toml",
@@ -365,7 +365,7 @@
       "postUpgradeTasks": {
         "commands": [
           "uv lock",
-          "uv run --no-project --with packaging python -I scripts/bundle_component.py"
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
           "uv.lock",
