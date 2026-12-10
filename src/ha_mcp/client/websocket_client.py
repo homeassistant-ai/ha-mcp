@@ -41,6 +41,10 @@ from .websocket_collect import CommandCollectingMixin, command_reply
 from .websocket_state import WebSocketConnectionState
 
 logger = logging.getLogger(__name__)
+# The vendored websockets client logs raw frames and the handshake headers (the
+# token included) at DEBUG, past the masking below; its logger stays at INFO.
+_WIRE_LOGGER = logging.getLogger(f"{__name__}.wire")
+_WIRE_LOGGER.setLevel(logging.INFO)
 
 # Matches the Supervisor's own Core-connection receive limit
 # (MAX_MESSAGE_SIZE_FROM_CORE in home-assistant/supervisor, see supervisor
@@ -82,11 +86,11 @@ DEFAULT_COMMAND_WAIT_TIMEOUT = 30.0
 
 # Field names whose value must never reach the log, matched case-insensitively
 # wherever they appear in a logged frame: the approval PIN of the approval-response
-# event (issue #2502), and the user's words that Assist's intent-start and stt-end
-# echo (the typed sentence, or the transcript of a spoken one).
+# event (issue #2502), an app's ingress session, and the user's words that Assist's
+# intent-start and stt-end echo (the typed sentence, or a spoken one's transcript).
 # Debug lines print whole frames, so without this, turning on debug logging would
-# write either into Home Assistant's log in clear text.
-_REDACTED_LOG_FIELDS = frozenset({"pin", "intent_input", "stt_output"})
+# write any of them into Home Assistant's log in clear text.
+_REDACTED_LOG_FIELDS = frozenset({"pin", "session", "intent_input", "stt_output"})
 _REDACTED_PLACEHOLDER = "<redacted>"
 
 
@@ -228,6 +232,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                 additional_headers={"Authorization": f"Bearer {self.token}"},
                 ssl=ssl_ctx,
                 max_size=MAX_WS_MESSAGE_BYTES,
+                logger=_WIRE_LOGGER,
             )
             self._state.mark_connected()
 
@@ -1136,9 +1141,9 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         return self._state.is_ready
 
     @property
-    def has_subscriptions(self) -> bool:
-        """Whether a caller still listens on this connection."""
-        return self._state.has_subscriptions
+    def in_use(self) -> bool:
+        """Whether a caller still listens on, or awaits a reply over, this connection."""
+        return self._state.in_use
 
     @property
     def last_connect_error(self) -> str | None:
@@ -1186,7 +1191,7 @@ class WebSocketManager:
     Maintains a pool of WebSocket connections keyed by (url, token) so that
     multiple OAuth users can have concurrent connections without interfering
     with each other.  The pool is bounded to ``MAX_POOL_SIZE`` entries; when
-    this limit is exceeded the least-recently-used idle connection is evicted.
+    this limit is exceeded, least-recently-used idle connections are evicted.
     """
 
     _instance = None
@@ -1454,31 +1459,26 @@ class WebSocketManager:
             return client
 
     async def _evict_lru_if_needed(self, keep: str) -> None:
-        """Evict the least-recently-used idle connection if pool exceeds limit."""
-        # ``keep`` is the one just handed out, and one with a subscription stays
-        # even over the limit: closing it would end a stream its caller reads.
-        idle = [
-            k for k, c in self._clients.items() if k != keep and not c.has_subscriptions
-        ]
-        if len(self._clients) <= MAX_POOL_SIZE or not idle:
-            return
-        oldest_key = min(idle, key=lambda k: self._last_used[k])
-        stale = self._clients.pop(oldest_key)
-        self._last_used.pop(oldest_key, None)
-        try:
-            await stale.disconnect()
-        except asyncio.CancelledError:
-            # The caller itself was cancelled mid-eviction: propagate.
-            # Eviction runs after the fresh client was pooled, so a
-            # swallow here would hand a connected client back to a
-            # cancelled caller (mirror of the stale-replacement clause
-            # in get_client).
-            raise
-        except OSError, RuntimeError:
-            logger.warning(
-                "Error disconnecting evicted WebSocket client",
-                exc_info=True,
-            )
+        """Evict least-recently-used idle connections until the pool fits its limit."""
+        # ``keep`` is the one just handed out, and one in use stays even over the
+        # limit: closing it would fail a reply or end a stream its caller awaits.
+        while len(self._clients) > MAX_POOL_SIZE and (
+            idle := [k for k, c in self._clients.items() if k != keep and not c.in_use]
+        ):
+            oldest_key = min(idle, key=lambda k: self._last_used[k])
+            stale = self._clients.pop(oldest_key)
+            self._last_used.pop(oldest_key, None)
+            try:
+                await stale.disconnect()
+            except asyncio.CancelledError:
+                # A cancelled caller must not get the freshly pooled client back
+                # (as in get_client's stale-replacement clause): propagate.
+                raise
+            except OSError, RuntimeError:
+                logger.warning(
+                    "Error disconnecting evicted WebSocket client",
+                    exc_info=True,
+                )
 
     async def disconnect(self) -> None:
         """Disconnect all WebSocket clients."""

@@ -116,6 +116,28 @@ async def test_the_words_of_an_assist_run_stay_out_of_the_debug_log(
     }
 
 
+async def test_debug_logging_everywhere_still_logs_only_the_masked_copy(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``LOG_LEVEL=DEBUG`` sets the root logger, which the vendored websockets
+    client would follow: it logs the handshake headers, the token among them,
+    and a preview of every raw frame, past the masking above."""
+    caplog.set_level(logging.DEBUG)
+    data = {"intent_input": "unlock the side door"}
+
+    dispatched, logged = await _dispatched_and_logged(hass, core_client, caplog, data)
+
+    assert dispatched == data
+    assert logged
+    # Core runs in this process too; its own log is Home Assistant's to configure.
+    ours = [r for r in caplog.records if not r.name.startswith("homeassistant")]
+    text = "\n".join(record.getMessage() for record in ours)
+    assert core_client.token not in text
+    assert not [r for r in ours if r.msg in ("< %s", "> %s")]
+
+
 async def test_a_connect_cancelled_during_login_closes_socket_and_reader(
     core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

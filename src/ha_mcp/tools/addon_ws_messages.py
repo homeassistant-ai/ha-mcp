@@ -6,6 +6,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import logging
 import re
 import ssl
 import time
@@ -25,6 +26,11 @@ from ..utils.python_sandbox import (
 )
 from .coercion import ANSI_ESCAPE_RE
 from .helpers import raise_tool_error
+
+# The vendored websockets client logs its handshake headers, the ingress session
+# cookie among them, at DEBUG; its logger stays at INFO, as in websocket_client.
+_WIRE_LOGGER = logging.getLogger(f"{__name__}.wire")
+_WIRE_LOGGER.setLevel(logging.INFO)
 
 # Maximum response size to return from app (add-on) API calls (50 KB); a
 # WebSocket session also stops collecting at this many bytes.
@@ -545,6 +551,7 @@ async def run_ws_session(
         open_timeout=10,
         close_timeout=5,
         ssl=ssl_context,
+        logger=_WIRE_LOGGER,
     ) as ws:
         limits = _Limits(call.collection_cap, call.timeout, call.wait_for_close, start)
         first = [call.body] if call.body is not None else pending[:1]

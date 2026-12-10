@@ -68,6 +68,9 @@ class TestAssistPipeline:
                     "ha_set_entity",
                     {"entity_id": entity_id, "expose_to": {"conversation": True}},
                 )
+                preferred = await mcp.call_tool_success(
+                    "ha_manage_pipeline", {"action": "get"}
+                )
 
             # The new exposure reaches the conversation agent asynchronously, so
             # a sentence sent right away can still come back unmatched. Retry
@@ -88,6 +91,8 @@ class TestAssistPipeline:
                 await asyncio.sleep(1)
 
             assert data["response_type"] == "action_done", f"Intent not run: {data}"
+            # The pipeline route, not a direct conversation call, answered.
+            assert data["pipeline_id"] == preferred["pipeline"]["id"]
             assert data["service_calls"]["success"], f"No target reported: {data}"
             assert entity_id in {
                 target.get("id") for target in data["service_calls"]["success"]
@@ -136,3 +141,32 @@ class TestAssistPipeline:
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
         assert data["ha_error_code"] == "invalid_format"
         assert after["pipeline"] == before["pipeline"]
+
+    async def test_update_writes_a_native_field_through(self, mcp_client):
+        """A field Core accepts reaches the stored pipeline unchanged."""
+        async with MCPAssertions(mcp_client) as mcp:
+            created = await mcp.call_tool_success(
+                "ha_manage_pipeline",
+                {"action": "create", "config": {"name": "E2E update probe"}},
+            )
+            pipeline_id = created["pipeline_id"]
+            try:
+                await mcp.call_tool_success(
+                    "ha_manage_pipeline",
+                    {
+                        "action": "update",
+                        "pipeline_id": pipeline_id,
+                        "config": {"name": "E2E update probe renamed"},
+                    },
+                )
+                after = await mcp.call_tool_success(
+                    "ha_manage_pipeline", {"action": "get", "pipeline_id": pipeline_id}
+                )
+            finally:
+                await safe_call_tool(
+                    mcp_client,
+                    "ha_manage_pipeline",
+                    {"action": "delete", "pipeline_id": pipeline_id},
+                )
+
+        assert after["pipeline"]["name"] == "E2E update probe renamed"

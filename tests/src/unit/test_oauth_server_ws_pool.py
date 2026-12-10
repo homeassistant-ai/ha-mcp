@@ -6,6 +6,7 @@ holds a connection per token and must never hand one user's to another.
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -16,6 +17,8 @@ from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import websocket_manager
 from ha_mcp.config import get_global_settings
+
+from ._ws_transport import HELD_SCRIPT, close_gate, open_gate, until
 
 
 async def long_lived_token(hass: HomeAssistant, name: str) -> str:
@@ -91,6 +94,63 @@ async def test_a_full_pool_keeps_the_connections_a_caller_listens_on(
     fourth = await websocket_manager.get_client(url=url, token=tokens[3])
 
     assert listening.is_connected
+    assert third.is_connected
+    assert fourth.is_connected
+
+
+async def test_a_full_pool_keeps_a_connection_awaiting_a_reply(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Closing it would fail the command its caller is waiting on."""
+    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
+    url = core_client.base_url
+    tokens = [core_client.token] + [
+        await long_lived_token(hass, name) for name in ("second", "third")
+    ]
+    close_gate(hass)
+    try:
+        waiting = await websocket_manager.get_client(url=url, token=tokens[0])
+        reply = asyncio.create_task(
+            waiting.send_command("execute_script", sequence=HELD_SCRIPT)
+        )
+        await until(lambda: waiting.in_use)
+        idle = await websocket_manager.get_client(url=url, token=tokens[1])
+        await websocket_manager.get_client(url=url, token=tokens[2])
+
+        assert not idle.is_connected
+    finally:
+        await open_gate(hass)
+    assert (await reply)["success"] is True
+
+
+async def test_a_pool_over_its_limit_trims_back_once_connections_are_idle(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two listeners push it over; once they stop, the next new connection
+    closes both, not one."""
+    monkeypatch.setattr(websocket_client, "MAX_POOL_SIZE", 2)
+    url = core_client.base_url
+    tokens = [core_client.token] + [
+        await long_lived_token(hass, name) for name in ("second", "third", "fourth")
+    ]
+    subscribed = []
+    for token in tokens[:2]:
+        listener = await websocket_manager.get_client(url=url, token=token)
+        subscription, _ = await listener.subscribe_command(
+            "subscribe_events", event_type="state_changed"
+        )
+        subscribed.append((listener, subscription))
+    third = await websocket_manager.get_client(url=url, token=tokens[2])
+    for listener, subscription in subscribed:
+        await listener.release_subscription(subscription)
+
+    fourth = await websocket_manager.get_client(url=url, token=tokens[3])
+
+    assert not any(listener.is_connected for listener, _ in subscribed)
     assert third.is_connected
     assert fourth.is_connected
 
