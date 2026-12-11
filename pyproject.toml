@@ -126,7 +126,7 @@ dependencies = [
     "more-itertools<=11.2.1",
     "opentelemetry-api<=1.46.1",
     "packaging<=26.4",
-    "platformdirs<=4.14.9",
+    "platformdirs<=4.14.10",
     "psutil<=7.2.2",
     "pycparser<=3.12; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'",
     "pydantic-settings<=2.16.4",
@@ -500,9 +500,9 @@ dev = [
     # --sync-lock). Both stay on the Core version of the
     # e2e image (tests/test_constants.py); Renovate bumps all three together.
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "homeassistant==2026.12.1",
+    "homeassistant==2026.12.2",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "pytest-homeassistant==2026.12.1",
+    "pytest-homeassistant==2026.12.2",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not
