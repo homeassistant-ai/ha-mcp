@@ -536,7 +536,8 @@ async def _refusal_suggestions(
         code is ErrorCode.VALIDATION_INVALID_PARAMETER
         or result.get("error_code") == "unknown_command"
     )
-    if where_to_look and (bad_request or code is ErrorCode.RESOURCE_NOT_FOUND):
+    not_found = code in (ErrorCode.RESOURCE_NOT_FOUND, ErrorCode.SERVICE_NOT_FOUND)
+    if where_to_look and (bad_request or not_found):
         return await where_to_look()
     return [list_suggestion] if bad_request else None
 

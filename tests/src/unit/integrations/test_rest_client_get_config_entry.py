@@ -32,7 +32,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 
-_REST_LOGGER = "ha_mcp.client.rest_client"
+_REST_LOGGER = "ha_mcp.client.ws_command"
 
 
 @pytest.fixture
