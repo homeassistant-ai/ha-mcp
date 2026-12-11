@@ -1800,7 +1800,11 @@ class HomeAssistantClient:
         )
 
     async def _handle_render_template(
-        self, ws_client: Any, message: dict[str, Any]
+        self,
+        ws_client: Any,
+        message: dict[str, Any],
+        *,
+        raise_local: bool = False,
     ) -> dict[str, Any]:
         """Render a template, keeping the errors and warnings HA reports.
 
@@ -1864,8 +1868,11 @@ class HomeAssistantClient:
                 # used to hide (#1947).
                 raise
             # Neither Home Assistant's answer nor a dead transport: a fault on
-            # this side. Flagged so the tool does not present it as an error
-            # in the caller's template.
+            # this side. ``raise_local`` lets it propagate as itself; otherwise
+            # it is flagged so the tool does not present it as an error in the
+            # caller's template.
+            if raise_local:
+                raise
             logger.exception("render_template failed on the client side")
             return {
                 "success": False,
