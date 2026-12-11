@@ -57,6 +57,19 @@ from .transport_errors import is_ssl_error, redirect_refusal
 logger = logging.getLogger(__name__)
 
 # How long past a render's own timeout the client waits for Core's verdict.
+# The exceptions other modules import from here.
+__all__ = [
+    "HomeAssistantAdminRequiredError",
+    "HomeAssistantAPIError",
+    "HomeAssistantAuthError",
+    "HomeAssistantClient",
+    "HomeAssistantCommandError",
+    "HomeAssistantCommandNotSent",
+    "HomeAssistantCommandTimeout",
+    "HomeAssistantConnectionError",
+    "HomeAssistantError",
+]
+
 RENDER_VERDICT_GRACE_S = 2.0
 
 # Transient gateway statuses from a reverse proxy / Supervisor ingress — HA Core
