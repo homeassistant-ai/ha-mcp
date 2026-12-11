@@ -511,8 +511,10 @@ class TestCheckUpdates:
         ("message", "pending"),
         [
             (
-                "'StoreManager.reload' blocked from execution, supervisor needs "
-                "to be updated first",
+                (
+                    "'StoreManager.reload' blocked from execution, supervisor needs "
+                    "to be updated first"
+                ),
                 True,
             ),
             ("failed to update app core_mosquitto on supervisor", False),

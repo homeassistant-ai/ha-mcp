@@ -282,6 +282,8 @@ def test_advice_does_not_rename_options_with_different_semantics(
     warnings = definitions.validate({"views": [{"cards": cards}]})
 
     assert [w for w in warnings if "not listed" in w] == [
-        f"views[0].cards[0] ({card_type}): editor schema advisory; runtime "
-        f"support may differ: '{key}' is not listed in the {card_type} editor schema"
+        (
+            f"views[0].cards[0] ({card_type}): editor schema advisory; runtime "
+            f"support may differ: '{key}' is not listed in the {card_type} editor schema"
+        )
     ]

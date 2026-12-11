@@ -40,8 +40,10 @@ _ERROR_CODES = {
 }
 
 _NOT_AVAILABLE = [
-    "Check Settings > Devices & services > Marketplace and the Home Assistant "
-    "log for why the Marketplace is not loaded.",
+    (
+        "Check Settings > Devices & services > Marketplace and the Home Assistant "
+        "log for why the Marketplace is not loaded."
+    ),
 ]
 
 # Core's message is already user-facing; each suggestion adds the next step.
@@ -51,48 +53,66 @@ _SUGGESTIONS = {
     # Core keeps the acceptance per user, and the server's user is often one
     # nobody logs in as (Supervisor for the app), so the UI cannot reach it.
     "warning_not_accepted": [
-        "The Marketplace's first-run warning is accepted per user, and the user "
-        "this server connects as has not accepted it (an acceptance in the UI "
-        "under another account does not count). Ask the user whether they have "
-        "read the warning in Settings > Marketplace and accept it; if they do, "
-        "call ha_manage_hacs(action='accept_warning', confirm=True) and retry.",
+        (
+            "The Marketplace's first-run warning is accepted per user, and the user "
+            "this server connects as has not accepted it (an acceptance in the UI "
+            "under another account does not count). Ask the user whether they have "
+            "read the warning in Settings > Marketplace and accept it; if they do, "
+            "call ha_manage_hacs(action='accept_warning', confirm=True) and retry."
+        ),
     ],
     "github_not_connected": [
-        "Connect a GitHub account: ha_manage_hacs(action='connect_github') "
-        "runs the sign-in one step per call and returns the code the user "
-        "enters on GitHub. Retry afterwards.",
+        (
+            "Connect a GitHub account: ha_manage_hacs(action='connect_github') "
+            "runs the sign-in one step per call and returns the code the user "
+            "enters on GitHub. Retry afterwards."
+        ),
     ],
     "github_rate_limited": [
-        "GitHub's anonymous rate limit ran out; wait and retry, or connect a "
-        "GitHub account (ha_manage_hacs(action='connect_github')) to raise it.",
+        (
+            "GitHub's anonymous rate limit ran out; wait and retry, or connect a "
+            "GitHub account (ha_manage_hacs(action='connect_github')) to raise it."
+        ),
     ],
     "replaces_built_in": [
-        "This repository replaces a built-in integration of the same domain. "
-        "Ask the user to confirm, then retry with confirm_replace_built_in=True.",
+        (
+            "This repository replaces a built-in integration of the same domain. "
+            "Ask the user to confirm, then retry with confirm_replace_built_in=True."
+        ),
     ],
     "repository_in_use": [
-        "Its config entries must go first: list them with "
-        "ha_get_integration(domain=...), and once the user agrees delete them "
-        "with ha_remove_helpers_integrations, then retry.",
+        (
+            "Its config entries must go first: list them with "
+            "ha_get_integration(domain=...), and once the user agrees delete them "
+            "with ha_remove_helpers_integrations, then retry."
+        ),
     ],
     "repository_not_installed": [
-        "ha_get_hacs_info(action='search', installed_only=True) lists the "
-        "installed repositories.",
+        (
+            "ha_get_hacs_info(action='search', installed_only=True) lists the "
+            "installed repositories."
+        ),
     ],
     "repository_installed": [
         "Uninstall it first with ha_manage_hacs(action='remove'), then retry.",
     ],
     "repository_busy": [
-        "Read its state with ha_get_hacs_info(action='info') and retry once "
-        "the install has finished.",
+        (
+            "Read its state with ha_get_hacs_info(action='info') and retry once "
+            "the install has finished."
+        ),
     ],
     "repository_exists": [
-        "It is listed already: find its id with "
-        "ha_get_hacs_info(action='search', query='<owner/repo>').",
+        (
+            "It is listed already: find its id with "
+            "ha_get_hacs_info(action='search', query='<owner/repo>')."
+        ),
     ],
     "app_repository": [
-        "An app (add-on) repository is registered with "
-        "ha_manage_app(action='add_repository', repository='<URL>').",
+        (
+            "An app (add-on) repository is registered with "
+            "ha_manage_app(action='add_repository', repository='<URL>')."
+        ),
     ],
     "github_failed": [
         "The message carries GitHub's answer. ha_get_hacs_info(action='search') "
@@ -109,9 +129,11 @@ _SUGGESTIONS = {
         "repository takes 'owner/repo' or the repository's GitHub URL.",
     ],
     "invalid_category": [
-        "ha_get_hacs_info(action='detect', repository=...) names the "
-        "categories a repository fits; search's store.categories lists the "
-        "Marketplace's.",
+        (
+            "ha_get_hacs_info(action='detect', repository=...) names the "
+            "categories a repository fits; search's store.categories lists the "
+            "Marketplace's."
+        ),
     ],
 }
 
@@ -122,8 +144,10 @@ _DEFAULT_SUGGESTIONS = {
     ],
     ErrorCode.COMPONENT_NOT_INSTALLED: _NOT_AVAILABLE,
     ErrorCode.SERVICE_CALL_FAILED: [
-        "The message is Core's own reason. ha_get_hacs_info(action='search') "
-        "shows the Marketplace's state in its store block.",
+        (
+            "The message is Core's own reason. ha_get_hacs_info(action='search') "
+            "shows the Marketplace's state in its store block."
+        ),
     ],
 }
 
@@ -189,12 +213,16 @@ def _owned_directory_suggestions(owner: str) -> list[str]:
     """The store refused an install because another installed record owns the
     integration's directory: the owner is the record to install or update."""
     return [
-        f"{owner} already provides this integration. Update or reinstall it "
-        f'there: ha_manage_hacs(action="download", repository_id="{owner}").',
-        "To switch repositories instead, uninstall the owner first; the store "
-        "refuses that while any of the integration's config entries exist, so "
-        "ask the user before deleting entries under Settings > Devices & "
-        "services.",
+        (
+            f"{owner} already provides this integration. Update or reinstall it "
+            f'there: ha_manage_hacs(action="download", repository_id="{owner}").'
+        ),
+        (
+            "To switch repositories instead, uninstall the owner first; the store "
+            "refuses that while any of the integration's config entries exist, so "
+            "ask the user before deleting entries under Settings > Devices & "
+            "services."
+        ),
     ]
 
 

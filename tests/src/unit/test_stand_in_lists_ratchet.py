@@ -570,9 +570,11 @@ def test_a_listed_file_the_pull_request_changes_must_be_converted(
     repo = _pull_request(tmp_path, {_OLD: "print()\n"})
 
     assert ratchet.problems_since(repo, "HEAD") == [
-        f"{_OLD} changed but is still on no-hand-made-core-replies, "
-        f"pyproject.toml (mypy), {_GUARD_PATH}, {_RUFF_PATH}; a listed file a "
-        "pull request changes is converted and comes off every list"
+        (
+            f"{_OLD} changed but is still on no-hand-made-core-replies, "
+            f"pyproject.toml (mypy), {_GUARD_PATH}, {_RUFF_PATH}; a listed file a "
+            "pull request changes is converted and comes off every list"
+        )
     ]
 
 
@@ -685,9 +687,11 @@ def test_a_file_taken_off_the_allowlist_comes_off_every_list(
     )
 
     assert ratchet.problems_since(repo, "HEAD") == [
-        f"{_OLD} came off {_ALLOWLIST_PATH} but is still on "
-        f"no-hand-made-core-replies, pyproject.toml (mypy), {_GUARD_PATH}, "
-        f"{_RUFF_PATH}; a converted file comes off every list"
+        (
+            f"{_OLD} came off {_ALLOWLIST_PATH} but is still on "
+            f"no-hand-made-core-replies, pyproject.toml (mypy), {_GUARD_PATH}, "
+            f"{_RUFF_PATH}; a converted file comes off every list"
+        )
     ]
 
 

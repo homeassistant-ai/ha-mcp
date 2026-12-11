@@ -114,16 +114,20 @@ class PathNotAllowedError(ToolError):
             return []
         if self.custom_path_allowed:
             return [
-                "If it isn't listed already, add it or a folder above it under "
-                "Custom filesystem paths in the ha-mcp settings UI"
+                (
+                    "If it isn't listed already, add it or a folder above it under "
+                    "Custom filesystem paths in the ha-mcp settings UI"
+                )
             ]
         roots = self.volume_roots
         if self.path.startswith("/") and not any(
             self.path == root or self.path.startswith(root + "/") for root in roots
         ):
             return [
-                "Custom filesystem paths accept absolute paths only under "
-                f"{', '.join(roots)}; this one cannot be allowed"
+                (
+                    "Custom filesystem paths accept absolute paths only under "
+                    f"{', '.join(roots)}; this one cannot be allowed"
+                )
             ]
         return ["This path is never available to the file tools"]
 
@@ -161,8 +165,10 @@ def raise_if_snapshot_path_refused(
             "no longer readable through the file tools (the path is not allowed)"
         ),
         suggestions=[
-            "View the snapshot with ha_manage_backup(scope='edits', "
-            f"action='view', backup_name={backup_name!r}) to recover its content",
+            (
+                "View the snapshot with ha_manage_backup(scope='edits', "
+                f"action='view', backup_name={backup_name!r}) to recover its content"
+            ),
             *refusal.custom_path_suggestions(),
         ],
         context={

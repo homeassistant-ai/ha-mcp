@@ -144,8 +144,10 @@ async def test_a_deleted_scene_comes_back_under_its_own_key(
     assert names == {"movie": "Movie", "other": "Other"}
     assert outcome["safety_backup"] is None
     assert outcome["warnings"] == [
-        "No safety backup was taken: scene movie no longer exists, "
-        "so this restore overwrites none of its state."
+        (
+            "No safety backup was taken: scene movie no longer exists, "
+            "so this restore overwrites none of its state."
+        )
     ]
 
 

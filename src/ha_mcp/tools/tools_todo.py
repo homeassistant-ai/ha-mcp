@@ -259,8 +259,10 @@ class TodoTools:
             "items": held,
             "message": f"Found {len(held)} item(s) in {entity_id}",
             "warnings": [
-                f"{entity_id} is unavailable: these are the items Home "
-                "Assistant last held"
+                (
+                    f"{entity_id} is unavailable: these are the items Home "
+                    "Assistant last held"
+                )
             ],
         }
 

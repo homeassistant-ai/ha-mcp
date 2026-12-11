@@ -346,17 +346,21 @@ def raw_ws_refusal(
             return WsRefusal(
                 f"WebSocket command {command!r} is blocked from the sandbox.",
                 [
-                    "Use the corresponding wrapping tool via call_tool (e.g. "
-                    "ha_config_set_dashboard, ha_set_area_or_floor, "
-                    "ha_set_device, ha_set_entity) so validation runs."
+                    (
+                        "Use the corresponding wrapping tool via call_tool (e.g. "
+                        "ha_config_set_dashboard, ha_set_area_or_floor, "
+                        "ha_set_device, ha_set_entity) so validation runs."
+                    )
                 ],
             )
         return WsRefusal(
             f"ws_command '{command}' mutates persistent state that a "
             "dedicated tool guards with backups and conflict checks.",
             [
-                "Use the corresponding ha-mcp tool (e.g. ha_config_set_dashboard, "
-                "ha_set_area_or_floor, ha_remove_entity) instead."
+                (
+                    "Use the corresponding ha-mcp tool (e.g. ha_config_set_dashboard, "
+                    "ha_set_area_or_floor, ha_remove_entity) instead."
+                )
             ],
         )
     if is_credential_ws_command(command, params):
@@ -381,9 +385,11 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
         "data carries redaction placeholders at: "
         f"{', '.join(paths)}. Home Assistant would store them over the real values.",
         [
-            "Send the real values, or leave those fields out where the command "
-            "keeps the stored value of a field it does not name, as "
-            "backup/config/update does."
+            (
+                "Send the real values, or leave those fields out where the command "
+                "keeps the stored value of a field it does not name, as "
+                "backup/config/update does."
+            )
         ],
         "data",
     )

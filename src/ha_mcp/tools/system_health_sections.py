@@ -145,8 +145,10 @@ async def add_repair_texts(client: Any, issues: list[dict[str, Any]]) -> list[st
     if strings is None:
         return [
             *warnings,
-            "Home Assistant's repair strings could not be read, so the repairs "
-            "carry no title or description",
+            (
+                "Home Assistant's repair strings could not be read, so the repairs "
+                "carry no title or description"
+            ),
         ]
     untitled = []
     for issue in issues:

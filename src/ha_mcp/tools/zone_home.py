@@ -81,7 +81,9 @@ async def set_home_zone(
     attributes = response["zone_data"] = state.get("attributes") or {}
     if any(attributes.get(key) != value for key, value in stored.items()):
         response["warnings"] = [
-            "Home Assistant took the new location, but zone.home did not show "
-            "it yet when read back"
+            (
+                "Home Assistant took the new location, but zone.home did not show "
+                "it yet when read back"
+            )
         ]
     return response

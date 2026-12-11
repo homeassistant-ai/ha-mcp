@@ -180,8 +180,10 @@ def raise_no_answer(
             "The flow call got no answer from Home Assistant "
             f"({type(cause).__name__}); the change may have been applied",
             suggestions=[
-                "Do not retry automatically: a retry can create a duplicate "
-                "entry or repeat the change. Check Home Assistant first."
+                (
+                    "Do not retry automatically: a retry can create a duplicate "
+                    "entry or repeat the change. Check Home Assistant first."
+                )
             ],
             context={
                 "flow_id": flow_id,

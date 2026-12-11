@@ -39,8 +39,10 @@ async def test_raw_numeric_path_warns_with_canonical_stable_view_path(
         view_index=1,
         stable=False,
         warnings=(
-            "Numeric view index 'wall-panel/1' is fragile; use the stable render "
-            "path 'wall-panel/lights' or url_path/view_path addressing.",
+            (
+                "Numeric view index 'wall-panel/1' is fragile; use the stable render "
+                "path 'wall-panel/lights' or url_path/view_path addressing."
+            ),
         ),
     )
 

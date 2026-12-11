@@ -178,8 +178,10 @@ class TestReportIssueRestriction:
             )
 
         assert _bypass_logs(caplog) == [
-            "visibility enforce: bypassing ha_report_issue because "
-            "restrict_report_issue=false"
+            (
+                "visibility enforce: bypassing ha_report_issue because "
+                "restrict_report_issue=false"
+            )
         ]
 
     @pytest.mark.parametrize(
@@ -292,8 +294,10 @@ class TestConfigLoadFailure:
 
         assert result.content[0].text == "diagnostics still available"
         assert [r.message for r in _load_failures(caplog)] == [
-            "visibility enforce: config load failed; allowing ha_report_issue because "
-            "its diagnostic exemption defaults to unrestricted"
+            (
+                "visibility enforce: config load failed; allowing ha_report_issue because "
+                "its diagnostic exemption defaults to unrestricted"
+            )
         ]
 
     async def test_corrupt_config_after_enforce_off_load_passes_through(

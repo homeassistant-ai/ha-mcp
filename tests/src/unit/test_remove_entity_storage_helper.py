@@ -46,8 +46,10 @@ async def _remove(client: HomeAssistantClient, entity_id: str) -> dict[str, Any]
         (
             "input_boolean",
             {},
-            "ha_remove_helpers_integrations(helper_type='input_boolean', "
-            "target='{id}', confirm=True)",
+            (
+                "ha_remove_helpers_integrations(helper_type='input_boolean', "
+                "target='{id}', confirm=True)"
+            ),
         ),
         (
             "zone",

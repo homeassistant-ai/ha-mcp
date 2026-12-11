@@ -278,9 +278,11 @@ async def _save_tools(
                 f"Refusing to flip env-pinned tools: {', '.join(rejected)}. "
                 "Unset DISABLED_TOOLS / PINNED_TOOLS first.",
                 suggestions=[
-                    "Unset the DISABLED_TOOLS / PINNED_TOOLS environment "
-                    "variables (or remove them from your App (add-on)/Docker "
-                    "config), then restart to edit these tools from the UI.",
+                    (
+                        "Unset the DISABLED_TOOLS / PINNED_TOOLS environment "
+                        "variables (or remove them from your App (add-on)/Docker "
+                        "config), then restart to edit these tools from the UI."
+                    ),
                 ],
                 context={"rejected": rejected},
             ),
@@ -336,8 +338,10 @@ async def _save_tools(
                     "publishes its acknowledgment key only through that "
                     "tool, so disabling it would block every gated write.",
                     suggestions=[
-                        "Turn off 'Strict best-practices mode' in the Server "
-                        "Settings tab first, then disable the tool.",
+                        (
+                            "Turn off 'Strict best-practices mode' in the Server "
+                            "Settings tab first, then disable the tool."
+                        ),
                     ],
                     context={"rejected": bps_conflicts},
                 ),

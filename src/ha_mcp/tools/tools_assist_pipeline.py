@@ -413,8 +413,10 @@ class AssistPipelineTools:
                     "action='process' requires a non-empty sentence",
                     context={"action": "process"},
                     suggestions=[
-                        "Pass the command to run, e.g. "
-                        "sentence='turn on the kitchen light'."
+                        (
+                            "Pass the command to run, e.g. "
+                            "sentence='turn on the kitchen light'."
+                        )
                     ],
                 )
             )

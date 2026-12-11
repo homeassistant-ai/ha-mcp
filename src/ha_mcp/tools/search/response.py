@@ -606,8 +606,10 @@ def _new_search_response(
         "errors": [],
         "warnings": (
             [
-                "entity search skipped: explicit search_types selects "
-                "configuration-only search; omit search_types to search entities."
+                (
+                    "entity search skipped: explicit search_types selects "
+                    "configuration-only search; omit search_types to search entities."
+                )
             ]
             if parsed_search_types is not None
             else []

@@ -268,8 +268,10 @@ async def _restore_body(client: Any, entity_id: str, config: Any) -> Any:
         "dashboard settings to re-create it from. Nothing was changed.",
         reason="entry_deleted",
         suggestions=[
-            f"Re-create it with ha_config_set_dashboard(url_path={url_path!r}, "
-            "title=...), then restore this snapshot again."
+            (
+                f"Re-create it with ha_config_set_dashboard(url_path={url_path!r}, "
+                "title=...), then restore this snapshot again."
+            )
         ],
     )
 

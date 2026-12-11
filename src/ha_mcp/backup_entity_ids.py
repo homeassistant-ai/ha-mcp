@@ -90,8 +90,10 @@ async def restore_registry_icon(
             if registry_icon is None:
                 return []
             return [
-                f"The registry icon {registry_icon} was not restored: "
-                f"{platform} {item_id} has no entity."
+                (
+                    f"The registry icon {registry_icon} was not restored: "
+                    f"{platform} {item_id} has no entity."
+                )
             ]
         async with bm.registry_update_lock("entity", entity["entity_id"]):
             await bm._ws_send(
