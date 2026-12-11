@@ -600,8 +600,10 @@ Network** so the full URL is shown.
 
 ## Component dependency wheels
 
-The component repository includes a dependency wheel inventory for the official
-Home Assistant images on amd64 and arm64. To refresh it after a lockfile change,
-run `uv run --locked python scripts/bundle_component.py`. Use `--check` to
-verify the wheel hashes and `--inspect-image` to refresh the package pins from
-the official image.
+`custom_components/ha_mcp_tools/bundle/wheels.json` lists the dependency wheels
+for the official Home Assistant images on amd64 and arm64; `uv.lock` pins each
+one's hash. The wheels themselves are not committed. To refresh the inventory
+after a lockfile change, run `uv run --locked python scripts/bundle_component.py`.
+`--check` fails on a stale inventory instead of rewriting it, `--inspect-image`
+compares the package pins with the official image, and `--wheels` downloads the
+listed wheels into the component, each checked against its locked hash.

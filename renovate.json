@@ -161,7 +161,7 @@
           "uv lock --upgrade-package={{{depName}}}=={{{newValue}}}",
           "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
-        "fileFilters": ["uv.lock", ".github/dependabot.yml", "custom_components/ha_mcp_tools/bundle/**"],
+        "fileFilters": ["uv.lock", ".github/dependabot.yml", "custom_components/ha_mcp_tools/bundle/wheels.json"],
         "executionMode": "update",
         "installTools": {"python": {}, "uv": {}}
       }
@@ -206,7 +206,7 @@
         "fileFilters": [
           "src/ha_mcp/_vendor/websockets/**",
           ".github/dependabot.yml",
-          "custom_components/ha_mcp_tools/bundle/**"
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "update",
         "installTools": {
@@ -248,7 +248,7 @@
           "pyproject.toml",
           "uv.lock",
           ".github/dependabot.yml",
-          "custom_components/ha_mcp_tools/bundle/**"
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "update",
         "installTools": {
@@ -306,7 +306,7 @@
           ".github/dependabot.yml",
           "scripts/component-image-pins.json",
           "uv.lock",
-          "custom_components/ha_mcp_tools/bundle/**"
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "branch",
         "installTools": {
@@ -341,7 +341,7 @@
           "pyproject.toml",
           ".github/dependabot.yml",
           "uv.lock",
-          "custom_components/ha_mcp_tools/bundle/**"
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "branch",
         "installTools": {
@@ -370,7 +370,7 @@
         "fileFilters": [
           "uv.lock",
           ".github/dependabot.yml",
-          "custom_components/ha_mcp_tools/bundle/**"
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "branch",
         "installTools": {

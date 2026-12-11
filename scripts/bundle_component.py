@@ -1,4 +1,4 @@
-"""Collect the locked dependency wheels for the official Home Assistant images."""
+"""Pin and fetch the dependency wheels for the official Home Assistant images."""
 
 from __future__ import annotations
 
@@ -166,8 +166,8 @@ def sync_wheel_ignores(wheels: Iterable[str], *, check: bool) -> None:
         dependabot.write_text(updated, encoding="utf-8", newline="\n")
 
 
-def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
-    """Verify locked wheel bytes before installing them in the component."""
+def refresh_dependencies(*, check: bool, inspect_image: bool, fetch: bool) -> None:
+    """Regenerate or check the committed inventory; fetch its wheels when asked."""
     contracts = runpy.run_path(str(ROOT / "scripts/check_ha_constraint_alignment.py"))
     version = contracts["dev_group_core_version"]((ROOT / "pyproject.toml").read_text())
     shared = (
@@ -176,8 +176,6 @@ def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
     )
     wheels = locked_wheels(shared)
     sync_wheel_ignores(wheels, check=check)
-    for relative, (url, digest) in wheels.items():
-        refresh_wheel(relative, url, digest, check=check)
     index = json.dumps(sorted(wheels), indent=2) + "\n"
     inventory = BUNDLE / "wheels.json"
     if check:
@@ -185,42 +183,53 @@ def refresh_dependencies(*, check: bool, inspect_image: bool) -> None:
             raise SystemExit("Stale component wheel inventory")
     else:
         inventory.write_text(index, encoding="utf-8", newline="\n")
+    if fetch:
+        fetch_wheels(wheels)
+
+
+def fetch_wheels(wheels: dict[str, tuple[str, str]]) -> None:
+    """Leave exactly the locked wheels in the component, each matching its hash.
+
+    Git ignores them: a release build or a test run downloads them here.
+    """
+    for relative, (url, digest) in wheels.items():
+        path = BUNDLE / relative
+        if path.is_file():
+            with path.open("rb") as existing:
+                if hashlib.file_digest(existing, "sha256").hexdigest() == digest:
+                    continue
+        with urllib.request.urlopen(url, timeout=60) as response:
+            payload = response.read()
+        if hashlib.sha256(payload).hexdigest() != digest:
+            raise ValueError(f"Wheel hash mismatch: {relative}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
     for old in BUNDLE.glob("*/*.whl"):
         if old.relative_to(BUNDLE).as_posix() not in wheels:
-            if check:
-                raise SystemExit(f"Obsolete wheel {old.name}")
             old.unlink()
-
-
-def refresh_wheel(relative: str, url: str, digest: str, *, check: bool) -> None:
-    """Download a missing locked wheel and verify it before replacing the old one."""
-    path = BUNDLE / relative
-    if path.is_file():
-        with path.open("rb") as existing:
-            if hashlib.file_digest(existing, "sha256").hexdigest() == digest:
-                return
-    if check:
-        raise SystemExit(
-            f"Missing or stale {relative}; run scripts/bundle_component.py"
-        )
-    with urllib.request.urlopen(url, timeout=60) as response:
-        payload = response.read()
-    if hashlib.sha256(payload).hexdigest() != digest:
-        raise ValueError(f"Wheel hash mismatch: {relative}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(payload)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Fail on a stale inventory instead of rewriting it",
+    )
+    parser.add_argument(
+        "--wheels",
+        action="store_true",
+        help="Download the inventory's wheels into the component",
+    )
     parser.add_argument(
         "--inspect-image",
         action="store_true",
         help="Compare the recorded pins with the official image",
     )
     args = parser.parse_args()
-    refresh_dependencies(check=args.check, inspect_image=args.inspect_image)
+    refresh_dependencies(
+        check=args.check, inspect_image=args.inspect_image, fetch=args.wheels
+    )
 
 
 if __name__ == "__main__":

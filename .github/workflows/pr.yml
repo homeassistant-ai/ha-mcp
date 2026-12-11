@@ -350,7 +350,7 @@ jobs:
 
     - name: Check the component dependency wheels
       if: success() || failure()
-      run: uv run --locked python scripts/bundle_component.py --check --inspect-image
+      run: uv run --locked python scripts/bundle_component.py --check --inspect-image --wheels
 
     - name: Run ruff check
       if: success() || failure()

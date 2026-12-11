@@ -101,3 +101,6 @@ tests/initial_test_state/.storage/ha_mcp_tools/
 
 # Node modules — site (Astro) and tests/js (JSDOM behaviour harness)
 node_modules/
+
+# Component dependency wheels: scripts/bundle_component.py --wheels fetches them
+custom_components/ha_mcp_tools/bundle/*/

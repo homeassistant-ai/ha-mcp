@@ -38,7 +38,7 @@ _HOOKS = {
         file_filters=[
             "src/ha_mcp/_vendor/websockets/**",
             ".github/dependabot.yml",
-            "custom_components/ha_mcp_tools/bundle/**",
+            "custom_components/ha_mcp_tools/bundle/wheels.json",
         ],
         tools={"python": {}, "uv": {}},
         python=">=3.14,<3.15",
@@ -55,7 +55,7 @@ _HOOKS = {
             "pyproject.toml",
             "uv.lock",
             ".github/dependabot.yml",
-            "custom_components/ha_mcp_tools/bundle/**",
+            "custom_components/ha_mcp_tools/bundle/wheels.json",
         ],
         tools={"python": {}, "uv": {}},
         python=">=3.14.2,<3.15",
@@ -221,7 +221,7 @@ def test_core_bump_syncs_integration_pins_before_it_locks() -> None:
         ".github/dependabot.yml",
         "scripts/component-image-pins.json",
         "uv.lock",
-        "custom_components/ha_mcp_tools/bundle/**",
+        "custom_components/ha_mcp_tools/bundle/wheels.json",
     } <= set(tasks["fileFilters"])
 
 
@@ -269,7 +269,7 @@ def test_the_caps_core_bump_regenerates_the_caps() -> None:
         "pyproject.toml",
         ".github/dependabot.yml",
         "uv.lock",
-        "custom_components/ha_mcp_tools/bundle/**",
+        "custom_components/ha_mcp_tools/bundle/wheels.json",
     }
     assert "minimumReleaseAge" not in rule
 
