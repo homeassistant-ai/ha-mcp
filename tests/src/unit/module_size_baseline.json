@@ -7,7 +7,7 @@
   "scripts/translate_locales.py": 1308,
   "src/ha_mcp/__main__.py": 1724,
   "src/ha_mcp/auth/provider.py": 1006,
-  "src/ha_mcp/backup_manager.py": 3358,
+  "src/ha_mcp/backup_manager.py": 2927,
   "src/ha_mcp/client/rest_client.py": 2325,
   "src/ha_mcp/client/websocket_client.py": 1532,
   "src/ha_mcp/server.py": 1097,
