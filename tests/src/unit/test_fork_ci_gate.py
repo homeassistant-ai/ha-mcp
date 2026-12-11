@@ -33,14 +33,12 @@ def test_fork_ci_gate_behavior() -> None:
 def test_gate_waits_only_for_checks_a_fork_dispatch_of_pr_yml_reports() -> None:
     """A required name pr.yml lacks, or skips on a dispatch, labels every
     first pull request for good: no fork run could ever clear it."""
+    script = (
+        "const m = await import('./.github/fork-ci-gate/gate.mjs');"
+        " console.log(JSON.stringify(m.requiredChecks));"
+    )
     completed = subprocess.run(
-        [
-            _node(),
-            "--input-type=module",
-            "-e",
-            "const m = await import('./.github/fork-ci-gate/gate.mjs');"
-            "console.log(JSON.stringify(m.requiredChecks));",
-        ],
+        [_node(), "--input-type=module", "-e", script],
         cwd=ROOT,
         capture_output=True,
         text=True,

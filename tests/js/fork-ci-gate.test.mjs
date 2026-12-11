@@ -78,7 +78,7 @@ test("a first pull request without fork CI is labeled and told how to run it", a
   assert.ok(body.startsWith(gateMarker));
   assert.match(body, /uv run lefthook install/);
   assert.match(body, /gh workflow run pr\.yml --repo newcomer\/repo --ref fix\/thing/);
-  for (const name of requiredChecks) assert.match(body, new RegExp(`- ${name.replace(/[()+]/g, "\\$&")}: missing`));
+  for (const name of requiredChecks) assert.ok(body.includes(`- ${name}: missing`), name);
   assert.equal(writes.length, 2);
 });
 
