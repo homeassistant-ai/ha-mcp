@@ -102,5 +102,8 @@ tests/initial_test_state/.storage/ha_mcp_tools/
 # Node modules — site (Astro) and tests/js (JSDOM behaviour harness)
 node_modules/
 
-# Component dependency wheels: scripts/bundle_component.py --wheels fetches them
+# The component's bundle and its release ZIP are built, never committed (scripts/bundle_component.py)
 custom_components/ha_mcp_tools/bundle/*/
+custom_components/ha_mcp_tools/bundle/server.whl
+custom_components/ha_mcp_tools/bundle/private-imports.zip
+/ha_mcp_tools.zip
