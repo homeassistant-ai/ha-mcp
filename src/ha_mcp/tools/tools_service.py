@@ -5,10 +5,10 @@ This module provides service execution and WebSocket-enabled operation monitorin
 """
 
 import logging
-from typing import Annotated, Any, NamedTuple, NoReturn, NotRequired, TypedDict, cast
+from typing import Annotated, Any, NoReturn, cast
 
 import httpx
-from pydantic import ConfigDict, Field, SkipValidation, TypeAdapter, ValidationError
+from pydantic import Field, SkipValidation
 
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -32,10 +32,8 @@ from ..errors import (
     create_validation_error,
 )
 from ..read_only import WS_READS, require_write_access
-from ..utils.entity_membership import normalize_member_entity_ids
 from .backup_access import guard_snapshot_route
 from .bulk_selector import (
-    _NON_AGGREGATE_ROOT_DOMAINS,
     BulkControlSelector,
     BulkSelectorInfrastructureError,
     BulkSelectorValidationError,
@@ -57,7 +55,6 @@ from .helpers import (
     _parse_json_dict_param,
     build_service_suggestions,
     exception_to_structured_error,
-    format_member_list,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
@@ -69,6 +66,13 @@ from .integration_ws_commands import (
     released_command_warnings,
 )
 from .response_helpers import compact_service_result, project_entity_record
+from .service_batch import (
+    BulkControlOperation,
+    _parse_bulk_operations,
+    _reject_operations_group_member_conflicts,
+    dispatch_operations,
+    reject_service_params_beside_operations,
+)
 from .service_response import (
     COMPONENT_RESPONSE_UNCONFIRMED_WARNING,
     SERVICE_FAILED_AFTER_DISPATCH_HINT,
@@ -91,343 +95,6 @@ from .ws_waiters import wait_for_state_change
 # ``async_call`` and returns the REAL pre->post transition, replacing the legacy REST
 # POST + ``_SERVICE_TO_STATE`` guess + WS-subscribe verification. Named once for tests.
 WS_CALL_SERVICE = "ha_mcp_tools/call_service"
-
-
-class BulkControlOperation(TypedDict):
-    """One entity action in a ha_bulk_control request."""
-
-    entity_id: Annotated[
-        str,
-        Field(
-            min_length=1,
-            description="Exact Home Assistant entity ID, e.g. 'light.kitchen'.",
-        ),
-    ]
-    action: Annotated[
-        str,
-        Field(
-            min_length=1,
-            description=(
-                "Device action such as 'on', 'off', or 'toggle'. For lights, use "
-                "'off' instead of the ha_call_service form 'turn_off'."
-            ),
-        ),
-    ]
-    parameters: NotRequired[
-        Annotated[
-            dict[str, Any],
-            JSON_STRING_COERCION,
-            Field(
-                description=(
-                    "Optional action parameters, e.g. {'brightness_pct': 30} "
-                    "when action='on'. Each domain has a fixed allowlist of "
-                    "supported keys; keys outside it are ignored rather than "
-                    "rejected. Use ha_call_service for parameters this tool "
-                    "does not carry."
-                )
-            ),
-        ]
-    ]
-    timeout_seconds: NotRequired[
-        Annotated[
-            float,
-            Field(
-                ge=0,
-                allow_inf_nan=False,
-                # ``strict`` for the same reason validate_first carries it:
-                # lax mode coerces ``true`` to 1.0, so a bool would land
-                # downstream as a silent one-second timeout.
-                strict=True,
-                description=(
-                    "Optional confirmation timeout. On the component path, all "
-                    "operations share the maximum requested wait (default 10s, "
-                    "capped at 60s); 0 disables confirmation waiting."
-                ),
-            ),
-        ]
-    ]
-    validate_first: NotRequired[
-        Annotated[
-            bool,
-            Field(
-                strict=True,
-                description=(
-                    "Report an ENTITY_NOT_FOUND failure when the target entity "
-                    "does not exist; default true. On the component batch path "
-                    "this is detected from the captured pre-state rather than by "
-                    "preventing dispatch. The action is always validated."
-                ),
-            ),
-        ]
-    ]
-
-
-# Pydantic reads this runtime config when generating the TypedDict schema. Keep it
-# outside the class body because mypy permits only field declarations there.
-BulkControlOperation.__pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[attr-defined]
-_BULK_CONTROL_OPERATION_ADAPTER = TypeAdapter(BulkControlOperation)
-
-
-def _parse_bulk_operations(operations: Any) -> list[Any]:
-    """Parse explicit bulk rows while preserving per-row runtime failures."""
-    try:
-        parsed_operations = parse_json_param(operations, "operations")
-    except ValueError as exc:
-        raise_tool_error(
-            create_validation_error(
-                f"Invalid operations parameter: {exc}",
-                parameter="operations",
-                invalid_json=True,
-            )
-        )
-    if not isinstance(parsed_operations, list):
-        raise_tool_error(
-            create_validation_error(
-                "Operations parameter must be a list",
-                parameter="operations",
-                details=f"Received type: {type(parsed_operations).__name__}",
-            )
-        )
-    operations_list: list[Any] = []
-    for index, operation in enumerate(parsed_operations):
-        try:
-            operations_list.append(
-                _BULK_CONTROL_OPERATION_ADAPTER.validate_python(operation)
-            )
-        except ValidationError as exc:
-            # include_input=False: a malformed row can carry a lock or alarm
-            # code in its `parameters`, and str(exc) would otherwise write
-            # that value to persistent logs.
-            logger.warning(
-                "ha_bulk_control operation %d failed schema validation: %s",
-                index,
-                exc.errors(include_url=False, include_input=False),
-            )
-            # The malformed row is deliberately preserved (not dropped) so
-            # the runtime batch validator downstream still reports it as a
-            # per-operation failure with its own diagnostics, instead of it
-            # silently vanishing from the batch.
-            operations_list.append(operation)
-    return operations_list
-
-
-def _expand_membership_transitively(
-    entity_id: str, states_by_id: dict[str, Any], *, visited: set[str] | None = None
-) -> set[str]:
-    """Return every entity reachable from ``entity_id`` via nested
-    group/aggregate membership -- direct members and, recursively, THEIR
-    members too (an outer Zone containing an inner Room group, say).
-
-    ``visited`` guards against a membership cycle; an entity already seen
-    on this walk is treated as having no further members instead of
-    recursing forever. Keyword-only and defaulted to ``None`` (allocated
-    internally on first call) rather than a plain mutable positional
-    parameter: today every top-level caller happens to pass a fresh
-    ``set()``, but a positional mutable default is the kind of thing a
-    later "optimization" hoists out of a loop -- which would silently
-    start returning empty member sets (everything already "visited") and
-    lose conflicts instead of erroring. Best-effort, not authoritative: an
-    unknown or stateless entity simply contributes no members, mirroring
-    ``_find_group_member_conflicts``'s own tolerance for a batch that
-    references something ``states`` doesn't have -- this is a safety-net
-    scan over the small set of entities in one batch, not the selector
-    resolver's own graph-integrity validation (``bulk_selector._expand_entity``),
-    which is right to raise on exactly those cases when it is actually
-    resolving a dispatch set.
-    """
-    if visited is None:
-        visited = set()
-    if entity_id in visited:
-        return set()
-    visited.add(entity_id)
-    state = states_by_id.get(entity_id)
-    if state is None:
-        return set()
-    members = normalize_member_entity_ids(state.get("attributes"))
-    if not members:
-        return set()
-    expanded = set(members)
-    for member_id in members:
-        expanded.update(
-            _expand_membership_transitively(member_id, states_by_id, visited=visited)
-        )
-    return expanded
-
-
-class _GroupConflict(NamedTuple):
-    """One group/aggregate entity's conflict with an operations batch.
-
-    ``unlisted_members``: this group's members that were NOT separately
-    listed in the batch -- the entities the group's own cascade will
-    change WITHOUT the caller having asked for them. This is the
-    actionable half of the report: the caller needs to know which
-    entities their attempt to exclude something actually failed to
-    protect. Preferred over ``redundant_members`` whenever non-empty.
-    ``redundant_members``: this group's members that WERE also listed
-    separately -- harmless (each ends up in the requested state either
-    way via the group's own fan-out), but still flagged as a conflict
-    since a differing per-row action or parameters races that fan-out
-    rather than safely overriding it. Reported only when
-    ``unlisted_members`` is empty (every member is already accounted
-    for), since naming the harmless rows instead of the harmed ones is
-    the wrong report even when both are non-empty.
-    """
-
-    unlisted_members: list[str]
-    redundant_members: list[str]
-
-
-def _find_group_member_conflicts(
-    entity_ids: set[str], states: list[Any]
-) -> dict[str, _GroupConflict]:
-    """Return ``{group_entity_id: _GroupConflict}`` for every group/
-    aggregate entity this batch targets alongside one or more of its own
-    members -- direct or nested (a batch targeting an outer group and a
-    leaf reachable only through an inner group it contains is exactly as
-    unsafe as targeting the inner group and that leaf directly).
-
-    Scenes ARE checked here, unlike ``bulk_selector``'s aggregate-root
-    admission (``_NON_AGGREGATE_ROOT_DOMAINS``): the two ask different
-    questions. Selector mode asks "may I expand this entity's ``entity_id``
-    attribute to decide what to INCLUDE" -- no for a scene, since its
-    configured targets can live anywhere in the house and would wrongly
-    drag them into an area-scoped dispatch. This function asks "will
-    dispatching this row also change something else named in this same
-    batch" -- yes for a scene: ``scene.turn_on`` applies the scene's stored
-    states to every entity it configures, exactly the same batch-internal
-    race a real group's cascade creates. Skipping scenes here would leave
-    that race open for the one entity type whose whole purpose is fanning
-    a single action out to many others.
-    """
-    states_by_id = {
-        state["entity_id"]: state
-        for state in states
-        if isinstance(state, dict) and isinstance(state.get("entity_id"), str)
-    }
-    conflicts: dict[str, _GroupConflict] = {}
-    for entity_id in sorted(entity_ids):
-        transitive_members = _expand_membership_transitively(entity_id, states_by_id)
-        if not transitive_members:
-            continue
-        redundant_members = sorted((entity_ids & transitive_members) - {entity_id})
-        if not redundant_members:
-            continue
-        unlisted_members = sorted(transitive_members - entity_ids)
-        conflicts[entity_id] = _GroupConflict(unlisted_members, redundant_members)
-    return conflicts
-
-
-async def _reject_operations_group_member_conflicts(
-    client: HomeAssistantClient, operations: list[Any]
-) -> None:
-    """Fail closed when an operations-mode batch targets a group/aggregate
-    entity together with one or more of its own members.
-
-    Confirmed live (2026-08-23): Home Assistant (Hue Room/Zone groups in
-    particular) fans a service call on the GROUP entity out to every member
-    regardless of what else is in the same batch -- an operations batch
-    that turned off a Hue Room group plus 4 of its 5 members (deliberately
-    omitting the 5th, to exclude it) still turned the 5th member off too,
-    purely from the group row's own cascade. Listing a member row
-    separately does not shield it, so this fails the WHOLE batch closed
-    (nothing dispatched) rather than silently letting the group row's
-    cascade override an exclusion operations mode has no way to express.
-
-    Fails closed on its own states-fetch failure too: an unverifiable batch
-    is not a verified-safe one, and this is the same infrastructure-failure
-    stance ``bulk_selector.py`` takes for the analogous selector-mode read.
-    ``client.get_states()`` itself now raises ``HomeAssistantConnectionError``
-    rather than swallowing a malformed response to ``[]`` (see its
-    docstring in ``rest_client.py``) -- that used to be the actual fail-OPEN
-    hole here: an HA hiccup silently produced an empty states list, which
-    read as "verified, no conflicts" instead of "could not verify".
-
-    A single-entity (or empty/all-malformed) batch cannot contain a
-    group/member conflict by construction, so the states fetch is skipped
-    entirely for it. Every batch with 2+ distinct entities still pays one
-    uncached, full ``GET /states`` here regardless of whether any of them
-    turn out to be a group -- this trades that fixed per-call cost for
-    simplicity over fetching only the batch's own (and transitively
-    reachable) entities, which would need N concurrent per-entity reads
-    instead of one bulk one and is bounded by batch size rather than
-    instance size. Revisit if that cost becomes a real bottleneck.
-    """
-    entity_ids = {
-        op["entity_id"]
-        for op in operations
-        if isinstance(op, dict) and isinstance(op.get("entity_id"), str)
-    }
-    if len(entity_ids) < 2:
-        return
-    try:
-        states = await client.get_states()
-    except ToolError:
-        raise
-    except Exception as exc:
-        exception_to_structured_error(
-            exc,
-            context={"operation": "bulk operations group-safety check"},
-            suggestions=[
-                "Could not verify this operations batch against group/"
-                + "aggregate membership, so nothing was dispatched.",
-                "Retry the request; this may be a transient Home Assistant "
-                + "connectivity issue.",
-            ],
-        )
-        raise  # unreachable: exception_to_structured_error always raises
-    conflicts = _find_group_member_conflicts(entity_ids, states)
-    if not conflicts:
-        return
-    # Prefer naming the members that will be silently AFFECTED (not in the
-    # batch, so nothing else in the call protects them) over the ones
-    # merely redundant with the group's own row -- the redundant rows are
-    # harmless and not what the caller needs to fix. Falls back to naming
-    # the redundant ones only when every member is already accounted for
-    # (no unlisted ones exist to report).
-    detail = "; ".join(
-        (
-            f"'{group}' will also affect {format_member_list(conflict.unlisted_members)}, "
-            "which this batch did not list"
-            if conflict.unlisted_members
-            else f"'{group}' is redundant with its own already-listed "
-            f"member(s) {format_member_list(conflict.redundant_members)}"
-        )
-        for group, conflict in sorted(conflicts.items())
-    )
-    # A scene conflict is still real (see _find_group_member_conflicts'
-    # docstring), but selector mode cannot express "act on most of a scene
-    # while excluding some" -- scene is never an aggregate root there. That
-    # remedy sentence is only worth offering when at least one conflict is
-    # a real, selector-expressible aggregate.
-    non_scene_conflict = any(
-        not any(group.startswith(f"{d}.") for d in _NON_AGGREGATE_ROOT_DOMAINS)
-        for group in conflicts
-    )
-    selector_remedy = (
-        " To act on most of a group while excluding specific members, use "
-        "selector mode instead: exclude_entity_ids goes INSIDE selector, not "
-        "as a top-level argument, e.g. "
-        '{"selector": {"domain": "light", "area_ids": ["<area_id>"], '
-        '"exclude_entity_ids": ["<entity_to_skip>"]}, "action": "off"}. '
-        "area_ids/floor_ids must be exact registry IDs (call "
-        "ha_list_floors_areas to look them up), not display names."
-        if non_scene_conflict
-        else ""
-    )
-    raise_tool_error(
-        create_validation_error(
-            "This operations batch targets a group/aggregate entity "
-            f"together with one or more of its own individual members: {detail}. "
-            "Home Assistant applies the action to every member when the "
-            "group entity is targeted, regardless of what else is listed "
-            "separately -- a member row does not protect or exempt it from "
-            "the group's own action, and one absent from the batch entirely "
-            "is not excluded by that absence either. Target ONLY the group, "
-            "or ONLY the specific member(s) you want affected, never both "
-            f"in the same call.{selector_remedy}",
-            parameter="operations",
-        )
-    )
 
 
 def _selector_only_parameter_offender(
@@ -1616,6 +1283,127 @@ class ServiceTools(EventCallMixin):
             attribute_keys=attribute_keys,
         )
 
+    async def _call_operations_batch(
+        self,
+        operations: Any,
+        *,
+        parallel: bool,
+        ctx: Context | None,
+        domain: str | None,
+        service: str | None,
+        entity_id: str | None,
+        target: dict[str, Any] | None,
+        data: dict[str, Any] | None,
+        ws_command: str | None,
+        return_response: bool,
+        verbose: bool,
+        result_fields: Any,
+        result_attribute_keys: Any,
+    ) -> dict[str, Any]:
+        """Run one ``operations`` batch: the batch mode of ``ha_call_service``.
+
+        Split out of the tool method to keep its McCabe complexity under the
+        repo's C901 threshold (docs/agents/development.md -- no per-file
+        exemptions).
+        """
+        reject_service_params_beside_operations(
+            domain=domain,
+            service=service,
+            entity_id=entity_id,
+            target=target,
+            data=data,
+            ws_command=ws_command,
+            return_response=return_response,
+            verbose=verbose,
+            result_fields=result_fields,
+            result_attribute_keys=result_attribute_keys,
+        )
+        if self._device_tools is None:
+            raise_tool_error(
+                create_validation_error(
+                    "Batch mode needs the device tools, which this server did "
+                    "not register",
+                    parameter="operations",
+                )
+            )
+        return await dispatch_operations(
+            self._device_tools, operations, parallel=parallel, ctx=ctx
+        )
+
+    async def _call_service_over_rest(
+        self,
+        *,
+        domain: str,
+        service: str,
+        service_data: dict[str, Any],
+        entity_id: str | None,
+        data: str | dict[str, Any] | None,
+        should_wait: bool,
+        return_response: bool,
+        verbose: bool,
+        fields: list[str] | None,
+        attribute_keys: list[str] | None,
+        warnings: list[str],
+    ) -> dict[str, Any]:
+        """Dispatch one service call over REST and confirm the state change.
+
+        The legacy path: the component is absent, or it never dispatched the
+        call. Split out of the tool method to keep its McCabe complexity under
+        the repo's C901 threshold (docs/agents/development.md -- no per-file
+        exemptions).
+        """
+        # Capture the initial state before the call for the WS-subscribe
+        # verification. A settled 404 (single-entity target definitely does not
+        # exist) raises here, BEFORE the dispatch below, so a known-invalid call
+        # never reaches the service POST or the 10s confirmation wait. An
+        # "unavailable" target is NOT fast-failed here -- dispatching is exactly
+        # what might reconnect it; see _verify_state_change for its post-dispatch
+        # classification instead.
+        initial_state: str | None = None
+        if should_wait and entity_id is not None:
+            initial_state = await self._validate_entity_before_wait(entity_id)
+
+        result = await self._client.call_service(
+            domain, service, service_data, return_response=return_response
+        )
+
+        # Peel the return_response envelope apart BEFORE projection so the
+        # response data is emitted once, top-level, and only the changed states
+        # reach ``result`` (issue #2085).
+        result, service_response, has_response_envelope, envelope_warnings = (
+            split_return_response_envelope(result, return_response=return_response)
+        )
+
+        projected_result, projection_warnings = self._project_service_result(
+            result,
+            entity_id=entity_id,
+            verbose=verbose,
+            fields=fields,
+            attribute_keys=attribute_keys,
+        )
+
+        response: dict[str, Any] = {
+            "success": True,
+            "domain": domain,
+            "service": service,
+            "entity_id": entity_id,
+            "parameters": data,
+            "result": projected_result,
+            "message": f"Successfully executed {domain}.{service}",
+        }
+        call_warnings = [*projection_warnings, *envelope_warnings, *warnings]
+        if call_warnings:
+            response.setdefault("warnings", []).extend(call_warnings)
+
+        if has_response_envelope:
+            response["service_response"] = service_response
+
+        # Wait for entity state to change
+        if should_wait and entity_id is not None:
+            await self._verify_state_change(entity_id, service, initial_state, response)
+
+        return response
+
     @tool(
         name="ha_call_service",
         tags={"Service & Device Control"},
@@ -1766,6 +1554,33 @@ class ServiceTools(EventCallMixin):
                 ),
             ),
         ] = None,
+        operations: Annotated[
+            list[SkipValidation[BulkControlOperation]] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description=(
+                    "Batch mode: several entity actions in one call, the shape "
+                    "ha_bulk_control takes. Each item requires exact entity_id "
+                    "and action, e.g. {'entity_id': 'light.kitchen', 'action': "
+                    "'off'}. A row that fails validation is reported and the "
+                    "rest still run; a batch in which every row fails "
+                    "dispatches nothing. A batch that targets a group together "
+                    "with one of its own members is refused. Cannot be "
+                    "combined with domain, service, entity_id, target, data "
+                    "or ws_command."
+                )
+            ),
+        ] = None,
+        parallel: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Batch mode only: dispatch the rows concurrently (default) "
+                    "or one at a time."
+                ),
+            ),
+        ] = True,
+        ctx: Context | None = None,
     ) -> dict[str, Any]:
         """Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 
@@ -1799,6 +1614,16 @@ class ServiceTools(EventCallMixin):
         than one entity is not state-confirmed: there is no single entity to
         watch, and ``wait`` has nothing to wait on.
 
+        Batch mode: ``operations`` carries several entity actions in one call,
+        the shape ``ha_bulk_control`` takes. Each row needs an exact
+        ``entity_id`` and an ``action``, plus optional ``parameters``,
+        ``timeout_seconds`` and ``validate_first``. A row that fails validation
+        is reported beside the rows that ran; a batch in which every row fails
+        dispatches nothing. A batch that targets a group together with one of
+        its own members is refused before anything runs. Rows go through the
+        component's ``bulk_call_service`` when it is installed, else through
+        one service call per row.
+
         Result compaction (default ON): ``result`` is trimmed to the targeted
         entity's record (drops parent-group propagation) and stripped of
         ``context`` / ``last_*`` metadata and heavy attribute lists
@@ -1818,6 +1643,26 @@ class ServiceTools(EventCallMixin):
         # Guard the escape hatch itself as well as the MCP catalog/middleware:
         # direct dispatch must never reach either transport in read-only mode.
         require_write_access("ha_call_service")
+
+        # Batch mode: several entity actions in one call. The rows carry their own
+        # entity, action and parameters, so a single-call parameter beside them has
+        # no meaning and is refused rather than silently ignored.
+        if operations is not None:
+            return await self._call_operations_batch(
+                operations,
+                parallel=parallel,
+                ctx=ctx,
+                domain=domain,
+                service=service,
+                entity_id=entity_id,
+                target=target,
+                data=data,
+                ws_command=ws_command,
+                return_response=return_response,
+                verbose=verbose,
+                result_fields=result_fields,
+                result_attribute_keys=result_attribute_keys,
+            )
 
         # WebSocket-command escape hatch (issue #1839): reach WS commands that
         # aren't registered services.
@@ -1851,13 +1696,13 @@ class ServiceTools(EventCallMixin):
                 )
             )
 
-            # Determine if we should wait for state change:
-            # Only for state-changing services with ONE entity to watch, not for
-            # trigger/reload/fire-and-forget services or services without entities.
-            # An expanded target of several entities has no single entity to
-            # confirm, so it is not waited on; a CSV the caller wrote keeps today's
-            # behaviour (see the wait Field description). This decision (D6) also
-            # chooses whether to hand the component wait+entity_ids.
+            # Determine if we should wait for state change: only for
+            # state-changing services with ONE entity to watch, not for
+            # trigger/reload/fire-and-forget services or services without
+            # entities. An expanded target of several entities has no single
+            # entity to confirm, so it is not waited on; a CSV the caller wrote
+            # keeps today's behaviour (see the wait Field description). This
+            # also chooses whether to hand the component wait and entity_ids.
             should_wait = (
                 wait_bool
                 and entity_id is not None
@@ -1887,69 +1732,20 @@ class ServiceTools(EventCallMixin):
                     component_response, list(resolved.warnings)
                 )
 
-            # Legacy REST path (component absent, or it never dispatched): capture
-            # initial state before the call for the WS-subscribe verification. A
-            # settled 404 (single-entity target definitely does not exist) raises
-            # here, BEFORE the dispatch below, so a known-invalid call never
-            # reaches the service POST or the 10s confirmation wait. An
-            # "unavailable" target is NOT fast-failed here -- dispatching is
-            # exactly what might reconnect it; see _verify_state_change for its
-            # post-dispatch classification instead.
-            initial_state = None
-            if should_wait:
-                initial_state = await self._validate_entity_before_wait(entity_id)
-
-            result = await self._client.call_service(
-                domain, service, service_data, return_response=return_response_bool
-            )
-
-            # Peel the return_response envelope apart BEFORE projection so the
-            # response data is emitted once, top-level, and only the changed
-            # states reach ``result`` (issue #2085).
-            result, service_response, has_response_envelope, envelope_warnings = (
-                split_return_response_envelope(
-                    result, return_response=return_response_bool
-                )
-            )
-
-            projected_result, projection_warnings = self._project_service_result(
-                result,
+            # Legacy REST path (component absent, or it never dispatched).
+            return await self._call_service_over_rest(
+                domain=domain,
+                service=service,
+                service_data=service_data,
                 entity_id=entity_id,
+                data=data,
+                should_wait=should_wait,
+                return_response=return_response_bool,
                 verbose=verbose_bool,
                 fields=parsed_result_fields,
                 attribute_keys=parsed_result_attribute_keys,
+                warnings=list(resolved.warnings),
             )
-
-            response: dict[str, Any] = {
-                "success": True,
-                "domain": domain,
-                "service": service,
-                "entity_id": entity_id,
-                "parameters": data,
-                "result": projected_result,
-                "message": f"Successfully executed {domain}.{service}",
-            }
-            call_warnings = [
-                *projection_warnings,
-                *envelope_warnings,
-                *resolved.warnings,
-            ]
-            if call_warnings:
-                response.setdefault("warnings", []).extend(call_warnings)
-
-            if has_response_envelope:
-                response["service_response"] = service_response
-
-            # Wait for entity state to change
-            if should_wait and entity_id is not None:
-                await self._verify_state_change(
-                    entity_id,
-                    service,
-                    initial_state,
-                    response,
-                )
-
-            return response
         except HomeAssistantConnectionError as error:
             return self._handle_connection_error(
                 error,

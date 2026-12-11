@@ -49,7 +49,7 @@ class _ServerLike(Protocol):
     ``HomeAssistantWebSocketClient.get_states() -> dict[str, Any]``, vs.
     the REST client's ``list[dict[str, Any]]``) silently fails open
     downstream instead of raising -- see
-    ``_find_group_member_conflicts`` in ``tools_service.py``.
+    ``_find_group_member_conflicts`` in ``service_batch.py``.
     ``mcp``/``smart_tools``/``device_tools`` stay ``Any``, matching their
     own already-``Any`` typing on ``HomeAssistantSmartMCPServer`` itself.
 
