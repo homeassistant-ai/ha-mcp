@@ -18,7 +18,6 @@ from .exceptions import (
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
-    HomeAssistantError,
     websocket_close_error_type,
 )
 
@@ -84,19 +83,27 @@ def _log_refusal(
     )
 
 
-def _raise_template_failure(reply: dict[str, Any]) -> dict[str, Any]:
+def _template_verdict(
+    message: dict[str, Any],
+    reply: dict[str, Any],
+    expected_error_codes: frozenset[str],
+) -> dict[str, Any]:
     """The render's result, or its failure raised: a render error as a refusal,
-    the wait that ran out as the command timeout."""
+    the wait that ran out as the command timeout.
+
+    Raised here, outside the send's handler for lost connections: a render that
+    sent no verdict left the socket healthy, so it is not a lost connection.
+    """
     if reply.get("success") is not False:
         return reply
     error = str(reply.get("error", "Unknown error"))
     if reply.get("no_verdict"):
         raise HomeAssistantCommandTimeout(error)
-    if reply.get("client_error"):
-        raise HomeAssistantError(error)
-    raise HomeAssistantCommandError.from_reply(
+    refusal = HomeAssistantCommandError.from_reply(
         {**reply, "error_code": reply.get("error_code") or "template_error"}, error
     )
+    _log_refusal(message, refusal, expected_error_codes)
+    raise refusal
 
 
 async def send_ws_command(
@@ -118,19 +125,23 @@ async def send_ws_command(
     ws_client = await _acquire(client, message)
     # A command is sent once: once it went out, Home Assistant may have run it,
     # so no failure below is retried.
+    is_render = message.get("type") == "render_template"
     try:
-        if message.get("type") == "render_template":
-            # A subscription; see ``_handle_render_template``.
-            return _raise_template_failure(
-                await client._handle_render_template(ws_client, message)
+        if is_render:
+            # A subscription; see ``_handle_render_template``. A fault on this
+            # side propagates as itself.
+            verdict = await client._handle_render_template(
+                ws_client, message, raise_local=True
             )
-        reply = await _send(ws_client, message, None)
-        return reply.get("result", reply)
+        else:
+            reply = await _send(ws_client, message, None)
+            return reply.get("result", reply)
     except _no_answer_errors() as e:
         _no_answer(message, e)
     except HomeAssistantCommandError as e:
         _log_refusal(message, e, expected_error_codes)
         raise
+    return _template_verdict(message, verdict, expected_error_codes)
 
 
 async def send_enveloped(

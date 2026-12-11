@@ -13,10 +13,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.exceptions import HomeAssistantCommandError
+from ha_mcp.client.exceptions import (
+    HomeAssistantCommandError,
+    HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client_error_responses import core_error_code, create_client_error_response
 from ha_mcp.errors import ErrorCode
+from ha_mcp.tools import tools_resources
 from ha_mcp.tools.helpers import read_or_warn, ws_failure_code
 from ha_mcp.tools.tools_resources import ResourceTools
 
@@ -112,7 +117,6 @@ async def test_an_expected_refusal_is_logged_quietly(
         ("node_not_found", {}, ErrorCode.RESOURCE_NOT_FOUND),
         ("unauthorized", {}, ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS),
         ("unknown_command", {}, ErrorCode.SERVICE_CALL_FAILED),
-        ("home_assistant_error", {}, ErrorCode.SERVICE_CALL_FAILED),
         (None, {}, ErrorCode.SERVICE_CALL_FAILED),
     ],
 )
@@ -190,3 +194,55 @@ async def test_read_or_warn_returns_the_answer_without_a_warning(
 
     assert answer == []
     assert warnings == []
+
+
+@pytest.mark.usefixtures("storage_mode")
+async def test_a_refused_mode_read_is_a_warning_on_a_listing_that_is_otherwise_served(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Core answers the resource list and refuses the mode read (an extra field
+    breaks the command's schema), so the caller gets the list and the reason."""
+    monkeypatch.setattr(
+        tools_resources, "_MODE_COMMAND", {"type": "lovelace/info", "unexpected": 1}
+    )
+
+    result = await ResourceTools(core_client).ha_config_list_dashboard_resources()
+
+    assert result["resources"] == []
+    assert "resource_mode" not in result
+    (warning,) = result["warnings"]
+    assert warning.startswith("Could not read Lovelace's resource mode: ")
+    assert warning.endswith("(Core code: invalid_format)")
+
+
+@pytest.mark.usefixtures("storage_mode")
+async def test_a_fault_on_this_side_of_a_render_raises_as_itself(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Variables that cannot be sent are a bug here, not a template error."""
+    message = {
+        "type": "render_template",
+        "template": "{{ x }}",
+        "variables": {"x": object()},
+    }
+
+    with pytest.raises(TypeError):
+        await core_client.run_ws_command(message)
+
+
+async def test_a_render_that_gets_no_verdict_times_out_without_a_lost_connection(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Without ``report_errors`` Core only logs a failed render and sends no
+    verdict while the socket stays healthy."""
+    message = {
+        "type": "render_template",
+        "template": "{{ 1 / 0 }}",
+        "report_errors": False,
+        "timeout": 1,
+    }
+
+    with pytest.raises(HomeAssistantCommandTimeout) as timed_out:
+        await core_client.run_ws_command(message)
+
+    assert not isinstance(timed_out.value, HomeAssistantConnectionError)
