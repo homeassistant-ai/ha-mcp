@@ -1,8 +1,9 @@
 // The fork CI gate. GitHub holds a first-time contributor's workflow runs
 // until a maintainer approves them. This gate reads the CI results the
 // contributor's fork reports for the pull request's head commit, so a
-// maintainer can tell whether approving is worth it. It labels and comments
-// until the fork's checks pass. It never runs pull-request code.
+// maintainer can tell whether approving is worth it. It sets a "Fork CI"
+// status on the head commit, and labels and comments until the fork's checks
+// pass. It never runs pull-request code.
 // Runs from fork-ci-gate.yml, on pull request events and on a schedule.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -98,23 +99,54 @@ const ranHere = async (api, repo, pr) =>
 
 const isLabeled = (pr) => pr.labels.some((l) => l.name === gateLabel);
 
-// Label and comment to match the fork's result. A pull request that passes
-// the first time, or never needed the check, gets no comment at all.
+// The commit status maintainers read before approving. It belongs to one
+// head commit, so a push never inherits an older commit's result.
+export const statusContext = "Fork CI";
+const statusFor = {
+  passed: ["success", "Fork checks passed for this commit"],
+  "not needed": ["success", "Runs here need no fork check"],
+  running: ["pending", "Fork checks are running for this commit"],
+  missing: ["failure", "Fork checks have not run for this commit"],
+  failed: ["failure", "Fork checks failed for this commit"],
+};
+
+async function setStatus(api, repo, pr, result) {
+  const [state, description] = statusFor[result.state];
+  const current = await api.request(`repos/${repo}/commits/${pr.head.sha}/status`);
+  const own = current.statuses?.find((s) => s.context === statusContext);
+  if (own?.state === state && own.description === description) return;
+  await api.request(`repos/${repo}/statuses/${pr.head.sha}`, {
+    method: "POST",
+    data: {
+      state,
+      description,
+      context: statusContext,
+      target_url: `https://github.com/${repo}/blob/master/CONTRIBUTING.md#before-you-open-a-pull-request`,
+    },
+  });
+}
+
+// Label, comment and status to match the fork's result. A pull request that
+// passes the first time, or never needed the check, gets no comment at all.
 export async function apply(api, repo, pr, result) {
   const issue = `repos/${repo}/issues/${pr.number}`;
+  const done = result.state === "passed" || result.state === "not needed";
+  if (!done) {
+    // Adding a label it already has changes nothing, so no snapshot decides it.
+    await api.request(`${issue}/labels`, { method: "POST", data: { labels: [gateLabel] } });
+  } else if (isLabeled(pr)) {
+    try {
+      await api.request(`${issue}/labels/${encodeURIComponent(gateLabel)}`, { method: "DELETE" });
+    } catch (error) {
+      // Another run removed it first.
+      if (error.status !== 404) throw error;
+    }
+  }
   const comments = await api.request(`${issue}/comments?per_page=100`, { paginate: true });
   const own = comments.find(
     (c) => c.user?.login === commentAuthor && c.body?.startsWith(gateMarker),
   );
-  const labeled = isLabeled(pr);
   const body = commentBody(repo, pr, result);
-  const done = result.state === "passed" || result.state === "not needed";
-  if (done) {
-    if (labeled)
-      await api.request(`${issue}/labels/${encodeURIComponent(gateLabel)}`, { method: "DELETE" });
-  } else if (!labeled) {
-    await api.request(`${issue}/labels`, { method: "POST", data: { labels: [gateLabel] } });
-  }
   if (own && own.body !== body)
     await api.request(`repos/${repo}/issues/comments/${own.id}`, {
       method: "PATCH",
@@ -122,16 +154,21 @@ export async function apply(api, repo, pr, result) {
     });
   else if (!own && !done)
     await api.request(`${issue}/comments`, { method: "POST", data: { body } });
+  await setStatus(api, repo, pr, result);
 }
 
 // A pull request that stops needing the check (its author had another pull
 // request merged, or a maintainer approved its runs) loses the label too.
-export async function check(api, repo, pr) {
+// The decision reads the pull request again: an event's payload or the
+// sweep's list can be minutes old, with another head commit or label set.
+export async function check(api, repo, listed) {
+  if (!isGated(listed) && !isLabeled(listed)) return null;
+  const pr = await api.request(`repos/${repo}/pulls/${listed.number}`);
   const gated = isGated(pr) && !(await ranHere(api, repo, pr));
   if (!gated && !isLabeled(pr)) return null;
   const result = gated ? verdict(await forkRuns(api, pr)) : { state: "not needed" };
   await apply(api, repo, pr, result);
-  return result;
+  return { ...result, sha: pr.head.sha };
 }
 
 export async function main(options = {}) {
@@ -146,7 +183,7 @@ export async function main(options = {}) {
   for (const pr of pulls) {
     try {
       const result = await check(api, repo, pr);
-      if (result) console.log(`#${pr.number} ${pr.head.sha.slice(0, 7)}: ${result.state}`);
+      if (result) console.log(`#${pr.number} ${result.sha.slice(0, 7)}: ${result.state}`);
     } catch (error) {
       // One unreadable fork must not stop the sweep for the others.
       failed += 1;

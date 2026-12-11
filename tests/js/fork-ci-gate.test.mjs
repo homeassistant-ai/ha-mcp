@@ -8,9 +8,12 @@ import {
   gateMarker,
   main,
   requiredChecks,
+  statusContext,
 } from "../../.github/fork-ci-gate/gate.mjs";
 
 const repo = "test/repo";
+const headA = "abcdef1234567890";
+const headB = "bbbbbb1234567890";
 const gateBot = { login: "github-actions[bot]", type: "Bot" };
 
 const pull = (extra = {}) => ({
@@ -20,45 +23,77 @@ const pull = (extra = {}) => ({
   author_association: "FIRST_TIME_CONTRIBUTOR",
   labels: [],
   base: { repo: { full_name: repo } },
-  head: {
-    sha: "abcdef1234567890",
-    ref: "fix/thing",
-    repo: { full_name: "newcomer/repo" },
-  },
+  head: { sha: headA, ref: "fix/thing", repo: { full_name: "newcomer/repo" } },
   ...extra,
 });
+const withHead = (sha, extra = {}) => pull({ head: { ...pull().head, sha }, ...extra });
 
 const run = (id, conclusion, status = "completed") => ({ id, status, conclusion });
 const allChecks = (...runs) =>
   Object.fromEntries(requiredChecks.map((name) => [name, runs]));
 
-// A GitHub that answers from `world` and records every write.
+// A GitHub that answers from the state it is given and records every write.
+// `current` is what a fresh read of a pull request returns, which can differ
+// from the event payload or the sweep's list.
 class FakeGitHub {
-  constructor({ checks = {}, upstream = [], comments = [], pulls = [], broken = [] } = {}) {
-    Object.assign(this, { checks, upstream, comments, pulls, broken, writes: [], reads: [] });
+  constructor({
+    checks = {},
+    checksBySha = {},
+    upstream = [],
+    comments = [],
+    pulls = [],
+    current = {},
+    statuses = [],
+    broken = [],
+    labelGone = false,
+  } = {}) {
+    Object.assign(this, {
+      checks, checksBySha, upstream, comments, pulls, current, statuses, broken, labelGone,
+      writes: [],
+      reads: [],
+    });
   }
   request(path, { method = "GET", data } = {}) {
     if (method !== "GET") {
       this.writes.push({ method, path, data });
+      if (method === "DELETE" && this.labelGone)
+        throw Object.assign(Error("GitHub DELETE failed (HTTP 404)"), { status: 404 });
       return {};
     }
     this.reads.push(path);
+    const sha = path.split("/commits/")[1]?.split("/")[0];
     if (path.includes("/check-runs?")) {
       const name = new URLSearchParams(path.split("?")[1]).get("check_name");
-      if (path.startsWith(`repos/${repo}/commits/abcdef1234567890/`))
+      if (path.startsWith(`repos/${repo}/`))
         return { check_runs: name === "Fast Checks" ? this.upstream : [] };
       const fork = path.split("/")[1];
       if (this.broken.includes(fork)) throw Error("GitHub GET failed (HTTP 502)");
-      assert.ok(path.startsWith(`repos/${fork}/repo/commits/abcdef1234567890/`));
-      return { check_runs: this.checks[name] ?? [] };
+      return { check_runs: (this.checksBySha[sha] ?? this.checks)[name] ?? [] };
     }
+    if (path.endsWith("/status")) return { statuses: this.statuses };
     if (path.includes("/comments?")) return this.comments;
     if (path.includes("/pulls?")) return this.pulls;
+    const pr = /\/pulls\/(\d+)$/.exec(path);
+    if (pr) return structuredClone(this.current[pr[1]] ?? this.listed[pr[1]]);
     throw Error(`unexpected read ${path}`);
   }
 }
 
+// The writes in short form: "label+", "label-", "comment+", "comment~",
+// "status:<state>@<sha>".
+const summary = (writes) =>
+  writes.map(({ method, path, data }) => {
+    if (path.endsWith("/labels")) return "label+";
+    if (path.includes("/labels/")) return "label-";
+    if (path.includes("/statuses/")) return `status:${data.state}@${path.split("/").at(-1).slice(0, 1)}`;
+    return method === "POST" ? "comment+" : "comment~";
+  });
+const commentOf = (writes) => writes.find((w) => w.path.includes("/comments")).data.body;
+const statusOf = (writes) => writes.find((w) => w.path.includes("/statuses/")).data;
+
 async function runGate(api, event) {
+  const listed = event.pull_request ? [event.pull_request] : api.pulls;
+  api.listed = Object.fromEntries(listed.map((pr) => [pr.number, pr]));
   const dir = mkdtempSync(join(tmpdir(), "fork-ci-gate-"));
   const eventPath = join(dir, "event.json");
   writeFileSync(eventPath, JSON.stringify(event));
@@ -66,27 +101,23 @@ async function runGate(api, event) {
   return api.writes;
 }
 
-test("a first pull request without fork CI is labeled and told how to run it", async () => {
+test("a first pull request without fork CI is labeled, told how to run it, and marked failing", async () => {
   const writes = await runGate(new FakeGitHub(), { pull_request: pull() });
-  assert.deepEqual(writes[0], {
-    method: "POST",
-    path: "repos/test/repo/issues/7/labels",
-    data: { labels: [gateLabel] },
-  });
-  const body = writes[1].data.body;
-  assert.equal(writes[1].path, "repos/test/repo/issues/7/comments");
+  assert.deepEqual(summary(writes), ["label+", "comment+", "status:failure@a"]);
+  assert.deepEqual(writes[0].data, { labels: [gateLabel] });
+  const body = commentOf(writes);
   assert.ok(body.startsWith(gateMarker));
   assert.match(body, /uv run lefthook install/);
   assert.match(body, /gh workflow run pr\.yml --repo newcomer\/repo --ref fix\/thing/);
   for (const name of requiredChecks) assert.ok(body.includes(`- ${name}: missing`), name);
-  assert.equal(writes.length, 2);
+  assert.equal(statusOf(writes).context, statusContext);
 });
 
-test("a first pull request whose fork CI passed gets no label and no comment", async () => {
+test("a first pull request whose fork CI passed gets a green status and no label or comment", async () => {
   const writes = await runGate(new FakeGitHub({ checks: allChecks(run(1, "success")) }), {
     pull_request: pull(),
   });
-  assert.deepEqual(writes, []);
+  assert.deepEqual(summary(writes), ["status:success@a"]);
 });
 
 test("a fork re-run that passed after a failure clears the label and says so", async () => {
@@ -95,38 +126,58 @@ test("a fork re-run that passed after a failure clears the label and says so", a
     comments: [{ id: 30, user: gateBot, body: `${gateMarker}\nold` }],
   });
   const writes = await runGate(api, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
-  assert.equal(writes[0].method, "DELETE");
-  assert.equal(writes[0].path, `repos/test/repo/issues/7/labels/${encodeURIComponent(gateLabel)}`);
-  assert.equal(writes[1].method, "PATCH");
+  assert.deepEqual(summary(writes), ["label-", "comment~", "status:success@a"]);
   assert.equal(writes[1].path, "repos/test/repo/issues/comments/30");
-  assert.match(writes[1].data.body, /CI passed on your fork for `abcdef1`/);
-  assert.equal(writes.length, 2);
+  assert.match(commentOf(writes), /CI passed on your fork for `abcdef1`/);
 });
 
 test("one failed fork check keeps the pull request labeled and names that check", async () => {
   const checks = allChecks(run(1, "success"));
   checks["Unit Tests"] = [run(2, "failure")];
   const writes = await runGate(new FakeGitHub({ checks }), { pull_request: pull() });
-  assert.match(writes[1].data.body, /- Unit Tests: failed/);
-  assert.match(writes[1].data.body, /- Fast Checks: passed/);
+  assert.match(commentOf(writes), /- Unit Tests: failed/);
+  assert.match(commentOf(writes), /- Fast Checks: passed/);
+  assert.equal(statusOf(writes).state, "failure");
 });
 
 test("a fork run still in progress is reported as running, not as passed", async () => {
   const checks = allChecks(run(1, "success"));
   checks["Fast Checks"] = [run(2, null, "in_progress")];
   const writes = await runGate(new FakeGitHub({ checks }), { pull_request: pull() });
-  assert.equal(writes[0].data.labels[0], gateLabel);
-  assert.match(writes[1].data.body, /- Fast Checks: running/);
+  assert.deepEqual(summary(writes), ["label+", "comment+", "status:pending@a"]);
+  assert.match(commentOf(writes), /- Fast Checks: running/);
 });
 
-test("an unchanged result does not rewrite the comment on every sweep", async () => {
-  const first = new FakeGitHub();
-  const [, posted] = await runGate(first, { pull_request: pull() });
+test("an unchanged result does not rewrite the comment or the status on every sweep", async () => {
+  const first = await runGate(new FakeGitHub(), { pull_request: pull() });
   const again = new FakeGitHub({
-    comments: [{ id: 31, user: gateBot, body: posted.data.body }],
+    comments: [{ id: 31, user: gateBot, body: commentOf(first) }],
+    statuses: [{ ...statusOf(first) }],
   });
   const writes = await runGate(again, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
-  assert.deepEqual(writes, []);
+  assert.deepEqual(summary(writes), ["label+"]);
+});
+
+test("a push after a passing commit gets its own status, judged on the new head", async () => {
+  const api = new FakeGitHub({
+    checksBySha: { [headA]: allChecks(run(1, "success")), [headB]: {} },
+    current: { 7: withHead(headB) },
+  });
+  // The event still describes head A.
+  const writes = await runGate(api, { pull_request: pull() });
+  assert.deepEqual(summary(writes), ["label+", "comment+", "status:failure@b"]);
+});
+
+test("a stale event that still shows the label does not stop the gate labeling an untested head", async () => {
+  const api = new FakeGitHub({ current: { 7: pull() } });
+  const writes = await runGate(api, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
+  assert.equal(summary(writes)[0], "label+");
+});
+
+test("a label another run already removed does not fail the gate", async () => {
+  const api = new FakeGitHub({ checks: allChecks(run(1, "success")), labelGone: true });
+  const writes = await runGate(api, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
+  assert.deepEqual(summary(writes), ["label-", "status:success@a"]);
 });
 
 test("a contributor's comment carrying the marker is not taken for the gate's own", async () => {
@@ -134,29 +185,27 @@ test("a contributor's comment carrying the marker is not taken for the gate's ow
     comments: [{ id: 32, user: { login: "newcomer", type: "User" }, body: `${gateMarker}\nfake` }],
   });
   const writes = await runGate(api, { pull_request: pull() });
-  assert.equal(writes[1].method, "POST");
-  assert.equal(writes[1].path, "repos/test/repo/issues/7/comments");
+  assert.deepEqual(summary(writes), ["label+", "comment+", "status:failure@a"]);
 });
 
 test("a commit whose runs a maintainer approved here drops the label, one still waiting does not", async () => {
   const waiting = new FakeGitHub({ upstream: [{ id: 5, status: "queued", started_at: null }] });
   const held = await runGate(waiting, { pull_request: pull() });
-  assert.equal(held[0].data.labels[0], gateLabel);
+  assert.equal(summary(held)[0], "label+");
 
   const approved = new FakeGitHub({
     upstream: [{ id: 6, status: "in_progress", started_at: "2026-12-11T00:00:00Z" }],
     comments: [{ id: 33, user: gateBot, body: `${gateMarker}\nold` }],
   });
   const writes = await runGate(approved, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
-  assert.equal(writes[0].method, "DELETE");
-  assert.match(writes[1].data.body, /no longer applies/);
-  assert.equal(writes.length, 2);
+  assert.deepEqual(summary(writes), ["label-", "comment~", "status:success@a"]);
+  assert.match(commentOf(writes), /no longer applies/);
 });
 
 test("a labeled pull request whose author has since had a pull request merged loses the label", async () => {
   const pr = pull({ author_association: "CONTRIBUTOR", labels: [{ name: gateLabel }] });
   const writes = await runGate(new FakeGitHub(), { pull_request: pr });
-  assert.deepEqual(writes.map((w) => w.method), ["DELETE"]);
+  assert.deepEqual(summary(writes), ["label-", "status:success@a"]);
 });
 
 test("one fork the sweep cannot read does not stop it for the others, and fails the run", async () => {
@@ -186,8 +235,6 @@ test("the scheduled sweep checks every open first pull request", async () => {
     pulls: [pull(), pull({ number: 8, author_association: "MEMBER" })],
   });
   const writes = await runGate(api, { schedule: "23,53 * * * *" });
-  assert.deepEqual(
-    [...new Set(writes.map((w) => w.path.split("/")[4]))],
-    ["7"],
-  );
+  assert.ok(writes.length > 0);
+  assert.ok(writes.every((w) => w.path.includes("/issues/7/") || w.path.includes("/statuses/")));
 });

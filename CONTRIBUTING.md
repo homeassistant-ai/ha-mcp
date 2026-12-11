@@ -20,7 +20,7 @@ GitHub waits for a maintainer to approve CI runs on your first pull request. Get
 2. Turn on Actions in your fork: open its **Actions** tab and enable workflows.
 3. Run the PR workflow on your branch: `gh workflow run pr.yml --repo <you>/ha-mcp --ref <branch>`, or **Actions > PR Validation Pipeline > Run workflow**. Do this again after every push.
 
-On a first pull request, the `needs fork CI` label and a bot comment stay until the checks the comment lists pass on your fork for the latest commit. The gate looks again on every push and every 30 minutes.
+On a first pull request, a `Fork CI` status shows on your latest commit, and the `needs fork CI` label and a bot comment stay until the checks the comment lists pass on your fork for that commit. The gate looks again on every push and every 30 minutes.
 
 ## Local stdio support
 
