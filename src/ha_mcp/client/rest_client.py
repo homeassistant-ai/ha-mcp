@@ -8,7 +8,6 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from functools import partial
 from typing import Any, NoReturn, cast
 from urllib.parse import quote
 
@@ -49,7 +48,7 @@ from .exceptions import (
 from .exceptions import (
     HomeAssistantError as HomeAssistantError,
 )
-from .exceptions import SceneIdNotAnEntityError, websocket_close_error_type
+from .exceptions import SceneIdNotAnEntityError
 from .models import ErrorLogPage
 from .service_identifiers import service_rest_path
 from .supervisor_client import make_supervisor_httpx_client
@@ -1765,6 +1764,23 @@ class HomeAssistantClient:
         logger.debug(f"Deleting config entry: {entry_id}")
         return await self._request("DELETE", f"/config/config_entries/entry/{entry_id}")
 
+    async def run_ws_command(
+        self,
+        message: dict[str, Any],
+        *,
+        expected_error_codes: frozenset[str] = frozenset(),
+    ) -> Any:
+        """Send a WebSocket command and return the ``result`` Core answers with.
+
+        Core's refusal raises ``HomeAssistantCommandError`` with its code;
+        see ``ws_command.send_ws_command``.
+        """
+        from .ws_command import send_ws_command
+
+        return await send_ws_command(
+            self, message, expected_error_codes=expected_error_codes
+        )
+
     async def send_websocket_message(
         self,
         message: dict[str, Any],
@@ -1772,69 +1788,16 @@ class HomeAssistantClient:
         expected_error_codes: frozenset[str] = frozenset(),
         listen: float | None = None,
     ) -> dict[str, Any]:
-        """Send message via WebSocket and wait for response.
+        """Send a WebSocket command; Core's refusal comes back as
+        ``{"success": False, "error": ..., "error_code": ...}``.
 
-        A Home Assistant error whose code is in ``expected_error_codes`` is an
-        answer the caller handles, so it is logged at debug, not error. With
-        ``listen`` the command's events are collected and its id is released
-        (``send_command_collecting``).
+        Prefer :meth:`run_ws_command`, which raises the refusal.
         """
-        from .websocket_client import get_websocket_client
+        from .ws_command import send_enveloped
 
-        try:
-            # Per-client WebSocket keyed to this client's credentials (base_url +
-            # token), so OAuth mode uses the token's real HA credentials, not the
-            # global sentinel settings; verify_ssl is in the key so a
-            # verify_ssl=False client never shares a default-verification one.
-            ws_client = await get_websocket_client(
-                url=self.base_url, token=self.token, verify_ssl=self.verify_ssl
-            )
-        except Exception as e:
-            # No usable connection, whatever was raised (an auth failure, the
-            # pool-lock guard's bare ``Exception``): nothing was sent.
-            logger.error(f"WebSocket transport failed ({message.get('type')}): {e}")
-            raise HomeAssistantCommandNotSent(str(e)) from e
-
-        # A command is sent once: once it went out, Home Assistant may have run
-        # it, so no failure below is retried.
-        try:
-            # render_template is a subscription; see _handle_render_template.
-            if message.get("type") == "render_template":
-                return await self._handle_render_template(ws_client, message)
-            fields = message.copy()
-            collect = partial(ws_client.send_command_collecting, listen=listen or 0)
-            send = ws_client.send_command if listen is None else collect
-            result: dict[str, Any] = await send(fields.pop("type"), **fields)
-            return result
-        except _NO_ANSWER_ERRORS as e:
-            # One error channel for "no answer came back" (#1947): the caller
-            # decides the policy. A raw close during send can carry the same
-            # size error as a close observed by the socket reader.
-            logger.error(f"WebSocket transport failed ({message.get('type')}): {e}")
-            if isinstance(e, HomeAssistantConnectionError):
-                # Re-raised unchanged so subtypes and the traceback survive.
-                raise
-            raise websocket_close_error_type(e)(str(e)) from e
-        except Exception as e:  # noqa: BLE001  # an answer or local bug is an envelope
-            # Home Assistant's own answer (or a proxy's), or a local bug.
-            error_str = str(e)
-            code = getattr(e, "code", None)
-            # Name the command in the log line: a bare "Command failed:
-            # Unknown command." is undiagnosable from a user's log
-            # (issue #1889 took a live reproduction to attribute).
-            logger.log(
-                logging.DEBUG if code in expected_error_codes else logging.ERROR,
-                f"WebSocket message failed ({message.get('type')}): {e}",
-            )
-            # Preserve HA's structured error code (e.g. ``not_found``) so callers
-            # can distinguish HA's authoritative verdict from a transient failure
-            # instead of only seeing the stringified message.
-            fields = (
-                e.refusal_fields()
-                if isinstance(e, HomeAssistantCommandError)
-                else {"error_code": code}
-            )
-            return {"success": False, "error": error_str, **fields}
+        return await send_enveloped(
+            self, message, expected_error_codes=expected_error_codes, listen=listen
+        )
 
     async def _handle_render_template(
         self, ws_client: Any, message: dict[str, Any]
