@@ -228,19 +228,20 @@ configuration:
   enable_code_mode:
     name: Omogući prilagođeno okruženje alata (sandbox) (beta)
     description: 'Beta funkcija: zahteva da glavni prekidač „Enable beta features”
-      bude uključen, kao i ponovno pokretanje da bi stupila na snagu. Omogućava alat
-      ha_manage_custom_tool, koji omogućava AI asistentima da kreiraju, pokreću, čuvaju
-      i brišu prilagođene Python alate kada nijedan ugrađeni alat ne može da reši
+      bude uključen, kao i ponovno pokretanje da bi stupila na snagu. Omogućava alatku
+      ha_manage_custom_tool, koja omogućava AI asistentima da kreiraju, pokreću, čuvaju
+      i brišu prilagođene Python alate kada nijedan ugrađeni alat ne može da obradi
       zahtev. Kod se izvršava u ograničenom, bezbednom okruženju (sandbox) bez sopstvenog
-      pristupa sistemu datoteka ili mreži. Same alatke imaju isti pristup koji HA-MCP
-      ima prema HA REST API-ju (api_get/api_post), WebSocket komandama (ws_send) i
-      postojećim MCP alatima (call_tool), i mogu da uklone sačuvani alat (delete_saved_tool).
-      Sačuvani alati se podrazumevano čuvaju u /data/saved_tools.json i vidljivi su
-      svakom klijentu koji može da se poveže. UPOZORENJE: Ovaj alat je namerno širok,
-      napravljen da radi kao izlaz u nuždi (escape hatch). Može skoro sve što i administrator
-      u Home Assistant korisničkom interfejsu, uključujući promenu HA-MCP podešavanja.
-      Nije predviđen za korišćenje bez nadzora. Pogledajte docs/beta.md za poznata
-      ograničenja.'
+      pristupa sistemu datoteka ili mreži. Sami alati imaju isti pristup koji HA-MCP
+      ima ka HA REST API-ju (api_get/api_post), WebSocket komandama (ws_send) i postojećim
+      MCP alatima (call_tool), i mogu da uklone sačuvani alat (delete_saved_tool).
+      Sačuvani alati se podrazumevano čuvaju (u /data/saved_tools.json u aplikaciji,
+      i u .ha_mcp/saved_tools.json u direktorijumu Home Assistant konfiguracije za
+      server unutar procesa) i vidljivi su svakom klijentu koji može da se poveže.
+      UPOZORENJE: Ovaj alat je namerno širok, zamišljen da služi kao izlaz za vanredne
+      situacije. Može da uradi skoro sve što administrator može u Home Assistant korisničkom
+      interfejsu, uključujući promenu HA-MCP podešavanja. Nije predviđen za korišćenje
+      bez nadzora. Pogledajte docs/beta.md za poznata ograničenja.'
   enable_dashboard_screenshot:
     name: Omogući režim snimka ekrana kontrolne table (beta)
     description: 'Beta funkcija — isključena podrazumevano. Dodaje alat ha_get_dashboard_screenshot

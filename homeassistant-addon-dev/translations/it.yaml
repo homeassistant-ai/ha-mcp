@@ -244,21 +244,23 @@ configuration:
       dal suo valore qui.'
   enable_code_mode:
     name: Attiva la sandbox per strumenti personalizzati (beta)
-    description: 'Funzionalità beta: richiede che l''interruttore principale "Enable
-      beta features" sia attivo e un riavvio per avere effetto. Abilita lo strumento
-      ha_manage_custom_tool, che consente agli assistenti IA di creare, eseguire,
-      salvare ed eliminare strumenti Python personalizzati quando nessun strumento
-      integrato può gestire la richiesta. Il codice viene eseguito in una sandbox
-      limitata e sicura, senza accesso autonomo al file system o alla rete. Gli strumenti
-      stessi hanno lo stesso accesso che HA-MCP ha all''API REST di HA (api_get/api_post),
+    description: 'Funzionalità beta: richiede che l''interruttore principale "Abilita
+      funzionalità beta" sia attivo e un riavvio per avere effetto. Abilita lo strumento
+      ha_manage_custom_tool, che consente agli assistenti AI di creare, eseguire,
+      salvare ed eliminare strumenti Python personalizzati quando nessun alat incorporato
+      può gestire la richiesta. Il codice viene eseguito in una sandbox limitata e
+      sicura, senza accesso autonomo al file system o alla rete. Gli strumenti stessi
+      hanno lo stesso accesso che HA-MCP ha all''API REST di Home Assistant (api_get/api_post),
       ai comandi WebSocket (ws_send) e agli strumenti MCP esistenti (call_tool), e
       possono rimuovere uno strumento salvato (delete_saved_tool). Gli strumenti salvati
-      persistono in /data/saved_tools.json per impostazione predefinita e sono visibili
-      a qualsiasi client in grado di connettersi. ATTENZIONE: Questo strumento è deliberatamente
-      ampio, pensato per funzionare come via di fuga. Può fare quasi tutto ciò che
-      un amministratore può fare nell''interfaccia utente di Home Assistant, inclusa
-      la modifica delle impostazioni di HA-MCP. Non è destinato all''uso senza supervisione.
-      Vedi docs/beta.md per le limitazioni note.'
+      persistono per impostazione predefinita (in /data/saved_tools.json nell''app
+      e in .ha_mcp/saved_tools.json nella directory di configurazione di Home Assistant
+      per il server in-process) e sono visibili a qualsiasi client in grado di connettersi.
+      ATTENZIONE: Questo strumento è deliberatamente ampio, concepito per funzionare
+      come una via di fuga. Può fare quasi tutto ciò che un amministratore può fare
+      nell''interfaccia utente di Home Assistant, inclusa la modifica delle impostazioni
+      di HA-MCP. Non è destinato a essere utilizzato senza supervisione. Vedi docs/beta.md
+      per le limitazioni note.'
   enable_dashboard_screenshot:
     name: Attiva la modalità screenshot delle dashboard (beta)
     description: 'Funzionalità beta — disabilitata per impostazione predefinita. Aggiunge
