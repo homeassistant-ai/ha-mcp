@@ -46,15 +46,18 @@ class FakeGitHub {
     statuses = [],
     broken = [],
     labelGone = false,
+    statusDown = false,
   } = {}) {
     Object.assign(this, {
-      checks, checksBySha, upstream, comments, pulls, current, statuses, broken, labelGone,
+      checks, checksBySha, upstream, comments, pulls, current, statuses, broken, labelGone, statusDown,
       writes: [],
       reads: [],
     });
   }
   request(path, { method = "GET", data } = {}) {
     if (method !== "GET") {
+      if (path.includes("/statuses/") && this.statusDown)
+        throw Object.assign(Error("GitHub POST failed (HTTP 502)"), { status: 502 });
       this.writes.push({ method, path, data });
       if (method === "DELETE" && this.labelGone)
         throw Object.assign(Error("GitHub DELETE failed (HTTP 404)"), { status: 404 });
@@ -103,8 +106,8 @@ async function runGate(api, event) {
 
 test("a first pull request without fork CI is labeled, told how to run it, and marked failing", async () => {
   const writes = await runGate(new FakeGitHub(), { pull_request: pull() });
-  assert.deepEqual(summary(writes), ["label+", "comment+", "status:failure@a"]);
-  assert.deepEqual(writes[0].data, { labels: [gateLabel] });
+  assert.deepEqual(summary(writes), ["status:failure@a", "label+", "comment+"]);
+  assert.deepEqual(writes[1].data, { labels: [gateLabel] });
   const body = commentOf(writes);
   assert.ok(body.startsWith(gateMarker));
   assert.match(body, /uv run lefthook install/);
@@ -126,8 +129,8 @@ test("a fork re-run that passed after a failure clears the label and says so", a
     comments: [{ id: 30, user: gateBot, body: `${gateMarker}\nold` }],
   });
   const writes = await runGate(api, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
-  assert.deepEqual(summary(writes), ["label-", "comment~", "status:success@a"]);
-  assert.equal(writes[1].path, "repos/test/repo/issues/comments/30");
+  assert.deepEqual(summary(writes), ["status:success@a", "label-", "comment~"]);
+  assert.equal(writes[2].path, "repos/test/repo/issues/comments/30");
   assert.match(commentOf(writes), /CI passed on your fork for `abcdef1`/);
 });
 
@@ -144,7 +147,7 @@ test("a fork run still in progress is reported as running, not as passed", async
   const checks = allChecks(run(1, "success"));
   checks["Fast Checks"] = [run(2, null, "in_progress")];
   const writes = await runGate(new FakeGitHub({ checks }), { pull_request: pull() });
-  assert.deepEqual(summary(writes), ["label+", "comment+", "status:pending@a"]);
+  assert.deepEqual(summary(writes), ["status:pending@a", "label+", "comment+"]);
   assert.match(commentOf(writes), /- Fast Checks: running/);
 });
 
@@ -165,19 +168,31 @@ test("a push after a passing commit gets its own status, judged on the new head"
   });
   // The event still describes head A.
   const writes = await runGate(api, { pull_request: pull() });
-  assert.deepEqual(summary(writes), ["label+", "comment+", "status:failure@b"]);
+  assert.deepEqual(summary(writes), ["status:failure@b", "label+", "comment+"]);
 });
 
 test("a stale event that still shows the label does not stop the gate labeling an untested head", async () => {
   const api = new FakeGitHub({ current: { 7: pull() } });
   const writes = await runGate(api, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
-  assert.equal(summary(writes)[0], "label+");
+  assert.ok(summary(writes).includes("label+"));
 });
 
 test("a label another run already removed does not fail the gate", async () => {
   const api = new FakeGitHub({ checks: allChecks(run(1, "success")), labelGone: true });
   const writes = await runGate(api, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
-  assert.deepEqual(summary(writes), ["label-", "status:success@a"]);
+  assert.deepEqual(summary(writes), ["status:success@a", "label-"]);
+});
+
+test("a status write that fails keeps the label, so the next sweep tries again", async () => {
+  const api = new FakeGitHub({
+    upstream: [{ id: 6, status: "completed", started_at: "2026-12-11T00:00:00Z" }],
+    statusDown: true,
+  });
+  await assert.rejects(
+    runGate(api, { pull_request: pull({ labels: [{ name: gateLabel }] }) }),
+    /could not be checked/,
+  );
+  assert.ok(!summary(api.writes).includes("label-"));
 });
 
 test("a contributor's comment carrying the marker is not taken for the gate's own", async () => {
@@ -185,27 +200,27 @@ test("a contributor's comment carrying the marker is not taken for the gate's ow
     comments: [{ id: 32, user: { login: "newcomer", type: "User" }, body: `${gateMarker}\nfake` }],
   });
   const writes = await runGate(api, { pull_request: pull() });
-  assert.deepEqual(summary(writes), ["label+", "comment+", "status:failure@a"]);
+  assert.deepEqual(summary(writes), ["status:failure@a", "label+", "comment+"]);
 });
 
 test("a commit whose runs a maintainer approved here drops the label, one still waiting does not", async () => {
   const waiting = new FakeGitHub({ upstream: [{ id: 5, status: "queued", started_at: null }] });
   const held = await runGate(waiting, { pull_request: pull() });
-  assert.equal(summary(held)[0], "label+");
+  assert.ok(summary(held).includes("label+"));
 
   const approved = new FakeGitHub({
     upstream: [{ id: 6, status: "in_progress", started_at: "2026-12-11T00:00:00Z" }],
     comments: [{ id: 33, user: gateBot, body: `${gateMarker}\nold` }],
   });
   const writes = await runGate(approved, { pull_request: pull({ labels: [{ name: gateLabel }] }) });
-  assert.deepEqual(summary(writes), ["label-", "comment~", "status:success@a"]);
+  assert.deepEqual(summary(writes), ["status:success@a", "label-", "comment~"]);
   assert.match(commentOf(writes), /no longer applies/);
 });
 
 test("a labeled pull request whose author has since had a pull request merged loses the label", async () => {
   const pr = pull({ author_association: "CONTRIBUTOR", labels: [{ name: gateLabel }] });
   const writes = await runGate(new FakeGitHub(), { pull_request: pr });
-  assert.deepEqual(summary(writes), ["label-", "status:success@a"]);
+  assert.deepEqual(summary(writes), ["status:success@a", "label-"]);
 });
 
 test("one fork the sweep cannot read does not stop it for the others, and fails the run", async () => {

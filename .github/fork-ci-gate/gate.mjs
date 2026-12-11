@@ -131,6 +131,9 @@ async function setStatus(api, repo, pr, result) {
 export async function apply(api, repo, pr, result) {
   const issue = `repos/${repo}/issues/${pr.number}`;
   const done = result.state === "passed" || result.state === "not needed";
+  // The status goes first: when it fails, the label stays and the next sweep
+  // tries again. Once the label is gone, no sweep looks at the pull request.
+  await setStatus(api, repo, pr, result);
   if (!done) {
     // Adding a label it already has changes nothing, so no snapshot decides it.
     await api.request(`${issue}/labels`, { method: "POST", data: { labels: [gateLabel] } });
@@ -154,7 +157,6 @@ export async function apply(api, repo, pr, result) {
     });
   else if (!own && !done)
     await api.request(`${issue}/comments`, { method: "POST", data: { body } });
-  await setStatus(api, repo, pr, result);
 }
 
 // A pull request that stops needing the check (its author had another pull
