@@ -50,7 +50,7 @@ import check_ha_constraint_alignment as checker  # type: ignore[import-not-found
 import sync_dev_integration_pins as pins  # type: ignore[import-not-found]
 
 # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-CAPS_CORE = "2026.12.1"
+CAPS_CORE = "2026.12.2"
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _STABLE_PIN = re.compile(
