@@ -203,7 +203,9 @@ async def test_a_refused_mode_read_is_a_warning_on_a_listing_that_is_otherwise_s
     """Core answers the resource list and refuses the mode read (an extra field
     breaks the command's schema), so the caller gets the list and the reason."""
     monkeypatch.setattr(
-        tools_resources, "_MODE_COMMAND", {"type": "lovelace/info", "unexpected": 1}
+        tools_resources,
+        "RESOURCE_MODE_COMMAND",
+        {"type": "lovelace/info", "unexpected": 1},
     )
 
     result = await ResourceTools(core_client).ha_config_list_dashboard_resources()

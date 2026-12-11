@@ -162,7 +162,7 @@ def _detect_ha_config_yaml(content: str) -> str | None:
 
 
 # Read apart so a test can swap in a command Core refuses.
-_MODE_COMMAND: dict[str, Any] = {"type": "lovelace/info"}
+RESOURCE_MODE_COMMAND: dict[str, Any] = {"type": "lovelace/info"}
 
 
 class ResourceTools:
@@ -777,7 +777,7 @@ class ResourceTools:
         a refusal of the read is added to ``warnings`` when the caller passes them."""
         try:
             info = await read_or_warn(
-                self._client.run_ws_command(_MODE_COMMAND),
+                self._client.run_ws_command(RESOURCE_MODE_COMMAND),
                 None,
                 [] if warnings is None else warnings,
                 "Lovelace's resource mode",
