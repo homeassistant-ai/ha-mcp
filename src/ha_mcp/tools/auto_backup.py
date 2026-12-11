@@ -35,10 +35,10 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ..backup_flow_helpers import _is_flow_helper_domain
 from ..backup_manager import (
     _CAPTURE_TRANSIENT_ERRORS,
     MandatoryBackupError,
-    _is_flow_helper_domain,
     get_backup_manager,
 )
 from ..client.rest_client import HomeAssistantAuthError

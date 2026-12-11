@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-from ..backup_manager import BackupManager, MandatoryBackupError, _is_flow_helper_domain
+from ..backup_flow_helpers import _is_flow_helper_domain
+from ..backup_manager import BackupManager, MandatoryBackupError
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import refusal_behind_capture_failure
 from .helper_flows import require_helper_type
