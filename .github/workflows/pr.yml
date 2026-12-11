@@ -266,6 +266,10 @@ jobs:
       uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
       with:
         category: integration
+        # A fork has issues off and no topics. HACS skips these repository
+        # settings checks for a pull request from a fork, but not when the
+        # workflow runs in the fork itself.
+        ignore: ${{ github.event.repository.fork && 'archived description issues topics' || '' }}
 
     - name: Hassfest
       if: success() || failure()
@@ -348,20 +352,48 @@ jobs:
       if: success() || failure()
       run: uv run ruff check src/ tests/ custom_components/ homeassistant-addon/ homeassistant-addon-webhook-proxy/ homeassistant-addon-webhook-proxy-dev/ scripts/
 
+    # The commit the changes are compared with. A pull request is checked out
+    # as the merge commit GitHub built for the event; its first parent is the
+    # base that was merged. The branch tip can move on before a job or a
+    # re-run starts, and comparing with it would report entries it lowered
+    # since. The shallow checkout hides the parents from rev-parse, but the
+    # commit object still names them. A manual run, as on a contributor's
+    # fork, compares with the commit where the branch left upstream master,
+    # so it checks what a pull request from the branch would.
+    - name: Find the base commit
+      id: base
+      if: success() || failure()
+      env:
+        BASE_REF: ${{ github.base_ref }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if [ -n "$BASE_REF" ]; then
+          parents=$(git cat-file -p HEAD | sed -n '/^$/q; s/^parent //p')
+          if [ "$(echo "$parents" | wc -l)" -ne 2 ]; then
+            echo "::error::HEAD is not the pull request merge commit"
+            exit 1
+          fi
+          base_sha=$(echo "$parents" | head -n 1)
+        else
+          base_sha=$(gh api "repos/homeassistant-ai/ha-mcp/compare/master...${GITHUB_SHA}" --jq .merge_base_commit.sha)
+        fi
+        git fetch --depth=1 origin "$base_sha"
+        echo "sha=$base_sha" >> "$GITHUB_OUTPUT"
+
     - name: Run ruff format check on changed Python files
       if: success() || failure()
+      env:
+        BASE_SHA: ${{ steps.base.outputs.sha }}
       run: |
         # Changed-files-only gate per the maintainer call on issue #1318:
         # new edits must be formatted; pre-existing format-debt on
         # untouched files stays grandfathered. Avoids the disruption of a
         # repo-wide sweep while still preventing fresh debt from landing.
-        if [ -z "${GITHUB_BASE_REF}" ]; then
-          echo "::notice::no PR base ref (workflow_dispatch) - the ruff format check did not run"
-          exit 0
+        if [ -z "$BASE_SHA" ]; then
+          echo "::error::no base commit to compare with"
+          exit 1
         fi
-        git fetch --depth=1 origin "${GITHUB_BASE_REF}"
-        base_sha=$(git rev-parse "origin/${GITHUB_BASE_REF}")
-        changed_py=$(git diff --name-only --diff-filter=ACMR "${base_sha}" -- '*.py')
+        changed_py=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA" -- '*.py')
         if [ -z "$changed_py" ]; then
           echo "::notice::no Python files changed - the ruff format check did not run"
           exit 0
@@ -406,33 +438,21 @@ jobs:
     # plain files: a hand edit could raise an entry or list a new copy and
     # every other check would pass. --base also checks the files against the
     # baselines sync-ratchet-baselines.yml would write from the base, since a
-    # pull request does not lower them itself. A pull request is checked out
-    # as the merge commit GitHub built for the event; its first parent is the
-    # base that was merged. The branch tip can move on before a job or a
-    # re-run starts, and comparing with it would report entries it lowered
-    # since. The shallow checkout hides the parents from rev-parse, but the
-    # commit object still names them.
+    # pull request does not lower them itself.
     - name: Check the ratchet baselines and files against the base
       if: success() || failure()
       env:
-        BASE_REF: ${{ github.base_ref }}
+        BASE_SHA: ${{ steps.base.outputs.sha }}
       run: |
-        if [ -z "$BASE_REF" ]; then
-          echo "not a pull request - no base branch to compare with"
-          exit 0
-        fi
-        parents=$(git cat-file -p HEAD | sed -n '/^$/q; s/^parent //p')
-        if [ "$(echo "$parents" | wc -l)" -ne 2 ]; then
-          echo "::error::HEAD is not the pull request merge commit"
+        if [ -z "$BASE_SHA" ]; then
+          echo "::error::no base commit to compare with"
           exit 1
         fi
-        base_sha=$(echo "$parents" | head -n 1)
-        git fetch --depth=1 origin "$base_sha"
         status=0
-        uv run python scripts/module_size_ratchet.py --base "$base_sha" || status=1
-        uv run python scripts/duplicate_code_ratchet.py --base "$base_sha" || status=1
+        uv run python scripts/module_size_ratchet.py --base "$BASE_SHA" || status=1
+        uv run python scripts/duplicate_code_ratchet.py --base "$BASE_SHA" || status=1
         # No test is exempted from the real-Core checks (tests/AGENTS.md).
-        uv run python scripts/stand_in_lists_ratchet.py --base "$base_sha" || status=1
+        uv run python scripts/stand_in_lists_ratchet.py --base "$BASE_SHA" || status=1
         # No public name exists only for the tests (tests/AGENTS.md).
         uv run python scripts/test_only_public_names.py || status=1
         exit "$status"

@@ -76,6 +76,12 @@ pre-commit:
               - "tests/src/unit/test_issue_intake.py"
               - "src/ha_mcp/tools/tools_bug_report.py"
             run: cd tests && uv run pytest src/unit/test_issue_intake.py -q
+          - name: fork-ci-gate
+            glob:
+              - ".github/fork-ci-gate/**"
+              - ".github/workflows/fork-ci-gate.yml"
+              - "tests/js/fork-ci-gate*"
+            run: cd tests && uv run pytest src/unit/test_fork_ci_gate.py -q
           # The settings UI, consent form and site pages are tested by pytest
           # files that run their scripts in JSDOM through tests/js. The
           # unit-tests job reaches them only when a .py file is staged.
