@@ -123,6 +123,7 @@ Triage-state labels:
 | `needs-info` | Awaiting the reporter. Any label application starts reminders on days 3/5/6 and closure on day 7; a reporter reply after labeling removes it. See [issue intake](issue-intake.md). |
 | `missing bug report output (Override)` | A maintainer or admin requires generated output. The reporter has 24 hours from the request notice to supply it. See [issue intake](issue-intake.md#report-gate). |
 | `missing bug report output` | A bug report with neither an `ha_report_issue` report nor a reason. The report gate applies it and closes the issue after 24 hours; adding either clears it, and a maintainer removing it waives the requirement. See [issue intake](issue-intake.md#report-gate). |
+| `needs fork CI` | A first-time contributor's pull request whose fork has not passed CI for the head commit. `fork-ci-gate.yml` applies and removes it. Approve the held workflow runs only when the head commit's `Fork CI` status is green: the label can lag a push by one gate run, the status belongs to the commit. |
 | `priority: high/medium/low` | Relative priority. |
 | `triaged` | Historical marker from the retired triage bot. |
 | `triage-failed` | Historical failure marker from the retired triage bot. |
@@ -278,6 +279,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `dev-ha-env.yml` | Manual, forks only | Live throwaway HA (Docker or HAOS) running a branch's server standalone, embedded or as the app, behind encrypted-URL tunnels; see [`docs/dev-ha-env.md`](../dev-ha-env.md). |
 | `test.yml` | Manual | Smoke-test the generic Codex action and secret refresh. |
 | `issue-intake.yml` | Human issue activity or manual | Factual issue documentation with maintainer overrides, after the report gate. |
+| `fork-ci-gate.yml` | First-time contributor's pull request, every 30 minutes, or manual | Set a `Fork CI` commit status on the head commit from its fork's `pr.yml` checks, and label `needs fork CI` and comment until they pass; it never runs pull-request code. |
 | `report-gate.yml` | Hourly or manual | Close bug reports still missing the answer required by their report label after 24 hours. |
 | `slash-agent.yml` | Maintainer slash command, trusted continuation event, or manual | Issue response and issue-to-PR implementation through readiness. |
 | `slash-agent-review-event.yml` | PR review or inline comment | Secretless wakeup for the slash controller; it reads no PR code. |
