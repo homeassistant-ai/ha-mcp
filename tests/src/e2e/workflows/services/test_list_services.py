@@ -10,9 +10,11 @@ import logging
 import pytest
 
 from ...utilities.assertions import (
+    MCPAssertions,
     assert_mcp_success,
     parse_mcp_result,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -569,3 +571,46 @@ async def test_service_discovery_integration(mcp_client):
 
     logger.info("Successfully called discovered service")
     logger.info("Service discovery integration test passed")
+
+
+async def _bridge_catalog(mcp_client, arguments: dict) -> dict | None:
+    """The catalog's response, or None after checking the refusal without the component."""
+    if not component_surface_available():
+        async with MCPAssertions(mcp_client) as mcp:
+            failure = await mcp.call_tool_failure("ha_list_services", arguments)
+        assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        return None
+    return assert_mcp_success(
+        await mcp_client.call_tool("ha_list_services", arguments),
+        f"list {arguments['catalog']}",
+    )
+
+
+@pytest.mark.component_topology
+@pytest.mark.asyncio
+async def test_ws_commands_tell_which_ones_ha_call_service_sends(mcp_client):
+    """Core's registered commands, judged by ha_call_service's own refusals."""
+    data = await _bridge_catalog(
+        mcp_client,
+        {"catalog": "ws_commands", "query": "area_registry/", "limit": 200},
+    )
+    if data is None:
+        return
+    rows = {row["command"]: row for row in data["ws_commands"]}
+    assert rows["config/area_registry/list"]["dispatchable"] is True
+    assert rows["config/area_registry/delete"]["dispatchable"] is False
+    assert rows["config/area_registry/delete"]["refusal"]
+
+
+@pytest.mark.component_topology
+@pytest.mark.asyncio
+async def test_llm_tools_reach_the_installed_component(mcp_client):
+    """The installed component answers the llm_tools catalog with Core's hints."""
+    data = await _bridge_catalog(mcp_client, {"catalog": "llm_tools", "limit": 200})
+    if data is None:
+        return
+    # conversation, part of default_config, sets up llm and its two APIs.
+    assert data["llm_tools"]
+    assert len(data["llm_tools"]) == min(data["total_count"], 200)
+    hints = {"read_only", "destructive", "idempotent", "open_world"}
+    assert all(set(row["annotations"]) == hints for row in data["llm_tools"])

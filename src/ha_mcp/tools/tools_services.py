@@ -5,6 +5,7 @@ This module provides service listing and discovery capabilities,
 allowing AI to explore available Home Assistant services/actions.
 """
 
+import json
 import logging
 import re
 from collections.abc import Mapping
@@ -23,7 +24,12 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..client.websocket_client import get_websocket_client
-from ..errors import ErrorCode, create_error_response, create_validation_error
+from ..errors import (
+    DEFAULT_SUGGESTIONS,
+    ErrorCode,
+    create_error_response,
+    create_validation_error,
+)
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_api import (
     component_failed,
@@ -32,6 +38,7 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
+from .core_contract import integration_commands, llm_tools
 from .flow_translations import configured_language
 from .helpers import (
     exception_to_structured_error,
@@ -39,10 +46,12 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
 )
+from .integration_ws_commands import refuse_ws_command
 from .no_component import no_component_only
 from .response_helpers import (
     build_pagination_metadata,
     project_fields,
+    project_records,
     result_fields_warning,
 )
 from .tool_hints import read_only_hints
@@ -64,18 +73,32 @@ class ServiceDiscoveryTools:
     @tool(
         name="ha_list_services",
         tags={"Service & Device Control"},
-        annotations=read_only_hints("List Available Services", open_world=False),
+        # open_world: llm_tools carries tools a remote MCP server describes.
+        annotations=read_only_hints(
+            "List Services, Commands and LLM Tools", open_world=True
+        ),
     )
     @log_tool_usage
     async def ha_list_services(
         self,
         domain: Annotated[
             str | None,
-            Field(description="Filter by domain (e.g., 'light', 'switch', 'climate')."),
+            Field(
+                description=(
+                    "Filter by domain (e.g., 'light', 'switch', 'climate'). For "
+                    "ws_commands the command's prefix before '/', for llm_tools the "
+                    "integration providing the tool."
+                )
+            ),
         ] = None,
         query: Annotated[
             str | None,
-            Field(description="Search in service names and descriptions."),
+            Field(
+                description=(
+                    "Search in service names and descriptions; command names for "
+                    "ws_commands; tool names, titles and descriptions for llm_tools."
+                )
+            ),
         ] = None,
         limit: Annotated[
             int,
@@ -83,7 +106,7 @@ class ServiceDiscoveryTools:
                 default=50,
                 ge=1,
                 le=200,
-                description="Max services to return per page",
+                description="Max records to return per page",
             ),
         ] = 50,
         offset: Annotated[
@@ -91,7 +114,7 @@ class ServiceDiscoveryTools:
             Field(
                 default=0,
                 ge=0,
-                description="Number of services to skip for pagination",
+                description="Number of records to skip for pagination",
             ),
         ] = 0,
         detail_level: Annotated[
@@ -101,7 +124,8 @@ class ServiceDiscoveryTools:
                 description=(
                     "'summary': name, description, domain, service, target and response "
                     "when the service returns data. 'full': additionally include "
-                    "parameter field schemas."
+                    "parameter field schemas (for ws_commands and llm_tools: schema "
+                    "and description_complete)."
                 ),
             ),
         ] = "summary",
@@ -115,7 +139,11 @@ class ServiceDiscoveryTools:
                     '"description"] returns slim service records. None = full records. '
                     "Unknown keys yield empty records. Available keys: name, description, "
                     "domain, service, target (when present), response (when present), "
-                    "fields (full mode only)."
+                    "fields (full mode only). ws_commands records: command, "
+                    "dispatchable, refusal (when refused), schema and "
+                    "description_complete (full mode only). llm_tools records: api, "
+                    "name, title, description, integration, annotations, schema and "
+                    "description_complete (full mode only)."
                 ),
             ),
         ] = None,
@@ -127,20 +155,43 @@ class ServiceDiscoveryTools:
                 description=(
                     "Return only the specified top-level response keys to reduce response "
                     'size (e.g. ["services"]). None = full response. Available keys: '
-                    "success, domains, services, total_count, count, offset, limit, "
-                    "has_more, next_offset, detail_level, filters_applied."
+                    "success, domains, services (ws_commands or llm_tools for those "
+                    "catalogs), total_count, count, offset, limit, has_more, "
+                    "next_offset, detail_level, filters_applied."
                 ),
             ),
         ] = None,
+        catalog: Annotated[
+            Literal["services", "ws_commands", "llm_tools"],
+            Field(
+                default="services",
+                description=(
+                    "'services': registered services, for ha_call_service(domain, "
+                    "service). 'ws_commands': the WebSocket commands registered on "
+                    "the running instance, custom integrations' included; "
+                    "dispatchable tells whether ha_call_service(ws_command=...) "
+                    "accepts the command name, refusal says why not; a refusal "
+                    "that depends on the data is judged when ha_call_service gets "
+                    "it. 'llm_tools': the tools "
+                    "integrations provide to Core's LLM APIs (ha-mcp's own "
+                    "excluded), listed for discovery only: no ha-mcp tool calls "
+                    "them. Both need the ha_mcp_tools component; nothing listed is "
+                    "invoked."
+                ),
+            ),
+        ] = "services",
     ) -> dict[str, Any]:
-        """List available Home Assistant services with optional pagination and detail control.
+        """List available Home Assistant services, WebSocket commands or LLM API tools.
 
-        Discovers services/actions that can be called via ha_call_service.
+        Not for an integration's own commands next to its config entry: use
+        ha_get_integration(entry_id=..., include_ws_commands=True).
 
         EXAMPLES:
         - Light services with full parameter details: ha_list_services(domain="light", detail_level="full")
         - Search: ha_list_services(query="temperature")
         - Next page: ha_list_services(offset=50)
+        - KNX WebSocket commands with their schemas: ha_list_services(catalog="ws_commands", domain="knx", detail_level="full")
+        - Tools KNX provides to LLM APIs: ha_list_services(catalog="llm_tools", domain="knx")
         """
         parsed_fields: list[str] | None = None
         if fields is not None:
@@ -166,41 +217,42 @@ class ServiceDiscoveryTools:
                     create_validation_error(str(exc), parameter="service_fields")
                 )
         try:
-            limit_int = limit
-            offset_int = offset
-
             catalog_warnings: list[str] = []
-            rest_services, translations = await _fetch_catalog_and_translations(
-                self._client, domain, catalog_warnings
-            )
-
-            # Process and filter services
-            result = _process_services(
-                rest_services=rest_services,
-                translations=translations,
-                domain_filter=domain,
-                query_filter=query,
-                limit=limit_int,
-                offset=offset_int,
-                detail_level=detail_level,
-                warnings=catalog_warnings,
-            )
-
-            if parsed_service_fields is not None and "services" in result:
-                _orig_svc_vals = list(result["services"].values())
-                result["services"] = {
-                    k: {fk: fv for fk, fv in v.items() if fk in parsed_service_fields}
-                    for k, v in result["services"].items()
-                }
-                _warn = result_fields_warning(
-                    _orig_svc_vals,
-                    list(result["services"].values()),
-                    parsed_service_fields,
-                    param_name="service_fields",
+            if catalog == "services":
+                rest_services, translations = await _fetch_catalog_and_translations(
+                    self._client, domain, catalog_warnings
                 )
-                if _warn:
-                    result.setdefault("warnings", []).append(_warn)
 
+                result = _process_services(
+                    rest_services=rest_services,
+                    translations=translations,
+                    domain_filter=domain,
+                    query_filter=query,
+                    limit=limit,
+                    offset=offset,
+                    detail_level=detail_level,
+                    warnings=catalog_warnings,
+                )
+            else:
+                rows, domains = await (
+                    _ws_command_rows(self._client, domain, query)
+                    if catalog == "ws_commands"
+                    else _llm_tool_rows(self._client, domain, query, catalog_warnings)
+                )
+                result = _catalog_page(
+                    catalog,
+                    rows,
+                    domains,
+                    domain=domain,
+                    query=query,
+                    limit=limit,
+                    offset=offset,
+                    detail_level=detail_level,
+                    warnings=catalog_warnings,
+                )
+
+            if parsed_service_fields is not None:
+                _project_records(result, catalog, parsed_service_fields)
             _attach_warnings(result, catalog_warnings)
 
             return project_fields(result, parsed_fields)
@@ -225,6 +277,118 @@ class ServiceDiscoveryTools:
 def register_services_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     """Register service discovery tools with the MCP server."""
     register_tool_methods(mcp, ServiceDiscoveryTools(client))
+
+
+def _available(listing: dict[str, Any]) -> dict[str, Any]:
+    """A bridge listing, or the error saying the catalog needs the component."""
+    if listing["status"] != "available":
+        raise_tool_error(
+            create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, listing["reason"])
+        )
+    return listing
+
+
+def _matches(query: str | None, *texts: Any) -> bool:
+    return query is None or any(
+        query.lower() in text.lower() for text in texts if isinstance(text, str)
+    )
+
+
+async def _ws_command_rows(
+    client: Any, domain: str | None, query: str | None
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Core's registered commands, each judged with no data by ha_call_service's
+    own refusal, which keeps the alternative it names."""
+    listing = _available(await integration_commands(client, domain))
+    rows = []
+    for row in listing["commands"]:
+        if not _matches(query, row["command"]):
+            continue
+        row["dispatchable"] = True
+        try:
+            refuse_ws_command(row["command"], {})
+        except ToolError as refused:
+            row["dispatchable"] = False
+            row["refusal"] = _refusal_text(refused)
+        rows.append(row)
+    domains = {row["command"].split("/")[0] for row in rows if "/" in row["command"]}
+    return rows, sorted(domains)
+
+
+def _refusal_text(refused: ToolError) -> str:
+    """The refusal's message and the alternatives it names, without the
+    generic suggestions its error code carries."""
+    error = json.loads(str(refused))["error"]
+    generic = DEFAULT_SUGGESTIONS.get(ErrorCode(error["code"]), [])
+    hints = error.get("suggestions") or [error.get("suggestion")]
+    return " ".join([error["message"], *(h for h in hints if h and h not in generic)])
+
+
+async def _llm_tool_rows(
+    client: Any, domain: str | None, query: str | None, warnings: list[str]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The tools of Core's LLM APIs; an API that failed to list is a warning."""
+    listing = _available(await llm_tools(client))
+    rows: list[dict[str, Any]] = []
+    for api in listing["apis"]:
+        if "error" in api:
+            warnings.append(f"LLM API {api['id']} could not be listed: {api['error']}")
+            continue
+        rows.extend(
+            {"api": api["id"], **tool}
+            for tool in api["tools"]
+            if (domain is None or tool["integration"] == domain)
+            and _matches(query, tool["name"], tool["title"], tool["description"])
+        )
+    domains = {row["integration"] for row in rows if row["integration"]}
+    return rows, sorted(domains)
+
+
+def _catalog_page(
+    catalog: str,
+    rows: list[dict[str, Any]],
+    domains: list[str],
+    domain: str | None,
+    query: str | None,
+    limit: int,
+    offset: int,
+    detail_level: Literal["summary", "full"],
+    warnings: list[str],
+) -> dict[str, Any]:
+    """One page of a bridge catalog; schemas only in full detail."""
+    page = []
+    for row in rows[offset : offset + limit]:
+        row_warnings = row.pop("warnings", [])
+        if detail_level == "full":
+            warnings.extend(w for w in row_warnings if w not in warnings)
+        else:
+            row.pop("schema", None)
+            row.pop("description_complete", None)
+        page.append(row)
+    return {
+        "success": True,
+        "domains": domains,
+        catalog: page,
+        **build_pagination_metadata(len(rows), offset, limit, len(page)),
+        "detail_level": detail_level,
+        "filters_applied": {"domain": domain, "query": query},
+    }
+
+
+def _project_records(result: dict[str, Any], key: str, keys: list[str]) -> None:
+    """Keep only ``keys`` in each record under ``result[key]``."""
+    records = result[key]
+    originals = list(records.values()) if isinstance(records, dict) else records
+    projected = project_records(originals, keys)
+    result[key] = (
+        dict(zip(records, projected, strict=True))
+        if isinstance(records, dict)
+        else projected
+    )
+    if warning := result_fields_warning(
+        originals, projected, keys, param_name="service_fields"
+    ):
+        result.setdefault("warnings", []).append(warning)
 
 
 def _attach_warnings(result: dict[str, Any], warnings: list[str]) -> None:

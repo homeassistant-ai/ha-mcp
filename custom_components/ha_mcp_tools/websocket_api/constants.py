@@ -265,6 +265,8 @@ CAPABILITIES: list[str] = [
     *entity_restore.CAPABILITIES,
     core_contract.CAPABILITY,
     core_contract.INTEGRATION_CAPABILITY,
+    core_contract.ALL_COMMANDS_CAPABILITY,
+    core_contract.LLM_TOOLS_CAPABILITY,
     todo_items.CAPABILITY,
     update_entities.CAPABILITY,
     flow_outline.CAPABILITY,

@@ -786,6 +786,8 @@ REQUIRED_CAPABILITIES = frozenset(
         "helpers_named",
         "history_page",
         "integration_commands",
+        "integration_commands_all",
+        "llm_tools",
         "loaded_config",
         "log_time_window",
         "logbook_events",

@@ -70,7 +70,22 @@ async def test_a_command_without_fields_is_described_with_cores_message_schema(
     assert schema["required"] == ["id"]
 
 
+async def test_without_a_domain_every_registered_command_is_listed(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    assert await async_setup_component(hass, "config", {})
+
+    result = await ws_result(component_ws, "ha_mcp_tools/integration_commands")
+
+    assert result["domain"] is None
+    assert [row["command"] for row in result["commands"]] == sorted(
+        hass.data["websocket_api"]
+    )
+
+
 async def test_info_advertises_integration_commands(component_ws: Any) -> None:
     info = await ws_result(component_ws, "ha_mcp_tools/info")
 
-    assert "integration_commands" in info["capabilities"]
+    assert {"integration_commands", "integration_commands_all"} <= set(
+        info["capabilities"]
+    )
