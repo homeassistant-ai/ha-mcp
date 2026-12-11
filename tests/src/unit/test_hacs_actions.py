@@ -248,6 +248,21 @@ class TestDownload:
         assert [m["version"] for m in seen[INSTALL]] == ["v2.0.0"]
         assert (await _row(socket, CARD_ID))["installed_version"] == "v2.0.0"
 
+    async def test_a_version_of_a_repository_core_has_not_read_installs(
+        self, tools: HacsTools, socket: HomeAssistantWebSocketClient
+    ) -> None:
+        """After a restart Core holds no file list for a repository that is
+        not installed, until the panel opens its page."""
+        with sent_commands(socket) as spy:
+            await tools.ha_manage_hacs(
+                action="download",
+                repository_id=YOUTUBE_ID,
+                version="main",
+                confirm_replace_built_in=True,
+            )
+        assert store_commands(spy) == [REPO_INFO, INSTALL]
+        assert (await _row(socket, YOUTUBE_ID))["installed"] is True
+
     async def test_an_owner_repo_name_installs_the_listed_repository(
         self, tools: HacsTools, socket: HomeAssistantWebSocketClient
     ) -> None:
