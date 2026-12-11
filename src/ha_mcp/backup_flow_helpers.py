@@ -21,15 +21,13 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from .backup_entity_ids import _manager, _restore_entity_ids
-from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
+from .client.rest_client import HomeAssistantError
 from .storage_helper_types import SIMPLE_HELPER_TYPES
 
 if TYPE_CHECKING:
     from .backup_manager import DomainHandler
 
 logger = logging.getLogger(__name__)
-
-_HELPER_LIST_TYPES = SIMPLE_HELPER_TYPES
 
 
 class _FlowHelperReadError(HomeAssistantError):
@@ -55,7 +53,7 @@ def _is_flow_helper_domain(domain: str) -> bool:
     does ``resolve_config_entry_backup_domain`` for an arbitrary config entry.
     """
     helper_type = domain[7:] if domain.startswith("helper_") else ""
-    return helper_type not in ("", *_HELPER_LIST_TYPES, "config_subentry")
+    return helper_type not in ("", *SIMPLE_HELPER_TYPES, "config_subentry")
 
 
 def _flow_failure_reason(step: str, error: BaseException) -> str:
@@ -70,27 +68,10 @@ def _flow_failure_reason(step: str, error: BaseException) -> str:
     return "upstream_error"
 
 
-def _skipped(key: str, cause: str) -> str:
-    return f"No pre-write backup of {key} was taken: {cause}"
-
-
-def _flow_safe_failure_detail(step: str, error: BaseException) -> str | None:
-    if isinstance(error, _manager().MandatoryBackupError):
-        detail: str | None = error.safe_detail
-        return detail
-    if isinstance(error, _FlowHelperReadError):
-        return str(error)  # locally authored, names no option values
-    if isinstance(error, HomeAssistantCommandError) and error.code:
-        # HA's structured code, not its message: unknown_command is the
-        # ha_mcp_tools component being absent.
-        return f"{type(error).__name__} ({error.code})"
-    return None
-
-
 def _log_flow_helper_failure(step: str, error: BaseException) -> None:
     # Remote exceptions can contain submitted options or credentials. Preserve
     # only local storage diagnostics and explicitly safe capture details.
-    detail = _flow_safe_failure_detail(step, error)
+    detail = _manager()._flow_safe_failure_detail(step, error)
     logger.warning(
         "Flow helper restore step=%s failed: %s reason=%s%s",
         step,

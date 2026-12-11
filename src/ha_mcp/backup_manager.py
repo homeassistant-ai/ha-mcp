@@ -104,7 +104,6 @@ from .backup_flow_helpers import (
     _flow_failure_reason,
     _flow_label,
     _flow_recreated_outcome,
-    _flow_safe_failure_detail,
     _flow_type,
     _FlowHelperBackupSkip,
     _FlowHelperReadError,
@@ -112,7 +111,6 @@ from .backup_flow_helpers import (
     _log_flow_helper_failure,
     _make_flow_helper_handler,
     _recreate_flow_helper,
-    _skipped,
     _validate_flow_snapshot,
 )
 from .backup_groups import fetch_group, restore_group
@@ -270,6 +268,22 @@ def _snapshot_validation_message(error: ValueError) -> str:
         if isinstance(error, InvalidBackupSnapshotError)
         else "Snapshot is invalid; inspect its YAML and schema version"
     )
+
+
+def _skipped(key: str, cause: str) -> str:
+    return f"No pre-write backup of {key} was taken: {cause}"
+
+
+def _flow_safe_failure_detail(step: str, error: BaseException) -> str | None:
+    if isinstance(error, MandatoryBackupError):
+        return error.safe_detail
+    if isinstance(error, _FlowHelperReadError):
+        return str(error)  # locally authored, names no option values
+    if isinstance(error, HomeAssistantCommandError) and error.code:
+        # HA's structured code, not its message: unknown_command is the
+        # ha_mcp_tools component being absent.
+        return f"{type(error).__name__} ({error.code})"
+    return None
 
 
 class SnapshotInUseError(ValueError):
