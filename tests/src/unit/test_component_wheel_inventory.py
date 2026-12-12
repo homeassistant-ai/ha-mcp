@@ -62,7 +62,7 @@ def test_a_rewrite_whose_module_left_the_bundle_stops_generation(tmp_path):
 
 
 def test_the_server_archive_was_built_from_this_checkout(monkeypatch):
-    """The committed archive is master's; CI builds this checkout's before the tests."""
+    """CI builds this checkout's archive before the tests."""
     from custom_components.ha_mcp_tools.diagnostics import installed_server_source
 
     # The unit job's container does not own the checkout, and the suite hides

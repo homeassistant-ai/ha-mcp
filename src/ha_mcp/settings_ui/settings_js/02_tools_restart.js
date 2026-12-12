@@ -102,8 +102,7 @@ function _applyRestartChrome(info) {
     }
   } else if (info.deployment_mode === 'embedded') {
     // In-process (custom component) server: the restart endpoint reloads
-    // the server config entry, which reinstalls-if-newer and swaps the
-    // worker onto the freshly installed code.
+    // the server config entry, which restarts the worker.
     const rbtn = document.getElementById('restartBtn');
     rbtn.style.display = '';
     restartTargetEmbedded = true;

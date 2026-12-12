@@ -8,7 +8,7 @@ independently testable.
 
 Every failure here is contained: a failure files a repair issue and returns
 rather than propagating out of the background bring-up task, so the rest of Home
-Assistant keeps running even when the server can't be installed or started.
+Assistant keeps running even when the server can't be loaded or started.
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ _ISSUE_IDS = (
 async def async_bring_up_server(
     hass: HomeAssistant, entry: ConfigEntry, *, announce: bool = True
 ) -> None:
-    """Install, start, and expose the server. Runs as a background task.
+    """Load, start, and expose the server. Runs as a background task.
 
     On failure files the matching repair issue and returns — Home Assistant stays
     up. On cancellation (the entry is unloaded, or access is switched off,

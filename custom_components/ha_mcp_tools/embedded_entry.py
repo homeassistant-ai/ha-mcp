@@ -358,11 +358,11 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 def _prebind_oauth_views(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Register OAuth routes before the background bring-up's slow install.
+    """Register OAuth routes before the background bring-up.
 
     An aiohttp route is only ever live if it is registered before Home Assistant
     freezes its HTTP app at the end of startup. Binding these views from the
-    background bring-up task races HA reaching RUNNING: on a slow-install boot
+    background bring-up task races HA reaching RUNNING: on a slow boot
     the advertised metadata, scoped authorize/token, and DCR routes would never
     become live until a restart. Bind the shared metadata/scoped pair for every
     remote mode, DCR for none/ha_auth, and legacy's root aliases when credentials
