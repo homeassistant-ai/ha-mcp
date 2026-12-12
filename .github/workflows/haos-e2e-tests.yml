@@ -400,9 +400,9 @@ jobs:
     # than `false` now runs. `!cancelled()` keeps a real cancellation cancelling.
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run != 'false') && (github.event_name != 'workflow_dispatch' || inputs.lane == 'all' || inputs.lane == 'embedded') }}
     runs-on: ubuntu-22.04
-    # 60 (vs the external lane's 45): enabling the in-process server entry
-    # pip-installs the fastmcp tree inside the QEMU guest on both workers, and
-    # the combined topology adds a tools-entry install and Core restart.
+    # 60 (vs the external lane's 45): both workers start the in-process server
+    # inside the QEMU guest, and the combined topology adds a tools-entry
+    # install and Core restart.
     timeout-minutes: 60
 
     steps:
@@ -426,7 +426,7 @@ jobs:
         # The bake seeds the in-process MCP server config entry (of
         # ha_mcp_tools) into the image
         # (build_image._stage_embedded_server_integration), and the per-worker
-        # wheel/feature-flag staging happens IN-VM at test time on each worker's
+        # component/feature-flag staging happens IN-VM at test time on each worker's
         # overlay — never on the cached base — so this lane needs no distinct
         # key. ``custom_components/ha_mcp_tools`` is already one of the hashed
         # paths, so a change to the integration invalidates the shared image.
@@ -507,7 +507,7 @@ jobs:
       # shared-key bet is safe because every lane consumes the SAME byte-identical
       # base: the key hashes bake-input paths only, and every PR-level source /
       # feature-flag override happens in-VM at test time on each worker's overlay
-      # (see stage_embedded_server_wheel_in_qcow2 /
+      # (see stage_embedded_component_in_qcow2 /
       # stage_embedded_server_feature_flags_in_qcow2 / stage_recorder_seed_in_qcow2
       # in _conftest_haos.py) — never on the cached base.
 
@@ -529,7 +529,7 @@ jobs:
       - name: Run full E2E suite against the HAOS embedded server
         # HAOS_TEST_MODE=embedded flips conftest.py's HAOS dispatch into the
         # embedded branch: pre-boot it stages the feature-flag override next to
-        # the wheel staging, then the session fixture enables the baked-disabled
+        # the component staging, then the session fixture enables the baked-disabled
         # in-process server entry once, waits for the in-process server's webhook, and
         # mcp_client drives that webhook for the whole suite. external_only tests
         # (out-of-process server unreachable by test-process env/monkeypatch) and

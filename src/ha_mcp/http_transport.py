@@ -59,8 +59,8 @@ class _DiagnosticLogLevel:
 @contextmanager
 def _diagnostic_logging() -> Iterator[None]:
     """Temporarily enable diagnostic records without changing other loggers."""
-    # Logger objects survive embedded-server module purges. Keep ownership on
-    # this logger so a retiring worker cannot reset its replacement's level.
+    # Keep ownership on this logger so a retiring worker cannot reset its
+    # replacement's level.
     state: _DiagnosticLogLevel = vars(logger).setdefault(
         "_ha_mcp_http_diagnostics_level", _DiagnosticLogLevel()
     )
