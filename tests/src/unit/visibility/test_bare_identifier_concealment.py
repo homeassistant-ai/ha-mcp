@@ -31,17 +31,17 @@ from ha_mcp.visibility.model import VisibilityConfig
 
 from .._registered_tools import all_registered_tools
 from .._tool_errors import error_body
-from .._visibility_core import (
-    enforce_hiding,
-    error_code,
-    register_entity,
-    unreached_call_next,
-)
 from ._chained_enforcement import (
     _ChainedEnforcement,
     _returns,
     make_context,
     text_result,
+)
+from ._visibility_core import (
+    enforce_hiding,
+    error_code,
+    register_entity,
+    unreached_call_next,
 )
 
 # (entity_id, registry unique_id, registry platform)

@@ -18,7 +18,7 @@ boots without the flag) and verifies the deployable contract:
 
 Add-on ``format: password`` options need a Supervisor add-on, which the test
 container does not ship; that transformation is covered by the unit suite
-(``tests/src/unit/test_redaction.py``).
+(``tests/src/unit/redaction/test_redaction.py``).
 
 Requires Docker (testcontainers); runs in CI.
 """

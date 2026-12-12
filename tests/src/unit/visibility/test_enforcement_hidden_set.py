@@ -40,13 +40,13 @@ from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing
 from .._component_frames import frames, pooled
 from .._deep_search_core import automation, load_automations
 from .._search_routing import SEARCH, routes
-from .._visibility_core import enforce_hiding, error_code, unreached_call_next
 from ._chained_enforcement import (
     _ChainedEnforcement,
     _returns,
     make_context,
     text_result,
 )
+from ._visibility_core import enforce_hiding, error_code, unreached_call_next
 
 
 @pytest.fixture(autouse=True)

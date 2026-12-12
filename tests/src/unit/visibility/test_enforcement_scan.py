@@ -23,13 +23,13 @@ from ha_mcp.tools.helpers import BP_WARNINGS_SUGGESTION_PREFIX
 from ha_mcp.visibility.model import VisibilityConfig
 
 from .._tool_errors import error_body
-from .._visibility_core import enforce_hiding, error_code, unreached_call_next
 from ._chained_enforcement import (
     _ChainedEnforcement,
     _returns,
     make_context,
     text_result,
 )
+from ._visibility_core import enforce_hiding, error_code, unreached_call_next
 
 
 @pytest.fixture(autouse=True)

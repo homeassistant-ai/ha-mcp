@@ -164,22 +164,52 @@ UNIT_DIR = "tests/src/unit"
 # folders and what they hold are listed in tests/AGENTS.md ("Where a Unit Test
 # Goes").
 FOLDER_PREFIXES = {
+    "automation": (
+        "test_automation_",
+        "test_blueprint_",
+        "test_component_automation_",
+        "test_ha_manage_blueprints_",
+        "test_take_control_of_blueprint",
+        "test_tools_config_automations",
+        "test_tools_config_scene",
+        "test_tools_config_script",
+        "test_tools_traces",
+    ),
     "backup": ("test_backup_", "test_auto_backup_", "test_entity_backup"),
     "dashboard": ("test_dashboard_", "test_card_", "test_custom_card_"),
+    "helpers": ("test_helper_", "test_remove_helper"),
+    "integrations": (
+        "test_flow_step_",
+        "test_options_restore_",
+        "test_tools_integrations_",
+    ),
+    "redaction": ("test_redaction",),
+    "registry": (
+        "test_device_",
+        "test_entity_registry_",
+        "test_ha_get_entity_",
+        "test_label_area_",
+        "test_label_set_",
+        "test_remove_entity_",
+        "test_tools_entities",
+    ),
+    "search": ("test_component_ws_search_", "test_deep_search_", "test_ha_search_"),
     "webhook_proxy": ("test_webhook_proxy_",),
 }
+# Tool search (ha_search_tools) is a different feature from ha_search.
+NOT_IN_FOLDER = {"search": ("test_ha_search_tools",)}
 # A script named in a command, such as ["python", "scripts/x.py"]. Home
 # Assistant's own scripts/ config folder holds YAML, so YAML is left out.
 _SCRIPT_ARGUMENT = re.compile(r"^scripts/[\w./-]+\.(py|sh|mjs|js)$")
 _ROOT_NAME = re.compile(r"ROOT|REPO", re.IGNORECASE)
 
 
+def _unit_files() -> list[str]:
+    return [path for path in _tracked_files(UNIT_DIR) if path.endswith(".py")]
+
+
 def _top_level_unit_files() -> list[str]:
-    return [
-        path
-        for path in _tracked_files(UNIT_DIR)
-        if path.endswith(".py") and "/" not in path[len(UNIT_DIR) + 1 :]
-    ]
+    return [path for path in _unit_files() if "/" not in path[len(UNIT_DIR) + 1 :]]
 
 
 def test_a_test_named_for_a_feature_folder_is_in_it() -> None:
@@ -193,6 +223,7 @@ def test_a_test_named_for_a_feature_folder_is_in_it() -> None:
         for path in _top_level_unit_files()
         for folder, prefixes in FOLDER_PREFIXES.items()
         if Path(path).name.startswith(prefixes)
+        and not Path(path).name.startswith(NOT_IN_FOLDER.get(folder, ()))
     }
     assert misplaced == {}
 
@@ -215,7 +246,7 @@ def _reaches_ci_files(source: str) -> list[str]:
             # scripts.x, or a helper of the ci/ folder
             top = node.module.split(".")[0]
             if (node.level == 0 and top == "scripts") or (
-                node.level == 1 and top == "ci"
+                node.level >= 1 and top == "ci"
             ):
                 found.append(f"from {'.' * node.level}{node.module} import")
         elif isinstance(node, ast.Import):
@@ -253,7 +284,7 @@ def _reaches_ci_files(source: str) -> list[str]:
     return found
 
 
-def test_no_unsorted_test_reaches_into_scripts_or_github() -> None:
+def test_no_test_outside_ci_reaches_into_scripts_or_github() -> None:
     """A commit that changes only scripts/ or .github/ runs only
     tests/src/unit/ci/ in the commit hook, so a test of those files outside
     ci/ does not run there.
@@ -262,7 +293,10 @@ def test_no_unsorted_test_reaches_into_scripts_or_github() -> None:
     """
     reaching = {
         Path(path).name: found
-        for path in _top_level_unit_files()
-        if (found := _reaches_ci_files((REPOSITORY / path).read_text(encoding="utf-8")))
+        for path in _unit_files()
+        if not path.startswith(f"{UNIT_DIR}/ci/")
+        and (
+            found := _reaches_ci_files((REPOSITORY / path).read_text(encoding="utf-8"))
+        )
     }
     assert reaching == {}

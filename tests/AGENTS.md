@@ -170,9 +170,15 @@ drives: a tool, a component command or a helper module.
 | Folder | Feature |
 |---|---|
 | `ci/` | Anything under `scripts/` or `.github/`: a script, a workflow, an issue template, the dev environment |
+| `automation/` | Automations, scripts, scenes, blueprints and their traces: the config tools, `ha_manage_blueprints`, the trace tools and the component's automation and trace commands |
 | `backup/` | Backups: `src/ha_mcp/backup_*.py`, the backup tools, and the pre-write backups that other tools take |
 | `dashboard/` | Dashboards and cards: the dashboard tools, `src/ha_mcp/dashboard_screenshot/` and the component's dashboard commands |
+| `helpers/` | Helpers: `ha_config_list_helpers`, `ha_config_set_helper`, removing a helper, storage and flow helpers |
+| `integrations/` | Config entries and their flows: the integration tools, `src/ha_mcp/tools/config_entry_flow*.py` and the component's config-entry and flow commands |
 | `policy/` | Tool security policies: `src/ha_mcp/policy/` |
+| `redaction/` | Secret redaction under `redact_secrets`: `src/ha_mcp/redaction*.py` and what each tool hides |
+| `registry/` | Entities, devices, areas, floors and labels: their tools and the component's registry, device and exposure commands |
+| `search/` | `ha_search`: smart and deep search, `src/ha_mcp/tools/smart_search/` and the component's search command. Tool search (`ha_search_tools`) is not here |
 | `visibility/` | Hidden entities: `src/ha_mcp/visibility/` |
 | `webhook_proxy/` | The Webhook Proxy app: `homeassistant-addon-webhook-proxy*/` |
 
@@ -194,8 +200,8 @@ a locale or translation file.
 
 `src/unit/test_tests_tree_layout.py` fails when a test whose file name
 belongs to a folder (`test_backup_*`, `test_dashboard_*`, ...) is left in
-`tests/src/unit/` itself, or a test there reaches into `scripts/` or
-`.github/`.
+`tests/src/unit/` itself, or a test outside `ci/` reaches into `scripts/`
+or `.github/`.
 
 Before adding a test, search the feature's folder for one that already
 covers the behaviour (Test Design Rule 3).
