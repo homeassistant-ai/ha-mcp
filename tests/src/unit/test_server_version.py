@@ -88,7 +88,8 @@ async def test_info_says_when_it_could_not_compare(
 def test_probe_still_reads_when_the_cache_refresh_breaks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``invalidate_caches`` has raised KeyError on Python 3.14 (#1891)."""
+    """Python 3.14 with an editable homeassistant install (the official
+    container image) raises KeyError from invalidate_caches (#1891)."""
 
     def _broken() -> None:
         raise KeyError("__editable__.homeassistant.finder.__path_hook__")
