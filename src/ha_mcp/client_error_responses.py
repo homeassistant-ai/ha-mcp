@@ -74,6 +74,44 @@ def _request_timeout(
     )
 
 
+def core_error_code(
+    code: str | None,
+    *,
+    translation_domain: str | None = None,
+    translation_key: str | None = None,
+    entity_id: str | None = None,
+) -> ErrorCode:
+    """The HA-MCP code for Core's WebSocket error ``code``.
+
+    Every ``invalid_<what>`` (``invalid_format``; ``invalid_info``, a registry
+    refusing an update such as a rename into another domain; the recorder's
+    ``invalid_start_time``), ``service_validation_error`` and ``not_supported``
+    (e.g. ``todo/item/move`` on a list without reordering) refuse the caller's
+    input. ``not_found`` and every ``<what>_not_found`` (Matter's
+    ``node_not_found``) mark an item Core does not hold (e.g. a YAML-configured
+    helper): a service when Core says so, an entity when ``entity_id`` names
+    one. ``unauthorized`` is Core refusing the token's user, e.g. an admin-only
+    command on a non-admin token.
+    """
+    if code in ("service_validation_error", "not_supported") or (
+        code is not None and code.startswith("invalid_")
+    ):
+        return ErrorCode.VALIDATION_INVALID_PARAMETER
+    if code == "timeout":
+        return ErrorCode.TIMEOUT_OPERATION
+    if code == "not_found" and (
+        translation_domain == "homeassistant" and translation_key == "service_not_found"
+    ):
+        return ErrorCode.SERVICE_NOT_FOUND
+    if code == "not_found" and entity_id:
+        return ErrorCode.ENTITY_NOT_FOUND
+    if code is not None and (code == "not_found" or code.endswith("_not_found")):
+        return ErrorCode.RESOURCE_NOT_FOUND
+    if code == "unauthorized":
+        return ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS
+    return ErrorCode.SERVICE_CALL_FAILED
+
+
 def _command_error_response(
     error: HomeAssistantCommandError, context: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -84,34 +122,21 @@ def _command_error_response(
     if code:
         native["ha_error_code"] = code
     context = {**(context or {}), **native}
-    if code in {"invalid_format", "invalid_info", "service_validation_error"}:
-        return create_validation_error(message, context=context)
-    if code == "timeout":
-        return _request_timeout(error, context)
-    if (
-        code == "not_found"
-        and error.translation_domain == "homeassistant"
-        and error.translation_key == "service_not_found"
-    ):
-        return create_error_response(
-            ErrorCode.SERVICE_NOT_FOUND, message, context=context
-        )
-    if code in {"not_found", "config_not_found"}:
-        if code == "not_found" and context and (entity_id := context.get("entity_id")):
-            return {
-                **context,
-                **create_entity_not_found_error(entity_id, details=message),
-            }
-        return create_error_response(
-            ErrorCode.RESOURCE_NOT_FOUND, message, context=context
-        )
-    if code == "unauthorized":
-        return create_error_response(
-            ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS, message, context=context
-        )
-    return create_error_response(
-        ErrorCode.SERVICE_CALL_FAILED, message, context=context
+    entity_id = context.get("entity_id")
+    error_code = core_error_code(
+        code,
+        translation_domain=error.translation_domain,
+        translation_key=error.translation_key,
+        entity_id=entity_id if isinstance(entity_id, str) else None,
     )
+    if error_code == ErrorCode.TIMEOUT_OPERATION:
+        return _request_timeout(error, context)
+    if error_code == ErrorCode.ENTITY_NOT_FOUND:
+        return {
+            **context,
+            **create_entity_not_found_error(context["entity_id"], details=message),
+        }
+    return create_error_response(error_code, message, context=context)
 
 
 def create_client_error_response(

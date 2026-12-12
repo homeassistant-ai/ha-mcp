@@ -27,7 +27,7 @@ async def test_core_schema_refusal_preserves_its_code(
 
     assert refused.value.code == "invalid_format"
     result = exception_to_structured_error(refused.value, raise_error=False)
-    assert result["error"]["code"] == "VALIDATION_FAILED"
+    assert result["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
     assert result["ha_error_code"] == "invalid_format"
 
 
@@ -110,7 +110,7 @@ async def test_a_service_validation_refusal_is_a_validation_failure(
 
     assert refused.value.code == "service_validation_error"
     result = exception_to_structured_error(refused.value, raise_error=False)
-    assert result["error"]["code"] == "VALIDATION_FAILED"
+    assert result["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
 
 
 async def test_a_missing_entity_is_named_from_the_callers_context(
