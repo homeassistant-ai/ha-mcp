@@ -45,16 +45,20 @@ _FIND_CALENDARS_HINT = (
 # Core's calendar view gives no reason with these statuses.
 _READ_REFUSAL_HINTS: dict[int | None, list[str]] = {
     400: [
-        "Home Assistant answers 400 when '{entity_id}' is not a calendar entity "
-        "it has loaded, when start or end is not an ISO 8601 datetime, or when "
-        "start is after end (this error's start and end are the bounds sent, "
-        "defaults included)",
+        (
+            "Home Assistant answers 400 when '{entity_id}' is not a calendar entity "
+            "it has loaded, when start or end is not an ISO 8601 datetime, or when "
+            "start is after end (this error's start and end are the bounds sent, "
+            "defaults included)"
+        ),
         _FIND_CALENDARS_HINT,
     ],
     500: [
-        "Home Assistant answers 500 when one of start and end has a UTC offset "
-        "and the other has none, or when the calendar's integration fails to "
-        "read its events",
+        (
+            "Home Assistant answers 500 when one of start and end has a UTC offset "
+            "and the other has none, or when the calendar's integration fails to "
+            "read its events"
+        ),
     ],
 }
 

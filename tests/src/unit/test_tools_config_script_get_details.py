@@ -125,6 +125,8 @@ async def test_a_script_home_assistant_has_not_registered_yet_says_so(
     assert got["entity"] is None
     assert got["references"] is None
     assert got["warnings"] == [
-        "registry entry, validation and references unavailable: Home "
-        "Assistant has no script entity for this config yet"
+        (
+            "registry entry, validation and references unavailable: Home "
+            "Assistant has no script entity for this config yet"
+        )
     ]

@@ -165,8 +165,10 @@ async def test_the_components_warnings_reach_the_result(
     assert entry.disabled_by == er.RegistryEntryDisabler.USER
     assert result["warnings"] == [
         NOT_RESTORED,
-        "disabled_by stays 'user': the backup holds 'device', "
-        "and the device is not disabled now",
+        (
+            "disabled_by stays 'user': the backup holds 'device', "
+            "and the device is not disabled now"
+        ),
     ]
 
 

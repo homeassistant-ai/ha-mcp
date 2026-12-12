@@ -259,8 +259,10 @@ def _fallback_view_target(
         view_index=view_index,
         stable=False,
         warnings=(
-            f"Configured view path '{view_path}' {reason}; the verified numeric "
-            f"fallback '{base_path}/{fallback_suffix}' is used.",
+            (
+                f"Configured view path '{view_path}' {reason}; the verified numeric "
+                f"fallback '{base_path}/{fallback_suffix}' is used."
+            ),
         ),
     )
 
@@ -505,8 +507,10 @@ async def _resolve_legacy_dashboard_target(
             view_index=numeric_index,
             stable=False,
             warnings=(
-                "Routes of a dashboard without a stored config are accepted; "
-                "the selected view cannot be verified.",
+                (
+                    "Routes of a dashboard without a stored config are accepted; "
+                    "the selected view cannot be verified."
+                ),
             ),
         )
     if len(parts) == 1:
@@ -521,8 +525,10 @@ async def _resolve_legacy_dashboard_target(
             view_index=None,
             stable=False,
             warnings=(
-                "This strategy dashboard generates views at runtime; the raw "
-                "view suffix cannot be verified against static config.",
+                (
+                    "This strategy dashboard generates views at runtime; the raw "
+                    "view suffix cannot be verified against static config."
+                ),
             ),
         )
     numeric_index = _numeric_view_index(raw_view)
@@ -562,8 +568,10 @@ async def _resolve_legacy_dashboard_target(
                 view_index=view_index,
                 stable=False,
                 warnings=(
-                    f"Configured view path '{raw_view}' is duplicated; Home "
-                    "Assistant selects the first matching view in config order.",
+                    (
+                        f"Configured view path '{raw_view}' is duplicated; Home "
+                        "Assistant selects the first matching view in config order."
+                    ),
                 ),
             )
         return resolve_dashboard_view(dashboard_root, validated_config, raw_view)
@@ -659,8 +667,10 @@ async def resolve_dashboard_render_target(
             view_index=None,
             stable=False,
             warnings=(
-                "No named view path was supplied; the built-in dashboard base route "
-                "renders the first view visible to the screenshot engine's Home Assistant user.",
+                (
+                    "No named view path was supplied; the built-in dashboard base route "
+                    "renders the first view visible to the screenshot engine's Home Assistant user."
+                ),
             ),
         )
     config = await fetch_dashboard_render_config(client, url_path)

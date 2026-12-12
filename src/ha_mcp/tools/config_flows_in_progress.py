@@ -70,8 +70,10 @@ def reject_ignore_conflicts(
                 "ignore applies with domain and flow_id only"
                 + (f"; drop {', '.join(given)}" if given else ""),
                 suggestions=[
-                    "Example: ha_set_integration(domain='matter', "
-                    "flow_id='...', ignore='Matter')"
+                    (
+                        "Example: ha_set_integration(domain='matter', "
+                        "flow_id='...', ignore='Matter')"
+                    )
                 ],
             )
         )

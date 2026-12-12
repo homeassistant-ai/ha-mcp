@@ -137,8 +137,10 @@ class PolicyMiddleware(Middleware):
                     f"Tool security policy file is corrupt or invalid: {e}. "
                     "Edit or delete tool_policy.json and reload.",
                     suggestions=[
-                        "Open the Tool Security Policies tab in the web UI "
-                        "to view/repair the policy.",
+                        (
+                            "Open the Tool Security Policies tab in the web UI "
+                            "to view/repair the policy."
+                        ),
                     ],
                 )
             )

@@ -117,8 +117,10 @@ def reject_ws_command_conflicts(
                 "; ".join(problems),
                 context={"entry_id": entry_id, "ws_command": ws_command},
                 suggestions=[
-                    "Example: ha_set_integration(entry_id='abc123', "
-                    "ws_command='knx/get_knx_project')"
+                    (
+                        "Example: ha_set_integration(entry_id='abc123', "
+                        "ws_command='knx/get_knx_project')"
+                    )
                 ],
             )
         )
@@ -243,9 +245,11 @@ def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
                 "releases it as soon as Core answers, before the run is done.",
                 parameter="ws_command",
                 suggestions=[
-                    "Run a sentence through a pipeline's conversation agent with "
-                    "ha_manage_pipeline("
-                    "action='process', sentence=..., pipeline_id=...)."
+                    (
+                        "Run a sentence through a pipeline's conversation agent with "
+                        "ha_manage_pipeline("
+                        "action='process', sentence=..., pipeline_id=...)."
+                    )
                 ],
             )
         )
@@ -441,8 +445,10 @@ def raise_unanswered(
             "have been applied",
             context={**context, "status": APPLIED_BUT_UNVERIFIED},
             suggestions=[
-                "Do not retry automatically: a retry can repeat the change. "
-                "Check the integration's state first.",
+                (
+                    "Do not retry automatically: a retry can repeat the change. "
+                    "Check the integration's state first."
+                ),
                 longer_wait,
             ],
         )

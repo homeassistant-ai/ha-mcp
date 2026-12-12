@@ -296,6 +296,7 @@ select = [
     "SIM",   # simplify
     "PLE",   # pylint errors (real bugs: bad logging args, await outside async)
     "BLE001", # blind except: catches Exception without re-raising or logging the traceback
+    "ISC004", # implicit string concatenation in a collection: often a missing comma; parenthesize an intended one
     # Targeted pylint conventions/refactors/warnings. The PL family is NOT
     # selected wholesale: PLC0415 (import-outside-top-level) fights the
     # deliberate lazy-init architecture, and PLR2004 (magic values),
@@ -347,6 +348,25 @@ ignore = [
 # stable tree, and an edit to the dev tree needs an app version bump.
 "homeassistant-addon-webhook-proxy/start.py" = ["BLE001"]
 "homeassistant-addon-webhook-proxy-dev/start.py" = ["BLE001"]
+# A pull request cannot edit the stable tree; the dev copy is fixed, and the
+# next promotion brings the fix here. Remove this entry on that promotion.
+"homeassistant-addon-webhook-proxy/mcp_proxy/oauth_dcr.py" = ["ISC004"]
+# Parenthesizing a concatenation adds two lines, and these files are over the
+# module-size limit, which no change may grow. Remove an entry when its file
+# is split below the limit and its concatenations are parenthesized.
+"src/ha_mcp/backup_manager.py" = ["ISC004"]
+"src/ha_mcp/server.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_addons.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_code.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_config_dashboards.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_config_scenes.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_dev.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_integrations.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_registry.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_service.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_system.py" = ["ISC004"]
+"tests/haos_image_build/build_image.py" = ["ISC004"]
+"tests/src/haos_runtime.py" = ["ISC004"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

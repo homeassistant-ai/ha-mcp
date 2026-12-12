@@ -108,8 +108,10 @@ async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
             "changed; add the integration again to recover it.",
             reason="entry_deleted",
             suggestions=[
-                "Add it again with ha_set_integration, or have the user add it in "
-                "the HA UI when it needs their credentials."
+                (
+                    "Add it again with ha_set_integration, or have the user add it in "
+                    "the HA UI when it needs their credentials."
+                )
             ],
         )
     options = config.get("options")

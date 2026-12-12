@@ -224,8 +224,10 @@ async def test_render_paths_describe_strategy_dashboard_base_route(
         }
     ]
     assert warnings == [
-        "Strategy dashboard views are generated at runtime; only the dashboard "
-        "base render path is available."
+        (
+            "Strategy dashboard views are generated at runtime; only the dashboard "
+            "base render path is available."
+        )
     ]
 
 

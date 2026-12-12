@@ -33,9 +33,11 @@ _RETRY_IS_SAFE = ["GitHub may be slow; this is safe to retry"]
 def _outcome_unknown(what: str, repository_id: str) -> list[str]:
     """A timed-out install or uninstall still finishes in Core."""
     return [
-        f"The {what} may still have completed in the Marketplace — read it back "
-        f"with ha_get_hacs_info(action='info', repository_id='{repository_id}') "
-        "before retrying"
+        (
+            f"The {what} may still have completed in the Marketplace — read it back "
+            f"with ha_get_hacs_info(action='info', repository_id='{repository_id}') "
+            "before retrying"
+        )
     ]
 
 
@@ -45,8 +47,10 @@ def _require(value: str | None, name: str, action: str) -> str:
         name,
         message=f"{name} is required for action='{action}'",
         suggestions=[
-            "Find the repository with ha_get_hacs_info(action='search'); "
-            "repository_id takes its numeric id or 'owner/repo'",
+            (
+                "Find the repository with ha_get_hacs_info(action='search'); "
+                "repository_id takes its numeric id or 'owner/repo'"
+            ),
         ],
     )
 
@@ -362,8 +366,10 @@ async def add_repository(
         {**context, "category": category},
         timeout=GITHUB_COMMAND_TIMEOUT,
         on_timeout=[
-            "GitHub may be slow; retrying is safe, a second add answers that "
-            "the repository is listed already"
+            (
+                "GitHub may be slow; retrying is safe, a second add answers that "
+                "the repository is listed already"
+            )
         ],
         repository=repository,
         category=category,
@@ -432,8 +438,10 @@ async def _detected_category(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             f"{repository} {found}; pass category to choose.",
             suggestions=[
-                "Ask the user which category to add it as, then retry with "
-                "category set (search's store.categories lists them)",
+                (
+                    "Ask the user which category to add it as, then retry with "
+                    "category set (search's store.categories lists them)"
+                ),
             ],
             context={**context, "parameter": "category", "detected": detected},
         )
@@ -465,8 +473,10 @@ async def acknowledge_critical(
                 f"The Marketplace holds no critical removal named '{repository}'; "
                 "nothing was acknowledged.",
                 suggestions=[
-                    "ha_get_hacs_info(action='critical') lists the critical "
-                    "removals under the exact names this action takes",
+                    (
+                        "ha_get_hacs_info(action='critical') lists the critical "
+                        "removals under the exact names this action takes"
+                    ),
                 ],
                 context=context,
             )
@@ -488,8 +498,10 @@ async def accept_warning(ws_client: Any, confirm: bool | None) -> dict[str, Any]
                 "user has said they read the Marketplace's first-run warning "
                 "and accept it.",
                 suggestions=[
-                    "Ask the user to read the warning in Settings > "
-                    "Marketplace and say whether they accept it"
+                    (
+                        "Ask the user to read the warning in Settings > "
+                        "Marketplace and say whether they accept it"
+                    )
                 ],
                 context={"action": "accept_warning"},
             )

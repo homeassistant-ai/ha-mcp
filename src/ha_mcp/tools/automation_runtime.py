@@ -49,8 +49,10 @@ async def run_automation_sequence(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
                 problem,
                 suggestions=[
-                    "Pass run_sequence alone, with variables for what its actions "
-                    "read; write or run the automation itself in a separate call"
+                    (
+                        "Pass run_sequence alone, with variables for what its actions "
+                        "read; write or run the automation itself in a separate call"
+                    )
                 ],
                 context={"action": "run_sequence"},
             )

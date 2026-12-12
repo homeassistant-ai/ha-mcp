@@ -587,8 +587,10 @@ async def test_the_warning_for_a_removed_item_names_its_summary() -> None:
     outcome: dict[str, object] = {}
     note_no_safety_backup(outcome, "todo_item", None, {"uid": "2", "summary": "Pay"})
     assert outcome["warnings"] == [
-        "No safety backup was taken: todo_item Pay no longer exists, "
-        "so this restore overwrites none of its state."
+        (
+            "No safety backup was taken: todo_item Pay no longer exists, "
+            "so this restore overwrites none of its state."
+        )
     ]
 
 

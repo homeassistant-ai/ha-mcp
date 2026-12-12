@@ -100,8 +100,10 @@ class ThemesTools:
                     "deployment, so the engine account's theme cannot be read "
                     "or written.",
                     suggestions=[
-                        "This action only applies where a screenshot engine "
-                        "is configured.",
+                        (
+                            "This action only applies where a screenshot engine "
+                            "is configured."
+                        ),
                     ],
                 )
             )

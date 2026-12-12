@@ -58,8 +58,10 @@ async def apply_dev_backup_config(
                 "These backup controls are human-only and cannot be changed "
                 "through developer tools: " + ", ".join(sorted(human_controls)),
                 suggestions=[
-                    "Ask the user to change the controls in the Backups tab, "
-                    "app configuration, or environment variables."
+                    (
+                        "Ask the user to change the controls in the Backups tab, "
+                        "app configuration, or environment variables."
+                    )
                 ],
             )
         )

@@ -411,9 +411,11 @@ class EnergyTools:
                         "key when using per-key config_hash",
                         context={"mode": "set"},
                         suggestions=[
-                            "Include the top-level key(s) you want to "
-                            "save in 'config' alongside their per-key "
-                            "hashes in 'config_hash'",
+                            (
+                                "Include the top-level key(s) you want to "
+                                "save in 'config' alongside their per-key "
+                                "hashes in 'config_hash'"
+                            ),
                         ],
                     )
                 )

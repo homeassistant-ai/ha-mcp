@@ -205,15 +205,19 @@ def _advanced_env_pin_rejection(
             "cannot be changed from the web UI."
         )
         suggestions = [
-            "This value is baked into the App (add-on) and is not "
-            "exposed as an editable setting.",
+            (
+                "This value is baked into the App (add-on) and is not "
+                "exposed as an editable setting."
+            ),
         ]
     else:
         message = f"{fname!r} is set via {env_name} env var. Unset it to edit here."
         suggestions = [
-            f"Unset the {env_name} environment variable (or "
-            "remove it from your Docker config), then restart "
-            "to edit this setting from the UI.",
+            (
+                f"Unset the {env_name} environment variable (or "
+                "remove it from your Docker config), then restart "
+                "to edit this setting from the UI."
+            ),
         ]
     return JSONResponse(
         create_error_response(
@@ -422,9 +426,11 @@ async def _save_advanced_addon(
                     f"into separate POSTs ({sorted(file_only)})."
                 ),
                 suggestions=[
-                    "Submit addon-synced fields (e.g. verify_ssl, "
-                    "ha_tool_concurrency) and override-file fields in separate "
-                    "save requests.",
+                    (
+                        "Submit addon-synced fields (e.g. verify_ssl, "
+                        "ha_tool_concurrency) and override-file fields in separate "
+                        "save requests."
+                    ),
                 ],
             ),
             status_code=500,

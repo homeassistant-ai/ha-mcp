@@ -84,9 +84,11 @@ def _raise_refusal(reply: dict[str, Any], settings: dict[str, Any]) -> NoReturn:
                 f"({core_error_message(reply.get('error', ''))}): {_WHO_MAY}.",
                 context={"ha_error_code": code},
                 suggestions=[
-                    "Change them in Home Assistant's Backups settings, or through "
-                    "ha-mcp running as the embedded server or standalone with an "
-                    "administrator's token"
+                    (
+                        "Change them in Home Assistant's Backups settings, or through "
+                        "ha-mcp running as the embedded server or standalone with an "
+                        "administrator's token"
+                    )
                 ],
             )
         )
@@ -121,8 +123,10 @@ async def configure_update_backup_settings(
                 f"Home Assistant did not answer the settings change ({err}); "
                 "it may have been applied",
                 suggestions=[
-                    "Read the settings with ha_manage_backup(scope='snapshot', "
-                    "action='list') before retrying"
+                    (
+                        "Read the settings with ha_manage_backup(scope='snapshot', "
+                        "action='list') before retrying"
+                    )
                 ],
             )
         )

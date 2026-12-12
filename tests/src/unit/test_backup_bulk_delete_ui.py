@@ -80,8 +80,10 @@ def test_partial_delete_reports_in_use_and_other_failures(locale: str) -> None:
         missing=missing,
     )
     assert result.alerts == [
-        "Deleted 1 backup(s); failed to delete 2 backup(s).\n\n"
-        "1 backup(s) are in use. Retry after the active capture or restore finishes."
+        (
+            "Deleted 1 backup(s); failed to delete 2 backup(s).\n\n"
+            "1 backup(s) are in use. Retry after the active capture or restore finishes."
+        )
     ]
 
 
@@ -125,8 +127,10 @@ def test_all_in_use_reports_zero_deletions_and_retry_guidance() -> None:
         }
     )
     assert result.alerts == [
-        "Deleted 0 backup(s); failed to delete 2 backup(s).\n\n"
-        "2 backup(s) are in use. Retry after the active capture or restore finishes."
+        (
+            "Deleted 0 backup(s); failed to delete 2 backup(s).\n\n"
+            "2 backup(s) are in use. Retry after the active capture or restore finishes."
+        )
     ]
 
 

@@ -159,9 +159,11 @@ async def _preview_target(
         subentry_type,
         "subentry_type",
         suggestions=[
-            "include_flow='subentry' needs subentry_type: one of the entry's "
-            "supported_subentry_types, or a subentry's subentry_type "
-            "(include_subentries=True)."
+            (
+                "include_flow='subentry' needs subentry_type: one of the entry's "
+                "supported_subentry_types, or a subentry's subentry_type "
+                "(include_subentries=True)."
+            )
         ],
     )
     return await subentry_target(client, entry_id, subentry_type, subentry_id)

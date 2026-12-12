@@ -65,13 +65,17 @@ def running_version_report() -> tuple[dict[str, Any], list[str]]:
     }
     if installed is None:
         return fields, [
-            "Could not read the installed server version; the running and "
-            "installed versions were not compared."
+            (
+                "Could not read the installed server version; the running and "
+                "installed versions were not compared."
+            )
         ]
     if not mismatch:
         return fields, []
     restart = "Home Assistant" if is_embedded() else "the server"
     return fields, [
-        f"Running {__version__}, but {installed} is installed; restart "
-        f"{restart} to finish applying the update."
+        (
+            f"Running {__version__}, but {installed} is installed; restart "
+            f"{restart} to finish applying the update."
+        )
     ]

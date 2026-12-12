@@ -145,8 +145,10 @@ def _reject_strict_bps_without_skill_tool(
             "strict mode publishes its acknowledgment key only through "
             "that tool.",
             suggestions=[
-                f"Re-enable {', '.join(bps_blocked)} in the Tools tab "
-                "first, then turn strict mode on.",
+                (
+                    f"Re-enable {', '.join(bps_blocked)} in the Tools tab "
+                    "first, then turn strict mode on."
+                ),
             ],
             context={"rejected": bps_blocked},
         ),
@@ -191,8 +193,10 @@ async def _restart_embedded(server: HomeAssistantSmartMCPServer) -> JSONResponse
                 ErrorCode.INTERNAL_ERROR,
                 "Could not locate the in-process server's config entry to reload",
                 suggestions=[
-                    "Reload the HA-MCP integration from Settings > "
-                    "Devices & Services instead",
+                    (
+                        "Reload the HA-MCP integration from Settings > "
+                        "Devices & Services instead"
+                    ),
                 ],
             ),
             # Below 500 on purpose: no restart was initiated, and the
@@ -712,8 +716,10 @@ def _parse_feature_flags_payload(
                 '{"enable_lite_docstrings": true}}. A flat body such '
                 'as {"enable_lite_docstrings": true} is not accepted.',
                 suggestions=[
-                    'Wrap the flags in a "flags" object, e.g. '
-                    '{"flags": {"enable_lite_docstrings": true}}.',
+                    (
+                        'Wrap the flags in a "flags" object, e.g. '
+                        '{"flags": {"enable_lite_docstrings": true}}.'
+                    ),
                 ],
             ),
             status_code=400,
@@ -725,8 +731,10 @@ def _parse_feature_flags_payload(
                 "'flags' object is empty; include at least one "
                 "feature-flag field to update.",
                 suggestions=[
-                    'Include at least one field inside "flags", e.g. '
-                    '{"flags": {"enable_lite_docstrings": true}}.',
+                    (
+                        'Include at least one field inside "flags", e.g. '
+                        '{"flags": {"enable_lite_docstrings": true}}.'
+                    ),
                 ],
             ),
             status_code=400,
