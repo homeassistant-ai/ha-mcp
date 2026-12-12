@@ -126,7 +126,11 @@ only on the host loopback, behind Caddy.
 atomically updates the `~/ha-mcp-demo/current` symlink. Preview tags are
 outside this automatic path. The host checkout supplies the launcher.
 When HACS requires a ZIP, the selector installs the published Marketplace
-bundle. Startup waits for an MCP handshake. A failed upgrade switches
+bundle. Before switching, the selector checks PyPI up to ten times, 20
+seconds apart, for the exact ha-mcp version pinned in the new manifest.
+If publication is delayed, the current demo keeps running and the next
+timer run retries. Bundled releases without a pin skip this check.
+Startup waits for an MCP handshake. A failed upgrade switches
 back to the previous release for the next service start. Successful starts
 retain the active and previous release and clean up older recorded images.
 Check `journalctl -u hamcp-demo -u hamcp-demo-update` after failures.

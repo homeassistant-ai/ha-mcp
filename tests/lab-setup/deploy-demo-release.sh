@@ -17,7 +17,8 @@ tag=$(curl -fsS --retry 3 --max-time 30 \
 
 stage=$(mktemp -d "$root/.stage.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-if [[ ! -d "$root/$tag" ]]; then
+candidate="$root/$tag"
+if [[ ! -d "$candidate" ]]; then
     curl -fsS --retry 3 --max-time 180 \
         "https://codeload.github.com/homeassistant-ai/ha-mcp/tar.gz/refs/tags/$tag" \
         -o "$stage/release.tar.gz"
@@ -41,7 +42,40 @@ if [[ ! -d "$root/$tag" ]]; then
         echo "$tag lacks enforced embedded read-only mode" >&2
         exit 1
     fi
-    mv -T -- "$stage/release" "$root/$tag"
+    candidate="$stage/release"
+fi
+
+# Release Publish runs in parallel with the demo workflow. A bundled server
+# has no ha-mcp pin and needs no PyPI lookup.
+if [[ "$(readlink "$root/current" || true)" != "$tag" ]]; then
+    pin=$(python3 - "$candidate/custom_components/ha_mcp_tools/manifest.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as manifest:
+    requirements = json.load(manifest).get("requirements", [])
+for requirement in requirements:
+    if requirement.startswith("ha-mcp=="):
+        print(requirement.split("==", 1)[1])
+PY
+    )
+    if [[ -n "$pin" ]]; then
+        [[ "$pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+        for attempt in {1..10}; do
+            if curl -fsS --max-time 10 -o /dev/null "https://pypi.org/pypi/ha-mcp/$pin/json"; then
+                echo "PyPI serves ha-mcp $pin"
+                break
+            fi
+            if (( attempt == 10 )); then
+                echo "PyPI does not serve ha-mcp $pin yet; keeping current release" >&2
+                exit 1
+            fi
+            sleep 20
+        done
+    fi
+fi
+if [[ "$candidate" == "$stage/release" ]]; then
+    mv -T -- "$candidate" "$root/$tag"
 fi
 # Pull before switching. On small hosts unpacking Core can take several minutes.
 image=$(sed -n 's/^_DEFAULT_HA_TEST_IMAGE = "\(.*\)"$/\1/p' "$root/$tag/tests/test_constants.py")

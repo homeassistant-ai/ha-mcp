@@ -73,6 +73,9 @@ def test_cached_selection_preserves_rollback_and_tracks_image(tmp_path: Path) ->
     for tag in ("v1.0.0", "v2.0.0", "v3.0.0"):
         tests = tmp_path / tag / "tests"
         tests.mkdir(parents=True)
+        component = tmp_path / tag / "custom_components" / "ha_mcp_tools"
+        component.mkdir(parents=True)
+        (component / "manifest.json").write_text('{"requirements":[]}')
         (tests / "test_constants.py").write_text(
             f'_DEFAULT_HA_TEST_IMAGE = "{image}"\n'
         )
@@ -82,7 +85,9 @@ def test_cached_selection_preserves_rollback_and_tracks_image(tmp_path: Path) ->
     docker.chmod(0o755)
     curl = tmp_path / "curl"
     for tag in ("v2.0.0", "v2.0.0", "v3.0.0"):
-        curl.write_text(f"""#!/bin/sh\necho '{{"tag_name":"{tag}"}}'\n""")
+        curl.write_text(
+            f"""#!/bin/sh\ncase "$*" in *pypi.org*) exit 1;; esac\necho '{{"tag_name":"{tag}"}}'\n"""
+        )
         curl.chmod(0o755)
         release = tmp_path / tag
         launcher = release / "tests" / "test_env_manager.py"
@@ -100,6 +105,79 @@ def test_cached_selection_preserves_rollback_and_tracks_image(tmp_path: Path) ->
         assert (tmp_path / "current").readlink() == Path(tag)
         assert (tmp_path / "previous").readlink() == Path("v1.0.0")
         assert (tmp_path / "restart-required").exists()
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_wait_for_pinned_server_before_switch(tmp_path: Path, available: bool) -> None:
+    candidate = tmp_path / "v2.0.0"
+    component = candidate / "custom_components" / "ha_mcp_tools"
+    component.mkdir(parents=True)
+    (component / "manifest.json").write_text('{"requirements":["ha-mcp==1.9.3"]}')
+    tests = candidate / "tests"
+    tests.mkdir()
+    (tests / "test_constants.py").write_text(
+        '_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.1"\n'
+    )
+    (tmp_path / "v1.0.0").mkdir()
+    (tmp_path / "current").symlink_to("v1.0.0")
+    (tmp_path / "previous").symlink_to("v0.9.0")
+    curl = tmp_path / "curl"
+    curl.write_text("""#!/bin/sh
+case "$*" in
+    *releases/latest) echo '{"tag_name":"v2.0.0"}' ;;
+    *pypi.org/pypi/ha-mcp/1.9.3/json)
+        echo check >> attempts
+        test -f published && test -f slept ;;
+    *) exit 1 ;;
+esac
+""")
+    sleep = tmp_path / "sleep"
+    sleep.write_text("#!/bin/sh\ntouch slept\n")
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\ntouch inspected\n")
+    for command in (curl, sleep, docker):
+        command.chmod(0o755)
+    if available:
+        (tmp_path / "published").touch()
+    result = subprocess.run(
+        ["bash", SCRIPT.with_name("deploy-demo-release.sh"), tmp_path],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == (0 if available else 1)
+    attempts = (tmp_path / "attempts").read_text().splitlines()
+    assert len(attempts) == (2 if available else 10)
+    assert (tmp_path / "inspected").exists() == available
+    assert (tmp_path / "restart-required").exists() == available
+    assert (tmp_path / "current").readlink() == Path(
+        "v2.0.0" if available else "v1.0.0"
+    )
+    previous = "v1.0.0" if available else "v0.9.0"
+    assert (tmp_path / "previous").readlink() == Path(previous)
+
+
+def test_prepare_waits_for_docker_removal(tmp_path: Path) -> None:
+    docker = tmp_path / "docker"
+    docker.write_text("""#!/bin/sh
+case "$1" in
+    ps) if ! test -f removing; then echo old; fi ;;
+    rm) test "$3" = old || exit 2; touch removing; exit 1 ;;
+esac
+""")
+    sleep = tmp_path / "sleep"
+    sleep.write_text("#!/bin/sh\ntouch waited\n")
+    for command in (docker, sleep):
+        command.chmod(0o755)
+    subprocess.run(
+        ["bash", SCRIPT.with_name("demo-maintenance.sh"), "prepare", tmp_path],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        timeout=10,
+        check=True,
+    )
+    assert (tmp_path / "waited").exists()
 
 
 def test_checkout_precedes_release_selection() -> None:
@@ -169,6 +247,16 @@ def test_ready_prunes_only_recorded_obsolete_releases(tmp_path: Path) -> None:
         check=True,
     )
     assert not (tmp_path / "restart-required").exists()
+    assert not (tmp_path / ".starting").exists()
+    # Stopping a healthy unit must not roll back a later selection of the same tag.
+    (tmp_path / "restart-required").touch()
+    subprocess.run(
+        ["bash", SCRIPT.with_name("demo-maintenance.sh"), "recover", tmp_path],
+        env={**os.environ, "SERVICE_RESULT": "exit-code"},
+        check=True,
+    )
+    assert (tmp_path / "current").readlink() == Path("v3.0.0")
+    assert (tmp_path / "restart-required").exists()
     assert not (tmp_path / "v1.0.0").exists()
     assert not (tmp_path / "v4.0.0").exists()
     for tag in ("v0.0.0", "v2.0.0", "v3.0.0"):

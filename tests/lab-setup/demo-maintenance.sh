@@ -7,10 +7,15 @@ if [[ ${1:-} == prepare ]]; then
     # The unit runs inside the release selected when the reset began.
     pwd -P > "$root/.starting"
     # A crashed testcontainers process can leave its container holding the port.
-    if [[ -n "$(docker ps -aq --filter "name=^/${name}$")" ]]; then
-        docker rm -f "$name"
-    fi
-    exit 0
+    # Docker may still be removing it after the launcher was interrupted.
+    for attempt in {1..30}; do
+        container=$(docker ps -aq --filter "name=^/${name}$")
+        [[ -n "$container" ]] || exit 0
+        docker rm -f "$container" && exit 0
+        sleep 2
+    done
+    echo "Timed out removing $name" >&2
+    exit 1
 fi
 
 lock_selection() {
@@ -22,6 +27,8 @@ lock_selection() {
     fi
 }
 if [[ ${1:-} == recover ]]; then
+    # A unit that already passed readiness may be stopping for a new deployment.
+    [[ -f "$root/.starting" ]] || exit 0
     lock_selection
     if [[ ${SERVICE_RESULT:-success} != success && -f "$root/restart-required" && -d "$root/previous" ]]; then
         # The failed start stays visible to the caller. Restart=on-failure
@@ -48,7 +55,7 @@ previous=$(readlink "$root/previous" || true)
 image=$(docker inspect --format '{{.Config.Image}}' "$name")
 [[ "$image" == ghcr.io/home-assistant/home-assistant:* ]] || exit 1
 printf '%s\n' "$image" > "$root/current/.demo-image"
-rm -f -- "$root/restart-required"
+rm -f -- "$root/restart-required" "$root/.starting"
 
 # Never prune the Docker host globally. Only remove images recorded by this service.
 # A selector may be staging a cached release. Defer cleanup without blocking it.

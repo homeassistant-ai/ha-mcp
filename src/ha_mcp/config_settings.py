@@ -24,7 +24,7 @@ _PACKAGE_VERSION = get_version()
 project_root = Path(__file__).parent.parent.parent
 
 # Demo environment token - use HOMEASSISTANT_TOKEN="demo" to connect to the public demo
-# Demo server: https://ha-mcp-demo-server.qc-h.net (login: mcp/mcp, resets weekly)
+# Demo server: https://ha-mcp-demo-server.qc-h.net (login: mcp/mcp, resets daily)
 DEMO_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIxOTE5ZTZlMTVkYjI0Mzk2YTQ4YjFiZTI1MDM1YmU2YSIsImlhdCI6MTc1NzI4OTc5NiwiZXhwIjoyMDcyNjQ5Nzk2fQ.Yp9SSAjm2gvl9Xcu96FFxS8SapHxWAVzaI0E3cD9xac"
 
 # OAuth mode sentinel values — when these are present, HA credentials come from OAuth tokens
