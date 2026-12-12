@@ -43,12 +43,12 @@ jobs:
       - name: Verify the public MCP handshake
         run: |
           for attempt in $(seq 1 30); do
-            if curl -fsS --max-time 10 \
+            if response=$(curl -fsS --max-time 10 \
               -H 'Content-Type: application/json' \
               -H 'Accept: application/json, text/event-stream' \
               --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo-health","version":"1"}}}' \
-              https://ha-mcp-demo-server.qc-h.net/api/webhook/mcp_public_demo |
-              grep -q '"serverInfo"'; then
+              https://ha-mcp-demo-server.qc-h.net/api/webhook/mcp_public_demo) &&
+              grep -q '"serverInfo"' <<< "$response"; then
               exit 0
             fi
             sleep 10

@@ -55,6 +55,9 @@ image=$(sed -n 's/^_DEFAULT_HA_TEST_IMAGE = "\(.*\)"$/\1/p' "$root/$tag/tests/te
 }
 docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
 
+# Serialize the switch with the reset's readiness acknowledgement.
+exec 9>"$root/.selection.lock"
+flock 9
 if [[ -L "$root/current" ]]; then
     ln -s -- "$(readlink "$root/current")" "$stage/previous"
     mv -Tf -- "$stage/previous" "$root/previous"

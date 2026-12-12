@@ -2,7 +2,10 @@
 # Runs as the demo service user. Only manage this instance and its own releases.
 set -euo pipefail
 name=hamcp-public-demo
+root=${2:?missing release directory}
 if [[ ${1:-} == prepare ]]; then
+    # The unit runs inside the release selected when the reset began.
+    pwd -P > "$root/.starting"
     # A crashed testcontainers process can leave its container holding the port.
     if [[ -n "$(docker ps -aq --filter "name=^/${name}$")" ]]; then
         docker rm -f "$name"
@@ -10,8 +13,16 @@ if [[ ${1:-} == prepare ]]; then
     exit 0
 fi
 
-root=${2:?missing release directory}
+lock_selection() {
+    exec 9>"$root/.selection.lock"
+    flock 9
+    if [[ "$(cat "$root/.starting")" != "$(readlink -f "$root/current")" ]]; then
+        echo "A newer release was selected during this start; leaving its restart pending"
+        exit 0
+    fi
+}
 if [[ ${1:-} == recover ]]; then
+    lock_selection
     if [[ ${SERVICE_RESULT:-success} != success && -f "$root/restart-required" && -d "$root/previous" ]]; then
         # The failed start stays visible to the caller. Restart=on-failure
         # boots the last working version instead of looping on a bad upgrade.
@@ -24,13 +35,14 @@ if [[ ${1:-} == recover ]]; then
 fi
 [[ ${1:-} == ready ]] || exit 2
 url="http://127.0.0.1:${HA_TEST_PORT:?}/api/webhook/mcp_public_demo"
-until curl -fsS --max-time 8 -H 'Content-Type: application/json' \
+until response=$(curl -fsS --max-time 8 -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' \
     --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo-health","version":"1"}}}' \
-    "$url" 2>/dev/null | grep -q '"serverInfo"'; do
+    "$url" 2>/dev/null) && grep -q '"serverInfo"' <<< "$response"; do
     sleep 5
 done
 
+lock_selection
 active=$(readlink "$root/current")
 previous=$(readlink "$root/previous" || true)
 image=$(docker inspect --format '{{.Config.Image}}' "$name")

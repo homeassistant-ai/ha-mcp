@@ -144,7 +144,7 @@ WorkingDirectory=${DEMO_ROOT}/current
 CacheDirectory=hamcp-demo
 Environment=TESTCONTAINERS_RYUK_DISABLED=true
 Environment=TMPDIR=/var/cache/hamcp-demo
-ExecStartPre=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/demo-maintenance.sh prepare
+ExecStartPre=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/demo-maintenance.sh prepare ${DEMO_ROOT}
 ExecStartPre=+/usr/bin/find /var/cache/hamcp-demo -mindepth 1 -maxdepth 1 -type d -name ha_test_env_* -exec /usr/bin/rm -rf -- {} +
 Environment=HA_TEST_PORT=${HA_PORT}
 Environment="UV_PYTHON=${PYTHON_RANGE}"
