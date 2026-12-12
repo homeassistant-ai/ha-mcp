@@ -13,3 +13,12 @@ jobs:
     steps:
       - name: Check demo environment is up
         run: curl -fsS --max-time 30 "https://ha-mcp-demo-server.qc-h.net/" -o /dev/null
+
+      - name: Check the public read-only MCP endpoint
+        run: |
+          response=$(curl -fsS --max-time 30 \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo-health","version":"1"}}}' \
+            https://ha-mcp-demo-server.qc-h.net/api/webhook/mcp_public_demo)
+          grep -q '"serverInfo"' <<< "$response"

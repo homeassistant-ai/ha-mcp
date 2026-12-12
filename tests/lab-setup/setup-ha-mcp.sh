@@ -93,6 +93,11 @@ if [[ ! -f "$UV_PATH" ]]; then
 else
     info "uv already installed"
 fi
+PYTHON_RANGE='>=3.14.2,<3.15'
+if ! sudo -u "$SETUP_USER" "$UV_PATH" python install "$PYTHON_RANGE"; then
+    sudo -u "$SETUP_USER" "$UV_PATH" self update
+    sudo -u "$SETUP_USER" "$UV_PATH" python install "$PYTHON_RANGE"
+fi
 
 #=============================================================================
 # 5. HA-MCP REPO
@@ -101,6 +106,8 @@ if [[ ( -e "$SETUP_HOME/ha-mcp" || -L "$SETUP_HOME/ha-mcp" ) && ! -d "$SETUP_HOM
     warn "$SETUP_HOME/ha-mcp is not a git checkout; moving it to $BROKEN_REPO"
     mv "$SETUP_HOME/ha-mcp" "$BROKEN_REPO"
 fi
+
+DEMO_ROOT="$SETUP_HOME/ha-mcp-demo"
 
 if [[ ! -d "$SETUP_HOME/ha-mcp/.git" ]]; then
     info "Cloning ha-mcp..."
@@ -111,6 +118,8 @@ else
 fi
 
 #=============================================================================
+sudo -u "$SETUP_USER" bash "$SETUP_HOME/ha-mcp/tests/lab-setup/deploy-demo-release.sh" "$DEMO_ROOT"
+
 # 6. SYSTEMD SERVICE (replaces cron - ensures only one instance runs, auto-restarts)
 info "Setting up systemd service..."
 
@@ -130,13 +139,23 @@ Requires=docker.service
 Type=simple
 User=${SETUP_USER}
 Group=${SETUP_USER}
-WorkingDirectory=${SETUP_HOME}/ha-mcp
+WorkingDirectory=${DEMO_ROOT}/current
+# Keep Docker's root-owned config files out of the shared /tmp directory.
+CacheDirectory=hamcp-demo
+Environment=TESTCONTAINERS_RYUK_DISABLED=true
+Environment=TMPDIR=/var/cache/hamcp-demo
+ExecStartPre=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/demo-maintenance.sh prepare ${DEMO_ROOT}
+ExecStartPre=+/usr/bin/find /var/cache/hamcp-demo -mindepth 1 -maxdepth 1 -type d -name ha_test_env_* -exec /usr/bin/rm -rf -- {} +
 Environment=HA_TEST_PORT=${HA_PORT}
-ExecStart=${UV_PATH} run hamcp-test-env --no-interactive
+Environment="UV_PYTHON=${PYTHON_RANGE}"
+ExecStart=${UV_PATH} run --no-project --with docker==7.2.0 --with requests==2.34.2 --with testcontainers==4.15.0 -- python tests/test_env_manager.py --no-interactive --demo-component custom_components/ha_mcp_tools
+ExecStopPost=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/demo-maintenance.sh recover ${DEMO_ROOT}
+ExecStartPost=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/demo-maintenance.sh ready ${DEMO_ROOT}
+TimeoutStartSec=20min
 Restart=on-failure
-RestartSec=30s
+RestartSec=60s
 KillSignal=SIGINT
-TimeoutStopSec=60
+TimeoutStopSec=90
 
 [Install]
 WantedBy=multi-user.target
@@ -144,20 +163,21 @@ SVCEOF
 
 cat > /etc/systemd/system/hamcp-demo-update.service << SVCEOF
 [Unit]
-Description=HA-MCP Demo Weekly Update
+Description=HA-MCP Demo Stable Release Update
 After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sudo -i -u ${SETUP_USER} /usr/bin/git -C ${SETUP_HOME}/ha-mcp pull --ff-only
-ExecStart=/usr/bin/docker image prune -af
-ExecStartPost=/usr/bin/systemctl restart hamcp-demo
+User=${SETUP_USER}
+ExecStart=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/deploy-demo-release.sh ${DEMO_ROOT}
+ExecStartPost=+/bin/sh -ec 'if test -f ${DEMO_ROOT}/restart-required; then systemctl restart hamcp-demo; fi'
+TimeoutStartSec=45min
 SVCEOF
 
 cat > /etc/systemd/system/hamcp-demo-update.timer << SVCEOF
 [Unit]
-Description=HA-MCP Demo Daily Update Timer
+Description=HA-MCP Demo Stable Release Fallback Timer
 
 [Timer]
 OnCalendar=*-*-* 03:00:00 UTC
@@ -168,16 +188,16 @@ Persistent=true
 WantedBy=timers.target
 SVCEOF
 
-# Daily reset at 19:00 UTC — 2 hours before the CI check-demo-env workflow (21:00 UTC).
+# Daily reset at 19:00 UTC — 2 hours before the CI demo-health workflow (21:00 UTC).
 # Restarts the service so HA comes up fresh for the nightly health check.
 cat > /etc/systemd/system/hamcp-demo-reset.service << SVCEOF
 [Unit]
 Description=HA-MCP Demo Daily Reset
-After=hamcp-demo.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/systemctl restart hamcp-demo
+TimeoutStartSec=23min
 SVCEOF
 
 cat > /etc/systemd/system/hamcp-demo-reset.timer << SVCEOF
@@ -254,15 +274,14 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 APT::Periodic::Download-Upgradeable-Packages "1";
 APT::Periodic::AutocleanInterval "7";
+APT::Periodic::MaxSize "200";
 AUTOEOF
 
 #=============================================================================
 # 9. STOP OLD CONTAINERS + PROCESSES
 info "Cleaning up old containers and processes..."
 systemctl stop hamcp-demo 2>/dev/null || true
-docker ps -aq --filter "ancestor=ghcr.io/home-assistant/home-assistant" | xargs -r docker rm -f 2>/dev/null || true
-docker ps -aq --filter "ancestor=testcontainers/ryuk" | xargs -r docker rm -f 2>/dev/null || true
-pkill -u "$SETUP_USER" -f "hamcp-test-env" 2>/dev/null || true
+# The unit removes only the demo container, including after a crash.
 
 #=============================================================================
 # 10. START HA-MCP VIA SYSTEMD

@@ -87,7 +87,9 @@ Only if that fails and you accept losing the stored data, `docker volume rm ha-m
 
 ## Try Without Your Own Home Assistant
 
-Want to test before connecting to your own Home Assistant? Use our public demo:
+The [public demo](https://homeassistant-ai.github.io/ha-mcp/setup/#demo-server-heading) has the HA-MCP integration ready to use. Connect your client to `https://ha-mcp-demo-server.qc-h.net/api/webhook/mcp_public_demo` and try its read-only tools.
+
+For a standalone Docker or uvx setup against the demo Home Assistant, use these settings:
 
 | Setting | Value |
 |---------|-------|
@@ -97,7 +99,7 @@ Want to test before connecting to your own Home Assistant? Use our public demo:
 
 Set `HOMEASSISTANT_TOKEN` to `demo`, and ha-mcp uses the demo credentials automatically.
 
-The demo environment resets weekly. Your changes won't persist.
+The demo environment resets daily. Your changes won't persist.
 
 ---
 

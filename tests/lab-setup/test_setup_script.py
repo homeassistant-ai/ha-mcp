@@ -20,5 +20,5 @@ def test_setup_removes_all_legacy_cron_variants() -> None:
     assert 'remove_legacy_cron_entries "$SETUP_USER"' in content
     assert "remove_legacy_cron_entries root" in content
     assert "ha-mcp-cron\\.log" in content
-    assert "hamcp-test-env" in content
+    assert "--no-interactive --demo-component" in content
     assert "(ha-mcp|[^ ]*/ha-mcp)/?([[:space:]]|$)" in content

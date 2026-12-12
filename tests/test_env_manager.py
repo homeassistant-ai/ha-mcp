@@ -10,11 +10,14 @@ Environment Variables:
                   Example: HA_TEST_PORT=8123
 """
 
+import json
 import logging
 import os
+import secrets
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import docker.errors
@@ -34,10 +37,52 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+def seed_public_demo(config_dir: Path, component: Path) -> None:
+    """Install the stable integration and seed its read-only server entry."""
+    import shutil
+
+    shutil.copytree(component, config_dir / "custom_components" / "ha_mcp_tools")
+    storage = config_dir / ".storage" / "core.config_entries"
+    document = json.loads(storage.read_text(encoding="utf-8"))
+    now = datetime.now(UTC).isoformat()
+    document["data"]["entries"].append(
+        {
+            "created_at": now,
+            "data": {
+                "admin_token": TEST_TOKEN,
+                "entry_type": "server",
+                "webhook_id": "mcp_public_demo",
+                "secret_path": f"/private_{secrets.token_urlsafe(24)}",
+            },
+            "disabled_by": None,
+            "discovery_keys": {},
+            "domain": "ha_mcp_tools",
+            "entry_id": "public_demo_ha_mcp_server",
+            "minor_version": 2,
+            "modified_at": now,
+            "options": {
+                "bind_host": "127.0.0.1",
+                "enable_llm_api": False,
+                "enable_webhook": True,
+                "webhook_auth": "none",
+            },
+            "pref_disable_new_entities": False,
+            "pref_disable_polling": False,
+            "source": "import",
+            "subentries": [],
+            "title": "HA-MCP Server",
+            "unique_id": "ha_mcp_tools-server",
+            "version": 1,
+        }
+    )
+    storage.write_text(json.dumps(document, indent=2), encoding="utf-8")
+
+
 class HomeAssistantTestEnvironment:
     """Manages a containerized Home Assistant test environment."""
 
-    def __init__(self):
+    def __init__(self, demo_component: Path | None = None):
+        self.demo_component = demo_component
         self.container: DockerContainer | None = None
         self.ha_url: str | None = None
         self.ha_token = TEST_TOKEN
@@ -80,6 +125,15 @@ class HomeAssistantTestEnvironment:
             elif item.is_dir():
                 shutil.copytree(item, config_dir / item.name)
 
+        if self.demo_component is not None:
+            seed_public_demo(config_dir, self.demo_component)
+
+        self._set_permissions(config_dir)
+        logger.info(f"📂 Config directory prepared: {config_dir}")
+        return config_dir
+
+    @staticmethod
+    def _set_permissions(config_dir: Path) -> None:
         # Set proper permissions
         os.chmod(config_dir, 0o755)
         for item in config_dir.rglob("*"):
@@ -87,9 +141,6 @@ class HomeAssistantTestEnvironment:
                 os.chmod(item, 0o644)
             elif item.is_dir():
                 os.chmod(item, 0o755)
-
-        logger.info(f"📂 Config directory prepared: {config_dir}")
-        return config_dir
 
     def start_container(self) -> None:
         """Start the Home Assistant container."""
@@ -112,7 +163,12 @@ class HomeAssistantTestEnvironment:
         if custom_port:
             try:
                 port = int(custom_port)
-                container = container.with_bind_ports(8123, port)
+                if self.demo_component is None:
+                    container = container.with_bind_ports(8123, port)
+                else:
+                    # Docker accepts a host-IP/port pair. Testcontainers'
+                    # with_bind_ports helper only parses numeric port strings.
+                    container.ports["8123"] = ("127.0.0.1", port)  # type: ignore[assignment]
                 logger.info(f"🔌 Using fixed port {port} (from HA_TEST_PORT)")
             except ValueError:
                 logger.warning(
@@ -122,11 +178,14 @@ class HomeAssistantTestEnvironment:
         else:
             container = container.with_bind_ports(8123, None)  # Random host port
 
-        self.container = (
-            container.with_volume_mapping(str(config_dir), "/config", "rw")
-            .with_env("TZ", "UTC")
-            .with_kwargs(privileged=True)
-        )
+        self.container = container.with_volume_mapping(
+            str(config_dir), "/config", "rw"
+        ).with_env("TZ", "UTC")
+        if self.demo_component is None:
+            self.container.with_kwargs(privileged=True)
+        else:
+            self.container.with_env("READ_ONLY_MODE", "true")
+            self.container.with_name("hamcp-public-demo")
 
         self.container.start()
 
@@ -140,7 +199,7 @@ class HomeAssistantTestEnvironment:
         logger.info(f"🌐 Home Assistant URL: {self.ha_url}")
 
         # Wait for Home Assistant to be ready
-        self._wait_for_home_assistant()
+        self._wait_for_home_assistant(timeout=300 if self.demo_component else 120)
 
     def _wait_for_home_assistant(self, timeout: int = 120) -> None:
         """Wait for Home Assistant to be ready."""
@@ -285,12 +344,22 @@ def _run_non_interactive(env: HomeAssistantTestEnvironment) -> None:
     # Non-interactive mode: wait for interrupt, and exit if the container dies
     # so systemd's Restart=on-failure kicks in with a fresh instance.
     logger.info("🔄 Running in non-interactive mode. Press Ctrl+C to stop.")
+    timeouts = 0
     try:
         while True:
             time.sleep(30)
             if env.container:
                 wrapped = env.container.get_wrapped_container()
-                wrapped.reload()
+                try:
+                    wrapped.reload()
+                except requests.exceptions.ReadTimeout:
+                    # Docker can be busy reclaiming old image layers on small VMs.
+                    timeouts += 1
+                    if env.demo_component is None or timeouts >= 3:
+                        raise
+                    logger.warning("Demo container status timed out, retrying")
+                    continue
+                timeouts = 0
                 if wrapped.status not in ("running",):
                     logger.error(
                         f"❌ Container stopped unexpectedly "
@@ -331,12 +400,25 @@ def main():
         action="store_true",
         help="Run in non-interactive mode (wait for SIGINT instead of showing menu)",
     )
+    parser.add_argument(
+        "--demo-component",
+        type=Path,
+        help="Run the public demo with this stable ha_mcp_tools directory",
+    )
     args = parser.parse_args()
+    if args.demo_component is not None:
+        if not (args.demo_component / "manifest.json").is_file():
+            parser.error("--demo-component must contain the integration manifest")
+        if not (args.demo_component / "embedded_read_only.py").is_file():
+            parser.error("--demo-component must support enforced read-only mode")
+        port = os.environ.get("HA_TEST_PORT", "")
+        if not port.isdecimal() or not 1 <= int(port) <= 65535:
+            parser.error("--demo-component requires a valid HA_TEST_PORT")
 
     print("🚀 Home Assistant MCP Test Environment Manager")
     print("=" * 50)
 
-    env = HomeAssistantTestEnvironment()
+    env = HomeAssistantTestEnvironment(args.demo_component)
 
     try:
         # Start the container
@@ -350,8 +432,10 @@ def main():
 
     except KeyboardInterrupt:
         print("\n🛑 Interrupted by user")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.error(f"❌ Error: {e}")
+        if args.demo_component is not None:
+            raise SystemExit(1) from e
     finally:
         # Cleanup
         if env.container:

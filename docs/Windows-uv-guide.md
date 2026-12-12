@@ -44,7 +44,7 @@ The demo environment is a real Home Assistant you can experiment with:
 
 - **Web UI:** https://ha-mcp-demo-server.qc-h.net
 - **Login:** `mcp` / `mcp`
-- **Note:** Resets weekly, so your changes are not kept
+- **Note:** Resets daily, so your changes are not kept
 
 Try asking Claude:
 - "Turn on the kitchen lights"
