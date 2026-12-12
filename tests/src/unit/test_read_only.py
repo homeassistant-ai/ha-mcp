@@ -183,13 +183,15 @@ class TestExemptionRules:
     @pytest.mark.parametrize(
         ("args", "allowed"),
         [
-            ({"action": "list"}, True),
-            ({"action": "get", "pipeline_id": "p1"}, True),
-            ({"action": "create", "name": "x"}, False),
-            ({"action": "update", "pipeline_id": "p1"}, False),
-            ({"action": "set_preferred", "pipeline_id": "p1"}, False),
-            ({"action": "process", "sentence": "turn on the light"}, False),
-            ({}, False),
+            ({}, True),
+            ({"command": "assist_pipeline/pipeline/get"}, True),
+            ({"command": "tts/engine/voices", "data": {"engine_id": "x"}}, True),
+            ({"command": "timer_list/item/list"}, True),
+            ({"command": "assist_pipeline/pipeline/update"}, False),
+            ({"command": "assist_pipeline/run"}, False),
+            ({"command": "assist_pipeline/device/capture"}, False),
+            ({"command": "conversation/process", "data": {"text": "x"}}, False),
+            ({"command": "timer_list.create_timer"}, False),
         ],
     )
     def test_manage_pipeline(self, args, allowed):
@@ -706,7 +708,7 @@ _EXEMPT_INSPECTED_ARGS = {
         "method",
     },
     "ha_manage_energy_prefs": {"mode", "dry_run"},
-    "ha_manage_pipeline": {"action"},
+    "ha_manage_pipeline": {"command"},
     "ha_manage_custom_tool": {"list_saved", "code", "run_saved"},
     "ha_manage_radio": {"command"},
     "ha_manage_updates": {"action"},
@@ -783,31 +785,10 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         "include_suggestions",
     },
     "ha_manage_pipeline": {
-        # Selector for action='get' (read) and the blocked write actions.
-        "pipeline_id",
-        # create/update payloads — those actions are blocked.
-        "name",
-        "conversation_engine",
-        "base_pipeline_id",
-        "conversation_language",
-        "language",
-        "stt_engine",
-        "stt_language",
-        "tts_engine",
-        "tts_language",
-        "tts_voice",
-        "wake_word_entity",
-        "wake_word_id",
-        "prefer_local_intents",
-        # Extra set_preferred write, but it only fires on create/update,
-        # which the action check blocks.
-        "make_preferred",
-        # action='process' runs a sentence through Assist, where a matched
-        # intent executes; the action check blocks it, and these three only
-        # shape that already-blocked call.
-        "sentence",
-        "conversation_id",
-        "agent_id",
+        # Sent only with the inspected ``command``, whose writes are blocked
+        # before they run. ``listen`` and ``timeout`` only decide how long a
+        # sent command's events and answer are waited for.
+        *("data", "listen", "timeout"),
     },
     "ha_manage_custom_tool": {
         # (The FastMCP-injected ``ctx`` Context is excluded by

@@ -15,7 +15,7 @@ import logging
 import ssl
 import time
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import anyio
@@ -38,6 +38,7 @@ from .rest_client import (
 )
 from .transport_errors import is_ssl_error
 from .websocket_collect import CommandCollectingMixin, command_reply
+from .websocket_log import WIRE_LOGGER, frame_for_log
 from .websocket_state import WebSocketConnectionState
 
 logger = logging.getLogger(__name__)
@@ -80,48 +81,16 @@ _SUBSCRIPTION_GONE_CODES = frozenset({"not_found"})
 # later than it planned when the command hangs instead.
 DEFAULT_COMMAND_WAIT_TIMEOUT = 30.0
 
-# Field names whose value must never reach the log, matched case-insensitively
-# wherever they appear in a received frame. The approval-response event carries
-# the user's approval PIN in ``event.data.pin`` (issue #2502), and the debug
-# line below prints whole decoded frames -- so without this, turning on debug
-# logging would write that PIN into Home Assistant's log in clear text.
-_REDACTED_LOG_FIELDS = frozenset({"pin"})
-_REDACTED_PLACEHOLDER = "<redacted>"
 
+def _log_frame(direction: Literal["received", "sending"], data: Any) -> None:
+    """Debug-log one frame, masked as ``frame_for_log`` masks it.
 
-def _redacted_for_log(value: Any) -> Any:
-    """A copy of ``value`` with ``_REDACTED_LOG_FIELDS`` masked.
-
-    Only for logging: the caller keeps handling the original, so redaction
-    cannot change what the client does with a frame -- verification still
-    sees the real PIN. Containers are rebuilt rather than mutated for the
-    same reason. Anything that is not a dict or a list is returned as it
-    is, which is why this stays cheap enough to run per frame; the caller
-    runs it only when DEBUG is actually enabled.
-    """
-    if isinstance(value, dict):
-        return {
-            key: (
-                _REDACTED_PLACEHOLDER
-                if isinstance(key, str) and key.lower() in _REDACTED_LOG_FIELDS
-                else _redacted_for_log(item)
-            )
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redacted_for_log(item) for item in value]
-    return value
-
-
-def _log_received_frame(data: Any) -> None:
-    """Debug-log one received frame, with secret fields masked.
-
-    Its own function so the redaction cannot cost the message loop a
-    branch it does not need: the guard keeps the copy from being built at
-    all when DEBUG is off, which is every production deployment.
+    Its own function so the redaction cannot cost the message loop a branch it
+    does not need: the guard keeps the copy from being built at all when DEBUG
+    is off, the default (``log_level`` in the settings can turn it on).
     """
     if logger.isEnabledFor(logging.DEBUG):
-        logger.debug("WebSocket received: %s", _redacted_for_log(data))
+        logger.debug("WebSocket %s: %s", direction, frame_for_log(data))
 
 
 class HomeAssistantWebSocketClient(CommandCollectingMixin):
@@ -228,6 +197,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                 additional_headers={"Authorization": f"Bearer {self.token}"},
                 ssl=ssl_ctx,
                 max_size=MAX_WS_MESSAGE_BYTES,
+                logger=WIRE_LOGGER,
             )
             self._state.mark_connected()
 
@@ -338,7 +308,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             async for message in self.websocket:
                 try:
                     data = json.loads(message)
-                    _log_received_frame(data)
+                    _log_frame("received", data)
                     await self._process_message(data)
                 except json.JSONDecodeError as e:
                     logger.error(f"Invalid JSON received: {e}")
@@ -487,8 +457,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
 
         async with self._send_lock:
             if not self.websocket:
-                raise HomeAssistantConnectionError("WebSocket not connected")
-            logger.debug(f"WebSocket sending: {message}")
+                raise HomeAssistantCommandNotSent("WebSocket not connected")
+            _log_frame("sending", message)
             await self.websocket.send(json.dumps(message))
 
     def get_next_message_id(self) -> int:
@@ -515,7 +485,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         """Cancel and drop a stored event future."""
         self._state.cancel_event_response(message_id)
 
-    async def send_command(self, command_type: str, **kwargs: Any) -> dict[str, Any]:
+    async def send_command(self, command_type: str, /, **kwargs: Any) -> dict[str, Any]:
         """Send command and wait for response.
 
         Args:
@@ -532,11 +502,11 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             Response from Home Assistant
         """
         if not self._state.is_ready:
-            # PRE-SEND and send_command's only provably-never-sent site: nothing is
-            # transmitted here. Raise the never-sent subtype so an at-most-once write
-            # consumer can fall back to legacy safely (a subclass of
-            # HomeAssistantConnectionError, so every existing broad handler is
-            # unaffected). A later send() failure is NOT never-sent (see below).
+            # PRE-SEND, like send_json_message's socket check: nothing is transmitted
+            # here. Raise the never-sent subtype so an at-most-once write consumer can
+            # fall back to legacy safely (a subclass of HomeAssistantConnectionError, so
+            # every existing broad handler is unaffected). A later send() failure is
+            # NOT never-sent (see below).
             raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         # Pull the wait timeout out of kwargs rather than making it a positional
@@ -561,16 +531,15 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             # transmitted — bytes may already be on the socket when the close surfaces.
             # Re-raise the ORIGINAL exception unchanged so an at-most-once write
             # consumer treats it like a post-send drop (ambiguous -> partial, never
-            # re-fired), NOT as never-sent; only the readiness guard above is provably
-            # never-sent. A cancellation mid-send leaks the same way. Either way the
-            # pending future is dropped so it cannot leak.
+            # re-fired), NOT as never-sent; only the checks before the send (above, and
+            # send_json_message's socket check) are provably never-sent. A cancellation
+            # mid-send leaks the same way; either way the pending future is dropped.
             self.cancel_pending_response(message_id)
             raise
 
         # Wait for response outside the lock.
         try:
             response = await asyncio.wait_for(future, timeout=wait_timeout)
-            logger.debug(f"WebSocket response for id {message_id}: {response}")
             return command_reply(response)
         except TimeoutError as e:
             self.cancel_pending_response(message_id)
@@ -606,7 +575,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             A (result_response, event_response) tuple.
         """
         if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
+            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         message_id = self.get_next_message_id()
         message = {"id": message_id, "type": command_type, **kwargs}
@@ -694,7 +663,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             Subscription ID (the message_id used when subscribing)
         """
         if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
+            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         message_id = self.get_next_message_id()
         message: dict[str, Any] = {"id": message_id, "type": "subscribe_events"}
@@ -728,8 +697,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         try:
             response = await asyncio.wait_for(future, timeout=30.0)
         except BaseException:
-            # A cancelled caller leaks the pending future, which nothing ever
-            # resolves once the caller is gone. The cleanup is
+            # A timeout or a cancelled caller leaks the pending future, which
+            # nothing ever resolves once the caller is gone. The cleanup is
             # exception-type-independent and the original exception re-raises
             # unchanged.
             #
@@ -865,12 +834,13 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         """Give up on a sent command whose answer nobody will await.
 
         The queue and the pending answer are dropped, the id is marked so a
-        late answer is released or logged, and the release goes out at once.
+        late answer is released or logged, and the release goes out at once,
+        finishing in the background if the cleanup deadline cuts it short.
         """
         self._state.unregister_subscription_queue(message_id)
         self.cancel_pending_response(message_id)
         self._state.mark_abandoned_subscription(message_id, command_type)
-        await self._run_cleanup(self._release_abandoned_subscription(message_id), what)
+        await self._release_or_finish_later(message_id, what)
 
     async def _release_abandoned_subscription(self, message_id: int) -> bool | None:
         """Ask Home Assistant to drop a subscription no caller holds.
@@ -937,8 +907,9 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
     async def subscribe_command(
         self,
         command_type: str,
+        /,
         *,
-        wait_timeout: float = 30.0,
+        _wait_timeout: float = 30.0,
         **kwargs: Any,
     ) -> tuple[int, asyncio.Queue[dict[str, Any]]]:
         """Send a subscribe-style command and return (subscription_id, queue).
@@ -951,9 +922,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         event-type handler registry; use this method for everything
         else.
 
-        ``wait_timeout`` is named apart from ``**kwargs`` because those become
-        fields of the command, and some commands (``render_template``) carry a
-        ``timeout`` field of their own.
+        ``_wait_timeout`` is the wait for the answer, underscored as for
+        :meth:`send_command`: every other keyword is a field of the command.
 
         Returns:
             (subscription_id, queue) — ``await queue.get()`` yields each
@@ -962,7 +932,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             a ``finally``.
         """
         if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
+            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         message_id = self.get_next_message_id()
         message: dict[str, Any] = {"id": message_id, "type": command_type, **kwargs}
@@ -982,19 +952,20 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             # Cancellation mid-send: skips the clause above and would leave BOTH
             # the queue and the pending future registered — the queue never
             # drains and buffers every later event for this id forever. The
-            # frame may already be on the wire, so release it on Home
-            # Assistant's side too, as subscribe_events does.
+            # frame may already be on the wire, so _abandon drops both and
+            # releases the id on Home Assistant's side too, as subscribe_events
+            # does.
             await self._abandon(
                 message_id, command_type, f"abandoned {command_type}({message_id})"
             )
             raise
 
         try:
-            response = await asyncio.wait_for(result_future, timeout=wait_timeout)
+            response = await asyncio.wait_for(result_future, timeout=_wait_timeout)
         except BaseException:
-            # A cancelled caller leaks the pending future AND the subscription
-            # queue, which keeps accumulating events with no reader. The
-            # command is on the wire, so Home Assistant may have registered
+            # A timeout or a cancelled caller leaks the pending future AND the
+            # subscription queue, which keeps accumulating events with no reader.
+            # The command is on the wire, so Home Assistant may have registered
             # the subscription: the caller never receives its id, so releasing
             # it is this method's job. The original exception re-raises
             # unchanged.
@@ -1022,18 +993,25 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         Assistant keeps the subscription for the life of the socket.
         """
         self._state.unregister_subscription_queue(subscription_id)
+        await self._release_or_finish_later(
+            subscription_id, f"subscription {subscription_id}"
+        )
+
+    async def _release_or_finish_later(self, subscription_id: int, what: str) -> None:
+        """Release now, or finish in the background what the deadline cut short.
+
+        When the deadline stops the release before ``unsubscribe_events`` went
+        out (the send lock was held throughout), nothing else will release the
+        id: its ack was already consumed, or dropped before :meth:`_abandon`
+        marked the id.
+        """
         socket = self.websocket
-        if await self._run_cleanup(
-            self._release_abandoned_subscription(subscription_id),
-            f"subscription {subscription_id}",
+        if not await self._run_cleanup(
+            self._release_abandoned_subscription(subscription_id), what
         ):
-            return
-        # The deadline stopped the release before ``unsubscribe_events`` went
-        # out (the send lock was held throughout), and the subscription's ack
-        # has already been consumed, so nothing else will release it.
-        task = asyncio.ensure_future(self._finish_release(subscription_id, socket))
-        self._late_releases.add(task)
-        task.add_done_callback(self._late_release_done)
+            task = asyncio.ensure_future(self._finish_release(subscription_id, socket))
+            self._late_releases.add(task)
+            task.add_done_callback(self._late_release_done)
 
     def _late_release_done(self, task: asyncio.Task[Any]) -> None:
         """Collect cleanup outcomes while keeping unexpected failures visible."""
@@ -1145,6 +1123,11 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         return self._state.is_ready
 
     @property
+    def in_use(self) -> bool:
+        """Whether a caller still listens on, or awaits a reply over, this connection."""
+        return self._state.in_use
+
+    @property
     def last_connect_error(self) -> str | None:
         """Reason the most recent ``connect()`` attempt failed, or ``None``.
 
@@ -1189,8 +1172,10 @@ class WebSocketManager:
 
     Maintains a pool of WebSocket connections keyed by (url, token) so that
     multiple OAuth users can have concurrent connections without interfering
-    with each other.  The pool is bounded to ``MAX_POOL_SIZE`` entries; when
-    this limit is exceeded the least-recently-used connection is evicted.
+    with each other.  When the pool holds more than ``MAX_POOL_SIZE`` entries,
+    least-recently-used idle connections are evicted; a connection a caller
+    still listens on or awaits a reply over is kept, so the pool can stay
+    above the limit until a later new connection finds them idle.
     """
 
     _instance = None
@@ -1453,18 +1438,22 @@ class WebSocketManager:
             self._clients[key] = client
             self._last_used[key] = time.monotonic()
 
-            await self._evict_lru_if_needed()
+            await self._evict_lru_if_needed(keep=key)
 
             return client
 
-    async def _evict_lru_if_needed(self) -> None:
-        """Evict the least-recently-used connection if pool exceeds limit."""
-        if len(self._clients) <= MAX_POOL_SIZE:
-            return
-        oldest_key = min(self._last_used, key=lambda k: self._last_used[k])
-        stale = self._clients.pop(oldest_key, None)
-        self._last_used.pop(oldest_key, None)
-        if stale:
+    async def _evict_lru_if_needed(self, keep: str) -> None:
+        """Evict least-recently-used idle connections while the pool exceeds its
+        limit. ``keep``, the one just handed out, and connections in use stay, so
+        the pool can remain over the limit: closing one in use would fail a reply
+        or end a stream its caller awaits."""
+        while len(self._clients) > MAX_POOL_SIZE:
+            idle = [k for k, c in self._clients.items() if k != keep and not c.in_use]
+            if not idle:
+                return
+            oldest_key = min(idle, key=lambda k: self._last_used[k])
+            stale = self._clients.pop(oldest_key)
+            self._last_used.pop(oldest_key, None)
             try:
                 await stale.disconnect()
             except asyncio.CancelledError:

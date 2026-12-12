@@ -1,361 +1,444 @@
-"""ha_manage_pipeline checks its arguments and runs sentences through Core.
+"""ha_manage_pipeline sends Assist's integration commands and services to Core.
 
-The tool runs on the server's own client connected to a real ``hass``.
-Core's ``conversation`` integration answers ``/api/conversation/process``: a
-sentence goes to Core's built-in agent or to a conversation agent this file
-registers the way an integration does, so every answer the tool reads is
-Core's serialization of a real ``ConversationResult``.
-
-``assist_pipeline`` is not set up here: two of its requirements have no wheel
-for this Python, so Core answers its commands with ``unknown_command``. What
-needs its replies (cloning, merging, the preferred pipeline, the language a
-pipeline resolves to) is covered in
-``tests/src/e2e/workflows/core/test_assist_pipeline.py``.
+The tool runs on the server's own client connected to a real ``hass`` with
+Core's Assist integrations: every listing, pipeline, conversation answer,
+timer and refusal the tool returns is Core's own. Pipeline runs are in
+test_tools_assist_pipeline_run.py.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+import asyncio
+from typing import Any
 
 import pytest
-from homeassistant.components import conversation
-from homeassistant.const import MATCH_ALL
+from homeassistant.components.timer_list.in_memory import InMemoryTimerListEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import intent
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import setup_test_component_platform
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_assist_pipeline import AssistPipelineTools
 
+from ._assist_pipeline_core import RecordingAgent, partly_failed, stored_pipeline
+from ._assist_pipeline_core import agent as agent
+from ._assist_pipeline_core import agent_pipeline as agent_pipeline
+from ._assist_pipeline_core import preferred as preferred
+from ._assist_pipeline_core import tool as tool
 from ._client_spies import sent_messages
+from ._command_faults import pooled_socket, received, unanswered
 from ._tool_errors import rejected_call_body
-
-_KITCHEN = intent.IntentResponseTarget(
-    name="Kitchen light",
-    type=intent.IntentResponseTargetType.ENTITY,
-    id="light.kitchen",
-)
-_HALLWAY = intent.IntentResponseTarget(
-    name="Hallway light",
-    type=intent.IntentResponseTargetType.ENTITY,
-    id="light.hallway",
-)
+from ._ws_transport import abort_transport, until
 
 
-def _turned_on_the_kitchen_light(response: intent.IntentResponse) -> None:
-    response.async_set_speech("Turned on the light")
-    response.async_set_results([_KITCHEN])
-
-
-class RecordingAgent(conversation.AbstractConversationAgent):
-    """A conversation agent as an integration registers one: it records each
-    input Core hands it and answers through ``reply``."""
-
-    def __init__(self, agent_id: str) -> None:
-        self.agent_id = agent_id
-        self.inputs: list[conversation.ConversationInput] = []
-        self.reply: Callable[[intent.IntentResponse], None] = (
-            _turned_on_the_kitchen_light
+async def test_a_command_outside_assist_is_refused_before_core_is_asked(
+    tool: AssistPipelineTools, core_client: HomeAssistantClient
+) -> None:
+    with sent_messages(core_client) as spy:
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(command="zwave_js/network_status")
         )
 
-    @property
-    def supported_languages(self) -> Literal["*"]:
-        return MATCH_ALL
-
-    async def async_process(
-        self, user_input: conversation.ConversationInput
-    ) -> conversation.ConversationResult:
-        self.inputs.append(user_input)
-        response = intent.IntentResponse(language=user_input.language)
-        self.reply(response)
-        return conversation.ConversationResult(
-            response=response,
-            conversation_id=user_input.conversation_id or "01JABCDEF",
-            # Not Core's own False default, so the result shows it was passed on.
-            continue_conversation=True,
-        )
-
-
-@pytest.fixture
-def tool(core_client: HomeAssistantClient) -> AssistPipelineTools:
-    return AssistPipelineTools(core_client)
-
-
-@pytest.fixture
-async def agent(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> RecordingAgent:
-    """Core's conversation API with a registered agent besides the built-in one."""
-    assert await async_setup_component(hass, "homeassistant", {})
-    assert await async_setup_component(hass, "conversation", {})
-    entry = MockConfigEntry(domain="recording_agent")
-    entry.add_to_hass(hass)
-    recording = RecordingAgent(entry.entry_id)
-    conversation.async_set_agent(hass, entry, recording)
-    return recording
-
-
-Call = Callable[[AssistPipelineTools], Awaitable[Any]]
-
-
-# --- what is refused before Home Assistant is asked ---------------------------
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "ha_manage_pipeline()" in body["error"]["suggestion"]
+    spy.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
-    ("call", "code", "names"),
+    ("arguments", "named"),
     [
         pytest.param(
-            lambda t: t.ha_manage_pipeline(action="get"),
-            "VALIDATION_MISSING_PARAMETER",
-            "pipeline_id",
-            id="get-without-pipeline-id",
+            {"data": {"pipeline_id": "x"}, "listen": 5, "timeout": 60},
+            ("data", "listen", "timeout"),
+            id="no-command",
         ),
         pytest.param(
-            lambda t: t.ha_manage_pipeline(
-                action="create", conversation_engine="conversation.local_llm"
-            ),
-            "VALIDATION_MISSING_PARAMETER",
-            "name and conversation_engine",
-            id="create-without-name",
+            {"command": "timer_list.create_timer", "listen": 5},
+            ("listen",),
+            id="listen-on-a-service",
         ),
         pytest.param(
-            lambda t: t.ha_manage_pipeline(
-                action="update", conversation_engine="conversation.local_llm"
-            ),
-            "VALIDATION_MISSING_PARAMETER",
-            "pipeline_id",
-            id="update-without-pipeline-id",
+            {"command": "assist_pipeline/run", "listen": 5},
+            ("listen",),
+            id="listen-on-a-run",
         ),
         pytest.param(
-            lambda t: t.ha_manage_pipeline(action="update", pipeline_id="voice"),
-            "VALIDATION_INVALID_PARAMETER",
-            "No Assist pipeline changes requested",
-            id="update-without-changes",
-        ),
-        pytest.param(
-            lambda t: t.ha_manage_pipeline(
-                action="update", pipeline_id="voice", name=""
-            ),
-            "VALIDATION_INVALID_PARAMETER",
-            "name cannot be an empty string",
-            id="update-blanking-a-required-field",
+            {
+                "command": "assist_pipeline/pipeline/delete",
+                "data": {"pipeline_id": "<redacted>", "id": 7},
+            },
+            ("pipeline_id", "id, type"),
+            id="delete-data-core-must-not-get",
         ),
     ],
 )
-async def test_an_incomplete_pipeline_request_is_refused_before_core_is_asked(
+async def test_input_the_call_cannot_use_is_refused_before_anything_is_sent(
     tool: AssistPipelineTools,
     core_client: HomeAssistantClient,
-    call: Call,
-    code: str,
-    names: str,
+    arguments: dict[str, Any],
+    named: tuple[str, ...],
 ) -> None:
-    """Each would otherwise reach Core and act on the wrong pipeline: a get or
-    update without an id lands on the preferred one, a create without a name
-    copies the preferred one's, and Core's schema stores an empty name."""
+    """A parameter without effect is named instead of ignored, and a delete
+    does not read its pipeline with data it would then refuse."""
     with sent_messages(core_client) as spy:
-        body = await rejected_call_body(call(tool))
+        body = await rejected_call_body(tool.ha_manage_pipeline(**arguments))
 
-    assert body["error"]["code"] == code
-    assert names in body["error"]["message"]
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    for name in named:
+        assert name in body["error"]["message"]
     spy.assert_not_awaited()
 
 
-@pytest.mark.parametrize("sentence", [None, "   "])
-async def test_process_without_a_usable_sentence_sends_nothing(
-    tool: AssistPipelineTools, agent: RecordingAgent, sentence: str | None
+@pytest.mark.parametrize(
+    ("command", "data"),
+    [
+        pytest.param("conversation.process", {"text": "hi", "id": 7}, id="service"),
+        *(
+            pytest.param(command, {**data, name: 1}, id=f"{command}-{name}")
+            for command, data in (
+                ("assist_pipeline/pipeline/get", {}),
+                (
+                    "assist_pipeline/run",
+                    {
+                        "start_stage": "intent",
+                        "end_stage": "intent",
+                        "input": {"text": "hi"},
+                    },
+                ),
+            )
+            for name in ("command_type", "listen", "wait_timeout")
+        ),
+    ],
+)
+async def test_a_field_only_core_can_judge_is_left_to_core(
+    tool: AssistPipelineTools, preferred: str, command: str, data: dict[str, Any]
 ) -> None:
+    """A service's data cannot replace the envelope, and a field named like an
+    option of the client reaches Core instead of setting that option."""
+    body = await rejected_call_body(tool.ha_manage_pipeline(command=command, data=data))
+
+    assert body["ha_error_code"] == "invalid_format"
+
+
+# --- listing -----------------------------------------------------------------
+
+
+async def test_the_listing_holds_cores_commands_and_services(
+    component_core_client: HomeAssistantClient, preferred: str
+) -> None:
+    """Each command comes with Core's request schema, each service with Core's
+    description, for every Assist integration Core has loaded."""
+    listing = await AssistPipelineTools(component_core_client).ha_manage_pipeline()
+
+    commands = {
+        row["command"]: row for rows in listing["commands"].values() for row in rows
+    }
+    assert "start_stage" in commands["assist_pipeline/run"]["schema"]["properties"]
+    assert "assist_pipeline/pipeline/update" in commands
+    assert "conversation/process" in commands
+    assert "process" in listing["services"]["conversation"]
+
+
+async def test_the_listing_without_the_component_still_holds_the_services(
+    core_client: HomeAssistantClient, preferred: str
+) -> None:
+    """Only the component lists a domain's commands; Core lists its services."""
+    listing = await AssistPipelineTools(core_client).ha_manage_pipeline()
+
+    assert listing["commands"] == {}
+    assert "process" in listing["services"]["conversation"]
+    assert listing["warnings"]
+
+
+# --- pipelines ---------------------------------------------------------------
+
+
+async def test_a_read_returns_cores_answer_whole(
+    tool: AssistPipelineTools, core_client: HomeAssistantClient, preferred: str
+) -> None:
+    result = await tool.ha_manage_pipeline(command="assist_pipeline/pipeline/get")
+
+    assert result["result"] == await stored_pipeline(core_client)
+    assert result["ws_command"] == "assist_pipeline/pipeline/get"
+
+
+async def test_cores_refusal_of_a_partial_update_reaches_the_caller(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    """Core's update takes the whole pipeline; its schema refuses a part."""
     body = await rejected_call_body(
         tool.ha_manage_pipeline(
-            action="process", sentence=sentence, agent_id=agent.agent_id
+            command="assist_pipeline/pipeline/update",
+            data={"pipeline_id": preferred, "name": "Renamed"},
         )
     )
 
-    assert body["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
-    assert agent.inputs == []
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert body["ha_error_code"] == "invalid_format"
+    assert "ha_manage_pipeline()" in body["error"]["suggestion"]
 
 
-# --- Home Assistant without Assist pipelines, or not answering ---------------
+async def test_an_engine_core_does_not_know_points_to_the_listing(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    """Core names the engine it does not know; the listing names the command
+    that lists the engines."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="tts/engine/voices",
+            data={"engine_id": "tts.nope", "language": "en"},
+        )
+    )
+
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert "tts.nope" in body["error"]["message"]
+    assert "ha_manage_pipeline()" in body["error"]["suggestion"]
 
 
-async def test_get_reports_core_refusing_the_command_with_the_pipeline_named(
+@pytest.mark.parametrize(
+    ("command", "data", "code", "status"),
+    [
+        pytest.param(
+            "assist_pipeline/pipeline/list", {}, "TIMEOUT_OPERATION", None, id="read"
+        ),
+        pytest.param(
+            "assist_pipeline/pipeline/set_preferred",
+            {"pipeline_id": "any"},
+            "SERVICE_CALL_FAILED",
+            "applied_but_unverified",
+            id="write",
+        ),
+    ],
+)
+async def test_an_unanswered_command_says_whether_it_may_have_changed_anything(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
     tool: AssistPipelineTools,
+    preferred: str,
+    command: str,
+    data: dict[str, Any],
+    code: str,
+    status: str | None,
 ) -> None:
-    body = await rejected_call_body(
-        tool.ha_manage_pipeline(action="get", pipeline_id="voice")
+    """A read that got no answer changed nothing and is safe to retry; a write
+    may have been applied."""
+    async with unanswered(hass, command, monkeypatch):
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(command=command, data=data)
+        )
+
+    assert body["error"]["code"] == code
+    assert body.get("status") == status
+
+
+async def test_a_delete_returns_the_pipeline_as_stored(
+    tool: AssistPipelineTools,
+    core_client: HomeAssistantClient,
+    agent_pipeline: str,
+) -> None:
+    """Core cannot restore a deleted pipeline; what it held comes back."""
+    stored = await stored_pipeline(core_client, agent_pipeline)
+
+    result = await tool.ha_manage_pipeline(
+        command="assist_pipeline/pipeline/delete",
+        data={"pipeline_id": agent_pipeline},
     )
 
-    assert body["success"] is False
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "Unknown command" in body["error"]["message"]
-    assert body["pipeline_id"] == "voice"
+    assert result["deleted_pipeline"] == stored
+    listed = await tool.ha_manage_pipeline(command="assist_pipeline/pipeline/list")
+    assert agent_pipeline not in {p["id"] for p in listed["result"]["pipelines"]}
 
 
-async def test_process_with_a_pipeline_core_cannot_read_runs_no_sentence(
-    tool: AssistPipelineTools, agent: RecordingAgent
+async def test_a_delete_core_refuses_does_not_read_as_deleted(
+    tool: AssistPipelineTools, preferred: str
 ) -> None:
-    """Running it anyway would answer with another agent and language than
-    the pipeline the caller named."""
+    """Core keeps its preferred pipeline."""
     body = await rejected_call_body(
         tool.ha_manage_pipeline(
-            action="process", sentence="turn on the light", pipeline_id="voice"
+            command="assist_pipeline/pipeline/delete", data={"pipeline_id": preferred}
         )
     )
 
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert agent.inputs == []
+    assert body["ha_error_code"] == "not_allowed"
+    assert "deleted_pipeline" not in body
+    assert body["pipeline_before_delete"]["id"] == preferred
+    # The pointer for an item Core does not know would not help here.
+    assert "ha_manage_pipeline()" not in body["error"]["suggestion"]
 
 
-async def test_list_reports_an_unreachable_home_assistant(
-    hass: HomeAssistant, unreachable_client: HomeAssistantClient
+async def test_a_delete_without_a_pipeline_is_refused_by_cores_schema(
+    tool: AssistPipelineTools, preferred: str
 ) -> None:
     body = await rejected_call_body(
-        AssistPipelineTools(unreachable_client).ha_manage_pipeline(action="list")
+        tool.ha_manage_pipeline(command="assist_pipeline/pipeline/delete", data={})
     )
 
-    assert body["success"] is False
-    assert body["error"]["code"] == "CONNECTION_FAILED"
+    assert body["ha_error_code"] == "invalid_format"
 
 
-async def test_process_keeps_the_sentence_out_of_a_transport_error(
-    hass: HomeAssistant, unreachable_client: HomeAssistantClient
+async def test_a_delete_of_a_pipeline_core_cannot_read_is_not_sent(
+    tool: AssistPipelineTools, core_client: HomeAssistantClient, preferred: str
 ) -> None:
-    body = await rejected_call_body(
-        AssistPipelineTools(unreachable_client).ha_manage_pipeline(
-            action="process", sentence="unlock the front door for Alex"
+    with sent_messages(core_client) as spy:
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(
+                command="assist_pipeline/pipeline/delete",
+                data={"pipeline_id": "gone"},
+            )
         )
+
+    assert body["ha_error_code"] == "not_found"
+    assert "assist_pipeline/pipeline/list" in body["error"]["suggestion"]
+    sent = [awaited.args[0]["type"] for awaited in spy.await_args_list]
+    assert sent == ["assist_pipeline/pipeline/get"]
+
+
+# --- conversation ------------------------------------------------------------
+
+
+def _failed_to_handle(response: intent.IntentResponse) -> None:
+    response.async_set_error(
+        intent.IntentResponseErrorCode.FAILED_TO_HANDLE, "Sorry, something went wrong"
     )
 
-    assert body["success"] is False
-    assert "Alex" not in str(body)
+
+def _agent_error(response: intent.IntentResponse) -> None:
+    raise HomeAssistantError("Rate limited")
 
 
-# --- process -------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(partly_failed, id="partly-failed"),
+        pytest.param(_failed_to_handle, id="failed-to-handle"),
+        pytest.param(_agent_error, id="agent-error"),
+    ],
+)
+async def test_process_returns_cores_answer_and_warns_what_its_speech_hides(
+    tool: AssistPipelineTools, agent: RecordingAgent, reply: Any
+) -> None:
+    """Core keeps response_type action_done when only some targets failed,
+    and answers a failed intent or agent with speech alone."""
+    agent.reply = reply
+
+    result = await tool.ha_manage_pipeline(
+        command="conversation/process",
+        data={"text": "turn on the lights", "agent_id": agent.agent_id},
+    )
+
+    assert result["result"]["response"]["language"] == "en"
+    assert agent.inputs[0].text == "turn on the lights"
+    assert len(result["warnings"]) == 1
 
 
-async def test_process_runs_the_sentence_and_flattens_the_answer(
+async def test_process_without_trouble_has_no_warnings(
     tool: AssistPipelineTools, agent: RecordingAgent
 ) -> None:
     result = await tool.ha_manage_pipeline(
-        action="process", sentence="turn on the kitchen light", agent_id=agent.agent_id
+        command="conversation/process",
+        data={"text": "turn on the light", "agent_id": agent.agent_id},
     )
 
-    (seen,) = agent.inputs
-    assert seen.text == "turn on the kitchen light"
-    kitchen = {"name": "Kitchen light", "type": "entity", "id": "light.kitchen"}
-    assert result == {
-        "success": True,
-        "operation": "process",
-        "pipeline_id": None,
-        "agent_id": agent.agent_id,
-        "response_type": "action_done",
-        "speech": "Turned on the light",
-        "language": seen.language,
-        "conversation_id": "01JABCDEF",
-        "continue_conversation": True,
-        "service_calls": {"success": [kitchen], "failed": []},
-        "error_code": None,
-        "message": "Turned on the light",
-    }
-
-
-async def test_process_passes_language_and_conversation_on_to_the_agent(
-    tool: AssistPipelineTools, agent: RecordingAgent
-) -> None:
-    await tool.ha_manage_pipeline(
-        action="process",
-        sentence="and the hallway?",
-        language="de",
-        conversation_id="01JPREV",
-        agent_id=agent.agent_id,
-    )
-
-    (seen,) = agent.inputs
-    assert (seen.language, seen.conversation_id) == ("de", "01JPREV")
-
-
-async def test_process_without_an_agent_reaches_the_built_in_one_unwarned(
-    tool: AssistPipelineTools, core_client: HomeAssistantClient, agent: RecordingAgent
-) -> None:
-    """No pipeline is read first, and Assist declining a sentence is an
-    answer: neither a tool failure nor a warning."""
-    with sent_messages(core_client) as spy:
-        result = await tool.ha_manage_pipeline(
-            action="process", sentence="make me a sandwich"
-        )
-
-    spy.assert_not_awaited()
-    assert agent.inputs == []
-    assert result["success"] is True
-    assert result["response_type"] == "error"
-    assert result["error_code"] == "no_intent_match"
-    assert result["service_calls"] == {"success": [], "failed": []}
+    assert result["result"]["response"]["data"]["success"][0]["id"] == "light.kitchen"
     assert "warnings" not in result
 
 
-async def test_process_warns_when_some_targets_failed(
-    tool: AssistPipelineTools, agent: RecordingAgent
+# --- timers ------------------------------------------------------------------
+
+
+class _Kitchen(InMemoryTimerListEntity):
+    _attr_unique_id = "kitchen"
+    _attr_name = "Kitchen"
+
+
+@pytest.fixture
+async def timer_list(hass: HomeAssistant, core_client: HomeAssistantClient) -> str:
+    """Core's timer lists, with one that keeps its timers in memory."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    setup_test_component_platform(hass, "timer_list", [_Kitchen()])
+    assert await async_setup_component(
+        hass, "timer_list", {"timer_list": {"platform": "test"}}
+    )
+    await hass.async_block_till_done()
+    return "timer_list.kitchen"
+
+
+async def test_a_timer_service_and_the_list_command_reach_core(
+    tool: AssistPipelineTools, timer_list: str
 ) -> None:
-    """Core raises only when no target succeeded, so one failing integration
-    still comes back as action_done with the intent's ordinary speech."""
-
-    def partly_failed(response: intent.IntentResponse) -> None:
-        response.async_set_speech("Turned on the lights")
-        response.async_set_results([_KITCHEN], [_HALLWAY])
-
-    agent.reply = partly_failed
-
-    result = await tool.ha_manage_pipeline(
-        action="process", sentence="turn on the lights", agent_id=agent.agent_id
+    await tool.ha_manage_pipeline(
+        command="timer_list.create_timer",
+        data={"entity_id": timer_list, "name": "Pasta", "duration": "00:05:00"},
     )
 
-    assert result["message"] == "Turned on the lights"
-    assert result["service_calls"]["failed"] == [
-        {"name": "Hallway light", "type": "entity", "id": "light.hallway"}
-    ]
-    assert result["warnings"] == [
-        (
-            "1 target(s) the intent resolved failed: light.hallway. "
-            "See service_calls.failed."
-        )
-    ]
-
-
-async def test_process_warns_when_handling_the_intent_failed(
-    tool: AssistPipelineTools, agent: RecordingAgent
-) -> None:
-    def failed_to_handle(response: intent.IntentResponse) -> None:
-        response.async_set_error(
-            intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
-            "Sorry, something went wrong",
-        )
-
-    agent.reply = failed_to_handle
-
-    result = await tool.ha_manage_pipeline(
-        action="process", sentence="turn on the kitchen light", agent_id=agent.agent_id
+    listed = await tool.ha_manage_pipeline(
+        command="timer_list/item/list", data={"entity_id": timer_list}
     )
 
-    assert result["success"] is True
-    assert result["error_code"] == "failed_to_handle"
-    assert result["warnings"] == [
-        (
-            "Assist matched the intent but handling it failed. The command was "
-            "understood and not carried out."
-        )
-    ]
-
-
-async def test_process_survives_an_agent_that_acts_without_speaking(
-    tool: AssistPipelineTools, agent: RecordingAgent
-) -> None:
-    agent.reply = lambda response: response.async_set_results([_KITCHEN])
-
-    result = await tool.ha_manage_pipeline(
-        action="process", sentence="turn on the kitchen light", agent_id=agent.agent_id
+    (timer,) = listed["result"]["timers"]
+    assert timer["name"] == "Pasta"
+    # A running timer would outlive the test.
+    await tool.ha_manage_pipeline(
+        command="timer_list.cancel_timer",
+        data={"entity_id": timer_list, "timer_id": timer["timer_id"]},
     )
 
-    assert result["success"] is True
-    assert result["speech"] is None
-    assert result["message"] == "Assist responded with action_done"
+
+async def test_an_entity_core_does_not_know_points_to_the_search(
+    tool: AssistPipelineTools, timer_list: str
+) -> None:
+    """No Assist command lists timer list entities; the search finds them."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="timer_list/item/list", data={"entity_id": "timer_list.nope"}
+        )
+    )
+
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert "ha_search" in body["error"]["suggestion"]
+
+
+async def test_a_subscription_is_collected_for_the_listen_window(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    timer_list: str,
+) -> None:
+    """A timer created while the tool listens arrives as an event."""
+    socket = await pooled_socket(core_client)
+    # A failure in the group cancels the call and waits for it.
+    async with asyncio.TaskGroup() as group:
+        with received(hass, "timer_list/item/subscribe") as seen:
+            listening = group.create_task(
+                tool.ha_manage_pipeline(
+                    command="timer_list/item/subscribe",
+                    data={"entity_id": timer_list},
+                    listen=600,
+                )
+            )
+            await until(lambda: bool(seen["timer_list/item/subscribe"]))
+        # Core answers a ping after what it sent before: the subscription's
+        # answer here, the timer's event below.
+        await socket.send_command("ping")
+        await hass.services.async_call(
+            "timer_list",
+            "create_timer",
+            {"entity_id": timer_list, "name": "Pasta", "duration": "00:05:00"},
+            blocking=True,
+        )
+        await socket.send_command("ping")
+        assert not listening.done()
+        # Ends the window without waiting it out.
+        abort_transport(socket)
+    result = listening.result()
+
+    changes = [e for e in result["events"] if e.get("type") == "change"]
+    assert changes[0]["timer"]["name"] == "Pasta"
+    await hass.services.async_call(
+        "timer_list",
+        "cancel_timer",
+        {"entity_id": timer_list, "timer_id": changes[0]["timer"]["timer_id"]},
+        blocking=True,
+    )

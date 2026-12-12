@@ -22,11 +22,10 @@ from .component_config_entries import fetch_config_entries
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
 )
-from .integration_ws_commands import list_ws_commands, send_integration_command
+from .integration_ws_commands import list_ws_commands, send_integration_command, ws_read
 from .tool_hints import write_hints
 from .util_helpers import router_without_credentials
 
@@ -39,16 +38,6 @@ _RADIO_DOMAINS: dict[str, tuple[str, ...]] = {
 }
 
 
-async def _ws_read(client: Any, message: dict[str, Any]) -> Any:
-    """One registry read over WebSocket; Core's refusal raises."""
-    result = await client.send_websocket_message(message)
-    if not result.get("success"):
-        raise_core_refusal(
-            f"{message['type']} failed", result, {"ws_type": message["type"]}
-        )
-    return result.get("result")
-
-
 async def _entries(client: Any, domain: str) -> list[dict[str, Any]]:
     """The config entries of ``domain``, as Core serializes them.
 
@@ -59,7 +48,7 @@ async def _entries(client: Any, domain: str) -> list[dict[str, Any]]:
     rows = (
         read.rows
         if read is not None
-        else await _ws_read(client, {"type": "config_entries/get", "domain": domain})
+        else await ws_read(client, {"type": "config_entries/get", "domain": domain})
     )
     return list(rows or [])
 
@@ -80,7 +69,7 @@ class RadioTools:
             "commands": {},
             "services": {},
         }
-        services = await _ws_read(self._client, {"type": "get_services"}) or {}
+        services = await ws_read(self._client, {"type": "get_services"}) or {}
         for domain in _RADIO_DOMAINS[radio]:
             out["entries"][domain] = await _entries(self._client, domain)
             if domain in services:

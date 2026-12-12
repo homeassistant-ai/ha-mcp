@@ -17,6 +17,7 @@ from ha_mcp._vendor import websockets
 from ha_mcp._vendor.websockets.asyncio.client import ClientConnection
 from ha_mcp._vendor.websockets.typing import Subprotocol
 
+from ..client.websocket_log import WIRE_LOGGER
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..utils.python_sandbox import (
     PythonSandboxError,
@@ -545,6 +546,7 @@ async def run_ws_session(
         open_timeout=10,
         close_timeout=5,
         ssl=ssl_context,
+        logger=WIRE_LOGGER,
     ) as ws:
         limits = _Limits(call.collection_cap, call.timeout, call.wait_for_close, start)
         first = [call.body] if call.body is not None else pending[:1]

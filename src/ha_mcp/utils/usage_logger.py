@@ -20,6 +20,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
+from ..assist_speech import mask_service_speech
 from .data_paths import get_data_dir
 
 # The usage log records tool arguments and results, so it is created owner-only.
@@ -339,10 +340,12 @@ _SENSITIVE_PARAM_KEYS = frozenset(
         # A settings export: the in-process server's carries its secret path and
         # signing keys under names the key match does not cover.
         "settings_file",
-        # Not a credential but user speech: ha_manage_pipeline(action='process')
-        # takes whatever the user said, which is as likely to name a person or
-        # an address as it is to turn on a light.
-        "sentence",
+        # Not a credential but user speech: a sentence for Assist
+        # (conversation/process, a pipeline run's input, the built-in agent's
+        # match debug) is whatever the user said, as likely to name a person
+        # or an address as to turn on a light.
+        "text",
+        "sentences",
     }
 )
 # Suffix match only for families with a low false-positive rate. Deliberately
@@ -409,6 +412,32 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
     # Entries are dumped as JSON (log file, ha_report_issue); keep odd objects
     # from breaking that.
     return repr(value)
+
+
+def _logged_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
+    """The arguments to log: secrets masked, and the speech in the data of an
+    Assist service, called by ``domain`` or by a ``<domain>.<service>`` command."""
+    logged: dict[str, Any] = _redact_parameters(parameters)
+    if "data" in logged:
+        domain = logged.get("domain") or str(logged.get("command")).split(".", 1)[0]
+        logged["data"] = mask_service_speech(domain, logged["data"], _REDACTED_VALUE)
+    return logged
+
+
+def _logged_error(message: str | None) -> str | None:
+    """The error to log. Of the events a pipeline run returned before it failed
+    only the types stay: the events hold the sentence and the answer to it."""
+    try:
+        error = json.loads(message or "")
+    except ValueError, RecursionError:
+        return message
+    if not isinstance(error, dict) or not isinstance(error.get("events"), list):
+        return message
+    error["events"] = [
+        event.get("type") if isinstance(event, dict) else _REDACTED_VALUE
+        for event in error["events"]
+    ]
+    return json.dumps(error, indent=2)
 
 
 @dataclass
@@ -579,14 +608,14 @@ class UsageLogger:
             # Mask secrets (alarm/lock codes, tokens, passwords) before the entry
             # reaches the ring buffer or disk. Returns a copy — never mutates the
             # caller's live kwargs dict.
-            redacted_parameters = _redact_parameters(parameters)
+            redacted_parameters = _logged_parameters(parameters)
             log_entry = ToolUsageLog(
                 timestamp=datetime.now(UTC).isoformat(),
                 tool_name=tool_name,
                 parameters=redacted_parameters,
                 execution_time_ms=execution_time_ms,
                 success=success,
-                error_message=error_message,
+                error_message=_logged_error(error_message),
                 response_size_bytes=response_size_bytes,
                 user_context=user_context,
             )

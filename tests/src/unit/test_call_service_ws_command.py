@@ -363,6 +363,22 @@ async def test_a_command_core_does_not_answer_in_time_is_unverified(
     assert not any("Retry" in s for s in body["error"]["suggestions"])
 
 
+async def test_a_read_core_does_not_answer_in_time_changed_nothing(
+    hass: HomeAssistant, tools: ServiceTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that only reads may be retried."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "assist_pipeline", {})
+
+    async with unanswered(hass, "assist_pipeline/language/list", monkeypatch):
+        with pytest.raises(ToolError) as excinfo:
+            await tools.ha_call_service(ws_command="assist_pipeline/language/list")
+
+    body = error_body(excinfo)
+    assert body["error"]["code"] == "TIMEOUT_OPERATION"
+    assert "status" not in body
+
+
 async def test_a_release_without_an_answer_is_reported(
     hass: HomeAssistant,
     tools: ServiceTools,

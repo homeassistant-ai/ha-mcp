@@ -193,6 +193,16 @@ class WebSocketConnectionState:
         """Whether the connection is active and authenticated."""
         return self.connected and self.authenticated
 
+    @property
+    def in_use(self) -> bool:
+        """Whether a caller still listens on, or awaits a reply over, this connection."""
+        return bool(
+            self._subscription_queues
+            or self._event_handlers
+            or self._pending_requests
+            or self._event_responses
+        )
+
     def add_event_handler(
         self, event_type: str, handler: Callable[[dict[str, Any]], Awaitable[None]]
     ) -> None:
