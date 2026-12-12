@@ -12,7 +12,8 @@ with and without the component, which cannot import the server package:
   runs the script, and differs from the entity_id once that was renamed.
 - A hidden entity's friendly name of several words counts as a phrase of its
   own, except where it is, or is part of, a visible entity's, a device's or an
-  area's name.
+  area's name or a config entry's title. The product's name, "Home
+  Assistant", which Core gives its conversation agent, does not count.
 
 Keys count as much as values: a scene keys its states by entity_id.
 """
@@ -28,12 +29,14 @@ from .registry import (
     _all_area_entries,
     _all_device_entries,
     _all_entity_entries,
+    _iter_config_entries,
     _RegistryView,
 )
 
 _WORD = frozenset(string.ascii_letters + string.digits + "_")
 _ESCAPE_TAIL = re.compile(r"[bfnrt]|u[0-9a-f]{4}")
 _ESCAPE_BEFORE = re.compile(r"\\(?:[bfnrt]|u[0-9a-f]{4})\Z", re.IGNORECASE)
+_PRODUCT_NAME = ["home", "assistant"]
 
 
 def _words_around(text: str, first: int, last: int, reach: int) -> set[str]:
@@ -103,10 +106,12 @@ def _friendly_names(states: Iterable[Any]) -> dict[str, str]:
 
 
 def _place_names(view: _RegistryView) -> set[str]:
-    """The device and area names, which a hidden entity's name may be part of."""
+    """The device and area names and config entry titles, which a hidden
+    entity's name may be part of."""
     rows: list[tuple[list[Any], tuple[str, ...]]] = [
         (_all_device_entries(view), ("name", "name_by_user")),
         (_all_area_entries(view), ("name",)),
+        (_iter_config_entries(view.hass) if view.hass else [], ("title",)),
     ]
     return {
         name
@@ -117,12 +122,16 @@ def _place_names(view: _RegistryView) -> set[str]:
     }
 
 
+def _ordinary_text(name: str) -> bool:
+    """Whether ``name`` is a single word or the product's name."""
+    return len(words := name.lower().split()) < 2 or words == _PRODUCT_NAME
+
+
 def _scanned_names(
     hidden: set[str], names: Mapping[str, str], places: Iterable[str]
 ) -> dict[str, tuple[str, ...]]:
-    """The hidden entities' names of several words, lowercased, each with the
-    visible names that contain it. A single word ("Home") cannot be told from
-    ordinary text."""
+    """The hidden entities' names that can be told from ordinary text,
+    lowercased, each with the visible names that contain it."""
     visible = {
         _fold(name) for entity_id, name in names.items() if entity_id not in hidden
     }
@@ -130,7 +139,7 @@ def _scanned_names(
     return {
         folded: tuple(longer for longer in visible if folded in longer)
         for entity_id in hidden
-        if len((name := names.get(entity_id, "")).split()) > 1
+        if not _ordinary_text(name := names.get(entity_id, ""))
         for folded in [_fold(name)]
     }
 

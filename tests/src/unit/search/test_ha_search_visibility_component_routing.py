@@ -34,6 +34,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import component_api
@@ -248,6 +249,32 @@ async def test_enforce_mode_omits_the_same_automation_with_and_without_the_compo
     }
     expected = ["Kitchen probe"] * listed
     assert found == {"component": expected, "legacy": expected}
+
+
+@pytest.mark.legacy_component_fallback
+async def test_a_hidden_entity_named_after_its_config_entry_is_not_looked_for(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Named like its config entry, as the Shopping list's entity is, a hidden
+    entity does not close every result that lists the entry (#3377)."""
+    MockConfigEntry(domain="test", title="Kitchen Light").add_to_hass(hass)
+    notify = {"action": "notify.x", "data": {"message": "dim the Kitchen Light"}}
+    await load_automations(
+        hass, [automation("kitchen-probe", "Kitchen probe", actions=[notify])]
+    )
+    _enforce_denying_kitchen_light(tmp_path)
+
+    with_component = await _search(client)
+    monkeypatch.delitem(hass.data["websocket_api"], SEARCH)
+    without_component = await _search(client)
+
+    assert without_component.legacy_reads
+    for searched in (with_component, without_component):
+        hits = searched.response["automations"]
+        assert [hit["friendly_name"] for hit in hits] == ["Kitchen probe"]
 
 
 async def test_a_filter_that_does_not_enforce_sends_no_enforce_flag(
