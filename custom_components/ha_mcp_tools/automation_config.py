@@ -219,8 +219,11 @@ def _loaded(hass: HomeAssistant, core: SimpleNamespace, entity_id: str) -> bool:
 def _references(
     hass: HomeAssistant, core: SimpleNamespace, entity_id: str
 ) -> dict[str, Any]:
+    # Core passes a templated item of a target list through as a Template; it
+    # names nothing until rendered, so only the literal ids are references.
     found: dict[str, Any] = {
-        name: sorted(read(hass, entity_id)) for name, read in core.references.items()
+        name: sorted(ref for ref in read(hass, entity_id) if isinstance(ref, str))
+        for name, read in core.references.items()
     }
     found["blueprint"] = core.blueprint(hass, entity_id)
     return found

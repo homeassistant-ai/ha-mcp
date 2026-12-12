@@ -455,6 +455,32 @@ async def test_lookup_carries_the_references_core_reads(
     }
 
 
+async def test_templated_entity_targets_are_left_out_of_the_references(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Core's reader passes a templated item of an ``entity_id`` list through
+    as a Template; it names no entity, and sorting it with the ids failed."""
+    templated: dict[str, Any] = {
+        "id": "1701",
+        "alias": "garden",
+        "mode": "parallel",
+        "triggers": [{"trigger": "event", "event_type": "garden_tap"}],
+        "variables": {"tracking": "switch.tap", "unreliable": "switch.pump"},
+        "actions": [
+            {
+                "action": "switch.turn_off",
+                "target": {"entity_id": ["{{ tracking }}", "{{ unreliable }}"]},
+            },
+            {"action": "switch.turn_off", "target": {"entity_id": "{{ unreliable }}"}},
+            {"action": "light.turn_on", "target": {"entity_id": "light.porch"}},
+        ],
+    }
+    await _load(hass, templated)
+    got = await _command(component_ws, action="lookup", entity_id="automation.garden")
+    assert got["loaded"] is True
+    assert got["references"]["entities"] == ["light.porch"]
+
+
 async def test_references_are_absent_while_the_automation_is_not_loaded(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
