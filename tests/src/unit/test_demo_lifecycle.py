@@ -2,7 +2,6 @@
 
 import os
 import subprocess
-from importlib import import_module
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -35,19 +34,19 @@ def test_watchdog_timeouts(
     monkeypatch: pytest.MonkeyPatch, demo: bool, results: list, fatal: bool
 ) -> None:
     monkeypatch.syspath_prepend(str(SCRIPT.parents[1]))
-    launcher = import_module("test_env_manager")
-    watchdog = launcher._run_non_interactive  # noqa: SLF001 - exercise the service loop
+    from test_env_manager import _run_non_interactive
+
     env = Mock(demo_component=Path("demo") if demo else None)
     wrapped = env.container.get_wrapped_container.return_value
     wrapped.status = "running"
     wrapped.reload.side_effect = results
-    with patch.object(launcher.time, "sleep"):
+    with patch("test_env_manager.time.sleep"):
         if fatal:
             with pytest.raises(SystemExit) as error:
-                watchdog(env)
+                _run_non_interactive(env)
             assert error.value.code == 1
         else:
-            watchdog(env)
+            _run_non_interactive(env)
     assert wrapped.reload.call_count == len(results)
 
 
