@@ -344,12 +344,22 @@ def _run_non_interactive(env: HomeAssistantTestEnvironment) -> None:
     # Non-interactive mode: wait for interrupt, and exit if the container dies
     # so systemd's Restart=on-failure kicks in with a fresh instance.
     logger.info("🔄 Running in non-interactive mode. Press Ctrl+C to stop.")
+    timeouts = 0
     try:
         while True:
             time.sleep(30)
             if env.container:
                 wrapped = env.container.get_wrapped_container()
-                wrapped.reload()
+                try:
+                    wrapped.reload()
+                except requests.exceptions.ReadTimeout:
+                    # Docker can be busy reclaiming old image layers on small VMs.
+                    timeouts += 1
+                    if env.demo_component is None or timeouts >= 3:
+                        raise
+                    logger.warning("Demo container status timed out, retrying")
+                    continue
+                timeouts = 0
                 if wrapped.status not in ("running",):
                     logger.error(
                         f"❌ Container stopped unexpectedly "
