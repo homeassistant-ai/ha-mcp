@@ -6,9 +6,9 @@ on:
       - renovate.json
       - .github/workflows/renovate*.yml
       - tests/haos_image_build/**
-      - tests/src/unit/test_renovate_configuration.py
-      - tests/src/unit/test_renovate_vendoring.py
-      - tests/src/unit/test_renovate_auto_merge.py
+      - tests/src/unit/ci/test_renovate_configuration.py
+      - tests/src/unit/ci/test_renovate_vendoring.py
+      - tests/src/unit/ci/test_renovate_auto_merge.py
       - scripts/vendor_websockets.py
       - scripts/vendor_fastmcp.py
       - scripts/sync_dev_integration_pins.py

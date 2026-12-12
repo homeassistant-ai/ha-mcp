@@ -66,7 +66,7 @@ def primary_tag(tags: Iterable[str]) -> str:
     The first tag that is not cross-cutting wins, in sorted order; a tool
     tagged only with cross-cutting tags falls back to its first tag, and an
     untagged tool to ``Other``. Exported so the locale check in
-    tests/src/unit/test_locale_parity.py derives the set of reachable group
+    tests/src/unit/ci/test_locale_parity.py derives the set of reachable group
     names from this rule itself — a copy of the rule drifts even when the
     set it reads cannot.
     """

@@ -158,8 +158,8 @@ adding a `C901` per-file ignore. Lefthook runs `ruff --fix` on commit with
 non-`__init__` modules. Add an import and its first use in the same change or
 the hook may strip it without a separate Ruff invocation.
 
-Source files are capped at 1,000 lines by
-`tests/src/unit/test_module_size_ratchet.py`. Files that were already larger
+Source files are capped at 1,000 lines by `scripts/module_size_ratchet.py`,
+which the commit hook and Fast Checks run. Files that were already larger
 are listed with their line count in
 `tests/src/unit/module_size_baseline.json`; a listed file may shrink but not
 grow, so a file that grew has to be split. Vendored trees, test fixtures and
@@ -177,6 +177,11 @@ hatch; the checks below reject only a raised entry or a new copy. The lefthook
 pre-commit hook runs both commands with `--staged --check`, which reports
 violations in the staged content without writing a baseline.
 
+Moving a file listed in `module_size_baseline.json` is the one edit a pull
+request makes to it: rename the file's entry to the new path and keep its
+count. The base check follows git's rename detection, so the entry still
+counts as the old one, and the moved file may not grow past it.
+
 Never raise or add a baseline entry by hand. The `Fast Checks` job compares
 each baseline with the one in the base commit the pull request was merged
 with, and fails when an entry was raised or added, or a group of copies was
@@ -185,14 +190,14 @@ baselines the sync would write from that base, so an entry the sync has not
 lowered yet cannot let its file grow back, and a removed copy's group cannot
 take a new one.
 
-`tests/src/unit/test_duplicate_code_ratchet.py` fails when a Python function
-or class has the same code as another one: the same after docstrings,
-decorators, type hints and names are dropped, with at least two statements.
-Import the existing definition instead of copying it. Closures are not
-compared on their own, and a file with the same bytes as another counts once,
-because that is how the server and the component share code
-(`dashboard_patch.py`); such a file needs a test that the copies match.
-Copies that already existed are listed in
+`scripts/duplicate_code_ratchet.py` (in the commit hook and Fast Checks) fails
+when a Python function or class has the same code as another one: the same
+after docstrings, decorators, type hints and names are dropped, with at least
+two statements. Import the existing definition instead of copying it. Closures
+are not compared on their own, and a file with the same bytes as another counts
+once, because that is how the server and the component share code
+(`dashboard_patch.py`); such a file needs a test that the copies match. Copies
+that already existed are listed in
 `tests/src/unit/duplicate_code_baseline.json`. Removing, moving or editing a
 listed copy passes without a baseline edit; the post-merge sync rewrites it.
 `python scripts/duplicate_code_ratchet.py` refuses to write the baseline while

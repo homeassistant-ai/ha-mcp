@@ -19,7 +19,7 @@ with every `mcp_proxy` token rewritten to `mcp_proxy_dev` (this also renames the
 `/config/.mcp_proxy_*` state files, `/opt/mcp_proxy`, the `/api/mcp_proxy/oauth` base,
 the HA config-entry domain, and `/config/custom_components/mcp_proxy`). `/data/*` files
 (webhook id, OAuth creds) are already isolated per app. CI test
-`tests/src/unit/test_webhook_proxy_dev_isolation.py` fails if any bare `mcp_proxy` token
+`tests/src/unit/webhook_proxy/test_webhook_proxy_dev_isolation.py` fails if any bare `mcp_proxy` token
 leaks into the dev tree. `homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_redirect_allowlist.py`
 is a byte-identical copy of `custom_components/ha_mcp_tools/oauth_redirect_allowlist.py`,
 kept equal by `tests/src/unit/test_oauth_redirect_allowlist.py`: edit the source and
@@ -85,7 +85,7 @@ is `started`. `start.py:_sibling_is_running` matches the sibling by exact slug o
 When the dev flavor is ready to become stable, run the `Webhook Proxy — Promote Dev to
 Stable` workflow (`workflow_dispatch`): it runs `scripts/webhook_proxy_sync.py
 --direction promote`, verifies the result with the drift guards
-(`tests/src/unit/test_webhook_proxy_sync.py`), bumps stable's own version, and opens a
+(`tests/src/unit/ci/test_webhook_proxy_sync.py`), bumps stable's own version, and opens a
 draft promote PR. The transform also carries `DOCS.md` across (component-token
 rename plus the flavor-banner swap; the canonical banners live in `DOCS_BANNERS`
 in the sync script, kept honest by `test_docs_banners_match_canonical`).
@@ -124,7 +124,7 @@ source, the way `ha_auth_supported`, `none_autoapprove_supported`, and
 `rfc9207_iss_supported` in `_variants.py` already do. The promote transform copies code
 but never edits these tests, so a capability recorded as a table boolean stays `False` for stable
 after the code arrives, and the promote PR then asserts the old surface against the new
-one. `tests/src/unit/test_webhook_proxy_dev_isolation.py`
+one. `tests/src/unit/webhook_proxy/test_webhook_proxy_dev_isolation.py`
 separately guards the rename (no bare `mcp_proxy` token in the dev tree) and the dev
 flavor's slug and domain; `tests/addon/webhook_proxy/test_start_mutex.py` tests that
 neither flavor starts beside the other.

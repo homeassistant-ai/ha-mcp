@@ -517,7 +517,7 @@ LITE_DOCSTRINGS: dict[str, str] = {
 # invariant) checks the pointer and never the destination — which is how
 # an entry deferring to guide content that does not exist could pass
 # tests (#2153 review). This map names the destination so
-# tests/src/unit/test_lite_docstrings.py can resolve it against the
+# tests/src/unit/ci/test_lite_docstrings.py can resolve it against the
 # vendored skill pack.
 #
 # Three legal value forms, each with a matching check in the tests:
