@@ -5,17 +5,13 @@ Home Assistant 2026.11 replaced HACS with its built-in Marketplace; the tools
 keep their HACS names and drive Core's ``marketplace/*`` WebSocket API. The
 test environment's seeded store entry is the Marketplace's.
 
-What reaches GitHub (an install, a refresh, a version or beta change) can be
-refused by a rate-limited GitHub on a shared runner, and by an unconnected one
-when the session has no ``GITHUB_TOKEN`` to inject into the seeded entry; those
-steps skip on that refusal's code, never on its wording. Any other failure
-fails.
+Every test here is answered from the seeded store, with no call to GitHub.
+What reaches GitHub (an install, a refresh, a custom repository, a version or
+beta change) is tested in the unit tests, where Core's ``aioclient_mock``
+answers for GitHub.
 """
 
-import asyncio
 import logging
-import os
-import time
 
 import pytest
 
@@ -24,10 +20,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ...utilities.assertions import (
     MCPAssertions,
     parse_mcp_result,
-    safe_call_tool,
     tool_error_to_result,
 )
-from ...utilities.cleanup import CleanupSteps
 from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
@@ -38,18 +32,6 @@ _NATIVE_CATEGORY = {"lovelace": "plugin"}
 
 # The seed's critical row, already acknowledged.
 _SEED_CRITICAL = "test/test"
-
-# A repository the catalog does not list, so it can be added as a custom one.
-_CUSTOM_REPOSITORY = "homeassistant-ai/ha-mcp-integration"
-# A theme whose file sits directly under themes/, where Core's Marketplace
-# installs from. One kept in a subfolder resolves to the themes folder itself,
-# which Core refuses to replace (backup_protected).
-_THEME = "home-assistant-community-themes/midnight"
-
-
-def _session_has_github_token() -> bool:
-    """The session injects this token into the seeded store entry before boot."""
-    return bool(os.environ.get("GITHUB_TOKEN", "").strip())
 
 
 def extract_store_data(raw_result) -> dict:
@@ -70,55 +52,6 @@ async def store_call(mcp_client, tool_name: str, params: dict) -> dict:
         return extract_store_data(await mcp_client.call_tool(tool_name, params))
     except ToolError as exc:
         return tool_error_to_result(exc)
-
-
-async def remove_once_settled(mcp_client, repo_id: str, timeout: float = 120) -> None:
-    """Uninstall ``repo_id`` whatever an earlier install left, and fail when it
-    stays installed: Core refuses the remove with ``repository_busy`` while an
-    install is still running."""
-    deadline = time.monotonic() + timeout
-    while True:
-        result = await safe_call_tool(
-            mcp_client, "ha_manage_hacs", {"action": "remove", "repository_id": repo_id}
-        )
-        if result.get("ha_error_code") != "repository_busy":
-            break
-        # Core reads as not installed while an install has not written its
-        # files yet, so the readback below cannot settle a busy repository.
-        assert time.monotonic() < deadline, f"{repo_id} still installing: {result}"
-        await asyncio.sleep(2)
-    await wait_for_tool_result(
-        mcp_client,
-        "ha_get_hacs_info",
-        {"action": "info", "repository_id": repo_id},
-        lambda data: data["data"]["installed"] is False,
-        timeout=30,
-        description=f"{repo_id} uninstalled",
-    )
-
-
-async def installed_once_settled(
-    mcp_client, repo_id: str, timeout: float = 180
-) -> None:
-    """Wait for an install the download call stopped waiting for, as the
-    call's own timeout tells the caller to: read the repository back."""
-    await wait_for_tool_result(
-        mcp_client,
-        "ha_get_hacs_info",
-        {"action": "info", "repository_id": repo_id},
-        lambda data: data["data"]["installed"] is True,
-        timeout=timeout,
-        description=f"{repo_id} installed",
-    )
-
-
-def skip_on_github(data: dict) -> None:
-    """Skip a GitHub-bound step that GitHub refused for the runner's account."""
-    code = data.get("ha_error_code")
-    if code == "github_rate_limited" or (
-        code == "github_not_connected" and not _session_has_github_token()
-    ):
-        pytest.skip(f"GitHub is not usable here: {code}")
 
 
 async def search(mcp_client, **params) -> dict:
@@ -194,15 +127,6 @@ class TestSearch:
         assert data["results"] == []
         assert data["has_more"] is False
 
-    @pytest.mark.skipif(
-        not _session_has_github_token(), reason="GITHUB_TOKEN is not set"
-    )
-    async def test_the_sessions_github_token_connects_the_marketplace(self, mcp_client):
-        """Without it every GitHub-bound test here would skip as not connected."""
-        data = await search(mcp_client, max_results=1)
-
-        assert data["store"]["github_connected"] is True, data["store"]
-
 
 @pytest.mark.hacs
 class TestReads:
@@ -221,20 +145,6 @@ class TestReads:
             )
         assert data["error"]["code"] == "RESOURCE_NOT_FOUND", data
         assert data["ha_error_code"] == "repository_not_found", data
-
-    async def test_info_of_a_listed_repository(self, mcp_client):
-        found = await search(mcp_client, max_results=1)
-        assert found["results"], found
-        repo = found["results"][0]
-
-        info = await store_call(
-            mcp_client,
-            "ha_get_hacs_info",
-            {"action": "info", "repository_id": repo["full_name"]},
-        )
-        assert info.get("success"), info
-        assert info["id"] == repo["id"]
-        assert "readme_note" in info
 
     async def test_removed_and_critical_lists(self, mcp_client):
         async with MCPAssertions(mcp_client) as mcp:
@@ -322,30 +232,6 @@ class TestWrites:
             )
         assert data["error"]["code"] == "RESOURCE_NOT_FOUND", data
 
-    async def test_an_unreadable_repository_is_cores_refusal(self, mcp_client):
-        await accept_warning(mcp_client)
-        async with MCPAssertions(mcp_client) as mcp:
-            data = await mcp.call_tool_failure(
-                "ha_manage_hacs",
-                {
-                    "action": "add_repository",
-                    "repository": "invalid-format-no-slash",
-                    "category": "integration",
-                },
-            )
-        skip_on_github(data)
-        assert data["translation_key"] == "invalid_repository", data
-
-    async def test_detecting_home_assistant_itself_is_cores_refusal(self, mcp_client):
-        await accept_warning(mcp_client)
-        async with MCPAssertions(mcp_client) as mcp:
-            data = await mcp.call_tool_failure(
-                "ha_get_hacs_info",
-                {"action": "detect", "repository": "home-assistant/core"},
-            )
-        skip_on_github(data)
-        assert data["ha_error_code"] == "core_repository", data
-
     async def test_acknowledging_a_critical_repository_keeps_it_acknowledged(
         self, mcp_client
     ):
@@ -359,138 +245,6 @@ class TestWrites:
             )
 
         assert critical_rows(critical)[_SEED_CRITICAL]["acknowledged"] is True
-
-    async def test_download_then_remove_roundtrip(self, mcp_client):
-        """After the remove the repository no longer reports installed."""
-        found = await search(mcp_client, category="theme", query=_THEME, max_results=5)
-        target = next(r for r in found["results"] if r["full_name"] == _THEME)
-        assert not target["installed"], target
-        repo_id = str(target["id"])
-        await accept_warning(mcp_client)
-
-        removed = False
-        try:
-            download = await store_call(
-                mcp_client,
-                "ha_manage_hacs",
-                {"action": "download", "repository_id": repo_id},
-            )
-            skip_on_github(download)
-            if (download.get("error") or {}).get("code") == "TIMEOUT_OPERATION":
-                # The tool stopped waiting; Core goes on installing.
-                await installed_once_settled(mcp_client, repo_id)
-            else:
-                assert download.get("success"), download
-            async with MCPAssertions(mcp_client) as mcp:
-                await mcp.call_tool_success(
-                    "ha_manage_hacs", {"action": "remove", "repository_id": repo_id}
-                )
-                removed = True
-                info = await mcp.call_tool_success(
-                    "ha_get_hacs_info", {"action": "info", "repository_id": repo_id}
-                )
-            assert info["data"]["installed"] is False
-        finally:
-            # Also after a download that failed or timed out: Core may still be
-            # installing it, or have installed it anyway.
-            with CleanupSteps() as cleanup:
-                if not removed:
-                    with cleanup.step():
-                        await remove_once_settled(mcp_client, repo_id)
-
-    async def test_beta_versions_are_shown_and_hidden(self, mcp_client):
-        # A pinned repository: the catalog's first result is whatever a third
-        # party pushed last, and Core refuses a beta change on a broken one.
-        found = await search(mcp_client, category="theme", query=_THEME, max_results=5)
-        repo_id = str(
-            next(r for r in found["results"] if r["full_name"] == _THEME)["id"]
-        )
-        await accept_warning(mcp_client)
-
-        shown = await store_call(
-            mcp_client,
-            "ha_manage_hacs",
-            {"action": "set_beta", "repository_id": repo_id, "show_beta": True},
-        )
-        skip_on_github(shown)
-        assert shown.get("success"), shown
-        try:
-            async with MCPAssertions(mcp_client) as mcp:
-                info = await mcp.call_tool_success(
-                    "ha_get_hacs_info", {"action": "info", "repository_id": repo_id}
-                )
-            assert info["data"]["beta"] is True
-        finally:
-            with CleanupSteps() as cleanup, cleanup.step():
-                await MCPAssertions(mcp_client).call_tool_success(
-                    "ha_manage_hacs",
-                    {
-                        "action": "set_beta",
-                        "repository_id": repo_id,
-                        "show_beta": False,
-                    },
-                )
-
-    async def test_a_custom_repository_is_added_read_at_its_branch_and_forgotten(
-        self, mcp_client
-    ):
-        """The integration's own repository is not in the catalog: it is added
-        as a custom one, and selecting its default branch installs nothing."""
-        await accept_warning(mcp_client)
-        added = await store_call(
-            mcp_client,
-            "ha_manage_hacs",
-            {
-                "action": "add_repository",
-                "repository": _CUSTOM_REPOSITORY,
-                "category": "integration",
-            },
-        )
-        skip_on_github(added)
-        assert added.get("success"), added
-        repo_id = added["repository_id"]
-        assert repo_id, added
-        forgotten = False
-        try:
-            async with MCPAssertions(mcp_client) as mcp:
-                info = await mcp.call_tool_success(
-                    "ha_get_hacs_info", {"action": "info", "repository_id": repo_id}
-                )
-            branch = info["data"]["default_branch"]
-            selected = await store_call(
-                mcp_client,
-                "ha_manage_hacs",
-                {"action": "set_version", "repository_id": repo_id, "version": branch},
-            )
-            skip_on_github(selected)
-            assert selected.get("success"), selected
-            # Core clears the selection for the default branch.
-            assert selected["selected_tag"] is None, selected
-            assert "warnings" not in selected, selected
-            async with MCPAssertions(mcp_client) as mcp:
-                info = await mcp.call_tool_success(
-                    "ha_get_hacs_info", {"action": "info", "repository_id": repo_id}
-                )
-                assert info["data"]["installed"] is False
-                await mcp.call_tool_success(
-                    "ha_manage_hacs",
-                    {"action": "remove_repository", "repository_id": repo_id},
-                )
-                forgotten = True
-                again = await mcp.call_tool_failure(
-                    "ha_manage_hacs",
-                    {"action": "remove_repository", "repository_id": repo_id},
-                )
-            assert again["error"]["code"] == "RESOURCE_NOT_FOUND", again
-        finally:
-            with CleanupSteps() as cleanup:
-                if not forgotten:
-                    with cleanup.step():
-                        await safe_call_tool(
-                            mcp_client,
-                            "ha_manage_hacs",
-                            {"action": "remove_repository", "repository_id": repo_id},
-                        )
 
     async def test_saving_the_download_source_in_use_keeps_it(self, mcp_client):
         """Only the source the read shows as current is saved: another one
@@ -534,19 +288,3 @@ class TestWrites:
             )
         after = await search(mcp_client, status=["new"], max_results=100)
         assert repo_id not in {str(r["id"]) for r in after["results"]}
-
-
-@pytest.mark.hacs
-async def test_update_information_refreshes_a_repository(mcp_client):
-    found = await search(mcp_client, max_results=1)
-    assert found["results"], found
-    repo_id = str(found["results"][0]["id"])
-
-    data = await store_call(
-        mcp_client,
-        "ha_manage_hacs",
-        {"action": "update_information", "repository_id": repo_id},
-    )
-    skip_on_github(data)
-    assert data.get("success") is True, data
-    assert data["repository_id"] == repo_id
