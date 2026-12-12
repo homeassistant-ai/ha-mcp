@@ -266,8 +266,8 @@ where it is, or is part of, a visible entity's, a device's or an area's name
 or a config entry's title:
 a hidden entity named exactly like its device, the default for a device's main
 entity such as a lock without an entity name of its own, is therefore returned
-by name with its state. Give such an entity a name of its own to have the name
-scanned for. On enforced
+by name with its state. Give such an entity a name of its own, of more than one
+word, to have the name scanned for. On enforced
 scannable paths, a matching hidden entity's data is not returned. Existence
 concealment is best-effort: per-tool not-found shapes vary, so a prober comparing
 errors may infer that an id is hidden rather than absent. Enforcement checks the entity requested by
