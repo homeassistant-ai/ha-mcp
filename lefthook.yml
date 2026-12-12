@@ -63,40 +63,56 @@ pre-commit:
           - name: mypy-webhook-proxy-dev
             glob: "**/*.py"
             run: uv run mypy homeassistant-addon-webhook-proxy-dev/start.py
-          # Tests of scripts/ and .github/ live in tests/src/unit/ci/. A
-          # change only there runs that folder; unit-tests runs it too.
-          # The tests/js globs are the Node suites the intake, slash-agent
-          # and fork CI gate tests in that folder run.
-          - name: ci-tests
-            skip: &unit_tests_run
-              # unit-tests' globs and excludes as lefthook matches them:
-              # deleted files and Python files in the repository root never
-              # match **/*.py.
-              - run: git diff --cached --name-only --diff-filter=ACMR | grep -E '^(.+/[^/]+\.py|pyproject\.toml)$' | grep -qvE '^(scripts|\.github)/'
-            glob:
-              - "scripts/**"
-              - ".github/**"
-              - "tests/js/issue-intake*"
-              - "tests/js/slash-agent*"
-              - "tests/js/fork-ci-gate*"
-            run: cd tests && uv run pytest src/unit/ci/ -n auto --dist worksteal -m "not slow" -q
-          # The settings UI, consent form and site pages are tested by pytest
-          # files that run their scripts in JSDOM through tests/js. Skipped
-          # when unit-tests runs, which includes these files.
-          - name: ui-js-tests
-            skip: *unit_tests_run
-            glob:
-              - "src/ha_mcp/settings_ui/**"
-              - "src/ha_mcp/auth/consent_form.py"
-              - "site/src/**"
-              - "tests/js/harness.mjs"
-              - "tests/js/bundle_script.mjs"
-            # git exports GIT_DIR to hooks in a linked worktree and then takes
-            # the current directory as the tree root, so the search runs from
-            # the repository root. An empty list would make pytest collect
-            # all of tests/, and a non-Python match (the duplicate-code
-            # baseline names these files) makes it collect nothing.
-            run: cd tests && uv run pytest $(git -C .. grep -l _js_harness -- 'tests/src/unit/*.py' | sed 's|^tests/||') -n auto --dist worksteal -q
+          # A locale change matches both jobs. They run one after the other,
+          # so two -n auto runs never share the machine.
+          - group:
+              parallel: false
+              jobs:
+                # Tests of scripts/ and .github/ live in tests/src/unit/ci/,
+                # with the tests that check product files against them: every
+                # Markdown link, the locale catalogs and translations. A change
+                # only there runs that folder; unit-tests runs it too. The
+                # tests/js globs are the Node suites the intake, slash-agent
+                # and fork CI gate tests in that folder run.
+                - name: ci-tests
+                  skip: &unit_tests_run
+                    # unit-tests' globs and excludes as lefthook matches them:
+                    # deleted files and Python files in the repository root
+                    # never match **/*.py.
+                    - run: git diff --cached --name-only --diff-filter=ACMR | grep -E '^(.+/[^/]+\.py|pyproject\.toml)$' | grep -qvE '^(scripts|\.github)/'
+                  glob:
+                    - "scripts/**"
+                    - ".github/**"
+                    - "tests/js/issue-intake*"
+                    - "tests/js/slash-agent*"
+                    - "tests/js/fork-ci-gate*"
+                    - "*.md"
+                    - "**/*.md"
+                    - "src/ha_mcp/settings_ui/locales/**"
+                    - "custom_components/ha_mcp_tools/strings.json"
+                    - "custom_components/ha_mcp_tools/translations/**"
+                    - "homeassistant-addon*/config.yaml"
+                    - "homeassistant-addon*/translations/**"
+                  run: cd tests && uv run pytest src/unit/ci/ -n auto --dist worksteal -m "not slow" -q
+                # The settings UI, consent form and site pages are tested by
+                # pytest files that run their scripts in JSDOM through
+                # tests/js. Skipped when unit-tests runs, which includes these
+                # files.
+                - name: ui-js-tests
+                  skip: *unit_tests_run
+                  glob:
+                    - "src/ha_mcp/settings_ui/**"
+                    - "src/ha_mcp/auth/consent_form.py"
+                    - "site/src/**"
+                    - "tests/js/harness.mjs"
+                    - "tests/js/bundle_script.mjs"
+                  # git exports GIT_DIR to hooks in a linked worktree and then
+                  # takes the current directory as the tree root, so the search
+                  # runs from the repository root. An empty list would make
+                  # pytest collect all of tests/, and a non-Python match (the
+                  # duplicate-code baseline names these files) makes it collect
+                  # nothing.
+                  run: cd tests && uv run pytest $(git -C .. grep -l _js_harness -- 'tests/src/unit/*.py' | sed 's|^tests/||') -n auto --dist worksteal -q
           - name: unit-tests
             glob:
               - "**/*.py"

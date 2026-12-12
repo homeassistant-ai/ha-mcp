@@ -186,8 +186,11 @@ Some older tests of the features in the table are also still there.
 
 A test that runs or reads a file under `scripts/` or `.github/` goes in
 `ci/`, also when it checks product files against it (locale parity, the
-tool docs). The commit hook runs only `ci/` when a commit changes nothing
-but those two folders, so a test of them outside `ci/` is skipped there.
+tool docs). When a commit changes no Python file outside those two folders,
+the commit hook runs `ci/` instead of the whole unit suite, so a test of them
+outside `ci/` is skipped there. That run starts for a change under
+`scripts/` or `.github/`, to a Markdown file (`ci/` checks every link) or to
+a locale or translation file.
 
 `src/unit/test_tests_tree_layout.py` fails when a test whose file name
 belongs to a folder (`test_backup_*`, `test_dashboard_*`, ...) is left in
