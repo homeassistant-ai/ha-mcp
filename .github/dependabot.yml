@@ -41,15 +41,26 @@ updates:
       prefix: "deps"
       include: "scope"
     ignore:
-      # Held at the pin in pyproject.toml. pydantic-monty 0.0.19 replaced the
-      # single-shot `Monty(code, ...)` + `run_async(external_functions=...)`
-      # API with a subprocess worker pool (`AsyncMonty` -> `checkout()` ->
-      # `feed_run(external_lookup=...)`), which breaks every code path in
-      # src/ha_mcp/tools/tools_code.py. The FastMCP version we vendor pins
-      # ==0.0.18 for its code-mode extra as well, so nothing is pulling us
-      # forward. Monty is 0.0.x, so every release is a patch by semver and
-      # there is no narrower update-type that holds the line.
-      # Drop this entry when tools_code.py is ported to the pool API.
+      # Renovate updates these locked wheels, including transitives, and
+      # regenerates the embedded component in the same pull request.
+      # component-wheels:start
+      - dependency-name: "beartype"
+      - dependency-name: "exceptiongroup"
+      - dependency-name: "griffelib"
+      - dependency-name: "httpcore2"
+      - dependency-name: "jsonref"
+      - dependency-name: "jsonschema-path"
+      - dependency-name: "openapi-pydantic"
+      - dependency-name: "pathable"
+      - dependency-name: "py-key-value-aio"
+      - dependency-name: "pyperclip"
+      - dependency-name: "ruamel-yaml"
+      - dependency-name: "uncalled-for"
+      - dependency-name: "voluptuous-openapi"
+      - dependency-name: "watchfiles"
+      # component-wheels:end
+      # ha_manage_custom_tool calls Monty(code).run_async() directly. Keep
+      # HA-MCP's 0.0.18 pin until the tool migrates to Monty's worker pool.
       - dependency-name: "pydantic-monty"
       # Renovate moves the dev pin with the version the component installs
       # (custom_components/ha_mcp_tools/card_runtime.py) in one update; a

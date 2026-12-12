@@ -63,6 +63,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from packaging.markers import Marker
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import NormalizedName, canonicalize_name
@@ -177,11 +178,19 @@ def check_alignment(
     return violations
 
 
-def locked_runtime_versions(lock_text: str, root: str = "ha-mcp") -> dict[str, str]:
+def locked_runtime_versions(
+    lock_text: str,
+    root: str = "ha-mcp",
+    *,
+    environment: dict[str, str] | None = None,
+    exclude_root_extras: dict[str, frozenset[str]] | None = None,
+    exclude_root_packages: frozenset[str] = frozenset(),
+) -> dict[str, str]:
     """Return ``{canonical_name: version}`` for ``root``'s runtime closure in a uv.lock.
 
     Follows ``dependencies`` and the optional-dependency groups named by a
-    dependency's ``extra``; the dev group is not part of the closure.
+    dependency's ``extra``. The embedded profile can omit extras on the root's
+    direct edges. Other dependents can still activate those same extras.
     """
     packages = {
         canonicalize_name(package["name"]): package
@@ -199,7 +208,16 @@ def locked_runtime_versions(lock_text: str, root: str = "ha-mcp") -> dict[str, s
         for extra in extras:
             edges += package.get("optional-dependencies", {}).get(extra, [])
         for edge in edges:
-            node = (canonicalize_name(edge["name"]), tuple(edge.get("extra", ())))
+            if environment is not None and (marker := edge.get("marker")):
+                if not Marker(marker).evaluate(environment):
+                    continue
+            child = canonicalize_name(edge["name"])
+            if name == root and child in exclude_root_packages:
+                continue
+            active = tuple(edge.get("extra", ()))
+            if name == root and exclude_root_extras and child in exclude_root_extras:
+                active = tuple(e for e in active if e not in exclude_root_extras[child])
+            node = (child, active)
             if node in seen:
                 continue
             seen.add(node)

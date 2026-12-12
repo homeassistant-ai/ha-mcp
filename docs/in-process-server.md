@@ -597,3 +597,13 @@ find an external or internal URL, the Configure screen shows the
 webhook path on its own (`/api/webhook/<webhook-id>`); prefix it with your Home
 Assistant URL. Set your internal/external URLs under **Settings → System →
 Network** so the full URL is shown.
+
+## Component dependency wheels
+
+`custom_components/ha_mcp_tools/bundle/wheels.json` lists the dependency wheels
+for the official Home Assistant images on amd64 and arm64; `uv.lock` pins each
+one's hash. The wheels themselves are not committed. To refresh the inventory
+after a lockfile change, run `uv run --locked python scripts/bundle_component.py`.
+`--check` fails on a stale inventory instead of rewriting it, `--inspect-image`
+compares the package pins with the official image, and `--wheels` downloads the
+listed wheels into the component, each checked against its locked hash.

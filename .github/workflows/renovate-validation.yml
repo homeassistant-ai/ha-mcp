@@ -12,7 +12,10 @@ on:
       - scripts/vendor_websockets.py
       - scripts/vendor_fastmcp.py
       - scripts/sync_dev_integration_pins.py
+      - scripts/bundle_component.py
       - scripts/sync_ha_image_caps.py
+      - scripts/component_image.py
+      - scripts/component-image-pins.json
       - scripts/check_ha_constraint_alignment.py
       - tests/renovate/**
   workflow_dispatch:
@@ -79,7 +82,11 @@ jobs:
         # Keep the image entrypoint: it loads the containerbase environment and
         # initializes tools before Node exercises the dynamic-install executor.
         run: |
+          core=$(jq -er '.core' scripts/component-image-pins.json)
+          docker run --rm -i --network=none --entrypoint python "ghcr.io/home-assistant/home-assistant:$core" - \
+            < scripts/component_image.py > "$RUNNER_TEMP/component-image.json"
           docker run --rm -v "$PWD:/source:ro" \
+            -v "$RUNNER_TEMP/component-image.json:/opt/ha-mcp-image/stable.json:ro" \
             -e RENOVATE_TEST_ROOT=/usr/local/renovate \
             "ghcr.io/renovatebot/renovate:$ENGINE" node \
             /source/tests/renovate/vendoring.mjs
