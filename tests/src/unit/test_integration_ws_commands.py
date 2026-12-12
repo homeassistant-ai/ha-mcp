@@ -166,9 +166,11 @@ class TestListing:
         assert result["entry"]["entry_id"] == entry.entry_id
         assert "ws_commands" not in result
         assert [w for w in result["warnings"] if "ws_commands" in w] == [
-            "ws_commands not listed: Could not obtain the listing "
-            "of an integration's own WebSocket commands: ws down. "
-            f"{COMPONENT_INSTALL_HINT}"
+            (
+                "ws_commands not listed: Could not obtain the listing "
+                "of an integration's own WebSocket commands: ws down. "
+                f"{COMPONENT_INSTALL_HINT}"
+            )
         ]
         listing_logs = [
             record.exc_info is not None

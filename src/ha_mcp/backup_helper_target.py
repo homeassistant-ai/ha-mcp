@@ -194,9 +194,11 @@ def note_no_safety_backup(
         key = {"entity": "entity_id", "todo_item": "summary"}.get(domain, "id")
         stored = config.get(key) if isinstance(config, dict) else None
         outcome["warnings"] = [
-            f"No safety backup was taken: {domain.removeprefix('helper_')} "
-            f"{stored} no longer exists, "
-            "so this restore overwrites none of its state."
+            (
+                f"No safety backup was taken: {domain.removeprefix('helper_')} "
+                f"{stored} no longer exists, "
+                "so this restore overwrites none of its state."
+            )
         ]
         return
     if domain in REGISTRY_ITEM_DOMAINS:
@@ -204,14 +206,18 @@ def note_no_safety_backup(
         # deleted; the restore creates it again, or finds the one an earlier
         # restore created.
         outcome["warnings"] = [
-            f"No safety backup was taken: {target} no longer exists, so this "
-            "restore overwrites none of its state."
+            (
+                f"No safety backup was taken: {target} no longer exists, so this "
+                "restore overwrites none of its state."
+            )
         ]
         return
     outcome["warnings"] = [
-        f"No safety backup was taken: nothing was found under {target}. If it "
-        "was renamed since this backup, the restore overwrites its current state "
-        "without one."
+        (
+            f"No safety backup was taken: nothing was found under {target}. If it "
+            "was renamed since this backup, the restore overwrites its current state "
+            "without one."
+        )
     ]
 
 

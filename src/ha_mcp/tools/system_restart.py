@@ -115,8 +115,10 @@ async def _embedded_precheck(client: Any, *, safe_mode: bool) -> list[str]:
                 ),
                 context={"recorder": recorder},
                 suggestions=[
-                    "Wait for the upgrade to finish, then call "
-                    "ha_restart(confirm=True) again"
+                    (
+                        "Wait for the upgrade to finish, then call "
+                        "ha_restart(confirm=True) again"
+                    )
                 ],
             )
         )
@@ -138,8 +140,10 @@ async def _embedded_precheck(client: Any, *, safe_mode: bool) -> list[str]:
                 ),
                 context={"backup_state": state},
                 suggestions=[
-                    "Wait for the backup to finish, then call "
-                    "ha_restart(confirm=True) again"
+                    (
+                        "Wait for the backup to finish, then call "
+                        "ha_restart(confirm=True) again"
+                    )
                 ],
             )
         )
@@ -217,8 +221,10 @@ async def restart_home_assistant(
                 "The system will be unavailable for 1-5 minutes."
             ),
             "warnings": [
-                "Connection will be lost during restart. "
-                "Wait for Home Assistant to become available again."
+                (
+                    "Connection will be lost during restart. "
+                    "Wait for Home Assistant to become available again."
+                )
             ],
         }
 

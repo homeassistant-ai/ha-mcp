@@ -813,8 +813,10 @@ class ResourceTools:
                     details=error_msg,
                     context={**context, "resource_mode": "yaml"},
                     suggestions=[
-                        "Edit lovelace: resources: in configuration.yaml, then run "
-                        "the lovelace.reload_resources action"
+                        (
+                            "Edit lovelace: resources: in configuration.yaml, then run "
+                            "the lovelace.reload_resources action"
+                        )
                     ],
                 )
             )

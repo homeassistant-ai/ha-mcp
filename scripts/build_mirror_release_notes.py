@@ -105,15 +105,19 @@ def format_release_notes(
     lines = [
         f"## HA-MCP — Manage Home Assistant with AI {version}",
         "",
-        f"Installs the ha-mcp {version} server released with it; restart Home "
-        "Assistant after updating to run both.",
+        (
+            f"Installs the ha-mcp {version} server released with it; restart Home "
+            "Assistant after updating to run both."
+        ),
         "",
-        "**Upgrading from component 2.x:** The Release channel, Automatic server "
-        "updates and server update entity are removed; update the component "
-        "through the Marketplace or manually. In secret-URL "
-        "(`none`) mode, existing OAuth clients may need their callback added "
-        "to the allowlist before they can sign in again. "
-        f"[Upgrade guide]({_UPGRADE_GUIDE_URL}).",
+        (
+            "**Upgrading from component 2.x:** The Release channel, Automatic server "
+            "updates and server update entity are removed; update the component "
+            "through the Marketplace or manually. In secret-URL "
+            "(`none`) mode, existing OAuth clients may need their callback added "
+            "to the allowlist before they can sign in again. "
+            f"[Upgrade guide]({_UPGRADE_GUIDE_URL})."
+        ),
         "",
     ]
     if prev_tag is None:

@@ -540,8 +540,10 @@ def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     log_endpoints.append(
         (
             "webhook-proxy-addon.log",
-            f"{base_url}/api/hassio/addons/"
-            f"{HA_MCP_WEBHOOK_PROXY_ADDON_SLUG}/logs?lines=20000",
+            (
+                f"{base_url}/api/hassio/addons/"
+                f"{HA_MCP_WEBHOOK_PROXY_ADDON_SLUG}/logs?lines=20000"
+            ),
         ),
     )
     # Narrow except: any non-network error (NameError, KeyError

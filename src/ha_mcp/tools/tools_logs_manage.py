@@ -90,8 +90,10 @@ def _raise_core_refusal(action: str, reply: dict[str, Any]) -> NoReturn:
         reply,
         {"action": action},
         [
-            f"Call ha_manage_logs(action='{action}', describe=True) for the "
-            "fields Home Assistant accepts"
+            (
+                f"Call ha_manage_logs(action='{action}', describe=True) for the "
+                "fields Home Assistant accepts"
+            )
         ],
     )
 
@@ -133,14 +135,18 @@ def _unapplied_unit(data: dict[str, Any], after: list[dict[str, Any]]) -> list[s
     ]
     if not stored:
         return [
-            f"Core accepted the command, but {statistic_id} was not found when "
-            "read back."
+            (
+                f"Core accepted the command, but {statistic_id} was not found when "
+                "read back."
+            )
         ]
     if stored[0] == wanted:
         return []
     return [
-        f"Core accepted the command, but {statistic_id} is stored in "
-        f"{stored[0]}, not {wanted}."
+        (
+            f"Core accepted the command, but {statistic_id} is stored in "
+            f"{stored[0]}, not {wanted}."
+        )
     ]
 
 

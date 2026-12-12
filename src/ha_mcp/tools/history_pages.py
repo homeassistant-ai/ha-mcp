@@ -52,8 +52,10 @@ async def resolve_entities(
                 "The target matches no entities",
                 context=missing,
                 suggestions=[
-                    "Core resolves a target to its primary entities only; name a "
-                    "diagnostic or configuration entity in entity_ids"
+                    (
+                        "Core resolves a target to its primary entities only; name a "
+                        "diagnostic or configuration entity in entity_ids"
+                    )
                 ],
             )
         )

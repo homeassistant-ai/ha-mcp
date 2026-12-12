@@ -260,8 +260,10 @@ async def load_inline_resource(client: Any, resource_id: str) -> tuple[str, str]
                     "resource_type": resource_type,
                 },
                 suggestions=[
-                    "Pass the full content with resource_type='module' and "
-                    "this resource_id to convert it",
+                    (
+                        "Pass the full content with resource_type='module' and "
+                        "this resource_id to convert it"
+                    ),
                 ],
             )
         )

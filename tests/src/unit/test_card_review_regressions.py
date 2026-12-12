@@ -144,8 +144,10 @@ def test_a_custom_editors_rejection_is_advisory_and_card_mod_is_accepted(
     warnings = definitions.validate(config, custom_cards)
 
     assert warnings == [
-        f"views[0].cards[0] (custom:{tag}): {_ADVISORY}: "
-        f"'disabled' is not listed in the {tag} editor schema"
+        (
+            f"views[0].cards[0] (custom:{tag}): {_ADVISORY}: "
+            f"'disabled' is not listed in the {tag} editor schema"
+        )
     ]
 
 

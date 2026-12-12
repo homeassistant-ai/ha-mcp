@@ -366,13 +366,17 @@ class GroupTools:
             result: dict[str, Any] = {}
             if existing is None and remove_entities is not None:
                 result["warnings"] = [
-                    f"{entity_id} did not exist, so Core created it without "
-                    "members; remove_entities had nothing to remove."
+                    (
+                        f"{entity_id} did not exist, so Core created it without "
+                        "members; remove_entities had nothing to remove."
+                    )
                 ]
             if existing is not None and not existing.get("attributes", {}).get("auto"):
                 result["warnings"] = [
-                    f"{entity_id} is defined in YAML: group.reload and a restart "
-                    "rebuild it from YAML and drop this change."
+                    (
+                        f"{entity_id} is defined in YAML: group.reload and a restart "
+                        "rebuild it from YAML and drop this change."
+                    )
                 ]
             if wait:
                 try:
@@ -473,8 +477,10 @@ class GroupTools:
                         f"Group '{entity_id}' not found",
                         context={"entity_id": entity_id},
                         suggestions=[
-                            "Use ha_config_list_groups() to find the object_id "
-                            "(without the 'group.' prefix)"
+                            (
+                                "Use ha_config_list_groups() to find the object_id "
+                                "(without the 'group.' prefix)"
+                            )
                         ],
                     )
                 )
@@ -483,8 +489,10 @@ class GroupTools:
             result: dict[str, Any] = {}
             if not existing.get("attributes", {}).get("auto"):
                 result["warnings"] = [
-                    f"{entity_id} is defined in YAML: group.reload and a restart "
-                    "bring it back."
+                    (
+                        f"{entity_id} is defined in YAML: group.reload and a restart "
+                        "bring it back."
+                    )
                 ]
             if wait:
                 await verify_entity_removed(self._client, entity_id, result)

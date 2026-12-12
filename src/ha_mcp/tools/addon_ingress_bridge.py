@@ -62,8 +62,10 @@ async def ask_app_ingress(
                 ),
                 context=context,
                 suggestions=[
-                    f"Without the component, pass port= for a port {name!r} "
-                    f"exposes (see ha_get_app(slug={slug!r}))",
+                    (
+                        f"Without the component, pass port= for a port {name!r} "
+                        f"exposes (see ha_get_app(slug={slug!r}))"
+                    ),
                 ],
             )
         )

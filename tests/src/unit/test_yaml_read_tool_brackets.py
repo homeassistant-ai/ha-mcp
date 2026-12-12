@@ -174,8 +174,10 @@ async def test_absent_bracketed_file_is_reported_not_implied(
     assert out["files_searched"] == 1
     assert out["count"] == 1
     assert out["warnings"] == [
-        "No file is literally named packages/svc[a].yaml; searched the 1 "
-        "file(s) matching it as a pattern."
+        (
+            "No file is literally named packages/svc[a].yaml; searched the 1 "
+            "file(s) matching it as a pattern."
+        )
     ]
     # The warning is the resolver's; the one read succeeded.
     assert out["files_unreadable"] == 0
@@ -203,8 +205,10 @@ async def test_bracket_class_searches_every_file_it_matches(
 
     assert found(out) == ["packages/svc1.yaml", "packages/svc2.yaml"]
     assert out["warnings"] == [
-        "No file is literally named packages/svc[12].yaml; searched the 2 "
-        "file(s) matching it as a pattern."
+        (
+            "No file is literally named packages/svc[12].yaml; searched the 2 "
+            "file(s) matching it as a pattern."
+        )
     ]
 
 
@@ -262,8 +266,10 @@ async def test_bracketed_name_matching_nothing_says_so(
     assert out["files_searched"] == 0
     assert out["files_unreadable"] == 0
     assert out["warnings"] == [
-        "No file is literally named packages/svc[a].yaml, and nothing matched "
-        "it as a pattern either."
+        (
+            "No file is literally named packages/svc[a].yaml, and nothing matched "
+            "it as a pattern either."
+        )
     ]
 
 

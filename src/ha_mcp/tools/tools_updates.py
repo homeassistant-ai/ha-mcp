@@ -445,9 +445,11 @@ class UpdateTools:
         if reply.get("success"):
             return reply.get("result") or {}, []
         return {}, [
-            "Home Assistant's backup-before-update setting could not be read "
-            f"({core_error_message(reply.get('error', ''))}), so no backup was "
-            "asked for."
+            (
+                "Home Assistant's backup-before-update setting could not be read "
+                f"({core_error_message(reply.get('error', ''))}), so no backup was "
+                "asked for."
+            )
         ]
 
     async def _send_update_call(
@@ -499,8 +501,10 @@ class UpdateTools:
                         "skip it without acting.",
                         context=item,
                         suggestions=[
-                            "Check its device and its integration under "
-                            "Settings > Devices & services"
+                            (
+                                "Check its device and its integration under "
+                                "Settings > Devices & services"
+                            )
                         ],
                     )
                 )
@@ -593,8 +597,10 @@ class UpdateTools:
             rows, _ = await read_update_rows(self._client)
         except HomeAssistantError as e:
             return [
-                f"The updates could not be read back after {action} ({e}); "
-                "each result is what Home Assistant answered to the call."
+                (
+                    f"The updates could not be read back after {action} ({e}); "
+                    "each result is what Home Assistant answered to the call."
+                )
             ]
         fresh = {row["entity_id"]: row for row in rows}
         for item in results:

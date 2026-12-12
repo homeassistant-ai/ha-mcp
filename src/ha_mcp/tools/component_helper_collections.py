@@ -174,8 +174,10 @@ def _raise_outcome_unknown(
             f"The {helper_type} {action} was sent but its outcome is unknown: {exc}",
             context={"helper_type": helper_type, "write_outcome_unknown": True},
             suggestions=[
-                "Check with ha_config_list_helpers before retrying, so a create "
-                "is not repeated"
+                (
+                    "Check with ha_config_list_helpers before retrying, so a create "
+                    "is not repeated"
+                )
             ],
         )
     )
@@ -356,8 +358,10 @@ def raise_not_stored(
 ) -> NoReturn:
     """A bare id names a stored item only, never an entity by its name."""
     suggestions = [
-        f"Find its id or entity_id with "
-        f"ha_config_list_helpers(helper_type='{helper_type}')"
+        (
+            f"Find its id or entity_id with "
+            f"ha_config_list_helpers(helper_type='{helper_type}')"
+        )
     ]
     if name:
         suggestions.append(

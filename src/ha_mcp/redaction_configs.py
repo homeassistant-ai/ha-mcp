@@ -420,7 +420,9 @@ async def redact_blueprint_input_patches(
             hit = hit or changed
     if only is None and hit:
         return [
-            f"redact_secrets: {'; '.join(reasons)}, so the changed blueprint "
-            "inputs and trigger variables were redacted"
+            (
+                f"redact_secrets: {'; '.join(reasons)}, so the changed blueprint "
+                "inputs and trigger variables were redacted"
+            )
         ]
     return []

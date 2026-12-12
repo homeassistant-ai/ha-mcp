@@ -108,8 +108,10 @@ async def _resolve_update_unique_id(
     )
     if not registry_result.get("success"):
         suggestions = [
-            f"Verify the helper_id={helper_id!r} exists "
-            "(use ha_config_list_helpers to list current helpers)",
+            (
+                f"Verify the helper_id={helper_id!r} exists "
+                "(use ha_config_list_helpers to list current helpers)"
+            ),
         ]
         if name:
             suggestions.append(

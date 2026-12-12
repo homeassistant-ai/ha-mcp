@@ -143,19 +143,25 @@ async def test_core_refuses_an_unprivileged_user_without_retry(
     ("message", "transient"),
     [
         (
-            "supervisor/api /addons/x/update failed: {'code': 'unknown_error', "
-            "'message': 'Another job is running for job group addon_x'}",
+            (
+                "supervisor/api /addons/x/update failed: {'code': 'unknown_error', "
+                "'message': 'Another job is running for job group addon_x'}"
+            ),
             True,
         ),
         (
-            "supervisor/api /addons/x/update failed: {'code': 'unknown_error', "
-            "'message': 'Supervisor is not ready to perform this operation, "
-            "please try again later'}",
+            (
+                "supervisor/api /addons/x/update failed: {'code': 'unknown_error', "
+                "'message': 'Supervisor is not ready to perform this operation, "
+                "please try again later'}"
+            ),
             True,
         ),
         (
-            "supervisor/api /addons/x/update failed: {'code': 'unknown_error', "
-            "'message': 'No update available for app x'}",
+            (
+                "supervisor/api /addons/x/update failed: {'code': 'unknown_error', "
+                "'message': 'No update available for app x'}"
+            ),
             False,
         ),
     ],

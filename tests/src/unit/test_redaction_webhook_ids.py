@@ -662,8 +662,10 @@ async def test_a_config_carrying_a_redacted_webhook_id_is_not_written(
         ("config['alias'] = 'Renamed'", True),
         ("config['triggers'][0]['webhook_id'] = '<redacted: set>'", False),
         (
-            "config['triggers'] = "
-            "({'trigger': 'webhook', 'webhook_id': '<redacted: set>'},)",
+            (
+                "config['triggers'] = "
+                "({'trigger': 'webhook', 'webhook_id': '<redacted: set>'},)"
+            ),
             False,
         ),
     ],

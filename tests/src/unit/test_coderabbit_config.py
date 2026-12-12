@@ -281,8 +281,10 @@ def test_agents_md_documents_the_real_auto_review_settings() -> None:
     auto_review = _config()["reviews"]["auto_review"]
     documented = {
         f"reviews.auto_review.drafts: {str(auto_review['drafts']).lower()}",
-        f"auto_pause_after_reviewed_commits: "
-        f"{auto_review['auto_pause_after_reviewed_commits']}",
+        (
+            f"auto_pause_after_reviewed_commits: "
+            f"{auto_review['auto_pause_after_reviewed_commits']}"
+        ),
     }
     missing = {claim for claim in documented if claim not in section}
 

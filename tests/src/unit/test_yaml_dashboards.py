@@ -408,8 +408,10 @@ class TestHandleEditYamlConfigDashboards:
             (
                 "no-title",
                 "",
-                "Invalid config for 'lovelace' at configuration.yaml, line 4: "
-                "required key 'title' not provided",
+                (
+                    "Invalid config for 'lovelace' at configuration.yaml, line 4: "
+                    "required key 'title' not provided"
+                ),
             ),
         ],
     )

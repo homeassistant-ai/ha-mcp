@@ -41,8 +41,10 @@ async def _core_states(client: Any, entity_ids: list[str]) -> list[dict[str, Any
                     e,
                     context={"action": "capture", "entity_id": entity_id},
                     suggestions=[
-                        f"Reading {entity_id}'s state to capture it failed; "
-                        "retry, or capture without it"
+                        (
+                            f"Reading {entity_id}'s state to capture it failed; "
+                            "retry, or capture without it"
+                        )
                     ],
                 )
     return states

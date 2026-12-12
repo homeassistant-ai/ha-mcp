@@ -326,8 +326,10 @@ async def _resolve_all_targets(
             raise
         reason = _failure_reason(err).rstrip(". ")
         resolver_warnings = [
-            f"Glob expansion failed: {reason}. Files matching the pattern "
-            "may be missing from this result."
+            (
+                f"Glob expansion failed: {reason}. Files matching the pattern "
+                "may be missing from this result."
+            )
         ]
         if _names_a_file(file.rpartition("/")[2]) and file not in discovered_paths:
             resolver_warnings.append(
@@ -385,12 +387,16 @@ def _absent_literal_warnings(
         # Phrased for the degenerate case rather than reporting "the 0 file(s)
         # matching it as a pattern", which reads as a search that happened.
         return [
-            f"No file is literally named {file}, and nothing matched it as a "
-            f"pattern either."
+            (
+                f"No file is literally named {file}, and nothing matched it as a "
+                f"pattern either."
+            )
         ]
     return [
-        f"No file is literally named {file}; searched the {target_count} "
-        f"file(s) matching it as a pattern."
+        (
+            f"No file is literally named {file}; searched the {target_count} "
+            f"file(s) matching it as a pattern."
+        )
     ]
 
 

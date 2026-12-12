@@ -182,8 +182,10 @@ async def bulk_update_entities(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
                 "No updates specified",
                 suggestions=[
-                    "Provide at least one of: labels, categories, enabled, "
-                    "hidden, or expose_to"
+                    (
+                        "Provide at least one of: labels, categories, enabled, "
+                        "hidden, or expose_to"
+                    )
                 ],
             )
         )

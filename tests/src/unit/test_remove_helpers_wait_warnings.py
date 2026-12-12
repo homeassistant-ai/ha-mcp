@@ -96,8 +96,10 @@ class TestRemovalCheckAfterSuccessfulDelete:
             )
         assert result["success"] is True
         assert result["warnings"] == [
-            "Deletion confirmed but removal verification failed: "
-            "sensor.energy_offpeak: down"
+            (
+                "Deletion confirmed but removal verification failed: "
+                "sensor.energy_offpeak: down"
+            )
         ]
         assert mock_wait.await_count == 2
         assert [r.exc_info[1] for r in caplog.records if r.exc_info] == (
@@ -141,8 +143,10 @@ class TestRemovalCheckAfterSuccessfulDelete:
             )
         assert result["success"] is True
         assert result["warnings"] == [
-            "Deletion confirmed but removal verification failed: "
-            "network down during poll"
+            (
+                "Deletion confirmed but removal verification failed: "
+                "network down during poll"
+            )
         ]
         assert [r.exc_info[1] for r in caplog.records if r.exc_info] == (
             [failure] if logs_traceback else []
