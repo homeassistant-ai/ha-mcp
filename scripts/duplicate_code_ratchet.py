@@ -1,6 +1,6 @@
 """Keep the number of copied Python functions and classes from growing.
 
-``tests/src/unit/test_duplicate_code_ratchet.py`` fails when a function or
+``tests/src/unit/ci/test_duplicate_code_ratchet.py`` fails when a function or
 class has the same code as another one. Two definitions have the same code
 when they match after their docstrings, decorators, type hints and own names
 are dropped and the names bound inside functions are renamed in order of use.

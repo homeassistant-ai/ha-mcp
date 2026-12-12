@@ -1,6 +1,6 @@
 """Lower the module-size baseline to the files' current sizes.
 
-``tests/src/unit/test_module_size_ratchet.py`` fails when a tracked source file
+``tests/src/unit/ci/test_module_size_ratchet.py`` fails when a tracked source file
 crosses ``LINE_LIMIT`` or when a file listed in the baseline grows past its
 entry. A file that shrank or was deleted passes, so a pull request need not
 edit the baseline and two of them do not conflict over it. After a merge,
@@ -72,13 +72,15 @@ def compare_with_base(
     baseline_name: str,
     find_growth: Callable[[dict[str, Any], dict[str, Any]], list[str]],
     find_growth_since: Callable[[Path, str], list[str]],
+    keys_are_paths: bool = False,
 ) -> int:
     """Return 1 when ``find_growth`` reports growth of the working-tree
     baseline over the one at ``ref``, or ``find_growth_since`` reports files
     the baseline the sync would write from ``ref`` does not allow.
 
     A baseline file that ``ref`` does not have yet is new, so there is
-    nothing to compare it with.
+    nothing to compare it with. When the baseline is keyed by path, the base
+    entry of a file moved since ``ref`` counts under the file's new path.
     """
     _git(repo_root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
     # ls-tree prints nothing for a path the commit lacks and fails for any
@@ -87,8 +89,35 @@ def compare_with_base(
         print(f"{ref} has no {baseline_name}; nothing to compare")
         return 0
     base = load_baseline(read_text(repo_root, baseline_name, ref=ref))
+    if keys_are_paths:
+        moved = renamed_since(repo_root, ref)
+        base = {moved.get(path, path): allowed for path, allowed in base.items()}
     head = load_baseline(read_text(repo_root, baseline_name))
     return report(find_growth(head, base) or find_growth_since(repo_root, ref))
+
+
+def renamed_since(repo_root: Path, ref: str) -> dict[str, str]:
+    """Map each file git finds moved between ``ref`` and the working tree
+    from its old path to its new one."""
+    fields = (
+        _git(
+            repo_root,
+            "diff",
+            "-z",
+            "--name-status",
+            "--find-renames",
+            "--diff-filter=R",
+            ref,
+        )
+        .decode()
+        .split("\0")
+    )
+    # Each rename is three fields: R<similarity>, the old path, the new path.
+    return {
+        fields[i + 1]: fields[i + 2]
+        for i in range(0, len(fields) - 2, 3)
+        if fields[i].startswith("R")
+    }
 
 
 def excluded_prefixes(
@@ -273,7 +302,13 @@ def find_growth_since(repo_root: Path, ref: str) -> list[str]:
     since the sync never raises an entry.
     """
     base_baseline = load_baseline(read_text(repo_root, BASELINE_NAME, ref=ref))
-    synced = lowered_baseline(measure(repo_root, ref=ref), base_baseline, LINE_LIMIT)
+    moved = renamed_since(repo_root, ref)
+    synced = {
+        moved.get(path, path): lines
+        for path, lines in lowered_baseline(
+            measure(repo_root, ref=ref), base_baseline, LINE_LIMIT
+        ).items()
+    }
     return [
         f"{path}: {lines} lines, but the base branch has it at {synced[path]}, "
         f"and a listed file may not grow ({BASELINE_NAME} can show a higher "
@@ -312,7 +347,12 @@ def main(argv: list[str] | None = None, repo_root: Path = REPO_ROOT) -> int:
     args = parse_args(argv, __doc__.splitlines()[0])
     if args.base:
         return compare_with_base(
-            repo_root, args.base, BASELINE_NAME, find_growth, find_growth_since
+            repo_root,
+            args.base,
+            BASELINE_NAME,
+            find_growth,
+            find_growth_since,
+            keys_are_paths=True,
         )
     # With --staged the baseline comes from the index too, so an unstaged
     # edit to it cannot hide growth in a staged file.

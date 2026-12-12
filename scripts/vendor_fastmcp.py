@@ -7,7 +7,7 @@ environment, so vendoring lets ours differ from it. These packages import themse
 by absolute name, so every such import is rewritten to the vendored path.
 
 Pins live in ``src/ha_mcp/_vendor/requirements.txt``; Renovate runs this script
-on a bump and ``tests/src/unit/test_vendored_fastmcp.py`` rejects drift. The
+on a bump and ``tests/src/unit/ci/test_vendored_fastmcp.py`` rejects drift. The
 sync also raises the ``pyproject.toml`` floors the new versions need, so run
 ``uv lock`` afterwards (Renovate does).
 

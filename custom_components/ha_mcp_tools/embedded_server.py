@@ -1586,7 +1586,7 @@ class EmbeddedServerManager:
             # unowned, tearable copy ha-mcp vendors its own to stay clear of
             # (#2135/#2146); a torn shared install crashed this server at
             # startup. "none" imports nothing; the MCP app serves Streamable
-            # HTTP only. Pinned by tests/src/unit/test_vendored_websockets.py.
+            # HTTP only. Pinned by tests/src/unit/ci/test_vendored_websockets.py.
             ws="none",
             # Don't reconfigure HA's root logger; access lines carry the secret path.
             log_config=None,

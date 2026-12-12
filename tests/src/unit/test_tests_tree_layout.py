@@ -1,10 +1,13 @@
-"""No test joins ``tests/`` where CI would ignore it.
+"""No test joins ``tests/`` where CI or the commit hook would miss it.
 
 CI runs four trees in full, so a directory added inside one of them is picked
-up. Anywhere else, CI names single files or does not look at all.
+up. Anywhere else, CI names single files or does not look at all. Inside
+``src/unit``, a test goes in the folder of its feature (tests/AGENTS.md,
+"Where a Unit Test Goes").
 """
 
 import ast
+import re
 import subprocess
 from pathlib import Path
 
@@ -154,3 +157,112 @@ def test_no_test_is_added_to_the_frozen_local_stdio_folder() -> None:
         name: count for name, count in found.items() if count > FROZEN_STDIO_TESTS[name]
     }
     assert grown == {}, "new test in the frozen folder"
+
+
+UNIT_DIR = "tests/src/unit"
+# A test whose file name starts with one of these belongs in the folder. The
+# folders and what they hold are listed in tests/AGENTS.md ("Where a Unit Test
+# Goes").
+FOLDER_PREFIXES = {
+    "backup": ("test_backup_", "test_auto_backup_", "test_entity_backup"),
+    "dashboard": ("test_dashboard_", "test_card_", "test_custom_card_"),
+    "webhook_proxy": ("test_webhook_proxy_",),
+}
+# A script named in a command, such as ["python", "scripts/x.py"]. Home
+# Assistant's own scripts/ config folder holds YAML, so YAML is left out.
+_SCRIPT_ARGUMENT = re.compile(r"^scripts/[\w./-]+\.(py|sh|mjs|js)$")
+_ROOT_NAME = re.compile(r"ROOT|REPO", re.IGNORECASE)
+
+
+def _top_level_unit_files() -> list[str]:
+    return [
+        path
+        for path in _tracked_files(UNIT_DIR)
+        if path.endswith(".py") and "/" not in path[len(UNIT_DIR) + 1 :]
+    ]
+
+
+def test_a_test_named_for_a_feature_folder_is_in_it() -> None:
+    """A feature's test left among the unsorted ones is missed by a search of
+    the folder, and the behaviour gets tested twice.
+
+    Move the file into the folder named in the message.
+    """
+    misplaced = {
+        Path(path).name: folder
+        for path in _top_level_unit_files()
+        for folder, prefixes in FOLDER_PREFIXES.items()
+        if Path(path).name.startswith(prefixes)
+    }
+    assert misplaced == {}
+
+
+def _reaches_ci_files(source: str) -> list[str]:
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        )
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            # scripts.x, or a helper of the ci/ folder
+            top = node.module.split(".")[0]
+            if (node.level == 0 and top == "scripts") or (
+                node.level == 1 and top == "ci"
+            ):
+                found.append(f"from {'.' * node.level}{node.module} import")
+        elif isinstance(node, ast.Import):
+            found += [
+                f"import {alias.name}"
+                for alias in node.names
+                if alias.name.split(".")[0] == "scripts"
+            ]
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            # REPO_ROOT / ".github" / ..., REPO_ROOT / "scripts" / ...
+            right = node.right
+            if not (isinstance(right, ast.Constant) and isinstance(right.value, str)):
+                continue
+            left = node.left
+            names_the_root = (
+                isinstance(left, ast.Name | ast.Attribute)
+                and _ROOT_NAME.search(ast.unparse(left))
+            ) or (
+                # Path(__file__).parents[3] / "scripts"
+                isinstance(left, ast.Subscript)
+                and isinstance(left.value, ast.Attribute)
+                and left.value.attr == "parents"
+            )
+            if right.value.split("/")[0] == ".github" or (
+                right.value.split("/")[0] == "scripts" and names_the_root
+            ):
+                found.append(ast.unparse(node))
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in docstrings
+            and _SCRIPT_ARGUMENT.match(node.value)
+        ):
+            found.append(repr(node.value))
+    return found
+
+
+def test_no_unsorted_test_reaches_into_scripts_or_github() -> None:
+    """A commit that changes only scripts/ or .github/ runs only
+    tests/src/unit/ci/ in the commit hook, so a test of those files outside
+    ci/ does not run there.
+
+    Move the file into ci/, with any helper only it imports.
+    """
+    reaching = {
+        Path(path).name: found
+        for path in _top_level_unit_files()
+        if (found := _reaches_ci_files((REPOSITORY / path).read_text(encoding="utf-8")))
+    }
+    assert reaching == {}

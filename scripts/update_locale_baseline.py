@@ -1,6 +1,6 @@
 """Regenerate the English-source baseline that guards translation drift.
 
-``tests/src/unit/test_locale_parity.py`` pins the English string every
+``tests/src/unit/ci/test_locale_parity.py`` pins the English string every
 translation was written against. ``scripts/translate_locales.py`` repins it
 automatically after a machine-translation pass; run this directly after a
 *hand*-translation pass, once every locale carrying the changed key has been
@@ -17,7 +17,7 @@ from pathlib import Path
 from types import ModuleType
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_TEST_MODULE = _REPO_ROOT / "tests" / "src" / "unit" / "test_locale_parity.py"
+_TEST_MODULE = _REPO_ROOT / "tests" / "src" / "unit" / "ci" / "test_locale_parity.py"
 
 
 def _load_test_module() -> ModuleType:

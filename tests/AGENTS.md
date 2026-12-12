@@ -161,6 +161,48 @@ there; do not commit rows or shift timestamps. The
 [test commands](../docs/agents/development.md#test-commands) say what the
 generator needs from the host.
 
+## Where a Unit Test Goes
+
+`tests/src/unit/` has a folder for each feature that has been sorted. A new
+unit test goes in the folder of the feature it tests, whichever layer it
+drives: a tool, a component command or a helper module.
+
+| Folder | Feature |
+|---|---|
+| `ci/` | Anything under `scripts/` or `.github/`: a script, a workflow, an issue template, the dev environment |
+| `backup/` | Backups: `src/ha_mcp/backup_*.py`, the backup tools, and the pre-write backups that other tools take |
+| `dashboard/` | Dashboards and cards: the dashboard tools, `src/ha_mcp/dashboard_screenshot/` and the component's dashboard commands |
+| `policy/` | Tool security policies: `src/ha_mcp/policy/` |
+| `visibility/` | Hidden entities: `src/ha_mcp/visibility/` |
+| `webhook_proxy/` | The Webhook Proxy app: `homeassistant-addon-webhook-proxy*/` |
+
+These go in `tests/src/unit/` itself:
+
+- a test whose subject is the settings page: it runs the page's script in
+  JSDOM or calls a settings route, also for a feature's own tab;
+- a test of a feature with no folder yet.
+
+Some older tests of the features in the table are also still there.
+
+A test that runs or reads a file under `scripts/` or `.github/` goes in
+`ci/`, also when it checks product files against it (locale parity, the
+tool docs). The commit hook runs only `ci/` when a commit changes nothing
+but those two folders, so a test of them outside `ci/` is skipped there.
+
+`src/unit/test_tests_tree_layout.py` fails when a test whose file name
+belongs to a folder (`test_backup_*`, `test_dashboard_*`, ...) is left in
+`tests/src/unit/` itself, or a test there reaches into `scripts/` or
+`.github/`.
+
+Before adding a test, search the feature's folder for one that already
+covers the behaviour (Test Design Rule 3).
+
+A helper module (`_name.py`) sits in the folder of the tests that import
+it. A helper imported from more than one folder stays in `tests/src/unit/`,
+and tests in a folder import it as `from .._name import ...`. A new folder
+needs an empty `__init__.py`; a path built from `__file__` needs one more
+`parents[...]` level inside it.
+
 ## Unit Tests Run on Real Home Assistant Core
 
 `tests/src/unit/` and `tests/addon/` import Core from the dev group
@@ -231,7 +273,7 @@ guess of what Core does, and such guesses have shipped bugs (#2752):
   (`AsyncMock(wraps=client.get_states)`): it calls through, so the reply is
   still Core's.
 - An integration a test runs gets its requirements in the dev group at the
-  pins of Core's manifest (`src/unit/test_sync_dev_integration_pins.py` keeps
+  pins of Core's manifest (`src/unit/ci/test_sync_dev_integration_pins.py` keeps
   them equal). Add its domain to `INTEGRATIONS` in
   `scripts/sync_dev_integration_pins.py`, run that script, then `uv lock`. The
   script writes the pins and their Dependabot ignore entries, and Renovate

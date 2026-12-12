@@ -106,7 +106,7 @@ import, so the failure names the file but arrives as a broken test module:
 
 ## What CI checks
 
-In PR CI (ungated — `tests/src/unit/test_locale_parity.py` unless another file
+In PR CI (ungated — `tests/src/unit/ci/test_locale_parity.py` unless another file
 is named):
 
 - Every surface carries the same set of language codes.
@@ -132,7 +132,7 @@ is named):
   not.
 - Each authored catalog with translated text must supply at least two
   examples whose English addresses the reader. The
-  [shipped-catalog tests](../../../../tests/src/unit/test_translate_locales_shipped_samples.py)
+  [shipped-catalog tests](../../../../tests/src/unit/ci/test_translate_locales_shipped_samples.py)
   check that the sync finds examples and still has one when it queues any
   single example for retranslation.
 - The generated files (both add-on YAMLs, `FEATURE_META`) are byte-exact

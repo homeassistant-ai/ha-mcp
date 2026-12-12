@@ -88,7 +88,7 @@ _COMMON_FALLBACKS: dict[str, str] = {
 def _fill(common: dict[str, str], key: str, /, **values: str) -> str:
     """Return the ``common`` string ``key`` with ``values`` substituted.
 
-    Placeholder parity is asserted in tests/src/unit/test_locale_parity.py, but
+    Placeholder parity is asserted in tests/src/unit/ci/test_locale_parity.py, but
     a catalog is data: one malformed brace, or a placeholder the parity check
     cannot see (``{component_version.major}`` reads as no placeholder at all),
     would otherwise take the whole options form down. The English source is a
