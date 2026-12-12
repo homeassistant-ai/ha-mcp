@@ -158,7 +158,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
     ),
     (
         "py/ineffectual-statement",
-        "tests/src/unit/test_ha_search_dashboard_leg_failure.py",
+        "tests/src/unit/search/test_ha_search_dashboard_leg_failure.py",
         "This statement has no effect",
         "await call",
         (

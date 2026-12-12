@@ -24,7 +24,7 @@ from ha_mcp.config import Settings
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
 from .._backup_core import snapshot_manager as snapshot_manager
-from .._backup_restore_helpers import NAME, response_for, run_restore
+from ._backup_restore_helpers import NAME, response_for, run_restore
 
 _DOMAIN = "helper_input_boolean"
 _SAVED = {"id": "example", "name": "Saved"}

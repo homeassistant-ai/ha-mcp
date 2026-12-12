@@ -24,9 +24,9 @@
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth.py::OAuthProvider._validate_token"
   ],
   "17acad1bbaea": [
-    "tests/src/unit/test_config.py::isolated_data_dir",
-    "tests/src/unit/test_individual_fetch_settings.py::isolated_data_dir",
-    "tests/src/unit/test_search_time_budget_settings.py::isolated_data_dir"
+    "tests/src/unit/search/test_individual_fetch_settings.py::isolated_data_dir",
+    "tests/src/unit/search/test_search_time_budget_settings.py::isolated_data_dir",
+    "tests/src/unit/test_config.py::isolated_data_dir"
   ],
   "1922dcf67f88": [
     "custom_components/ha_mcp_tools/oauth_legacy.py::LegacyOAuthProvider._issue_token",

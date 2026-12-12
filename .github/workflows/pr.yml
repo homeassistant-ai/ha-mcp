@@ -889,7 +889,6 @@ jobs:
       env:
         E2E_COMBINE_TOPOLOGIES: ${{ matrix.combine_topologies }}
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # In-process MCP server backend (#1527): the SAME full E2E suite, but the
   # server-under-test is the in-process MCP server (ha_mcp_tools entry) running inside
@@ -996,7 +995,6 @@ jobs:
         E2E_BACKEND: "embedded"
         E2E_COMBINE_TOPOLOGIES: ${{ matrix.combine_topologies }}
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Update-path e2e lane (#1783/#1785): the update a released install goes
   # through. The one test boots the component of the released ``stable`` tag,
@@ -1104,7 +1102,6 @@ jobs:
       env:
         E2E_UPDATE_PATH: "1"
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Docker and Add-on validation
   docker-validation:

@@ -31,7 +31,7 @@ from .._backup_core import manage_backup
 from .._config_dir_yaml import write_config_files
 from .._core_setup import set_up_tools_entry
 from .._tool_errors import error_body
-from .._visibility_core import enforce_hiding, error_code
+from ._visibility_core import enforce_hiding, error_code
 
 HIDDEN = "script.secret_door"
 CONFIGURATION = "script:\n  secret_door:\n    sequence: []\n"
