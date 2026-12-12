@@ -155,7 +155,7 @@ TimeoutStartSec=20min
 Restart=on-failure
 RestartSec=60s
 KillSignal=SIGINT
-TimeoutStopSec=60
+TimeoutStopSec=90
 
 [Install]
 WantedBy=multi-user.target
@@ -172,7 +172,7 @@ Type=oneshot
 User=${SETUP_USER}
 ExecStart=/usr/bin/bash ${SETUP_HOME}/ha-mcp/tests/lab-setup/deploy-demo-release.sh ${DEMO_ROOT}
 ExecStartPost=+/bin/sh -ec 'if test -f ${DEMO_ROOT}/restart-required; then systemctl restart hamcp-demo; fi'
-TimeoutStartSec=25min
+TimeoutStartSec=45min
 SVCEOF
 
 cat > /etc/systemd/system/hamcp-demo-update.timer << SVCEOF
@@ -197,7 +197,7 @@ Description=HA-MCP Demo Daily Reset
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/systemctl restart hamcp-demo
-TimeoutStartSec=22min
+TimeoutStartSec=23min
 SVCEOF
 
 cat > /etc/systemd/system/hamcp-demo-reset.timer << SVCEOF

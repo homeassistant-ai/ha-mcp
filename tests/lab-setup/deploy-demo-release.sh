@@ -47,6 +47,14 @@ if [[ ! -d "$root/$tag" ]]; then
     fi
     mv -T -- "$stage/release" "$root/$tag"
 fi
+# Pull before switching. On small hosts unpacking Core can take several minutes.
+image=$(sed -n 's/^_DEFAULT_HA_TEST_IMAGE = "\(.*\)"$/\1/p' "$root/$tag/tests/test_constants.py")
+[[ "$image" =~ ^ghcr\.io/home-assistant/home-assistant:[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "Missing stable Home Assistant image pin in $tag" >&2
+    exit 1
+}
+docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
+
 if [[ -L "$root/current" ]]; then
     ln -s -- "$(readlink "$root/current")" "$stage/previous"
     mv -Tf -- "$stage/previous" "$root/previous"

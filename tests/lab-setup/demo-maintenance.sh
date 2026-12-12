@@ -48,7 +48,8 @@ for release in "$root"/v* "$root"/pilot-*; do
     if [[ "$old" == ghcr.io/home-assistant/home-assistant:* && "$old" != "$image" ]] &&
         ! grep -Fxq -- "$old" "$root/previous/.demo-image" 2>/dev/null &&
         docker image inspect "$old" >/dev/null 2>&1; then
-        docker image rm "$old" || continue
+        # Slow disks can spend minutes reclaiming layers. Retry at next reset.
+        timeout 60 docker image rm "$old" || continue
     fi
     rm -rf -- "$release"
 done
