@@ -9,6 +9,15 @@ history from before the fork.
 -->
 
 
+## 3.0.7.dev4
+
+_Released 2026-12-12_
+
+- When a request to the MCP server app fails, the error in the Home Assistant
+  log no longer shows the server's secret path; it reads
+  `/private_********` instead.
+
+
 ## 3.0.7.dev3
 
 _Released 2026-12-07_

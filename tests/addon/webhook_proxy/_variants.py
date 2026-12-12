@@ -171,3 +171,8 @@ def cloudhook_relay_supported(variant: Variant) -> bool:
 def supervisor_socket_supported(variant: Variant) -> bool:
     """The flavor calls Supervisor over the app's Unix socket when it has one."""
     return (variant.addon_dir / "supervisor_transport.py").exists()
+
+
+def upstream_error_masking_supported(variant: Variant) -> bool:
+    """Upstream-failure log lines mask the server app's secret path."""
+    return "_mask_secret_path" in variant.component_src("__init__.py")

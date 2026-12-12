@@ -7,12 +7,15 @@ import logging
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
+import aiohttp
 import pytest
 from aiohttp import web
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import ClientSessionGenerator
+from yarl import URL
 
 from ._proxy import (
     Upstream,
@@ -23,7 +26,7 @@ from ._proxy import (
     write_proxy_config,
 )
 from ._relay import LEGACY_OAUTH, WEBHOOK_ID, WEBHOOK_PATH, relay_config
-from ._variants import Variant
+from ._variants import Variant, upstream_error_masking_supported
 
 pytestmark = pytest.mark.usefixtures("component")
 
@@ -378,3 +381,42 @@ async def test_unwritable_mirror_never_fails_the_request(
     )
 
     assert status == 200
+
+
+async def test_upstream_failure_log_masks_the_secret_path(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    variant: Variant,
+    fs_root: Path,
+    upstream: Upstream,
+    caplog: pytest.LogCaptureFixture,
+    proxy_logger: logging.Logger,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """aiohttp puts the full target URL in a connection-timeout error; the
+    logged line keeps the host but not the secret path."""
+    if not upstream_error_masking_supported(variant):
+        pytest.skip("this flavor does not mask upstream errors yet")
+    config = relay_config(upstream)
+    await start_proxy(hass, variant, fs_root, config)
+    target = str(config["target_url"])
+    real_request = aiohttp.ClientSession.request
+
+    def request(
+        session: aiohttp.ClientSession, method: str, url: str | URL, **kwargs: Any
+    ) -> Any:
+        if str(url) == target:
+            # The message aiohttp builds for a connect timeout.
+            raise aiohttp.ConnectionTimeoutError(f"Connection timeout to host {url}")
+        return real_request(session, method, url, **kwargs)
+
+    monkeypatch.setattr(aiohttp.ClientSession, "request", request)
+
+    status = await post_once(hass_client_no_auth)
+
+    logged = proxy_messages(caplog, proxy_logger)
+    assert status == 502
+    assert "upstream request failed" in logged
+    assert upstream.base_url in logged
+    assert "/private_********" in logged
+    assert "private_zctpwlX7ZkIAr7oqdfLPxw" not in logged

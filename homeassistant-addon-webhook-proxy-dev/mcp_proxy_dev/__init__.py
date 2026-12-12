@@ -333,6 +333,14 @@ def _marker_present() -> bool:
     return marker_present()
 
 
+_SECRET_PATH_IN_TEXT_RE = re.compile(r"/private_[A-Za-z0-9_-]+")
+
+
+def _mask_secret_path(text: str) -> str:
+    """Replace every /private_<token> secret path in text with a mask."""
+    return _SECRET_PATH_IN_TEXT_RE.sub("/private_********", text)
+
+
 def _validate_and_mask_target(target_url: str, webhook_id: str) -> str:
     """Validate target_url shape and log the (masked) target + webhook endpoint.
 
@@ -1122,10 +1130,18 @@ async def _handle_webhook(
             return await _relay_upstream_response(request, upstream_resp, debug, hass)
 
     except aiohttp.ClientError as err:
-        _LOGGER.error("MCP Proxy: upstream request failed: %s", err)
+        # aiohttp puts the full target URL, secret path included, in str(err).
+        _LOGGER.error(
+            "MCP Proxy: upstream request failed: %s", _mask_secret_path(str(err))
+        )
         return web.Response(status=502, text="MCP Proxy: upstream unavailable")
-    except Exception as err:
-        _LOGGER.exception("MCP Proxy: unexpected error: %s", err)
+    except Exception as err:  # noqa: BLE001 - last-resort 500 for the client
+        # No traceback: its exception line would repeat the unmasked URL.
+        _LOGGER.error(
+            "MCP Proxy: unexpected error: %s: %s",
+            type(err).__name__,
+            _mask_secret_path(str(err)),
+        )
         return web.Response(status=500, text="MCP Proxy: internal error")
 
 
