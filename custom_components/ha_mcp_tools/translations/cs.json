@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Tato položka je již nastavena.",
+      "bundle_storage_unavailable": "HA-MCP nemohl rozbalit přiložené soubory ({detail}). Uvolněte místo nebo obnovte oprávnění k zápisu v dočasném úložišti Home Assistanta a v adresáři `.cache/ha_mcp_tools` v konfiguračním adresáři a poté restartujte Home Assistanta.",
+      "bundle_unavailable": "HA-MCP nemohl načíst přiložené soubory ({detail}). Stáhněte si nainstalovanou verzi HA-MCP z Marketplace znovu a poté restartujte Home Assistanta.",
       "unsupported_home_assistant": "In-process HA-MCP Server vyžaduje Home Assistant {required} nebo novější, ale tato instance běží na verzi {installed}. Záznam HA-MCP File & YAML Tools této komponenty můžete stále používat s externím serverem ha-mcp běžícím jako app (add-on) nebo kontejner Docker."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Legacy OAuth: vlastní ID klienta (volitelné)",
           "oauth_client_secret_override": "Legacy OAuth: vlastní tajný klíč klienta (volitelné)",
           "oauth_regenerate": "Legacy OAuth: vygenerovat ID/tajný klíč klienta nyní",
-          "pip_spec": "Vývojář: přepsání balíčku ha-mcp",
           "server_url": "URL Home Assistanta (pokročilé)",
           "external_url": "Externí URL (volitelné)",
           "webhook_id_override": "Vlastní tajný klíč webhooku (volitelné)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Nahrazuje automaticky generované legacy OAuth ID klienta. Ponechte prázdné, abyste zachovali stávající. Používá se pouze, když je režim ověřování nastaven na legacy OAuth.",
           "oauth_client_secret_override": "Nahrazuje automaticky generovaný legacy OAuth tajný klíč klienta. Ponechte prázdné, abyste zachovali stávající. Používá se pouze, když je režim ověřování nastaven na legacy OAuth.",
           "oauth_regenerate": "Jednorázová akce: vytvoří nové ID klienta a tajný klíč pro režim legacy OAuth. Projeví se až po restartu Home Assistanta, o který požádá výzva k opravě – dokud nerestartujete, předchozí ID klienta a tajný klíč fungují a nové ne. Také vymaže dvě pole pro přepsání výše.",
-          "pip_spec": "Ponechte prázdné pro spuštění serveru ha-mcp nainstalovaného touto verzí komponenty. Pouze pro testování konkrétního sestavení ha-mcp (konkrétní verze, archivu tarball žádosti o pull-request nebo adresy URL kola/wheel); použije se opětovným načtením serveru bez restartu Home Assistanta. Vymazáním se vrátíte k spárovanému serveru.",
           "server_url": "Adresa URL, kterou server běžící ve stejném procesu používá k připojení k vašemu Home Assistantovi (obvykle k této instanci samotné). Ponechte prázdné, aby se odvodila z portu a nastavení SSL této instance; hodnotu nastavte pouze tehdy, když server potřebuje jinou cestu.",
           "external_url": "Zobrazeno jako primární URL pro připojení – použijte toto, když Home Assistant běží za vaší vlastní doménou nebo reverzním proxy. Zadejte celou základní adresu včetně schématu. Musí směřovat přímo na Home Assistanta – otevření v prohlížeči by mělo vést na vaši přihlašovací stránku HA – a nesmí obsahovat port, jako je :8123 (nebo jakýkoli jiný port), jinak jej vzdálení klienti MCP nebudou moci dosáhnout. Ponechte prázdné pro automatické použití Nabu Casa / místní adresy.",
           "webhook_id_override": "Nahrazuje náhodný tajný klíč webhooku v URL pro připojení (/api/webhook/...). URL je pověření – použijte dlouhou, těžko uhodnutelnou hodnotu. Ponechte prázdné, abyste zachovali stávající.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "Balíček serveru HA-MCP běžícího ve stejném procesu se nepodařilo nainstalovat",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Přeinstalovat server HA-MCP",
-            "description": "Server HA-MCP běžící ve stejném procesu se nepodařilo nainstalovat nebo spustit:\n\n{detail}\n\nOdesláním formuláře restartujete Home Assistanta; balíček serveru se před spuštěním serveru přeinstaluje spolu s každou závislostí, jejíž verze již nevyhovuje. Pokud v nastavení serveru HA-MCP máte nastavenou položku **ha-mcp package (advanced)**, zkontrolujte nejprve tuto hodnotu: přeinstalace balíčku, který nelze nainstalovat, skončí stejnou chybou."
-          }
-        },
-        "abort": {
-          "entry_removed": "Záznam serveru HA-MCP již neexistuje.",
-          "externally_managed": "Home Assistant byl spuštěn s parametrem skip_pip, takže neinstaluje balíčky Pythonu. Přeinstalujte balíček ha-mcp pomocí správce balíčků vašeho systému a poté integraci znovu načtěte."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Závislost Home Assistanta je v konfliktu se serverem HA-MCP",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "Aktualizujte integraci HA-MCP",
-      "description": "Nainstalovaný server ha-mcp vyžaduje integraci HA-MCP {required} nebo novější, ale máte nainstalovanou verzi {installed}. Aktualizujte integraci v nabídce Nastavení > Systém > Aktualizace (pokud se žádná aktualizace nezobrazuje, otevřete integraci HA-MCP v Marketplace a použijte možnost „Aktualizovat informace“) a restartujte Home Assistanta. Server mezitím běží dál, ale některé novější funkce nemusí do aktualizace integrace fungovat."
+    "server_override_removed": {
+      "title": "HA-MCP odstranil uložené přepsání balíčku serveru",
+      "description": "Server HA-MCP je nyní součástí komponenty, takže každá verze komponenty spouští vlastní server a jinou sestavu serveru již nelze nainstalovat. Přepsání balíčku uložené na záznamu serveru HA-MCP bylo odstraněno. Server nyní běží ve verzi {version}, kterou tato verze komponenty obsahuje."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP nemohl načíst přiložené soubory",
+      "description": "```\n{detail}\n```\n\nStáhněte si nainstalovanou verzi HA-MCP z Marketplace znovu a poté restartujte Home Assistanta."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP nemohl rozbalit přiložené soubory",
+      "description": "```\n{detail}\n```\n\nHA-MCP rozbaluje své soubory do dočasného úložiště Home Assistanta a do adresáře `.cache/ha_mcp_tools` v konfiguračním adresáři. Uvolněte tam místo nebo obnovte oprávnění k zápisu a poté restartujte Home Assistanta."
     },
     "legacy_oauth_restart": {
       "title": "Restartujte Home Assistanta pro použití nastavení legacy OAuth",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Modul beta/pokročilých nástrojů pro soubory a YAML (volitelné): Nainstalováno",
     "tools_module_not_installed": "Modul beta/pokročilých nástrojů pro soubory a YAML (volitelné): Není nainstalováno – stiskněte „Add entry“ na stránce této integrace a vyberte „HA-MCP File & YAML Tools“ pro jeho přidání",
     "tools_module_not_loaded": "Modul beta/pokročilých nástrojů pro soubory a YAML (volitelné): Nainstalováno, ale nenačteno – povolte nebo znovu načtěte položku „HA-MCP File & YAML Tools“ na stránce této integrace",
-    "version_line": "Komponenta {component_version} - Server ha-mcp {server_version} ({source})",
-    "server_source_paired": "nainstalováno s touto verzí komponenty",
-    "server_source_override": "potlačení požadavku pip",
-    "version_not_installed": "zatím nenainstalováno",
-    "version_unknown": "neznámá"
+    "component_version_line": "Komponenta {component_version}"
   },
   "entity": {
     "switch": {

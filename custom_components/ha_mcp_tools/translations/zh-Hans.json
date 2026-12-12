@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "此条目已配置。",
+      "bundle_storage_unavailable": "HA-MCP 无法解压其打包文件 ({detail})。请释放 Home Assistant 临时存储空间及配置目录下的 `.cache/ha_mcp_tools` 的空间或恢复其写入权限，然后重启 Home Assistant。",
+      "bundle_unavailable": "HA-MCP 无法加载其打包文件 ({detail})。请从 Marketplace 重新下载已安装的 HA-MCP 版本，然后重启 Home Assistant。",
       "unsupported_home_assistant": "进程内的 HA-MCP Server 需要 Home Assistant {required} 或更高版本，但此实例运行的是 {installed}。您仍然可以将此组件的 HA-MCP File & YAML Tools 条目与作为 app (add-on) 或 Docker 容器运行的外部 ha-mcp 服务器配合使用。"
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "旧版 OAuth：自定义 Client ID（可选）",
           "oauth_client_secret_override": "旧版 OAuth：自定义 Client Secret（可选）",
           "oauth_regenerate": "旧版 OAuth：立即重新生成 Client ID/Secret",
-          "pip_spec": "开发者：ha-mcp 软件包覆盖",
           "server_url": "Home Assistant URL（高级）",
           "external_url": "外部 URL（可选）",
           "webhook_id_override": "自定义 Webhook 密钥（可选）",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "替换自动生成的旧版 OAuth Client ID。留空则保留当前值。仅在身份验证模式设为旧版 OAuth 时使用。",
           "oauth_client_secret_override": "替换自动生成的旧版 OAuth Client Secret。留空则保留当前值。仅在身份验证模式设为旧版 OAuth 时使用。",
           "oauth_regenerate": "一次性操作：为旧版 OAuth 模式生成新的 Client ID 和 Secret。它只有在修复提示所要求的 Home Assistant 重启之后才会生效——在您重启之前，原有的 Client ID 和 Secret 仍然有效，新的尚未启用。同时会清空上面两个覆盖字段。",
-          "pip_spec": "留空以运行此组件版本安装的 ha-mcp 服务器。仅用于测试特定的 ha-mcp 构建（版本锁定、pull-request 的 tarball 或 wheel URL）；通过重新加载服务器应用，无需重启 Home Assistant。清除它以返回到配对的服务器。",
           "server_url": "进程内服务器用于访问您的 Home Assistant 的 URL（通常就是此实例本身）。留空则根据此实例的端口和 SSL 设置推导；仅在服务器需要走其他路由时才设置。",
           "external_url": "作为主要连接 URL 显示——当 Home Assistant 位于您自己的域名或反向代理之后时使用。请输入包含协议在内的完整基础地址。它必须直接指向 Home Assistant——在浏览器中打开它应能到达您的 HA 登录页面——并且不能包含 :8123 之类的端口（任何端口都不行），否则远程 MCP 客户端将无法访问。留空则自动使用 Nabu Casa / 本地地址。",
           "webhook_id_override": "替换连接 URL（/api/webhook/...）中随机生成的 Webhook 密钥。该 URL 就是凭据——请使用足够长、难以猜测的值。留空则保留当前值。",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "无法安装 HA-MCP 进程内服务器软件包",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "重新安装 HA-MCP server",
-            "description": "无法安装或启动 HA-MCP 进程内服务器：\n\n{detail}\n\n提交以重启 Home Assistant；服务器包将在服务器启动前重新安装，同时还会重新安装任何版本不再满足要求的依赖项。如果上方的信息提到了更改了其中某个包的其他集成，请先更新或移除该集成：否则 Home Assistant 会在下次启动时恢复其版本。如果您在 HA-MCP Server 选项中设置了 **ha-mcp package (advanced)**，请先检查该值：重新安装无法安装的包会导致相同的失败结果。"
-          }
-        },
-        "abort": {
-          "entry_removed": "HA-MCP Server 条目已不存在。",
-          "externally_managed": "Home Assistant 启动时带有 skip_pip 参数，因此它不会安装 Python 包。请使用您系统的包管理器重新安装 ha-mcp 包，然后重新加载集成。"
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Home Assistant 依赖项与 HA-MCP 服务器冲突",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "更新 HA-MCP 集成",
-      "description": "已安装的 ha-mcp 服务器需要 HA-MCP 集成 {required} 或更新版本，但当前版本为 {installed}。请前往“设置”>“系统”>“更新”更新集成（如果暂未显示更新，请在应用商店中打开 HA-MCP 集成并使用“刷新信息”），然后重启 Home Assistant。在此期间服务器将继续运行，但在更新集成之前，某些新功能可能无法正常使用。"
+    "server_override_removed": {
+      "title": "HA-MCP 已移除保存的服务器包覆盖项",
+      "description": "HA-MCP 服务器现在随组件内置发布，因此每个组件版本都会运行自己的服务器，无法再安装不同的服务器构建版本。已移除保存于 HA-MCP Server 条目上的包覆盖项。当前服务器运行的版本为 {version}，即该组件版本所携带的版本。"
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP 无法加载其打包文件",
+      "description": "```\n{detail}\n```\n\n请从 Marketplace 重新下载已安装的 HA-MCP 版本，然后重启 Home Assistant。"
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP 无法解压其打包文件",
+      "description": "```\n{detail}\n```\n\nHA-MCP 会将其文件解压到 Home Assistant 的临时存储以及配置目录下的 `.cache/ha_mcp_tools` 中。请释放空间或恢复在那里的写入权限，然后重启 Home Assistant。"
     },
     "legacy_oauth_restart": {
       "title": "重启 Home Assistant 以应用旧版 OAuth 设置",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Beta/高级文件与 YAML 工具模块（可选）：已安装",
     "tools_module_not_installed": "Beta/高级文件与 YAML 工具模块（可选）：未安装——请在此集成页面上点击“添加条目”并选择“HA-MCP File & YAML Tools”",
     "tools_module_not_loaded": "Beta/高级文件与 YAML 工具模块（可选）：已安装但未加载——请在此集成页面上启用或重新加载“HA-MCP File & YAML Tools”条目",
-    "version_line": "组件 {component_version} - 服务器 ha-mcp {server_version} ({source})",
-    "server_source_paired": "随此组件版本一起安装",
-    "server_source_override": "pip 依赖覆盖",
-    "version_not_installed": "尚未安装",
-    "version_unknown": "未知"
+    "component_version_line": "组件 {component_version}"
   },
   "entity": {
     "switch": {

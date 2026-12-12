@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Ten wpis jest już skonfigurowany.",
+      "bundle_storage_unavailable": "HA-MCP nie mógł wypakować swoich dołączonych plików ({detail}). Zwolnij miejsce lub przywróć dostęp do zapisu w pamięci tymczasowej Home Assistanta oraz w katalogu `.cache/ha_mcp_tools` w katalogu konfiguracyjnym, a następnie uruchom ponownie Home Assistanta.",
+      "bundle_unavailable": "HA-MCP nie mógł wczytać swoich dołączonych plików ({detail}). Pobierz ponownie zainstalowaną wersję HA-MCP z Marketplace, a następnie uruchom ponownie Home Assistanta.",
       "unsupported_home_assistant": "Wbudowany HA-MCP Server wymaga Home Assistanta w wersji {required} lub nowszej, ale ta instancja uruchomiona jest w wersji {installed}. Nadal możesz używać wpisu HA-MCP File & YAML Tools tego komponentu z zewnętrznym serwerem ha-mcp działającym jako aplikacja (dodatek) lub kontener Docker."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Legacy OAuth: niestandardowy Client ID (opcjonalnie)",
           "oauth_client_secret_override": "Legacy OAuth: niestandardowy Client Secret (opcjonalnie)",
           "oauth_regenerate": "Legacy OAuth: wygeneruj ponownie Client ID/Secret teraz",
-          "pip_spec": "Deweloper: nadpisanie pakietu ha-mcp",
           "server_url": "URL Home Assistanta (zaawansowane)",
           "external_url": "Zewnętrzny URL (opcjonalnie)",
           "webhook_id_override": "Niestandardowy sekret webhooka (opcjonalnie)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Zastępuje automatycznie wygenerowany Client ID legacy OAuth. Pozostaw puste, aby zachować obecny. Używane tylko, gdy tryb uwierzytelniania jest ustawiony na legacy OAuth.",
           "oauth_client_secret_override": "Zastępuje automatycznie wygenerowany Client Secret legacy OAuth. Pozostaw puste, aby zachować obecny. Używane tylko, gdy tryb uwierzytelniania jest ustawiony na legacy OAuth.",
           "oauth_regenerate": "Jednorazowa akcja: generuje nowe Client ID i Secret dla trybu legacy OAuth. Wchodzi w życie dopiero po restarcie Home Assistanta, o który prosi monit naprawy – dopóki nie zrestartujesz, poprzednie Client ID i Secret nadal działają, a nowe nie. Czyści również dwa powyższe pola nadpisania.",
-          "pip_spec": "Pozostaw puste, aby uruchomić serwer ha-mcp zainstalowany przez tę wersję komponentu. Tylko do testowania konkretnej kompilacji ha-mcp (przypiętej wersji, archiwum tarball żądania pull lub adresu URL koła wheel); stosowane przez ponowne załadowanie serwera bez restartowania Home Assistanta. Wyczyść, aby powrócić do sparowanego serwera.",
           "server_url": "URL, którego serwer działający w procesie używa do dotarcia do Twojego Home Assistanta (zazwyczaj tej samej instancji). Pozostaw puste, aby wyprowadzić go z portu i ustawień SSL tej instancji; ustaw wartość tylko wtedy, gdy serwer potrzebuje innej trasy.",
           "external_url": "Wyświetlany jako główny URL połączenia — użyj go, gdy Home Assistant znajduje się za Twoją własną domeną lub odwrotnym proxy. Wprowadź pełny adres bazowy, włączając schemat. Musi wskazywać bezpośrednio na Home Assistant – otwarcie go w przeglądarce powinno prowadzić do strony logowania HA – i nie może zawierać portu, takiego jak :8123 (ani żadnego innego portu), w przeciwnym razie zdalne klienty MCP nie będą mogły się z nim połączyć. Pozostaw puste, aby automatycznie użyć Nabu Casa / adresu lokalnego.",
           "webhook_id_override": "Zastępuje losowy sekret webhooka w URL-u połączenia (/api/webhook/...). URL jest poświadczeniem – użyj długiej, trudnej do odgadnięcia wartości. Pozostaw puste, aby zachować obecny.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "Pakiet serwera HA-MCP w procesie nie mógł zostać zainstalowany",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Zainstaluj ponownie serwer HA-MCP",
-            "description": "Nie udało się zainstalować lub uruchomić serwera działającego w procesie HA-MCP:\n\n{detail}\n\nZatwierdź, aby uruchomić ponownie Home Assistanta; pakiet serwera zostanie zainstalowany ponownie przed uruchomieniem serwera, wraz z każdą zależnością, której wersja już go nie spełnia. Jeśli w opcjach serwera HA-MCP ustawiono opcję **ha-mcp package (advanced)**, sprawdź najpierw tę wartość: ponowna instalacja pakietu, którego nie można zainstalować, kończy się takim samym błędem."
-          }
-        },
-        "abort": {
-          "entry_removed": "Wpis serwera HA-MCP już nie istnieje.",
-          "externally_managed": "Home Assistant został uruchomiony z parametrem skip_pip, więc nie instaluje pakietów języka Python. Zainstaluj ponownie pakiet ha-mcp za pomocą menedżera pakietów swojego systemu, a następnie wczytaj ponownie integrację."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Zależność Home Assistanta jest w konflikcie z serwerem HA-MCP",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "Zaktualizuj integrację HA-MCP",
-      "description": "Zainstalowany serwer ha-mcp wymaga integracji HA-MCP w wersji {required} lub nowszej, ale masz zainstalowaną wersję {installed}. Zaktualizuj integrację w sekcji Ustawienia > System > Aktualizacje (jeśli aktualizacja jeszcze się nie wyświetla, otwórz integrację HA-MCP w Sklepie i użyj opcji „Odśwież informacje”) i uruchom ponownie Home Assistanta. Serwer nadal działa, ale niektóre nowsze funkcje mogą nie działać do momentu aktualizacji integracji."
+    "server_override_removed": {
+      "title": "HA-MCP usunął zapisane nadpisanie pakietu serwera",
+      "description": "Serwer HA-MCP jest teraz dostarczany wewnątrz komponentu, więc każda wersja komponentu uruchamia własny serwer i nie można już zainstalować innego kompilowanego serwera. Zapisane nadpisanie pakietu we wpisie serwera HA-MCP zostało usunięte. Serwer działa teraz w wersji {version}, czyli tej, którą zawiera ta wersja komponentu."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP nie mógł wczytać swoich dołączonych plików",
+      "description": "```\n{detail}\n```\n\nPobierz ponownie zainstalowaną wersję HA-MCP z Marketplace, a następnie uruchom ponownie Home Assistanta."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP nie mógł wypakować swoich dołączonych plików",
+      "description": "```\n{detail}\n```\n\nHA-MCP wypakowuje swoje pliki do pamięci tymczasowej Home Assistanta oraz do katalogu `.cache/ha_mcp_tools` w katalogu konfiguracyjnym. Zwolnij miejsce lub przywróć tam dostęp do zapisu, a następnie uruchom ponownie Home Assistanta."
     },
     "legacy_oauth_restart": {
       "title": "Uruchom ponownie Home Assistanta, aby zastosować ustawienia Legacy OAuth",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Zainstalowany",
     "tools_module_not_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Niezainstalowany — naciśnij „Dodaj wpis” na stronie tej integracji i wybierz „HA-MCP File & YAML Tools”, aby go dodać",
     "tools_module_not_loaded": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Zainstalowany, ale niezaładowany — włącz lub przeładuj wpis „HA-MCP File & YAML Tools” na stronie tej integracji",
-    "version_line": "Komponent {component_version} - Serwer ha-mcp {server_version} ({source})",
-    "server_source_paired": "zainstalowane z tym wydaniem komponentu",
-    "server_source_override": "zastąpienie wymagania pip",
-    "version_not_installed": "jeszcze niezainstalowany",
-    "version_unknown": "nieznany"
+    "component_version_line": "Komponent {component_version}"
   },
   "entity": {
     "switch": {
