@@ -44,8 +44,8 @@ from ha_mcp.visibility.model import VisibilityConfig
 from .._command_faults import before_handling, dropped_on, pooled_socket
 from .._symlink_support import symlink_or_skip
 from .._tool_errors import error_body
-from .._visibility_core import enforce_hiding, error_code, register_entity
 from ._chained_enforcement import _ChainedEnforcement, make_context
+from ._visibility_core import enforce_hiding, error_code, register_entity
 
 _CONFIGURATION_YAML = """\
 homeassistant:

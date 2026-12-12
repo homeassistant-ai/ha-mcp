@@ -17,18 +17,18 @@ from ha_mcp.tools import auto_backup, backup
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._held_command import held_command
-from .._template_backup_core import (
-    degrade_secret_scrub,
-    legacy_snapshot,
-    real_snapshot,
-)
-from .._template_backup_core import manager as manager
-from .._template_backup_core import settings as settings
-from .._template_backup_core import template_entry as template_entry
 from .._template_helper_core import (
     set_template_state,
     state_template,
 )
+from ._template_backup_core import (
+    degrade_secret_scrub,
+    legacy_snapshot,
+    real_snapshot,
+)
+from ._template_backup_core import manager as manager
+from ._template_backup_core import settings as settings
+from ._template_backup_core import template_entry as template_entry
 
 
 def _rename(

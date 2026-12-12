@@ -34,7 +34,6 @@ from .._backup_core import add_label, captured_name, place_snapshot, snapshot_of
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import file_snapshot_manager as file_snapshot_manager
 from .._backup_core import snapshot_manager as snapshot_manager
-from .._backup_restore_helpers import run_restore
 from .._backup_target_identity_core import (
     config_file_text,
     create_named,
@@ -55,6 +54,7 @@ from .._backup_target_identity_core import (
 from .._config_dir_yaml import setup_from_configuration, write_config_files
 from .._helper_tool_core import set_up, stored_item
 from .._tool_errors import rejected_call_body
+from ._backup_restore_helpers import run_restore
 
 _ITEMS = [
     pytest.param("helper_input_boolean", "input_boolean", {}, id="input_boolean"),

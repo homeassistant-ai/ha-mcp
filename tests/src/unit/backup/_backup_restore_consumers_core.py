@@ -30,8 +30,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._backup_core import HEADER, manage_backup
-from .._backup_restore_helpers import run_restore, settings_handlers
 from .._template_helper_core import create_template_sensor, set_template_state
+from ._backup_restore_helpers import run_restore, settings_handlers
 
 __all__ = [
     "Reply",

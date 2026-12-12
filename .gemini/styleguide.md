@@ -334,7 +334,7 @@ string. Tool-level failure raises `ToolError`; only an item inside a batch
 result may use `{"success": False, "error": {...}}`.
 For a tool that builds its response on several branches, see
 `config_helpers/schemas.py::HelperResponse` / `_helper_response` and
-`tests/src/unit/test_helper_response_shape.py`.
+`tests/src/unit/helpers/test_helper_response_shape.py`.
 
 ## Tool Waiting Behavior
 
