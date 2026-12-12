@@ -137,6 +137,7 @@ async def test_every_command_is_registered_and_config_get_is_not(
         entity_restore.WS_ENTITY_RESTORE,
         core_contract.COMMAND,
         core_contract.INTEGRATION_COMMAND,
+        core_contract.LLM_TOOLS_COMMAND,
         "ha_mcp_tools/statistics_units",
         "ha_mcp_tools/registry_name_search",
         card_definitions.WS_DASHBOARD_CARDS,

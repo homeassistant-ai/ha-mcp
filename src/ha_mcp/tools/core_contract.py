@@ -59,13 +59,23 @@ async def core_contract(
     )
 
 
-async def integration_commands(client: Any, domain: str) -> dict[str, Any]:
-    """List ``domain``'s own WebSocket commands with their request schemas."""
+async def integration_commands(client: Any, domain: str | None) -> dict[str, Any]:
+    """List ``domain``'s own WebSocket commands, or every registered command
+    when ``domain`` is None, with their request schemas."""
     return await _contract_bridge(
         client,
         "integration_commands",
-        {"domain": domain},
-        "the listing of an integration's own WebSocket commands",
+        {} if domain is None else {"domain": domain},
+        "the listing of registered WebSocket commands"
+        if domain is None
+        else "the listing of an integration's own WebSocket commands",
+    )
+
+
+async def llm_tools(client: Any) -> dict[str, Any]:
+    """The tools of Core's LLM APIs, other than ha-mcp's own, without calling one."""
+    return await _contract_bridge(
+        client, "llm_tools", {}, "the listing of LLM API tools", absent_note=""
     )
 
 

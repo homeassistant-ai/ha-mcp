@@ -63,7 +63,7 @@ from .helpers import (
 from .integration_ws_commands import (
     raise_unanswered,
     refuse_gated_service,
-    refuse_raw_ws_data,
+    refuse_ws_command,
     released_command_warnings,
 )
 from .response_helpers import compact_service_result, project_entity_record
@@ -78,7 +78,6 @@ from .tool_hints import read_only_hints, write_hints
 from .util_helpers import (
     _SERVICE_TO_STATE,
     is_single_entity_target,
-    raw_ws_refusal,
 )
 from .ws_waiters import wait_for_state_change
 
@@ -666,12 +665,6 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # confirmation hint.
 
 
-# WS commands that re-enter Home Assistant's service invocation. Through
-# the escape hatch they would bypass the service-mode guards (notably the reserved
-# ha_mcp_tools domain block), so they are rejected; the refusal names the tools.
-_WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
-
-
 def _build_service_suggestions(
     domain: str, service: str, entity_id: str | None
 ) -> list[str]:
@@ -1179,44 +1172,18 @@ class ServiceTools(EventCallMixin):
                     parameter="ws_command",
                 )
             )
-        if command_type.lower() in _WS_COMMAND_SERVICE_INVOKERS:
-            raise_tool_error(
-                create_validation_error(
-                    f"ws_command '{command_type}' invokes Home Assistant services and "
-                    "would bypass ha_call_service's safeguards. Use domain/service for "
-                    "a service call or ha_config_set_script(run_sequence) for actions.",
-                    parameter="ws_command",
-                )
-            )
-        if command_type.lower().startswith("ha_mcp_tools/"):
-            raise_tool_error(
-                create_validation_error(
-                    "ha_call_service cannot invoke 'ha_mcp_tools/*' WebSocket "
-                    "commands. Use the dedicated ha-mcp tools instead.",
-                    parameter="ws_command",
-                )
-            )
         command_params = (
             _parse_json_dict_param(
                 data, type_error_message="ws_command data must be a JSON object"
             )
             or {}
         )
-        refuse_raw_ws_data(command_type, command_params)
-        if refusal := raw_ws_refusal(command_type, command_params):
-            raise_tool_error(
-                create_validation_error(
-                    refusal.message,
-                    parameter=refusal.parameter,
-                    suggestions=refusal.suggestions,
-                )
-            )
+        refuse_ws_command(command_type, command_params)
         # send_websocket_message returns a {"success": ...} dict for anything
         # HA answered with, which the result-shape check below turns into a
         # structured error. A dead transport raises instead (#1947), and this
         # branch runs BEFORE ha_call_service's own try block, so the mapping
         # has to happen here or the exception escapes the tool unstructured.
-        guard_snapshot_route(ws_command=command_type, ws_params=command_params)
         result = await self._send_ws_command_mapped(command_type, command_params)
 
         if not isinstance(result, dict) or not result.get("success", False):
@@ -1821,7 +1788,8 @@ class ServiceTools(EventCallMixin):
                     "Service-invoking (call_service, execute_script) and "
                     "confirm-gated radio commands are rejected. Events sent "
                     "before the answer come back under events; a subscription "
-                    "is closed after the answer, with a warning."
+                    "is closed after the answer, with a warning. render_template "
+                    "returns its rendered result instead."
                 ),
             ),
         ] = None,

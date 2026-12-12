@@ -97,3 +97,10 @@ async def set_up_knx(
     assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
     await hass.async_block_till_done(wait_background_tasks=True)
     return entry
+
+
+async def set_up_llm_apis(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core's own LLM APIs and the KNX one, which ``set_up_knx`` registers."""
+    assert await async_setup_component(hass, "llm", {})
+    assert await async_setup_component(hass, "homeassistant", {})
+    await set_up_knx(hass, monkeypatch)

@@ -1,12 +1,14 @@
-"""Describe and validate selected Core commands, and describe an integration's
-own ``<domain>/`` commands, without invoking their handlers.
+"""Describe and validate selected Core commands, describe the registered
+WebSocket commands, and list the tools of Core's LLM APIs.
 
 The registry is the authority: this bridge holds no copies of Core validators.
-It never dispatches a command. Writes still use Core's authenticated endpoints.
+It never dispatches a command or calls a tool. Writes still use Core's
+authenticated endpoints.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import logging
 from functools import partial
@@ -24,6 +26,10 @@ COMMAND = "ha_mcp_tools/core_contract"
 CAPABILITY = "core_contract"
 INTEGRATION_COMMAND = "ha_mcp_tools/integration_commands"
 INTEGRATION_CAPABILITY = "integration_commands"
+# integration_commands lists every registered command when no domain is given.
+ALL_COMMANDS_CAPABILITY = "integration_commands_all"
+LLM_TOOLS_COMMAND = "ha_mcp_tools/llm_tools"
+LLM_TOOLS_CAPABILITY = "llm_tools"
 # This is a bridge permission boundary, not a copy of the commands' fields.
 COMMANDS = (
     "energy/save_prefs",
@@ -129,21 +135,28 @@ def describe_contract(hass: HomeAssistant, command: str) -> dict[str, Any]:
     return described
 
 
-def _describe(schema: Any) -> dict[str, Any]:
+def _describe(schema: Any, serializer: Any = None) -> dict[str, Any]:
+    """``serializer`` is an LLM API's own, tried before Core's adapter."""
+
+    def described(node: Any, *, strict: bool = False) -> Any:
+        if serializer is not None:
+            own = serializer(node)
+            if own is not UNSUPPORTED:
+                return own
+        return _core_serializer(node, strict=strict)
+
     result: dict[str, Any] = {}
     try:
         try:
             result["schema"] = to_json_schema(
                 schema,
                 strict=True,
-                custom_serializer=partial(_core_serializer, strict=True),
+                custom_serializer=partial(described, strict=True),
             )
             result["description_complete"] = True
         except Exception:
             _LOGGER.debug("Core contract needs lossy serialization", exc_info=True)
-            result["schema"] = to_json_schema(
-                schema, custom_serializer=_core_serializer
-            )
+            result["schema"] = to_json_schema(schema, custom_serializer=described)
             result["description_complete"] = False
     except Exception:
         _LOGGER.debug("Core contract cannot be serialized", exc_info=True)
@@ -156,21 +169,63 @@ def _describe(schema: Any) -> dict[str, Any]:
 
 
 def integration_commands(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    """Describe a domain's own commands with their registered request schemas.
-
-    The ``<domain>/`` prefix is this bridge's permission boundary.
-    """
-    prefix = f"{msg['domain']}/"
+    """Describe the registered commands with their request schemas: a domain's
+    own ``<domain>/`` commands, or every command when no domain is given."""
+    domain = msg.get("domain")
+    prefix = "" if domain is None else f"{domain}/"
     registered = hass.data.get("websocket_api") or {}
     return {
         "status": "available",
-        "domain": msg["domain"],
+        "domain": domain,
         "commands": [
             {"command": name, **_describe(_entry_schema(name, entry))}
             for name, entry in sorted(registered.items())
             if name.startswith(prefix)
         ],
     }
+
+
+async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """Build an instance of each LLM API but ha-mcp's own; no tool is called.
+
+    Each instance is built for a ``conversation`` assistant with no device or
+    agent, for the admin who sent the command.
+    """
+    from homeassistant.helpers import llm
+
+    from .const import DOMAIN
+
+    llm_context = llm.LLMContext(
+        platform=DOMAIN,
+        context=msg["ha_mcp_context"],
+        language=hass.config.language,
+        assistant="conversation",
+        device_id=None,
+    )
+    apis = []
+    for api in llm.async_get_apis(hass):
+        if api.id.startswith(f"{DOMAIN}-"):
+            continue
+        row: dict[str, Any] = {"id": api.id, "name": api.name}
+        try:
+            instance = await llm.async_get_authorized_api_instance(api, llm_context)
+            row["tools"] = [
+                {
+                    "name": tool.name,
+                    "title": tool.title,
+                    "description": tool.description,
+                    "integration": tool.integration,
+                    "annotations": dataclasses.asdict(tool.annotations),
+                    **_describe(tool.parameters, instance.custom_serializer),
+                }
+                for tool in instance.tools
+            ]
+        except Exception as err:
+            # Another integration's code: its failure is this API's row, not the listing's.
+            _LOGGER.warning("LLM API %s cannot be listed", api.id, exc_info=True)
+            row["error"] = f"{type(err).__name__}: {err}"
+        apis.append(row)
+    return {"result": {"status": "available", "apis": apis}}
 
 
 def _defaults() -> dict[str, Any]:
@@ -197,7 +252,7 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
     async def units_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         return {"result": await statistics_metadata(hass, msg)}
 
-    def units_result(
+    def prepared_result(
         hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
     ) -> dict[str, Any]:
         return result
@@ -215,18 +270,19 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
         (
             {
                 vol.Required("type"): INTEGRATION_COMMAND,
-                vol.Required("domain"): str,
+                vol.Optional("domain"): str,
             },
             integration_commands,
             None,
         ),
+        ({vol.Required("type"): LLM_TOOLS_COMMAND}, prepared_result, _llm_apis),
         (
             {
                 vol.Required("type"): "ha_mcp_tools/statistics_units",
                 vol.Required("statistic_ids"): vol.All([str], vol.Length(min=1)),
                 vol.Required("units"): dict,
             },
-            units_result,
+            prepared_result,
             units_prep,
         ),
     ]
