@@ -416,9 +416,8 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
       <div class="scroll-spacer" aria-hidden="true"></div>
     </div>
 
-    <section class="mt-12" aria-labelledby="demo-server-heading">
-      <h2 id="demo-server-heading" class="text-xl font-semibold text-white">Try the demo Home Assistant</h2>
-      <p>Choose Docker or uvx (Python) above. Use <code>https://ha-mcp-demo-server.qc-h.net</code> for the Home Assistant URL and <code>demo</code> for the token. For a walkthrough, choose your platform.</p>
+    <section class="mt-12" aria-labelledby="platform-guides-heading">
+      <h2 id="platform-guides-heading" class="text-xl font-semibold text-white">Setup guides by platform</h2>
       <!-- easy-* ids kept for external #easy-<os> links -->
       <ul class="flex gap-4">
         <li id="easy-macos"><a href={withBase('/guide-macos')} class="underline">macOS</a></li>
