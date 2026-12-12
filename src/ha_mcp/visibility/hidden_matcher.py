@@ -16,9 +16,11 @@ judged with and without that tail.
 A hidden entity's friendly name counts in output too, as a phrase of its own
 (``Front Door Lock Battery | 87``), so that a list of names and states is
 refused like a list of ids. A name does not count where it is, or is part of, a
-visible entity's, a device's or an area's name: a lock named after its device
-would otherwise close every listing of that device. A name of a single word
-("Home") is not scanned for, as it cannot be told from ordinary text. A state alone (``87``) names nothing.
+visible entity's, a device's or an area's name or a config entry's title: a
+lock named after its device would otherwise close every listing of that
+device. A name of a single word ("Home") is not scanned for, as it cannot be
+told from ordinary text, nor is the product's name, "Home Assistant", which
+Core gives its conversation agent. A state alone (``87``) names nothing.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from .identifier_aliases import IdentifierAliases
 _WORD = frozenset(string.ascii_letters + string.digits + "_")
 _ESCAPE_TAIL = re.compile(r"[bfnrt]|u[0-9a-f]{4}")
 _ESCAPE_BEFORE = re.compile(r"\\(?:[bfnrt]|u[0-9a-f]{4})\Z", re.IGNORECASE)
+_PRODUCT_NAME = ["home", "assistant"]
 
 
 def iter_strings(value: Any) -> Any:
@@ -114,12 +117,16 @@ def _typed_forms(text: str) -> set[str]:
     return _name_forms(text) | _name_forms(_read_back(text))
 
 
+def _ordinary_text(name: str) -> bool:
+    """Whether ``name`` is a single word or the product's name."""
+    return len(words := name.lower().split()) < 2 or words == _PRODUCT_NAME
+
+
 def _scanned_names(
     hidden: set[str], names: Mapping[str, str], places: Iterable[str]
 ) -> dict[str, tuple[str, ...]]:
-    """The hidden entities' names of several words, each with the visible
-    names that contain it. A single word ("Home") cannot be told from
-    ordinary text."""
+    """The hidden entities' names that can be told from ordinary text, each
+    with the visible names that contain it."""
     visible = {
         form
         for name in [n for e, n in names.items() if e not in hidden] + list(places)
@@ -129,7 +136,7 @@ def _scanned_names(
     return {
         form: tuple(v for v in visible if form in v) if form in everything else ()
         for entity_id in hidden
-        if len((name := names.get(entity_id, "")).split()) > 1
+        if not _ordinary_text(name := names.get(entity_id, ""))
         for form in _name_forms(name)
     }
 

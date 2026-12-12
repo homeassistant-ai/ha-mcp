@@ -25,13 +25,13 @@ from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.persistence import VISIBILITY_FILENAME, save_visibility_config
 
 from .._tool_errors import error_body
-from .._visibility_core import error_code, unreached_call_next
 from ._chained_enforcement import (
     _ChainedEnforcement,
     _returns,
     make_context,
     text_result,
 )
+from ._visibility_core import error_code, unreached_call_next
 
 _ENFORCEMENT_LOGGER = "ha_mcp.visibility.enforcement"
 

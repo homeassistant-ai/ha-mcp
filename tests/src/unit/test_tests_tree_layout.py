@@ -164,9 +164,152 @@ UNIT_DIR = "tests/src/unit"
 # folders and what they hold are listed in tests/AGENTS.md ("Where a Unit Test
 # Goes").
 FOLDER_PREFIXES = {
+    "apps": (
+        "test_addon_connection_hints",
+        "test_supervisor_write_no_answer",
+        "test_tools_addons_",
+    ),
+    "automation": (
+        "test_automation_",
+        "test_blueprint_",
+        "test_component_automation_",
+        "test_ha_manage_blueprints_",
+        "test_take_control_of_blueprint",
+        "test_tools_config_automations",
+        "test_tools_config_scene",
+        "test_tools_config_script",
+        "test_tools_traces",
+    ),
     "backup": ("test_backup_", "test_auto_backup_", "test_entity_backup"),
     "dashboard": ("test_dashboard_", "test_card_", "test_custom_card_"),
+    "e2e_harness": (
+        "test_doomed_run",
+        "test_e2e_",
+        "test_haos_",
+        "test_llm_api_probe",
+        "test_logger_seed",
+        "test_marketplace_token_injection",
+        "test_recorder_seed",
+        "test_streamable_http_parser",
+    ),
+    "embedded": (
+        "test_config_embedded_",
+        "test_dependency_diagnostics",
+        "test_embedded_",
+        "test_ha_restart_embedded",
+        "test_loopback_url",
+        "test_server_access_switch",
+        "test_server_credentials",
+        "test_version_embedded",
+    ),
+    "files": (
+        "test_caller_token_",
+        "test_custom_component_deny_",
+        "test_custom_component_file",
+        "test_custom_component_package_",
+        "test_custom_component_path_",
+        "test_custom_component_read_",
+        "test_custom_component_volume_",
+        "test_filesystem_",
+        "test_ha_write_file_",
+        "test_tools_entry_",
+        "test_tools_filesystem",
+        "test_yaml_config_",
+        "test_yaml_edit_",
+        "test_yaml_find_",
+        "test_yaml_read_",
+        "test_yaml_reload_",
+        "test_yaml_roundtrip",
+        "test_yaml_rt_",
+        "test_yaml_themes",
+        "test_yaml_whole_file_",
+    ),
+    "helpers": ("test_helper_", "test_remove_helper"),
+    "history": (
+        "test_component_recorder_",
+        "test_history_",
+        "test_recorder_native_",
+        "test_recorder_review_",
+        "test_statistic_types_",
+        "test_statistics_units",
+        "test_tools_history",
+    ),
+    "integrations": (
+        "test_component_integration_",
+        "test_flow_step_",
+        "test_integration_",
+        "test_options_restore_",
+        "test_rest_client_get_config_entry",
+        "test_tools_integrations_",
+    ),
+    "oauth": (
+        "test_component_oauth_",
+        "test_consent_form_",
+        "test_iss_stamp",
+        "test_oauth_",
+        "test_oidc_",
+        "test_readonly_oauth_",
+    ),
+    "radio": ("test_radio_",),
+    "redaction": ("test_redaction",),
+    "registry": (
+        "test_device_",
+        "test_entity_registry_",
+        "test_ha_get_entity_",
+        "test_label_area_",
+        "test_label_set_",
+        "test_remove_entity_",
+        "test_tools_entities",
+    ),
+    "search": (
+        "test_component_search_schema",
+        "test_component_ws_search_",
+        "test_deep_search_",
+        "test_ha_search_",
+    ),
+    "server": (
+        "test_browser_landing",
+        "test_graceful_shutdown",
+        "test_healthz",
+        "test_http_",
+        "test_ipv6_lan_guard",
+        "test_is_running_in_container",
+        "test_listen_sockets",
+        "test_log_settings_url",
+        "test_mcp_client_context",
+        "test_no_mcp_protocol_logging",
+        "test_readonly_endpoint",
+        "test_server_",
+        "test_tool_catalog_endpoints",
+        "test_transport_security",
+        "test_warn_default_path_",
+    ),
+    "tool_search": (
+        "test_categorized_",
+        "test_ha_search_tools",
+        "test_llm_api_search",
+        "test_search_compact_",
+        "test_search_pinned_",
+        "test_tool_search_",
+    ),
     "webhook_proxy": ("test_webhook_proxy_",),
+}
+# A test of these names starts like the folder's tests but has another subject.
+NOT_IN_FOLDER = {
+    # The no-component route on an app or standalone server, not only embedded.
+    "embedded": ("test_embedded_no_fallback",),
+    # The settings page stays at the top level.
+    "oauth": ("test_oidc_settings_ui",),
+    # Tool search (ha_search_tools) is a different feature from ha_search.
+    "search": ("test_ha_search_tools",),
+    "server": (
+        # The in-process server's, in embedded/.
+        "test_server_access_switch",
+        "test_server_credentials",
+        # An ast-grep rule for tests, and the settings page's script.
+        "test_server_answer_rule",
+        "test_server_prefs_seed",
+    ),
 }
 # A script named in a command, such as ["python", "scripts/x.py"]. Home
 # Assistant's own scripts/ config folder holds YAML, so YAML is left out.
@@ -174,12 +317,12 @@ _SCRIPT_ARGUMENT = re.compile(r"^scripts/[\w./-]+\.(py|sh|mjs|js)$")
 _ROOT_NAME = re.compile(r"ROOT|REPO", re.IGNORECASE)
 
 
+def _unit_files() -> list[str]:
+    return [path for path in _tracked_files(UNIT_DIR) if path.endswith(".py")]
+
+
 def _top_level_unit_files() -> list[str]:
-    return [
-        path
-        for path in _tracked_files(UNIT_DIR)
-        if path.endswith(".py") and "/" not in path[len(UNIT_DIR) + 1 :]
-    ]
+    return [path for path in _unit_files() if "/" not in path[len(UNIT_DIR) + 1 :]]
 
 
 def test_a_test_named_for_a_feature_folder_is_in_it() -> None:
@@ -193,6 +336,7 @@ def test_a_test_named_for_a_feature_folder_is_in_it() -> None:
         for path in _top_level_unit_files()
         for folder, prefixes in FOLDER_PREFIXES.items()
         if Path(path).name.startswith(prefixes)
+        and not Path(path).name.startswith(NOT_IN_FOLDER.get(folder, ()))
     }
     assert misplaced == {}
 
@@ -215,7 +359,7 @@ def _reaches_ci_files(source: str) -> list[str]:
             # scripts.x, or a helper of the ci/ folder
             top = node.module.split(".")[0]
             if (node.level == 0 and top == "scripts") or (
-                node.level == 1 and top == "ci"
+                node.level >= 1 and top == "ci"
             ):
                 found.append(f"from {'.' * node.level}{node.module} import")
         elif isinstance(node, ast.Import):
@@ -253,7 +397,7 @@ def _reaches_ci_files(source: str) -> list[str]:
     return found
 
 
-def test_no_unsorted_test_reaches_into_scripts_or_github() -> None:
+def test_no_test_outside_ci_reaches_into_scripts_or_github() -> None:
     """A commit that changes only scripts/ or .github/ runs only
     tests/src/unit/ci/ in the commit hook, so a test of those files outside
     ci/ does not run there.
@@ -262,7 +406,10 @@ def test_no_unsorted_test_reaches_into_scripts_or_github() -> None:
     """
     reaching = {
         Path(path).name: found
-        for path in _top_level_unit_files()
-        if (found := _reaches_ci_files((REPOSITORY / path).read_text(encoding="utf-8")))
+        for path in _unit_files()
+        if not path.startswith(f"{UNIT_DIR}/ci/")
+        and (
+            found := _reaches_ci_files((REPOSITORY / path).read_text(encoding="utf-8"))
+        )
     }
     assert reaching == {}

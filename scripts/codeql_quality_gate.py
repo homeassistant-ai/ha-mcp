@@ -158,7 +158,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
     ),
     (
         "py/ineffectual-statement",
-        "tests/src/unit/test_ha_search_dashboard_leg_failure.py",
+        "tests/src/unit/search/test_ha_search_dashboard_leg_failure.py",
         "This statement has no effect",
         "await call",
         (
@@ -666,7 +666,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
     ),
     (
         "py/incomplete-url-substring-sanitization",
-        "tests/src/unit/test_browser_landing.py",
+        "tests/src/unit/server/test_browser_landing.py",
         "may be at an arbitrary position",
         "",
         (
@@ -676,7 +676,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
     ),
     (
         "py/incomplete-url-substring-sanitization",
-        "tests/src/unit/test_oauth_legacy_views.py",
+        "tests/src/unit/oauth/test_oauth_legacy_views.py",
         "may be at an arbitrary position",
         "",
         (

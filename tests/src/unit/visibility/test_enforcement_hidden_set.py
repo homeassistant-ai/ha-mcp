@@ -40,13 +40,13 @@ from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing
 from .._component_frames import frames, pooled
 from .._deep_search_core import automation, load_automations
 from .._search_routing import SEARCH, routes
-from .._visibility_core import enforce_hiding, error_code, unreached_call_next
 from ._chained_enforcement import (
     _ChainedEnforcement,
     _returns,
     make_context,
     text_result,
 )
+from ._visibility_core import enforce_hiding, error_code, unreached_call_next
 
 
 @pytest.fixture(autouse=True)
@@ -575,6 +575,39 @@ class TestHiddenNames:
         matcher = await self._hiding(hass, core_client, set_config, "zone.home", "Home")
 
         assert not matcher.embeds("Home Assistant is restarting")
+
+    async def test_an_allowlist_does_not_close_every_result_naming_home_assistant(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        set_config: Callable[..., VisibilityConfig],
+    ) -> None:
+        """Core names its conversation agent "Home Assistant" and an allowlist
+        hides it; that must not close every result naming Home Assistant
+        (#3377)."""
+        assert await async_setup_component(hass, "homeassistant", {})
+        assert await async_setup_component(hass, "conversation", {})
+        hass.states.async_set("sensor.power", "100")
+        set_config(enabled=True, enforce=True, allow_entity_ids=["sensor.power"])
+
+        matcher = await active_hidden_matcher(core_client)
+
+        assert matcher is not None
+        assert matcher.exact("conversation.home_assistant")
+        assert not matcher.embeds("Install it and restart Home Assistant.")
+
+    async def test_a_longer_name_starting_with_home_assistant_is_scanned_for(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        set_config: Callable[..., VisibilityConfig],
+    ) -> None:
+        """Only the product's name itself is not looked for."""
+        matcher = await self._hiding(
+            hass, core_client, set_config, "update.core", "Home Assistant Core Update"
+        )
+
+        assert matcher.embeds("Home Assistant Core Update | on")
 
     @pytest.mark.parametrize("query", ["Überwachung Batterie", "überwachung batterie"])
     async def test_name_the_caller_typed_is_not_a_leak_when_repeated(
