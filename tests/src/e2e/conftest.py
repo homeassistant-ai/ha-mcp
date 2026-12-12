@@ -22,6 +22,7 @@ import http.server
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -104,6 +105,28 @@ from test_constants import TEST_TOKEN
 # Configure logging for tests
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Build the checkout once before workers stage it in a VM or container."""
+    if hasattr(session.config, "workerinput") or session.config.option.collectonly:
+        return
+    if os.environ.get("HAOS_TEST_IMAGE_PATH") or not os.environ.get(
+        "HA_MCP_TEST_COMPONENT"
+    ):
+        root = Path(__file__).resolve().parents[3]
+        subprocess.run(
+            [
+                sys.executable,
+                "scripts/bundle_component.py",
+                "--check",
+                "--archives",
+                "build",
+            ],
+            cwd=root,
+            check=True,
+        )
 
 
 @pytest.fixture(scope="session")
@@ -191,7 +214,7 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
         inaddon = is_haos_inaddon_mode()
         haos_embedded = is_haos_embedded_mode()
         haos_stdio = is_haos_stdio_mode()
-        image_path = _prepare_haos_image(
+        image_path, token_error = _prepare_haos_image(
             base_image_path, inaddon, haos_embedded, haos_stdio
         )
         with boot_haos_qemu(image_path) as base_url:
@@ -233,6 +256,7 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
                     # to match the container embedded backend's key so mcp_client's
                     # HTTP-transport branch is shared.
                     "embedded_webhook_url": embedded_webhook_url,
+                    "embedded_token_error": token_error,
                 }
             finally:
                 _dump_haos_session_logs(base_url, token, inaddon)
@@ -254,8 +278,7 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
     logger.info("🐳 Creating Home Assistant container with testcontainers...")
 
     # Embedded backend (#1527): install the in-process MCP server integration
-    # into this same testcontainer and drive it over its ingress webhook. The
-    # wheel name is captured here and consumed by the entrypoint preinstall below.
+    # into this same testcontainer and drive it over its ingress webhook.
     embedded = _is_embedded_backend_selected()
     # The staged config can hold an injected GITHUB_TOKEN (see
     # ``_prepare_testcontainer_config``), and staging itself can fail partway.
@@ -265,11 +288,9 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
     # Assistant, so the bind mount is released before the directory goes away.
     temp_dir = Path(tempfile.mkdtemp(prefix="ha_e2e_test_"))
     request.addfinalizer(partial(shutil.rmtree, temp_dir, ignore_errors=True))
-    config_path, local_blueprint, embedded_wheel_name = _prepare_testcontainer_config(
-        embedded, temp_dir
-    )
+    config_path, local_blueprint = _prepare_testcontainer_config(embedded, temp_dir)
 
-    container = _build_ha_testcontainer(config_path, embedded, embedded_wheel_name)
+    container = _build_ha_testcontainer(config_path, embedded)
 
     with container:
         # Readiness-gate budgets for the testcontainer path. Defined at

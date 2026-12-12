@@ -1,5 +1,8 @@
 [build-system]
-requires = ["uv_build>=0.12.17,<0.14"]
+requires = [
+    # renovate: datasource=github-releases depName=astral-sh/uv
+    "uv_build==0.13.8",
+]
 build-backend = "uv_build"
 
 [project]
@@ -7,9 +10,8 @@ name = "ha-mcp"
 version = "9.5.0"
 description = "Configure and automate Home Assistant with Claude, ChatGPT, and other AI assistants."
 readme = "README.md"
-# Upper bound widened to <3.15 so the package installs on Home Assistant's
-# interpreter when run in-process by the ha_mcp_tools component (HA
-# core-2026.7 ships Python 3.14).
+# Home Assistant's interpreter: the ha_mcp_tools component runs this code
+# in-process (HA core-2026.7 ships Python 3.14).
 requires-python = ">=3.14,<3.15"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -88,63 +90,14 @@ dependencies = [
     # (Core and other integrations install it), so what keeps us off it is the
     # vendored import path, not the absence of this line — and the embedded no-stomp e2e guard is
     # what proves no install of ours ever replaces the shared copy.
-    # Range (not a hard pin) so the resolver can satisfy Home Assistant's own
-    # cryptography constraint when ha-mcp is installed into the HA venv for
-    # in-process embedding (HA 2026.6 pins cryptography==48.0.0, 2026.7 pins
-    # 48.0.1 — the floor must admit every supported core's pin; live-found on
-    # the embedded e2e lane against the HA 2026.6.4 image).
+    # Range (not a hard pin): the in-process server uses the copy Home
+    # Assistant ships, so the range must admit every supported Core's pin
+    # (HA 2026.6 pins cryptography==48.0.0, 2026.7 pins 48.0.1).
     # Only the vendored fastmcp and mcp trees import cryptography; our own code does not.
     "cryptography>=48.0.0,<51",
     "pydantic-monty==0.0.18",
     "tzdata>=2024.1",
     "packaging>=24.0",
-    # Never newer than the image of Core CAPS_CORE ships (the newest release, a
-    # beta while one is out): Home Assistant installs this package with uv's
-    # eager --upgrade, in place, under the modules it has already imported
-    # (#3335). scripts/sync_ha_image_caps.py rewrites everything between the
-    # markers when Renovate moves CAPS_CORE.
-    # ha-image-caps:start
-    "annotated-types<=0.8.0",
-    "authlib<=1.9.11",
-    "cachetools<=7.3.6",
-    "certifi<=2026.11.20",
-    "click<=8.1.8; sys_platform != 'emscripten'",
-    "colorama<=0.4.6; sys_platform != 'emscripten' and sys_platform == 'win32'",
-    "dnspython<=2.9.2",
-    "docstring-parser<=0.18.0",
-    "idna<=3.21",
-    "jaraco-classes<=3.4.0",
-    "jaraco-context<=6.1.2",
-    "jaraco-functools<=4.6.0",
-    "jeepney<=0.9.0; sys_platform == 'linux'",
-    "joserfc<=1.8.0",
-    "jsonschema<=4.26.0",
-    "jsonschema-specifications<=2025.9.1",
-    "keyring<=25.7.0",
-    "markdown-it-py<=4.3.0",
-    "mdurl<=0.1.2",
-    "more-itertools<=11.2.1",
-    "opentelemetry-api<=1.46.1",
-    "packaging<=26.4",
-    "platformdirs<=4.14.10",
-    "psutil<=7.2.2",
-    "pycparser<=3.12; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'",
-    "pydantic-settings<=2.16.4",
-    "pygments<=2.21.0",
-    "python-dotenv<=1.2.4",
-    "python-multipart<=0.0.34",
-    "referencing<=0.37.0",
-    "rich<=15.0.0",
-    "rpds-py<=2026.9.1",
-    "secretstorage<=3.5.0; sys_platform == 'linux'",
-    "socksio<=1.0.0",
-    "sse-starlette<=3.7.1",
-    "starlette<=1.10.0",
-    "typing-extensions<=4.16.0",
-    "typing-inspection<=0.4.5",
-    "tzdata<=2026.6",
-    "uvicorn<=0.56.0; sys_platform != 'emscripten'",
-    # ha-image-caps:end
 ]
 
 [project.urls]
@@ -203,6 +156,12 @@ explicit_package_bases = true
 # Keep the field types on a model's __init__; the plugin's default types
 # every argument as Any.
 init_typed = true
+
+# The private copies are generated from the checked standalone sources and
+# wheel packages. They exist in the extracted bundle only at runtime.
+[[tool.mypy.overrides]]
+module = ["custom_components.ha_mcp_tools._bundled.*"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # Vendored websockets: upstream's typing, not ours to check. follow_imports
@@ -439,14 +398,14 @@ markers = [
     "zone: zone management tests",
     "group: entity group management tests",
     "hacs: Marketplace (store tools) tests",
-    "update_path: component (stable tag + working tree) x new-server in-process update-path e2e (dedicated lane; runs only with E2E_UPDATE_PATH=1; #1783/#1785)",
+    "update_path: released component replaced by the working tree's, then a Core restart (dedicated lane; runs only with E2E_UPDATE_PATH=1; #1783/#1785)",
     "core: core tool tests (state, service, bulk control, history, templates)",
     "config: configuration management tests (helpers, labels)",
     "filesystem: filesystem access tools tests",
     "haos_only: skip unless HAOS_TEST_IMAGE_PATH is set (HAOS-QEMU backend required; #1281)",
     "beta_haos_only: beta HAOS image lanes with Supervisor/Core version expectations configured",
     "container_only: skip when HAOS backend is active (testcontainer-specific behavior; #1281)",
-    "embedded_only: only the embedded testcontainer backend (E2E_BACKEND=embedded), the one lane that installs ha-mcp into the HA image (#2245)",
+    "embedded_only: only the embedded testcontainer backend (E2E_BACKEND=embedded), the one lane whose session Core runs the in-process server (#2245)",
     "external_only: in-process-server tiers only - skip for inaddon, stdio, container-embedded, and HAOS-embedded servers; #1349, #1527, #2233",
     "inaddon_only: HAOS inaddon mode only - exercises is_running_in_addon()=True paths; #1349",
     "haos_stdio_only: HAOS stdio mode only - exercises the installed ha-mcp command over a real stdio subprocess transport; #2233",
@@ -546,7 +505,7 @@ dev = [
     "pytest-rerunfailures>=15.0",
     # Real voluptuous-openapi for the embedded e2e LLM-API test: it converts
     # the REAL tool-schema catalog exactly like llm_api.py does at runtime.
-    # Core does not ship it; the component manifest is what installs it.
+    # Core does not ship it; the component loads its bundled copy.
     # aiohttp, voluptuous and probatio (what Core converts with) come with
     # homeassistant above.
     "voluptuous-openapi>=0.4.1",
@@ -619,18 +578,16 @@ hamcp-test-env = { path = "tests/test-env", editable = true }
 # Semantic versioning configuration
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]
-# The ha_mcp_tools component shares the server's version and pins the server
-# build it ships with, and the server's file and YAML tools need the component
-# of its own release, so each release commit stamps all four below as well as
-# project.version (#2427).
+# Stamp the component and server together before building the release ZIP.
 version_variables = [
     "custom_components/ha_mcp_tools/manifest.json:version",
-    "custom_components/ha_mcp_tools/manifest.json:ha-mcp",
     "custom_components/ha_mcp_tools/const.py:COMPONENT_VERSION",
     "src/ha_mcp/tools/tools_filesystem.py:MIN_COMPONENT_VERSION",
 ]
 build_command = """
-pip install uv && uv lock
+pip install uv && uv lock &&
+uv run --no-project --python 3.14 --with packaging --with pyyaml python scripts/bundle_component.py --check --archives build &&
+uv run --no-project --python 3.14 --with packaging --with pyyaml python scripts/bundle_component.py --check --archives verify --zip ha_mcp_tools.zip &&
 git add uv.lock
 """
 

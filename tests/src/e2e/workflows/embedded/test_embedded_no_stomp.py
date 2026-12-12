@@ -1,92 +1,26 @@
-"""The embedded install must never replace a package the Home Assistant image ships.
-
-Home Assistant installs the component's ``ha-mcp`` pin with uv's eager
-``--upgrade`` into the image's own site-packages, so every package ha-mcp
-admits a newer version of is replaced in place, under the modules Home
-Assistant has already imported. With uvicorn 0.55 imported by Core's ``mcp``
-integrations and 0.56 written over it, the in-process server closed every
-connection without a response (#3335); an interrupted replacement can also
-leave a package torn between two releases (#2135/#2146, ``websockets``).
-
-ha-mcp therefore admits nothing newer than the image ships: Core's exact
-(``==``) pins in ``package_constraints.txt`` hold those packages, and
-``scripts/sync_ha_image_caps.py`` caps every other one the image ships at the
-versions of Core ``CAPS_CORE``, the newest release (a beta while one is out).
-The preinstall is eager, as Home Assistant's is, so a missing cap shows here as
-a replaced package:
-
-- **Replacements** of any package the image shipped fail, upgrades and
-  downgrades alike. The one exception is a lane on an older Core than
-  ``CAPS_CORE`` (stable while the caps follow a beta): there a move to
-  exactly what that Core's image ships is expected. Caps that follow an older
-  Core than the lane fail: the caps went stale.
-- **Removals** are never legitimate.
-- **Additions** of a package Home Assistant governs (its constraints or
-  ``requirements_all.txt``) but the image does not ship are legitimate only
-  within HA's pin or constraint, the version HA's own requirement processing
-  would pick.
-"""
+"""Installing the embedded component must preserve the image's installed packages."""
 
 from __future__ import annotations
 
-import json
-import os
-import re
-import sys
 from pathlib import Path
 from typing import Any
 
-import docker
 import pytest
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
-from packaging.version import Version
-from test_constants import HA_TEST_IMAGE
 
 from ..._conftest_embedded import (
-    EMBEDDED_FREEZE_AFTER,
     EMBEDDED_FREEZE_BEFORE,
     EMBEDDED_HA_CONSTRAINTS_COPY,
+    _embedded_initialize_ok,
 )
 
-# The freeze snapshots exist only where the entrypoint installs ha-mcp into
-# the HA image: the embedded testcontainer lane. Collection-time marker
+# The freeze snapshots exist only where the session Core runs the in-process
+# server: the embedded testcontainer lane. Collection-time marker
 # rather than a runtime skip, so the mass-skip ceiling accounts for these
 # (the ``embedded_only`` gate lives in conftest's collection hook; #2245).
 pytestmark = pytest.mark.embedded_only
-
-
-def _component_constant(name: str) -> str:
-    """Read a string constant out of the component's const.py by source.
-
-    Deliberately NOT an import: importing anything under
-    ``custom_components.ha_mcp_tools`` runs the package __init__, which
-    imports ``homeassistant`` — absent from the e2e runner's environment,
-    so the import would break COLLECTION of this whole suite. Reading the
-    source still fails loudly if the constant is renamed, which is the
-    property an inlined literal would lose.
-    """
-    source = (_REPO_ROOT / "custom_components" / "ha_mcp_tools" / "const.py").read_text(
-        encoding="utf-8"
-    )
-    match = re.search(rf'^{name} = "([^"]+)"', source, re.MULTILINE)
-    assert match, f"{name} is gone from const.py — update this guard"
-    return match.group(1)
-
-
-_REPO_ROOT = Path(__file__).resolve().parents[5]
-sys.path.insert(0, str(_REPO_ROOT / "scripts"))
-
-import sync_ha_image_caps as image_caps  # noqa: E402
-
-DATA_LAST_PIP_SPEC = _component_constant("DATA_LAST_PIP_SPEC")
-
-
-def _canonical(name: str) -> str:
-    # pip prints the metadata name (``jaraco.classes``); the caps are keyed
-    # by the normalized one (``jaraco-classes``).
-    return canonicalize_name(name.strip())
 
 
 def parse_freeze(text: str) -> dict[str, str]:
@@ -102,7 +36,7 @@ def parse_freeze(text: str) -> dict[str, str]:
         if not line or line.startswith("#"):
             continue
         name, sep, version = line.partition("==")
-        packages[_canonical(name)] = version.strip() if sep else line
+        packages[canonicalize_name(name.strip())] = version.strip() if sep else line
     return packages
 
 
@@ -117,16 +51,13 @@ def _parse_requirement_specs(text: str) -> dict[str, SpecifierSet]:
             requirement = Requirement(line)
         except InvalidRequirement:
             continue
-        name = _canonical(requirement.name)
+        name = canonicalize_name(requirement.name)
         specs[name] = specs.get(name, SpecifierSet()) & requirement.specifier
     return specs
 
 
 # The image's own copies of Core's integration requirements and constraints.
 _IMAGE_REQUIREMENTS_ALL = "/usr/src/homeassistant/requirements_all.txt"
-_IMAGE_PACKAGE_CONSTRAINTS = (
-    "/usr/src/homeassistant/homeassistant/package_constraints.txt"
-)
 
 
 def _governed_specs(config_path: Path, container: Any) -> dict[str, SpecifierSet]:
@@ -154,87 +85,17 @@ def _governed_specs(config_path: Path, container: Any) -> dict[str, SpecifierSet
     return specs
 
 
-def _expected_replacements() -> dict[str, str]:
-    """``{package: version}`` the install may move the lane's image to."""
-    caps = image_caps.pyproject_caps(
-        (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    try:
-        expected = image_caps.allowed_replacements(
-            image_caps.CAPS_CORE, HA_TEST_IMAGE.rsplit(":", 1)[-1], caps
-        )
-    except image_caps.StaleCapsError as err:
-        raise AssertionError(str(err)) from None
-    if expected:
-        # A cap can drag along a package the caps' Core holds exactly, which
-        # this older Core's constraints do not hold.
-        expected |= _caps_core_pins()
-    return expected
-
-
-_IMAGE_DISTS = (
-    "import importlib.metadata as m, json, sys; json.dump({d.metadata['Name']: "
-    "[d.version, d.requires or []] for d in m.distributions()}, sys.stdout)"
-)
-
-
-def _caps_core_pins() -> dict[str, str]:
-    """``{package: version}`` that Core ``CAPS_CORE`` holds exactly: its exact
-    pins and what those pin exactly in turn (image_caps.held_exactly).
-
-    Read from that Core's own image in a container this test runs, not
-    downloaded in the test body (tests/AGENTS.md rule 6).
-    """
-    image = f"ghcr.io/home-assistant/home-assistant:{image_caps.CAPS_CORE}"
-    client = docker.from_env()
-    constraints = client.containers.run(
-        image, [_IMAGE_PACKAGE_CONSTRAINTS], entrypoint="cat", remove=True
-    )
-    pinned = {
-        name: spec.version
-        for name, specs in _parse_requirement_specs(constraints.decode()).items()
-        for spec in specs
-        if spec.operator in {"==", "==="}
-    }
-    dists = {
-        canonicalize_name(name): found
-        for name, found in json.loads(
-            client.containers.run(
-                image, ["-c", _IMAGE_DISTS], entrypoint="python3", remove=True
-            )
-        ).items()
-    }
-    held = image_caps.held_exactly(pinned, dists, lambda name, _v: dists[name][1])
-    return pinned | {name: dists[name][0] for name in held}
-
-
 def assert_image_packages_kept(
     before: dict[str, str],
     after: dict[str, str],
     governed: dict[str, SpecifierSet],
     context: str,
-    expected: dict[str, str],
 ) -> None:
-    changed = {
+    replaced = {
         name: (version, after[name])
         for name, version in before.items()
         if name in after and after[name] != version
     }
-    moved_to_caps = {
-        name: (old, new)
-        for name, (old, new) in changed.items()
-        if name in expected and Version(expected[name]) == Version(new)
-    }
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if moved_to_caps and summary:
-        # The lane runs an older Core than the caps follow (stable during a
-        # beta): these are the caps' image's versions. In the run's summary,
-        # since pytest drops a passing test's output.
-        with open(summary, "a", encoding="utf-8") as out:
-            out.write(
-                f"no-stomp guard [{context}]: moved to the caps' Core: {moved_to_caps}\n"
-            )
-    replaced = {n: c for n, c in changed.items() if n not in moved_to_caps}
     removed = sorted(name for name in before if name not in after)
     assert not removed, (
         f"[{context}] packages present before the install are GONE after it: "
@@ -243,10 +104,7 @@ def assert_image_packages_kept(
     )
     assert not replaced, (
         f"[{context}] the install replaced packages the Home Assistant image "
-        f"ships: {replaced}. Home Assistant's own install would replace them "
-        "in place under the modules it has loaded (#3335, #2135/#2146): run "
-        "scripts/sync_ha_image_caps.py, or vendor a package ha-mcp needs "
-        "newer than Home Assistant ships."
+        f"ships: {replaced}."
     )
     # ADDED packages matter too: `replaced` is built from before.items() and
     # is blind to a governed package the install PULLS IN fresh. HA's own
@@ -264,53 +122,10 @@ def assert_image_packages_kept(
     )
 
 
-def test_embedded_preinstall_replaces_nothing_the_image_ships(
+def test_component_install_preserves_every_image_package(
     ha_container_with_fresh_config,
 ):
-    info = ha_container_with_fresh_config
-
-    config_path = Path(info["config_path"])
-    before_file = config_path / EMBEDDED_FREEZE_BEFORE
-    after_file = config_path / EMBEDDED_FREEZE_AFTER
-    # The entrypoint chain writes these before /init; a booted HA (which
-    # the session fixture guarantees) means they must exist.
-    assert before_file.is_file(), f"missing preinstall snapshot {before_file}"
-    assert after_file.is_file(), f"missing postinstall snapshot {after_file}"
-
-    before = parse_freeze(before_file.read_text(encoding="utf-8"))
-    after = parse_freeze(after_file.read_text(encoding="utf-8"))
-    assert before, "empty pip freeze snapshot — entrypoint capture broke"
-    # The bracketed install must have actually DONE something, or the guard
-    # is green while proving nothing (e.g. the install moved outside the
-    # freeze bracket): the wheel adds ha-mcp itself plus its tree.
-    added = set(after) - set(before)
-    assert "ha-mcp" in added or "ha-mcp-dev" in added, (
-        f"the preinstall added no ha-mcp distribution (added: {sorted(added)[:10]}"
-        " ...) — the freeze bracket no longer surrounds the wheel install"
-    )
-
-    assert_image_packages_kept(
-        before,
-        after,
-        _governed_specs(config_path, info["container"]),
-        context="entrypoint preinstall",
-        expected=_expected_replacements(),
-    )
-
-
-def test_embedded_runtime_install_replaces_nothing_the_image_ships(
-    ha_container_with_fresh_config,
-):
-    """The RUNTIME install path is guarded too, not just the preinstall.
-
-    The component's bring-up runs its own force-install inside the live HA
-    (the path that carried the eager --upgrade bug the review caught: the
-    preinstall bracket alone would have stayed green while the runtime
-    install replaced HA's websockets). By the time any test runs, the
-    session fixture guarantees that bring-up completed — so a live
-    ``pip list`` from the container compared against the pre-install
-    snapshot covers everything every install path did.
-    """
+    """Check the running server after Home Assistant processed its manifest."""
     info = ha_container_with_fresh_config
 
     config_path = Path(info["config_path"])
@@ -326,64 +141,17 @@ def test_embedded_runtime_install_replaces_nothing_the_image_ships(
     output = (result.output or b"").decode("utf-8", "replace")
     assert result.exit_code == 0, f"in-container pip list failed: {output[:500]}"
     runtime = parse_freeze(output)
-    assert "ha-mcp" in runtime or "ha-mcp-dev" in runtime, (
-        "ha-mcp missing from the live container environment — the bring-up "
-        "never installed the server at all"
+    assert _embedded_initialize_ok(info["embedded_webhook_url"]), (
+        "the embedded server did not answer MCP initialize after installation"
     )
-    # POSITIVE marker that the runtime force-install actually executed.
-    # Without it this guard passes vacuously whenever bring-up takes the
-    # fast path or defers mutations: ha-mcp is in the live `pip list`
-    # either way (the entrypoint preinstalled it), so the before/after diff
-    # would be empty and the test would be green having exercised nothing.
-    #
-    # The marker is the STORED spec rather than the bring-up log line: HA
-    # rotates home-assistant.log on every start, and the session container
-    # is restarted by other tests long before this one runs, so the log is
-    # not durable evidence. `last_pip_spec` is, and it is written by
-    # exactly one branch — `_store_installed_spec()` runs only when the
-    # stored spec DIFFERS from the target, which the fast path (entered
-    # only when they are equal) can never satisfy. The conftest seeds the
-    # entry with no `last_pip_spec` at all, so its presence here means the
-    # component ran its own force-install inside the live HA.
-    entries = json.loads(
-        (config_path / ".storage" / "core.config_entries").read_text(encoding="utf-8")
-    )
-    server_entries = [
-        entry
-        for entry in entries["data"]["entries"]
-        if entry.get("data", {}).get("entry_type") == "server"
-    ]
-    assert len(server_entries) == 1, (
-        f"expected exactly one in-process server config entry, got "
-        f"{len(server_entries)} — the conftest seeding changed"
-    )
-    assert server_entries[0]["data"].get(DATA_LAST_PIP_SPEC), (
-        "the component's force-install never ran (no last_pip_spec recorded "
-        "on the server config entry), so this guard exercised no runtime "
-        "install — if bring-up now takes the fast path by design, this test "
-        "needs a new way to reach the install path rather than being allowed "
-        "to pass vacuously"
-    )
-
+    if (config_path / "custom_components/ha_mcp_tools/bundle/server.whl").is_file():
+        added = (runtime.keys() - before.keys()) & {"ha-mcp", "ha-mcp-dev"}
+        assert not added, (
+            f"Bundled component installed server packages publicly: {added}"
+        )
     assert_image_packages_kept(
         before,
         runtime,
         _governed_specs(config_path, info["container"]),
-        context="runtime install",
-        expected=_expected_replacements(),
-    )
-    # The runtime install must also leave the image's packages as the
-    # preinstall left them: an upgrade to a cap there and a downgrade here
-    # would both pass the comparison with the image alone.
-    after = parse_freeze(
-        (config_path / EMBEDDED_FREEZE_AFTER).read_text(encoding="utf-8")
-    )
-    moved_since_preinstall = {
-        name: (after[name], runtime.get(name))
-        for name in before
-        if name in after and runtime.get(name) != after[name]
-    }
-    assert not moved_since_preinstall, (
-        "[runtime install] the component's install changed image packages the "
-        f"preinstall had settled: {moved_since_preinstall}"
+        context="component install",
     )

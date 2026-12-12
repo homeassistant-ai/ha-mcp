@@ -7,8 +7,8 @@ ha-mcp-oauth with DEVENV_OAUTH, or embedded server) or HAOS
 (external, embedded or app). It writes the local targets to tunnel to
 DEVENV_TARGETS and keeps the instance up. The standalone and embedded servers
 run in developer mode, so a branch is iterated on with the same tools as on any
-live HA: ha_dev_manage_server (update_source) for the embedded server, the
-Marketplace for the component, ha_restart. The app is updated by installing the branch's build
+live HA: a Marketplace branch download and Core restart for the component and
+its embedded server, ha_restart. The app is updated by installing the branch's build
 from an app repository (stage_app_repo.py; docs/dev-ha-env.md, step 5). The
 standalone server, which runs here on the runner, follows the run's switch ref
 (SWITCH_REF) in the fork: push a commit there and the holder restarts the
@@ -61,8 +61,8 @@ STRICT_BPS = os.environ.get("DEVENV_STRICT_BPS", "true") == "true"
 # server=oauth: the standalone server runs ha-mcp-oauth behind its tunnel.
 OAUTH = os.environ.get("DEVENV_OAUTH") == "1"
 _conftest_embedded._EMBEDDED_FEATURE_FLAGS["enable_strict_mandatory_bps"] = STRICT_BPS
-# Developer mode exposes ha_dev_manage_server, the tool that updates the
-# embedded server in place, as on a developer's own instance.
+# Developer mode exposes ha_dev_manage_server, which reports the build the
+# server runs and restarts it, as on a developer's own instance.
 _conftest_embedded._EMBEDDED_FEATURE_FLAGS["enable_dev_mode"] = True
 
 
@@ -331,11 +331,11 @@ class Instance:
 
 
 def apply_stale_component(inst: Instance, sha: str) -> None:
-    """Apply the branch's component to a HAOS image baked from another commit.
+    """Apply the branch's component to a HAOS image that holds an earlier one.
 
-    A prefix cache hit restores an image whose component came from another
-    commit, so a component-only change costs a Core restart, not an image
-    rebuild. The instance is not reported ready with the wrong component.
+    The cached image was baked before this run built its archives, so the
+    component is copied in and Core restarted instead of rebuilding the image.
+    The instance is not reported ready with the wrong component.
     """
     last_err: Exception | None = None
     for attempt in range(1, MAX_TRIES + 1):
@@ -425,9 +425,9 @@ def test_hold_dev_ha_env(ha_container_with_fresh_config: dict[str, Any]) -> None
     inst.start_server()
     Path(os.environ["DEVENV_TARGETS"]).write_text(json.dumps(inst.targets()))
     sha = git("rev-parse", "HEAD")
-    if inst.haos and os.environ.get("DEVENV_COMPONENT_STALE") == "1":
-        apply_stale_component(inst, sha)
     try:
+        if inst.haos and os.environ.get("DEVENV_COMPONENT_STALE") == "1":
+            apply_stale_component(inst, sha)
         inst.wait_server()
         log(sha=sha, backend=inst.backend, ready=True)
     except Exception as err:  # noqa: BLE001

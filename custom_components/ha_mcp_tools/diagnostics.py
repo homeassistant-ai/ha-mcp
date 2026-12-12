@@ -13,8 +13,8 @@ The output is built from an explicit set of fields and never dumps
 ``entry.data`` / ``entry.options``: those hold the provisioned access token,
 OAuth credentials, signing keys and the secret webhook id and path, and a
 secret key added later must not leak by default. None of those values is
-emitted; of the options that can embed credentials, the file reports two
-(package override, external URL), and only as "is it set" booleans. Both entry
+emitted; of the options that can embed credentials, the file reports one
+(external URL), and only as an "is it set" boolean. Both entry
 types return the same component-wide summary, so the tools entry's download
 still shows a server entry whose setup raised (HA offers the download only for
 a loaded entry).
@@ -23,12 +23,17 @@ a loaded entry).
 from __future__ import annotations
 
 import re
+import zlib
+from email import policy
+from email.parser import BytesHeaderParser
 from typing import TYPE_CHECKING, Any
+from zipfile import BadZipFile, ZipFile
 
 from homeassistant.helpers import issue_registry as ir
-from packaging.version import Version
 
+from . import bundled_server
 from .const import (
+    BUNDLED_SERVER_VERSION,
     CONF_ENTRY_TYPE,
     DATA_ACCESS_TOKEN,
     DATA_DCR_SIGNING_KEY,
@@ -60,7 +65,6 @@ from .const import (
     WEBHOOK_AUTH_NONE,
 )
 from .embedded_entry import access_enabled, bring_up_in_progress, server_running
-from .spec_dist import async_effective_pip_spec, pip_spec_override, version_dist
 from .websocket_api.registry import _enum_value
 
 if TYPE_CHECKING:
@@ -71,9 +75,8 @@ _REDACTED = "**REDACTED**"
 
 # Keys whose values must never appear in the file (a plain server pin
 # excepted, see _is_server_pin). The startup error detail is free text built
-# from an exception message (a pip failure echoes the package spec, a
-# connection failure the URL), so these values are also scrubbed from that
-# text.
+# from an exception message (a connection failure echoes the URL), so these
+# values are also scrubbed from that text.
 _SECRET_DATA_KEYS = (
     DATA_WEBHOOK_ID,
     DATA_SECRET_PATH,
@@ -96,8 +99,7 @@ _SECRET_OPTION_KEYS = (
     OPT_SECRET_PATH_OVERRIDE,
 )
 _STARTUP_ISSUE_IDS = (ISSUE_PACKAGE_FAILED, ISSUE_RESTART_NEEDED, ISSUE_START_FAILED)
-# Credentials in a URL's userinfo, e.g. a pip index or tarball URL that never
-# reached the entry (pip echoes its index URLs in errors). Up to the last "@"
+# Credentials in a URL's userinfo that never reached the entry. Up to the last "@"
 # before the path, so a raw "@" in a password is covered. It does not stop at
 # "?" or "#": urlsplit would end the userinfo there, but stopping would leave
 # the rest of a password holding one, so an "@" in a query costs the host.
@@ -134,6 +136,42 @@ def _entry_type(entry: ConfigEntry) -> str:
     return str(entry.data.get(CONF_ENTRY_TYPE) or ENTRY_TYPE_TOOLS)
 
 
+def installed_server_source() -> str | None:
+    """Git's tree id of the ``src/ha_mcp`` the installed server was built from.
+
+    A build records it.
+    """
+    try:
+        with ZipFile(bundled_server.BUNDLE / "private-imports.zip") as overlay:
+            fields = overlay.comment.split()
+    except OSError, BadZipFile, UnicodeDecodeError:
+        return None
+    return fields[1].decode("ascii", "replace") if len(fields) > 1 else None
+
+
+def installed_server_version() -> str | None:
+    """Read the physical wheel's version independently of the Marketplace stamp."""
+    try:
+        with ZipFile(bundled_server.BUNDLE / "server.whl") as wheel:
+            wheel.read("ha_mcp/server.py")
+            metadata = [
+                name
+                for name in wheel.namelist()
+                if re.fullmatch(r"[^/]+\.dist-info/METADATA", name)
+            ]
+            if len(metadata) != 1:
+                return None
+            headers = BytesHeaderParser(policy=policy.default).parsebytes(
+                wheel.read(metadata[0])
+            )
+    except OSError, BadZipFile, KeyError, RuntimeError, UnicodeDecodeError, zlib.error:
+        return None
+    if headers.get("Name") not in (DIST_NAME_STABLE, DIST_NAME_DEV):
+        return None
+    version = headers.get("Version")
+    return str(version) if version else None
+
+
 async def _async_server_summary(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
@@ -142,18 +180,12 @@ async def _async_server_summary(
     Option defaults are read exactly as bring-up reads them, so the file shows
     what the server was started with.
     """
-    # Lazy import, the embedded chain's convention (embedded_entry.py): only a
-    # server-entry install needs the embedded server module.
-    from .embedded_server import installed_ha_mcp_version
-
     options = entry.options
-    spec = await async_effective_pip_spec(hass, options)
     return {
-        # Blocking dist-info read; the spec's distribution first, as bring-up.
+        "expected_server_version": BUNDLED_SERVER_VERSION,
         "installed_server_version": await hass.async_add_executor_job(
-            installed_ha_mcp_version, version_dist(spec)
+            installed_server_version
         ),
-        "package_override_set": bool(pip_spec_override(options)),
         "access_enabled": access_enabled(entry),
         "running": server_running(hass),
         "bring_up_in_progress": bring_up_in_progress(hass),
@@ -169,8 +201,8 @@ def _startup_error(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, str] | 
 
     Bring-up tears the manager down on failure, so the repair issue's
     ``detail`` is the only copy of the error outside the log: in the issue's
-    ``data`` for a package failure, whose fix flow reads it, and in its
-    translation placeholders for a start failure. HA's own ``issues`` field
+    translation placeholders for an import or start failure, or in its
+    data for a restart repair. HA's own ``issues`` field
     omits both for non-persistent issues, so they are read here. Bring-up
     clears both issues at its start, so a hit belongs to the latest attempt.
     After a restart Core restores a non-persistent issue as inactive and
@@ -210,8 +242,8 @@ def _scrub(text: str, entry: ConfigEntry) -> str:
 def _is_server_pin(value: str) -> bool:
     """True for a plain server pin (``ha-mcp``, ``ha-mcp-dev==1.2``).
 
-    ``last_pip_spec`` holds one of these when no override is set: the
-    component's manifest pin, or bare ``ha-mcp`` without one. It is not a
+    An older release stored one of these in ``last_pip_spec`` when no override
+    was set: its manifest pin, or bare ``ha-mcp`` without one. It is not a
     secret, and keeping it leaves the package name and version in the error.
     Only the whole value counts: an override that merely starts with one
     carries whatever was typed after it. The version must be a public one, as
@@ -224,7 +256,10 @@ def _is_server_pin(value: str) -> bool:
     if not pinned:
         return True
     try:
+        from ._bundled.packaging.version import Version
+
         parsed = Version(version)
-    except ValueError:  # InvalidVersion, or a digit run past int()'s limit
+    except ImportError, ValueError:
+        # If packaging is missing, redact the value like any other unverified pin.
         return False
     return parsed.local is None

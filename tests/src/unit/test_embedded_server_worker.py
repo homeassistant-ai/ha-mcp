@@ -3,31 +3,30 @@
 Each test starts ``EmbeddedServerManager`` on a real ``hass`` with a real
 administrator token: the worker imports the real ha-mcp, builds the real
 server and serves it with the real uvicorn on a free loopback port. What a
-test needs from an older or broken ha-mcp it gets from ``ImportHook``, which
-acts on the worker's first import of a module; a hooked start gives the entry a
-package override, which makes the start import everything again.
+test needs from a broken ha-mcp it gets from ``ImportHook``, which acts on the
+worker's first import of a module.
 """
 
 from __future__ import annotations
 
 import asyncio
 import errno
-import importlib
 import logging
 import os
 import socket
 from typing import Any
 
+import aiohttp
 import pytest
 from homeassistant.components.http import ApiConfig
 from homeassistant.core import HomeAssistant
 
 from custom_components.ha_mcp_tools import embedded_server as es
+from custom_components.ha_mcp_tools.bundled_server import server_module
 from custom_components.ha_mcp_tools.const import (
     DATA_ADMIN_TOKEN,
     DATA_SECRET_PATH,
     OPT_ENABLE_LLM_API,
-    OPT_PIP_SPEC,
     OPT_SERVER_PORT,
     OPT_SERVER_URL,
     SERVER_CONFIG_SUBDIR,
@@ -48,14 +47,7 @@ pytestmark = [
     pytest.mark.loop_debug,
 ]
 
-# An entry with an override always purges, so the hooked imports are cold.
-COLD = {OPT_PIP_SPEC: "ha-mcp==99.0.0"}
 HA_URL = "http://ha.local:8123"
-
-
-def server_config() -> Any:
-    """The ``ha_mcp.config`` module the worker imported."""
-    return importlib.import_module("ha_mcp.config")
 
 
 async def refuses(port: int) -> bool:
@@ -99,20 +91,6 @@ async def test_a_browser_that_opens_the_server_url_sees_the_setup_guidance(
 
     assert status == 405
     assert "HA-MCP server is up and running" in body
-
-
-async def test_an_older_server_without_the_browser_landing_keeps_serving(
-    hass: HomeAssistant, import_hook: ImportHook
-) -> None:
-    import_hook.fail(
-        "ha_mcp.browser_landing",
-        ModuleNotFoundError("No module named 'ha_mcp.browser_landing'", name="x"),
-    )
-    async with running_server(hass, options=COLD) as (mgr, entry):
-        status, body = await http_get(mgr.port, entry.data[DATA_SECRET_PATH])
-
-    assert status in (404, 405)
-    assert "HA-MCP server is up and running" not in body
 
 
 async def test_a_busy_port_stops_the_start_naming_the_cause(
@@ -160,7 +138,7 @@ async def test_the_worker_is_handed_the_connection_in_memory(
 ) -> None:
     options = {OPT_SERVER_URL: f"{HA_URL}/"}  # a trailing slash is trimmed
     async with running_server(hass, options=options) as (_mgr, entry):
-        config = server_config()
+        config = server_module("config")
         settings = config.get_global_settings()
 
         assert settings.homeassistant_url == HA_URL
@@ -172,7 +150,7 @@ async def test_the_worker_is_handed_the_connection_in_memory(
 
 async def test_the_llm_api_option_reaches_the_server(hass: HomeAssistant) -> None:
     async with running_server(hass, options={OPT_ENABLE_LLM_API: False}):
-        assert server_config().should_emit_llm_api_metadata() is False
+        assert server_module("config").should_emit_llm_api_metadata() is False
 
 
 @pytest.mark.parametrize(
@@ -211,56 +189,10 @@ async def test_the_loopback_url_follows_the_http_integrations_port_and_tls(
     hostname, never for 127.0.0.1, so verification on that hop is off."""
     hass.config.api = api
     async with running_server(hass, options=options):
-        settings = server_config().get_global_settings()
+        settings = server_module("config").get_global_settings()
 
         assert settings.homeassistant_url == url
         assert settings.verify_ssl is verify_ssl
-
-
-# -- older servers keep working ----------------------------------------------
-
-
-async def test_a_server_without_config_dir_still_gets_the_tls_setting(
-    hass: HomeAssistant, import_hook: ImportHook
-) -> None:
-    """Only the keyword the server rejects is dropped; falling back to the two
-    arguments would bring back the certificate failure of #1890."""
-
-    def old_server(config: Any) -> None:
-        real = config.set_embedded_connection
-        config.set_embedded_connection = lambda url, token, verify_ssl=None: real(
-            url, token, verify_ssl=verify_ssl
-        )
-
-    import_hook.after("ha_mcp.config", old_server)
-    hass.config.api = ApiConfig("127.0.0.1", "127.0.0.1", 8123, True)
-    async with running_server(hass, options=COLD):
-        config = server_config()
-
-        assert config.get_embedded_config_dir() is None
-        assert config.get_global_settings().verify_ssl is False
-
-
-async def test_a_server_that_takes_only_url_and_token_still_starts(
-    hass: HomeAssistant, import_hook: ImportHook, caplog: pytest.LogCaptureFixture
-) -> None:
-    def old_server(config: Any) -> None:
-        real = config.set_embedded_connection
-
-        def url_and_token_only(url: str, token: str) -> None:
-            real(url, token)
-
-        config.set_embedded_connection = url_and_token_only
-
-    import_hook.after("ha_mcp.config", old_server)
-    hass.config.api = ApiConfig("127.0.0.1", "127.0.0.1", 8123, True)
-    async with running_server(hass, options=COLD) as (_mgr, entry):
-        settings = server_config().get_global_settings()
-
-        assert settings.homeassistant_url == "https://127.0.0.1:8123"
-        assert settings.homeassistant_token == entry.data[DATA_ADMIN_TOKEN]
-        assert settings.verify_ssl is True
-    assert "does not accept verify_ssl" in caplog.text
 
 
 async def test_the_cached_settings_are_reset_before_the_connection_is_registered(
@@ -285,7 +217,7 @@ async def test_the_cached_settings_are_reset_before_the_connection_is_registered
         config.set_embedded_connection = register_recorded
 
     import_hook.after("ha_mcp.config", record)
-    async with running_server(hass, options=COLD):
+    async with running_server(hass):
         pass
 
     assert order == ["reset", "register"]
@@ -300,7 +232,7 @@ async def test_a_server_that_did_not_take_the_connection_refuses_to_serve(
         config.set_embedded_connection = lambda *args, **kwargs: None
 
     import_hook.after("ha_mcp.config", ignore_connection)
-    mgr, _entry = await new_manager(hass, token=True, options=server_options(**COLD))
+    mgr, _entry = await new_manager(hass, token=True, options=server_options())
 
     with pytest.raises(es.EmbeddedServerError) as err:
         await mgr.async_start()
@@ -308,6 +240,50 @@ async def test_a_server_that_did_not_take_the_connection_refuses_to_serve(
 
     assert "sentinel" in str(err.value).lower()
     assert await refuses(mgr.port)
+
+
+async def test_private_sdk_log_level_follows_core_until_saved_in_settings_ui(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+
+    def effective_levels() -> list[int]:
+        return [
+            server_module(module).logger.getEffectiveLevel()
+            for module in (
+                "_vendor.fastmcp.server.server",
+                "_vendor.mcp.server.streamable_http",
+                "_vendor.mcp.server.streamable_http_manager",
+            )
+        ]
+
+    async with running_server(hass) as (mgr, entry):
+        for fastmcp_level, integration_level in (
+            (logging.WARNING, logging.ERROR),
+            (logging.ERROR, logging.WARNING),
+        ):
+            caplog.set_level(fastmcp_level, logger="fastmcp")
+            caplog.set_level(integration_level, logger="custom_components.ha_mcp_tools")
+            assert effective_levels() == [
+                fastmcp_level,
+                integration_level,
+                integration_level,
+            ]
+        path = entry.data[DATA_SECRET_PATH] + "/api/settings/advanced"
+        async with (
+            aiohttp.ClientSession() as session,
+            session.post(
+                f"http://127.0.0.1:{mgr.port}{path}", json={"log_level": "DEBUG"}
+            ) as response,
+        ):
+            assert response.status == 200
+            assert (await response.json())["restart_required"]
+
+    async with running_server(hass):
+        assert effective_levels() == [logging.DEBUG] * 3
+    assert effective_levels() == [logging.ERROR, logging.WARNING, logging.WARNING]
 
 
 async def test_the_sdk_log_filters_are_installed(
@@ -325,49 +301,30 @@ async def test_the_sdk_log_filters_are_installed(
         module.install_sdk_log_filters = install_recorded
 
     import_hook.after("ha_mcp.log_filters", record)
-    async with running_server(hass, options=COLD):
+    async with running_server(hass):
         pass
 
     assert installed == [True]
 
 
-@pytest.mark.parametrize(
-    ("hook", "warns", "names"),
-    [
-        ("missing", False, ""),
-        ("without helper", True, "cannot import name"),
-        ("broken dependency", True, "fastmcp"),
-    ],
-)
-async def test_the_log_filters_never_block_a_start(
-    hass: HomeAssistant,
-    import_hook: ImportHook,
-    caplog: pytest.LogCaptureFixture,
-    hook: str,
-    warns: bool,
-    names: str,
+async def test_a_failing_log_filter_install_never_blocks_a_start(
+    hass: HomeAssistant, import_hook: ImportHook, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """An older ha-mcp has no ``log_filters`` and stays silent; a dependency that
-    fails to import is not that case and must be named, not swallowed."""
+    """The filters only quieten the log; the server is worth more than they are."""
     caplog.set_level(logging.WARNING, logger=es.__name__)
-    name = "ha_mcp.log_filters"
-    if hook == "missing":
-        import_hook.fail(
-            name, ModuleNotFoundError(f"No module named {name!r}", name=name)
-        )
-    elif hook == "without helper":
-        import_hook.empty(name)
-    else:
-        import_hook.fail(
-            name, ModuleNotFoundError("No module named 'fastmcp'", name="fastmcp")
-        )
 
-    async with running_server(hass, options=COLD) as (mgr, _entry):
+    def broken(module: Any) -> None:
+        def install() -> None:
+            raise RuntimeError("filters broke")
+
+        module.install_sdk_log_filters = install
+
+    import_hook.after("ha_mcp.log_filters", broken)
+    async with running_server(hass) as (mgr, _entry):
         assert mgr.is_running
 
-    assert ("log-noise filters" in caplog.text) is warns
-    if warns:
-        assert names in caplog.text
+    assert "log-noise filters" in caplog.text
+    assert "filters broke" in caplog.text
 
 
 # -- a worker that fails to import --------------------------------------------
@@ -377,7 +334,7 @@ async def test_a_worker_crash_surfaces_as_a_start_error(
     hass: HomeAssistant, import_hook: ImportHook
 ) -> None:
     import_hook.fail("ha_mcp.server", RuntimeError("serve failed"))
-    mgr, _entry = await new_manager(hass, token=True, options=server_options(**COLD))
+    mgr, _entry = await new_manager(hass, token=True, options=server_options())
 
     with pytest.raises(es.EmbeddedServerError, match="worker thread crashed") as err:
         await mgr.async_start()
@@ -388,18 +345,27 @@ async def test_a_worker_crash_surfaces_as_a_start_error(
     assert not mgr.is_running
 
 
-async def test_an_import_failure_is_diagnosed_as_a_package_problem(
-    hass: HomeAssistant, import_hook: ImportHook
+@pytest.mark.parametrize(
+    ("missing", "kind"),
+    [
+        # One of the component's own files: redownload it.
+        ("custom_components.ha_mcp_tools._bundled.ha_mcp._vendor.fastmcp", "package"),
+        # A package Home Assistant supplies: redownloading cannot bring it back.
+        ("pydantic_core", "dependency"),
+    ],
+)
+async def test_an_import_failure_names_whose_package_is_missing(
+    hass: HomeAssistant, import_hook: ImportHook, missing: str, kind: str
 ) -> None:
     import_hook.fail(
         "ha_mcp.server",
-        ModuleNotFoundError("No module named 'fastmcp'", name="fastmcp"),
+        ModuleNotFoundError(f"No module named {missing!r}", name=missing),
     )
-    mgr, _entry = await new_manager(hass, token=True, options=server_options(**COLD))
+    mgr, _entry = await new_manager(hass, token=True, options=server_options())
 
     with pytest.raises(es.EmbeddedServerError) as err:
         await mgr.async_start()
     await mgr.async_stop()
 
-    assert err.value.kind == "package"
-    assert "fastmcp" in str(err.value)
+    assert err.value.kind == kind
+    assert missing in str(err.value)

@@ -32,6 +32,12 @@ __version__ = get_version()
 __author__ = "Julien"
 __license__ = "MIT"
 
+if __name__.endswith("._bundled.ha_mcp"):
+    # .auth imports FastMCP. Let Core own logging from that first import.
+    from custom_components.ha_mcp_tools.bundled_server import import_embedded_fastmcp
+
+    import_embedded_fastmcp()
+
 from .auth import HomeAssistantOAuthProvider
 from .client.rest_client import HomeAssistantClient
 from .config import Settings

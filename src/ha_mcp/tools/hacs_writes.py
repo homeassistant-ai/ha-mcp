@@ -127,6 +127,18 @@ async def download(
     if confirm_replace_built_in:
         fields["confirm_replace_built_in"] = True
     full_name = row.get("full_name") if row else None
+    if version:
+        # Core installs a named version from the files it last read, and reads
+        # none at startup for a repository that is not installed. The panel
+        # reads them when it opens the repository's page; so does this.
+        await store_command(
+            ws_client,
+            "marketplace/repository/info",
+            {**context, "version": version},
+            timeout=GITHUB_COMMAND_TIMEOUT,
+            on_timeout=["GitHub may be slow; reading is safe to retry"],
+            repository_id=actual_id,
+        )
     async with install_progress(ws_client, ctx, actual_id, full_name):
         await store_command(
             ws_client,

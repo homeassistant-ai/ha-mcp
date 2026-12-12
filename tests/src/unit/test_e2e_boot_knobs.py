@@ -53,6 +53,11 @@ def session(
     request: pytest.FixtureRequest,
     tmp_path: Path,
 ) -> Session:
+    # This suite exercises the preinstall of a component that has requirements.
+    component = tmp_path / "component"
+    component.mkdir()
+    (component / "manifest.json").write_text('{"requirements": ["example==1.0"]}')
+    monkeypatch.setenv("HA_MCP_TEST_COMPONENT", str(component))
     return plain_container_session(
         monkeypatch,
         request,

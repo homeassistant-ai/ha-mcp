@@ -56,8 +56,6 @@ __all__ = [
     "SEARCH_TYPE_HELPER",
     "SEARCH_TYPE_SCENE",
     "SEARCH_TYPE_SCRIPT",
-    "SERVER_ENTRY_UPDATE_FLUSH_DELAY_S",
-    "SERVER_ENTRY_UPDATE_MAX_PIP_SPEC",
     "WS_API_PREFIX",
     "WS_BLUEPRINT_GET",
     "WS_BULK_CALL_SERVICE",
@@ -84,7 +82,6 @@ __all__ = [
     "WS_REGISTRY_LOOKUP",
     "WS_SEARCH",
     "WS_SERVER_ENTRY",
-    "WS_SERVER_ENTRY_UPDATE",
     "WS_SERVICES_LIST",
     "WS_STATES",
     "WS_SYSTEM_SNAPSHOT",
@@ -119,7 +116,6 @@ WS_REFERENCE_DATA = f"{WS_API_PREFIX}/reference_data"
 WS_LOGBOOK_EVENTS = f"{WS_API_PREFIX}/logbook_events"
 WS_TRACE_CONTEXT = f"{WS_API_PREFIX}/trace_context"
 WS_SERVER_ENTRY = f"{WS_API_PREFIX}/server_entry"
-WS_SERVER_ENTRY_UPDATE = f"{WS_API_PREFIX}/server_entry_update"
 WS_CALL_EVENT = f"{WS_API_PREFIX}/call_event"
 WS_CALL_SERVICE = f"{WS_API_PREFIX}/call_service"
 WS_BULK_CALL_SERVICE = f"{WS_API_PREFIX}/bulk_call_service"
@@ -235,14 +231,6 @@ CAPABILITIES: list[str] = [
     # hidden entity. The server sends an enforcing search here only with it.
     "search_visibility_enforce",
     "server_entry",
-    # A flag on server_entry: gates its ``install_pending`` field, whether the
-    # configured spec still waits for its install.
-    "server_entry_install_pending",
-    # The WRITE counterpart of ``server_entry`` (Phase 3). The server gates its
-    # ``ha_dev_manage_server(update_source)`` embedded-mode direct-write on this; an
-    # old component that lacks it is never sent the frame and the server stays on its
-    # legacy options-flow submit.
-    "server_entry_update",
     # The event WRITE capability. The server gates its ``ha_call_event``
     # component route on this; without it the tool uses Core's WebSocket
     # ``fire_event`` command.
@@ -316,16 +304,6 @@ DEFAULT_LIMIT = 10
 CALL_SERVICE_DEFAULT_TIMEOUT = 10.0
 CALL_SERVICE_MAX_TIMEOUT = 60.0
 
-# Delay before ``server_entry_update``'s deferred ``async_update_entry`` fires, so
-# the WS ``{scheduled: True}`` response flushes to the calling (embedded) server
-# BEFORE the resulting entry reload tears that server's thread down. Mirrors the
-# server side's ``tools_dev.SELF_ACTION_FLUSH_DELAY_S`` (its legacy options-flow
-# self-restart uses the same headroom for the ingress/webhook hop).
-SERVER_ENTRY_UPDATE_FLUSH_DELAY_S = 1.0
-
-# pip_spec defence-in-depth cap (the SERVER already validates per D6): a single-line
-# requirement string under this many chars. Mirrors ``tools_dev._update_source``.
-SERVER_ENTRY_UPDATE_MAX_PIP_SPEC = 500
 
 # Fuzzy floor + hidden penalty, mirrored from the server so the two scorers do
 # not drift (guarded by the golden parity test).

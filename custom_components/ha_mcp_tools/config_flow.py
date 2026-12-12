@@ -10,7 +10,7 @@ menu on the first step:
   form (administrator token, remote access, network access) creates the
   entry (entry-exists = the server runs);
   single-instance, keyed on ``DOMAIN-server``. Its options flow tunes the
-  port / bind host / webhook auth / pip spec / server URL.
+  port / bind host / webhook auth / server URL.
 
 The two entry types are discriminated by ``entry.data[CONF_ENTRY_TYPE]``; the
 options-flow dispatcher branches on it — the server entry gets the configurable
@@ -43,10 +43,8 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
-from homeassistant.loader import async_get_integration
-from packaging.version import InvalidVersion, Version
 
-from . import server_credentials
+from . import server_credentials, yaml_rt
 from .config_flow_text import (
     _COMMON_FALLBACKS,
     _common_strings,
@@ -56,6 +54,7 @@ from .config_flow_text import (
 from .const import (
     BIND_HOST_ALL,
     BIND_HOST_LOOPBACK,
+    COMPONENT_VERSION,
     CONF_ENTRY_TYPE,
     DATA_ADMIN_TOKEN,
     DATA_ISSUED_TOKEN_ID,
@@ -68,7 +67,6 @@ from .const import (
     DEFAULT_ENABLE_LLM_API,
     DEFAULT_LLM_API_EXPOSURE,
     DEFAULT_LOOPBACK_URL,
-    DEFAULT_PIP_SPEC,
     DEFAULT_SERVER_PORT,
     DOMAIN,
     ENTRY_TYPE_SERVER,
@@ -91,7 +89,6 @@ from .const import (
     OPT_OAUTH_CLIENT_ID,
     OPT_OAUTH_CLIENT_SECRET,
     OPT_OAUTH_REGENERATE,
-    OPT_PIP_SPEC,
     OPT_REGENERATE_SECRETS,
     OPT_SECRET_PATH_OVERRIDE,
     OPT_SERVER_PORT,
@@ -111,8 +108,6 @@ from .oauth_redirect_allowlist import (
     normalize_allowlist,
     stored_allowlist,
 )
-from .server_pin import server_pins
-from .spec_dist import effective_pip_spec, pip_spec_override, version_dist
 
 # The single-instance server entry's unique id — distinct from the tools entry's
 # unique id (``DOMAIN``) so both entry types coexist under the one domain.
@@ -152,17 +147,6 @@ def _legacy_restart_pending(hass: HomeAssistant) -> bool:
     return legacy_restart_pending(hass)
 
 
-def _installed_server_version(spec: str) -> str | None:
-    """Return the installed server version, or None if not installed (blocking).
-
-    Read as bring-up reads it: the distribution ``spec`` installs first, so
-    metadata another server distribution left behind cannot mask it (#2787).
-    """
-    from .embedded_server import installed_ha_mcp_version
-
-    return installed_ha_mcp_version(version_dist(spec))
-
-
 def _bind_host_selector() -> SelectSelector:
     """Network-access dropdown shared by the setup step and the options form.
 
@@ -186,8 +170,9 @@ class HaMcpToolsConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the config flow for the HA-MCP custom component (both entry types)."""
 
     VERSION = 1
-    # 2: the update that cleared saved package overrides (entry_migration).
-    MINOR_VERSION = 2
+    # 3: drops the retired package override and its install bookkeeping
+    # (entry_migration). 2 cleared saved overrides on an earlier update.
+    MINOR_VERSION = 3
 
     @staticmethod
     @callback
@@ -195,7 +180,7 @@ class HaMcpToolsConfigFlow(ConfigFlow, domain=DOMAIN):
         """Return the options flow for this entry type.
 
         The in-process server entry gets the configurable options flow
-        (port / bind / auth / pip spec / URL). The tools services entry has
+        (port / bind / auth / URL). The tools services entry has
         nothing to configure yet, so it gets a light informational options flow
         instead of aborting.
         """
@@ -227,10 +212,25 @@ class HaMcpToolsConfigFlow(ConfigFlow, domain=DOMAIN):
         """
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
+        if abort := self._bundle_abort():
+            return abort
 
         if user_input is not None:
             return self._create_tools_entry()
         return self.async_show_form(step_id="tools")
+
+    def _bundle_abort(self) -> ConfigFlowResult | None:
+        """Refuse an entry whose setup would fail on the component's own files."""
+        from .bundled_server import BundleStorageError
+
+        if (error := yaml_rt.BUNDLE_ERROR) is None:
+            return None
+        return self.async_abort(
+            reason="bundle_storage_unavailable"
+            if isinstance(error, BundleStorageError)
+            else "bundle_unavailable",
+            description_placeholders={"detail": str(error)},
+        )
 
     async def async_step_import(self, user_input: dict[str, Any]) -> ConfigFlowResult:
         """Create the File & YAML Tools entry while restoring a sidebar backup."""
@@ -259,6 +259,10 @@ class HaMcpToolsConfigFlow(ConfigFlow, domain=DOMAIN):
         so entries created before these defaults keep the behaviour they
         inherit. The server runs with the administrator token entered here.
         """
+        if abort := self._bundle_abort():
+            return abort
+        from ._bundled.packaging.version import InvalidVersion, Version
+
         try:
             supported = Version(HA_VERSION) >= Version(
                 MIN_EMBEDDED_HOME_ASSISTANT_VERSION
@@ -508,27 +512,10 @@ class HaMcpServerOptionsFlow(OptionsFlow):
                     default=form_values.get(OPT_BIND_HOST, DEFAULT_BIND_HOST),
                 ): _bind_host_selector(),
                 vol.Optional(
-                    OPT_PIP_SPEC,
-                    # Pre-fill via suggested_value, NOT a schema default: a
-                    # default equal to the saved value makes the field
-                    # impossible to clear. HA's frontend drops an emptied
-                    # optional field from the submitted payload, so voluptuous
-                    # re-applies the default (the old override) and clearing
-                    # never sticks. suggested_value pre-fills the same value but
-                    # is not re-injected on an empty submit. (Applies to every
-                    # optional text field below.) Only a genuinely saved
-                    # override is suggested; the normalized "no override" state
-                    # renders an EMPTY field — the help text says "Leave empty",
-                    # and pre-filling DEFAULT_PIP_SPEC would show the stable dist
-                    # name even when a pre-release pins ha-mcp-dev.
-                    description={
-                        "suggested_value": suggested_values.get(OPT_PIP_SPEC, "")
-                    },
-                ): str,
-                vol.Optional(
                     OPT_SERVER_URL,
-                    # Only a genuinely saved override is suggested (same
-                    # pattern as OPT_PIP_SPEC above). Pre-filling
+                    # Only a genuinely saved override is suggested, and as
+                    # suggested_value: the frontend drops an emptied optional
+                    # field, so a default would come back. Pre-filling
                     # DEFAULT_LOOPBACK_URL made every options save store the
                     # constant as an explicit override, which would pin the
                     # scheme/port even after issue #1890's SSL/port-aware
@@ -574,7 +561,7 @@ class HaMcpServerOptionsFlow(OptionsFlow):
                     )
                 ),
                 # suggested_value (not default) so these clear properly on an
-                # empty submit — see the OPT_PIP_SPEC note above.
+                # empty submit.
                 vol.Optional(
                     OPT_EXTERNAL_URL,
                     description={
@@ -627,7 +614,7 @@ class HaMcpServerOptionsFlow(OptionsFlow):
                     vol, OPT_ADMIN_TOKEN_REPLACEMENT, {}
                 ),
                 # suggested_value, not default: an emptied list must save as
-                # empty rather than fall back (see the OPT_PIP_SPEC note).
+                # empty rather than fall back to a default.
                 vol.Optional(
                     OPT_OAUTH_REDIRECT_ALLOWLIST,
                     description={
@@ -723,17 +710,9 @@ class HaMcpServerOptionsFlow(OptionsFlow):
     def _normalize(user_input: dict[str, Any]) -> dict[str, Any]:
         """Normalize the submitted options before they are persisted.
 
-        Collapses the pip-spec field to empty when it is empty or equals
-        ``DEFAULT_PIP_SPEC`` (the bare ``ha-mcp`` distribution): a user may type
-        the default dist name, and persisting it verbatim would read as an
-        intentional override of the server this component release pins.
-        Empty means "no override" (run the paired server); any other string is
-        a genuine override, stored as-is. Also strips the URL / secret
-        override fields, and drops a blank ``server_url`` so its default applies.
+        Strip URL and secret overrides. A blank server URL uses the default.
         """
         cleaned = dict(user_input)
-        if cleaned.get(OPT_PIP_SPEC, "").strip() in ("", DEFAULT_PIP_SPEC):
-            cleaned[OPT_PIP_SPEC] = ""
         for key in (
             OPT_EXTERNAL_URL,
             OPT_WEBHOOK_ID_OVERRIDE,
@@ -766,71 +745,9 @@ class HaMcpServerOptionsFlow(OptionsFlow):
         return cleaned
 
     async def _versions_hint(self, common: dict[str, str]) -> str:
-        """Return a one-line component + server version summary for the form.
-
-        Reads the component version from the integration manifest and the
-        installed server version from the distribution metadata; the source
-        says whether that server is the one this release pins or a pip-spec
-        override.
-        Failure-proof like the connect-URL hint: any read error degrades to a
-        best-effort string ("unknown" / "not installed yet") rather than
-        breaking the options form.
-        """
-        override = pip_spec_override(self.config_entry.options)
-        source = common[
-            "server_source_override" if override else "server_source_paired"
-        ]
-
-        component_version = common["version_unknown"]
-        pin: str | None = None
-        hass = getattr(self, "hass", None)
-        if hass is not None:
-            try:
-                integration = await async_get_integration(hass, DOMAIN)
-                pin = next(iter(server_pins(integration.requirements)), None)
-                # A manifest without a version yields None, not an exception —
-                # ``str()`` would render the literal "None" into the form and
-                # the "unknown" wording would never appear for the likeliest
-                # defect it exists for.
-                if integration.version is not None:
-                    component_version = str(integration.version)
-                else:
-                    _LOGGER.warning(
-                        "The %s manifest carries no version; the options form "
-                        "shows the unknown-version wording",
-                        DOMAIN,
-                    )
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Could not read the component version for the options hint, "
-                    "showing the unknown-version wording: %s",
-                    err,
-                )
-
-        spec = effective_pip_spec(override, pin)
-        try:
-            # importlib.metadata scans dist-info via os.listdir (blocking I/O),
-            # so run it on the executor rather than the event loop.
-            raw_version = (
-                await hass.async_add_executor_job(_installed_server_version, spec)
-                if hass is not None
-                else _installed_server_version(spec)
-            )
-            server_version = raw_version or common["version_not_installed"]
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning(
-                "Could not read the server version for the options hint, showing "
-                "the not-installed wording: %s",
-                err,
-            )
-            server_version = common["version_not_installed"]
-
+        """Show the installed component's version."""
         return _fill(
-            common,
-            "version_line",
-            component_version=component_version,
-            server_version=server_version,
-            source=source,
+            common, "component_version_line", component_version=COMPONENT_VERSION
         )
 
     def _tools_module_hint(self, common: dict[str, str]) -> str | None:

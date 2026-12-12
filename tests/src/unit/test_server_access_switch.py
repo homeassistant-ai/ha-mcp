@@ -6,15 +6,14 @@ entity platform; only the server bring-up / teardown are replaced.
 
 from __future__ import annotations
 
-import builtins
-import importlib.util
 import json
 import logging
+import subprocess
 import sys
-from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from homeassistant.components.switch.const import DATA_COMPONENT
@@ -25,14 +24,15 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
+from custom_components.ha_mcp_tools import bundled_server
 from custom_components.ha_mcp_tools import switch as switch_platform
 from custom_components.ha_mcp_tools.const import (
     DATA_ACCESS_ENABLED,
     SERVER_CONFIG_SUBDIR,
 )
 from custom_components.ha_mcp_tools.embedded_read_only import (
-    prepare_runtime_config,
-    set_read_only_mode,
+    ReadOnlyStateError,
+    load_runtime_config,
 )
 from ha_mcp.read_only import read_only_remedy_hint
 
@@ -84,40 +84,89 @@ def _shown(hass: HomeAssistant, entity_id: str) -> str:
     return state.state
 
 
-def test_read_only_write_never_cold_imports_the_server_package(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_read_only_write_never_cold_imports_the_server_package(tmp_path: Path) -> None:
     """The HA executor must not join a worker's in-progress ha_mcp import."""
-    real_import = builtins.__import__
-
-    def reject_server_import(
-        name: str,
-        globals_: Mapping[str, object] | None = None,
-        locals_: Mapping[str, object] | None = None,
-        fromlist: Sequence[str] | None = (),
-        level: int = 0,
-    ):
-        if name == "ha_mcp" or name.startswith("ha_mcp."):
-            raise AssertionError(f"component write imported {name}")
-        return real_import(name, globals_, locals_, fromlist, level)
-
-    with monkeypatch.context() as import_guard:
-        import_guard.delitem(sys.modules, "ha_mcp.runtime_config", raising=False)
-        import_guard.setattr(builtins, "__import__", reject_server_import)
-        set_read_only_mode(tmp_path, True)
+    probe = """
+import sys
+from pathlib import Path
+from custom_components.ha_mcp_tools.embedded_read_only import set_read_only_mode
+packages = ("ha_mcp", "custom_components.ha_mcp_tools._bundled.ha_mcp")
+assert not any(name in sys.modules for name in packages)
+class RejectServer:
+    def find_spec(self, fullname, path, target=None):
+        if fullname in packages:
+            raise AssertionError(f"component write imported {fullname}")
+sys.meta_path.insert(0, RejectServer())
+set_read_only_mode(Path(sys.argv[1]), True)
+"""
+    subprocess.run(
+        [sys.executable, "-c", probe, str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[3],
+        check=True,
+    )
     assert json.loads((tmp_path / "feature_flags.json").read_text()) == {
         "read_only_mode": True
     }
 
 
-def test_an_older_server_without_runtime_config_can_still_start(
+def test_read_only_switch_uses_only_the_server_wheel(tmp_path: Path) -> None:
+    (tmp_path / "server.whl").symlink_to(bundled_server.BUNDLE / "server.whl")
+    # A fresh interpreter has neither the switch helper nor a warm server cache.
+    probe = """
+import sys
+from pathlib import Path
+from custom_components.ha_mcp_tools import bundled_server, embedded_read_only
+root = Path(sys.argv[1])
+bundled_server.BUNDLE = root
+embedded_read_only.set_read_only_mode(root, True)
+assert embedded_read_only.read_only_mode(root)
+bundled_server.verify_private_modules()
+"""
+    subprocess.run(
+        [sys.executable, "-c", probe, str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[3],
+        check=True,
+    )
+
+
+def test_a_server_wheel_without_runtime_config_stops_the_start(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    package = SimpleNamespace(submodule_search_locations=[str(tmp_path)])
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: package)
-    monkeypatch.delitem(sys.modules, "ha_mcp.runtime_config", raising=False)
+    with ZipFile(tmp_path / "server.whl", "w") as damaged:
+        damaged.writestr("ha_mcp/__init__.py", "")
+    monkeypatch.setattr(bundled_server, "BUNDLE", tmp_path)
+    monkeypatch.delitem(
+        sys.modules,
+        "custom_components.ha_mcp_tools._bundled.ha_mcp.runtime_config",
+        raising=False,
+    )
 
-    assert prepare_runtime_config() is False
+    with pytest.raises(ReadOnlyStateError, match="no runtime configuration helper"):
+        load_runtime_config()
+
+
+def test_a_corrupt_runtime_config_in_the_server_wheel_stops_the_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    member = "ha_mcp/runtime_config.py"
+    wheel = tmp_path / "server.whl"
+    with ZipFile(wheel, "w", ZIP_DEFLATED) as damaged:
+        damaged.writestr("ha_mcp/__init__.py", "")
+        damaged.writestr(member, "".join(f"LINE_{n} = {n}\n" for n in range(400)))
+        start = damaged.getinfo(member).header_offset
+    data = bytearray(wheel.read_bytes())
+    # Past the local header and name: inside the compressed stream.
+    data[start + 30 + len(member) + 20] ^= 0xFF
+    wheel.write_bytes(bytes(data))
+    monkeypatch.setattr(bundled_server, "BUNDLE", tmp_path)
+    monkeypatch.delitem(
+        sys.modules,
+        "custom_components.ha_mcp_tools._bundled.ha_mcp.runtime_config",
+        raising=False,
+    )
+
+    with pytest.raises(ReadOnlyStateError, match="server wheel is unreadable"):
+        load_runtime_config()
 
 
 def test_embedded_remedy_names_the_device_switch(

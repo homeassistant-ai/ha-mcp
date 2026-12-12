@@ -146,9 +146,8 @@ class TestRoundTripGuard:
 
         def _narrow_dumps(ry: YAML, data: Any) -> str:
             # Pre-fix emitter behavior: default ~80-column wrapping.
-            narrow = YAML(typ="rt")
-            narrow.preserve_quotes = True
-            return real_yaml_dumps(narrow, data)
+            ry.width = 80
+            return real_yaml_dumps(ry, data)
 
         monkeypatch.setattr("custom_components.ha_mcp_tools.yaml_dumps", _narrow_dumps)
 

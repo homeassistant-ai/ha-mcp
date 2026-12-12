@@ -1,18 +1,16 @@
-"""``ha_dev_manage_server``: info, update_source and restart, on a real ``hass``.
+"""``ha_dev_manage_server``: info and restart, on a real ``hass``.
 
-The component's server entry is a real config entry (``_server_entry``) and
-its options flow is the component's own, opened and submitted over Core's REST
-API. ``test_ha_dev_manage_server_component_routing.py`` covers which route
-update_source takes; ``test_ha_dev_server_entry_component_routing.py`` how the
-entry is found.
+The component's server entry is a real config entry and its options flow is
+the component's own, opened over Core's REST API.
+``test_ha_dev_server_entry_component_routing.py`` covers how the entry is found.
 """
 
-import json
 import logging
 from collections.abc import Iterator
-from inspect import signature
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
+from zipfile import ZipFile
 
 import pytest
 from homeassistant import config_entries, data_entry_flow
@@ -23,7 +21,8 @@ from homeassistant.helpers.http import current_request
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
-from custom_components.ha_mcp_tools.const import DATA_LAST_PIP_SPEC, DOMAIN
+from custom_components.ha_mcp_tools import bundled_server
+from custom_components.ha_mcp_tools.const import DOMAIN
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -35,26 +34,11 @@ from ha_mcp.tools.tools_dev import DevTools
 from ._core_setup import with_config_component
 from ._dev_tool_env import _isolated_env as _isolated_env
 from ._server_entry import add_server_entry, replace_server, set_up
-from ._server_update import (
-    EMBEDDED_TARGET,
-    PIP_SPEC,
-    SERVER_URL,
-    server_entry,
-    update_source,
-)
 from ._tools_addons_core import outwait, timers
 from ._tools_dev_core import Supervisor
 from ._tools_dev_core import supervisor as supervisor
 from ._ws_transport import until
 
-# Stored overrides a partial options submit would blank unless resent.
-OVERRIDES = {
-    "server_url": SERVER_URL,
-    "external_url": "https://ext.example.com",
-    "webhook_id_override": "hook123",
-    "secret_path_override": "/secret",
-}
-OLD_PIN = "ha-mcp==9.9.9"
 DEV_LOGGER = "ha_mcp.tools.tools_dev"
 
 
@@ -82,10 +66,6 @@ def embedded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tools_dev, "SELF_ACTION_FLUSH_DELAY_S", 0)
 
 
-def _stored_overrides(entry: MockConfigEntry) -> dict[str, Any]:
-    return {key: entry.options[key] for key in OVERRIDES}
-
-
 class TestInfo:
     async def test_a_standalone_server_reports_itself_and_home_assistant(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -97,6 +77,39 @@ class TestInfo:
         assert data["ha_version"] == HA_VERSION
         assert data["component_server_entry"] is None
         assert data["server_version"]
+
+    @pytest.mark.usefixtures("embedded")
+    @pytest.mark.parametrize(
+        ("comment", "source", "warned"),
+        [
+            # Downloaded, not yet restarted: the archive on disk is another build.
+            (b"inventory-digest 0123abcd", "0123abcd", True),
+            (b"inventory-digest feedc0de", "feedc0de", False),
+            # An archive built before the source was recorded.
+            (b"inventory-digest", None, False),
+        ],
+    )
+    async def test_the_embedded_server_reports_the_source_it_was_built_from(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        comment: bytes,
+        source: str | None,
+        warned: bool,
+    ) -> None:
+        """A source-branch download shows master's tree here, not the branch's."""
+        with ZipFile(tmp_path / "private-imports.zip", "w") as overlay:
+            overlay.comment = comment
+        monkeypatch.setattr(bundled_server, "BUNDLE", tmp_path)
+        monkeypatch.setattr(bundled_server, "RUNNING_SERVER_SOURCE", "feedc0de")
+
+        result = await DevTools(core_client).ha_dev_manage_server(action="info")
+
+        assert result["data"]["running_server_source"] == "feedc0de"
+        assert result["data"]["installed_server_source"] == source
+        assert any("built from other source" in w for w in result["warnings"]) is warned
 
     @pytest.mark.legacy_component_fallback
     async def test_info_reports_the_server_entry_and_closes_every_probe_flow(
@@ -111,53 +124,17 @@ class TestInfo:
         result = await DevTools(core_client).ha_dev_manage_server(action="info")
         entry = result["data"]["component_server_entry"]
         assert entry["entry_id"] == entries[1]
-        assert entry["pip_spec"] == ""
-        assert "channel" not in entry
-        assert entry["install_pending"] is None
-        assert any("Update the ha_mcp_tools component" in w for w in result["warnings"])
         assert hass.config_entries.options.async_progress() == []
 
     async def test_info_says_the_entry_is_not_the_server_answering(
         self, hass: HomeAssistant, client: HomeAssistantClient
     ) -> None:
-        """Its pip_spec must not be read as the version of the serving server."""
-        server_entry(hass, pip_spec="")
+        """A standalone server identifies a separate embedded entry."""
+        add_server_entry(hass)
         result = await DevTools(client).ha_dev_manage_server(action="info")
         role = result["data"]["component_server_entry"]["role"]
         assert "separate" in role
-        assert "update_source" in role
-
-    @pytest.mark.parametrize("pending", [True, False])
-    async def test_info_says_when_the_entry_spec_is_not_installed_yet(
-        self,
-        hass: HomeAssistant,
-        client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-        pending: bool,
-    ) -> None:
-        """A deferred install shows the new pip_spec while the old build
-        serves; info must not read as a finished switch."""
-        monkeypatch.setattr(hass.config, "skip_pip", False)
-        add_server_entry(
-            hass,
-            data={DATA_LAST_PIP_SPEC: OLD_PIN if pending else PIP_SPEC},
-            options={"pip_spec": PIP_SPEC},
-        )
-        result = await DevTools(client).ha_dev_manage_server(action="info")
-        assert result["data"]["component_server_entry"]["install_pending"] is pending
-        warned = any("has not installed" in w for w in result.get("warnings", []))
-        assert warned is pending
-
-    async def test_info_does_not_ask_a_component_that_cannot_tell_to_update(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        """Under skip_pip the component installs nothing, so it cannot tell;
-        a current component must not be told to update."""
-        server_entry(hass, pip_spec=PIP_SPEC)
-        result = await DevTools(client).ha_dev_manage_server(action="info")
-        assert result["data"]["component_server_entry"]["install_pending"] is None
-        warnings = result.get("warnings", [])
-        assert not any("ha_mcp_tools component" in w for w in warnings)
+        assert result["data"]["component_server_entry"]["entry_id"]
 
     async def test_info_warns_when_home_assistant_does_not_answer(
         self,
@@ -209,141 +186,6 @@ class TestInfo:
         )
         result = await DevTools(core_client).ha_dev_manage_server(action="info")
         assert result["data"]["component_server_entry"]["entry_id"] == server_id
-
-
-class TestUpdateSource:
-    async def test_a_pip_spec_is_required(
-        self, core_client: HomeAssistantClient
-    ) -> None:
-        with pytest.raises(ToolError, match="pip_spec"):
-            await DevTools(core_client).ha_dev_manage_server(action="update_source")
-
-    def test_there_is_no_channel_to_choose(self) -> None:
-        """Each component release pins its server; the channel selector is gone."""
-        assert "channel" not in signature(DevTools.ha_dev_manage_server).parameters
-
-    async def test_a_multiline_pip_spec_is_refused(
-        self, core_client: HomeAssistantClient
-    ) -> None:
-        with pytest.raises(ToolError, match="single-line"):
-            await DevTools(core_client).ha_dev_manage_server(
-                action="update_source", pip_spec="a\nb"
-            )
-
-    async def test_without_a_server_entry_it_says_one_is_needed(
-        self, client: HomeAssistantClient
-    ) -> None:
-        with pytest.raises(ToolError, match="server entry"):
-            await update_source(client, PIP_SPEC)
-
-    async def test_the_result_reports_the_pin_it_replaced(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        entry = server_entry(hass, pip_spec=OLD_PIN)
-        result = await update_source(client, PIP_SPEC)
-        assert result["data"]["applied"] == {"pip_spec": PIP_SPEC}
-        assert result["data"]["previous"] == {"pip_spec": OLD_PIN}
-        assert entry.options["pip_spec"] == PIP_SPEC
-
-    async def test_the_result_says_this_connection_keeps_its_version(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        """Regression: an agent on the ADD-ON read success plus a generic
-        "reloading" note and concluded its own server would change version.
-        Only the component's separate entry changes, and success means its
-        options were applied, not that the background install finished."""
-        server_entry(hass, pip_spec="")
-        data = (await update_source(client, PIP_SPEC))["data"]
-        assert data["target"] == "ha_mcp_tools in-process server entry"
-        assert "NOT" in data["note"]
-        assert "this connection" in data["note"]
-        assert "background" in data["note"]
-        assert "fail" in data["note"]
-
-    @pytest.mark.parametrize("spelling", ["Clear", "   "])
-    async def test_clearing_drops_the_pin_and_keeps_the_overrides(
-        self, hass: HomeAssistant, client: HomeAssistantClient, spelling: str
-    ) -> None:
-        """'clear' in any case, or blank, clears: some MCP clients mangle an
-        empty-string argument in transit."""
-        entry = server_entry(hass, pip_spec=OLD_PIN, **OVERRIDES)
-        await update_source(client, spelling)
-        assert entry.options["pip_spec"] == ""
-        assert _stored_overrides(entry) == OVERRIDES
-
-    async def test_a_spec_merely_containing_clear_is_kept(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        entry = server_entry(hass, pip_spec="")
-        await update_source(client, "clearly==1.0")
-        assert entry.options["pip_spec"] == "clearly==1.0"
-
-    async def test_a_new_pin_replaces_the_old_and_keeps_the_overrides(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        """The options form pre-fills its optional fields; a field left out of
-        the submit reads as cleared, so the stored overrides are resent."""
-        entry = server_entry(hass, pip_spec=OLD_PIN, **OVERRIDES)
-        await update_source(client, PIP_SPEC)
-        assert entry.options["pip_spec"] == PIP_SPEC
-        assert _stored_overrides(entry) == OVERRIDES
-
-    async def test_an_override_the_tool_does_not_name_is_kept_too(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        """What is resent comes from the form itself, so a field the
-        component's options grow later survives without this tool knowing it."""
-        entry = server_entry(hass, pip_spec="", oauth_client_id_override="kept-id")
-        await update_source(client, PIP_SPEC)
-        assert entry.options["oauth_client_id_override"] == "kept-id"
-
-    async def test_a_resent_secret_is_never_echoed_back(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        """The form pre-fills the OAuth client secret; it is resent so the
-        update does not clear it, but the reply carries only what the caller
-        asked to change (Codex review, #2256)."""
-        secret = "super-secret-value"
-        entry = server_entry(hass, pip_spec="", oauth_client_secret_override=secret)
-        result = await update_source(client, PIP_SPEC)
-        assert entry.options["oauth_client_secret_override"] == secret
-        assert result["data"]["applied"] == {"pip_spec": PIP_SPEC}
-        assert secret not in json.dumps(result)
-
-    @pytest.mark.usefixtures("embedded")
-    async def test_embedded_the_result_says_this_server_restarts(
-        self, hass: HomeAssistant, client: HomeAssistantClient
-    ) -> None:
-        entry = server_entry(hass, pip_spec="")
-        result = await update_source(client, PIP_SPEC)
-        assert result["data"]["target"] == EMBEDDED_TARGET
-        await until(lambda: entry.options.get("pip_spec") == PIP_SPEC)
-
-    async def test_entries_core_cannot_list_are_a_failure_not_a_missing_entry(
-        self, core_client: HomeAssistantClient
-    ) -> None:
-        """Without Core's ``config`` integration ``config_entries/get`` is
-        refused; that must not read as "install the component"."""
-        with pytest.raises(ToolError, match="config_entries/get failed"):
-            await update_source(core_client, PIP_SPEC)
-
-    @pytest.mark.legacy_component_fallback
-    async def test_a_dead_connection_does_not_read_as_a_missing_entry(
-        self,
-        core_client: HomeAssistantClient,
-        entries: tuple[str, str],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """That told users to reinstall a component that was running."""
-        monkeypatch.setattr(
-            core_client,
-            "start_options_flow",
-            AsyncMock(side_effect=HomeAssistantConnectionError("conn refused")),
-        )
-        with pytest.raises(ToolError) as raised:
-            await update_source(core_client, PIP_SPEC)
-        assert "server entry" not in str(raised.value)
-        assert "conn refused" in str(raised.value)
 
 
 @pytest.fixture

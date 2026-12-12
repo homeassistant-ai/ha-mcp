@@ -223,6 +223,13 @@ def _uses(tree: ast.Module, module: str, is_package: bool) -> _Uses:
 
     walk(tree, {})
     uses.qualified.update((m, name) for m in handed_on for name in unresolved)
+    # The Marketplace loader relocates the server wheel without changing its API.
+    uses.qualified.update(
+        {
+            (owner.removeprefix("custom_components.ha_mcp_tools._bundled."), name)
+            for owner, name in uses.qualified
+        }
+    )
     return uses
 
 

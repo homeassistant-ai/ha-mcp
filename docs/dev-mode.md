@@ -26,19 +26,12 @@ toggle in the same section — see [Security policy access](#security-policy-acc
 
 | Action | What it does |
 | ------ | ------------- |
-| `info` | Reports server version, deployment mode (embedded / `addon` / standalone), Python version, data dir, HA version, and — when the [in-process server](in-process-server.md) entry exists — its current channel and pip spec. |
-| `update_source` | Points the in-process (custom component) server at a release `channel` (`stable` / `dev`) or an explicit `pip_spec` — a version pin or a GitHub tarball URL such as `https://github.com/homeassistant-ai/ha-mcp/archive/refs/pull/<PR>/head.tar.gz` — then reinstalls and restarts it via the component's own options flow. |
+| `info` | Reports the server and Home Assistant versions, deployment mode, Python version, data directory and embedded server entry ID when present. |
 | `restart` | Restarts this server: config-entry reload in embedded mode, Supervisor self-restart in app (add-on) mode. Standalone processes must be restarted externally. |
 | `list_pending` | Lists the tool calls currently blocked on a tool-security-policy approval, with each one's token, arguments, and expiry. Reports an empty list when policies were off at startup (no approval queue exists). |
 | `approve` / `deny` | Decides one blocked call by `token`. Requires [security policy access](#security-policy-access). |
 
-`update_source` makes PR testing a one-call operation on an in-process
-server install: point the pip spec at the PR tarball, wait for the reinstall,
-reconnect, and verify with `info`. No extra repos or app rebuilds needed.
-Server-code updates apply on the entry reload itself (component >= 1.0.1
-purges the module cache per worker start); a change that needs *newer
-third-party dependencies* still wants a Home Assistant core restart, since
-shared libraries already loaded by the HA process are not reloaded.
+To test an embedded server change, push a snapshot branch of the commit to your fork, download that branch in the Marketplace and restart Home Assistant. Repeat for each commit. See the [dev environment instructions](dev-ha-env.md).
 
 ### `ha_dev_manage_settings`
 
@@ -100,9 +93,8 @@ registers `ha_manage_security_policy` (which can rewrite the policies) once
 the server restarts, the same end state as unbuckling the leash. Flip either
 in the web settings UI or via the env vars.
 
-This is a leash on the dev tools' settings surfaces, **not a sandbox**. Dev
-mode's `update_source` / `restart` can still replace the running server
-build, and `ha_manage_app` can change other apps, including the HA-MCP app
+This is a leash on the dev tools' settings surfaces, **not a sandbox**. Developer
+mode can restart the server, and `ha_manage_app` can change other apps, including the HA-MCP app
 from a server that runs outside it. `read_only_mode` likewise stays dev-tool-writable **by
 design** — developer mode is expected to be able to lift it. Where that
 boundary matters, gate those tools with policy rules — or keep dev mode off;

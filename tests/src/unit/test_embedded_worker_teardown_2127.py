@@ -24,6 +24,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import custom_components.ha_mcp_tools.embedded_worker_teardown as wt
+from custom_components.ha_mcp_tools.bundled_server import server_module
 
 pytestmark = pytest.mark.loop_debug
 
@@ -179,8 +180,8 @@ def test_teardown_bounds_a_task_that_ignores_cancellation(monkeypatch, caplog) -
 
 async def test_shutdown_server_resources_runs_every_step(monkeypatch) -> None:
     """Listener stop, pool disconnect, and server close are all awaited."""
-    import ha_mcp.client.websocket_client as ws_client
-    import ha_mcp.client.websocket_listener as ws_listener
+    ws_client = server_module("client.websocket_client")
+    ws_listener = server_module("client.websocket_listener")
 
     stop_listener = AsyncMock(name="stop_websocket_listener")
     pool_disconnect = AsyncMock(name="websocket_manager.disconnect")
@@ -208,8 +209,8 @@ async def test_shutdown_server_resources_bounded_abandons_a_swallowing_hang(
     cancelled coroutine, and this step — like the real stack — eats the
     cancellation.
     """
-    import ha_mcp.client.websocket_client as ws_client
-    import ha_mcp.client.websocket_listener as ws_listener
+    ws_client = server_module("client.websocket_client")
+    ws_listener = server_module("client.websocket_listener")
 
     monkeypatch.setattr(wt, "TEARDOWN_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(ws_client.websocket_manager, "disconnect", AsyncMock())
@@ -251,8 +252,8 @@ async def test_shutdown_server_resources_isolates_step_failures(
     monkeypatch,
 ) -> None:
     """A raising step is logged and the later steps still run."""
-    import ha_mcp.client.websocket_client as ws_client
-    import ha_mcp.client.websocket_listener as ws_listener
+    ws_client = server_module("client.websocket_client")
+    ws_listener = server_module("client.websocket_listener")
 
     stop_listener = AsyncMock(side_effect=RuntimeError("listener boom"))
     pool_disconnect = AsyncMock(side_effect=OSError("socket boom"))

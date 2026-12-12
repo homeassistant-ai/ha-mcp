@@ -1,7 +1,7 @@
 """The comparison a translation has to survive, in one place.
 
 Two callers ask the same question and must not answer it differently. The
-merge-time check in ``tests/src/unit/test_locale_parity.py`` asks it of the
+merge-time check in ``tests/src/unit/ci/test_locale_parity.py`` asks it of the
 catalogs already on disk; ``translate_locales._validate`` asks it of every
 string the engine produces, before it is accepted.
 

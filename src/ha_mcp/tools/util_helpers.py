@@ -260,8 +260,8 @@ def is_credential_ws_command(
 # ha_mcp_tools domain themselves.
 _COMPONENT_PRIVILEGED_COMMANDS: dict[str, str] = {
     f"{COMPONENT_DOMAIN}/server_entry_update": (
-        "Change the server build with ha_dev_manage_server(action='update_source') "
-        "in developer mode."
+        "Install the component version you want (a Marketplace download or a "
+        "manual copy), then restart Home Assistant."
     ),
     f"{COMPONENT_DOMAIN}/oauth_callbacks_update": (
         "The OAuth callback allowlist is the administrator's to change; ask the user."

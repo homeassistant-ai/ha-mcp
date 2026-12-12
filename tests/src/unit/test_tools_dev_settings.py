@@ -17,7 +17,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from custom_components.ha_mcp_tools.embedded_read_only import set_read_only_mode
 from ha_mcp import settings_transfer as transfer
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -29,6 +28,7 @@ from ha_mcp.config import (
     reset_global_settings,
     set_embedded_connection,
 )
+from ha_mcp.runtime_config import set_read_only_mode
 from ha_mcp.tools.tools_dev import FEATURE_FLAG, DevTools
 from ha_mcp.utils.data_paths import get_data_dir
 

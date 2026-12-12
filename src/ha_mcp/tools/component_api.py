@@ -812,8 +812,6 @@ REQUIRED_CAPABILITIES = frozenset(
         "search_visibility_allowlist_authorization",
         "search_visibility_enforce",
         "server_entry",
-        "server_entry_install_pending",
-        "server_entry_update",
         "services_list",
         "states",
         "supervisor_log",

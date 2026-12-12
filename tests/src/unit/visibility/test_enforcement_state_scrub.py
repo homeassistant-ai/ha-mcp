@@ -26,8 +26,8 @@ from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
 
-from .._visibility_core import error_code
 from ._chained_enforcement import _ChainedEnforcement, _returns, make_context
+from ._visibility_core import error_code
 
 _ENFORCEMENT_LOGGER = "ha_mcp.visibility.enforcement"
 _TRACKERS = ["device_tracker.hidden_a", "device_tracker.hidden_b"]

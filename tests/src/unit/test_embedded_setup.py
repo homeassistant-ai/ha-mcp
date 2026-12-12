@@ -17,8 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from collections.abc import AsyncIterator, Callable, Mapping
-from types import ModuleType
+from collections.abc import AsyncIterator, Mapping
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -32,11 +31,6 @@ from homeassistant.components.persistent_notification import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.loader import (
-    Integration,
-    IntegrationNotFound,
-    async_get_integration,
-)
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import WebSocketGenerator
@@ -52,7 +46,6 @@ from custom_components.ha_mcp_tools.const import (
     DATA_WEBHOOK_ID,
     DEFAULT_SERVER_PORT,
     DOMAIN,
-    ISSUE_COMPONENT_OUTDATED,
     ISSUE_LEGACY_OAUTH_RESTART,
     ISSUE_PACKAGE_FAILED,
     ISSUE_START_FAILED,
@@ -65,7 +58,6 @@ from custom_components.ha_mcp_tools.const import (
     OPT_EXTERNAL_URL,
     OPT_SERVER_PORT,
     OPT_WEBHOOK_AUTH,
-    SERVER_UPDATES_DOCS_URL,
     WEBHOOK_AUTH_HA,
     WEBHOOK_AUTH_LEGACY,
 )
@@ -73,7 +65,7 @@ from custom_components.ha_mcp_tools.const import (
 from ._nabu_casa import log_in_to_nabu_casa
 from ._server_entry import add_server_entry
 
-SERVER_MODULE = "ha_mcp.tools.tools_filesystem"
+SERVER_MODULE = "custom_components.ha_mcp_tools._bundled.ha_mcp.tools.tools_filesystem"
 LAN_URL = "http://192.168.1.5:8123"
 NABU_URL = "https://abc.ui.nabu.casa"
 PANEL_LINK = "[HA-MCP settings panel](/ha-mcp)"
@@ -124,17 +116,6 @@ class Collaborators:
 def server_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ha-mcp package is not importable, so no component minimum is read."""
     monkeypatch.setitem(sys.modules, SERVER_MODULE, None)
-
-
-def server_requires_component(
-    monkeypatch: pytest.MonkeyPatch, version: str | None
-) -> None:
-    """The installed server declares ``version`` as its minimum component, or
-    ``None`` for an older server layout that declares no minimum."""
-    module = ModuleType(SERVER_MODULE)
-    if version is not None:
-        module.__dict__["MIN_COMPONENT_VERSION"] = version
-    monkeypatch.setitem(sys.modules, SERVER_MODULE, module)
 
 
 async def set_internal_url(hass: HomeAssistant, url: str) -> None:
@@ -511,7 +492,7 @@ class TestRevokeOnRemove:
         monkeypatch.setattr(
             esetup.EmbeddedServerManager, "async_revoke_credentials", revoke
         )
-        every_issue = (*STALE_ISSUES, ISSUE_COMPONENT_OUTDATED)
+        every_issue = STALE_ISSUES
         for issue_id in every_issue:
             _file_issue(hass, issue_id)
         entry = add_server_entry(hass)
@@ -740,113 +721,3 @@ class TestAsyncGetLanHosts:
 
         assert hosts == []
         assert "Adapter enumeration failed" in caplog.text
-
-
-class TestComponentCompat:
-    """The component-outdated repair the bring-up files or clears."""
-
-    async def test_an_outdated_component_files_a_warning_with_both_versions(
-        self,
-        hass: HomeAssistant,
-        collaborators: Collaborators,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        server_requires_component(monkeypatch, "999.0.0")
-        installed = (await async_get_integration(hass, DOMAIN)).version
-
-        await esetup.async_bring_up_server(hass, add_server_entry(hass))
-
-        issue = _issue(hass, ISSUE_COMPONENT_OUTDATED)
-        assert issue is not None
-        assert issue.translation_placeholders == {
-            "required": "999.0.0",
-            "installed": str(installed),
-        }
-        assert issue.learn_more_url == SERVER_UPDATES_DOCS_URL
-        assert issue.severity == ir.IssueSeverity.WARNING
-        assert issue.is_fixable is False
-
-    async def test_a_satisfied_component_clears_the_issue(
-        self,
-        hass: HomeAssistant,
-        collaborators: Collaborators,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _file_issue(hass, ISSUE_COMPONENT_OUTDATED)
-        server_requires_component(monkeypatch, "0.0.1")
-
-        await esetup.async_bring_up_server(hass, add_server_entry(hass))
-
-        assert _issue(hass, ISSUE_COMPONENT_OUTDATED) is None
-
-    @pytest.mark.parametrize(
-        "no_minimum",
-        [
-            pytest.param(server_not_installed, id="server-not-installed"),
-            pytest.param(
-                lambda monkeypatch: server_requires_component(monkeypatch, None),
-                id="server-declares-no-minimum",
-            ),
-        ],
-    )
-    async def test_a_server_that_declares_no_minimum_leaves_the_issue_alone(
-        self,
-        hass: HomeAssistant,
-        collaborators: Collaborators,
-        monkeypatch: pytest.MonkeyPatch,
-        no_minimum: Callable[[pytest.MonkeyPatch], None],
-    ) -> None:
-        """An older server layout or no server at all has nothing to enforce:
-        neither file nor clear the issue."""
-        _file_issue(hass, ISSUE_COMPONENT_OUTDATED)
-        no_minimum(monkeypatch)
-
-        await esetup.async_bring_up_server(hass, add_server_entry(hass))
-
-        assert _issue(hass, ISSUE_COMPONENT_OUTDATED) is not None
-
-    async def test_an_unreadable_component_version_never_blocks_the_server(
-        self,
-        hass: HomeAssistant,
-        collaborators: Collaborators,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """The check is advisory: a loader failure is logged and swallowed, the
-        server keeps coming up and no repair is filed."""
-        server_requires_component(monkeypatch, "999.0.0")
-        monkeypatch.setattr(
-            esetup,
-            "async_get_integration",
-            AsyncMock(side_effect=IntegrationNotFound(DOMAIN)),
-        )
-
-        await esetup.async_bring_up_server(hass, add_server_entry(hass))
-
-        assert "Could not read the HA-MCP component version" in caplog.text
-        assert _issue(hass, ISSUE_COMPONENT_OUTDATED) is None
-        collaborators.register_webhook.assert_awaited_once()
-
-    async def test_a_version_less_manifest_is_reported_not_compared_as_text(
-        self,
-        hass: HomeAssistant,
-        collaborators: Collaborators,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """A manifest without a version reads as None; without the guard the
-        literal "None" would reach the comparison and decide the outcome
-        quietly. The warning is what discriminates."""
-        server_requires_component(monkeypatch, "999.0.0")
-        real = await async_get_integration(hass, DOMAIN)
-        manifest = real.manifest.copy()
-        del manifest["version"]
-        versionless = Integration(hass, real.pkg_path, real.file_path, manifest)
-        monkeypatch.setattr(
-            esetup, "async_get_integration", AsyncMock(return_value=versionless)
-        )
-
-        await esetup.async_bring_up_server(hass, add_server_entry(hass))
-
-        assert "Could not read the HA-MCP component version" in caplog.text
-        assert _issue(hass, ISSUE_COMPONENT_OUTDATED) is None

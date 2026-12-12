@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Cette entrée est déjà configurée.",
+      "bundle_storage_unavailable": "HA-MCP n'a pas pu décompresser ses fichiers groupés ({detail}). Libérez de l'espace ou rétablissez l'accès en écriture dans le stockage temporaire de Home Assistant et dans `.cache/ha_mcp_tools` dans le répertoire de configuration, puis redémarrez Home Assistant.",
+      "bundle_unavailable": "HA-MCP n'a pas pu charger ses fichiers groupés ({detail}). Retéléchargez la version installée de HA-MCP depuis la Marketplace, puis redémarrez Home Assistant.",
       "unsupported_home_assistant": "Le serveur HA-MCP intégré nécessite Home Assistant {required} ou une version ultérieure, mais cette instance exécute {installed}. Vous pouvez toujours utiliser l'entrée HA-MCP File & YAML Tools de ce composant avec un serveur ha-mcp externe s'exécutant en tant qu'application (add-on) ou conteneur Docker."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "OAuth hérité : Client ID personnalisé (optionnel)",
           "oauth_client_secret_override": "OAuth hérité : Client Secret personnalisé (optionnel)",
           "oauth_regenerate": "OAuth hérité : régénérer Client ID/Secret maintenant",
-          "pip_spec": "Développeur : surcharge du paquet ha-mcp",
           "server_url": "URL Home Assistant (avancé)",
           "external_url": "URL externe (optionnel)",
           "webhook_id_override": "Secret webhook personnalisé (optionnel)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Remplace le Client ID OAuth hérité généré automatiquement. Laissez vide pour conserver l'actuel. Utilisé uniquement lorsque le mode d'authentification est défini sur OAuth hérité.",
           "oauth_client_secret_override": "Remplace le Client Secret OAuth hérité généré automatiquement. Laissez vide pour conserver l'actuel. Utilisé uniquement lorsque le mode d'authentification est défini sur OAuth hérité.",
           "oauth_regenerate": "Action unique : génère un nouveau Client ID et Secret pour le mode OAuth hérité. Cela ne prend effet qu'après le redémarrage de Home Assistant demandé par l'invite de réparation – jusqu'au redémarrage, les anciens Client ID et Secret continuent de fonctionner et les nouveaux ne sont pas encore actifs. Efface également les deux champs de surcharge ci-dessus.",
-          "pip_spec": "Laissez vide pour exécuter le serveur ha-mcp installé par cette version du composant. Uniquement pour tester une version spécifique de ha-mcp (un épinglage de version, une archive tarball de pull-request ou une URL de wheel) ; appliqué en rechargeant le serveur, sans redémarrer Home Assistant. Effacez pour revenir au serveur associé.",
           "server_url": "L'URL que le serveur intégré utilise pour atteindre votre Home Assistant (généralement cette instance elle-même). Laissez vide pour la dériver du port et des paramètres SSL de cette instance ; ne définissez une valeur que si le serveur a besoin d'une autre route.",
           "external_url": "Affichée comme URL de connexion principale – utilisez-la lorsque Home Assistant est derrière votre propre domaine ou un reverse proxy. Entrez l'adresse de base complète, y compris le schéma. Elle doit pointer directement vers Home Assistant – l'ouvrir dans un navigateur doit atteindre votre page de connexion HA – et ne doit pas contenir de port tel que :8123 (ou tout autre port), sinon les clients MCP distants ne pourront pas l'atteindre. Laissez vide pour utiliser automatiquement Nabu Casa / l'adresse locale.",
           "webhook_id_override": "Remplace le secret webhook aléatoire dans l'URL de connexion (/api/webhook/...). L'URL est l'identifiant – utilisez une valeur longue et difficile à deviner. Laissez vide pour conserver l'actuel.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "Échec de l'installation du paquet serveur HA-MCP intégré",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Réinstaller le serveur HA-MCP",
-            "description": "Le serveur intégré HA-MCP n'a pas pu être installé ou démarré :\n\n{detail}\n\nSoumettez pour redémarrer Home Assistant ; le paquet du serveur est réinstallé avant le démarrage du serveur, ainsi que toute dépendance dont la version ne le satisfait plus. Si le message ci-dessus mentionne une autre intégration qui a modifié l'un de ces paquets, mettez d'abord à jour ou supprimez cette intégration : sinon, Home Assistant remettra sa version en place au prochain démarrage. Si vous avez défini **ha-mcp package (advanced)** dans les options du serveur HA-MCP, vérifiez d'abord cette valeur : réinstaller un paquet qui ne peut pas être installé échoue de la même manière."
-          }
-        },
-        "abort": {
-          "entry_removed": "L'entrée du serveur HA-MCP n'existe plus.",
-          "externally_managed": "Home Assistant a été démarré avec skip_pip, il n'installe donc pas de paquets Python. Réinstallez le paquet ha-mcp avec le gestionnaire de paquets de votre système, puis rechargez l'intégration."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Une dépendance de Home Assistant entre en conflit avec le serveur HA-MCP",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "Mettre à jour l'intégration HA-MCP",
-      "description": "Le serveur ha-mcp installé nécessite l'intégration HA-MCP {required} ou une version ultérieure, mais vous avez la version {installed}. Mettez à jour l'intégration depuis Paramètres > Système > Mises à jour (si aucune mise à jour n'apparaît encore, ouvrez l'intégration HA-MCP dans le Marketplace et utilisez « Actualiser les informations ») et redémarrez Home Assistant. Le serveur continue de fonctionner entre-temps, mais certaines fonctionnalités récentes peuvent ne pas fonctionner tant que l'intégration n'est pas mise à jour."
+    "server_override_removed": {
+      "title": "HA-MCP a supprimé le dépassement de package du serveur enregistré",
+      "description": "Le serveur HA-MCP est désormais intégré au composant. Chaque version de composant exécute donc son propre serveur et une autre version de serveur ne peut plus être installée. Le dépassement de package enregistré sur l'entrée du serveur HA-MCP a été supprimé. Le serveur exécute désormais la version {version}, celle incluse dans cette version du composant."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP n'a pas pu charger ses fichiers groupés",
+      "description": "```\n{detail}\n```\n\nRetéléchargez la version installée de HA-MCP depuis la Marketplace, puis redémarrez Home Assistant."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP n'a pas pu décompresser ses fichiers groupés",
+      "description": "```\n{detail}\n```\n\nHA-MCP décompresse ses fichiers dans le stockage temporaire de Home Assistant et dans `.cache/ha_mcp_tools` dans le répertoire de configuration. Libérez de l'espace ou rétablissez l'accès en écriture, puis redémarrez Home Assistant."
     },
     "legacy_oauth_restart": {
       "title": "Redémarrez Home Assistant pour appliquer les paramètres OAuth hérités",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Module bêta/avancé d'outils fichiers & YAML (facultatif) : Installé",
     "tools_module_not_installed": "Module bêta/avancé d'outils fichiers & YAML (facultatif) : Non installé — appuyez sur « Ajouter une entrée » sur la page de cette intégration et choisissez « HA-MCP File & YAML Tools »",
     "tools_module_not_loaded": "Module bêta/avancé d'outils fichiers & YAML (facultatif) : Installé mais non chargé — activez ou rechargez l'entrée « HA-MCP File & YAML Tools » sur la page de cette intégration",
-    "version_line": "Composant {component_version} - Serveur ha-mcp {server_version} ({source})",
-    "server_source_paired": "installé avec cette version du composant",
-    "server_source_override": "remplacement des exigences pip",
-    "version_not_installed": "pas encore installé",
-    "version_unknown": "inconnu"
+    "component_version_line": "Composant {component_version}"
   },
   "entity": {
     "switch": {

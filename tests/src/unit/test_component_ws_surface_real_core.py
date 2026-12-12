@@ -121,7 +121,6 @@ async def test_every_command_is_registered_and_config_get_is_not(
         c.WS_SERVICES_LIST,
         c.WS_REFERENCE_DATA,
         c.WS_SERVER_ENTRY,
-        c.WS_SERVER_ENTRY_UPDATE,
         c.WS_CALL_SERVICE,
         c.WS_BULK_CALL_SERVICE,
         c.WS_TEMPLATE_DIAGNOSE,

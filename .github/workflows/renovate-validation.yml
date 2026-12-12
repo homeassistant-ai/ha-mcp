@@ -6,13 +6,16 @@ on:
       - renovate.json
       - .github/workflows/renovate*.yml
       - tests/haos_image_build/**
-      - tests/src/unit/test_renovate_configuration.py
-      - tests/src/unit/test_renovate_vendoring.py
-      - tests/src/unit/test_renovate_auto_merge.py
+      - tests/src/unit/ci/test_renovate_configuration.py
+      - tests/src/unit/ci/test_renovate_vendoring.py
+      - tests/src/unit/ci/test_renovate_auto_merge.py
       - scripts/vendor_websockets.py
       - scripts/vendor_fastmcp.py
       - scripts/sync_dev_integration_pins.py
-      - scripts/sync_ha_image_caps.py
+      - scripts/bundle_component.py
+      - scripts/bundle_imports.py
+      - scripts/component_image.py
+      - scripts/component-image-pins.json
       - scripts/check_ha_constraint_alignment.py
       - tests/renovate/**
   workflow_dispatch:
@@ -29,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          submodules: true
       - name: Validate with the same engine used by the scanner
         id: validate
         # No credentials are passed to the container; validation cannot write
@@ -79,7 +83,11 @@ jobs:
         # Keep the image entrypoint: it loads the containerbase environment and
         # initializes tools before Node exercises the dynamic-install executor.
         run: |
+          core=$(jq -er '.core' scripts/component-image-pins.json)
+          docker run --rm -i --network=none --entrypoint python "ghcr.io/home-assistant/home-assistant:$core" - \
+            < scripts/component_image.py > "$RUNNER_TEMP/component-image.json"
           docker run --rm -v "$PWD:/source:ro" \
+            -v "$RUNNER_TEMP/component-image.json:/opt/ha-mcp-image/stable.json:ro" \
             -e RENOVATE_TEST_ROOT=/usr/local/renovate \
             "ghcr.io/renovatebot/renovate:$ENGINE" node \
             /source/tests/renovate/vendoring.mjs

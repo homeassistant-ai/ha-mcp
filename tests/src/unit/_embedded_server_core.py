@@ -1,11 +1,10 @@
-"""A real ``hass``, server entries, a package index and worker import hooks.
+"""A real ``hass``, server entries and worker import hooks.
 
 The manager under test runs on Core's ``hass`` with a real server config entry
 and a real access token. What is replaced is this component's own collaborators:
-``uv`` and the installed-distribution metadata (``PackageIndex``), the
-dependency audit, and, for the worker thread, the import system hooks
-(``ImportHook``) that make a cold ``ha_mcp`` import slow, fail or find an older
-server. The server, uvicorn and the listener are the real ones.
+the dependency audit and, for the worker thread, the import system hooks
+(``ImportHook``) that make a cold ``ha_mcp`` import slow or fail. The server,
+uvicorn and the listener are the real ones.
 """
 
 from __future__ import annotations
@@ -15,48 +14,48 @@ import importlib.abc
 import importlib.machinery
 import importlib.metadata
 import importlib.util
-import subprocess
 import sys
 import threading
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 from types import ModuleType
 from typing import Any
-from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
 from homeassistant.core import HomeAssistant
-from packaging.requirements import InvalidRequirement, Requirement
-from packaging.utils import canonicalize_name
-from pytest_homeassistant.common import MockModule, mock_integration
 
+from custom_components.ha_mcp_tools import bundled_server
 from custom_components.ha_mcp_tools import embedded_server as es
 from custom_components.ha_mcp_tools.const import (
     BIND_HOST_LOOPBACK,
     DATA_ADMIN_TOKEN,
-    DOMAIN,
     OPT_BIND_HOST,
     OPT_SERVER_PORT,
 )
-from ha_mcp.config import reset_embedded_connection, reset_global_settings
 
 from ._core_client import free_port
 from ._server_entry import add_server_entry
 
-STABLE = "ha-mcp"
-DEV = "ha-mcp-dev"
+PRIVATE_SERVER = "custom_components.ha_mcp_tools._bundled.ha_mcp"
 WORKER_THREAD = "ha-mcp-server"
-# What the fake index installs when the requirement names no exact version.
-INDEX_VERSION = "8.6.0"
-# The version of the ha-mcp that is really installed here, and so really runs.
-REAL_VERSION = importlib.metadata.version(STABLE)
-_SERVER_DISTS = (STABLE, DEV)
 _WORKER_JOIN_SECONDS = 10
+
+
+def cold_bundle(directory: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load a second copy of the wheel loader so these files see a first start."""
+    spec = importlib.util.spec_from_file_location(
+        bundled_server.__name__, bundled_server.__file__
+    )
+    assert spec is not None and spec.loader is not None
+    loader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loader)
+    monkeypatch.setattr(loader, "BUNDLE", directory)
+    return loader
 
 
 @pytest.fixture
@@ -72,7 +71,7 @@ def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """
     audited_roots: list[str] = []
 
-    def audit(root: str) -> list[Any]:
+    def audit(root: str, **kwargs: Any) -> list[Any]:
         audited_roots.append(root)
         return []
 
@@ -87,7 +86,7 @@ def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     saved = {
         name: module
         for name, module in sys.modules.items()
-        if name == "ha_mcp" or name.startswith("ha_mcp.")
+        if name == PRIVATE_SERVER or name.startswith(PRIVATE_SERVER + ".")
     }
     yield audited_roots
     workers = [w for w in threading.enumerate() if w.name == WORKER_THREAD]
@@ -100,9 +99,14 @@ def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
             "the ha_mcp module cache is left as it is",
             pytrace=False,
         )
-    reset_embedded_connection()
-    reset_global_settings()
-    for name in [n for n in sys.modules if n == "ha_mcp" or n.startswith("ha_mcp.")]:
+    if config := sys.modules.get(PRIVATE_SERVER + ".config"):
+        config.reset_embedded_connection()
+        config.reset_global_settings()
+    for name in [
+        n
+        for n in sys.modules
+        if n == PRIVATE_SERVER or n.startswith(PRIVATE_SERVER + ".")
+    ]:
         del sys.modules[name]
     sys.modules.update(saved)
 
@@ -114,15 +118,9 @@ def shorten(monkeypatch: pytest.MonkeyPatch, **seconds: float) -> None:
         "ready_stall": "READY_STALL_TIMEOUT_SECONDS",
         "ready_cap": "READY_TOTAL_CAP_SECONDS",
         "ready_poll": "READY_POLL_INTERVAL_SECONDS",
-        "pending_install": "PENDING_PACKAGE_JOB_WAIT_SECONDS",
     }
     for key, value in seconds.items():
         monkeypatch.setattr(es, names[key], value)
-
-
-def pin(hass: HomeAssistant, *requirements: str) -> None:
-    """Make the component's manifest list ``requirements``, as a release does."""
-    mock_integration(hass, MockModule(DOMAIN, requirements=list(requirements)), False)
 
 
 async def issue_admin_token(hass: HomeAssistant) -> str:
@@ -184,21 +182,6 @@ async def http_get(port: int, path: str) -> tuple[int, str]:
         return response.status, await response.text()
 
 
-async def package_step(manager: es.EmbeddedServerManager) -> None:
-    """Run a start that passes the package step and stops at the missing token."""
-    with pytest.raises(es.EmbeddedServerError) as err:
-        await manager.async_start()
-    assert err.value.kind == "token"
-
-
-async def package_failure(manager: es.EmbeddedServerManager) -> es.EmbeddedServerError:
-    """Run a start whose package step fails; return the error."""
-    with pytest.raises(es.EmbeddedServerError) as err:
-        await manager.async_start()
-    assert err.value.kind == "package"
-    return err.value
-
-
 async def worker_gone() -> None:
     """Wait until no server worker thread is alive."""
     for _ in range(200):
@@ -208,155 +191,6 @@ async def worker_gone() -> None:
             return
         await asyncio.sleep(0.05)
     raise AssertionError("a server worker thread is still alive")
-
-
-def flag_values(args: list[str], flag: str) -> list[str]:
-    """The values that follow each ``flag`` in a command line."""
-    return [args[i + 1] for i, value in enumerate(args) if value == flag]
-
-
-@dataclass
-class Install:
-    """One ``uv pip install`` the fake index was asked to run."""
-
-    spec: str
-    args: list[str]
-    env: dict[str, str]
-    kwargs: dict[str, Any]
-
-
-@dataclass
-class PackageIndex:
-    """The installed server distributions, and ``uv`` working on them.
-
-    ``dists`` maps a distribution to its installed version and ``sources`` to
-    the requirement that installed it, so a test sees whether a build was really
-    replaced. Like uv, an upgrade is a no-op when the installed version already
-    satisfies the requirement; only a reinstall swaps the files.
-    """
-
-    monkeypatch: pytest.MonkeyPatch
-    dists: dict[str, str] = field(default_factory=dict)
-    sources: dict[str, str] = field(default_factory=dict)
-    calls: list[str] = field(default_factory=list)
-    installs: list[Install] = field(default_factory=list)
-    uninstalls: list[str] = field(default_factory=list)
-    uninstall_args: list[list[str]] = field(default_factory=list)
-    install_version: str | None = None
-    install_outcome: Callable[[Install], str | BaseException | None] | None = None
-    uninstall_outcome: Callable[[str], str | BaseException | None] | None = None
-    uninstall_leaves_dist_gone: bool = False
-    after_worker_read: tuple[str, str] | None = None
-    requirements: AsyncMock = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.requirements = AsyncMock(
-            side_effect=AssertionError("Home Assistant's eager installer ran")
-        )
-        real_run = subprocess.run
-        real_version = importlib.metadata.version
-
-        def run(args: list[str], **kwargs: Any) -> Any:
-            if args[1:4] != ["-m", "uv", "pip"]:
-                return real_run(args, **kwargs)
-            if args[4] == "install":
-                return self._install(args, kwargs)
-            return self._uninstall(args)
-
-        def version(name: str) -> str:
-            key = canonicalize_name(name)
-            if key in self.dists:
-                value = self.dists[key]
-                flip = self.after_worker_read
-                if (
-                    flip is not None
-                    and flip[0] == key
-                    and threading.current_thread().name == WORKER_THREAD
-                ):
-                    self.dists[key] = flip[1]
-                    self.after_worker_read = None
-                return value
-            if key in _SERVER_DISTS:
-                raise importlib.metadata.PackageNotFoundError(name)
-            return real_version(name)
-
-        self.monkeypatch.setattr(subprocess, "run", run)
-        self.monkeypatch.setattr(importlib.metadata, "version", version)
-        self.monkeypatch.setattr(es, "async_process_requirements", self.requirements)
-
-    def _install(self, args: list[str], kwargs: dict[str, Any]) -> Any:
-        spec = args[args.index("--quiet") + 1]
-        install = Install(spec, args, kwargs.get("env", {}), kwargs)
-        self.installs.append(install)
-        self.calls.append("install")
-        outcome = self.install_outcome(install) if self.install_outcome else None
-        if isinstance(outcome, BaseException):
-            raise outcome
-        if outcome is not None:
-            return subprocess.CompletedProcess(args, 1, "", outcome)
-        dist = _dist_of(spec)
-        reinstall = bool(flag_values(args, "--reinstall-package"))
-        installed = self.dists.get(dist)
-        if reinstall or installed is None or not _satisfied(spec, installed):
-            self.dists[dist] = self.install_version or _pinned(spec) or INDEX_VERSION
-            self.sources[dist] = spec
-        return subprocess.CompletedProcess(args, 0, "", "")
-
-    def _uninstall(self, args: list[str]) -> Any:
-        dist = args[-1]
-        self.uninstalls.append(dist)
-        self.uninstall_args.append(args)
-        self.calls.append(f"uninstall {dist}")
-        outcome = self.uninstall_outcome(dist) if self.uninstall_outcome else None
-        if isinstance(outcome, BaseException):
-            raise outcome
-        if outcome is None or self.uninstall_leaves_dist_gone:
-            self.dists.pop(dist, None)
-            self.sources.pop(dist, None)
-        if outcome is not None:
-            return subprocess.CompletedProcess(args, 1, "", outcome)
-        return subprocess.CompletedProcess(args, 0, "", "")
-
-
-def _dist_of(spec: str) -> str:
-    try:
-        return canonicalize_name(Requirement(spec).name)
-    except InvalidRequirement:
-        return DEV if "ha_mcp_dev" in spec else STABLE
-
-
-def _pinned(spec: str) -> str | None:
-    try:
-        clauses = list(Requirement(spec).specifier)
-    except InvalidRequirement:
-        return None
-    return (
-        clauses[0].version
-        if len(clauses) == 1 and clauses[0].operator == "=="
-        else None
-    )
-
-
-def _satisfied(spec: str, installed: str) -> bool:
-    try:
-        requirement = Requirement(spec)
-    except InvalidRequirement:
-        return False
-    if requirement.url:
-        return False
-    return requirement.specifier.contains(installed, prereleases=True)
-
-
-@pytest.fixture
-def package_index(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> PackageIndex:
-    """A fake index and ``uv``; Home Assistant manages its own packages (no skip_pip)."""
-    hass.config.skip_pip = False
-    return PackageIndex(monkeypatch)
-
-
-class _EmptyLoader(importlib.abc.Loader):
-    def exec_module(self, module: ModuleType) -> None:
-        return None
 
 
 class _PatchingLoader(importlib.abc.Loader):
@@ -378,8 +212,7 @@ class ImportHook(importlib.abc.MetaPathFinder):
     """Acts on the worker thread's first import of a chosen ``ha_mcp`` module.
 
     Only a cold import reaches it: the module is in ``sys.modules`` otherwise.
-    A start with a package override always purges first, so a test that needs
-    its hook to fire gives the entry an override.
+    The fixture starts these tests with a cold server module cache.
     """
 
     def __init__(self) -> None:
@@ -388,7 +221,9 @@ class ImportHook(importlib.abc.MetaPathFinder):
         self.release = threading.Event()
 
     def find_spec(self, fullname: str, path: Any, target: Any = None) -> Any:
-        rule = self._rules.get(fullname)
+        rule = self._rules.get(
+            fullname.removeprefix("custom_components.ha_mcp_tools._bundled.")
+        )
         if rule is None or threading.current_thread().name != WORKER_THREAD:
             return None
         return rule(fullname, path)
@@ -416,12 +251,6 @@ class ImportHook(importlib.abc.MetaPathFinder):
 
         self._rules[name] = rule
 
-    def empty(self, name: str) -> None:
-        """Make ``name`` an importable module with nothing in it (an older server)."""
-        self._rules[name] = lambda fullname, _path: importlib.util.spec_from_loader(
-            fullname, _EmptyLoader()
-        )
-
     def after(self, name: str, patch: Callable[[Any], None]) -> None:
         """Run ``patch`` on the real module ``name`` right after it is imported."""
 
@@ -436,8 +265,15 @@ class ImportHook(importlib.abc.MetaPathFinder):
 
 
 @pytest.fixture
-def import_hook(monkeypatch: pytest.MonkeyPatch) -> Iterator[ImportHook]:
+def import_hook(
+    embedded_server_env: list[str], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[ImportHook]:
     """An ``ImportHook`` in front of every other import finder."""
+    # Model a fresh Core process for the worker imports selected by this fixture.
+    # embedded_server_env owns restoration after its worker joins.
+    for name in tuple(sys.modules):
+        if name == PRIVATE_SERVER or name.startswith(PRIVATE_SERVER + "."):
+            del sys.modules[name]
     hook = ImportHook()
     monkeypatch.setattr(sys, "meta_path", [hook, *sys.meta_path])
     yield hook

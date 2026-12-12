@@ -18,6 +18,8 @@ import logging
 
 import anyio
 
+from ._vendor.mcp.server import streamable_http, streamable_http_manager
+
 
 class StatelessSessionLogFilter(logging.Filter):
     """Suppress the routine 'Terminating session: None' log from the MCP SDK.
@@ -39,7 +41,7 @@ class StatelessSessionLogFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Drop the routine stateless-teardown record; pass everything else."""
-        if record.name != "mcp.server.streamable_http":
+        if record.name != streamable_http.logger.name:
             return True
         try:
             message = record.getMessage()
@@ -113,7 +115,7 @@ class SessionDisconnectLogFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Demote a disconnect-caused 'session crashed' record to WARNING."""
-        if record.name != "mcp.server.streamable_http_manager" or not record.exc_info:
+        if record.name != streamable_http_manager.logger.name or not record.exc_info:
             return True
 
         err = record.exc_info[1]
@@ -131,62 +133,15 @@ class SessionDisconnectLogFilter(logging.Filter):
         return True
 
 
-def _add_filter_once(logger_name: str, filter_cls: type[logging.Filter]) -> None:
-    """Attach one ``filter_cls`` instance to ``logger_name``, replacing any stale one.
+def _add_filter_once(logger: logging.Logger, filter_cls: type[logging.Filter]) -> None:
+    """Attach one ``filter_cls`` instance to ``logger`` unless it has one.
 
     ``install_sdk_log_filters()`` can run more than once per process: the
     in-process embedded server calls it on every ``_serve()`` reload without
-    a process restart, and process-wide ``logging`` state (including each
-    named logger's filter list) persists across those reloads. Each reload
-    also re-imports this module from scratch (the embedded server purges
-    ``ha_mcp.*`` from ``sys.modules`` before reinstalling -- see
-    ``purge_ha_mcp_modules``), so ``filter_cls`` is a BRAND NEW class object
-    each time, even though its name is unchanged. A same-``isinstance``-check
-    against a filter instance from a PREVIOUS generation would therefore
-    never match, letting filters accumulate one more stale instance per
-    reload forever. Match by ``(module, qualname)`` instead -- stable across
-    reloads of the same module path -- and drop every stale-generation match
-    before attaching the current one, so a logger never carries more than
-    one filter of a given conceptual type, and it's always this generation's.
+    a process restart, and a logger's filter list outlives those reloads.
     """
-    logger = logging.getLogger(logger_name)
-    identity = (filter_cls.__module__, filter_cls.__qualname__)
-    logger.filters[:] = [
-        f
-        for f in logger.filters
-        if (type(f).__module__, type(f).__qualname__) != identity
-    ]
-    logger.addFilter(filter_cls())
-
-
-def route_fastmcp_logs_to_root() -> None:
-    """Hand FastMCP's own log records to the embedding application.
-
-    The vendored FastMCP configures the ``fastmcp`` logger at import time with
-    ``propagate = False`` and a RichHandler of its own. In the in-process
-    embedded server that means its records bypass Home Assistant's logging:
-    they reach Core's stream without HA's header, never reach ``system_log``,
-    and error-log record grouping reads them as continuation lines of whatever
-    record preceded them. Clearing the handlers and letting the logger
-    propagate gives HA's handler the record, so it is formatted, level-gated
-    and grouped like any other Core record.
-
-    The import-time INFO level is dropped too (``NOTSET``), so ``fastmcp``
-    follows Home Assistant's default level and honours ``logger.set_level``
-    (or a ``logger:`` entry) for it like any integration's logger. Leaving it
-    at INFO would let FastMCP records through at a level HA was told to hide;
-    a threshold filter on Core's handlers would instead override the user's
-    own level for ``fastmcp`` and would stay attached to Core's handlers after
-    the embedded entry unloads.
-
-    Only the embedded server calls this. The CLI and the app launchers own
-    their stdout/stderr and must keep FastMCP's own handler.
-    """
-    logger = logging.getLogger("fastmcp")
-    for handler in list(logger.handlers):
-        logger.removeHandler(handler)
-    logger.propagate = True
-    logger.setLevel(logging.NOTSET)
+    if not any(isinstance(f, filter_cls) for f in logger.filters):
+        logger.addFilter(filter_cls())
 
 
 def install_sdk_log_filters() -> None:
@@ -198,12 +153,5 @@ def install_sdk_log_filters() -> None:
     Streamable HTTP app, so none of them share another launcher's logging
     setup. Safe to call repeatedly -- see ``_add_filter_once``.
     """
-    _add_filter_once("mcp.server.streamable_http", StatelessSessionLogFilter)
-    _add_filter_once("mcp.server.streamable_http_manager", SessionDisconnectLogFilter)
-    # Embedded-only: give FastMCP's own records to Home Assistant's logging so
-    # they carry HA's header, respect HA's levels and reach system_log. The CLI
-    # and app launchers own their output and keep FastMCP's handler.
-    from .config import is_embedded_mode
-
-    if is_embedded_mode():
-        route_fastmcp_logs_to_root()
+    _add_filter_once(streamable_http.logger, StatelessSessionLogFilter)
+    _add_filter_once(streamable_http_manager.logger, SessionDisconnectLogFilter)

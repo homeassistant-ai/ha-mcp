@@ -1,8 +1,8 @@
 """The component's ``ha_mcp_tools/server_entry`` read.
 
-The component locates its own in-process server entry and says whether the
-spec configured there is installed yet, so ``ha_dev_manage_server`` need not
-probe every ``ha_mcp_tools`` entry's options flow from the outside.
+The component reports the ID of its own in-process server entry, so
+``ha_dev_manage_server`` need not probe every ``ha_mcp_tools`` entry's options
+flow from the outside.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ WS_SERVER_ENTRY = "ha_mcp_tools/server_entry"
 async def fetch_server_entry_via_component(client: Any) -> dict[str, Any] | None:
     """One ``ha_mcp_tools/server_entry`` read; ``None`` ⇒ use the legacy probe.
 
-    Returns the component's ``{entry_id, pip_spec, install_pending}`` payload —
+    Returns the component's ``{entry_id}`` payload —
     ``entry_id`` is ``None`` when no server entry exists, an AUTHORITATIVE
     verdict the component reaches in-process (its own ``DOMAIN`` entries),
     not a "try the legacy path" signal. Returns ``None`` (⇒ legacy probe) on
@@ -72,36 +72,3 @@ async def fetch_server_entry_via_component(client: Any) -> dict[str, Any] | None
         component_failed(WS_SERVER_ENTRY, "malformed result")
         return None
     return result
-
-
-async def install_pending(
-    client: Any, server_entry: dict[str, Any] | None, warnings: list[str]
-) -> bool | None:
-    """Whether the component has yet to install the server entry's configured spec.
-
-    ``server_entry`` is the ``fetch_server_entry_via_component`` result ``info``
-    already read. ``None`` when that is unknown: a read that failed or did not
-    return a boolean or ``None`` ``install_pending`` adds a warning to update
-    the component; one that cannot tell (it returned ``None``: Home Assistant runs with
-    ``skip_pip``) adds none. True adds a warning that the in-process server
-    does not run the configured spec, whatever ``pip_spec`` says.
-    """
-    entry = server_entry or {}
-    pending = entry.get("install_pending")
-    if not ("install_pending" in entry and isinstance(pending, bool | None)):
-        warnings.append(
-            "Update the ha_mcp_tools component to see whether the server "
-            "entry's pip_spec is installed yet."
-        )
-        return None
-    if pending:
-        warnings.append(
-            "The ha_mcp_tools component has not installed the server entry's "
-            "pip_spec yet: its install is still running, was deferred or "
-            "failed, or the entry has not started (for instance with its "
-            "access switched off), so the in-process server does not run that "
-            "spec. If it is still pending after a few minutes, check that "
-            "access is on, reload the server entry or restart Home Assistant, "
-            "and check the Home Assistant log."
-        )
-    return pending

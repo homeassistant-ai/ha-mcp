@@ -22,8 +22,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from importlib.metadata import Distribution
 from pathlib import Path
 
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+
+from custom_components.ha_mcp_tools import repairs
+from custom_components.ha_mcp_tools.bundled_server import (
+    prepare_server,
+    private_distribution,
+)
+from custom_components.ha_mcp_tools.const import DOMAIN, ISSUE_PACKAGE_FAILED
 from custom_components.ha_mcp_tools.dependency_diagnostics import (
     DependencyViolation,
     PinningIntegration,
@@ -33,6 +44,9 @@ from custom_components.ha_mcp_tools.dependency_diagnostics import (
     requirement_forces_conflict,
     root_import_failure,
 )
+from custom_components.ha_mcp_tools.embedded_server import EmbeddedServerError
+
+from ._embedded_server_core import new_manager
 
 # The real incident's numbers, so the assertions below fail loudly if the
 # shapes they pin ever stop describing it.
@@ -92,7 +106,166 @@ def _write_manifest(
     (path / "manifest.json").write_text(body, encoding="utf-8")
 
 
+async def test_shared_parent_uses_its_public_transport(
+    hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await hass.async_add_executor_job(prepare_server)
+    public = _site(tmp_path, "public")
+    version = private_distribution("httpcore2").version
+    _write_dist(public, "httpx2", "2.14.0", requires=[f"httpcore2=={version}"])
+    _write_dist(public, "httpcore2", "2.13.0")
+    monkeypatch.syspath_prepend(str(public))
+    manager, _ = await new_manager(hass)
+
+    with pytest.raises(EmbeddedServerError, match=r"httpcore2 2\.13\.0.*httpx2"):
+        await manager.async_check_dependency_conflicts()
+
+
+async def test_shared_conflict_repair_addresses_the_image_dependency(
+    hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await hass.async_add_executor_job(prepare_server)
+    public = _site(tmp_path, "public")
+    _write_dist(public, "certifi", "2025")
+    monkeypatch.syspath_prepend(str(public))
+    manager, entry = await new_manager(hass)
+
+    with pytest.raises(EmbeddedServerError, match="certifi") as caught:
+        await manager.async_check_dependency_conflicts()
+    assert caught.value.kind != "token"
+    repairs.create_server_issue(hass, entry, caught.value.kind, str(caught.value))
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PACKAGE_FAILED)
+    assert issue and issue.translation_placeholders and issue.translation_key
+    catalog = json.loads(Path(repairs.__file__).with_name("strings.json").read_text())
+    message = catalog["issues"][issue.translation_key]["description"].format(
+        **issue.translation_placeholders
+    )
+    assert "certifi 2025" in message
+    assert "image" in message.lower()
+    assert "redownload" not in message.lower()
+    assert "reinstall the server" not in message.lower()
+
+
+@pytest.mark.parametrize(
+    ("loaded", "installed"),
+    [("2026.11.20", "2024.12.14"), ("2024.12.14", "2026.11.20")],
+)
+async def test_loaded_certifi_conflict_uses_the_on_disk_requirements(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    loaded: str,
+    installed: str,
+) -> None:
+    import certifi
+
+    await hass.async_add_executor_job(prepare_server)
+    manager, _ = await new_manager(hass)
+    public = _site(tmp_path, "public")
+    _write_dist(public, "certifi", installed)
+    package = public / "certifi"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    record = public / f"certifi-{installed}.dist-info" / "RECORD"
+    record.write_text("certifi/__init__.py,,\n")
+    monkeypatch.syspath_prepend(str(public))
+    monkeypatch.setattr(certifi, "__file__", str(public / "certifi/__init__.py"))
+    monkeypatch.setattr(certifi, "__version__", loaded)
+    if installed == "2024.12.14":
+        _write_manifest(
+            Path(hass.config.config_dir),
+            "pinning_integration",
+            {"name": "Pinning integration", "requirements": ["certifi==2024.12.14"]},
+        )
+
+    with pytest.raises(EmbeddedServerError) as caught:
+        await manager.async_check_dependency_conflicts()
+    message = str(caught.value)
+    assert f"Core loaded certifi {loaded}, but {installed} is installed" in message
+    if installed == "2024.12.14":
+        assert "certifi>=2026.10.19" in message
+        assert "pinning_integration" in message
+        assert "official image" in message
+    else:
+        assert "Restart Home Assistant" in message
+        assert "official image" not in message
+
+
+async def test_private_version_conflict_keeps_the_bundle_redownload_repair(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await hass.async_add_executor_job(prepare_server)
+    private_site = private_distribution("pygments").locate_file("")
+    original = Distribution.version
+
+    def version(dist):
+        if dist.locate_file("") == private_site and dist.name.lower() == "pygments":
+            return "0.0.1"
+        return original.__get__(dist)
+
+    monkeypatch.setattr(Distribution, "version", property(version))
+    assert private_distribution("pygments").version == "0.0.1"
+    manager, entry = await new_manager(hass)
+
+    with pytest.raises(EmbeddedServerError, match=r"pygments 0\.0\.1") as caught:
+        await manager.async_check_dependency_conflicts()
+    assert caught.value.kind != "token"
+    repairs.create_server_issue(hass, entry, caught.value.kind, str(caught.value))
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PACKAGE_FAILED)
+    assert issue and issue.translation_placeholders and issue.translation_key
+    catalog = json.loads(Path(repairs.__file__).with_name("strings.json").read_text())
+    message = catalog["issues"][issue.translation_key]["description"].format(
+        **issue.translation_placeholders
+    )
+    assert "redownload" in message.lower()
+    assert "official image" not in message.lower()
+
+
 class TestAuditDependencyGraph:
+    @pytest.mark.parametrize(
+        ("root", "bundled", "other_consumer", "needs_email"),
+        [
+            pytest.param("ha-mcp", True, False, False, id="embedded"),
+            pytest.param("ha-mcp", False, False, True, id="standalone"),
+            pytest.param("ha-mcp", True, True, True, id="independent-consumer"),
+            pytest.param("other", True, False, True, id="other-private-root"),
+        ],
+    )
+    def test_only_the_embedded_root_omits_the_pydantic_email_extra(
+        self,
+        tmp_path: Path,
+        root: str,
+        bundled: bool,
+        other_consumer: bool,
+        needs_email: bool,
+    ) -> None:
+        private = _site(tmp_path, "private")
+        public = _site(tmp_path, "public")
+        requires = ["Pydantic[Email,secondary]>=3"]
+        if other_consumer:
+            requires.append("consumer")
+            _write_dist(public, "consumer", "1", requires=["pydantic[email]"])
+        _write_dist(private if bundled else public, root, "1", requires=requires)
+        _write_dist(
+            public,
+            "pydantic",
+            "2",
+            requires=[
+                'email-validator; extra == "email"',
+                'secondary-support; extra == "secondary"',
+            ],
+            extras=["email", "secondary"],
+        )
+
+        violations = audit_dependency_graph(
+            root, search_path=[str(public)], private_path=[str(private)]
+        )
+
+        expected = {"pydantic", "secondary-support"}
+        if needs_email:
+            expected.add("email-validator")
+        assert {violation.package for violation in violations} == expected
+
     def test_satisfied_graph_reports_nothing(self, tmp_path):
         site = _site(tmp_path, "satisfied")
         _write_dist(site, "ha-mcp", "7.0.0", requires=["fastmcp-slim>=3.0"])
@@ -696,9 +869,7 @@ class TestDescribeDependencyFailure:
             "fastmcp-slim 3.4.6",
             _XIAOZHI_NAME,
             _XIAOZHI_DOMAIN,
-            # Removing the integration restores nothing: the server's repair
-            # reinstalls it and the downgraded dependency.
-            "Repairs",
+            "official image",
         ):
             assert expected in message
 
@@ -717,7 +888,7 @@ class TestDescribeDependencyFailure:
         )
 
         assert "mcp is not installed" in message
-        assert "Repairs" in message
+        assert "official image" in message
 
     def test_missing_root_is_not_attributed_to_a_requester(self):
         message = describe_dependency_failure(
@@ -751,7 +922,7 @@ class TestDescribeDependencyFailure:
         )
 
         assert "integration" not in message
-        assert "Repairs" in message
+        assert "official image" in message
 
     def test_several_pinners_read_as_plural(self):
         message = describe_dependency_failure(
@@ -781,7 +952,7 @@ class TestDescribeDependencyFailure:
             ],
         )
 
-        assert "conflicting integration;" in message
+        assert "conflicting integration." in message
         assert "conflicting integrations" not in message
 
     def test_root_exception_alone_still_yields_an_action(self):
@@ -789,7 +960,7 @@ class TestDescribeDependencyFailure:
 
         assert "Icon" in message
         assert "ImportError" in message
-        assert "Repairs" in message
+        assert "official image" in message
 
     def test_message_less_exception_falls_back_to_its_type(self):
         message = describe_dependency_failure(ImportError(), [], [])

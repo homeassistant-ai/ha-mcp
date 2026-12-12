@@ -144,36 +144,28 @@ def test_qcow2_injector_is_noop_without_token(
     marketplace_token.inject_marketplace_token_in_qcow2(tmp_path / "image.qcow2")
 
 
-# set_embedded_server_pip_spec (#1527): matched by entry_id, because the
+# set_embedded_admin_token (#1527): matched by entry_id, because the
 # server entry shares its domain with the tools entry.
 
 
-def test_pip_spec_and_admin_token_reach_only_the_server_entry() -> None:
+def test_admin_token_reaches_only_the_server_entry() -> None:
     doc = _doc(
         MockConfigEntry(domain="ha_mcp_tools", entry_id="other"), _server_entry()
     )
 
-    assert (
-        haos_runtime.set_embedded_server_pip_spec(doc, "file:///w.whl", "tok") is True
-    )
+    assert haos_runtime.set_embedded_admin_token(doc, "tok") is True
 
     tools, server = doc["data"]["entries"]
-    assert server["options"]["pip_spec"] == "file:///w.whl"
     # #2427: the component no longer creates its own administrator.
     assert server["data"]["admin_token"] == "tok"
     assert server["data"]["entry_type"] == "server"
-    assert "pip_spec" not in tools["options"]
     assert "admin_token" not in tools["data"]
 
 
-def test_pip_spec_without_a_server_entry_leaves_the_document_untouched() -> None:
-    doc = _doc(
-        MockConfigEntry(
-            domain="ha_mcp_tools", entry_id="other", options={"pip_spec": "keep"}
-        )
-    )
+def test_admin_token_without_a_server_entry_leaves_the_document_untouched() -> None:
+    doc = _doc(MockConfigEntry(domain="ha_mcp_tools", entry_id="other"))
     before = copy.deepcopy(doc)
-    assert haos_runtime.set_embedded_server_pip_spec(doc, "x", "tok") is False
+    assert haos_runtime.set_embedded_admin_token(doc, "tok") is False
     assert doc == before
 
 
