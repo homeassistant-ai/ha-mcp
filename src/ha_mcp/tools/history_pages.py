@@ -6,12 +6,8 @@ from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..history_summary import summarize_states
 from .coercion import parse_string_list_param
-from .component_api import (
-    ask_component,
-    component_failed,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, component_failed, get_component_caps
 from .helpers import raise_core_refusal, raise_tool_error
 from .no_component import no_component_only
 from .recorder_errors import raise_recorder_refusal

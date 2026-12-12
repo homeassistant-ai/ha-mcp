@@ -459,6 +459,14 @@ subject is the record itself (the guard's own test, or an absence the server
 remembers for a window after the component appears) asserts on
 `no_component_paths` and clears it.
 
+### No component advice in the embedded server
+
+The embedded server ships inside the component, so a tool error built there
+that tells the user to install or update the component fails the test
+(`embedded_advice_guard` in `src/unit/conftest.py`): such an error says to
+report the failure (`failed_component_remedies`). A test whose subject is the
+guard itself reads `embedded_component_advice` and clears it.
+
 ## Test Design Rules
 
 Every test under `tests/` follows these. Reviewers check new and changed

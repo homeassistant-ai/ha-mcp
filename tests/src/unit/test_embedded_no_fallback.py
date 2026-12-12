@@ -8,17 +8,21 @@ inside the component and ignores that setting.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.ha_mcp_tools import core_contract as component_contract
 from custom_components.ha_mcp_tools.websocket_api.constants import CAPABILITIES
 from ha_mcp import config
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.errors import ErrorCode, create_error_response
+from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 from ha_mcp.tools.component_api import (
-    COMPONENT_VIA_MARKETPLACE,
     REQUIRED_CAPABILITIES,
     read_component_version,
     read_info,
@@ -26,6 +30,7 @@ from ha_mcp.tools.component_api import (
 from ha_mcp.tools.component_registries import core_registry_list_reply
 from ha_mcp.tools.core_contract import core_contract
 from ha_mcp.tools.entity_exposure import WS_EXPOSURE
+from ha_mcp.tools.helpers import raise_tool_error
 from ha_mcp.tools.tools_entities import EntityTools
 
 from ._command_faults import before_handling, dropped_on, pooled_socket
@@ -42,6 +47,14 @@ def _refused(msg: dict[str, Any]) -> None:
 async def _listing(client: HomeAssistantClient) -> dict[str, Any]:
     result: dict[str, Any] = await EntityTools(client).ha_get_entity()
     return result
+
+
+def _says_to_update_or_install(error: dict[str, Any]) -> bool:
+    """Whether the error's message or suggestions send the user to update or
+    install the component, which the embedded server ships inside."""
+    texts = [error["message"], error.get("suggestion", "")]
+    texts += error.get("suggestions", [])
+    return any(re.search(r"\b(update|install)\b", text, re.I) for text in texts)
 
 
 async def test_a_refused_command_is_the_components_error(
@@ -66,12 +79,14 @@ async def test_a_command_left_without_an_answer_is_an_error(
 
 
 @pytest.mark.parametrize("server", ["standalone", "embedded"])
-async def test_an_outdated_component_is_told_to_update(
+async def test_an_outdated_component_is_told_to_update_unless_the_server_ships_in_it(
     request: pytest.FixtureRequest,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     server: str,
 ) -> None:
+    """An external server tells the user to update an older component; the
+    embedded server ships inside the component, so it says to report it."""
     if server == "embedded":
         request.getfixturevalue("embedded")
     older_component(monkeypatch, "exposure")
@@ -80,6 +95,7 @@ async def test_an_outdated_component_is_told_to_update(
 
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
     assert body["capability"] == "exposure"
+    assert _says_to_update_or_install(body["error"]) is (server == "standalone")
 
 
 @pytest.mark.usefixtures("embedded")
@@ -179,6 +195,7 @@ async def test_the_embedded_server_without_a_component_answer_fails(
 
     assert body["error"]["code"] == "COMPONENT_COMMAND_FAILED"
     assert body["component_path"] == "ha_mcp_tools/info"
+    assert not _says_to_update_or_install(body["error"])
 
 
 async def test_guard_fails_a_test_that_took_a_no_component_path_with_the_component(
@@ -197,6 +214,26 @@ async def test_guard_fails_a_test_that_took_a_no_component_path_with_the_compone
 
 
 @pytest.mark.usefixtures("embedded")
+async def test_guard_fails_a_test_whose_embedded_error_says_to_update_the_component(
+    embedded_advice_guard: Any, embedded_component_advice: list[str]
+) -> None:
+    """An error built in the embedded server that tells the user to update
+    the component it ships inside fails the test."""
+    with pytest.raises(ToolError):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.COMPONENT_OUTDATED,
+                "Update the ha_mcp_tools component via the Marketplace",
+            )
+        )
+
+    assert len(embedded_component_advice) == 1
+    with pytest.raises(pytest.fail.Exception, match="ships inside the ha_mcp_tools"):
+        embedded_advice_guard.check()
+    embedded_component_advice.clear()
+
+
+@pytest.mark.usefixtures("embedded")
 async def test_a_no_component_only_path_raises_in_the_embedded_server(
     core_client: HomeAssistantClient,
 ) -> None:
@@ -206,3 +243,20 @@ async def test_a_no_component_only_path_raises_in_the_embedded_server(
     assert body["component_path"] == (
         "ha_mcp.tools.component_registries.core_registry_list_reply"
     )
+    assert not _says_to_update_or_install(body["error"])
+
+
+@pytest.mark.usefixtures("embedded")
+async def test_a_failing_contract_bridge_in_the_embedded_server_says_to_report_it(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The embedded server ships inside the component, so a bridge that fails
+    there is never put down to a missing or older component."""
+    with before_handling(hass, component_contract.COMMAND, _refused):
+        body = await rejected_call_body(
+            core_contract(component_core_client, "energy/save_prefs", {})
+        )
+
+    assert "exposure unavailable" in body["error"]["message"]
+    assert "ha_report_issue" in body["error"]["message"]
+    assert not _says_to_update_or_install(body["error"])

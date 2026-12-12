@@ -12,12 +12,8 @@ from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
 from ..client.exceptions import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
-from .component_api import (
-    COMPONENT_INSTALL_HINT,
-    UNKNOWN_COMMAND_CODE,
-    component_serves,
-    invalidate_caps,
-)
+from .component_advice import COMPONENT_INSTALL_HINT
+from .component_api import UNKNOWN_COMMAND_CODE, component_serves, invalidate_caps
 from .helpers import get_entity_state_or_none, raise_tool_error
 from .update_categories import categorize_update
 

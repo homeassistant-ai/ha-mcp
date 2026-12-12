@@ -21,8 +21,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
 from ..redaction import redaction_enabled
+from .component_advice import COMPONENT_INSTALL_HINT
 from .component_api import (
-    COMPONENT_INSTALL_HINT,
     component_failed,
     component_supports,
     get_component_caps,

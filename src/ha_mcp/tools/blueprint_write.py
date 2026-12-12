@@ -17,12 +17,8 @@ from ..backup_manager import _CAPTURE_TRANSIENT_ERRORS, get_backup_manager
 from ..client.rest_client import HomeAssistantConnectionError
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
-from .component_api import (
-    ask_component,
-    component_failed,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, component_failed, get_component_caps
 from .helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)

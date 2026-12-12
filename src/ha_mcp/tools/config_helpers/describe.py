@@ -18,7 +18,7 @@ from typing import Any, NoReturn
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...errors import ErrorCode, create_error_response
-from ..component_api import COMPONENT_INSTALL_HINT
+from ..component_advice import COMPONENT_INSTALL_HINT
 from ..component_helper_collections import fetch_helper_schemas, read_helper_item
 from ..helpers import exception_to_structured_error, raise_tool_error
 from ..integration_flow_steps import (

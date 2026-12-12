@@ -24,11 +24,8 @@ from .addon_connection_hints import (
     addon_connection_failure_suggestions,
 )
 from .addon_ws_messages import MAX_RESPONSE_SIZE, WsCall, WsSession
-from .component_api import (
-    component_serves,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import component_serves, get_component_caps
 from .helpers import exception_to_structured_error, raise_tool_error
 
 CAPABILITY = "app_ingress"

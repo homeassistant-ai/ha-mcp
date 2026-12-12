@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from ha_mcp.tools.component_api import COMPONENT_VIA_MARKETPLACE
+from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 
 from .topology import component_surface_available
 
-# component_api.component_unasked_warning has no shared ending to match on.
+# component_advice.component_unasked_warning has no shared ending to match on.
 _UNASKED = "ha_mcp_tools component could not be asked"
 
 

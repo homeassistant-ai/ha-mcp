@@ -11,12 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 from ..client.rest_client import HomeAssistantConnectionError
-from .component_api import (
-    ask_component,
-    component_failed,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, component_failed, get_component_caps
 
 
 def _texts(row: dict[str, Any], aliases: list[str]) -> list[str]:

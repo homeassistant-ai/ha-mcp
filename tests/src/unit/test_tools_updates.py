@@ -33,7 +33,7 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.helpers import core_error_message
 
 from ._hacs_marketplace import set_up_marketplace, stored

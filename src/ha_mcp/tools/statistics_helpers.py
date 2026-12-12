@@ -108,10 +108,10 @@ async def converter_records(
     """Core's converter choice and output unit for each statistic, through the
     component; None when its answer was unavailable."""
     from ..client.websocket_client import get_websocket_client
+    from .component_advice import component_unusable_warning
     from .component_api import (
         component_failed,
         component_supports,
-        component_unusable_warning,
         get_component_caps,
         invalidate_caps,
         is_unknown_command,

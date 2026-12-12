@@ -18,12 +18,11 @@ from ..client.rest_client import (
     HomeAssistantError,
 )
 from ..client.websocket_client import get_websocket_client
+from .component_advice import component_unasked_warning, component_unusable_warning
 from .component_api import (
     ComponentDiscoveryError,
     component_failed,
     component_supports,
-    component_unasked_warning,
-    component_unusable_warning,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
