@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -31,22 +32,39 @@ SCRIPT = Path(__file__).parents[2] / "lab-setup" / "setup-ha-mcp.sh"
     ],
 )
 def test_watchdog_timeouts(
-    monkeypatch: pytest.MonkeyPatch, demo: bool, results: list, fatal: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    demo: bool,
+    results: list,
+    fatal: bool,
 ) -> None:
     monkeypatch.syspath_prepend(str(SCRIPT.parents[1]))
-    from test_env_manager import _run_non_interactive
+    import test_env_manager
 
-    env = Mock(demo_component=Path("demo") if demo else None)
+    argv = ["test_env_manager.py", "--no-interactive"]
+    if demo:
+        (tmp_path / "manifest.json").write_text("{}")
+        (tmp_path / "embedded_read_only.py").touch()
+        monkeypatch.setenv("HA_TEST_PORT", "8123")
+        argv.extend(["--demo-component", str(tmp_path)])
+    monkeypatch.setattr(sys, "argv", argv)
+    component = tmp_path if demo else None
+    env = Mock(demo_component=component)
+    factory = Mock(return_value=env)
+    monkeypatch.setattr(test_env_manager, "HomeAssistantTestEnvironment", factory)
     wrapped = env.container.get_wrapped_container.return_value
     wrapped.status = "running"
     wrapped.reload.side_effect = results
     with patch("test_env_manager.time.sleep"):
         if fatal:
             with pytest.raises(SystemExit) as error:
-                _run_non_interactive(env)
+                test_env_manager.main()
             assert error.value.code == 1
         else:
-            _run_non_interactive(env)
+            test_env_manager.main()
+    factory.assert_called_once_with(component)
+    env.start_container.assert_called_once_with()
+    env.stop_container.assert_called_once_with()
     assert wrapped.reload.call_count == len(results)
 
 
