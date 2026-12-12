@@ -176,8 +176,10 @@ def _energy_write(args: dict[str, Any]) -> str | None:
 
 
 # ha_manage_pipeline commands that only read. Everything else is blocked as a
-# write: a run or a processed sentence acts on what it matches, and
-# assist_pipeline/device/capture records a satellite's audio.
+# write: a run or a processed sentence acts on what it matches,
+# assist_pipeline/device/capture records a satellite's audio, cloud/status and
+# cloud/webrtc/ice_servers answer with credentials, and cloud/subscription also
+# raises or clears a repair issue.
 PIPELINE_READS = frozenset(
     {
         "assist_pipeline/pipeline/list",
@@ -201,6 +203,12 @@ PIPELINE_READS = frozenset(
         "wake_word/info",
         "timer_list/item/list",
         "timer_list/item/subscribe",
+        "wyoming/info",
+        "cloud/alexa/entities",
+        "cloud/alexa/entities/get",
+        "cloud/google_assistant/entities",
+        "cloud/google_assistant/entities/get",
+        "cloud/tts/info",
     }
 )
 
@@ -391,8 +399,9 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
         "listing Assist's commands and services (no command) and its read "
         "commands: pipelines, their languages, agents, engines, voices and wake "
         "words, past runs, Assist devices, satellite configuration, the built-in "
-        "agent's match debug and language scores, custom sentences, chat logs "
-        "and timer lists",
+        "agent's match debug and language scores, custom sentences, chat logs, "
+        "timer lists, Wyoming services, and the cloud's voices and Alexa and "
+        "Google Assistant entities",
     ),
     "ha_manage_custom_tool": ReadOnlyExemption(
         _custom_tool_write,

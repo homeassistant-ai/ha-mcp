@@ -10,10 +10,23 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, cast
+from collections.abc import AsyncIterable
+from typing import Any, ClassVar, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.components.stt import (
+    AudioBitRates,
+    AudioChannels,
+    AudioCodecs,
+    AudioFormats,
+    AudioSampleRates,
+    SpeechMetadata,
+    SpeechResult,
+    SpeechResultState,
+    SpeechToTextEntity,
+)
+from homeassistant.components.stt.const import DATA_COMPONENT as STT_COMPONENT
 from homeassistant.components.tts import TextToSpeechEntity
 from homeassistant.components.tts.const import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
@@ -41,6 +54,7 @@ from ._assist_pipeline_core import tool as tool
 from ._backup_snapshot_core import spy_on_release
 from ._client_spies import sent_messages
 from ._command_faults import dropped_on, pooled_socket
+from ._component_frames import older_component
 from ._tool_errors import rejected_call_body
 from ._ws_transport import abort_transport, until
 
@@ -60,6 +74,31 @@ def _run(pipeline: str | None, text: str = "turn on the light", **extra: Any) ->
     return data
 
 
+class _Ear(SpeechToTextEntity):
+    """A speech engine that listens until the audio ends, or is cancelled."""
+
+    def __init__(self, cancelled: bool) -> None:
+        self._cancelled = cancelled
+
+    _attr_unique_id = "ear"
+    _attr_name = "Ear"
+    supported_languages: ClassVar = ["en"]
+    supported_formats: ClassVar = [AudioFormats.WAV]
+    supported_codecs: ClassVar = [AudioCodecs.PCM]
+    supported_bit_rates: ClassVar = [AudioBitRates.BITRATE_16]
+    supported_sample_rates: ClassVar = [AudioSampleRates.SAMPLERATE_16000]
+    supported_channels: ClassVar = [AudioChannels.CHANNEL_MONO]
+
+    async def async_process_audio_stream(
+        self, metadata: SpeechMetadata, stream: AsyncIterable[bytes]
+    ) -> SpeechResult:
+        if self._cancelled:
+            raise asyncio.CancelledError
+        async for _ in stream:
+            pass
+        return SpeechResult(None, SpeechResultState.ERROR)
+
+
 def _types(result: dict[str, Any]) -> list[str]:
     return [event["type"] for event in result["events"]]
 
@@ -73,58 +112,36 @@ def _cancelled(response: intent.IntentResponse) -> None:
 # --- what is refused before Home Assistant is asked ---------------------------
 
 
-@pytest.mark.parametrize(
-    "data",
-    [
-        pytest.param(
-            {"start_stage": "stt", "end_stage": "intent", "input": {"sample_rate": 1}},
-            id="stt-start",
-        ),
-        pytest.param(
-            {"start_stage": "wake_word", "end_stage": "intent", "input": {}},
-            id="wake-word-start",
-        ),
-        pytest.param({**_run(None), "id": 7}, id="transport-key"),
-        pytest.param(_run(None, text="<redacted>"), id="redacted-value"),
-    ],
-)
-async def test_a_run_this_tool_cannot_carry_is_refused_before_core_is_asked(
+async def test_a_run_this_tool_cannot_carry_is_refused_with_every_problem_named(
     tool: AssistPipelineTools,
-    core_client: HomeAssistantClient,
-    data: dict[str, Any],
+    component_core_client: HomeAssistantClient,
+    preferred: str,
 ) -> None:
-    """An audio stage would wait for audio this tool cannot send, a transport
-    key would replace the run's envelope, and a redacted value would reach Core
-    as the redaction marker."""
-    socket = await pooled_socket(core_client)
-    with sent_messages(core_client) as spy:
+    """One refusal before Core is asked, not one round trip per problem."""
+    socket = await pooled_socket(component_core_client)
+    with sent_messages(component_core_client) as spy:
         socket.subscribe_command = subscribe = AsyncMock(  # type: ignore[method-assign]
             wraps=socket.subscribe_command
         )
-        body = await rejected_call_body(tool.ha_manage_pipeline(command=RUN, data=data))
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(
+                command=RUN,
+                data={
+                    "start_stage": "wake_word",
+                    "end_stage": "intent",
+                    "id": 7,
+                    "pipeline": "<redacted>",
+                },
+                listen=5,
+            )
+        )
 
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    spy.assert_not_awaited()
+    # Only the component was asked, for the stages that wait for audio.
+    assert [call.args[0]["type"] for call in spy.await_args_list] == [
+        "ha_mcp_tools/assist_run"
+    ]
     subscribe.assert_not_awaited()
-
-
-async def test_a_run_with_several_input_problems_names_them_all(
-    tool: AssistPipelineTools,
-) -> None:
-    """One refusal, not one round trip per problem."""
-    body = await rejected_call_body(
-        tool.ha_manage_pipeline(
-            command=RUN,
-            data={
-                "start_stage": "wake_word",
-                "end_stage": "intent",
-                "id": 7,
-                "pipeline": "<redacted>",
-            },
-            listen=5,
-        )
-    )
-
     for named in ("listen", "id, type", "at: pipeline", "wake_word"):
         assert named in body["error"]["message"]
     suggestions = body["error"]["suggestions"]
@@ -174,7 +191,7 @@ async def test_a_run_core_ends_with_an_error_returns_it_with_a_hint(
 
     assert "error" in _types(result)
     (warning,) = result["warnings"]
-    assert "'intent-failed'" in warning
+    assert "'intent-failed'" in warning and "may have acted" in warning
 
 
 async def test_a_run_core_timed_out_returns_cores_error(
@@ -206,7 +223,8 @@ async def test_a_run_that_ended_with_a_stage_unfinished_says_so(
     result = await tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
 
     assert "intent-end" not in _types(result)
-    assert len(result["warnings"]) == 1
+    (warning,) = result["warnings"]
+    assert "may have acted" in warning
 
 
 class _Voice(TextToSpeechEntity):
@@ -249,23 +267,46 @@ async def test_a_run_whose_answer_has_no_speech_is_complete(
     assert "warnings" not in result
 
 
+async def test_a_run_that_only_speaks_a_text_needs_no_component(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    agent_pipeline: str,
+) -> None:
+    """It asks no agent and waits for no audio, so there is nothing to warn of."""
+    await hass.data[DATA_COMPONENT].async_add_entities([_Voice()])
+    await update_pipeline(
+        core_client, agent_pipeline, tts_engine="tts.voice", tts_language="en"
+    )
+
+    result = await tool.ha_manage_pipeline(
+        command=RUN, data=_run(agent_pipeline, start_stage="tts", end_stage="tts")
+    )
+
+    assert _types(result) == ["run-start", "tts-start", "tts-end", "run-end"]
+    assert "warnings" not in result
+
+
 @pytest.mark.parametrize("ends", ["answered", "stopped", "disconnected"])
 async def test_a_streamed_answer_loses_only_its_oldest_text(
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     tool: AssistPipelineTools,
     agent: RecordingAgent,
     agent_pipeline: str,
     ends: str,
 ) -> None:
     """An LLM streams an event per token: the oldest are left out and counted.
-    What the agent did stays, as nothing else in the run tells it."""
+    What the agent did stays, also when its text comes in the same piece, as
+    nothing else in the run tells it."""
     pieces = [{"content": f"word{n} "} for n in range(MAX_COLLECTED_EVENTS + 5)]
+    pieces[0]["thinking_content"] = "One moment"
     agent.deltas = [
         {"role": "assistant"},
         {
+            "content": "Unlocking",
             "tool_calls": [
                 llm.ToolInput("unlock", {"name": "Side door"}, id="1", external=True)
-            ]
+            ],
         },
         {
             "role": "tool_result",
@@ -276,7 +317,7 @@ async def test_a_streamed_answer_loses_only_its_oldest_text(
         {"role": "assistant"},
         *pieces,
     ]
-    socket = await pooled_socket(core_client)
+    socket = await pooled_socket(component_core_client)
     call = tool.ha_manage_pipeline(
         command=RUN,
         data=_run(agent_pipeline),
@@ -312,28 +353,154 @@ async def test_a_streamed_answer_loses_only_its_oldest_text(
     ]
 
 
-async def test_a_run_core_refuses_to_start_points_to_the_pipeline_setting(
+async def test_without_the_component_a_long_answer_keeps_all_its_text(
+    tool: AssistPipelineTools, agent: RecordingAgent, agent_pipeline: str
+) -> None:
+    """Which fields hold text is the component's to say; the warning names it."""
+    pieces = [{"content": f"word{n} "} for n in range(MAX_COLLECTED_EVENTS + 5)]
+    agent.deltas = [{"role": "assistant"}, *pieces]
+
+    result = await tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
+
+    assert "progress_events_dropped" not in result
+    assert _types(result).count("intent-progress") == len(pieces) + 1
+    (warning,) = result["warnings"]
+    assert "No ha_mcp_tools component answered" in warning
+    assert "streamed text" in warning
+
+
+@pytest.mark.legacy_component_fallback
+async def test_an_outdated_component_is_named_where_its_part_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    component_core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+) -> None:
+    """The setting sends the run on without it: update the component, not
+    install it."""
+    older_component(monkeypatch, "assist_run")
+    agent.deltas = [
+        {"role": "assistant"},
+        *({"content": f"word{n} "} for n in range(MAX_COLLECTED_EVENTS)),
+    ]
+
+    result = await tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
+
+    (warning,) = result["warnings"]
+    assert "outdated" in warning
+
+
+async def test_a_token_the_component_refuses_still_runs_a_pipeline(
+    component_core_client: HomeAssistantClient,
+    read_only_client: HomeAssistantClient,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+) -> None:
+    """Core runs a pipeline for every user, the component serves administrators."""
+    pieces = [{"content": f"word{n} "} for n in range(MAX_COLLECTED_EVENTS + 5)]
+    agent.deltas = [{"role": "assistant"}, *pieces]
+
+    result = await AssistPipelineTools(read_only_client).ha_manage_pipeline(
+        command=RUN, data=_run(agent_pipeline)
+    )
+
+    assert _types(result).count("intent-progress") == len(pieces) + 1
+    (warning,) = result["warnings"]
+    assert "administrators only" in warning
+
+
+@pytest.mark.parametrize(
+    ("cancelled", "said"), [(False, "'timeout'"), (True, "without an error")]
+)
+async def test_a_run_that_waited_for_audio_did_not_ask_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+    hass: HomeAssistant,
     tool: AssistPipelineTools,
     core_client: HomeAssistantClient,
     agent: RecordingAgent,
     agent_pipeline: str,
+    cancelled: bool,
+    said: str,
 ) -> None:
-    """Core stores an agent it does not have and refuses the run."""
+    """Without the component such a run reaches Core, which times it out, or
+    ends it without an error when the speech engine is cancelled."""
+    if cancelled:
+        monkeypatch.setattr(tools_assist_pipeline, "RUN_GRACE_S", 0.1)
+    await hass.data[STT_COMPONENT].async_add_entities([_Ear(cancelled)])
     await update_pipeline(
-        core_client, agent_pipeline, conversation_engine="conversation.gone"
+        core_client, agent_pipeline, stt_engine="stt.ear", stt_language="en"
     )
+
+    result = await tool.ha_manage_pipeline(
+        command=RUN,
+        data=_run(
+            agent_pipeline, start_stage="stt", input={"sample_rate": 16000}, timeout=1
+        ),
+    )
+
+    assert agent.inputs == []
+    ended, without_component = result["warnings"]
+    assert said in ended and "may have acted" not in ended
+    assert "waiting for audio" in without_component
+
+
+@pytest.mark.parametrize(
+    ("setting", "stage", "named"),
+    [
+        ("conversation_engine", "intent", ("conversation_engine", "/agent/list")),
+        ("tts_engine", "tts", ("tts/engine/list",)),
+    ],
+)
+async def test_a_run_core_refuses_to_start_points_to_the_engines(
+    hass: HomeAssistant,
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+    setting: str,
+    stage: str,
+    named: tuple[str, ...],
+) -> None:
+    """Core stores an engine it does not have and refuses the run; the engines
+    are another integration's."""
+    await update_pipeline(
+        component_core_client,
+        agent_pipeline,
+        **{"tts_language": "en", setting: "gone"},
+    )
+
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command=RUN, data={**_run(agent_pipeline), "end_stage": stage}
+        )
+    )
+
+    assert body["ha_error_code"] == f"{stage}-not-supported"
+    for name in named:
+        assert name in str(body["error"]["suggestions"])
+    assert agent.inputs == []
+
+
+async def test_without_the_component_a_refused_run_says_once_why_no_listing(
+    tool: AssistPipelineTools,
+    core_client: HomeAssistantClient,
+    agent_pipeline: str,
+) -> None:
+    """The run's own integration and its engines' miss it for the same reason."""
+    await update_pipeline(core_client, agent_pipeline, conversation_engine="gone")
 
     body = await rejected_call_body(
         tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
     )
 
-    assert body["ha_error_code"] == "intent-not-supported"
-    assert "conversation_engine" in body["error"]["suggestion"]
-    assert agent.inputs == []
+    assert str(body["error"]).count("No ha_mcp_tools component answered") == 1
 
 
 async def test_a_run_of_a_pipeline_core_does_not_have_is_not_found(
-    tool: AssistPipelineTools, preferred: str
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
 ) -> None:
     body = await rejected_call_body(
         tool.ha_manage_pipeline(command=RUN, data=_run("gone"))

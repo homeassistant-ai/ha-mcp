@@ -187,6 +187,13 @@ class TestExemptionRules:
             ({"command": "assist_pipeline/pipeline/get"}, True),
             ({"command": "tts/engine/voices", "data": {"engine_id": "x"}}, True),
             ({"command": "timer_list/item/list"}, True),
+            ({"command": "wyoming/info"}, True),
+            ({"command": "cloud/alexa/entities"}, True),
+            # Its answer holds the Google PIN and the cloudhook URLs.
+            ({"command": "cloud/status"}, False),
+            ({"command": "cloud/webrtc/ice_servers"}, False),
+            # It also raises or clears a repair issue.
+            ({"command": "cloud/subscription"}, False),
             ({"command": "assist_pipeline/pipeline/update"}, False),
             ({"command": "assist_pipeline/run"}, False),
             ({"command": "assist_pipeline/device/capture"}, False),
@@ -787,8 +794,9 @@ _EXEMPT_GATED_OR_READ_ARGS = {
     "ha_manage_pipeline": {
         # Sent only with the inspected ``command``, whose writes are blocked
         # before they run. ``listen`` and ``timeout`` only decide how long a
-        # sent command's events and answer are waited for.
-        *("data", "listen", "timeout"),
+        # sent command's events and answer are waited for. ``integration``
+        # only narrows the listing.
+        *("data", "listen", "timeout", "integration"),
     },
     "ha_manage_custom_tool": {
         # (The FastMCP-injected ``ctx`` Context is excluded by

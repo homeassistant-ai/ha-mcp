@@ -327,6 +327,7 @@ _SENSITIVE_PARAM_KEYS = frozenset(
     {
         "code",
         "pin",
+        "google_secure_devices_pin",
         "password",
         "passwd",
         "secret",
@@ -424,9 +425,34 @@ def _logged_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
     return logged
 
 
-def _logged_error(message: str | None) -> str | None:
-    """The error to log. Of the events a pipeline run returned before it failed
-    only the types stay: the events hold the sentence and the answer to it."""
+def _numbers_sent_as_secrets(value: Any) -> Iterator[str]:
+    """The numbers sent under a sensitive key. Home Assistant repeats a value of
+    the wrong type in its refusal, such as a PIN sent as a number."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if _is_sensitive_key(key) and isinstance(item, (int, float)):
+                yield str(item)
+            else:
+                yield from _numbers_sent_as_secrets(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _numbers_sent_as_secrets(item)
+
+
+def _logged_error(message: str | None, parameters: dict[str, Any]) -> str | None:
+    """The error to log, without a run's speech and the numbers sent as secrets."""
+    if not (logged := _without_run_events(message)):
+        return logged
+    for number in _numbers_sent_as_secrets(parameters):
+        logged = re.sub(
+            rf"(?<![\w.]){re.escape(number)}(?!\w)", _REDACTED_VALUE, logged
+        )
+    return logged
+
+
+def _without_run_events(message: str | None) -> str | None:
+    """Of the events a pipeline run returned before it failed only the types
+    stay: the events hold the sentence and the answer to it."""
     try:
         error = json.loads(message or "")
     except ValueError, RecursionError:
@@ -615,7 +641,7 @@ class UsageLogger:
                 parameters=redacted_parameters,
                 execution_time_ms=execution_time_ms,
                 success=success,
-                error_message=_logged_error(error_message),
+                error_message=_logged_error(error_message, parameters),
                 response_size_bytes=response_size_bytes,
                 user_context=user_context,
             )

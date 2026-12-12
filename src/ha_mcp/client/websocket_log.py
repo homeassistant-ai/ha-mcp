@@ -19,17 +19,19 @@ WIRE_LOGGER.setLevel(logging.INFO)
 
 # Field names whose value must never reach the log, matched case-insensitively
 # wherever they appear in a logged frame: the approval PIN of the approval-response
-# event (issue #2502), an app's ingress session, the user's words that Assist's
-# intent-start, stt-end and tts-start echo (the typed sentence, a spoken one's
-# transcript, the text to speak), the speech, speech_slots and reprompt of a
-# conversation answer, the sentence assist_satellite.ask_question heard, the
-# sentences the built-in agent's match debug takes with the words of them it
-# answers with (slots and details of a match, unmatched_slots of a near miss),
-# and a run's chat log deltas. Without this, turning on debug logging would write
-# any of them into Home Assistant's log in clear text.
+# event (issue #2502), the PIN Google Assistant asks for before it opens a secure
+# device, an app's ingress session, the user's words that Assist's intent-start,
+# stt-end and tts-start echo (the typed sentence, a spoken one's transcript, the text
+# to speak), the speech, speech_slots and reprompt of a conversation answer, the
+# sentence assist_satellite.ask_question heard, the sentences the built-in agent's
+# match debug takes with the words of them it answers with (slots and details of a
+# match, unmatched_slots of a near miss), and a run's chat log deltas. Without this,
+# turning on debug logging would write any of them into Home Assistant's log in clear
+# text.
 _REDACTED_LOG_FIELDS = frozenset(
     {
         "pin",
+        "google_secure_devices_pin",
         "session",
         "intent_input",
         "stt_output",

@@ -9,6 +9,7 @@ lists and the refusals ha_call_service applies to commands and services.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -488,6 +489,22 @@ def _event_warnings(command: str, result: dict[str, Any], listen: float) -> list
     return warnings
 
 
+async def _refusal_suggestions(
+    code: ErrorCode,
+    result: dict[str, Any],
+    list_suggestion: str,
+    where_to_look: Callable[[ErrorCode], Awaitable[list[str]]] | None,
+) -> list[str] | None:
+    """The suggestions for a command Core refused, None for the error code's own."""
+    bad_request = (
+        code is ErrorCode.VALIDATION_INVALID_PARAMETER
+        or result.get("error_code") == "unknown_command"
+    )
+    if where_to_look and (bad_request or code is ErrorCode.RESOURCE_NOT_FOUND):
+        return await where_to_look(code)
+    return [list_suggestion] if bad_request else None
+
+
 async def send_integration_command(
     client: Any,
     command: str,
@@ -498,7 +515,7 @@ async def send_integration_command(
     confirm: bool = False,
     context: dict[str, Any],
     list_suggestion: str = _LIST_SUGGESTION,
-    not_found_suggestion: str | None = None,
+    where_to_look: Callable[[ErrorCode], Awaitable[list[str]]] | None = None,
 ) -> dict[str, Any]:
     """Send an integration's own command, collect its events, then release it.
 
@@ -508,9 +525,8 @@ async def send_integration_command(
     seconds to wait for Core's answer (the client's default when None). A read
     (``WS_READS``) that gets no answer changed nothing, so it is safe to
     retry. ``list_suggestion`` is the suggestion on Core's schema or
-    unknown-command refusal: the caller's own listing.
-    ``not_found_suggestion`` is the one on Core's not-found refusal: where the
-    caller finds what Core looks up.
+    unknown-command refusal: the caller's own listing. ``where_to_look`` reads
+    the suggestions for those and for a not-found refusal instead.
     """
     if refusal := redacted_values_refusal(payload):
         raise_tool_error(
@@ -557,12 +573,9 @@ async def send_integration_command(
                 code,
                 websocket_error_message(result.get("error", "Operation failed")),
                 context={**context, "ha_error_code": result.get("error_code")},
-                suggestions=[list_suggestion]
-                if code is ErrorCode.VALIDATION_INVALID_PARAMETER
-                or result.get("error_code") == "unknown_command"
-                else [not_found_suggestion]
-                if not_found_suggestion and code is ErrorCode.RESOURCE_NOT_FOUND
-                else None,
+                suggestions=await _refusal_suggestions(
+                    code, result, list_suggestion, where_to_look
+                ),
             )
         )
     out: dict[str, Any] = {

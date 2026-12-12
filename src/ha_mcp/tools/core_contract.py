@@ -10,6 +10,7 @@ from ..errors import ErrorCode, create_error_response
 from .component_api import (
     COMPONENT_INSTALL_HINT,
     component_outdated,
+    component_probe_auth_kind,
     component_supports,
     component_unusable_warning,
     get_component_caps,
@@ -120,10 +121,15 @@ async def _contract_bridge(
             component_outdated(f"ha_mcp_tools/{capability}")
             return unavailable
         logger.warning("%s failed", feature, exc_info=True)
+        advice = (
+            "The component serves administrators only."
+            if component_probe_auth_kind(client) == "permission"
+            else COMPONENT_INSTALL_HINT
+        )
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
-                f"Could not obtain {feature}: {exc}. {COMPONENT_INSTALL_HINT}",
+                f"Could not obtain {feature}: {exc}. {advice}",
                 context={
                     **{k: v for k, v in params.items() if k != "payload"},
                     **ha_error_code_field(getattr(exc, "code", None)),

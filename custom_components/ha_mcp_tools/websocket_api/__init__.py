@@ -174,6 +174,9 @@ the info handshake carries no capability entry:
 * ``ha_mcp_tools/config_keys`` — the top-level keys an automation or script
   config takes, read from Core's schema for the domain and the blueprint
   instance fields. See ``config_keys.py``.
+* ``ha_mcp_tools/assist_run`` — the start stages of an Assist run that wait for
+  audio, read from Core's run schema, and the text fields of a streamed
+  message, read from Core's type. See ``assist_run.py``.
 * ``ha_mcp_tools/energy_suggestions`` — the energy, gas and water meters
   Settings > Energy suggests adding, computed by the installed frontend's own
   function on Core's statistics, preferences and states and the connected
@@ -385,6 +388,7 @@ from homeassistant.helpers import entity_registry as er
 from .. import (
     app_details,
     app_ingress,
+    assist_run,
     automation_config,
     blueprint_checks,
     config_entry_health,
@@ -592,6 +596,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *flow_step.command_specs(vol),
         *scene_editor.command_specs(vol),
         *config_keys.command_specs(vol),
+        *assist_run.command_specs(vol),
         *energy_suggestions.command_specs(vol),
         *config_entry_health.command_specs(vol),
         *automation_config.command_specs(vol),
