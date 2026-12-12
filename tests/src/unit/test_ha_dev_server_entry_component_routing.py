@@ -90,7 +90,7 @@ async def test_without_the_component_every_entry_is_probed_and_the_wrong_one_clo
     assert found is not None
     entry_id, flow, current = found
     assert entry_id == server_id
-    assert "pip_spec" in current
+    assert "server_port" in current
     assert [call.args[0] for call in opened.await_args_list] == [services_id, server_id]
     aborted.assert_awaited_once()
     assert _open_flows(hass, services_id) == []

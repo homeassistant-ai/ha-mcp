@@ -51,26 +51,7 @@ def test_hacs_requires_supported_home_assistant_version() -> None:
     assert AwesomeVersion(metadata["homeassistant"]) >= AwesomeVersion("2026.7.0")
 
 
-def test_manifest_declares_the_pre_probatio_schema_converter() -> None:
-    """The ingest layer is a declared requirement, not an accident of Core.
-
-    ``llm_api._schema_converter`` prefers ``voluptuous_openapi`` and falls back
-    to ``probatio.from_openapi``, whose OpenAPI codec cannot express the node
-    it builds for an integer -- a numeric parameter then reaches the agent as a
-    string, an empty schema or a plain number. Core 2026.9 stopped shipping
-    voluptuous-openapi, so from there the manifest requirement is the only
-    thing that installs it: dropping the requirement as an unused dependency
-    would put that fallback back in the path with every test still green
-    (#2361).
-
-    Asserted beside the ``hacs.json`` minimum above because the two constrain each other:
-    Core resolves this requirement against the constraints of the oldest
-    release the floor admits.
-    """
-    manifest = json.loads(
-        (_REPO_ROOT / "custom_components" / "ha_mcp_tools" / "manifest.json").read_text(
-            encoding="utf-8"
-        )
-    )
-
-    assert "voluptuous-openapi>=0.4.1" in manifest["requirements"]
+def test_core_has_no_requirements_to_install_for_either_entry() -> None:
+    component = _REPO_ROOT / "custom_components" / "ha_mcp_tools"
+    manifest = json.loads((component / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["requirements"] == []

@@ -7,7 +7,6 @@ through Core's options flow manager, with a real entry set up by Core.
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,7 +15,6 @@ from homeassistant.auth.models import User
 from homeassistant.auth.providers.homeassistant import HassAuthProvider
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.loader import async_get_integration
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools.const import (
@@ -26,10 +24,8 @@ from custom_components.ha_mcp_tools.const import (
     DATA_OAUTH_CLIENT_SECRET,
     DATA_OAUTH_SIGNING_KEY,
     DATA_WEBHOOK_ID,
-    DOMAIN,
     OPT_ADMIN_TOKEN_REPLACEMENT,
     OPT_OAUTH_ALLOW_ANY_CALLBACK,
-    OPT_PIP_SPEC,
     OPT_SERVER_PORT,
     OPT_WEBHOOK_AUTH,
     WEBHOOK_AUTH_LEGACY,
@@ -272,17 +268,17 @@ async def test_an_unusable_token_blocks_the_save(
     hass: HomeAssistant, hass_read_only_user: User
 ) -> None:
     """A token without administrator rights is refused and nothing is saved."""
-    entry = add_options_entry(hass, options={OPT_PIP_SPEC: "ha-mcp==1.0"})
+    entry = add_options_entry(hass, options={OPT_SERVER_PORT: 9586})
     before = dict(entry.data)
     token = await long_lived_token(hass, hass_read_only_user)
 
     result = await _save(
-        hass, entry, {OPT_ADMIN_TOKEN_REPLACEMENT: token, OPT_PIP_SPEC: ""}
+        hass, entry, {OPT_ADMIN_TOKEN_REPLACEMENT: token, OPT_SERVER_PORT: 9590}
     )
 
     assert result["errors"] == {OPT_ADMIN_TOKEN_REPLACEMENT: "token_not_admin"}
     assert dict(entry.data) == before
-    assert entry.options[OPT_PIP_SPEC] == "ha-mcp==1.0"
+    assert entry.options[OPT_SERVER_PORT] == 9586
 
 
 async def test_an_accounts_login_switches_the_server_and_is_never_stored(
@@ -408,58 +404,3 @@ async def test_a_rotation_waits_for_the_restart_and_says_so(
 
     assert hint == f"{CREDENTIALS}\n{STRINGS_COMMON['oauth_not_serving']}"
     assert "restart" in STRINGS_COMMON["oauth_not_serving"]
-
-
-# --- the version line -----------------------------------------------------------
-
-
-def _write_server_dist(site: Path, name: str, version: str) -> None:
-    """A real ``.dist-info`` for a server distribution under another name."""
-    dist_info = site / f"{name.replace('-', '_')}-{version}.dist-info"
-    dist_info.mkdir(parents=True)
-    (dist_info / "METADATA").write_text(
-        f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8"
-    )
-    (dist_info / "top_level.txt").write_text("ha_mcp\n", encoding="utf-8")
-
-
-async def test_the_version_line_reads_the_override_not_the_server_beside_it(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """#2787: with a package override the form reads the version of the package
-    that override installs, as bring-up does, so the paired ha-mcp left beside it
-    cannot mask it."""
-    _write_server_dist(tmp_path, "acme-ha-mcp", "5.5.5")
-    monkeypatch.syspath_prepend(str(tmp_path))
-
-    overridden = await open_options_form(
-        hass, options={OPT_PIP_SPEC: "acme-ha-mcp==5.5.5"}
-    )
-    paired = await open_options_form(hass)
-
-    assert (
-        "Server ha-mcp 5.5.5 (pip requirement override)"
-        in placeholders(overridden)["versions"]
-    )
-    assert "5.5.5" not in placeholders(paired)["versions"]
-
-
-async def test_the_version_line_reads_the_server_the_manifest_pins(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Without an override the form reads the version of the distribution the
-    manifest pins, as bring-up installs it: a pre-release pins ``ha-mcp-dev``,
-    and the stable ``ha-mcp`` installed beside it must not mask it."""
-    _write_server_dist(tmp_path, "ha-mcp-dev", "5.5.5.dev1")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    integration = await async_get_integration(hass, DOMAIN)
-    monkeypatch.setitem(
-        integration.manifest, "requirements", ["ha-mcp-dev==5.5.5.dev1"]
-    )
-
-    form = await open_options_form(hass)
-
-    assert (
-        f"Server ha-mcp 5.5.5.dev1 ({STRINGS_COMMON['server_source_paired']})"
-        in placeholders(form)["versions"]
-    )

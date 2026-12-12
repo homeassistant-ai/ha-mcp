@@ -24,24 +24,14 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from .._version import is_embedded, is_running_in_addon
 from ..client.rest_client import (
     HomeAssistantAPIError,
-    HomeAssistantCommandError,
-    HomeAssistantCommandTimeout,
 )
-from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
 from ..policy.editing import PolicyCaller
 from ..renamed_tools import current_tool_name
 from .coercion import JSON_STRING_COERCION
-from .component_api import (
-    component_failed,
-    component_supports,
-    get_component_caps,
-    invalidate_caps,
-    is_unknown_command,
-)
-from .component_server_entry import fetch_server_entry_via_component, install_pending
+from .component_server_entry import fetch_server_entry_via_component
 from .config_entry_flow import COMPONENT_DOMAIN
-from .config_entry_flow_form import MISSING, shown_value
+from .config_entry_flow_form import MISSING
 from .config_entry_flow_introspect import abort_probe_flow
 from .dev_settings_files import REMOVE as _REMOVE
 from .dev_settings_files import (
@@ -64,18 +54,7 @@ logger = logging.getLogger(__name__)
 # section of the web settings UI (Server Settings tab, bottom).
 FEATURE_FLAG = "HAMCP_ENABLE_DEV_MODE"
 
-# The WRITE counterpart: applies a pip_spec delta to the server entry via
-# ``async_update_entry`` directly (embedded mode only — see
-# ``_update_source_via_component``), collapsing update_source's options-flow start +
-# submit round-trip. Gated on the ``server_entry_update`` capability.
-WS_SERVER_ENTRY_UPDATE = "ha_mcp_tools/server_entry_update"
-
-# Options-flow field name of the component's server entry
-# (custom_components/ha_mcp_tools/const.py OPT_PIP_SPEC).
-_OPT_PIP_SPEC = "pip_spec"
-
-# Delay before a self-affecting action (embedded entry reload / options
-# submit) fires, so this tool's JSON response flushes to the MCP client
+# Delay before a self-affecting action (embedded entry reload) fires, so this tool's JSON response flushes to the MCP client
 # before the serving thread is torn down. Mirrors
 # settings_ui._supervisor._SUPERVISOR_SELF_RESTART_FLUSH_DELAY_S, with more headroom
 # because the embedded response may traverse the HA ingress/webhook hop.
@@ -103,10 +82,8 @@ def is_dev_mode_enabled() -> bool:
     Reads through :func:`config.get_global_settings` so the same
     env-var / override-file / default precedence path applies as
     every other runtime-editable Settings field. ``getattr`` with a
-    False default, not attribute access: during an in-process package
-    update the cached settings singleton can predate this field
-    (issues #1783/#1785), and that stale read must mean "dev mode
-    off", never AttributeError.
+    False default, not attribute access: a settings object without
+    this field must mean "dev mode off", never AttributeError.
     """
     from ..config import get_global_settings
 
@@ -300,44 +277,10 @@ def _fields_from_flow_schema(flow: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _preserved_flow_overrides(flow: dict[str, Any]) -> dict[str, Any]:
-    """Overrides an open server-entry flow carries stored values for.
-
-    A partial ``update_source`` submit must resend these or it would blank
-    them: an omitted optional field reads as "cleared", not "unchanged". The
-    resend is harvested from ``description.suggested_value`` on the flow's own
-    schema — the clearable text fields, the values ``form_submission`` posts
-    back for a field left out (issue #2254) — rather than a hardcoded key
-    list, so a field added to the
-    component's options flow later cannot be silently wiped here. A toggle or
-    dropdown carries only a schema default (= its current value), never a
-    suggestion, so it drops out naturally; an empty or cleared override carries no
-    resendable value and stays omitted, which is how a cleared field stays
-    cleared.
-    """
-    preserved: dict[str, Any] = {}
-    for item in flow.get("data_schema") or []:
-        if not isinstance(item, dict) or not item.get("name"):
-            continue
-        stored = shown_value(item)
-        if stored is MISSING or stored in (None, ""):
-            continue
-        preserved[str(item["name"])] = stored
-    return preserved
-
-
 async def _open_server_entry_flow(
     client: Any, entry_id: str
 ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
-    """Open the options flow for a KNOWN server ``entry_id``; ``None`` on failure.
-
-    Builds ``current_options`` from the freshly-opened flow's own schema (via
-    ``_fields_from_flow_schema``) rather than the component's narrower
-    ``server_entry`` payload, so callers like ``_update_source`` — whose
-    preserved-overrides resend harvests the flow schema itself (``server_url``
-    / ``external_url`` / ``webhook_id_override`` / ``secret_path_override`` —
-    fields the ``server_entry`` capability does not carry) — still see them.
-    """
+    """Read the configured values from the server entry options form."""
     try:
         flow = await client.start_options_flow(entry_id)
     except HomeAssistantAPIError as exc:
@@ -353,33 +296,11 @@ async def _open_server_entry_flow(
 async def find_server_config_entry(
     client: Any, via_component: Any = MISSING
 ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
-    """Find the ha_mcp_tools in-process "server" config entry.
+    """Find the server entry and open its options. Callers must close the flow.
 
-    When the component advertises ``server_entry``, one
-    ``ha_mcp_tools/server_entry`` read identifies the entry in-process (no
-    per-candidate options-flow probing, no ``pip_spec`` schema-shape
-    heuristic); an authoritative "no server entry" verdict from that read
-    returns ``None`` directly. Only ONE options flow is then opened — for the
-    identified entry — because the write path (``_update_source``) submits
-    it; a component read never substitutes for that flow.
-
-    On capability miss, component error, or a failure to open the identified
-    entry's flow, this falls back to probing each ``ha_mcp_tools`` entry's
-    options flow directly: the server entry's flow is a form whose schema
-    carries the ``pip_spec`` field; the tools (services) entry's flow is an
-    informational form with no ``pip_spec`` field, so it never matches.
-
-    Returns ``(entry_id, open_flow, current_options)`` with the options flow
-    left OPEN (callers must submit or abort it), or ``None`` when no server
-    entry exists. ``current_options`` maps schema field names to their
-    current values (persisted ``suggested_value`` first, else the schema
-    ``default`` or ``value``, via ``_field_prefill``).
-
-    ``via_component`` takes a ``fetch_server_entry_via_component`` result the
-    caller already read, so that read is not sent twice.
-
-    Module-level (not a DevTools method) so the settings UI's embedded
-    restart handler can share it.
+    Returns ``(entry_id, flow, fields)``, or None when no server entry exists.
+    The component names its entry; without that answer every ``ha_mcp_tools``
+    entry's options flow is probed.
     """
     if via_component is MISSING:
         via_component = await fetch_server_entry_via_component(client)
@@ -422,7 +343,8 @@ async def find_server_config_entry(
             logger.debug("Options-flow probe failed for %s: %s", entry_id, exc)
             continue
         fields = _fields_from_flow_schema(flow)
-        if flow.get("type") == "form" and _OPT_PIP_SPEC in fields:
+        # Only the server entry's options carry a port; the tools entry has none.
+        if flow.get("type") == "form" and "server_port" in fields:
             return str(entry_id), flow, fields
         # Not the server entry — close the probe flow if one opened.
         await abort_options_flow_quietly(client, flow)
@@ -667,35 +589,6 @@ class DevTools:
         return _COERCE_MISS
 
     # ----- server-entry helpers -----
-
-    async def _delayed_submit_options(
-        self, flow_id: str, user_input: dict[str, Any]
-    ) -> None:
-        """Submit an options flow after the response-flush delay.
-
-        Fire-and-forget path for embedded mode: applying the options
-        reloads the config entry, which tears down the very server
-        thread answering this tool call, so the submit must happen
-        after our JSON response has flushed. Failures can only be
-        logged — there is no caller left to answer.
-        """
-        await asyncio.sleep(SELF_ACTION_FLUSH_DELAY_S)
-        try:
-            result = await self._client.submit_options_flow_step(flow_id, user_input)
-            if result.get("type") == "create_entry":
-                logger.info("Deferred options submit applied")
-            else:
-                # Fire-and-forget: no caller is left to raise to, so a rejected
-                # self-restart must at least be discoverable in the log.
-                logger.warning(
-                    "Deferred options submit was not applied (type=%s, errors=%s)",
-                    result.get("type"),
-                    result.get("errors") or result.get("reason"),
-                )
-        except Exception:
-            logger.exception("Deferred options-flow submit failed")
-
-    # ----- tools -----
 
     @tool(
         name="ha_dev_manage_settings",
@@ -1708,7 +1601,6 @@ class DevTools:
         action: Annotated[
             Literal[
                 "info",
-                "update_source",
                 "restart",
                 "list_pending",
                 "approve",
@@ -1716,30 +1608,13 @@ class DevTools:
             ],
             Field(
                 description=(
-                    "info: deployment/version report; update_source: point the "
-                    "ha_mcp_tools component's separate in-process server at a "
-                    "pip spec (or clear it) and reinstall it; "
+                    "info: deployment/version report; "
                     "restart: restart this server; list_pending: list tool calls "
                     "blocked on a security-policy approval; approve / deny: decide "
                     "one blocked call by token"
                 )
             ),
         ],
-        pip_spec: Annotated[
-            str | None,
-            Field(
-                default=None,
-                description=(
-                    "Explicit pip requirement for update_source — a version pin "
-                    "(ha-mcp==7.9.0) or a GitHub tarball URL such as "
-                    "https://github.com/homeassistant-ai/ha-mcp/archive/refs/pull/<PR>/head.tar.gz."
-                    " The bare name 'clear' (case-insensitive) is reserved: it clears the "
-                    "override and returns to the server the component release pins "
-                    "instead of being treated as a requirement. An empty string also clears but some MCP "
-                    "clients mangle it in transit — prefer 'clear'."
-                ),
-            ),
-        ] = None,
         token: Annotated[
             str | None,
             Field(
@@ -1750,51 +1625,26 @@ class DevTools:
     ) -> dict[str, Any]:
         """Manage the running ha-mcp server itself (developer mode).
 
+        When to use: to read this server's deployment and version report,
+        restart it, or decide tool calls waiting on a security-policy
+        approval.
+
         When NOT to use: to restart Home Assistant use ha_restart; to
         update Home Assistant Apps (add-ons) or Marketplace repositories use
         ha_manage_app / ha_manage_hacs.
 
-        Caveats: update_source changes ONLY the ha_mcp_tools custom
-        component's separate in-process server entry — it never updates
-        the app (add-on), Docker, standalone, or PyPI server that may be
-        serving this connection (update those via ha_manage_app /
-        docker pull / pip). In embedded mode that entry IS this server,
-        so the update self-interrupts; elsewhere this connection is
-        untouched and keeps its current version. Success means the
-        entry's options were applied — the component then reinstalls in
-        the background, which can take minutes and can still fail
-        (check HA logs). info's component_server_entry.install_pending
-        stays true until that install is done, and after a deferred or
-        failed one; null means it is unknown (skip_pip, a component too
-        old to report it, or a failed read). It compares specs, so a deferred
-        or failed reinstall of an unchanged spec still reads false.
-        update_source requires the component's
-        in-process server entry to exist. restart interrupts this MCP
-        connection in embedded and app deployments (the reply
-        arrives just before the server goes down) and supports those
-        two deployments only (standalone processes must be restarted
-        externally). approve/deny require the separate
+        Restart interrupts this MCP connection in embedded and app
+        deployments (the reply arrives just before the server goes down) and
+        supports those two deployments only (standalone processes must be
+        restarted externally). approve/deny require the separate
         'dev_tools_security_policy_access' setting, off by default.
 
         EXAMPLES:
-        ha_dev_manage_server("update_source", pip_spec="https://github.com/homeassistant-ai/ha-mcp/archive/refs/pull/1234/head.tar.gz")
-        ha_dev_manage_server("update_source", pip_spec="clear")
         ha_dev_manage_server("approve", token="abc123")
         """
         try:
             if action == "info":
                 return await self._server_info()
-            if action == "update_source":
-                # 'clear' (case-insensitive) aliases the empty string: some
-                # MCP clients mangle empty-string arguments in transit, which
-                # left this tool unable to clear its own pin over such a
-                # client (the entry's HA options UI always could). A
-                # whitespace-only value normalizes the same way, matching the
-                # server-side ``_normalize`` in the component's options flow
-                # so the caller sees the collapse at the call site.
-                if pip_spec is not None and pip_spec.strip().lower() in ("", "clear"):
-                    pip_spec = ""
-                return await self._update_source(pip_spec)
             if action == "restart":
                 return await self._restart_server()
             if action == "list_pending":
@@ -1805,7 +1655,7 @@ class DevTools:
         except Exception as e:  # noqa: BLE001
             exception_to_structured_error(
                 e,
-                context={"action": action, "pip_spec": pip_spec},
+                context={"action": action},
                 suggestions=["Check server and Home Assistant logs for details"],
             )
             return None  # unreachable; explicit for CodeQL
@@ -1837,21 +1687,16 @@ class DevTools:
             if found is None:
                 data["component_server_entry"] = None
             else:
-                entry_id, flow, options = found
+                entry_id, flow, _ = found
                 await abort_options_flow_quietly(self._client, flow)
                 data["component_server_entry"] = {
                     "entry_id": entry_id,
-                    "pip_spec": options.get(_OPT_PIP_SPEC),
-                    "install_pending": await install_pending(
-                        self._client, via_component, warnings
-                    ),
                     "role": (
                         "this server (embedded)"
                         if mode == "embedded"
                         else (
                             "separate in-process server run by the "
-                            "ha_mcp_tools component; the update_source "
-                            "target. server_version above describes the "
+                            "ha_mcp_tools component. server_version describes the "
                             f"{mode} server handling this connection, not "
                             "this entry."
                         )
@@ -1867,229 +1712,6 @@ class DevTools:
         if warnings:
             result["warnings"] = warnings
         return result
-
-    @staticmethod
-    def _validate_update_source_args(pip_spec: str | None) -> None:
-        """Validate ``update_source``'s pip_spec argument.
-
-        Raises a structured ToolError when it is missing, multi-line, or over
-        500 chars.
-        """
-        if pip_spec is None:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_MISSING_PARAMETER,
-                    "update_source needs 'pip_spec' (a requirement, or 'clear' "
-                    "to return to the server the component release pins)",
-                )
-            )
-        if len(pip_spec) > 500 or any(ord(c) < 32 for c in pip_spec):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "pip_spec must be a single-line string under 500 chars",
-                )
-            )
-
-    async def _update_source(self, pip_spec: str | None) -> dict[str, Any]:
-        self._validate_update_source_args(pip_spec)
-
-        if is_embedded():
-            # Embedded self-reload: prefer the component's one-hop direct write
-            # (async_update_entry) over the options-flow start+submit — and try it
-            # BEFORE find_server_config_entry opens the legacy options flow, so the
-            # fast path is NOT gated behind (or delayed/broken by) the very flow-open
-            # it exists to bypass. The component locates the entry in-process itself,
-            # so it needs no find. On ANY component error this returns None and we
-            # fall through to the legacy find + options-flow submit below (unchanged).
-            # Non-embedded deployments never route here — they reload the SEPARATE
-            # in-process server entry synchronously and keep this connection, so the
-            # collapse buys nothing there.
-            component_result = await self._update_source_via_component(pip_spec)
-            if component_result is not None:
-                return component_result
-
-        found = await find_server_config_entry(self._client)
-        if found is None:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.COMPONENT_NOT_INSTALLED,
-                    "No ha_mcp_tools in-process server entry found. "
-                    "update_source drives that entry's pip-spec option, so "
-                    "it needs the entry to exist.",
-                    suggestions=[
-                        "Install the ha_mcp_tools component and add its "
-                        + "'server' entry (Settings > Devices & Services)",
-                        "Setup guide: https://github.com/homeassistant-ai/"
-                        + "ha-mcp/blob/master/docs/in-process-server.md",
-                    ],
-                )
-            )
-        entry_id, flow, current = found
-
-        user_input: dict[str, Any] = _preserved_flow_overrides(flow)
-        # What goes BACK to the caller is only what the caller asked to change.
-        # user_input also carries every override resent to avoid wiping it, and
-        # the component's options form exposes OPT_OAUTH_CLIENT_SECRET as a
-        # suggested_value — echoing the whole payload would hand that
-        # credential to the MCP client. This probe submits the flow directly
-        # rather than through the step driver, so the flow-schema redaction
-        # path never sees it either. Preserve it in the submission, keep it out of
-        # the response.
-        requested: dict[str, Any] = {}
-        if pip_spec is not None:
-            user_input[_OPT_PIP_SPEC] = pip_spec
-            requested[_OPT_PIP_SPEC] = pip_spec
-        flow_id = flow.get("flow_id")
-        if not flow_id:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    "Options flow opened without a flow_id",
-                )
-            )
-
-        if is_embedded():
-            # Applying options reloads the entry that runs THIS server;
-            # defer the submit so this response reaches the client first.
-            _spawn_background(self._delayed_submit_options(flow_id, user_input))
-            return {
-                "success": True,
-                "data": {
-                    "scheduled": True,
-                    "entry_id": entry_id,
-                    "target": (
-                        "this server (the embedded ha_mcp_tools in-process entry)"
-                    ),
-                    "applying": requested,
-                    "previous": {_OPT_PIP_SPEC: current.get(_OPT_PIP_SPEC)},
-                    "note": (
-                        "The in-process server will reinstall and restart "
-                        "now; this connection will drop. Reconnect in 1-5 "
-                        "minutes and verify with ha_dev_manage_server('info')."
-                    ),
-                },
-            }
-
-        result = await self._client.submit_options_flow_step(flow_id, user_input)
-        if result.get("type") != "create_entry":
-            errors = result.get("errors") or result.get("reason")
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.CONFIG_VALIDATION_FAILED,
-                    f"Options flow did not apply: {errors}",
-                    context={"flow_result_type": result.get("type")},
-                )
-            )
-        return {
-            "success": True,
-            "data": {
-                "entry_id": entry_id,
-                "target": "ha_mcp_tools in-process server entry",
-                "applied": requested,
-                "previous": {_OPT_PIP_SPEC: current.get(_OPT_PIP_SPEC)},
-                "note": (
-                    "Applied to the ha_mcp_tools component's SEPARATE "
-                    "in-process server entry, which is now reinstalling in "
-                    "the background (can take minutes and can still fail — "
-                    "check HA logs). The server handling this connection is "
-                    "NOT affected and keeps its current version; verify the "
-                    "in-process server on its own connect URL, not here."
-                ),
-            },
-        }
-
-    async def _update_source_via_component(
-        self, pip_spec: str | None
-    ) -> dict[str, Any] | None:
-        """Apply the pip_spec delta via the component's direct write.
-
-        Embedded-only fast path: when the component advertises
-        ``server_entry_update``, one ``ha_mcp_tools/server_entry_update`` frame
-        applies the delta through ``async_update_entry`` directly — the component
-        merges it against its LIVE ``entry.options`` (so no preserved-key resend is
-        needed) and schedules the resulting self-reload after a flush delay. Returns
-        the final ``{success, data}`` envelope, or ``None`` to fall back to the
-        legacy options-flow submit.
-
-        The write is IDEMPOTENT, so a post-send ambiguity is harmless: a lost
-        answer returns ``None`` (with ``legacy_component_fallback`` on; by
-        default it is the tool's error, ``component_failed``) and the
-        legacy submit re-applies the SAME delta, which ``DATA_LAST_OPTIONS``
-        collapses to a no-op reload if the component's write landed. The
-        component's refusal is the update's error.
-        """
-        caps = await get_component_caps(self._client)
-        if not component_supports(caps, "server_entry_update"):
-            return None
-        try:
-            ws = await get_websocket_client(
-                url=self._client.base_url,
-                token=self._client.token,
-                verify_ssl=getattr(self._client, "verify_ssl", None),
-            )
-        except Exception as exc:  # noqa: BLE001
-            component_failed(WS_SERVER_ENTRY_UPDATE, f"not sent: {exc!r}", exc)
-            return None
-        deltas: dict[str, Any] = {}
-        if pip_spec is not None:
-            deltas[_OPT_PIP_SPEC] = pip_spec
-        try:
-            raw = await ws.send_command(WS_SERVER_ENTRY_UPDATE, **deltas)
-        except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
-            if isinstance(exc, HomeAssistantCommandError) and not is_unknown_command(
-                exc
-            ):
-                # The component's refusal is the update's error.
-                exception_to_structured_error(exc, context={"action": "update_source"})
-            if is_unknown_command(exc):
-                invalidate_caps(self._client)
-            component_failed(WS_SERVER_ENTRY_UPDATE, f"not answered: {exc!r}", exc)
-            return None
-        except Exception as exc:  # noqa: BLE001
-            # HomeAssistantConnectionError (pooled-WS drop) or a plain post-send
-            # transport failure. The write is idempotent, so a legacy re-apply is
-            # safe (see docstring) — fall back rather than report a phantom error.
-            component_failed(WS_SERVER_ENTRY_UPDATE, f"not answered: {exc!r}", exc)
-            return None
-        result = raw.get("result")
-        if not isinstance(result, dict) or not (
-            result.get("scheduled") or result.get("unchanged")
-        ):
-            component_failed(WS_SERVER_ENTRY_UPDATE, "unusable result")
-            return None
-        return {"success": True, "data": self._component_update_data(result)}
-
-    @staticmethod
-    def _component_update_data(result: dict[str, Any]) -> dict[str, Any]:
-        """Map a ``server_entry_update`` component reply into update_source's data.
-
-        Mirrors the legacy embedded branch's ``scheduled:true`` shape
-        (entry_id/target/applying/previous/note); a no-op reply carries ``unchanged``
-        and its own note instead. This route is embedded-only, so ``target`` is
-        always the embedded-server phrasing (matches the legacy embedded branch and
-        preserves the #1929 target field).
-        """
-        data: dict[str, Any] = {
-            "scheduled": bool(result.get("scheduled")),
-            "entry_id": result.get("entry_id"),
-            "target": "this server (the embedded ha_mcp_tools in-process entry)",
-            "applying": result.get("applying"),
-            "previous": result.get("previous"),
-        }
-        if result.get("unchanged"):
-            data["unchanged"] = True
-            data["note"] = (
-                "No change: the requested pip_spec already matches the "
-                "current in-process server source."
-            )
-        else:
-            data["note"] = (
-                "The in-process server will reinstall and restart now; this "
-                "connection will drop. Reconnect in 1-5 minutes and verify with "
-                "ha_dev_manage_server('info')."
-            )
-        return data
 
     async def _restart_server(self) -> dict[str, Any]:
         if is_embedded():

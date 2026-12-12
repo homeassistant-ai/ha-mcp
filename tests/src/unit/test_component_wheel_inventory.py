@@ -8,10 +8,74 @@ import shutil
 import subprocess
 import urllib.request
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
 from scripts import bundle_component as bundle
+from scripts import bundle_imports
+
+
+def test_upstream_module_without_import_target_stops_bundle_generation(tmp_path):
+    wheel = tmp_path / "uvicorn.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("uvicorn/config.py", "PROTOCOLS = {}\n")
+
+    with pytest.raises(
+        ValueError, match=r"uvicorn/config\.py: missing rewrite anchor .*protocols"
+    ):
+        bundle_imports.write_relocations([wheel], tmp_path / "private-imports.zip")
+
+
+def _wheel(path: Path, **members: str) -> Path:
+    with ZipFile(path, "w") as archive:
+        for member, source in members.items():
+            archive.writestr(member.replace("__", "/") + ".py", source)
+    return path
+
+
+def test_a_rewritten_module_must_be_in_every_platform_wheel(tmp_path):
+    wheels = [
+        _wheel(tmp_path / "uvicorn-1-musl_x86_64.whl", uvicorn__main="X = 1\n"),
+        _wheel(tmp_path / "uvicorn-1-musl_aarch64.whl", uvicorn__config="X = 1\n"),
+    ]
+
+    with pytest.raises(ValueError, match=r"uvicorn disagree: missing uvicorn/config"):
+        bundle_imports.write_relocations(wheels, tmp_path / "private-imports.zip")
+
+
+def test_one_rewritten_source_must_serve_every_platform(tmp_path):
+    wheels = [
+        _wheel(tmp_path / "pkg-1-musl_x86_64.whl", pkg__mod="import pkg\nX = 1\n"),
+        _wheel(tmp_path / "pkg-1-musl_aarch64.whl", pkg__mod="import pkg\nX = 2\n"),
+    ]
+
+    with pytest.raises(ValueError, match=r"source differs in pkg/mod\.py"):
+        bundle_imports.write_relocations(wheels, tmp_path / "private-imports.zip")
+
+
+def test_a_rewrite_whose_module_left_the_bundle_stops_generation(tmp_path):
+    wheel = _wheel(tmp_path / "pkg-1-py3-none-any.whl", pkg__mod="import pkg\n")
+
+    with pytest.raises(ValueError, match=r"Component bundle: missing .* for rewrite"):
+        bundle_imports.write_relocations([wheel], tmp_path / "private-imports.zip")
+
+
+def test_the_server_archive_was_built_from_this_checkout(monkeypatch):
+    """The committed archive is master's; CI builds this checkout's before the tests."""
+    from custom_components.ha_mcp_tools.diagnostics import installed_server_source
+
+    # The unit job's container does not own the checkout, and the suite hides
+    # the global git config that says it is safe to read.
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(bundle.ROOT))
+
+    assert installed_server_source() == bundle.server_source(), (
+        "bundle/server.whl was not built from this checkout's src/ha_mcp, so the "
+        "embedded-server tests would exercise another server. Run "
+        "`uv run python scripts/bundle_component.py --check --archives build`."
+    )
 
 
 def test_embedded_inventory_keeps_memory_store_without_cli_and_client_backends():
@@ -152,3 +216,37 @@ def test_fetch_refuses_a_wheel_that_does_not_match_the_lock(tmp_path, monkeypatc
     with pytest.raises(ValueError, match="Wheel hash mismatch: " + relative):
         bundle.fetch_wheels({relative: (url, hashlib.sha256(b"published").hexdigest())})
     assert not list(tmp_path.glob("*/*.whl"))
+
+
+def test_the_release_zip_is_the_tracked_component_with_its_built_bundle(
+    tmp_path, monkeypatch
+):
+    # The unit container runs as another user than the checkout's owner.
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(bundle.ROOT))
+    target = tmp_path / "ha_mcp_tools.zip"
+    bundle.write_release_zip(target)
+    with ZipFile(target) as archive:
+        names = set(archive.namelist())
+    inventory = json.loads((bundle.BUNDLE / "wheels.json").read_text())
+    built = {"wheels.json", "server.whl", "private-imports.zip", *inventory}
+    # Flat, as the Marketplace extracts it into the integration's directory.
+    assert {"manifest.json", "__init__.py"} <= names
+    assert {
+        name.removeprefix("bundle/") for name in names if "bundle/" in name
+    } == built
+    assert not [name for name in names if "__pycache__" in name]
+
+
+def test_the_release_zip_refuses_a_bundle_that_differs_from_its_inventory(
+    tmp_path, monkeypatch
+):
+    incomplete = tmp_path / "bundle"
+    incomplete.mkdir()
+    listed = ["common/absent-1-py3-none-any.whl"]
+    (incomplete / "wheels.json").write_text(json.dumps(listed))
+    monkeypatch.setattr(bundle, "BUNDLE", incomplete)
+    with pytest.raises(SystemExit, match="differs from its inventory"):
+        bundle.write_release_zip(tmp_path / "ha_mcp_tools.zip")
+    assert not (tmp_path / "ha_mcp_tools.zip").exists()

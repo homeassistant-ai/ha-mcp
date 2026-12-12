@@ -2,47 +2,26 @@
 
 Read this document before changing `custom_components/ha_mcp_tools/` or a
 server feature that depends on the component. The component (installed through
-the Marketplace) and the `ha-mcp` server ship through separate installation paths; see
+the Marketplace) contains the embedded server; external servers install separately; see
 [Compatibility](#compatibility) for which version skew matters.
 
 ## Version cycle
 
-The component shares the server's version and pins the server build it runs
-(#2427). `manifest.json`'s `version`, its `ha-mcp==` requirement,
-`COMPONENT_VERSION` in `const.py` and `MIN_COMPONENT_VERSION` in
-`src/ha_mcp/tools/tools_filesystem.py` always equal `pyproject.toml`'s version.
-Never edit them by hand: semantic-release stamps all five in each release
-commit (`version_variables` in `pyproject.toml`). The PR **Component Version
-Gate** fails a pull request that moves one of the component's three, and a
-unit test holds the floor to the component's version.
+The Marketplace component contains the server and shares its release version.
+Semantic-release stamps the manifest, `COMPONENT_VERSION` and the server's
+`MIN_COMPONENT_VERSION` from `pyproject.toml` before building the release ZIP.
+The Component Version Gate checks the manifest and component versions. Never
+edit the stamped versions by hand. Git ignores the dependency wheels,
+`server.whl` and `private-imports.zip`: CI builds them for tests, and a
+release ships them in the `ha_mcp_tools.zip` that `hacs.json` names, which is
+what the Marketplace installs.
 
-The Marketplace installs the component from this repository; the
-`homeassistant-ai/ha-mcp-integration` mirror stays for installs made from it and
-receives the same releases (#2763). Releases follow from that:
-
-- **Stable:** the SemVer Release commit carries the stamp, so this
-  repository's `vX.Y.Z` release is the component release. After it, the mirror
-  sync snapshots the release tag's component and tags the mirror `vX.Y.Z`
-  once PyPI serves `ha-mcp==X.Y.Z`. A server-only release is therefore also a
-  component release.
-- **Development:** **Publish Dev Channel** stamps the component with the next
-  release number and its `ha-mcp-dev` build on a commit only its
-  `v<next>.dev<N>` pre-release tag references, so master keeps its stable
-  pin. After it, the mirror sync stamps the
-  snapshot of the commit it built with the next release number (what
-  semantic-release would cut) and pins the exact build it uploaded,
-  `ha-mcp-dev==<next>.dev<N>` (the version `scripts/dev_version.sh` gave
-  that run, handed over as its `dev-version` artifact), and tags it
-  `v<next>-dev.<N>` as a GitHub pre-release once PyPI serves that build. As
-  here, the stamp is on a commit only that tag references: the mirror's `main`
-  carries master's component unstamped. Both
-  repositories keep their newest five dev pre-releases, because the Marketplace reads a
-  repository's 30 newest releases and installs the default branch when none
-  of them is stable (#2881).
-
-The component never reports a dev suffix: released servers parse the version
-segment by segment as integers, so the suffix lives only in the pre-release tag
-and the pin.
+The stable release and the distribution mirror's release carry the same ZIP.
+Publish Dev Channel stamps the plain next-release component version and the
+server's development version on the tag's commit and attaches the ZIP built
+from that stamp. The mirror publishes the same snapshot and ZIP as a
+pre-release. Existing server clients parse the component
+version as integers, so only the server build version carries the dev suffix.
 
 `MIN_COMPONENT_VERSION` is the component version every call to the File & YAML
 Tools entry's services needs: the release's own. That covers the file and YAML
@@ -58,13 +37,13 @@ release is pending reports the same plain number. A change that needs a
 service or argument added since the last release therefore gates on its own
 signal, as `ha_write_file(edits=...)` does by finding `edit_file` in the
 service registry (`_assert_file_edits_supported`). Only an external server is
-affected; the in-process server runs the build its component release pins.
+affected; the in-process server runs the build shipped inside the component.
 This gap is accepted: pre-release users update the component from the
 Marketplace.
 
 ## Compatibility
 
-The embedded server always runs the build its component release pins. An
+The embedded server always runs the build shipped inside the component. An
 external server (app, Docker, standalone) updates on its own, and in practice
 before the component, so the skew that matters is a newer server meeting an
 older component. The capability handshake detects it.
@@ -143,70 +122,22 @@ environment is separate from automated CI.
 
 ## Dependencies shared with Core
 
-The embedded server installs into Home Assistant's Python environment using
-Core's `package_constraints.txt`. The standalone `uv.lock` is not the embedded
-installation contract. For libraries shared with HA, keep package requirements as
-bounded compatibility ranges that admit every Core release from the `hacs.json`
-minimum to the current beta. Preserve the
-standalone lock's selected versions when widening a range; widen or raise a
-floor only with compatibility evidence. Pydantic follows its major-version
-boundary; HTTPX is pre-1.0, so its minor-version boundary remains capped.
+The component bundles the server and distributions absent from the official
+Home Assistant images. Its manifest has no Python requirements. Libraries
+present in the image stay at Core's versions, including when another
+integration has already imported them. Keep the server compatible with the
+image versions when updating shared dependencies.
 
-Home Assistant installs the manifest's `ha-mcp` pin with uv's eager
-`--upgrade`, in place in the image's site-packages, under the modules it has
-already imported. A package ha-mcp admits a newer version of than the image
-ships is therefore replaced under Home Assistant: with uvicorn 0.55 imported
-by Core's `mcp` integrations and 0.56 written over it, the in-process server
-closed every connection (#3335). So ha-mcp never admits a newer version than
-the image of Core `CAPS_CORE` ships: the newest Core release, a beta while
-one is out. Core's exact (`==`) pins in `package_constraints.txt`, and what
-those releases pin exactly in turn (pydantic's pydantic-core), hold those
-packages; `scripts/sync_ha_image_caps.py` caps every other runtime package that
-image ships at its version, loosely constrained ones included, re-locks
-`uv.lock` there (the Docker and app installs run the lock's versions; while the
-caps follow a beta, the dev group's stable Core can hold some below them), and lists
-the capped packages in Dependabot's ignores. Renovate moves `CAPS_CORE` to each
-beta and stable release and runs the script. A package ha-mcp needs newer than
-Home Assistant ships waits for Home Assistant or is vendored.
-
-Home Assistant reinstalls the pin on the first boot after a Core update. Until
-ha-mcp updates too, that install moves the capped packages back to the older
-image's versions (a restart settles them), and a cap the new Core's pins rule
-out fails the component's setup. ha-mcp releases for each Core on its release
-day; the beta E2E lanes show such a conflict before that Core ships.
-
-While the caps follow a beta, dev builds are ready for it, and on the current
-stable Home Assistant's install moves the capped packages to the beta's
-versions (a restart settles them). `semver-release.yml` therefore refuses a
-stable release, failing the run, until `CAPS_CORE` equals the stable Core the
-E2E lanes run.
-
-The script reads the versions from the image itself, streaming its layers
-from the registry (no Docker needed) and following the `.dist-info`
-directories each layer adds and whites out. The embedded E2E no-stomp guard
-installs with Home Assistant's own command (`uv pip install --upgrade
---index-strategy unsafe-first-match` under Core's constraints) against the
-real image and fails on any package the install
-replaces, except a move to exactly what `CAPS_CORE`'s image ships on a Core
-older than `CAPS_CORE`; caps older than the lane's Core fail as stale.
-
-Dependabot ignores Pydantic and HTTPX: the lock takes the versions Core pins
-(`check_ha_constraint_alignment.py --sync-lock`). An incompatible floor must
-fail alignment checks rather than silently strand embedded users. Never fix an
-embedded resolver failure by dropping HA's constraints or by raising a shared
-package past what the image ships.
-
-Fast Checks verifies direct dependency alignment against both the current
-Core image and the `hacs.json` minimum, without adding E2E lanes. Existing
-current-Core embedded E2E on x64/ARM64 covers transitive installation and
-eager preinstall/runtime replacement of any package the image ships; nightly beta E2E
-provides advance notice of upcoming Core regressions.
-
-The minimum-version check does not prove transitive installability or runtime
-behavior there. These checks also do not cover every intervening release,
-every installed third-party integration, or future API compatibility.
-Keep the `hacs.json` minimum honest; passing current-Core E2E alone does not justify
-raising a dependency floor past what older releases need.
+Renovate regenerates the locked dependency wheels and inventory. PR checks
+build the server wheel and private-import overlay from the checkout, including
+the skills submodule. Neither archive is committed: a checkout holds them only
+after `uv run --locked python scripts/bundle_component.py --check --archives build`. Stable and dev
+release jobs build and verify them after stamping their versions and ship them
+in the release ZIP; a branch is loaded on a dev environment from a snapshot
+branch ([dev environment guide](../dev-ha-env.md)). Native wheels target CPython 3.14 on musl x86-64 and ARM64.
+The scheduled compatibility workflow boots the released and master components
+on both the stable and beta images and checks every preinstalled distribution
+against its version before Core loaded the integration.
 
 The `hacs.json` minimum is the oldest Core that HA-MCP installs and runs on, not
 a supported or tested version. Support follows the

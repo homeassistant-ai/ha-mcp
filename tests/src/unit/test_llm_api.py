@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
-import probatio
 import pytest
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
@@ -166,10 +165,8 @@ async def test_a_slow_tool_call_times_out_as_homeassistanterror(
 
 # -- schema converter -----------------------------------------------------------
 #
-# The component's manifest installs ``voluptuous_openapi`` and converts with it;
-# Core itself ships only ``probatio``. Without the manifest's package the
-# component falls back to ``probatio``, once per process and never on the event
-# loop.
+# The component ships ``voluptuous_openapi`` in its bundle and converts with it,
+# resolved once per process and never on the event loop.
 
 
 @pytest.fixture
@@ -188,6 +185,9 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
+BUNDLED_CODEC = "custom_components.ha_mcp_tools._bundled.voluptuous_openapi"
+
+
 @_FRESH_CONVERTER
 def test_the_voluptuous_openapi_converter_is_used_without_a_warning(
     caplog: pytest.LogCaptureFixture,
@@ -203,50 +203,21 @@ def test_the_voluptuous_openapi_converter_is_used_without_a_warning(
 
 
 @_FRESH_CONVERTER
-def test_a_core_without_voluptuous_openapi_converts_with_probatio(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "voluptuous_openapi", None)
-
-    converted = llm_api.convert_to_voluptuous(_SCHEMA)
-
-    assert isinstance(converted, probatio.Schema)
-    assert converted({"query": "kitchen"}) == {"query": "kitchen"}
-    with pytest.raises(probatio.Invalid):
-        converted({})
-
-
-@_FRESH_CONVERTER
-def test_the_fallback_announces_which_codec_is_converting(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Nothing else reports that the component runs on the other codec.
-
-    A requirement that failed to install never gets here: Home Assistant
-    logs that itself and abandons the integration before importing it. What
-    does get here -- skip_pip, or a deps tree that lost the package --
-    produces no message anywhere else, and the conversion then succeeds
-    quietly with a codec that retypes integers.
-    """
-    monkeypatch.setitem(sys.modules, "voluptuous_openapi", None)
-
-    with caplog.at_level(logging.DEBUG, logger=llm_api.__name__):
-        llm_api.convert_to_voluptuous(_SCHEMA)
-
-    [warning] = _warnings(caplog)
-    assert "voluptuous-openapi" in warning
-
-
-@_FRESH_CONVERTER
-def test_a_failure_inside_the_converter_is_not_mistaken_for_its_absence(
+def test_a_failure_inside_the_converter_surfaces(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Falling back would hide a broken install behind a working codec."""
+    """A broken bundle must not hide behind another codec."""
     package = tmp_path / "voluptuous_openapi"
     package.mkdir()
     (package / "__init__.py").write_text("import legacy_dependency_not_installed\n")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    for name in [n for n in sys.modules if n.partition(".")[0] == "voluptuous_openapi"]:
+    parent, _, _ = BUNDLED_CODEC.rpartition(".")
+    package_path = sys.modules[parent].__path__
+    monkeypatch.setattr(sys.modules[parent], "__path__", [str(tmp_path), *package_path])
+    for name in [
+        n
+        for n in sys.modules
+        if n == BUNDLED_CODEC or n.startswith(BUNDLED_CODEC + ".")
+    ]:
         monkeypatch.delitem(sys.modules, name)
 
     with pytest.raises(ModuleNotFoundError, match="legacy_dependency_not_installed"):
@@ -259,7 +230,7 @@ async def test_the_converter_is_imported_once_and_off_the_event_loop(
 ) -> None:
     """Importing it on the loop would trip Home Assistant's blocking-call check."""
     loop_thread = threading.get_ident()
-    watched = {"mcp.client.session", "mcp.client.streamable_http", "voluptuous_openapi"}
+    watched = {"mcp.client.session", "mcp.client.streamable_http", BUNDLED_CODEC}
     imports: list[tuple[str, int]] = []
     real_import_module = importlib.import_module
 
@@ -277,7 +248,7 @@ async def test_the_converter_is_imported_once_and_off_the_event_loop(
     assert [name for name, _ in imports] == [
         "mcp.client.session",
         "mcp.client.streamable_http",
-        "voluptuous_openapi",
+        BUNDLED_CODEC,
     ]
     assert all(thread != loop_thread for _, thread in imports)
 

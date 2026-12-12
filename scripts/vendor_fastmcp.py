@@ -142,32 +142,36 @@ def _is_vendored(module: str | None) -> bool:
     return module is not None and module.split(".")[0] in VENDORED_TOP_LEVEL
 
 
-def _rewrite_import(node: ast.Import) -> str | None:
-    if not any(_is_vendored(alias.name) for alias in node.names):
+def _rewrite_import(
+    node: ast.Import, top_level: frozenset[str], prefix: str
+) -> str | None:
+    if not any(alias.name.partition(".")[0] in top_level for alias in node.names):
         return None
     statements: list[str] = []
     for alias in node.names:
-        if not _is_vendored(alias.name):
+        if alias.name.partition(".")[0] not in top_level:
             as_clause = f" as {alias.asname}" if alias.asname else ""
             statements.append(f"import {alias.name}{as_clause}")
         elif alias.asname:
-            statements.append(f"import {_vendored(alias.name)} as {alias.asname}")
+            statements.append(f"import {prefix}.{alias.name} as {alias.asname}")
         else:
             # ``import mcp.types`` binds ``mcp``; the vendored form must too.
             top = alias.name.split(".")[0]
             if alias.name != top:
-                statements.append(f"import {_vendored(alias.name)}")
-            statements.append(f"from {VENDOR_PREFIX} import {top}")
+                statements.append(f"import {prefix}.{alias.name}")
+            statements.append(f"from {prefix} import {top}")
     return "; ".join(statements)
 
 
-def _rewrite_import_from(node: ast.ImportFrom, text: str) -> str | None:
-    if node.level or not _is_vendored(node.module):
+def _rewrite_import_from(
+    node: ast.ImportFrom, text: str, top_level: frozenset[str], prefix: str
+) -> str | None:
+    if node.level or not node.module or node.module.partition(".")[0] not in top_level:
         return None
     module = node.module or ""
     rewritten, count = re.subn(
         rf"\Afrom((?:\s|\\\n)+){re.escape(module)}\b",
-        lambda m: f"from{m.group(1)}{_vendored(module)}",
+        lambda m: f"from{m.group(1)}{prefix}.{module}",
         text,
     )
     if count != 1:
@@ -182,7 +186,12 @@ def _offset(source: str, line_starts: list[int], lineno: int, byte_col: int) -> 
     return start + len(line.encode("utf-8")[:byte_col].decode("utf-8"))
 
 
-def rewrite_imports(source: str) -> str:
+def rewrite_imports(
+    source: str,
+    *,
+    top_level: frozenset[str] = VENDORED_TOP_LEVEL,
+    prefix: str = VENDOR_PREFIX,
+) -> str:
     """Point absolute imports of the vendored packages at ``ha_mcp._vendor``."""
     line_starts = [0]
     for line in source.splitlines(keepends=True):
@@ -196,16 +205,25 @@ def rewrite_imports(source: str) -> str:
         end = _offset(source, line_starts, node.end_lineno, node.end_col_offset)
         text = source[start:end]
         replacement = (
-            _rewrite_import(node)
+            _rewrite_import(node, top_level, prefix)
             if isinstance(node, ast.Import)
-            else _rewrite_import_from(node, text)
+            else _rewrite_import_from(node, text, top_level, prefix)
         )
         if replacement is not None and replacement != text:
             edits.append((start, end, replacement))
     for start, end, replacement in sorted(edits, reverse=True):
         source = source[:start] + replacement + source[end:]
-    return _DYNAMIC_IMPORT_RE.sub(
-        lambda m: f"{m.group(1)}{m.group(2)}{_vendored(m.group(3))}", source
+    dynamic = (
+        _DYNAMIC_IMPORT_RE
+        if top_level == VENDORED_TOP_LEVEL
+        else re.compile(
+            _DYNAMIC_IMPORT_RE.pattern.replace(
+                _TOP_ALTERNATION, "|".join(sorted(top_level))
+            )
+        )
+    )
+    return dynamic.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}{prefix}.{m.group(3)}", source
     )
 
 
@@ -383,15 +401,6 @@ def _raise_floor(entry: str, floors: dict[str, Version]) -> tuple[str, str | Non
     target = floors.get(canonicalize_name(requirement.name))
     declared = requirement_floor(requirement)
     if target is None or (declared is not None and declared >= target):
-        return entry, None
-    caps = requirement.specifier
-    if (
-        len(caps)
-        and all(s.operator in {"<", "<="} for s in caps)
-        and caps.contains(target, prereleases=True)
-    ):
-        # A cap-only entry (the image caps) that admits the need; any floor
-        # sits in the package's separate ``>=`` entry, raised on its own.
         return entry, None
     lows = [s for s in requirement.specifier if s.operator == ">="]
     others = [s for s in requirement.specifier if s.operator != ">="]

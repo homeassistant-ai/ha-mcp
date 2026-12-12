@@ -1,17 +1,27 @@
-"""Pin and fetch the dependency wheels for the official Home Assistant images."""
+"""Refresh the component's private server wheel and locked Linux runtime.
+
+Run from a checkout with the skills submodule initialized. The source wheel
+uses the same build backend and package data as the standalone distribution.
+Third-party wheel filenames and digests come exclusively from uv.lock. Git
+holds none of the wheels or archives: a release ships them in its ZIP.
+"""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
 import runpy
+import shutil
 import subprocess
+import tempfile
 import tomllib
 import urllib.request
 from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import urlsplit
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import yaml  # type: ignore[import-untyped]
 from packaging.tags import compatible_tags, cpython_tags
@@ -21,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "custom_components/ha_mcp_tools/bundle"
 IMAGE_PINS = ROOT / "scripts/component-image-pins.json"
 EMBEDDED_PROFILE = runpy.run_path(str(BUNDLE.parent / "bundle_requirements.py"))
-# Shared with Core for schema types, its TLS trust store, and native Pydantic errors.
+# Kept by the boundary probes in tests/src/unit/test_component_shared_boundaries.py.
 SHARED_BOUNDARIES = {"typing-extensions", "certifi", "pydantic-core"}
 
 
@@ -74,20 +84,6 @@ def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
     lock = (ROOT / "uv.lock").read_text()
     rows = {row["name"]: row for row in tomllib.loads(lock)["package"]}
     contracts = runpy.run_path(str(ROOT / "scripts/check_ha_constraint_alignment.py"))
-    # Image caps constrain versions even for standalone-only dependencies. They
-    # do not make an otherwise unreachable package part of the embedded server.
-    caps = runpy.run_path(str(Path(__file__).with_name("sync_ha_image_caps.py")))
-    cap_only = {
-        name for name, markers in caps["root_markers"](lock).items() if not markers
-    }
-    # Only disregard caps from the omitted CLI and storage backend trees.
-    # A dependency reached through any retained package still wins.
-    unused = set(EMBEDDED_PROFILE["STANDALONE_ONLY_PACKAGES"])
-    store = rows.get("py-key-value-aio", {}).get("optional-dependencies", {})
-    for extra in EMBEDDED_PROFILE["STANDALONE_ONLY_EXTRAS"]["py-key-value-aio"]:
-        unused.update(edge["name"] for edge in store.get(extra, []))
-    for name in tuple(unused & rows.keys()):
-        unused.update(contracts["locked_runtime_versions"](lock, root=name))
     result = {}
     for arch in ("x86_64", "aarch64"):
         platforms = [f"musllinux_1_{minor}_{arch}" for minor in (2, 1)]
@@ -109,8 +105,7 @@ def locked_wheels(shared: set[str]) -> dict[str, tuple[str, str]]:
                 lock,
                 environment=environment,
                 exclude_root_extras=EMBEDDED_PROFILE["STANDALONE_ONLY_EXTRAS"],
-                exclude_root_packages=EMBEDDED_PROFILE["STANDALONE_ONLY_PACKAGES"]
-                | (cap_only & unused),
+                exclude_root_packages=EMBEDDED_PROFILE["STANDALONE_ONLY_PACKAGES"],
             )
         )
         # Component-only dependencies are absent from the server's package metadata.
@@ -209,6 +204,99 @@ def fetch_wheels(wheels: dict[str, tuple[str, str]]) -> None:
             old.unlink()
 
 
+def server_source() -> str:
+    """Git's tree id of ``src/ha_mcp`` as checked out, uncommitted changes included.
+
+    ``git rev-parse <commit>:src/ha_mcp`` gives the same id for a commit.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        for command in (["read-tree", "HEAD"], ["add", "-A", "--", "src/ha_mcp"]):
+            subprocess.run(["git", *command], cwd=ROOT, env=env, check=True)
+        tree = subprocess.run(
+            ["git", "write-tree", "--prefix=src/ha_mcp/"],
+            cwd=ROOT,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    return tree.stdout.strip()
+
+
+def build_archives(*, verify: bool) -> None:
+    """Package this checkout, including the selected skills submodule."""
+    subprocess.run(
+        [
+            "git",
+            "submodule",
+            "update",
+            "--init",
+            "--",
+            "src/ha_mcp/resources/skills-vendor",
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    if not (ROOT / "src/ha_mcp/resources/skills-vendor/skills").is_dir():
+        raise SystemExit("The checkout has no skills submodule to include")
+    with tempfile.TemporaryDirectory() as staging:
+        subprocess.run(
+            ["uv", "build", "--wheel", "--out-dir", staging],
+            cwd=ROOT,
+            env={**os.environ, "SOURCE_DATE_EPOCH": "315532800"},
+            check=True,
+        )
+        (wheel,) = Path(staging).glob("*.whl")
+        build = runpy.run_path(str(ROOT / "scripts/bundle_imports.py"))
+        changes = Path(staging) / "private-imports.zip"
+        build["write_relocations"]([wheel, *sorted(BUNDLE.glob("*/*.whl"))], changes)
+        with ZipFile(changes, "a") as overlay:
+            index = (BUNDLE / "wheels.json").read_text(encoding="utf-8")
+            # The inventory these archives belong to, then the source they are.
+            digest = hashlib.sha256(index.encode()).hexdigest()
+            overlay.comment = f"{digest} {server_source()}".encode()
+        for source, name in ((wheel, "server.whl"), (changes, "private-imports.zip")):
+            target = BUNDLE / name
+            if verify:
+                if not target.exists() or source.read_bytes() != target.read_bytes():
+                    raise SystemExit(f"{name} does not match this checkout")
+            else:
+                shutil.copyfile(source, target)
+
+
+def write_release_zip(target: Path) -> None:
+    """Write the release asset: the tracked component and its built bundle.
+
+    The Marketplace extracts it as the integration's directory.
+    """
+    component = BUNDLE.parent
+    inventory = json.loads((BUNDLE / "wheels.json").read_text(encoding="utf-8"))
+    expected = {"wheels.json", "server.whl", "private-imports.zip", *inventory}
+    found = {
+        path.relative_to(BUNDLE).as_posix()
+        for path in BUNDLE.rglob("*")
+        if path.is_file()
+    }
+    if found != expected:
+        raise SystemExit(
+            f"The bundle differs from its inventory: {sorted(found ^ expected)}"
+        )
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--", component.relative_to(ROOT).as_posix()],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("\0")
+    files = {ROOT / name for name in tracked if name} | {
+        BUNDLE / name for name in expected
+    }
+    with ZipFile(target, "w", ZIP_DEFLATED) as archive:
+        for path in sorted(files):
+            archive.write(path, path.relative_to(component).as_posix())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -226,10 +314,28 @@ def main() -> None:
         action="store_true",
         help="Compare the recorded pins with the official image",
     )
-    args = parser.parse_args()
-    refresh_dependencies(
-        check=args.check, inspect_image=args.inspect_image, fetch=args.wheels
+    parser.add_argument(
+        "--archives",
+        choices=("build", "verify"),
+        help="Build or verify the two source-derived archives",
     )
+    parser.add_argument(
+        "--zip",
+        type=Path,
+        metavar="PATH",
+        help="Write the release ZIP of the component with its built bundle",
+    )
+    args = parser.parse_args()
+    # Building the archives reads the wheels, so it fetches them too.
+    refresh_dependencies(
+        check=args.check,
+        inspect_image=args.inspect_image,
+        fetch=args.wheels or bool(args.archives),
+    )
+    if args.archives:
+        build_archives(verify=args.archives == "verify")
+    if args.zip:
+        write_release_zip(args.zip)
 
 
 if __name__ == "__main__":

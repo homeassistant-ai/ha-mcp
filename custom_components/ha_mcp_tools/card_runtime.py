@@ -8,9 +8,6 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
-
 _LOGGER = logging.getLogger(__name__)
 # Function's private executor/context contract is tested against this wrapper.
 # Renovate moves this pin and the dev group's together (renovate.json).
@@ -42,6 +39,9 @@ def _provider_state() -> str:
 
 
 def _check_consumers() -> None:
+    from ._bundled.packaging.requirements import Requirement
+    from ._bundled.packaging.utils import canonicalize_name
+
     for dist in metadata.distributions():
         for raw in dist.requires or []:
             requirement = Requirement(raw)
@@ -59,6 +59,9 @@ def _check_consumers() -> None:
 def _check_core_constraints() -> None:
     """Honor Core's constraints even when the package is already installed."""
     import homeassistant
+
+    from ._bundled.packaging.requirements import Requirement
+    from ._bundled.packaging.utils import canonicalize_name
 
     constraints = Path(homeassistant.__file__).parent / "package_constraints.txt"
     for line in constraints.read_text(encoding="utf-8").splitlines():

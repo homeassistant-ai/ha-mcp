@@ -20,17 +20,17 @@ logger = logging.getLogger(__name__)
 
 
 def detect_installed_version() -> str | None:
-    """Return the installed ha-mcp version as ``get_version`` resolves it now.
+    """Read the installed wheel in Core or the standalone package version."""
+    if is_embedded():
+        from custom_components.ha_mcp_tools.diagnostics import installed_server_version
 
-    That is the package metadata on disk, or ``HA_MCP_BUILD_VERSION`` when set.
-    None when it cannot be read.
-    """
+        return installed_server_version()
+
     try:
         importlib.invalidate_caches()
     except KeyError as e:
-        # Python 3.14 with an editable homeassistant install (the official
-        # container image, where the in-process server runs) raises here
-        # (#1891); a read without the refresh still beats none.
+        # Python 3.14 raises here beside an editable install whose finder
+        # is stale (#1891); a read without the refresh still beats none.
         logger.warning("importlib.invalidate_caches() failed: %s", e)
     try:
         version = get_version()
@@ -63,19 +63,31 @@ def running_version_report() -> tuple[dict[str, Any], list[str]]:
         "version_mismatch": mismatch,
         "is_dev_build": is_dev_version(__version__),
     }
-    if installed is None:
-        return fields, [
-            (
-                "Could not read the installed server version; the running and "
-                "installed versions were not compared."
+    warnings: list[str] = []
+    if is_embedded():
+        from custom_components.ha_mcp_tools import bundled_server
+        from custom_components.ha_mcp_tools.diagnostics import installed_server_source
+
+        # Each equals ``git rev-parse <commit>:src/ha_mcp`` for the commit it was
+        # built from. Two builds of one version differ only here.
+        running = fields["running_server_source"] = (
+            bundled_server.running_server_source()
+        )
+        on_disk = fields["installed_server_source"] = installed_server_source()
+        if running and on_disk and running != on_disk:
+            warnings.append(
+                "The installed server archive was built from other source than "
+                "the running server; restart Home Assistant to run it."
             )
-        ]
-    if not mismatch:
-        return fields, []
-    restart = "Home Assistant" if is_embedded() else "the server"
-    return fields, [
-        (
+    if installed is None:
+        warnings.append(
+            "Could not read the installed server version; the running and "
+            "installed versions were not compared."
+        )
+    elif mismatch:
+        restart = "Home Assistant" if is_embedded() else "the server"
+        warnings.append(
             f"Running {__version__}, but {installed} is installed; restart "
             f"{restart} to finish applying the update."
         )
-    ]
+    return fields, warnings

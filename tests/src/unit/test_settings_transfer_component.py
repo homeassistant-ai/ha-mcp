@@ -7,7 +7,9 @@ import copy
 import importlib.abc
 import importlib.resources
 import json
+import platform
 import sys
+import sysconfig
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -29,11 +31,12 @@ from custom_components.ha_mcp_tools import (
     SERVICE_GET_ALLOWED_PATHS,
     SERVICE_GET_CALLER_TOKEN,
     SERVICE_SET_ALLOWED_PATHS,
+    bundled_server,
     settings_transfer,
 )
+from custom_components.ha_mcp_tools.bundled_server import server_module
 from custom_components.ha_mcp_tools.config_flow import HaMcpToolsConfigFlow
 from custom_components.ha_mcp_tools.const import DOMAIN, SERVER_CONFIG_SUBDIR
-from ha_mcp import settings_transfer as server_transfer
 from ha_mcp.policy.model import Policy
 from ha_mcp.policy.persistence import load_policy
 from ha_mcp.utils.config_write_lock import config_file_lock
@@ -44,6 +47,7 @@ from ._config_flow_core import (
     start_options_flow,
     submit_options_step,
 )
+from ._embedded_server_core import cold_bundle
 from ._file_services import make_file_service
 from ._server_entry import add_server_entry, replace_bring_up, replace_server, set_up
 
@@ -103,8 +107,7 @@ async def test_mirror_backup_restores_connection_and_permissions_on_main(
     await hass.config_entries.async_remove(tools_entry.entry_id)
     hass.config_entries.async_update_entry(
         server,
-        # A destination configured through the sidebar has already completed
-        # the one-time 1.2 migration that cleared pre-upgrade pip overrides.
+        # A destination configured through the sidebar is already migrated.
         minor_version=HaMcpToolsConfigFlow.MINOR_VERSION,
         data={
             "access_enabled": False,
@@ -114,7 +117,6 @@ async def test_mirror_backup_restores_connection_and_permissions_on_main(
             "admin_token": "main-only",
         },
         options={
-            "pip_spec": "ha-mcp-dev==9.2.1.dev2",
             "server_url": "https://local.example",
             "server_port": 1234,
             # A pending rotation would replace the imported secrets on reload.
@@ -134,7 +136,6 @@ async def test_mirror_backup_restores_connection_and_permissions_on_main(
         "enable_webhook": True,
         "webhook_auth": "legacy",
         "external_url": "mcp.example.org",
-        "pip_spec": "ha-mcp-dev==9.2.1.dev2",
         "server_url": "https://local.example",
     }
     assert len(hass.config_entries.async_entries(DOMAIN)) == 2
@@ -259,7 +260,9 @@ async def test_original_import_error_survives_undo_failure(
         raise TimeoutError("private undo detail")
 
     monkeypatch.setattr(type(hass.config_entries), "async_update_entry", fail_entry)
-    monkeypatch.setattr(server_transfer, "rollback_server_settings", fail_undo)
+    monkeypatch.setattr(
+        server_module("settings_transfer"), "rollback_server_settings", fail_undo
+    )
     with pytest.raises(FileNotFoundError) as caught:
         await settings_transfer.async_import(hass, candidate)
     assert caught.value is primary
@@ -632,11 +635,13 @@ async def test_broken_server_package_is_logged_not_hidden(
 
     class BrokenDependency(importlib.abc.MetaPathFinder):
         def find_spec(self, name: str, path: object, target: object = None) -> None:
-            if name == "ha_mcp.settings_transfer":
+            if name == module.__name__:
                 raise ImportError("a dependency of the package is broken")
 
-    monkeypatch.delitem(sys.modules, "ha_mcp.settings_transfer")
-    monkeypatch.delattr("ha_mcp.settings_transfer")
+    module = server_module("settings_transfer")
+    monkeypatch.delitem(sys.modules, module.__name__)
+    parent, _, name = module.__name__.rpartition(".")
+    monkeypatch.delattr(sys.modules[parent], name)
     monkeypatch.setattr(sys, "meta_path", [BrokenDependency(), *sys.meta_path])
     with pytest.raises(settings_transfer.TransferRefused, match="server_unavailable"):
         await settings_transfer.async_export(hass)
@@ -710,3 +715,59 @@ async def test_a_root_connection_path_saved_in_configure_exports(
     bundle = await settings_transfer.async_export(hass)
 
     assert bundle["entries"]["server"]["data"]["secret_path"] == "/"
+
+
+async def test_export_refuses_an_uncompilable_server_module(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_server_entry(hass)
+
+    def damaged(name):
+        raise SyntaxError(f"truncated {name}.py")
+
+    monkeypatch.setattr(settings_transfer, "server_module", damaged)
+    with pytest.raises(settings_transfer.TransferRefused, match="server_unavailable"):
+        await settings_transfer.async_export(hass)
+
+
+@pytest.mark.parametrize("inventory", [None, "["], ids=["missing", "invalid"])
+async def test_cold_export_refuses_an_unreadable_inventory(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, inventory
+) -> None:
+    add_server_entry(hass)
+    monkeypatch.setattr(
+        settings_transfer,
+        "server_module",
+        cold_bundle(tmp_path, monkeypatch).server_module,
+    )
+    if inventory is not None:
+        (tmp_path / "wheels.json").write_text(inventory)
+    with pytest.raises(settings_transfer.TransferRefused, match="server_unavailable"):
+        await settings_transfer.async_export(hass)
+
+
+async def test_cold_export_refuses_an_unusable_native_directory(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    add_server_entry(hass)
+    installed = tmp_path / "custom_components" / DOMAIN / "bundle"
+    installed.parent.mkdir(parents=True)
+    installed.symlink_to(bundled_server.BUNDLE, target_is_directory=True)
+    (tmp_path / ".cache").mkdir()
+    (tmp_path / ".cache" / DOMAIN).touch()
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(
+        sysconfig, "get_config_var", lambda name: "cpython-314-linux-musl"
+    )
+    loader = cold_bundle(installed, monkeypatch)
+    monkeypatch.setattr(settings_transfer, "server_module", loader.server_module)
+    with pytest.raises(
+        settings_transfer.TransferRefused, match="server_unavailable"
+    ) as refused:
+        await settings_transfer.async_export(hass)
+    cause = refused.value.__cause__
+    assert isinstance(cause, ImportError)
+    assert (
+        f"Could not open native bundle directory {tmp_path / '.cache' / DOMAIN}"
+        in str(cause)
+    )

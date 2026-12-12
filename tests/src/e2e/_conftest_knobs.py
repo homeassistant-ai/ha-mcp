@@ -12,9 +12,10 @@ always used.
 
 ``HA_E2E_READY_TIMEOUT``
     Seconds to wait for the Home Assistant API before failing the lane. The
-    embedded lane preinstalls the checkout wheel plus its dependency tree
-    before HA's ``/init``, so ``/api/`` liveness trails a full pip window; on a
-    slow PyPI run that window alone can exceed the historical budget. It
+    external-server lane preinstalls a component's manifest requirements
+    before HA's ``/init``, and on the embedded lane Core installs those of a
+    release from before the bundle, so ``/api/`` liveness can trail a pip
+    window; on a slow PyPI run that window alone can exceed the budget. It
     overrides BOTH testcontainer-lane budgets (embedded and plain container)
     rather than only the embedded one, because the knob names the readiness
     gate, not a lane, and a slow host pays the same cost on both. The HAOS

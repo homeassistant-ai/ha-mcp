@@ -13,7 +13,7 @@ on:
       - scripts/vendor_fastmcp.py
       - scripts/sync_dev_integration_pins.py
       - scripts/bundle_component.py
-      - scripts/sync_ha_image_caps.py
+      - scripts/bundle_imports.py
       - scripts/component_image.py
       - scripts/component-image-pins.json
       - scripts/check_ha_constraint_alignment.py
@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          submodules: true
       - name: Validate with the same engine used by the scanner
         id: validate
         # No credentials are passed to the container; validation cannot write

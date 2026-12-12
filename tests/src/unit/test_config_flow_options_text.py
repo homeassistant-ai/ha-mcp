@@ -8,20 +8,18 @@ Core cannot be made to give (a failure, a malformed catalog).
 
 from __future__ import annotations
 
-import importlib.metadata
 import logging
 import re
 from collections.abc import Callable
 from typing import Any, NamedTuple
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import translation
-from homeassistant.loader import IntegrationNotFound
 
-from custom_components.ha_mcp_tools import config_flow, embedded_setup
+from custom_components.ha_mcp_tools import embedded_setup
 from custom_components.ha_mcp_tools.const import (
     BIND_HOST_LOOPBACK,
     DATA_OAUTH_CLIENT_ID,
@@ -32,7 +30,6 @@ from custom_components.ha_mcp_tools.const import (
     DOMAIN,
     OPT_BIND_HOST,
     OPT_ENABLE_WEBHOOK,
-    OPT_PIP_SPEC,
     OPT_WEBHOOK_AUTH,
     WEBHOOK_AUTH_LEGACY,
 )
@@ -49,7 +46,7 @@ from ._config_flow_core import (
 
 PREFIX = f"component.{DOMAIN}.common."
 ENGLISH_PANEL_HINT = STRINGS_COMMON["panel_hint"]
-ENGLISH_VERSIONS = f"Component {MANIFEST_VERSION} - Server ha-mcp "
+ENGLISH_VERSIONS = f"Component {MANIFEST_VERSION}"
 WITH_SECRET = {DATA_WEBHOOK_ID: WEBHOOK_ID, DATA_SECRET_PATH: "/private_x"}
 
 
@@ -91,8 +88,11 @@ async def test_form_prose_uses_the_catalog_for_the_configured_language(
     # The trailing space that spaces the sentence from the prose after it is
     # added by the form, not carried in the catalog.
     assert shown["panel_hint"] == f"{GERMAN_COMMON['panel_hint']} "
+    version_template = GERMAN_COMMON.get(
+        "component_version_line", STRINGS_COMMON["component_version_line"]
+    )
     assert shown["versions"].startswith(
-        f"Komponente {MANIFEST_VERSION} - Server ha-mcp "
+        version_template.format(component_version=MANIFEST_VERSION)
     )
     assert GERMAN_COMMON["tools_module_not_installed"] in shown["versions"]
 
@@ -160,13 +160,13 @@ async def test_an_unusable_version_template_falls_back_to_english(
     The dotted placeholder is the case the placeholder-parity check cannot
     see: it reads as no placeholder, and formatting it raises ``AttributeError``.
     """
-    _answer_lookup(monkeypatch, _catalog(version_line=template))
+    _answer_lookup(monkeypatch, _catalog(component_version_line=template))
 
     with caplog.at_level(logging.WARNING):
         shown = await _form_text(hass, "de")
 
     assert shown["versions"].startswith(ENGLISH_VERSIONS)
-    assert "Unusable version_line template" in caplog.text
+    assert "Unusable component_version_line template" in caplog.text
 
 
 async def test_an_empty_translated_value_keeps_the_english_source(
@@ -306,27 +306,13 @@ SCENARIOS = [
         "paired-server-without-tools",
         (
             "panel_hint",
-            "version_line",
-            "server_source_paired",
+            "component_version_line",
             "tools_module_not_installed",
             "connect_urls_label",
             "oauth_select_legacy_mode",
         ),
         WITH_SECRET,
         {},
-    ),
-    Scenario(
-        "unreadable-versions",
-        ("version_unknown", "version_not_installed"),
-        WITH_SECRET,
-        {},
-        replaced=("integration", "metadata"),
-    ),
-    Scenario(
-        "pip-override",
-        ("server_source_override",),
-        WITH_SECRET,
-        {OPT_PIP_SPEC: "ha-mcp==0.0.1"},
     ),
     Scenario(
         "tools-loaded", ("tools_module_installed",), WITH_SECRET, {}, tools="loaded"
@@ -364,16 +350,6 @@ SCENARIOS = [
     ),
 ]
 FAILURES: dict[str, Callable[[pytest.MonkeyPatch], None]] = {
-    "integration": lambda patch: patch.setattr(
-        config_flow,
-        "async_get_integration",
-        AsyncMock(side_effect=IntegrationNotFound(DOMAIN)),
-    ),
-    "metadata": lambda patch: patch.setattr(
-        importlib.metadata,
-        "version",
-        Mock(side_effect=importlib.metadata.PackageNotFoundError("ha-mcp")),
-    ),
     "urls": lambda patch: patch.setattr(
         embedded_setup, "build_connect_urls", lambda *a, **k: []
     ),

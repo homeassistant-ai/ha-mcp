@@ -10,10 +10,6 @@ This test suite validates:
   through the real registered tool while dev mode alone is on
 
 Feature Flag: Set HAMCP_ENABLE_DEV_MODE=true to enable.
-
-ha_dev_manage_server's update_source action is exercised only through its
-validation error paths here — submitting a real options flow would reinstall
-the in-process server that other tests in the session depend on.
 """
 
 import json
@@ -252,15 +248,6 @@ class TestDevManageServer:
         assert data["deployment_mode"] == "standalone"
         assert isinstance(data["server_version"], str) and data["server_version"]
         assert "component_server_entry" in data
-
-    async def test_update_source_requires_params(self, mcp_client_with_dev_mode):
-        result = await safe_call_tool(
-            mcp_client_with_dev_mode,
-            "ha_dev_manage_server",
-            {"action": "update_source"},
-        )
-        assert result.get("success") is not True
-        assert "pip_spec" in extract_error_message(result).lower()
 
     async def test_restart_unavailable_standalone(self, mcp_client_with_dev_mode):
         result = await safe_call_tool(

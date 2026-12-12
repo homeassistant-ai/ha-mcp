@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from pytest_homeassistant.typing import ClientSessionGenerator
 
+from custom_components.ha_mcp_tools.bundled_server import server_module
 from custom_components.ha_mcp_tools.const import (
     SERVER_CONFIG_SUBDIR,
 )
@@ -349,7 +350,9 @@ class TestSettingsTransfer:
         def fail(directory: Path, settings: dict[str, object], **_: object) -> None:
             raise PermissionError(json.dumps(settings))
 
-        monkeypatch.setattr(server_transfer, "restore_server_settings", fail)
+        monkeypatch.setattr(
+            server_module("settings_transfer"), "restore_server_settings", fail
+        )
         response = await client.post(
             _APP + "api/settings/transfer/import",
             cookies=admin_cookies,
@@ -379,7 +382,9 @@ class TestSettingsTransfer:
             assert release.wait(10)
             raise PermissionError
 
-        monkeypatch.setattr(server_transfer, "export_server_settings", hold)
+        monkeypatch.setattr(
+            server_module("settings_transfer"), "export_server_settings", hold
+        )
         client = await hass_client_no_auth()
         request = asyncio.ensure_future(
             client.post(

@@ -38,13 +38,7 @@ _COMMON_FALLBACKS: dict[str, str] = {
         "Open the [HA-MCP settings panel](/ha-mcp) for tool management and "
         "server settings."
     ),
-    "version_line": (
-        "Component {component_version} - Server ha-mcp {server_version} ({source})"
-    ),
-    "server_source_paired": "installed with this component release",
-    "server_source_override": "pip requirement override",
-    "version_unknown": "unknown",
-    "version_not_installed": "not installed yet",
+    "component_version_line": "Component {component_version}",
     "tools_module_installed": (
         "Beta/advanced file & YAML tools module (optional): Installed"
     ),

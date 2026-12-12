@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, nullcontext
 from functools import partial
@@ -21,6 +22,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from . import _apply_allowed_paths_locked
 from . import const as c
 from . import settings_transfer_schema as schema
+from .bundled_server import server_module
 from .embedded_entry import _reload_relevant
 from .extra_yaml_keys import _apply_extra_yaml_keys_locked
 from .settings_transfer_schema import RefusalCode, TransferRefused
@@ -38,7 +40,6 @@ _LOGGER = logging.getLogger(__name__)
 # Must equal the wheel's INCOMPLETE_ROLLBACK_NOTE, which notes its own failed
 # undo; copied because the wheel is imported lazily.
 _INCOMPLETE_ROLLBACK = "Settings import rollback incomplete"
-_WHEEL_MODULES = {"ha_mcp", "ha_mcp.settings_transfer"}
 
 
 def _entries(hass: HomeAssistant) -> dict[str, ConfigEntry]:
@@ -51,13 +52,17 @@ def _entries(hass: HomeAssistant) -> dict[str, ConfigEntry]:
     return entries
 
 
-def _load_wheel() -> ModuleType:
-    """Import lazily and off-loop: an older pinned wheel has no settings transfer."""
+def _load_wheel(config_dir: str) -> ModuleType:
+    """Load the shipped settings transfer code on the executor.
+
+    The server caches its data directory the first time it is loaded, so that
+    directory is set here as the worker sets it.
+    """
+    os.environ["HA_MCP_CONFIG_DIR"] = config_dir
     try:
-        from ha_mcp import settings_transfer
-    except ImportError as err:
-        if not (isinstance(err, ModuleNotFoundError) and err.name in _WHEEL_MODULES):
-            _LOGGER.exception("The HA-MCP server package failed to import")
+        settings_transfer = server_module("settings_transfer")
+    except (ImportError, SyntaxError) as err:
+        _LOGGER.exception("The HA-MCP server package failed to import")
         raise TransferRefused(RefusalCode.SERVER_UNAVAILABLE) from err
     return settings_transfer
 
@@ -111,7 +116,9 @@ async def _write_tools_setting(
 
 async def async_export(hass: HomeAssistant) -> dict[str, Any]:
     entries = _entries(hass)
-    wheel = await hass.async_add_executor_job(_load_wheel)
+    wheel = await hass.async_add_executor_job(
+        _load_wheel, hass.config.path(c.SERVER_CONFIG_SUBDIR)
+    )
     result = {c.ENTRY_TYPE_SERVER: schema.portable_server(entries[c.ENTRY_TYPE_SERVER])}
     if tools_entry := entries.get(c.ENTRY_TYPE_TOOLS):
         tools: dict[str, Any] = dict(await _tools_settings(hass))
@@ -329,7 +336,9 @@ def _restore_entry(
 
 async def async_import(hass: HomeAssistant, bundle: Any) -> bool:
     """Validate every section, retain target-local state and roll back on failure."""
-    wheel = await hass.async_add_executor_job(_load_wheel)
+    wheel = await hass.async_add_executor_job(
+        _load_wheel, hass.config.path(c.SERVER_CONFIG_SUBDIR)
+    )
     checked = await hass.async_add_executor_job(
         schema.validate, bundle, Path(hass.config.config_dir)
     )

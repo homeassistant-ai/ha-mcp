@@ -122,6 +122,7 @@ jobs:
           path: src
           fetch-depth: 0
           submodules: recursive
+          persist-credentials: false
 
       - name: Compute HAOS image cache keys
         if: inputs.platform == 'haos'
@@ -206,6 +207,14 @@ jobs:
       - name: Install test dependencies
         working-directory: src
         run: uv sync --all-extras --dev
+      - name: Build the component
+        working-directory: src
+        run: |
+          if [ -f scripts/bundle_imports.py ]; then
+            uv run --no-sync python scripts/bundle_component.py --check --archives build
+          else
+            echo "::notice::This branch has no bundle generator; using its component as committed."
+          fi
       - name: Install cloudflared
         env:
           # The binary runs beside the instance and the job token, so pin it
@@ -226,10 +235,10 @@ jobs:
           DEVENV_MINUTES: ${{ inputs.minutes }}
           CPU_MAX: ${{ inputs.cpu_max }}
           DEVENV_TARGETS: ${{ github.workspace }}/targets.json
-          # A prefix cache hit restored an image baked with another commit's
-          # component (neither the exact nor the current devenv key matched);
-          # the holder applies the branch's copy at boot.
-          DEVENV_COMPONENT_STALE: ${{ (inputs.platform == 'haos' && steps.restore-cache.outputs.cache-matched-key != '' && steps.restore-cache.outputs.cache-matched-key != steps.key.outputs.cache-key && steps.restore-cache.outputs.cache-matched-key != steps.key.outputs.devenv-key) && '1' || '' }}
+          # The cached HAOS image holds an earlier component, and this run's
+          # archives are built after the image is restored: the holder applies
+          # the branch's copy at boot.
+          DEVENV_COMPONENT_STALE: ${{ inputs.platform == 'haos' && '1' || '' }}
         run: |
           [ "$DEVENV_MINUTES" -le 330 ] 2>/dev/null || DEVENV_MINUTES=330
           export DEVENV_MINUTES

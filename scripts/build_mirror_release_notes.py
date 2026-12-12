@@ -4,7 +4,7 @@ The mirror's release-on-tag workflow turns each pushed tag into a GitHub
 release, but the deploy key that pushes the tag cannot call the GitHub API
 to set a rich release body -- so the body has to travel inside the annotated
 tag message itself. This script produces that message. For a stable release
-the component and the ha-mcp server it installs share one version (#2427), so
+the component and the ha-mcp server it carries share one version (#2427), so
 the notes name that server and summarize what changed in the custom component
 (custom_components/ha_mcp_tools/) since the previous stable release, so the
 Marketplace shows real release notes instead of a generic stub. For a development
@@ -79,7 +79,7 @@ def previous_dev_tag(tags: list[str], pin: str) -> str | None:
 def _filter_noise_subjects(subjects: list[str]) -> list[str]:
     """Drop commit subjects that are automation noise, not component changes."""
     # semantic-release commits each stable version as its bare number while
-    # stamping the component version and server pin, even on server-only bumps.
+    # stamping the component and bundled server version, even on server-only bumps.
     return [
         s
         for s in subjects
@@ -106,7 +106,7 @@ def format_release_notes(
         f"## HA-MCP — Manage Home Assistant with AI {version}",
         "",
         (
-            f"Installs the ha-mcp {version} server released with it; restart Home "
+            f"Carries the ha-mcp {version} server released with it; restart Home "
             "Assistant after updating to run both."
         ),
         "",
@@ -130,7 +130,7 @@ def format_release_notes(
     else:
         lines.append(
             f"No changes to {_COMPONENT_PATH} in this release; it updates the "
-            "server the component installs."
+            "server the component carries."
         )
 
     lines.append("")
@@ -153,7 +153,7 @@ def format_dev_release_notes(
         "",
         (
             f"Snapshot of the custom component and its ha-mcp server from {source}, "
-            f"ahead of the {version} stable release. Installs {dist}=={pin}."
+            f"ahead of the {version} stable release. Carries the {dist} {pin} server."
         ),
         "",
         (
@@ -235,7 +235,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Write a development pre-release's notes for this build (e.g. 9.0.0.dev3100)",
     )
     parser.add_argument(
-        "--dist", default="ha-mcp-dev", help="Distribution the build installs"
+        "--dist", default="ha-mcp-dev", help="Distribution name of the server build"
     )
     parser.add_argument(
         "--source",

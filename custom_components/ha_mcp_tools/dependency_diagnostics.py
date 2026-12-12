@@ -12,7 +12,7 @@ below fastmcp's ``>=1.24.0`` floor, fastmcp's resource module failed on
 nor the version, nor the integration that moved it.
 
 This module turns that class of failure into a sentence a user can act on. It
-is deliberately three independent, side-effect-free steps, so each can be
+is deliberately independent, side-effect-free steps, so each can be
 tested (and reused) on its own:
 
 * :func:`root_import_failure` digs the real error out of an exception chain
@@ -22,15 +22,15 @@ tested (and reused) on its own:
   satisfy,
 * :func:`find_pinning_integrations` scans ``custom_components/*/manifest.json``
   for the integration whose pin caused it, and
-* :func:`describe_dependency_failure` composes the three into one message.
+* :func:`describe_dependency_failure` composes them into one message.
 
-Nothing here imports Home Assistant, or any other module of this component: the
-diagnosis has to run in exactly the situation where the dependency tree is
-already broken, so it may depend only on the standard library and ``packaging``
-(a Home Assistant runtime dependency, always importable). Every function is
-total — malformed metadata, unreadable files and unparseable version strings
-produce a smaller answer, never an exception, because a diagnostic that raises
-inside an error handler replaces the failure it was meant to explain.
+The audit uses the standard library, bundled ``packaging`` (so it imports only
+after ``prepare_component``), and the bundle's requirement policy. It does not
+load the server whose dependencies it checks. Malformed metadata, unreadable
+files and unparseable version strings produce a smaller answer, never an
+exception, because a diagnostic that raises inside an error handler replaces
+the failure it was meant to explain. The one exception is the caller's
+``verify_loaded`` callback, whose errors pass through.
 """
 
 from __future__ import annotations
@@ -38,15 +38,21 @@ from __future__ import annotations
 import json
 import re
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from importlib.metadata import Distribution, distributions
 from pathlib import Path
 
-from packaging.markers import Marker, UndefinedComparison, UndefinedEnvironmentName
-from packaging.requirements import InvalidRequirement, Requirement
-from packaging.utils import canonicalize_name
-from packaging.version import InvalidVersion, Version
+from ._bundled.packaging.markers import (
+    Marker,
+    UndefinedComparison,
+    UndefinedEnvironmentName,
+)
+from ._bundled.packaging.requirements import InvalidRequirement, Requirement
+from ._bundled.packaging.utils import canonicalize_name
+from ._bundled.packaging.version import InvalidVersion, Version
+from .bundle_requirements import STANDALONE_ONLY_EXTRAS, STANDALONE_ONLY_PACKAGES
+from .bundled_server import LoadedVersionMismatch
 
 # ``required_by`` for the root distribution itself: nothing in the installed
 # graph declared it, the caller asked for it. Rendered without an attribution
@@ -78,6 +84,9 @@ class DependencyViolation:
     required_by: str
     """``"<dist> <version>"`` that declared it, e.g. ``"fastmcp-slim 3.4.6"``."""
 
+    bundled: bool = False
+    """Whether the unsatisfied distribution belongs to the private bundle."""
+
 
 @dataclass(frozen=True, slots=True)
 class PinningIntegration:
@@ -94,7 +103,11 @@ class PinningIntegration:
 
 
 def audit_dependency_graph(
-    root_dist: str, *, search_path: list[str] | None = None
+    root_dist: str,
+    *,
+    search_path: list[str] | None = None,
+    private_path: list[str] | None = None,
+    verify_loaded: Callable[[Distribution], None] | None = None,
 ) -> list[DependencyViolation]:
     """Report every unsatisfied requirement reachable from ``root_dist``.
 
@@ -105,14 +118,14 @@ def audit_dependency_graph(
 
     ``search_path`` is the metadata search path (``None`` = the default
     ``sys.path`` behavior); it exists so tests can point at a synthetic tree.
-    The distribution map is built once, so the walk costs one metadata scan
-    however wide the graph is.
+    Distributions in private_path resolve their imports from the bundle
+    first. Shared distributions resolve their imports only from search_path.
 
     Extras are tracked per edge: a requirement scoped ``extra == "server"``
     applies only on a path that pulled its distribution in as ``dist[server]``,
-    so the visited set is keyed on ``(name, active extras)`` rather than name
-    alone. That both terminates cycles and keeps a diamond from being judged
-    under the wrong extra set. Requirements are still *checked* under every
+    so the visited set includes the distribution name, its active extras and
+    whether it runs in the private namespace. This terminates cycles and keeps
+    a diamond from being judged under the wrong extra set. Requirements are still *checked* under every
     extra set that reaches them, so equal violations found twice are collapsed.
 
     A missing distribution is reported and not recursed into (it declares
@@ -122,9 +135,10 @@ def audit_dependency_graph(
     versions are treated as satisfying: neither proves a violation, and a
     diagnostic that invents one sends the user after the wrong package.
     """
-    installed = _installed_distributions(search_path)
+    shared = _installed_distributions(search_path)
+    private = _installed_distributions(private_path) if private_path else {}
     root = canonicalize_name(root_dist)
-    if root not in installed:
+    if root not in private and root not in shared:
         return [
             DependencyViolation(
                 package=root,
@@ -135,21 +149,24 @@ def audit_dependency_graph(
         ]
 
     found: dict[DependencyViolation, None] = {}
-    visited: set[tuple[str, frozenset[str]]] = set()
-    queue: deque[tuple[str, frozenset[str]]] = deque([(root, frozenset())])
+    visited: set[tuple[str, frozenset[str], bool]] = set()
+    queue = deque([(root, frozenset[str](), root in private)])
     while queue:
         node = queue.popleft()
         if node in visited:
             continue
         visited.add(node)
-        name, extras = node
-        dist = installed.get(name)
-        if dist is None:
-            continue
+        name, extras, is_private = node
+        dist = (private if is_private else shared)[name]
+        if verify_loaded is not None:
+            verify_loaded(dist)
         declared_by = _dist_label(name, dist)
         for requirement in _applicable_requirements(dist, extras):
             child = canonicalize_name(requirement.name)
-            child_dist = installed.get(child)
+            if is_private and name == "ha-mcp" and child in STANDALONE_ONLY_PACKAGES:
+                continue
+            child_is_private = is_private and child in private
+            child_dist = (private if child_is_private else shared).get(child)
             if child_dist is None:
                 found[
                     DependencyViolation(
@@ -161,37 +178,36 @@ def audit_dependency_graph(
                 ] = None
                 continue
             version = _dist_version(child_dist)
-            # A direct reference has no specifier to judge, but an installed
-            # dist with NO PEP 610 origin record was definitively installed
-            # from an index, not the referenced artifact — a sound origin
-            # mismatch with no fragile URL comparison (Codex on #2245; a
-            # present-but-different origin stays unjudged, since pip
-            # normalizes URLs and a re-hosted identical artifact is fine).
-            if requirement.url is not None:
-                # version non-None on this branch too: a dist whose METADATA
-                # yields no version would otherwise render as "not installed"
-                # in the violation sentence (Patch76 review on #2245).
-                unsatisfied = version is not None and not _dist_has_direct_url(
-                    child_dist
-                )
-            else:
-                unsatisfied = version is not None and not _specifier_allows(
-                    requirement, version
-                )
-            if unsatisfied:
+            if version is not None and not _installed_requirement_matches(
+                child_dist, requirement, version
+            ):
                 found[
                     DependencyViolation(
                         package=child,
                         installed=version,
                         requirement=str(requirement),
                         required_by=declared_by,
+                        bundled=child_is_private,
                     )
                 ] = None
-            queue.append(
-                (child, frozenset(canonicalize_name(e) for e in requirement.extras))
+            active_extras: frozenset[str] = frozenset(
+                canonicalize_name(extra) for extra in requirement.extras
             )
+            if is_private and name == root == "ha-mcp":
+                active_extras -= STANDALONE_ONLY_EXTRAS.get(child, frozenset())
+            queue.append((child, active_extras, child_is_private))
 
     return sorted(found, key=lambda v: (v.package, v.required_by, v.requirement))
+
+
+def _installed_requirement_matches(
+    dist: Distribution, requirement: Requirement, version: str
+) -> bool:
+    if requirement.url is not None:
+        # A distribution with no PEP 610 record came from an index.
+        # Pip may normalize direct URLs or rehost identical artifacts.
+        return _dist_has_direct_url(dist)
+    return _specifier_allows(requirement, version)
 
 
 def find_pinning_integrations(
@@ -455,10 +471,23 @@ def root_import_failure(exc: BaseException) -> BaseException:
     return deepest if deepest is not None else exc
 
 
+def restart_resolves_conflict(
+    violations: list[DependencyViolation], loaded_errors: tuple[ImportError, ...]
+) -> bool:
+    """A restart suffices when only in-memory package versions are stale."""
+    return (
+        bool(loaded_errors)
+        and not violations
+        and all(isinstance(error, LoadedVersionMismatch) for error in loaded_errors)
+    )
+
+
 def describe_dependency_failure(
     root_exc: BaseException | None,
     violations: list[DependencyViolation],
     pinners: list[PinningIntegration],
+    *,
+    loaded_errors: tuple[ImportError, ...] = (),
 ) -> str:
     """Compose one user-actionable message from the three diagnosis steps.
 
@@ -472,11 +501,21 @@ def describe_dependency_failure(
     sentences: list[str] = []
     if root_exc is not None:
         sentences.append(f"The underlying failure is: {_exception_text(root_exc)}.")
+    sentences.extend(f"{error}." for error in loaded_errors)
     sentences += [_violation_sentence(violation) for violation in violations]
     sentences += [_pinner_sentence(pinner) for pinner in pinners]
     if not sentences:
         return "No dependency conflict was detected."
-    sentences.append(_action_sentence(pinners, failed=root_exc is not None))
+    if restart_resolves_conflict(violations, loaded_errors):
+        sentences.append(
+            "Restart Home Assistant to load the installed package version."
+        )
+    elif root_exc or pinners or any(not v.bundled for v in violations):
+        sentences.append(_action_sentence(pinners))
+    elif loaded_errors:  # beside a bundle fault, whose Repair asks for a redownload
+        sentences.append(
+            "Restart Home Assistant to load the installed package version."
+        )
     return " ".join(sentences)
 
 
@@ -553,14 +592,13 @@ def _specifier_allows(requirement: Requirement, version: str) -> bool:
     inside the range satisfies it. An unparseable installed version returns
     True -- it proves nothing, and a false violation misdirects the user.
     Validated explicitly because ``SpecifierSet.contains()`` answers False
-    for an unparseable version rather than raising (the same trap
-    ``_pin_moves_off_installed`` in ``embedded_server.py`` documents).
+    for an unparseable version rather than raising.
     """
     try:
         Version(version)
     except InvalidVersion:
         return True
-    return requirement.specifier.contains(version, prereleases=True)
+    return bool(requirement.specifier.contains(version, prereleases=True))
 
 
 def _dist_has_direct_url(dist: Distribution) -> bool:
@@ -609,7 +647,7 @@ def _requirement_project_name(raw: object) -> str | None:
     if not isinstance(raw, str):
         return None
     try:
-        return canonicalize_name(Requirement(raw).name)
+        return str(canonicalize_name(Requirement(raw).name))
     except InvalidRequirement:
         return None
 
@@ -630,8 +668,9 @@ def _violation_sentence(violation: DependencyViolation) -> str:
             f"Package {violation.package} is not installed, but "
             f"'{requirement}' is required by {violation.required_by}."
         )
+    source = "Bundled" if violation.bundled else "Installed"
     return (
-        f"Installed {violation.package} {violation.installed} does not satisfy "
+        f"{source} {violation.package} {violation.installed} does not satisfy "
         f"'{requirement}' required by {violation.required_by}."
     )
 
@@ -667,42 +706,14 @@ def _pinner_sentence(pinner: PinningIntegration) -> str:
     )
 
 
-def _action_sentence(
-    pinners: list[PinningIntegration],
-    *,
-    failed: bool,
-) -> str:
-    """The closing instruction, scaled to how much the diagnosis identified.
-
-    Home Assistant only checks the pinned server's own version, so a
-    dependency moved under it stays moved until the server is reinstalled;
-    the package repair a failed start files does that (#2427). ``failed`` is
-    False for the pre-flight audit, which runs before any repair exists.
-    """
-    repair = "the HA-MCP server's repair under Settings - System - Repairs"
+def _action_sentence(pinners: list[PinningIntegration]) -> str:
+    """Explain how to recover the image's shared dependency after a conflict."""
+    recovery = (
+        "Update Home Assistant to an official image that supplies the required "
+        "package version, then restart Home Assistant."
+    )
     if pinners:
-        # Distinct domains, not entries: one integration pinning two
-        # violated packages is still one integration to update or remove
-        # (Patch76 review on #2245).
         domains = {pinner.domain for pinner in pinners}
         subject = "integration" if len(domains) == 1 else "integrations"
-        removal = (
-            f"Update or uninstall the conflicting {subject}; removing it does "
-            "not restore the downgraded package by itself."
-        )
-        if failed:
-            return f"{removal} Then reinstall the server from {repair}."
-        return (
-            f"{removal} If the server then fails to start, {repair} reinstalls "
-            "it and any dependency whose version no longer satisfies it."
-        )
-    if failed:
-        return (
-            f"Reinstall the server from {repair}, which also replaces any "
-            "dependency whose version no longer satisfies it; if the same "
-            "failure returns, check the log for the failing import."
-        )
-    return (
-        f"If the server fails to start, {repair} reinstalls it and any "
-        "dependency whose version no longer satisfies it."
-    )
+        return f"Update or uninstall the conflicting {subject}. {recovery}"
+    return recovery

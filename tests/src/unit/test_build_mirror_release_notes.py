@@ -228,7 +228,7 @@ def test_dev_notes_list_the_commits_since_the_previous_dev_build(
         "## HA-MCP — Manage Home Assistant with AI 9.0.0 (development pre-release)\n"
     )
     assert "from owner/repo@abc1234," in notes
-    assert "Installs ha-mcp-test==9.0.0.dev2." in notes
+    assert "Carries the ha-mcp-test 9.0.0.dev2 server." in notes
     assert "- fix: in the snapshot (#2)" in notes
     assert "before the previous build" not in notes
     assert "after the snapshot" not in notes
@@ -249,7 +249,7 @@ def test_dev_notes_list_each_merged_pull_request() -> None:
         "## HA-MCP — Manage Home Assistant with AI 9.0.0 (development pre-release)"
         in notes
     )
-    assert "Installs ha-mcp-dev==9.0.0.dev3100." in notes
+    assert "Carries the ha-mcp-dev 9.0.0.dev3100 server." in notes
     assert "- deps(deps): bump cyclopts from 5.1.1 to 5.2.0 (#2779)" in notes
     assert "- feat(component): something (#2742)" in notes
     assert "[skip ci]" not in notes

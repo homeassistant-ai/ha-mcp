@@ -219,35 +219,8 @@ the info handshake carries no capability entry:
   open, and :func:`_visibility_warnings` returns the resolver-parity
   ``visibility_warnings`` carried by the response so filtering is not silently
   incomplete.
-* ``ha_mcp_tools/server_entry`` — the component locates its OWN server config
-  entry (``entry.data[CONF_ENTRY_TYPE] == server``) and returns
-  ``{entry_id, pip_spec, install_pending}`` (pip_spec from ``entry.options``;
-  install_pending, gated by ``server_entry_install_pending``, compares the spec
-  bring-up resolves with the one the component recorded after its last
-  completed, non-deferred package step, ``_server_entry_prep``), so
-  ``ha_dev_manage_server`` need not probe every ``ha_mcp_tools``-domain entry's
-  options-flow schema from the outside. The type marker and that record are
-  the two ``entry.data`` keys this package reads, the data-minimization
-  exception: neither is returned, install_pending is only a boolean or null.
-* ``ha_mcp_tools/server_entry_update`` — the WRITE counterpart of ``server_entry``:
-  applies a ``channel`` / ``pip_spec`` delta to the server entry via
-  ``hass.config_entries.async_update_entry`` DIRECTLY (what core's finish-flow
-  does), collapsing ``ha_dev_manage_server(update_source)``'s options-flow start +
-  submit round-trip in embedded mode. The delta is MERGED against the LIVE
-  ``entry.options`` AT APPLY time (every existing key preserved — a concurrent
-  change to another key during the flush window is not clobbered — no blanking of
-  the URL/secret overrides), so no preserved-key resend is needed. The
-  ``async_update_entry`` fires the entry's own update listener → reload → the
-  hardened reinstall; because that reload tears down the very server thread
-  answering this frame, the call is NOT made inline — it is scheduled on a
-  HASS-level background task (:func:`hass.async_create_background_task`, NOT the
-  entry's, so the reload can't cancel it) after :data:`SERVER_ENTRY_UPDATE_FLUSH_DELAY_S`,
-  and the prep returns ``{scheduled: True, ...}`` immediately so the WS response
-  flushes first. A no-op (merged options equal the current ones) returns
-  ``{scheduled: False, unchanged: True, ...}`` without scheduling; no server entry
-  raises ``HomeAssistantError`` (→ the server's command-error fallback to its legacy
-  options-flow path). All awaiting-adjacent work (the deferred apply) lives in
-  :func:`_server_entry_update_prep`; :func:`_do_server_entry_update` is a pure formatter.
+* ``ha_mcp_tools/server_entry`` returns the ID of the server config entry.
+
 * ``ha_mcp_tools/call_event`` — fire a custom event on Core's own bus in-process
   and return the event's ``context`` plus the exact-event and ``MATCH_ALL``
   listener counts, read in the same synchronous pass, so the server's
@@ -387,7 +360,7 @@ code lives in the submodules:
 * ``search``, ``search_config``, ``search_score`` and ``visibility``: ``ha_mcp_tools/search``.
 * ``overview``, ``services``, ``lookups``, ``config_entries``, ``registries``,
   ``dashboards``, ``logbook`` and ``trace_context``: the read commands.
-* ``system``: ``info``, ``system_snapshot``, ``server_entry``, ``server_entry_update`` and ``template_diagnose``.
+* ``system``: ``info``, ``system_snapshot``, ``server_entry`` and ``template_diagnose``.
 * ``call_service`` and ``bulk``: the write commands.
 * ``oauth_callbacks``: read and replace the none-mode OAuth callback allowlist.
 
@@ -489,7 +462,6 @@ from .schemas import (
     _registry_lookup_schema,
     _search_schema,
     _server_entry_schema,
-    _server_entry_update_schema,
     _services_list_schema,
     _states_schema,
     _system_snapshot_schema,
@@ -501,11 +473,8 @@ from .search import _search_prep, do_search
 from .services import _do_reference_data, _do_services_list, _services_list_prep
 from .system import (
     _do_server_entry,
-    _do_server_entry_update,
     _do_system_snapshot,
     _do_template_diagnose,
-    _server_entry_prep,
-    _server_entry_update_prep,
     _template_diagnose_prep,
     do_info,
 )
@@ -597,16 +566,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         # Core's live trace store: one in-process pass matches a run's own
         # context or a triggering parent context across every stored item.
         (_trace_context_schema(), _do_trace_context, _trace_context_prep),
-        (_server_entry_schema(), _do_server_entry, _server_entry_prep),
-        # The WRITE counterpart of server_entry: the deferred ``async_update_entry``
-        # scheduling is inherently async, so it lives in ``_server_entry_update_prep``
-        # and ``_do_server_entry_update`` is a pure formatter (same seam as the
-        # call_service write below).
-        (
-            _server_entry_update_schema(),
-            _do_server_entry_update,
-            _server_entry_update_prep,
-        ),
+        (_server_entry_schema(), _do_server_entry, None),
         # The event WRITE command: listeners are read and the event fires in one
         # synchronous pass, so no async prep is needed.
         (_call_event_schema(), _do_call_event, None),

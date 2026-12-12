@@ -29,8 +29,8 @@ from haos_runtime import (
     refresh_dev_addon_source_in_qcow2,
     remove_tools_entry_in_qcow2,
     set_default_backup_password,
+    stage_embedded_component_in_qcow2,
     stage_embedded_server_feature_flags_in_qcow2,
-    stage_embedded_server_wheel_in_qcow2,
     stage_home_assistant_tls_in_qcow2,
     stage_recorder_seed_in_qcow2,
     trigger_dev_addon_update,
@@ -55,12 +55,8 @@ from ._conftest_testcontainer import _reset_ha_in_process_caches
 logger = logging.getLogger(__name__)
 
 
-# The haos_embedded lane's bring-up runs a runtime pip install of the whole
-# fastmcp tree INSIDE the resource-constrained HAOS QEMU guest (no entrypoint
-# preinstall like the container path), so it needs the same generous budget the
-# per-test HAOS embedded smoke fixture uses (test_embedded_server_haos.py's
-# _READY_TIMEOUT_S). pyproject.toml's timeout_func_only exempts this
-# session-fixture wait from the 300s per-test timeout.
+# A cold boot on the HAOS QEMU guest can outlast the container readiness
+# budget. The per-test embedded smoke fixture uses the same timeout.
 _HAOS_EMBEDDED_BRINGUP_TIMEOUT = 600
 
 
@@ -131,8 +127,8 @@ def _haos_worker_setup(base_image_path: Path) -> Path:
 
 def _prepare_haos_image(
     base_image_path: Path, inaddon: bool, haos_embedded: bool, haos_stdio: bool
-) -> Path:
-    """Set up the per-worker qcow2 overlay and stage all pre-boot mutations."""
+) -> tuple[Path, str | None]:
+    """Return the prepared worker image and any deferred smoke-test error."""
     # Per-worker port + overlay setup for pytest-xdist parallel HAOS
     # (#1350). Single-worker runs short-circuit and reuse the base
     # image path unchanged.
@@ -165,12 +161,11 @@ def _prepare_haos_image(
     # server-entry-only topology.
     if _is_no_tools_entry_selected():
         remove_tools_entry_in_qcow2(image_path)
-    # Deliver a checkout-built ha-mcp wheel into /config and point the baked
-    # (disabled) in-process server config entry's pip_spec at it, so the HAOS
-    # embedded-server E2E (#1527) exercises the PR's own src/ha_mcp when it
-    # enables the entry. Best-effort — a failure only affects that one test.
-    # Must run before boot (offline qcow2 edit), like the refreshers above.
-    stage_embedded_server_wheel_in_qcow2(image_path, TEST_TOKEN)
+    token_error = stage_embedded_component_in_qcow2(
+        image_path, TEST_TOKEN, credential_required=haos_embedded
+    )
+    if token_error:
+        logger.warning("%s; the embedded smoke tests will report it", token_error)
     # haos_embedded lane only: the WHOLE suite runs through the in-process
     # server, so deliver the same settings overrides the container
     # ``embedded`` backend injects — feature flags (yaml editing, filesystem
@@ -181,7 +176,7 @@ def _prepare_haos_image(
     # since ha_mcp.config reads the two registries separately.
     # Gated to this lane so the external / inaddon lanes (green) are untouched —
     # their only embedded consumer is the smoke test, which needs no overrides.
-    # Hard-raises on failure (unlike the best-effort wheel staging): the suite
+    # Hard-raises on failure: the suite
     # depends on these overrides, so a delivery failure should fail setup loudly.
     if haos_embedded:
         stage_embedded_server_feature_flags_in_qcow2(
@@ -199,7 +194,7 @@ def _prepare_haos_image(
     if inaddon:
         refresh_dev_addon_source_in_qcow2(image_path)
     if haos_embedded:
-        # Best-effort like the wheel staging above: only the final TLS scenario
+        # Only the final TLS scenario
         # consumes this certificate, and it asserts on HAOS_TEST_TLS_CA_PATH —
         # a staging failure should fail that one test, not abort the lane.
         try:
@@ -214,7 +209,7 @@ def _prepare_haos_image(
             # TLS scenario trusts this cert only while reproducing the legacy
             # mismatch.
             os.environ["HAOS_TEST_TLS_CA_PATH"] = str(certificate)
-    return image_path
+    return image_path, token_error
 
 
 def _wait_for_haos_sun_ready(base_url: str, haos_headers: dict[str, str]) -> None:
@@ -459,7 +454,7 @@ def _bringup_haos_out_of_process_server(
         # Enable the baked-disabled in-process server entry ONCE for the
         # whole session (the per-test smoke module is skipped on this
         # lane via not_on_haos_embedded), then wait for its in-process
-        # server to install itself, start, and register the webhook —
+        # server to start and register the webhook —
         # the same webhook the mcp_client fixture then drives for every
         # test. enable_config_entry raises on a WS-level failure (e.g.
         # a missing entry id) so the cause is clear rather than a
@@ -477,8 +472,7 @@ def _bringup_haos_out_of_process_server(
             raise AssertionError(
                 "The in-process MCP server did not answer its HAOS "
                 f"ingress webhook within {_HAOS_EMBEDDED_BRINGUP_TIMEOUT}s "
-                f"of enabling {HA_MCP_SERVER_ENTRY_ID}. Bring-up (runtime "
-                "pip install of the fastmcp tree inside HAOS / server "
+                f"of enabling {HA_MCP_SERVER_ENTRY_ID}. Bring-up (bundle import / server "
                 "thread / webhook registration) failed — see the HA Core "
                 "runtime log in the HAOS diagnostics artifact for the "
                 f"{HA_MCP_SERVER_DOMAIN} config-entry state."

@@ -3,7 +3,6 @@
 import json
 import logging
 import os
-import subprocess
 import time
 import warnings
 from pathlib import Path
@@ -89,13 +88,12 @@ _EMBEDDED_READY_POLL_S = 5
 
 
 # ``pip list --format=freeze`` snapshots written by the embedded backend's
-# container entrypoint, bracketing the ha-mcp wheel preinstall, plus a copy
+# container entrypoint before Core installs any integration, plus a copy
 # of the image's own package_constraints.txt. Land in the bind-mounted
 # /config so workflows/embedded/test_embedded_no_stomp.py can read them
 # host-side and assert the install never replaced anything HA governs
 # (#2135/#2146).
 EMBEDDED_FREEZE_BEFORE = ".embedded_preinstall_freeze_before.txt"
-EMBEDDED_FREEZE_AFTER = ".embedded_preinstall_freeze_after.txt"
 EMBEDDED_HA_CONSTRAINTS_COPY = ".embedded_ha_package_constraints.txt"
 
 
@@ -124,38 +122,7 @@ def _is_no_tools_entry_selected() -> bool:
     return tools_entry_absent()
 
 
-def _build_embedded_server_wheel(dest_dir: Path) -> Path:
-    """Build a ha-mcp wheel from the checkout into ``dest_dir`` via ``uv build``.
-
-    The wheel carries the PR's own ``src/ha_mcp`` (checkout fidelity for the
-    embedded-mode routing under test); its dependencies still resolve in the
-    container (preinstalled in the entrypoint, see the testcontainer path).
-
-    Uses ``uv build`` rather than ``python -m pip wheel`` (as the
-    workflows/embedded smoke test and ``haos_runtime`` helpers do): the project's
-    uv-managed venv does not seed ``pip``/``setuptools``, so ``python -m pip
-    wheel`` fails with "No module named pip". Those helpers catch the failure and
-    skip/warn, but this backend must ERROR loudly if the wheel can't be built —
-    the whole lane depends on it — so it must use a mechanism that actually works
-    in the venv. ``uv`` is always on PATH (the suite runs under ``uv run``) and
-    builds in an isolated env without needing pip in the venv.
-    """
-    repo_root = Path(__file__).parent.parent.parent.parent
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["uv", "build", "--wheel", "--out-dir", str(dest_dir), str(repo_root)],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    wheels = list(dest_dir.glob("ha_mcp-*.whl"))
-    if not wheels:
-        raise RuntimeError(f"no ha_mcp wheel built in {dest_dir}")
-    return wheels[0]
-
-
-def _install_embedded_server(config_path: Path, wheel_name: str) -> None:
+def _install_embedded_server(config_path: Path) -> None:
     """Seed the ha_mcp_tools "server" config entry + feature-flag overrides.
 
     The ha_mcp_tools component itself is already copied by
@@ -165,12 +132,7 @@ def _install_embedded_server(config_path: Path, wheel_name: str) -> None:
     down before the container boots (so a post-boot host write to the bind
     mount doesn't have to propagate, matching the other pre-boot seeders):
 
-    1. Seed the server config entry with the stable webhook id/secret (so the
-       mcp_client fixture knows the connect URL) and a ``file://`` ``pip_spec``
-       pointing at the checkout-built wheel copied into ``/config``. No
-       ``last_pip_spec`` is stored, so bring-up takes the force-install path
-       (proven by the workflows/embedded smoke test) — fast here because the
-       entrypoint already installed the wheel + deps.
+    1. Seed the server entry with the webhook credentials the MCP client uses.
     2. Write the feature-flag override file. The container backend injects these
        as pytest-process env vars for its in-process server; the embedded server
        runs in the container and can't read that env, so the equivalent values go
@@ -208,13 +170,9 @@ def _install_embedded_server(config_path: Path, wheel_name: str) -> None:
                 "discovery_keys": {},
                 "domain": _EMBEDDED_DOMAIN,
                 "entry_id": _EMBEDDED_ENTRY_ID,
-                # 2: past the one-time migration that clears pip_spec.
                 "minor_version": 2,
                 "modified_at": "2025-09-07T23:56:28.040747+00:00",
                 "options": {
-                    # file:// wheel (the pre-release/override channel) + deps
-                    # resolved under HA's constraints on force-install.
-                    "pip_spec": f"ha-mcp @ file:///config/{wheel_name}",
                     "server_port": _EMBEDDED_SERVER_PORT,
                     "bind_host": "127.0.0.1",
                     "webhook_auth": "none",
@@ -302,7 +260,7 @@ def _wait_for_embedded_webhook_ready(
                 logger.info("✅ Embedded MCP server webhook ready after ~%ds", elapsed)
                 return True
         except requests.exceptions.RequestException:
-            # Bring-up still in flight (pip force-install, thread start): retry.
+            # Bring-up still in flight (bundle unpack, thread start): retry.
             pass
         time.sleep(_EMBEDDED_READY_POLL_S)
     return False

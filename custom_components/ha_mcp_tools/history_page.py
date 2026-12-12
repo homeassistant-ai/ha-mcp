@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import zlib
 from collections.abc import Callable
 from datetime import datetime
 from functools import cache, partial
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from zipimport import zipimporter
 
+from .bundled_server import BUNDLE
 from .core_contract import validate_request
 
 if TYPE_CHECKING:
@@ -19,23 +21,19 @@ if TYPE_CHECKING:
 CAPABILITY = "history_page"
 
 
+class _HistoryBundleError(ImportError):
+    """The installed component cannot load its bundled history helper."""
+
+
 @cache
 def _summarize_states() -> Callable[..., dict[str, Any]]:
-    """The server's summary, loaded from its file so its package is not imported."""
-    package = importlib.util.find_spec("ha_mcp")
-    if package is None or not package.submodule_search_locations:
-        raise ImportError("the ha-mcp server package is not installed")
-    path = Path(next(iter(package.submodule_search_locations))) / "history_summary.py"
-    spec = importlib.util.spec_from_file_location("ha_mcp_tools_history_summary", path)
-    if not path.is_file() or spec is None or spec.loader is None:
-        # A server wheel from before the file existed: remove once the
-        # manifest pins a release that has it.
-        legacy: Callable[..., dict[str, Any]] = importlib.import_module(
-            "ha_mcp.tools.history_response"
-        ).summarize_states
-        return legacy
+    """Read the stdlib-only helper without unpacking the embedded server."""
+    loader = zipimporter(str(BUNDLE / "server.whl" / "ha_mcp"))
+    spec = loader.find_spec(f"{__package__}._bundled.ha_mcp.history_summary")
+    if spec is None:
+        raise ImportError("The bundled server wheel is missing history_summary.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    loader.exec_module(module)
     summarize: Callable[..., dict[str, Any]] = module.summarize_states
     return summarize
 
@@ -46,9 +44,13 @@ def _page(
     if (until := msg.get("summary_until")) is not None:
         # Core can answer past the clock reading the summary ends at.
         rows = [row for row in rows if row["lu"] < until]
-        data: dict[str, Any] = {
-            "summary": _summarize_states()(rows, start, until, msg["limit"])
-        }
+        try:
+            summarize = _summarize_states()
+        except (ImportError, OSError, SyntaxError, zlib.error) as err:
+            raise _HistoryBundleError(
+                f"Cannot load the history summary from server.whl: {err}"
+            ) from err
+        data: dict[str, Any] = {"summary": summarize(rows, start, until, msg["limit"])}
     else:
         offset, limit = msg["offset"], msg["limit"]
         if msg["order"] == "asc":
@@ -94,6 +96,7 @@ def _read(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 
 async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.core import valid_entity_id
+    from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers.recorder import get_instance
 
     query = msg["query"]
@@ -104,11 +107,16 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     ):
         # No pages: the server then asks Core's own command, whose refusal it returns.
         return {"payload": _encoded(msg, {})}
-    return {
-        "payload": await get_instance(hass).async_add_executor_job(
+    try:
+        payload = await get_instance(hass).async_add_executor_job(
             _read_encoded, hass, msg
         )
-    }
+    except _HistoryBundleError as err:
+        from .repairs import create_informational_issue
+
+        create_informational_issue(hass, "package", str(err))
+        raise HomeAssistantError(str(err)) from err
+    return {"payload": payload}
 
 
 def _result(

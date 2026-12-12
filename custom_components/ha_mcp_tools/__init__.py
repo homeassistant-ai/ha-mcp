@@ -40,8 +40,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import service as ha_service
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
-from ruamel.yaml import YAMLError
 
+from . import yaml_rt
 from .config_check import run_config_check
 from .config_file_items import package_file_loaded
 from .const import (
@@ -1240,7 +1240,7 @@ def _mask_secrets_content(content: str) -> str:
                 "# secrets.yaml is empty or not a key-value mapping — content withheld"
             )
         return "\n".join(f'{key}: "[MASKED]"' for key in parsed)
-    except YAMLError:
+    except yaml_rt.ruamel_yaml.YAMLError:
         return "# secrets.yaml could not be parsed — content withheld to avoid leaking secrets"
     except Exception:  # noqa: BLE001
         return "# secrets.yaml could not be masked — content withheld to avoid leaking secrets"
@@ -1608,7 +1608,7 @@ async def _apply_replace_file(
         whole = await hass.async_add_executor_job(
             lambda: make_yaml().load(StringIO(content))
         )
-    except YAMLError as err:
+    except yaml_rt.ruamel_yaml.YAMLError as err:
         return {"success": False, "error": f"Invalid YAML content: {err}"}
     if not isinstance(whole, dict):
         return {
@@ -1667,7 +1667,7 @@ async def _parse_edit_content(
             parsed_content = await hass.async_add_executor_job(
                 lambda: make_yaml().load(StringIO(content))
             )
-        except YAMLError as err:
+        except yaml_rt.ruamel_yaml.YAMLError as err:
             return None, {
                 "success": False,
                 "error": f"Invalid YAML content: {err}",
@@ -1701,7 +1701,7 @@ async def _load_edit_target_data(
             data = await hass.async_add_executor_job(
                 lambda: make_yaml().load(StringIO(raw_content)) or {}
             )
-        except YAMLError as err:
+        except yaml_rt.ruamel_yaml.YAMLError as err:
             return (
                 {},
                 "",
@@ -1920,7 +1920,7 @@ async def _serialize_and_validate_edit(
 
     try:
         new_content = await hass.async_add_executor_job(_dump)
-    except YAMLError as err:
+    except yaml_rt.ruamel_yaml.YAMLError as err:
         return "", {
             "success": False,
             "error": f"Failed to serialize YAML: {err}",
@@ -1936,7 +1936,7 @@ async def _serialize_and_validate_edit(
         reparsed = await hass.async_add_executor_job(
             lambda: make_yaml().load(StringIO(new_content))
         )
-    except YAMLError as err:
+    except yaml_rt.ruamel_yaml.YAMLError as err:
         return "", {
             "success": False,
             "error": f"Generated YAML failed validation: {err}",
@@ -2254,7 +2254,7 @@ def _extract_yaml_views(
         views["subtree"] = yaml_dumps(ry, node)
         if include_parsed:
             views["parsed"] = yaml_jsonify(node)
-    except YAMLError as err:
+    except yaml_rt.ruamel_yaml.YAMLError as err:
         # Position only, never the error text: ruamel embeds the offending
         # source line in its message, which would put file content — possibly
         # an inline credential — into a response this path otherwise keeps
@@ -2517,12 +2517,12 @@ def _migrate_legacy_backup_dir(config_dir: Path) -> tuple[int, int]:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up a config entry, dispatching on its entry type.
+    """Set up the requested entry when its bundled component libraries are intact."""
+    if yaml_rt.BUNDLE_ERROR:
+        from .repairs import create_bundle_issue
 
-    Two entry types share the domain: ``tools`` (the original services entry)
-    and the in-process ``server`` (#1527); a missing ``entry_type`` means
-    ``tools``, so entries from before the server entry need no migration.
-    """
+        create_bundle_issue(hass, entry, yaml_rt.BUNDLE_ERROR)
+        return False
     if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_SERVER:
         from .embedded_entry import async_setup_server_entry
 
@@ -2545,10 +2545,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     The server entry releases the credentials an older release provisioned; the
     tools entry has nothing to clean up beyond what unload already did.
     """
-    if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_SERVER:
-        from .embedded_entry import async_remove_server_entry
+    from .embedded_entry import async_remove_component_entry
 
-        await async_remove_server_entry(hass, entry)
+    await async_remove_component_entry(hass, entry)
 
 
 def _current_extra_dirs(hass: HomeAssistant) -> list[str]:

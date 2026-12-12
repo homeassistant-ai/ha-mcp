@@ -18,9 +18,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import socket
 import ssl
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -91,9 +93,9 @@ HA_MCP_TEST_SECRET_PATH = "/mcp_e2e_test_path"
 # HA-MCP Server config-entry constants (#1527). The in-process server is
 # a SECOND config entry of the ha_mcp_tools component (``entry_type="server"``);
 # the bake seeds it DISABLED into the qcow2's .storage/core.config_entries
-# (build_image._stage_embedded_server_integration); stage_embedded_server_wheel_in_qcow2
-# below delivers a checkout-built wheel and rewrites the entry's pip_spec to point
-# at it, and the HAOS embedded-server E2E
+# (build_image._stage_embedded_server_integration). Before boot the worker
+# refreshes the component from the checkout and stages the test credential.
+# The HAOS embedded-server E2E
 # (tests/src/e2e/haos_only/test_embedded_server_haos.py) enables the entry then
 # drives the webhook. These MUST stay in sync with the copies in
 # tests/haos_image_build/build_image.py (kept manually, like
@@ -581,222 +583,86 @@ def remove_tools_entry_in_qcow2(image_path: Path) -> None:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def _build_embedded_server_wheel(dest_dir: Path) -> Path:
-    """Build a ha-mcp wheel from the checkout into ``dest_dir`` using ``uv build``.
-
-    Builds only the project (no deps) — the fastmcp tree still resolves from PyPI
-    inside HAOS under HA's constraints file when the entry is enabled, which is
-    exactly the real-HAOS ``install_package`` behavior the E2E proves.
-
-    Uses ``uv build``, NOT ``sys.executable -m pip wheel``: the E2E lanes run
-    under ``uv run pytest`` in a uv-created venv that ships no ``pip``, so a
-    ``python -m pip wheel`` call exits non-zero (verified on CI run 28705609217 —
-    it is also why the container-lane embedded test silently skips). ``uv`` is
-    always on PATH (setup-uv) and builds with its own ``uv_build`` backend.
-    Returns the wheel path.
-    """
-    import shutil as _shutil
-
-    repo_root = Path(__file__).resolve().parent.parent.parent
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    uv_bin = _shutil.which("uv") or "uv"
-    subprocess.run(
-        [uv_bin, "build", "--wheel", "--out-dir", str(dest_dir), str(repo_root)],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    wheels = list(dest_dir.glob("ha_mcp-*.whl"))
-    if not wheels:
-        raise RuntimeError(f"no ha_mcp wheel built in {dest_dir}")
-    return wheels[0]
-
-
-def set_embedded_server_pip_spec(
-    config_entries_doc: dict[str, Any], pip_spec: str, admin_token: str
-) -> bool:
-    """Point the baked server entry at ``pip_spec`` and its token (#2427).
-
-    Mutates ``config_entries_doc`` (a parsed ``.storage/core.config_entries``)
-    in place, matching by entry_id because the tools entry shares the domain.
-    Returns True if it was found and patched, False if the document has none.
-    """
-    for entry in config_entries_doc.get("data", {}).get("entries", []):
+def set_embedded_admin_token(doc: dict[str, Any], admin_token: str) -> bool:
+    """Give only the baked server entry the test administrator credential."""
+    for entry in doc["data"]["entries"]:
         if entry.get("entry_id") == HA_MCP_SERVER_ENTRY_ID:
-            entry.setdefault("options", {})["pip_spec"] = pip_spec
-            entry.setdefault("data", {})["admin_token"] = admin_token
+            entry["data"]["admin_token"] = admin_token
             return True
     return False
 
 
-def _embedded_staging_status_path() -> Path:
-    """Per-xdist-worker path where the wheel-staging outcome is recorded.
+def stage_embedded_component_in_qcow2(
+    image_path: Path, admin_token: str, *, credential_required: bool
+) -> str | None:
+    """Replace the baked component and stage its server credential before boot.
 
-    Keyed by ``PYTEST_XDIST_WORKER`` because the staging (in the session fixture)
-    and the embedded-server test run on the SAME worker under ``--dist loadscope``;
-    keying avoids one worker's status clobbering another's. ``master`` when not
-    under xdist.
+    A read failure can be reported to just the embedded smoke fixture on other
+    lanes. Once a write starts, any failure aborts the boot on every lane.
     """
-    import tempfile
-
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    return Path(tempfile.gettempdir()) / f"ha_mcp_embedded_staging_{worker}.json"
-
-
-def _write_embedded_staging_status(ok: bool, detail: str) -> None:
-    """Record the wheel-staging outcome for the embedded-server test to read.
-
-    This module's logs run during SESSION-fixture setup, which is not captured in
-    the pytest step's output (verified on CI run 28705609217: none of the
-    pre-boot refreshers' log lines appear, and the triggering test passes so its
-    captured setup output is never shown). So a warning here is invisible. The
-    embedded-server test reads this status and folds it into its own (captured)
-    failure message, making a delivery failure diagnosable either way.
-    """
-    try:
-        _embedded_staging_status_path().write_text(
-            json.dumps({"ok": ok, "detail": detail}), encoding="utf-8"
+    home = "/supervisor/homeassistant"
+    storage = f"{home}/.storage"
+    components = f"{home}/custom_components"
+    source = (
+        Path(__file__).resolve().parents[2] / "custom_components" / HA_MCP_SERVER_DOMAIN
+    )
+    mount = ["-a", str(image_path), "run", ":", "mount", "/dev/sda8", "/", ":"]
+    with tempfile.TemporaryDirectory() as directory:
+        local = Path(directory) / "core.config_entries"
+        payload = Path(directory) / HA_MCP_SERVER_DOMAIN
+        shutil.copytree(
+            source, payload, ignore=shutil.ignore_patterns("__pycache__", "*.py[co]")
         )
-    except OSError as exc:
-        LOG.warning("Could not record embedded staging status: %r", exc)
-
-
-def read_embedded_staging_status() -> dict[str, Any] | None:
-    """Return this worker's in-process server wheel-staging outcome, or None if unset."""
-    try:
-        return json.loads(_embedded_staging_status_path().read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
-        return None
-
-
-def stage_embedded_server_wheel_in_qcow2(image_path: Path, admin_token: str) -> None:
-    """Deliver the checkout's ha-mcp wheel into the qcow2 for the embedded E2E.
-
-    Builds a ``--no-deps`` ha-mcp wheel from the working tree, copies it into the
-    qcow2's ``/config`` (``/supervisor/homeassistant``), and rewrites the baked
-    in-process server config entry's ``options.pip_spec`` to a ``file://`` URL
-    pointing at it — so when the HAOS embedded-server test enables the entry, the
-    in-process server installs from the PR's own source (checkout fidelity for
-    the ``src/ha_mcp`` embedded-mode routing under test) rather than PyPI. Runs
-    once per session before ``boot_haos_qemu``, like the recorder / Marketplace-token
-    qcow2 refreshers.
-
-    Best-effort by design: on the external HAOS lane the baked entry stays
-    disabled and only the one embedded-server test consumes this delivery, so a
-    wheel-build or guestfish failure degrades to a warning there. On the
-    haos_embedded lane the WHOLE suite runs through this wheel - the session
-    fixture surfaces a failed staging hard at bring-up (via the recorded
-    status) instead of limping through hundreds of doomed tests. A hard raise would be a much worse blast radius than the
-    single test it protects. The outcome is also recorded via
-    ``_write_embedded_staging_status`` so the test can surface it (this module's
-    session-fixture logs are not captured in the pytest output).
-    """
-    import tempfile
-
-    workdir = Path(tempfile.mkdtemp(prefix="haos-embedded-wheel-"))
-    try:
-        try:
-            wheel = _build_embedded_server_wheel(workdir)
-        except (
-            subprocess.CalledProcessError,
-            subprocess.TimeoutExpired,
-            RuntimeError,
-        ) as err:
-            stderr = (getattr(err, "stderr", "") or "").strip()
-            detail = f"wheel build failed: {type(err).__name__}" + (
-                f": {stderr[-300:]}" if stderr else ""
-            )
-            LOG.warning(
-                "Could not build the ha-mcp wheel for the embedded HAOS test "
-                "(%s) — the in-process server entry keeps its placeholder pip_spec; "
-                "the embedded-server test will fail on bring-up, rest of the "
-                "suite is unaffected",
-                detail,
-            )
-            _write_embedded_staging_status(False, detail)
-            return
-
-        storage_path = "/supervisor/homeassistant/.storage/core.config_entries"
+        write = [
+            "guestfish",
+            "--rw",
+            *mount,
+            "rm-rf",
+            f"{components}/{HA_MCP_SERVER_DOMAIN}",
+            ":",
+            "copy-in",
+            str(payload),
+            components,
+        ]
+        error = None
         try:
             subprocess.run(
                 [
                     "guestfish",
                     "--ro",
-                    "-a",
-                    str(image_path),
-                    "run",
-                    ":",
-                    "mount",
-                    "/dev/sda8",
-                    "/",
-                    ":",
+                    *mount,
                     "copy-out",
-                    storage_path,
-                    str(workdir),
+                    f"{storage}/core.config_entries",
+                    directory,
                 ],
                 check=True,
                 capture_output=True,
-                text=True,
                 timeout=180,
             )
-            local = workdir / "core.config_entries"
             doc = json.loads(local.read_text(encoding="utf-8"))
-            pip_spec = f"ha-mcp @ file:///config/{wheel.name}"
-            if not set_embedded_server_pip_spec(doc, pip_spec, admin_token):
-                detail = (
-                    "no in-process server config entry in the image — the bake may "
-                    "not have seeded it (check build_image.bake_test_state)"
+            if not set_embedded_admin_token(doc, admin_token):
+                raise ValueError(
+                    "The baked Home Assistant image has no embedded server entry"
                 )
-                LOG.warning("%s; the embedded-server test will fail", detail)
-                _write_embedded_staging_status(False, detail)
-                return
-            local.write_text(json.dumps(doc, indent=2), encoding="utf-8")
-            subprocess.run(
-                [
-                    "guestfish",
-                    "--rw",
-                    "-a",
-                    str(image_path),
-                    "run",
-                    ":",
-                    "mount",
-                    "/dev/sda8",
-                    "/",
-                    ":",
-                    "copy-in",
-                    str(wheel),
-                    "/supervisor/homeassistant/",
-                    ":",
-                    "copy-in",
-                    str(local),
-                    "/supervisor/homeassistant/.storage/",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=180,
-            )
-            detail = f"delivered {wheel.name}, pip_spec={pip_spec}"
-            LOG.info("%s in %s", detail, image_path)
-            _write_embedded_staging_status(True, detail)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-            stderr = (getattr(exc, "stderr", "") or "").strip()
-            detail = f"guestfish delivery failed: {type(exc).__name__}" + (
-                f": {stderr[-300:]}" if stderr else ""
-            )
-            LOG.warning(
-                "Embedded-server wheel delivery failed for %s (%s) — the "
-                "embedded-server test will fail on bring-up; rest of the suite "
-                "unaffected",
-                image_path,
-                detail,
-            )
-            _write_embedded_staging_status(False, detail)
-    finally:
-        import shutil as _shutil
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+            if credential_required:
+                raise
+            error = f"Could not read the embedded server entry from {image_path}: {exc}"
+        else:
+            local.write_text(json.dumps(doc), encoding="utf-8")
+            write.extend([":", "copy-in", str(local), storage])
 
-        _shutil.rmtree(workdir, ignore_errors=True)
+        try:
+            subprocess.run(
+                write, check=True, capture_output=True, text=True, timeout=180
+            )
+        except subprocess.CalledProcessError as err:
+            detail = (err.stderr or "").strip()[-300:]
+            raise RuntimeError(
+                f"Could not write the embedded component to {image_path} "
+                f"(guestfish exit {err.returncode}): {detail}"
+            ) from err
+        return error
 
 
 # HA config dir inside the qcow2 (``/config`` on HAOS) and the in-process
@@ -958,7 +824,7 @@ def stage_embedded_server_feature_flags_in_qcow2(
     short-circuited by Supervisor.
 
     Delivered pre-boot via guestfish (mkdir-p the data dir + copy-in the file),
-    the same offline-qcow2 mechanism as ``stage_embedded_server_wheel_in_qcow2``
+    the same offline-qcow2 mechanism as ``stage_embedded_component_in_qcow2``
     and the recorder / Marketplace-token refreshers — deterministic (present before HA
     boots and before the entry is enabled) with no post-boot service-availability
     or ordering dependency, which is why it's preferred over calling the baked
@@ -967,7 +833,7 @@ def stage_embedded_server_feature_flags_in_qcow2(
     pre-created dir + file is picked up rather than clobbered (proven on the
     container embedded lane, which pre-seeds the identical files).
 
-    Unlike the best-effort wheel staging, a failure here RAISES: the whole
+    A failure here RAISES: the whole
     haos_embedded suite depends on these overrides, so failing session setup
     loudly with a clear message beats letting dozens of feature-gated tests
     fail confusingly downstream.

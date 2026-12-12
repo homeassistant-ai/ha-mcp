@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -388,18 +389,14 @@ def test_dev_release_tag_cleanup_uses_authenticated_github_api() -> None:
 
 
 def test_the_dev_release_tags_the_component_stamped_for_its_build() -> None:
-    # The Marketplace installs a pre-release from the commit its tag names (#2763), so that
-    # commit must pin the ha-mcp-dev build the release installs, not master's
-    # stable pin.
+    # A pre-release's tag names the commit stamped for its build (#2763), so the
+    # stamp comes before the release.
     job = _workflow(_WORKFLOW_DIR / "publish-dev.yml")["jobs"]["create-prerelease"]
     steps = job["steps"]
     names = [step.get("name") for step in steps]
-    # Only master's build, and only once PyPI serves the pinned version.
+    # Publish prereleases for master builds.
     assert "publish-pypi-dev" in job["needs"]
     assert job["if"] == "github.ref == 'refs/heads/master'"
-    assert names.index("Wait for the build on PyPI") < names.index(
-        "Stamp the component for this build"
-    )
     stamp = steps[names.index("Stamp the component for this build")]["run"]
     create = steps[names.index("Create pre-release")]["run"]
 
@@ -407,10 +404,86 @@ def test_the_dev_release_tags_the_component_stamped_for_its_build() -> None:
         "Create pre-release"
     )
     assert "stamp_component_version.py" in stamp
-    assert "--dist ha-mcp-dev" in stamp
     assert 'git tag -f "$TAG" HEAD' in create
     assert "git push --quiet --force" in create
     assert "--verify-tag" in create
+    # The Marketplace installs the release's ZIP: it is built after the stamp and
+    # goes up with the release, under the name hacs.json gives it.
+    asset = json.loads((_REPO_ROOT / "hacs.json").read_text(encoding="utf-8"))[
+        "filename"
+    ]
+    built = _workflow(_WORKFLOW_DIR / "publish-dev.yml")["jobs"]["prepare"]["steps"]
+    build = next(
+        s["run"] for s in built if "stamp_component_version.py" in s.get("run", "")
+    )
+    assert build.index("stamp_component_version.py") < build.index(asset)
+    assert asset in create[create.index("gh release create") :]
+
+
+def test_every_release_ships_the_zip_its_hacs_manifest_names(monkeypatch) -> None:
+    manifest = json.loads((_REPO_ROOT / "hacs.json").read_text(encoding="utf-8"))
+    assert manifest["zip_release"] is True and manifest["hide_default_branch"] is True
+    asset = manifest["filename"]
+
+    # Git ignores everything the bundle build writes, so none of it is committed.
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(_REPO_ROOT))
+    bundle = "custom_components/ha_mcp_tools/bundle"
+    wheels = json.loads((_REPO_ROOT / bundle / "wheels.json").read_text())
+    built = [asset, f"{bundle}/server.whl", f"{bundle}/private-imports.zip"]
+    built += [f"{bundle}/{wheel}" for wheel in wheels]
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--no-index", *built],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.split()
+    assert sorted(ignored) == sorted(built)
+
+    # An immutable release takes no asset once published: the stable job builds
+    # the ZIP hacs.json names and attaches it to the draft.
+    stable = _workflow(_WORKFLOW_DIR / "semver-release.yml")["jobs"]["semantic-release"]
+    position = {
+        "draft": next(
+            i for i, s in enumerate(stable["steps"]) if "--draft" in s.get("run", "")
+        ),
+        "publish": next(
+            i
+            for i, s in enumerate(stable["steps"])
+            if "--draft=false" in s.get("run", "")
+        ),
+    }
+    assert asset in stable["steps"][position["draft"]]["run"]
+    assert position["draft"] < position["publish"]
+    project = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    command = project["tool"]["semantic_release"]["build_command"]
+    assert asset in command
+    assert not re.search(r"git add[^\n]*bundle/", command)
+
+    # The mirror names no asset of its own (the name comes from hacs.json) and has
+    # the file before it creates the release.
+    mirror = _workflow(
+        _REPO_ROOT / ".github/integration-mirror-workflows/release-on-tag.yml"
+    )
+    create = next(
+        s["run"]
+        for s in mirror["jobs"]["release"]["steps"]
+        if "gh release create" in s.get("run", "")
+    )
+    assert asset not in create
+    assert create.index("gh release download") < create.index("gh release create")
+
+    # The nightly lanes boot what git does not hold: the checkout's bundle is
+    # built whatever started the run, and a release is installed from the ZIP
+    # its hacs.json names.
+    lanes = _workflow(_WORKFLOW_DIR / "embedded-component-compatibility.yml")
+    steps = lanes["jobs"]["install"]["steps"]
+    build = next(s for s in steps if "bundle_component.py" in s.get("run", ""))
+    assert "github." not in build["if"]
+    unpack = next(s for s in steps if "released/hacs.json" in s.get("run", ""))
+    assert asset not in unpack["run"]
 
 
 def test_renovate_can_write_the_status_check_it_publishes() -> None:

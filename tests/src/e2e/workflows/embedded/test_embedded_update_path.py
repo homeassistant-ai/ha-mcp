@@ -1,63 +1,4 @@
-"""End-to-end test for the in-process server UPDATE path (issues #1783, #1785).
-
-Reproduces the exact production sequence those issues regressed on: a Home
-Assistant container running the ``ha_mcp_tools`` custom component with the ha-mcp
-server installed **from PyPI** (the newest published stable), then the
-component's REAL in-process update mechanism — the options-flow ``pip_spec``
-override, which reloads the entry, force-installs the new requirement, and
-restarts the worker thread — swaps the server for a wheel built from THIS
-checkout, and the server must come back up and keep serving tools.
-
-Two scenarios run, parametrized over the component source (see the
-``update_path_ha`` fixture params):
-
-- ``component@stable``: the component checked out at the released ``stable`` git
-  tag. Proves a NEW server release won't break EXISTING installs — the #1783 /
-  #1785 shipping risk, where a component version already in the field is updated
-  to the server this checkout produces.
-- ``component@working-tree``: the component as it stands in THIS checkout. Proves
-  the PR itself doesn't regress the component's own update machinery (purge,
-  reload, force-install) — caught on the introducing PR instead of surfacing
-  later, once ``stable`` moves to include it.
-
-Both start the server from PyPI and drive the same update to the checkout wheel;
-they differ only in which component code performs the update.
-
-Why a dedicated, module-scoped container (like ``test_embedded_server.py``) and
-NOT the shared session fixture: the session embedded backend installs the
-working-tree component and seeds the checkout wheel as the INITIAL pip spec — the
-server is already the new code before any update runs, which is the opposite of
-the PyPI-server starting state this lane exists to prove.
-
-Why the sentinel version: the checkout's static version equals the current PyPI
-stable, so a plain rebuild would be version-invisible — the update could "succeed"
-while still serving the first-imported PyPI code and no assertion could tell. The
-fixture temporarily rewrites the ``[project]`` version to ``<base>.post999`` for
-the build (restoring the file in ``finally``), so a distinct version proves which
-code is live afterwards.
-
-Why the MCP ``initialize`` handshake's ``serverInfo.version`` is the version
-surface (not the ``update`` entity's ``installed_version`` attribute):
-``serverInfo`` is the version of the ha_mcp package as imported by the
-CURRENTLY-RUNNING worker thread, and the component purges the cached ``ha_mcp``
-modules from ``sys.modules`` before restarting that worker — so the value is
-direct evidence from inside the restarted worker (a fresh, post-purge import),
-reflecting the on-disk install rather than the first-imported build. It needs no
-entity polling or coordinator-refresh timing assumptions, and it is the exact
-surface the #1783 / #1785 incident corrupted (that purge-and-reimport is the
-precise mechanism those issues broke), which makes it the most authoritative
-in-container proof the update actually took.
-
-Scope: this lane drives the options-flow ``pip_spec`` override, the one way a
-running component swaps its server without a component release (the stable
-component's automatic PyPI update path converges on the same reload → install →
-purge → restart pipeline; the working-tree component no longer has one, #2427).
-
-Gating: this lane is expensive (a full container bring-up plus a PyPI install of
-the whole fastmcp dependency tree per scenario, run for both scenarios). It runs
-ONLY when ``E2E_UPDATE_PATH=1`` (its dedicated CI job sets it, selecting
-``-m update_path``); the broad e2e lanes collect it and skip at zero cost.
-"""
+"""Exercise the released component and its update to the bundled checkout on real Core."""
 
 from __future__ import annotations
 
@@ -65,15 +6,15 @@ import contextlib
 import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import time
-import tomllib
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
+from zipfile import ZipFile
 
 import pytest
 import requests
@@ -83,33 +24,13 @@ from ...utilities.streamable_http import parse_mcp_response
 
 _UPDATE_PATH_ENV = "E2E_UPDATE_PATH"
 
-# Phase 1 runtime-installs ha-mcp AND the whole fastmcp dependency tree from PyPI
-# (no entrypoint preinstall, exactly like this module's neighbor
-# test_embedded_server.py), so a minutes-scale budget.
+# The released version may need to install dependencies during setup.
 _PHASE1_READY_TIMEOUT_S = 600
-# Phase 2 force-installs only the ha-mcp wheel (its deps are already satisfied
-# from phase 1) and restarts the worker; bounded like
-# _conftest_testcontainer._EMBEDDED_BRINGUP_TIMEOUT.
+# Restart Core with the component from the checkout.
 _PHASE2_READY_TIMEOUT_S = 300
 _READY_POLL_S = 5
 _API_READY_TIMEOUT_S = 120
 
-# ``update_path``: selected by the dedicated CI job with ``-m update_path``.
-# ``skipif``: the broad e2e lanes do NOT set E2E_UPDATE_PATH, so they collect
-# this module and skip it for free (no container, no wheel build). Deliberately
-# NO ``container_only`` / ``not_on_embedded`` / ``external_only``: this test boots
-# and drives its OWN container end to end and touches no session fixture, so it
-# is backend-agnostic and must run whatever E2E_BACKEND the CI job selects (its
-# dedicated job leaves it unset so the unavoidable autouse session backend boots
-# the cheap container variant) — those markers would skip it on some backends.
-# ``timeout``: pyproject.toml sets ``timeout_func_only = true``, so this
-# per-test marker bills ONLY the test FUNCTION — fixture setup (phase-1 bring-up and
-# its PyPI install) is never counted against it, and the fixture's own poll
-# deadlines self-enforce there. The ceiling therefore only needs to cover the
-# IN-TEST phase-2 work: the options-flow submit that triggers the reload, the
-# phase-2 reinstall wait (``_PHASE2_READY_TIMEOUT_S``), and the tools/list
-# round-trip. Sized comfortably above their summed request budgets so the test's
-# own AssertionErrors (which attach container logs) fire before pytest-timeout.
 pytestmark = [
     pytest.mark.slow,
     pytest.mark.update_path,
@@ -139,23 +60,14 @@ _SERVER_PORT = 9584
 # container, not a package importable from this test process — and pinning the
 # literal wire keys means a rename in the component surfaces here as a failure
 # (a breaking options-flow change) instead of being silently followed.
-_OPT_CHANNEL = "channel"
-_OPT_AUTO_UPDATE = "auto_update"
 _OPT_SERVER_PORT = "server_port"
 _OPT_BIND_HOST = "bind_host"
 _OPT_WEBHOOK_AUTH = "webhook_auth"
-_OPT_PIP_SPEC = "pip_spec"
-_OPT_SERVER_URL = "server_url"
-_OPT_ENABLE_WEBHOOK = "enable_webhook"
-_OPT_EXTERNAL_URL = "external_url"
-_OPT_WEBHOOK_ID_OVERRIDE = "webhook_id_override"
-_OPT_SECRET_PATH_OVERRIDE = "secret_path_override"
-_OPT_REGENERATE_SECRETS = "regenerate_secrets"
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 _INITIAL_STATE = _REPO_ROOT / "tests" / "initial_test_state"
-_PYPROJECT = _REPO_ROOT / "pyproject.toml"
 _STABLE_TAG = "stable"
+_RELEASES = "https://github.com/homeassistant-ai/ha-mcp/releases/download"
 
 
 def _docker_probe_error() -> str | None:
@@ -174,6 +86,27 @@ def _docker_probe_error() -> str | None:
     except Exception as exc:  # noqa: BLE001
         return f"{type(exc).__name__}: {exc}"
     return None
+
+
+def _released_zip_url() -> str | None:
+    """The ``stable`` release's ZIP asset, or None for a release from before the ZIP."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(_REPO_ROOT), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
+
+    manifest = json.loads(git("show", f"{_STABLE_TAG}:hacs.json"))
+    if not manifest.get("zip_release"):
+        return None
+    versions = git("tag", "--points-at", f"{_STABLE_TAG}^{{}}", "--list", "v*").split()
+    if len(versions) != 1:
+        pytest.fail(f"{_STABLE_TAG!r} names no single release tag: {versions}")
+    return f"{_RELEASES}/{versions[0]}/{manifest['filename']}"
 
 
 def _export_released_component(dest_dir: Path) -> Path:
@@ -211,6 +144,14 @@ def _export_released_component(dest_dir: Path) -> Path:
         # filter="data" rejects absolute/traversing member paths (safe extract).
         tar.extractall(dest_dir, filter="data")
     component = dest_dir / "custom_components" / _DOMAIN
+    if asset := _released_zip_url():
+        # A release that ships its bundle in a ZIP is what the Marketplace
+        # installs; the tag's tree holds neither the wheels nor the server.
+        shutil.rmtree(component)
+        reply = requests.get(asset, timeout=300)
+        reply.raise_for_status()
+        with ZipFile(io.BytesIO(reply.content)) as archive:
+            archive.extractall(component)
     if not component.is_dir():
         pytest.fail(
             f"the {_STABLE_TAG!r} archive did not contain custom_components/{_DOMAIN}"
@@ -218,58 +159,8 @@ def _export_released_component(dest_dir: Path) -> Path:
     return component
 
 
-def _build_sentinel_wheel(dest_dir: Path) -> tuple[Path, str]:
-    """Build a ha-mcp wheel from THIS checkout carrying a distinct sentinel version.
-
-    The checkout's static version equals the current PyPI stable, so the version
-    is temporarily rewritten to ``<base>.post999`` for the build to make the wheel
-    identifiable at runtime. The original ``pyproject.toml`` bytes are read first
-    and restored in ``finally`` — even if the build raises — so the tree is never
-    left mutated. Returns ``(wheel_path, sentinel_version)``.
-
-    ``uv build`` (not ``python -m pip wheel``): the suite runs under ``uv run`` in
-    a venv that ships no ``pip``, so ``pip wheel`` would exit non-zero; ``uv`` is
-    always on PATH and builds in an isolated env (matches the neighbor helpers).
-    """
-    original = _PYPROJECT.read_bytes()
-    base_version = str(tomllib.loads(original.decode("utf-8"))["project"]["version"])
-    sentinel = f"{base_version}.post999"
-    patched, count = re.subn(
-        rb'(?m)^version\s*=\s*"[^"]+"',
-        f'version = "{sentinel}"'.encode(),
-        original,
-        count=1,
-    )
-    if count != 1:
-        pytest.fail("could not rewrite the [project] version line in pyproject.toml")
-
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        _PYPROJECT.write_bytes(patched)
-        subprocess.run(
-            ["uv", "build", "--wheel", "--out-dir", str(dest_dir), str(_REPO_ROOT)],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-    finally:
-        _PYPROJECT.write_bytes(original)
-
-    wheels = list(dest_dir.glob(f"ha_mcp-{sentinel}-*.whl"))
-    if not wheels:
-        built = sorted(p.name for p in dest_dir.glob("*.whl"))
-        pytest.fail(f"sentinel wheel for {sentinel!r} not built; got {built}")
-    return wheels[0], sentinel
-
-
 def _seed_config(config_path: Path, component_src: Path) -> None:
-    """Install the RELEASED component + seed a server entry that installs from PyPI.
-
-    The seeded ``pip_spec`` is EMPTY (no override), so the first bring-up
-    installs what the component resolves without one, from PyPI — exactly a
-    fresh production install, and the starting point for the update.
-    """
+    """Install the RELEASED component and seed its server entry."""
     shutil.copytree(_INITIAL_STATE, config_path, dirs_exist_ok=True)
 
     dest = config_path / "custom_components" / _DOMAIN
@@ -292,15 +183,9 @@ def _seed_config(config_path: Path, component_src: Path) -> None:
             "discovery_keys": {},
             "domain": _DOMAIN,
             "entry_id": _ENTRY_ID,
-            # 2: past the one-time migration that clears pip_spec.
             "minor_version": 2,
             "modified_at": "2025-09-07T23:56:28.040747+00:00",
             "options": {
-                # Empty => no override: bring-up installs what the component
-                # resolves without one, from PyPI (see _seed_config).
-                _OPT_PIP_SPEC: "",
-                _OPT_CHANNEL: "stable",
-                _OPT_AUTO_UPDATE: True,
                 _OPT_SERVER_PORT: _SERVER_PORT,
                 _OPT_BIND_HOST: "127.0.0.1",
                 _OPT_WEBHOOK_AUTH: "none",
@@ -360,8 +245,7 @@ def _server_version(base_url: str) -> tuple[str | None, str | None]:
     """Run an MCP ``initialize`` and return ``(serverInfo.version, session_id)``.
 
     ``version`` is None when the server has not answered with a valid JSON-RPC
-    result yet (still installing / restarting). See the module docstring for why
-    ``serverInfo.version`` is the authoritative live-code surface.
+    result yet (still starting or restarting).
     """
     resp = _mcp_post(
         base_url,
@@ -459,80 +343,9 @@ def _dump_ha_log(config_path: Path) -> str:
     )
 
 
-def _submit_options_update(
-    base_url: str, entry_id: str, user_input: dict[str, Any], container: Any
-) -> dict[str, Any]:
-    """Drive the component's options flow over HA's REST API; return the result.
-
-    Hits the same "Configure" endpoints as ha_mcp's
-    ``HomeAssistantClient.start_options_flow`` / ``submit_options_flow_step`` but
-    with plain ``requests`` (like the rest of this module), pointed at THIS
-    dedicated container — the shared session client speaks to a different HA and
-    cannot reach it. Sync ``requests`` also keeps this off the pytest-asyncio
-    session loop that conftest's autouse session fixture runs on.
-
-    ``container`` is used only to attach best-effort logs to the AssertionErrors
-    raised on an HTTP error, so an options-flow failure is diagnosable from the
-    test output alone (the flow runs the reload/install/purge/restart pipeline —
-    when it fails, the container log is where the reason is).
-    """
-    headers = {
-        "Authorization": f"Bearer {TEST_TOKEN}",
-        "Content-Type": "application/json",
-    }
-    start = requests.post(
-        f"{base_url}/api/config/config_entries/options/flow",
-        headers=headers,
-        data=json.dumps({"handler": entry_id}),
-        timeout=60,
-    )
-    if start.status_code >= 400:
-        raise AssertionError(
-            f"options-flow start failed: {start.status_code} {start.text[:500]}\n"
-            f"Container logs:\n{_dump_logs(container)}"
-        )
-    form = start.json()
-    flow_id = form["flow_id"]
-    # Echo only the fields this component version's form declares: the stable
-    # component still has the channel / auto-update fields the working-tree
-    # component retired (#2427), and a strict form rejects unknown keys.
-    declared = {field["name"] for field in form.get("data_schema") or []}
-    payload = {key: value for key, value in user_input.items() if key in declared}
-    submit = requests.post(
-        f"{base_url}/api/config/config_entries/options/flow/{flow_id}",
-        headers=headers,
-        data=json.dumps(payload),
-        timeout=120,
-    )
-    if submit.status_code >= 400:
-        raise AssertionError(
-            f"options-flow submit failed: {submit.status_code} {submit.text[:500]}\n"
-            f"Container logs:\n{_dump_logs(container)}"
-        )
-    return submit.json()
-
-
-@pytest.fixture(
-    scope="module",
-    params=["stable", "head"],
-    ids=["component@stable", "component@working-tree"],
-)
-def update_path_ha(request):
-    """Boot a dedicated HA container: component + PyPI server, phase-1 ready.
-
-    Parametrized over the component source (rationale in the module docstring):
-
-    - ``stable``: the ``ha_mcp_tools`` component at the released ``stable`` git
-      tag (git-archive export) — proves a new server release won't break existing
-      installs.
-    - ``head``: the working tree's ``custom_components/ha_mcp_tools`` (the same
-      source ``_conftest_seed._install_custom_component`` copies) — proves the PR's
-      own component update machinery still works.
-
-    Both containers run sequentially in one job. Yields a context dict once the
-    PyPI-installed in-process server answers its webhook; the sentinel wheel is
-    already staged under ``/config`` for the test's options-flow update.
-    """
+@pytest.fixture(scope="module")
+def update_path_ha():
+    """Boot the released integration, letting Core install its manifest."""
     docker_error = _docker_probe_error()
     if docker_error is not None:
         # The module-level skipif guarantees this fixture only runs with
@@ -550,26 +363,7 @@ def update_path_ha(request):
     config_path = Path(tempfile.mkdtemp(prefix="ha_mcp_update_path_cfg_"))
     container: Any = None
     try:
-        if request.param == "stable":
-            component_src = _export_released_component(work_dir / "released")
-        else:
-            # Working-tree component, sourced the same way
-            # _conftest_seed._install_custom_component does (the copytree in _seed_config below
-            # installs it into the container's custom_components).
-            component_src = _REPO_ROOT / "custom_components" / _DOMAIN
-            if not component_src.is_dir():
-                pytest.fail(f"working-tree component not found at {component_src}")
-
-        try:
-            wheel, sentinel = _build_sentinel_wheel(work_dir / "wheel")
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as err:
-            # FAIL, not skip: a wheel that cannot be built is a real regression
-            # this lane exists to catch. Surface the build stderr so it is
-            # actionable.
-            stderr = (getattr(err, "stderr", "") or "").strip()
-            pytest.fail(f"could not build the sentinel wheel: {err}\nstderr:\n{stderr}")
-
-        shutil.copy2(wheel, config_path / wheel.name)
+        component_src = _export_released_component(work_dir / "released")
         _seed_config(config_path, component_src)
 
         container = (
@@ -601,17 +395,13 @@ def update_path_ha(request):
         # its baseline is not a usable transition anchor.
         if phase1_version in (None, "unknown"):
             raise AssertionError(
-                "the PyPI-installed in-process server never reported a usable "
+                "the released in-process server never reported a usable "
                 f"version within {_PHASE1_READY_TIMEOUT_S}s (got "
                 f"{phase1_version!r}). Container logs:\n{_dump_logs(container)}"
                 f"{_dump_ha_log(config_path)}"
             )
         yield {
-            "base_url": base_url,
-            "entry_id": _ENTRY_ID,
-            "sentinel_version": sentinel,
-            "wheel_name": wheel.name,
-            "phase1_version": phase1_version,
+            "config": config_path,
             "container": container,
         }
     finally:
@@ -626,66 +416,38 @@ def update_path_ha(request):
 
 
 class TestEmbeddedUpdatePath:
-    def test_component_updates_server_to_local_wheel(self, update_path_ha):
-        base_url = update_path_ha["base_url"]
-        sentinel = update_path_ha["sentinel_version"]
-        wheel_name = update_path_ha["wheel_name"]
-        phase1_version = update_path_ha["phase1_version"]
+    def test_component_update_serves_tools_after_core_restart(self, update_path_ha):
         container = update_path_ha["container"]
-
-        # (1) Phase 1: the component brought the PyPI server up (fixture
-        # guaranteed) and it reports a REAL baseline version — not None, not the
-        # "unknown" fallback — that is NOT already the sentinel build about to be
-        # installed, so the update is a real, observable transition, not a no-op.
-        assert phase1_version not in (None, "unknown") and phase1_version != sentinel, (
-            f"phase-1 server reported {phase1_version!r}; expected a real PyPI "
-            f"baseline version distinct from the sentinel {sentinel!r} (did a "
-            "sentinel-versioned wheel leak onto PyPI, or did the server fail to "
-            "import a real version?)"
-        )
-
-        # Drive the component's REAL update path: save an options-flow pip_spec
-        # override pointing at the checkout-built wheel staged under /config.
-        # Saving reloads the entry, which force-installs the wheel and restarts
-        # the worker — the production sequence from #1783 / #1785. Every field
-        # the form declares is echoed with its default; only pip_spec changes
-        # (_submit_options_update drops the ones this component lacks).
-        user_input = {
-            _OPT_CHANNEL: "stable",
-            _OPT_AUTO_UPDATE: True,
-            _OPT_SERVER_PORT: _SERVER_PORT,
-            _OPT_BIND_HOST: "127.0.0.1",
-            _OPT_WEBHOOK_AUTH: "none",
-            _OPT_PIP_SPEC: f"ha-mcp @ file:///config/{wheel_name}",
-            _OPT_SERVER_URL: "http://127.0.0.1:8123",
-            _OPT_ENABLE_WEBHOOK: True,
-            _OPT_EXTERNAL_URL: "",
-            _OPT_WEBHOOK_ID_OVERRIDE: "",
-            _OPT_SECRET_PATH_OVERRIDE: "",
-            _OPT_REGENERATE_SECRETS: False,
-        }
-        result = _submit_options_update(base_url, _ENTRY_ID, user_input, container)
-        assert result.get("type") == "create_entry", (
-            f"options submit did not persist the override: {result}\n"
-            f"Container logs:\n{_dump_logs(container)}"
-        )
-
-        # (2) + (4) The server comes back up AND reports the sentinel version —
-        # proof the freshly force-installed wheel is the code now serving (the
-        # component purges cached ha_mcp before the worker restarts, so this
-        # reflects the on-disk install, not the first-imported PyPI build).
-        version, session_id = _wait_for_server(
-            base_url, _PHASE2_READY_TIMEOUT_S, expected_version=sentinel
-        )
-        if version != sentinel:
-            raise AssertionError(
-                f"after the options-flow update the server reports {version!r}, "
-                f"not the sentinel {sentinel!r} — the in-process update did not "
-                f"bring the new code up within {_PHASE2_READY_TIMEOUT_S}s. "
-                f"Container logs:\n{_dump_logs(container)}"
+        running = container.get_wrapped_container()
+        config = update_path_ha["config"]
+        source = _REPO_ROOT / "custom_components" / _DOMAIN
+        expected_version = json.loads((source / "manifest.json").read_text())["version"]
+        running.stop()
+        target = config / "custom_components" / _DOMAIN
+        # Core owns the old tree's bytecode. Move the whole directory out of
+        # custom_components so the unprivileged runner can stage the update.
+        target.rename(config / "released-component")
+        shutil.copytree(source, target)
+        # A release and a branch can report the same version. Only the wheel
+        # staged for this restart can register this run's tool over MCP.
+        marker = f"ha_build_probe_{uuid4().hex}"
+        with ZipFile(target / "bundle/server.whl", "a") as wheel:
+            wheel.writestr(
+                "ha_mcp/tools/tools_build_probe.py",
+                "def register_build_probe_tools(mcp, client, **kwargs):\n"
+                "    @mcp.tool()\n"
+                f"    def {marker}() -> str:\n"
+                "        return 'ok'\n",
             )
+        running.start()
+        host = container.get_container_host_ip()
+        base_url = f"http://{host}:{container.get_exposed_port(8123)}"
+        version, session_id = _wait_for_server(
+            base_url, _PHASE2_READY_TIMEOUT_S, expected_version=expected_version
+        )
+        assert version == expected_version, _dump_logs(container)
 
-        # (3) The reinstalled server serves the full tool inventory over MCP.
+        # The replaced server serves the full tool inventory over MCP.
         resp = _mcp_post(
             base_url,
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
@@ -699,6 +461,7 @@ class TestEmbeddedUpdatePath:
         assert "result" in parsed, f"{parsed}\nContainer logs:\n{_dump_logs(container)}"
         tools = parsed["result"].get("tools", [])
         names = {t.get("name") for t in tools}
+        assert marker in names, "The running server did not load the staged wheel"
         # The full ha-mcp inventory (a handful would mean a truncated/wrong server).
         assert len(tools) > 60, (
             f"expected the full tool inventory, got {len(tools)}\n"
