@@ -5,7 +5,7 @@ pipeline and a stored pipeline asking that agent."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from typing import Any, Literal
 
 import pytest
@@ -55,8 +55,11 @@ class RecordingAgent(conversation.AbstractConversationAgent):
         self.reply: Callable[[intent.IntentResponse], None] = (
             turned_on_the_kitchen_light
         )
+        # Streamed to the chat log before the answer, as an LLM integration does.
+        self.deltas: list[Any] = []
         # Set to hold each turn until the event is set, as a slow agent does.
         self.held: asyncio.Event | None = None
+        self.cancelled = False
 
     @property
     def supported_languages(self) -> Literal["*"]:
@@ -66,8 +69,19 @@ class RecordingAgent(conversation.AbstractConversationAgent):
         self, user_input: conversation.ConversationInput
     ) -> conversation.ConversationResult:
         self.inputs.append(user_input)
+        if self.deltas:
+            chat_log = conversation.chat_log.current_chat_log.get()
+            assert chat_log is not None
+            async for _ in chat_log.async_add_delta_content_stream(
+                self.agent_id, self._stream()
+            ):
+                pass
         if self.held is not None:
-            await self.held.wait()
+            try:
+                await self.held.wait()
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
         response = intent.IntentResponse(language=user_input.language)
         self.reply(response)
         return conversation.ConversationResult(
@@ -76,6 +90,10 @@ class RecordingAgent(conversation.AbstractConversationAgent):
             # Not Core's own False default, so the result shows it was passed on.
             continue_conversation=True,
         )
+
+    async def _stream(self) -> AsyncGenerator[Any]:
+        for delta in self.deltas:
+            yield delta
 
 
 @pytest.fixture
@@ -111,15 +129,14 @@ async def stored_pipeline(
     return await core_result(client, type="assist_pipeline/pipeline/get", **ids)
 
 
-async def point_pipeline_at(
-    client: HomeAssistantClient, pipeline_id: str, conversation_engine: str
+async def update_pipeline(
+    client: HomeAssistantClient, pipeline_id: str, **changes: str
 ) -> None:
-    """Store a pipeline with another conversation agent, the rest unchanged."""
+    """Store a pipeline with ``changes``, the rest unchanged."""
     stored = await stored_pipeline(client, pipeline_id)
     await core_result(
         client,
-        **{key: value for key, value in stored.items() if key != "id"}
-        | {"conversation_engine": conversation_engine},
+        **{key: value for key, value in stored.items() if key != "id"} | changes,
         type="assist_pipeline/pipeline/update",
         pipeline_id=pipeline_id,
     )

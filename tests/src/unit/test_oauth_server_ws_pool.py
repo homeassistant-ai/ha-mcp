@@ -139,19 +139,21 @@ async def test_a_full_pool_keeps_a_connection_awaiting_a_reply(
     """Closing it would fail the command its caller is waiting on."""
     url, tokens = pool_of_two
     close_gate(hass)
-    try:
-        waiting = await websocket_manager.get_client(url=url, token=tokens[0])
-        reply = asyncio.create_task(
-            waiting.send_command("execute_script", sequence=HELD_SCRIPT)
-        )
-        await until(lambda: waiting.in_use)
-        idle = await websocket_manager.get_client(url=url, token=tokens[1])
-        await websocket_manager.get_client(url=url, token=tokens[2])
+    # A failure in the group cancels the command and waits for it.
+    async with asyncio.TaskGroup() as group:
+        try:
+            waiting = await websocket_manager.get_client(url=url, token=tokens[0])
+            reply = group.create_task(
+                waiting.send_command("execute_script", sequence=HELD_SCRIPT)
+            )
+            await until(lambda: waiting.in_use)
+            idle = await websocket_manager.get_client(url=url, token=tokens[1])
+            await websocket_manager.get_client(url=url, token=tokens[2])
 
-        assert not idle.is_connected
-    finally:
-        await open_gate(hass)
-    assert (await reply)["success"] is True
+            assert not idle.is_connected
+        finally:
+            await open_gate(hass)
+    assert reply.result()["success"] is True
 
 
 async def test_a_pool_over_its_limit_trims_back_once_connections_are_idle(

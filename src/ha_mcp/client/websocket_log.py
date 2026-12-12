@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from ..assist_speech import mask_service_speech
+
 # The vendored websockets client logs raw frames and the handshake headers (the
 # token, or an app's ingress session cookie) at DEBUG, past the masking below.
 # Clients hand it this logger, which stays at INFO.
@@ -81,19 +83,17 @@ def _redacted_for_log(value: Any) -> Any:
 
 def frame_for_log(frame: Any) -> Any:
     """A copy of ``frame`` to log: secret fields and a command's speech masked,
-    the sentence of a conversation service call included."""
+    the speech in an Assist service call's data included."""
     if not isinstance(frame, dict):
         return _redacted_for_log(frame)
     if frame.get("type") in _SPEECH_FIELDS:
         frame = {**frame, _SPEECH_FIELDS[frame["type"]]: _REDACTED_PLACEHOLDER}
-    elif (
+    elif "service_data" in frame:
         # Core's call_service or the component's ha_mcp_tools/call_service.
-        frame.get("domain") == "conversation"
-        and isinstance(frame.get("service_data"), dict)
-        and "text" in frame["service_data"]
-    ):
         frame = {
             **frame,
-            "service_data": {**frame["service_data"], "text": _REDACTED_PLACEHOLDER},
+            "service_data": mask_service_speech(
+                frame.get("domain"), frame["service_data"], _REDACTED_PLACEHOLDER
+            ),
         }
     return _redacted_for_log(frame)

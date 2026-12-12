@@ -25,6 +25,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..client.websocket_client import get_websocket_client
+from ..client.websocket_collect import MAX_COLLECTED_EVENTS
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .core_contract import transport_keys
@@ -70,8 +71,8 @@ _LIST_PIPELINES = "List the pipelines with command='assist_pipeline/pipeline/lis
 #: The longest wait for a run to end (HA-MCP's bound, for an agent Core cannot
 #: cancel at its own run timeout); the timeout Field's maximum.
 RUN_WAIT_MAX_S = 600
-#: How long to wait for Core's error event after a run ended without the
-#: event of its end stage: Core reports its own run timeout after run-end.
+#: How long to wait for Core's error event after a run ended with a stage
+#: unfinished: Core reports its own run timeout after run-end.
 RUN_GRACE_S = 5
 
 _MAY_HAVE_ACTED = (
@@ -194,16 +195,46 @@ def _unanswered(lost: Exception, context: dict[str, Any], hint: str) -> NoReturn
     raise_unanswered(_RUN, lost, read=False, context=context, hint=hint)
 
 
-def _run_warnings(events: list[dict[str, Any]], end_stage: Any) -> list[str]:
+def _run_concluded(events: list[dict[str, Any]]) -> bool:
+    """Whether Core said how the run went: an error, or the end of everything it
+    started. An answer without speech usually starts no tts stage."""
+    kinds = {str(event.get("type")) for event in events}
+    return "error" in kinds or all(
+        f"{kind.removesuffix('-start')}-end" in kinds
+        for kind in kinds
+        if kind.endswith("-start")
+    )
+
+
+def _is_streamed_text(event: dict[str, Any]) -> bool:
+    """Whether an event holds only a piece of the text a streaming agent writes,
+    not a tool call, a tool's result or the start of a message."""
+    delta = (event.get("data") or {}).get("chat_log_delta")
+    return isinstance(delta, dict) and delta.keys() <= {"content", "thinking_content"}
+
+
+def _kept_events(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """The run's events to return: all but the oldest pieces of streamed text past
+    ``MAX_COLLECTED_EVENTS``. Core's debug record of the run keeps them all."""
+    pieces = [n for n, event in enumerate(events) if _is_streamed_text(event)]
+    oldest = set(pieces[:-MAX_COLLECTED_EVENTS])
+    if not oldest:
+        return {"events": events}
+    return {
+        "events": [event for n, event in enumerate(events) if n not in oldest],
+        "progress_events_dropped": len(oldest),
+    }
+
+
+def _run_warnings(events: list[dict[str, Any]]) -> list[str]:
     """Hints for the run's error events, warnings on its conversation answer,
-    and a run that ended without reaching its end stage."""
+    and a run that ended with a stage unfinished."""
     warnings: list[str] = []
-    kinds = {event.get("type") for event in events}
-    if "error" not in kinds and f"{end_stage}-end" not in kinds:
+    if not _run_concluded(events):
         # As when a task the agent awaits (its request to an LLM) is cancelled.
         warnings.append(
-            f"The run ended without the {end_stage}-end event and without an "
-            f"error. {_MAY_HAVE_ACTED}"
+            "The run ended without finishing the stage it was in and without "
+            f"an error. {_MAY_HAVE_ACTED}"
         )
     for event in events:
         data = event.get("data") or {}
@@ -249,7 +280,7 @@ class AssistPipelineTools:
     async def _run(
         self, data: dict[str, Any], timeout: float | None, context: dict[str, Any]
     ) -> dict[str, Any]:
-        """Run a pipeline and return every event Core sends until it ends."""
+        """Run a pipeline and return the events Core sends until it ends."""
         ws = await get_websocket_client(
             url=self._client.base_url,
             token=self._client.token,
@@ -278,32 +309,29 @@ class AssistPipelineTools:
         except (HomeAssistantConnectionError, OSError, WebSocketException) as exc:
             _unanswered(exc, context, _CONNECTION)
         try:
-            events = await self._read_run(
-                queue, data.get("end_stage"), timeout or RUN_WAIT_MAX_S, context
-            )
+            events = await self._read_run(queue, timeout or RUN_WAIT_MAX_S, context)
         finally:
             await ws.release_subscription(subscription)
         out: dict[str, Any] = {
             "success": True,
             "ws_command": _RUN,
             "result": None,
-            "events": events,
+            **_kept_events(events),
         }
-        if warnings := _run_warnings(events, data.get("end_stage")):
+        if warnings := _run_warnings(events):
             out["warnings"] = warnings
         return out
 
     @staticmethod
     async def _read_run(
         queue: asyncio.Queue[dict[str, Any]],
-        end_stage: Any,
         wait: float,
         context: dict[str, Any],
     ) -> list[dict[str, Any]]:
         """Collect a run's events until run-end, and Core's error event after it
-        when the run ended without the event of its end stage."""
+        when the run ended with a stage unfinished."""
         events: list[dict[str, Any]] = []
-        kinds: set[Any] = set()
+        ended = False
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait
         while True:
@@ -311,30 +339,30 @@ class AssistPipelineTools:
                 async with asyncio.timeout_at(deadline):
                     message = await queue.get()
             except asyncio.QueueShutDown:
-                if "run-end" in kinds:
+                if ended:
                     return events
                 _unanswered(
                     HomeAssistantConnectionError("the connection closed mid-run"),
-                    {**context, "events": events},
+                    {**context, **_kept_events(events)},
                     _CONNECTION,
                 )
             except TimeoutError:
-                if "run-end" in kinds:
+                if ended:
                     return events
                 _unanswered(
                     TimeoutError(
                         f"the run did not end within {wait:g} s and was stopped"
                     ),
-                    {**context, "events": events},
+                    {**context, **_kept_events(events)},
                     _LONGER_WAIT if wait < RUN_WAIT_MAX_S else _LONGEST_WAIT,
                 )
             event = message.get("event") or {}
             events.append(event)
-            kinds.add(event.get("type"))
-            if "run-end" in kinds and ("error" in kinds or f"{end_stage}-end" in kinds):
-                return events
             if event.get("type") == "run-end":
+                ended = True
                 deadline = loop.time() + RUN_GRACE_S
+            if ended and _run_concluded(events):
+                return events
 
     async def _pipeline_before_delete(
         self, data: dict[str, Any], context: dict[str, Any]

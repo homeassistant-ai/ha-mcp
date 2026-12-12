@@ -28,9 +28,9 @@ from ._assist_pipeline_core import agent_pipeline as agent_pipeline
 from ._assist_pipeline_core import preferred as preferred
 from ._assist_pipeline_core import tool as tool
 from ._client_spies import sent_messages
-from ._command_faults import received, unanswered
+from ._command_faults import pooled_socket, received, unanswered
 from ._tool_errors import rejected_call_body
-from ._ws_transport import until
+from ._ws_transport import abort_transport, until
 
 
 async def test_a_command_outside_assist_is_refused_before_core_is_asked(
@@ -401,29 +401,38 @@ async def test_an_entity_core_does_not_know_points_to_the_search(
 
 
 async def test_a_subscription_is_collected_for_the_listen_window(
-    hass: HomeAssistant, tool: AssistPipelineTools, timer_list: str
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    timer_list: str,
 ) -> None:
     """A timer created while the tool listens arrives as an event."""
-    with received(hass, "timer_list/item/subscribe") as seen:
-        listening = asyncio.ensure_future(
-            tool.ha_manage_pipeline(
-                command="timer_list/item/subscribe",
-                data={"entity_id": timer_list},
-                listen=3,
+    socket = await pooled_socket(core_client)
+    # A failure in the group cancels the call and waits for it.
+    async with asyncio.TaskGroup() as group:
+        with received(hass, "timer_list/item/subscribe") as seen:
+            listening = group.create_task(
+                tool.ha_manage_pipeline(
+                    command="timer_list/item/subscribe",
+                    data={"entity_id": timer_list},
+                    listen=600,
+                )
             )
+            await until(lambda: bool(seen["timer_list/item/subscribe"]))
+        # Core answers a ping after what it sent before: the subscription's
+        # answer here, the timer's event below.
+        await socket.send_command("ping")
+        await hass.services.async_call(
+            "timer_list",
+            "create_timer",
+            {"entity_id": timer_list, "name": "Pasta", "duration": "00:05:00"},
+            blocking=True,
         )
-        await until(lambda: bool(seen["timer_list/item/subscribe"]))
-    await hass.async_block_till_done()
-    # Without the window the call would return once Core answered.
-    done, _ = await asyncio.wait({listening}, timeout=0.5)
-    assert not done
-    await hass.services.async_call(
-        "timer_list",
-        "create_timer",
-        {"entity_id": timer_list, "name": "Pasta", "duration": "00:05:00"},
-        blocking=True,
-    )
-    result = await listening
+        await socket.send_command("ping")
+        assert not listening.done()
+        # Ends the window without waiting it out.
+        abort_transport(socket)
+    result = listening.result()
 
     changes = [e for e in result["events"] if e.get("type") == "change"]
     assert changes[0]["timer"]["name"] == "Pasta"

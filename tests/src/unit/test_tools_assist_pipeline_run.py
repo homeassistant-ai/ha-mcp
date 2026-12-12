@@ -14,20 +14,25 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.components.tts import TextToSpeechEntity
+from homeassistant.components.tts.const import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import intent
+from homeassistant.helpers import intent, llm
 
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosedError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.websocket_collect import MAX_COLLECTED_EVENTS
 from ha_mcp.tools import tools_assist_pipeline
 from ha_mcp.tools.tools_assist_pipeline import AssistPipelineTools
 from ha_mcp.tools.tools_service import WS_CALL_SERVICE
+from ha_mcp.utils.usage_logger import get_recent_logs
 
 from ._assist_pipeline_core import (
+    KITCHEN,
     RecordingAgent,
     crashed,
     partly_failed,
-    point_pipeline_at,
+    update_pipeline,
 )
 from ._assist_pipeline_core import agent as agent
 from ._assist_pipeline_core import agent_pipeline as agent_pipeline
@@ -186,7 +191,7 @@ async def test_a_run_core_timed_out_returns_cores_error(
     assert "'timeout'" in result["warnings"][0]
 
 
-async def test_a_run_that_ended_without_its_end_stage_says_so(
+async def test_a_run_that_ended_with_a_stage_unfinished_says_so(
     monkeypatch: pytest.MonkeyPatch,
     tool: AssistPipelineTools,
     agent: RecordingAgent,
@@ -204,6 +209,109 @@ async def test_a_run_that_ended_without_its_end_stage_says_so(
     assert len(result["warnings"]) == 1
 
 
+class _Voice(TextToSpeechEntity):
+    _attr_unique_id = "voice"
+    _attr_name = "Voice"
+    _attr_default_language = "en"
+
+    def __init__(self) -> None:
+        self._attr_supported_languages = ["en"]
+
+
+def _silent(response: intent.IntentResponse) -> None:
+    """An agent that acted and has nothing to say."""
+    response.async_set_results([KITCHEN])
+
+
+async def test_a_run_whose_answer_has_no_speech_is_complete(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+) -> None:
+    """Core skips the tts stage then: the run neither waits for its end nor
+    reads as one that may have acted."""
+    monkeypatch.setattr(tools_assist_pipeline, "RUN_GRACE_S", 60)
+    await hass.data[DATA_COMPONENT].async_add_entities([_Voice()])
+    await update_pipeline(
+        core_client, agent_pipeline, tts_engine="tts.voice", tts_language="en"
+    )
+    agent.reply = _silent
+
+    async with asyncio.timeout(10):
+        result = await tool.ha_manage_pipeline(
+            command=RUN, data=_run(agent_pipeline, end_stage="tts")
+        )
+
+    assert _types(result) == ["run-start", "intent-start", "intent-end", "run-end"]
+    assert "warnings" not in result
+
+
+@pytest.mark.parametrize("ends", ["answered", "stopped", "disconnected"])
+async def test_a_streamed_answer_loses_only_its_oldest_text(
+    core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+    ends: str,
+) -> None:
+    """An LLM streams an event per token: the oldest are left out and counted.
+    What the agent did stays, as nothing else in the run tells it."""
+    pieces = [{"content": f"word{n} "} for n in range(MAX_COLLECTED_EVENTS + 5)]
+    agent.deltas = [
+        {"role": "assistant"},
+        {
+            "tool_calls": [
+                llm.ToolInput("unlock", {"name": "Side door"}, id="1", external=True)
+            ]
+        },
+        {
+            "role": "tool_result",
+            "tool_call_id": "1",
+            "tool_name": "unlock",
+            "result": llm.ToolResult(data={"unlocked": True}),
+        },
+        {"role": "assistant"},
+        *pieces,
+    ]
+    socket = await pooled_socket(core_client)
+    call = tool.ha_manage_pipeline(
+        command=RUN,
+        data=_run(agent_pipeline),
+        timeout=1 if ends == "stopped" else None,
+    )
+    if ends == "answered":
+        result = await call
+    else:
+        agent.held = asyncio.Event()
+        # A failure in the group cancels the run and waits for it.
+        async with asyncio.TaskGroup() as group:
+            running = group.create_task(rejected_call_body(call))
+            if ends == "disconnected":
+                await until(lambda: bool(agent.inputs))
+                # Core answers a ping after the run's events so far.
+                await socket.send_command("ping")
+                abort_transport(socket)
+        result = running.result()
+
+    deltas = [
+        event["data"]["chat_log_delta"]
+        for event in result["events"]
+        if event["type"] == "intent-progress"
+    ]
+    assert deltas[-MAX_COLLECTED_EVENTS:] == pieces[5:]
+    assert result["progress_events_dropped"] == 5
+    (called,) = [delta["tool_calls"] for delta in deltas if "tool_calls" in delta]
+    assert called[0]["tool_args"] == {"name": "Side door"}
+    assert [d["role"] for d in deltas if "role" in d] == [
+        "assistant",
+        "tool_result",
+        "assistant",
+    ]
+
+
 async def test_a_run_core_refuses_to_start_points_to_the_pipeline_setting(
     tool: AssistPipelineTools,
     core_client: HomeAssistantClient,
@@ -211,7 +319,9 @@ async def test_a_run_core_refuses_to_start_points_to_the_pipeline_setting(
     agent_pipeline: str,
 ) -> None:
     """Core stores an agent it does not have and refuses the run."""
-    await point_pipeline_at(core_client, agent_pipeline, "conversation.gone")
+    await update_pipeline(
+        core_client, agent_pipeline, conversation_engine="conversation.gone"
+    )
 
     body = await rejected_call_body(
         tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
@@ -234,19 +344,17 @@ async def test_a_run_of_a_pipeline_core_does_not_have_is_not_found(
 
 
 async def test_a_run_past_the_wait_is_stopped_and_may_have_acted(
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
     tool: AssistPipelineTools,
     agent: RecordingAgent,
     agent_pipeline: str,
 ) -> None:
-    """The wait bounds the whole run; the release stops it in Core."""
-    release = spy_on_release(monkeypatch, await pooled_socket(core_client))
+    """The wait bounds the whole run; Core cancels the agent, which is still held."""
     agent.held = asyncio.Event()
     try:
         body = await rejected_call_body(
             tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline), timeout=1)
         )
+        await until(lambda: agent.cancelled)
     finally:
         agent.held.set()
 
@@ -254,7 +362,31 @@ async def test_a_run_past_the_wait_is_stopped_and_may_have_acted(
     assert body["status"] == "applied_but_unverified"
     assert _types(body) == ["run-start", "intent-start"]
     assert "timeout=" in str(body["error"]["suggestions"])
-    release.assert_awaited_once()
+
+
+async def test_the_events_of_a_stopped_run_stay_out_of_the_usage_log(
+    tool: AssistPipelineTools, agent: RecordingAgent, agent_pipeline: str
+) -> None:
+    """The error returns the run's events, which echo the sentence; bug reports
+    attach the usage log, which keeps the error."""
+    agent.held = asyncio.Event()
+    try:
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(
+                command=RUN,
+                data=_run(agent_pipeline, "unlock the side door"),
+                timeout=1,
+            )
+        )
+    finally:
+        agent.held.set()
+
+    assert "side door" in str(body["events"])
+    logged = get_recent_logs(1)[0]
+    assert logged["tool_name"] == "ha_manage_pipeline"
+    assert "side door" not in str(logged)
+    for shown in ("SERVICE_CALL_FAILED", "applied_but_unverified", "intent-start"):
+        assert shown in logged["error_message"]
 
 
 async def test_a_run_past_the_longest_wait_does_not_ask_for_a_longer_one(
@@ -313,15 +445,17 @@ async def test_a_run_that_ended_keeps_its_events_when_the_connection_closes(
     agent.reply = _cancelled
     monkeypatch.setattr(tools_assist_pipeline, "RUN_GRACE_S", 30)
     socket = await pooled_socket(core_client)
-    running = asyncio.ensure_future(
-        tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
-    )
-    await until(lambda: bool(agent.inputs))
-    await hass.async_block_till_done()
-    # Core answers a ping after the run's events so far.
-    await socket.send_command("ping")
-    abort_transport(socket)
-    result = await running
+    # A failure in the group cancels the run and waits for it.
+    async with asyncio.TaskGroup() as group:
+        running = group.create_task(
+            tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
+        )
+        await until(lambda: bool(agent.inputs))
+        await hass.async_block_till_done()
+        # Core answers a ping after the run's events so far.
+        await socket.send_command("ping")
+        abort_transport(socket)
+    result = running.result()
 
     assert _types(result)[-1] == "run-end"
     assert len(result["warnings"]) == 1
@@ -334,7 +468,7 @@ async def test_the_sentence_stays_out_of_the_debug_log(
     agent_pipeline: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The run, process and match-debug commands, the conversation service,
+    """The run, process and match-debug commands, the services that take speech,
     Core's intent-start event and the match debug's answer (the slots of a
     match and of a near miss) all carry the sentence, and bug reports attach
     the debug log."""
@@ -362,6 +496,17 @@ async def test_the_sentence_stays_out_of_the_debug_log(
             "service_data": {"text": "unlock the attic door"},
         }
     )
+    # Logged before Core refuses the call.
+    for service, speech in (
+        ("assist_satellite.announce", "message"),
+        ("assist_satellite.start_conversation", "start_message"),
+        ("assist_satellite.start_conversation", "extra_system_prompt"),
+        ("assist_satellite.ask_question", "question"),
+        ("tts.speak", "message"),
+    ):
+        await rejected_call_body(
+            tool.ha_manage_pipeline(command=service, data={speech: "Close the door"})
+        )
 
     logged = [r.getMessage() for r in caplog.records if r.name.startswith("ha_mcp")]
     for shown in (
@@ -373,7 +518,11 @@ async def test_the_sentence_stays_out_of_the_debug_log(
         "intent-start",
     ):
         assert any(shown in line for line in logged), shown
+    # The component's frame itself, not only Core's refusal naming its command.
+    assert any(WS_CALL_SERVICE in line and "service_data" in line for line in logged)
     assert not [line for line in logged if "door" in line]
+    # Only the log's copy of a frame is masked, not what Core receives.
+    assert "unlock the garage door" in [said.text for said in agent.inputs]
 
 
 @pytest.mark.parametrize("ends", ["answered", "failed"])

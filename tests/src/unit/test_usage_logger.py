@@ -27,6 +27,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from ha_mcp import redaction
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
+from ha_mcp.tools.tools_assist_pipeline import AssistPipelineTools
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.utils.data_paths import get_data_dir
 from ha_mcp.utils.usage_logger import (
@@ -40,6 +41,7 @@ from ha_mcp.utils.usage_logger import (
 )
 
 from ._report_issue import report_issue
+from ._tool_errors import rejected_call_body
 
 
 @pytest.fixture(autouse=True)
@@ -587,6 +589,41 @@ class TestParameterRedaction:
         logged = await reported({"command": command, "data": data})
         assert _shown(logged, "front door") == []
         assert logged["command"] == command
+
+    @pytest.mark.parametrize("tool", ["ha_manage_pipeline", "ha_call_service"])
+    async def test_the_speech_of_a_service_is_redacted(
+        self, core_client: HomeAssistantClient, service_tools: ServiceTools, tool: str
+    ) -> None:
+        """Logged though Core does not know the service here; ``message`` is
+        masked only where it is spoken, as other tools log it for debugging."""
+        data = {"entity_id": "tts.voice", "message": "Alex is at the front door"}
+        if tool == "ha_manage_pipeline":
+            call = AssistPipelineTools(core_client).ha_manage_pipeline(
+                command="assist_satellite.announce", data=data
+            )
+        else:
+            call = service_tools.ha_call_service(
+                domain="TTS", service="speak", data=data
+            )
+        await rejected_call_body(call)
+
+        logged = get_recent_logs(1)[0]
+        assert logged["tool_name"] == tool
+        assert _shown(logged, "front door") == []
+        assert logged["parameters"]["data"]["entity_id"] == "tts.voice"
+
+    async def test_a_call_without_command_and_data_is_logged(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        """An MCP client's call carries every argument left out as None; a crash
+        in the masking would lose the entry without a trace."""
+        await AssistPipelineTools(core_client).ha_manage_pipeline(
+            command=None, data=None
+        )
+
+        logged = get_recent_logs(1)[0]
+        assert logged["tool_name"] == "ha_manage_pipeline"
+        assert logged["parameters"] == {"command": None, "data": None}
 
     async def test_a_settings_file_is_left_out(self, reported: Reported) -> None:
         """An in-process server's export carries its secret path and signing keys
