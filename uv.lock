@@ -2237,15 +2237,15 @@ sqlite = [
 
 [[package]]
 name = "lefthook"
-version = "2.2.4"
+version = "2.3.1"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f7/78/053e16370ee5bef5c1ea9f6aca861b3e32dc28b6e25ec123b586671bb4a5/lefthook-2.2.4-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:3d50e8c0b087aa9b08827d20fab80f31558cce9aff0e2c616a6944b50d1fe0bb", size = 5491812, upload-time = "2026-11-26T09:39:22.779Z" },
-    { url = "https://files.pythonhosted.org/packages/a2/db/1ae0f28ab1c607dbe20ad5275a9ca2a0c3d83f186c8d23824821641a0886/lefthook-2.2.4-py3-none-macosx_11_0_arm64.whl", hash = "sha256:7638524614a18fd85d7f081e632e474ba511e83e4adcf0bf2e1c0878595e4c26", size = 5010658, upload-time = "2026-11-26T09:39:24.638Z" },
-    { url = "https://files.pythonhosted.org/packages/9a/9e/d4688d1ca0c120922160fbfcc6c67f5811d70ef26daf938b34bcf57219a8/lefthook-2.2.4-py3-none-manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:2efbdd2749d6b95d1b30a5ac926dee85d89626c4b253b088d1ce60b9e138996d", size = 4837315, upload-time = "2026-11-26T09:39:26.246Z" },
-    { url = "https://files.pythonhosted.org/packages/68/dc/2bbebb0be3c91cd13d00f3725310a28fa33aecfebef876cd8b7828063279/lefthook-2.2.4-py3-none-manylinux_2_17_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:4f2d3d86be34d7aea02cd31ffb7c000454dedf59aa349197d5092d3299ad2570", size = 5417523, upload-time = "2026-11-26T09:39:27.752Z" },
-    { url = "https://files.pythonhosted.org/packages/be/4a/e750fc3ba2d2e425654cf88c057afcb184e98974fc7851bc2a72376d4d64/lefthook-2.2.4-py3-none-win_amd64.whl", hash = "sha256:ec821b01d1f16670d92d683d3af1a6c3e9d82a12e4891c5c0b292f4880d5c7ae", size = 5570058, upload-time = "2026-11-26T09:39:29.743Z" },
-    { url = "https://files.pythonhosted.org/packages/0e/9e/ee0cbb7cf50af1fc7ed749304368e60922467d70d09a7e709e9bd870aac5/lefthook-2.2.4-py3-none-win_arm64.whl", hash = "sha256:d820a36ad3b07b224f37a3882b7fcfa39bee1718b25f52d25240ec99b92e981d", size = 4922084, upload-time = "2026-11-26T09:39:31.529Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/db/99280c01673e0597c90c896a64a728cc9b9666d3af22bfa9415573b89f1a/lefthook-2.3.1-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:f3c44f0b8948a35f3bba57df625466e572ae9c6a87a34e59990924f4170d40dc", size = 5494747, upload-time = "2026-12-04T21:38:22.311Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/98/d42bfabf5ef5bf7307a29c35cbfbf6d6fc09675643930c7010a94047a421/lefthook-2.3.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:f36ba729d53f79ece97abcaa44a29dc9d6f255bacd2cfb8ae59ce634a66a12f2", size = 5012574, upload-time = "2026-12-04T21:38:23.936Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/0e/464b2ed416a6a1c262c6f40eef50e63a69f166d701c4b06ab7777db85c7a/lefthook-2.3.1-py3-none-manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:08b2cc71bce056270e4a221997ddd857031adca65225a45dd440f4197ac5a848", size = 4839190, upload-time = "2026-12-04T21:38:25.283Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/60/14e3ada708771df7e17ce48792b41ab09bd06efaa2b733fc647bf0f8a5e8/lefthook-2.3.1-py3-none-manylinux_2_17_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:889d8f58e72628f97799750f2fe2448ed03df82a4bdee5501fe79f7f19c08381", size = 5420427, upload-time = "2026-12-04T21:38:26.795Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/07/65718817d1f3957e632eede5ab5ec1d3ab26fdda61076da85b30aaeb46df/lefthook-2.3.1-py3-none-win_amd64.whl", hash = "sha256:abf76cf98c47510016173f0576137e1cafaa84fdcf96da86f2cbe4ba75c95557", size = 5571242, upload-time = "2026-12-04T21:38:28.442Z" },
+    { url = "https://files.pythonhosted.org/packages/13/87/73b40dbb7da9fc03f151f184bd2e216a22489a92aa291e8625555032266d/lefthook-2.3.1-py3-none-win_arm64.whl", hash = "sha256:d25df5854b0679dcda0e58da759268d9a59d3bec19c5f4e508b2d98d7613d835", size = 4923638, upload-time = "2026-12-04T21:38:29.615Z" },
 ]
 
 [[package]]
