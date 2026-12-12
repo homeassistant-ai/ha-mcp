@@ -6,6 +6,8 @@ import re
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.mcp.types import Implementation
@@ -46,6 +48,13 @@ def report_line(report: dict[str, Any], label: str) -> str:
     )
     assert found, f"no {label!r} line in the report"
     return found.group(1)
+
+
+async def set_up_system_health(hass: HomeAssistant) -> None:
+    """Core's System information, with the block of ``homeassistant`` itself."""
+    for domain in ("homeassistant", "system_health"):
+        assert await async_setup_component(hass, domain, {})
+    await hass.async_block_till_done()
 
 
 async def fail_a_tool_call(error: BaseException, tool_name: str = "ha_probe") -> None:

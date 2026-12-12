@@ -44,12 +44,15 @@ from .bug_report_config import collect_config_toggles
 from .bug_report_redaction import known_identifiers_scope, sanitize_log_text
 from .bug_report_sources import (
     _fetch_addon_logs,
+    _fetch_component_log,
     _fetch_core_error_log,
     collect_known_identifiers,
+    describe_install,
     detect_platform,
-    fetch_ha_install,
+    fetch_system_information,
     llm_connection_route,
-    read_server_entry_status,
+    read_component_entries,
+    read_component_version,
 )
 from .bug_report_templates import (
     LOCAL_STDIO_WARNING,
@@ -57,10 +60,6 @@ from .bug_report_templates import (
     _build_issue_url,
     _format_client_host_for_template,
     _format_client_info_for_template,
-    _format_ha_install_value,
-    _format_server_entry_value,
-    _format_supervisor_value,
-    _format_tools_entry_value,
     _format_version_value,
     _generate_agent_behavior_template,
     _generate_feature_request_template,
@@ -68,10 +67,12 @@ from .bug_report_templates import (
     _generate_search_keywords,
     _ReportText,
     _suggested_title,
+    component_facts,
     format_websockets_dependency_value,
+    install_facts,
 )
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
-from .component_api import InfoResult, read_component_version, read_info, webhook_auth
+from .component_api import component_problem, invalidate_caps
 from .helpers import (
     log_tool_usage,
     raise_tool_error,
@@ -84,7 +85,7 @@ from .tool_hints import read_only_hints
 logger = logging.getLogger(__name__)
 
 # Report types whose body carries the tool-call log, environment and
-# configuration, but no startup, app or Core error logs.
+# configuration, but no startup, app, component or Core error logs.
 _AGENT_SIDE_TEMPLATES = {
     "agent_behavior": _generate_agent_behavior_template,
     "feature_request": _generate_feature_request_template,
@@ -141,9 +142,6 @@ KNOWN_CLIENT_ISSUES_HINT = (
     "works.\n"
     "Only file a bug if the problem persists after the matching workaround."
 )
-
-# A slow or missing Supervisor must not hold up the whole report.
-SUPERVISOR_PROBE_TIMEOUT = 10.0
 
 
 def _detect_installation_method() -> str:
@@ -364,10 +362,13 @@ def _build_formatted_report(
     report_lines = [
         "=== ha-mcp Bug Report Info ===",
         "",
+        *(
+            [f"Component problem: {problem}"]
+            if (problem := diagnostic_info["component_warning"])
+            else []
+        ),
         f"ha-mcp Version: {_format_version_value(diagnostic_info)}",
-        f"Custom Component: {diagnostic_info.get('component_version') or 'not detected (not installed, or probe failed)'}",
-        f"File & YAML Tools entry: {_format_tools_entry_value(diagnostic_info)}",
-        f"In-process Server entry: {_format_server_entry_value(diagnostic_info)}",
+        *(f"{label}: {value}" for label, value in component_facts(diagnostic_info)),
         f"Installation Method: {diagnostic_info['installation_method']}",
         f"MCP Transport: {mcp_transport}",
         f"MCP Client: {_format_client_info_for_template(client_info)}",
@@ -375,8 +376,7 @@ def _build_formatted_report(
         f"Operating System: {platform_info['os']} {platform_info['os_release']} ({platform_info['architecture']})",
         f"Python Version: {platform_info['python_version']}",
         f"Home Assistant Version: {diagnostic_info['home_assistant_version']}",
-        f"Home Assistant Install: {_format_ha_install_value(diagnostic_info)}",
-        f"Supervisor: {_format_supervisor_value(diagnostic_info)}",
+        *(f"{label}: {value}" for label, value in install_facts(diagnostic_info)),
         f"Connection Status: {diagnostic_info['connection_status']}",
         f"Entity Count: {diagnostic_info['entity_count']}",
         f"websockets Dependency: {format_websockets_dependency_value(diagnostic_info)}",
@@ -427,104 +427,19 @@ class BugReportTools:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    async def _detect_component_version(self, info: InfoResult | None) -> str | None:
-        """Read the ha_mcp_tools custom component's version, best-effort.
-
-        Prefers the report's fresh ``ha_mcp_tools/info`` read (``info``): the
-        cached capability snapshot would still hold the version running when the
-        client first probed, which outlives a component update on a server
-        running outside HA; the snapshot only stands in when the fresh read
-        fails. A component without a usable ``info`` (the 0.11.0-1.1.0 band has
-        services but no such command) falls back to the ``get_caller_token``
-        bootstrap service, whose response also carries the manifest version.
-        Returns None when the component is not installed or the call fails —
-        the report path must never break on it.
-        """
-        # None means no usable info.
-        version = await read_component_version(self._client, info)
-        if version is not None:
-            return version or None
-        try:
-            resp = await self._client.call_service(
-                "ha_mcp_tools", "get_caller_token", {}, return_response=True
-            )
-            payload = (
-                resp.get("service_response", resp) if isinstance(resp, dict) else {}
-            )
-            version = payload.get("version") if isinstance(payload, dict) else None
-            return str(version) if version else None
-        except Exception as e:  # noqa: BLE001
-            logger.info("Component version probe failed: %s", e)
-            return None
-
-    async def _detect_tools_entry_status(self) -> str | None:
-        """Describe the File & YAML Tools entry state for the report, best-effort.
-
-        The ``ha_mcp_tools`` services register only in that entry's setup, so
-        the service registry distinguishes "entry set up" from the #1996
-        state — integration installed but the second entry never added —
-        which the component version alone cannot show. Returns None when the
-        probe fails; the report path must never break on it.
-        """
-        from .tools_filesystem import _bootstrap_service_state
-
-        try:
-            domain_registered, bootstrap_registered = await _bootstrap_service_state(
-                self._client
-            )
-        except Exception as e:  # noqa: BLE001
-            logger.info("Tools-entry status probe failed: %s", e)
-            return None
-        if not domain_registered:
-            return (
-                "not set up — no ha_mcp_tools services registered; add the "
-                '"HA-MCP File & YAML Tools" entry via "Add entry" under '
-                "Settings → Devices & Services → “HA-MCP — Manage Home Assistant with AI” "
-                "(“HA-MCP Custom Component” on older installs), or install the component first"
-            )
-        if not bootstrap_registered:
-            return "set up, but the component is pre-0.5.0 (update it)"
-        return "set up (ha_mcp_tools services registered)"
-
-    async def _detect_supervisor_info(self) -> dict[str, str]:
-        """Read the Supervisor version and host OS, best-effort.
-
-        App tools go through the Supervisor, so a report about them needs its
-        release (#2270, #2278). Called only on a supervised install; a failure
-        keeps its error type so a timeout or a rejected token is visible.
-        """
-        from .app_supervisor_calls import _supervisor_api_call
-
-        try:
-            response = await asyncio.wait_for(
-                _supervisor_api_call(self._client, "/info"),
-                timeout=SUPERVISOR_PROBE_TIMEOUT,
-            )
-        except Exception as e:  # noqa: BLE001
-            logger.info("Supervisor info probe failed: %s (%s)", e, type(e).__name__)
-            return {"error": type(e).__name__}
-        info = response.get("result")
-        if not isinstance(info, dict):
-            return {"error": "unexpected response"}
-        return {
-            "supervisor_version": str(info.get("supervisor") or "unknown"),
-            "host_os": str(info.get("operating_system") or "unknown"),
-        }
-
-    async def _add_home_assistant_info(self, diagnostic_info: dict[str, Any]) -> None:
-        """Fill in connection status, HA config and entity count; never raises."""
+    async def _add_home_assistant_info(
+        self,
+        diagnostic_info: dict[str, Any],
+        system_information: dict[str, dict[str, Any]] | str,
+    ) -> None:
+        """Fill in what Home Assistant says about the install; never raises."""
+        diagnostic_info.update(describe_install(system_information))
         try:
             config = await self._client.get_config()
             diagnostic_info["connection_status"] = "Connected"
             diagnostic_info["home_assistant_version"] = config.get("version", "Unknown")
             diagnostic_info["location_name"] = config.get("location_name", "Unknown")
             diagnostic_info["time_zone"] = config.get("time_zone", "Unknown")
-            # Only a supervised install loads the hassio integration. Probing
-            # without it only produces an "Unknown command" error.
-            if "hassio" in config.get("components", []):
-                diagnostic_info["supervisor"] = await self._detect_supervisor_info()
-            else:
-                diagnostic_info["supervisor"] = {"none": "true"}
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to get Home Assistant config: {e}")
             diagnostic_info["connection_status"] = (
@@ -717,8 +632,14 @@ class BugReportTools:
         tool_policy = await asyncio.to_thread(_tool_policy_summary)
         mcp_transport, stdio_warning = _report_transport(ctx)
         client_info = extract_client_info(ctx)
-        (known_identifiers, identifier_warning), ha_install = await asyncio.gather(
-            collect_known_identifiers(self._client), fetch_ha_install(self._client)
+        (
+            (known_identifiers, identifier_warning),
+            system_information,
+            component_version,
+        ) = await asyncio.gather(
+            collect_known_identifiers(self._client),
+            fetch_system_information(self._client),
+            read_component_version(self._client),
         )
         mcp_protocol_version = protocol_version(ctx)
         mcp_capabilities = capability_names(client_capabilities(ctx))
@@ -733,19 +654,12 @@ class BugReportTools:
             headers.get("x-ha-mcp-llm-caller"), user_agent
         )
         installed_version = await asyncio.to_thread(detect_installed_version)
-        # One read_info call, so the version and the auth mode share an answer.
-        component_info = await read_info(self._client)
-        component_version = await self._detect_component_version(component_info)
-        tools_entry_status = await self._detect_tools_entry_status()
 
         diagnostic_info: dict[str, Any] = {
             "ha_mcp_version": __version__,
             "installed_version": installed_version,
             "version_mismatch": version_mismatch(installed_version),
             "component_version": component_version,
-            "tools_entry_status": tools_entry_status,
-            "server_entry_status": None,
-            "supervisor": {"error": "not probed"},
             "instance": _instance_identity(),
             "installation_method": install_method,
             "platform": platform_info,
@@ -766,17 +680,13 @@ class BugReportTools:
             "tool_policy": tool_policy,
             "connection_status": "Unknown",
             "home_assistant_version": "Unknown",
-            "ha_install": ha_install,
-            "entity_count": 0,
+            "entity_count": "Unknown",
         }
 
         # Every text sanitized from here on also loses this instance's own
         # hostnames and addresses.
         with known_identifiers_scope(known_identifiers):
-            diagnostic_info["server_entry_status"] = await read_server_entry_status(
-                self._client, webhook_auth(component_info)
-            )
-            await self._add_home_assistant_info(diagnostic_info)
+            await self._add_home_assistant_info(diagnostic_info, system_information)
 
             # Calculate how many log entries to retrieve
             # Formula: AVG_LOG_ENTRIES_PER_TOOL * 4 * tool_call_count (doubled from 2x to 4x)
@@ -793,13 +703,25 @@ class BugReportTools:
 
             # Home Assistant's error log on every install type: it carries the
             # auth / integration errors (issue #1694) the add-on log above lacks.
-            # The second read keeps only the lines of the component's package and
-            # of the server's ha_mcp loggers, which a busy log pushes out of the
-            # first window.
-            core_error_log, component_log = await asyncio.gather(
+            # The second read holds the integration's own warnings and errors,
+            # which a busy log pushes out of the first window.
+            # The report is about the component as it is now, not as an earlier
+            # call found it.
+            invalidate_caps(self._client)
+            (
+                (core_error_log, log_failure),
+                component_log,
+                component_entries,
+            ) = await asyncio.gather(
                 _fetch_core_error_log(self._client),
-                _fetch_core_error_log(self._client, integration="ha_mcp_tools"),
+                _fetch_component_log(self._client),
+                read_component_entries(self._client),
             )
+            diagnostic_info.update(component_entries)
+            component_warning = sanitize_log_text(
+                await component_problem(self._client, log_failure) or ""
+            )
+            diagnostic_info["component_warning"] = component_warning
 
             # Format logs for inclusion (sanitized summary)
             log_summary = _format_logs_for_report(recent_logs)
@@ -885,7 +807,7 @@ class BugReportTools:
                     for entry in startup_logs
                 ],
                 "addon_logs": addon_logs,
-                # Both already sanitized + truncated by _fetch_core_error_log.
+                # Both already sanitized + truncated by their collectors.
                 "core_error_log": core_error_log,
                 "component_log": component_log,
                 "log_count": len(recent_logs),
@@ -998,7 +920,12 @@ class BugReportTools:
             }
             if warnings := [
                 warning
-                for warning in (route_warning, identifier_warning, stdio_warning)
+                for warning in (
+                    component_warning,
+                    route_warning,
+                    identifier_warning,
+                    stdio_warning,
+                )
                 if warning
             ]:
                 result["warnings"] = warnings

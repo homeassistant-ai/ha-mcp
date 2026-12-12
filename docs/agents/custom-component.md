@@ -91,12 +91,19 @@ server. The embedded server is the component, so it never takes that route
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 
 The `legacy_component_fallback` setting (off by default; the embedded server
-does not offer it and ignores it) is the one exception: with it on, an external server that
+does not offer it and ignores it) is one exception: with it on, an external server that
 meets an outdated or failing component takes the no-component route with its
 notice instead of returning the error. It exists for a user who cannot update
 the component yet. It re-enables routes that already exist and is no reason
 to write, extend or repair one: the no-component routes are frozen, and the
 answer to a gap in them is to install or update the component.
+
+`ha_report_issue` is the other exception: an outdated or failing component is
+what the user reports with it. It answers in any state of the component, says
+first in `warnings` what is wrong with it and how to fix it, and fills a
+section the component does not serve from what Core serves. With
+`legacy_component_fallback` on, a log command the component refuses is named
+only in that log's section.
 
 What a write does when its bridge command may have run is that tool's own
 rule, because such a write cannot simply be repeated; the

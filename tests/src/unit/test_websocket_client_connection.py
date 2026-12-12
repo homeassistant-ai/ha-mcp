@@ -1,4 +1,4 @@
-"""The client's own connection: what it logs of received frames, and a
+"""The client's own connection: what it logs of its frames, and a
 connect that is cancelled before Core has let it in."""
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ async def _dispatched_and_logged(
         record.args
         for record in caplog.records
         if record.name == WS_LOGGER
-        and record.msg == "WebSocket received: %s"
+        and record.msg.startswith("WebSocket received:")
         and isinstance(record.args, dict)
         and record.args.get("event", {}).get("event_type") == APPROVAL
     ]
@@ -93,6 +93,97 @@ async def test_a_pin_is_redacted_at_any_depth_and_in_any_case(
         "a": 1,
         "nested": {"pin": "<redacted>", "keep": ["x", {"PIN": "<redacted>"}]},
     }
+
+
+async def test_an_entitys_access_token_does_not_reach_the_debug_log(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Core puts a camera's token into its state and a camera's or media
+    player's into the picture's URL; the debug log is what users attach to
+    issues."""
+    hass.states.async_set(
+        "camera.door",
+        "idle",
+        {
+            "access_token": "c0ffee",
+            "entity_picture": "/api/camera_proxy/camera.door?token=c0ffee",
+        },
+    )
+    hass.states.async_set(
+        "media_player.tv",
+        "playing",
+        {"entity_picture_local": "/api/media_player_proxy/tv?token=c0ffee"},
+    )
+    caplog.set_level(logging.DEBUG, logger=WS_LOGGER)
+
+    async with connected_ws(core_client) as client:
+        reply = await client.send_command("get_states")
+
+    assert reply["result"][0]["attributes"]["access_token"] == "c0ffee"
+    logged = [r.getMessage() for r in caplog.records if r.name == WS_LOGGER]
+    assert any("camera.door" in line and "media_player.tv" in line for line in logged)
+    assert not [line for line in logged if "c0ffee" in line]
+
+
+async def test_a_reply_with_every_state_is_one_bounded_debug_line(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Written whole and twice, a few tool calls filled the log that debug
+    logging was switched on to read."""
+    for number in range(200):
+        hass.states.async_set(f"sensor.number_{number}", "1")
+    caplog.set_level(logging.DEBUG, logger=WS_LOGGER)
+
+    async with connected_ws(core_client) as client:
+        reply = await client.send_command("get_states")
+
+    assert len(reply["result"]) == 200
+    (line,) = [
+        message
+        for r in caplog.records
+        if r.name == WS_LOGGER and "sensor.number_0" in (message := r.getMessage())
+    ]
+    assert len(line) < 2_100
+
+
+async def test_the_servers_own_token_stays_out_of_every_debug_log(
+    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Debug logging for everything reaches the WebSocket library too, whose
+    lines print the handshake's headers and the login as sent."""
+    caplog.set_level(logging.DEBUG)
+
+    async with connected_ws(core_client) as client:
+        await client.send_command("ping")
+
+    assert "'type': 'ping'" in caplog.text
+    # The library cuts a frame it prints, so a piece of the token counts.
+    assert core_client.token[:30] not in caplog.text
+
+
+async def test_a_sent_frame_is_masked_and_cut_like_a_received_one(
+    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=WS_LOGGER)
+
+    async with connected_ws(core_client) as client:
+        await client.send_command(
+            "fire_event",
+            event_type="probe",
+            event_data={"pin": "2468", "text": "x" * 5_000},
+        )
+
+    (line,) = [
+        message
+        for r in caplog.records
+        if r.name == WS_LOGGER and "fire_event" in (message := r.getMessage())
+    ]
+    assert "2468" not in line
+    assert len(line) < 2_100
 
 
 async def test_a_connect_cancelled_during_login_closes_socket_and_reader(

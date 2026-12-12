@@ -4,6 +4,7 @@ The baseline is Core's ``system_health/info`` stream in the shape Core serves
 it, labelled with Core's ``system_health`` strings; the repair texts are Core's
 own ``issues`` strings. The other sections read what the System information
 dialog, the Integration startup dialog and the Matter panel read.
+``read_system_health`` also serves ``ha_report_issue``.
 """
 
 from __future__ import annotations

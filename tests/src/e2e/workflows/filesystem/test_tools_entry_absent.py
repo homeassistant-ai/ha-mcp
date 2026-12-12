@@ -158,8 +158,7 @@ async def test_shared_capabilities_survive_per_topology(mcp_client):
     Pins acceptance criterion 3. On the server-entry lanes the component's
     ``ha_mcp_tools/info`` probe answers even with no tools entry (#2291), which
     is exactly what makes the gating meaningful rather than "the component is
-    simply gone"; ``ha_report_issue`` reads the component version there from a
-    fresh ``info`` call.
+    simply gone". ``ha_report_issue`` tells the two entries apart there.
     Where there is no component, the same shared surface must still be served
     by the legacy REST path.
     """
@@ -170,17 +169,12 @@ async def test_shared_capabilities_survive_per_topology(mcp_client):
         info = diagnostics.get("diagnostic_info", {})
         assert isinstance(info, dict), f"no diagnostic_info in response: {diagnostics}"
 
-        # Same verdict on every no-tools lane: the entry is not set up.
-        assert "not set up" in (info.get("tools_entry_status") or ""), (
-            f"tools_entry_status should report the missing entry: {info}"
-        )
-
         if _server_entry_present():
-            # The WS surface answers, so the version probe resolves — proof the
-            # server entry registers ``ha_mcp_tools/info`` on its own (#2291).
-            assert info.get("component_version"), (
-                f"the server entry should still answer ha_mcp_tools/info: {info}"
-            )
+            assert info["tools_entry_status"] == "not added", info
+            assert "state=loaded" in info["server_entry_status"], info
+            # No warning: the server entry registers ``ha_mcp_tools/info`` with
+            # every required capability on its own (#2291).
+            assert info["component_version"] and not info["component_warning"], info
             # And a shared component-backed capability still serves normally.
             await mcp.call_tool_success(
                 "ha_config_list_helpers", {"helper_type": "all"}
@@ -191,9 +185,10 @@ async def test_shared_capabilities_survive_per_topology(mcp_client):
             )
             return
 
-        # No component at all — the shared surface falls back to legacy REST.
-        assert info.get("component_version") is None, (
-            f"no component is installed on this lane, yet the report found one: {info}"
-        )
+        # No component answers — the shared surface falls back to legacy REST.
+        # The HAOS add-on lane still has the files and a disabled entry on
+        # disk, which the report lists; neither shape is a component fault.
+        assert "state=loaded" not in (info["tools_entry_status"] or ""), info
+        assert not info["component_warning"], info
         await mcp.call_tool_success("ha_search", {"domain_filter": "light", "limit": 5})
     logger.info("No component: shared tools still served by the legacy REST path")

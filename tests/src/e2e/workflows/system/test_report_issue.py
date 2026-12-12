@@ -13,6 +13,7 @@ from ...utilities.assertions import (
     extract_error_message,
     parse_mcp_result,
 )
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -172,4 +173,54 @@ class TestReportIssueE2E:
             line for line in body.splitlines() if "**Home Assistant Install:**" in line
         ]
         assert len(install_rows) == 1, body
-        assert "system_health unavailable" not in install_rows[0]
+        assert "unknown (" not in install_rows[0]
+
+    @pytest.mark.component_topology
+    @pytest.mark.asyncio
+    async def test_the_component_is_described_by_core_and_its_own_file(
+        self, mcp_client: Client
+    ) -> None:
+        """The entry lines come from the component's diagnostics file, the
+        component's log section from Core's system log."""
+        marker = f"e2e-3355-{uuid.uuid4().hex[:8]}"
+        written = parse_mcp_result(
+            await mcp_client.call_tool(
+                "ha_call_service",
+                {
+                    "domain": "system_log",
+                    "service": "write",
+                    "data": {
+                        "message": marker,
+                        "level": "error",
+                        "logger": "custom_components.ha_mcp_tools.e2e",
+                    },
+                },
+            )
+        )
+        assert written.get("success") is True, extract_error_message(written)
+
+        data = await wait_for_tool_result(
+            mcp_client,
+            tool_name="ha_report_issue",
+            arguments={"fields": "issue_body,component_log,diagnostic_info"},
+            predicate=lambda d: marker in d.get("component_log", ""),
+            timeout=30,
+            poll_interval=2,
+            description="component log carrying the written line",
+        )
+        section = data["issue_body"].split("HA-MCP Component Log", 1)[1]
+        assert marker in section
+
+        info = data["diagnostic_info"]
+        assert not info["component_warning"], info
+        if component_surface_available():
+            lines = [info["tools_entry_status"], info["server_entry_status"]]
+            assert any(
+                line.startswith("added (") and "state=loaded" in line for line in lines
+            ), info
+            for label, line in zip(
+                ("File & YAML Tools entry", "In-process Server entry"),
+                lines,
+                strict=True,
+            ):
+                assert f"- **{label}:** {line}" in data["issue_body"]

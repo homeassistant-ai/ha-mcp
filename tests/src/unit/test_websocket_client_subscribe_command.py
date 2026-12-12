@@ -75,7 +75,7 @@ async def test_the_returned_id_streams_into_an_empty_queue(
 async def test_every_event_of_the_subscription_reaches_the_queue(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Not just the first: a one-shot event future would keep only that."""
+    """Every event of the subscription, not just the first."""
     async with connected_ws(core_client) as client:
         _subscription, queue = await client.subscribe_command(
             "subscribe_events", event_type=EVENT

@@ -139,6 +139,15 @@ _LAN_HOST_RE = re.compile(
 _TAILNET_HOST_RE = re.compile(
     r"(?<![\w.-])(?:[A-Za-z0-9-]+\.)+ts\.net(?![\w-]|\.[\w-])", re.IGNORECASE
 )
+# Core names the Home Assistant user when it fails or refuses a WebSocket
+# command: ``Error handling message: <error> (<code>) <user> from <address>``,
+# where the error can span lines and quote what was sent, and ``Refusing to
+# allow <user> to subscribe``. The address is an IPv4 placeholder by now, an
+# IPv6 address or None.
+_CORE_WS_USER_RE = re.compile(
+    r"(Error handling message: [\s\S]*?\(\w+\) |Refusing to allow )"
+    r"[^\n]+(?= from (?:\[|[\da-fA-F]*:|None\b)| to subscribe )"
+)
 # Microsoft Graph calendar ID in a URL path.
 _GRAPH_CALENDAR_ID_RE = re.compile(r"(/me/calendars/)[^/?#\s'\"]+", re.IGNORECASE)
 
@@ -158,9 +167,10 @@ def sanitize_log_text(text: str) -> str:
     JWTs, bearer tokens, long hex tokens, ``key=value`` style credentials,
     URL userinfo, IPv4 addresses with network context (including quoted and
     ``*.plex.direct`` dashed forms), ``.lan`` and tailnet ``.ts.net`` hostnames,
-    Microsoft Graph calendar IDs, and the MCP connect-URL secret path (the
-    add-on's LAN auth). Inside known_identifiers_scope this instance's own
-    hostnames and addresses are redacted first, wherever they appear.
+    Microsoft Graph calendar IDs, the user name in Core's WebSocket errors, and
+    the MCP connect-URL secret path (the add-on's LAN auth). Inside
+    known_identifiers_scope this instance's own hostnames and addresses are
+    redacted first, wherever they appear.
     """
     for pattern, replacement in _known_identifier_rules(_known_identifiers.get()):
         text = pattern.sub(replacement, text)
@@ -217,6 +227,7 @@ def sanitize_log_text(text: str) -> str:
     text = _TAILNET_HOST_RE.sub("[TAILNET_HOST]", text)
     text = _LAN_HOST_RE.sub("[HOST]", text)
     text = _GRAPH_CALENDAR_ID_RE.sub(r"\1[CALENDAR_ID]", text)
+    text = _CORE_WS_USER_RE.sub(r"\1[USER]", text)
     # MCP connect-URL secret path — the add-on's LAN auth. Redact by the
     # configured value (catches custom paths) and the generated
     # ``/private_<token>`` convention. Only bug-report output is scrubbed here;

@@ -296,6 +296,8 @@ class TestBugReportAddonLogsReal:
             f"Expected core_error_log to be a string, got "
             f"{type(core_error_log).__name__}"
         )
+        # The text that stands in for a log nobody served.
+        assert "did not serve the error log" not in core_error_log
 
 
 @pytest.mark.system

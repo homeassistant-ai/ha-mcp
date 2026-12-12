@@ -1,13 +1,20 @@
 """Best-effort collectors for ha_report_issue: logs, this instance's own
-identifiers, Home Assistant's install facts and the component's server-entry
-status. None of them raises."""
+identifiers, Home Assistant's install facts and the component's version and
+entries. None of them raises.
+
+The report has to work whatever state the component is in. Two sections ask
+the component first, its entries (through its diagnostics file) and the Home
+Assistant error log, and fall back to what Core serves without it; the others
+never ask it.
+"""
 
 import asyncio
-import contextlib
 import ipaddress
 import logging
 import platform
 from collections.abc import Callable
+from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import Any
 from urllib.parse import urlparse
 
@@ -15,15 +22,19 @@ import httpx
 
 from .._version import is_running_in_addon
 from ..client.supervisor_client import make_supervisor_httpx_client
+from ..client.websocket_client import get_websocket_client
 from ..config import get_global_settings
 from .bug_report_redaction import KnownIdentifiers, sanitize_log_text
+from .bug_report_templates import format_facts
 from .coercion import ANSI_ESCAPE_RE
-from .component_api import get_component_caps
-from .core_log_reader import core_log_window
+from .core_log_reader import core_api_log_window, core_log_window
 from .diagnostics_helpers import fetch_integration_diagnostics
-from .helpers import get_connected_ws_client
+from .helpers import extract_tool_error_message
+from .system_health_sections import read_system_health
 
 logger = logging.getLogger(__name__)
+
+_COMPONENT = "ha_mcp_tools"
 
 # Max characters to include from addon container logs.
 # 3000 chars ≈ 750 LLM tokens — keeps the tool response well below context budgets
@@ -45,6 +56,20 @@ _CORE_LOG_MAX_CHARS = 5000
 _CORE_LOG_WINDOW_LINES = 500
 
 
+def _sanitized_tail(text: str, max_chars: int) -> str:
+    """The end of a log, without colour codes and secrets.
+
+    Sanitized before it is cut, so a secret straddling the cut cannot leak.
+    """
+    sanitized = sanitize_log_text(ANSI_ESCAPE_RE.sub("", text))
+    if len(sanitized) <= max_chars:
+        return sanitized
+    return (
+        f"[...truncated, showing last {max_chars} of {len(sanitized)} chars...]\n"
+        + sanitized[-max_chars:]
+    )
+
+
 async def _fetch_addon_logs() -> str:
     """Fetch ha-mcp addon container logs via the Supervisor REST API.
 
@@ -58,8 +83,8 @@ async def _fetch_addon_logs() -> str:
     proxy used by other tools may not.
 
     Returns sanitized log text (last _ADDON_LOG_MAX_CHARS chars, with a
-    truncation marker prepended when truncation occurs), or empty string on
-    failure.
+    truncation marker prepended when truncation occurs), or the reason when
+    Supervisor did not serve it.
     """
     # Redundant with the caller's `install_method == "addon"` gate, but kept
     # as a defensive guard for any direct callers added later.
@@ -72,92 +97,102 @@ async def _fetch_addon_logs() -> str:
         ) as http_client:
             resp = await http_client.get("/addons/self/logs")
             if resp.status_code != 200:
-                logger.info("Addon log fetch returned HTTP %s", resp.status_code)
-                return ""
-
-            # Strip ANSI escape codes first, then sanitize, then truncate.
-            # Sanitizing before truncating prevents secrets that straddle the
-            # truncation boundary from leaking through.
-            cleaned = ANSI_ESCAPE_RE.sub("", resp.text)
-            sanitized = sanitize_log_text(cleaned)
-            if len(sanitized) > _ADDON_LOG_MAX_CHARS:
-                marker = (
-                    f"[...truncated, showing last {_ADDON_LOG_MAX_CHARS} of "
-                    f"{len(sanitized)} chars...]\n"
+                return _not_served(
+                    "app log", f"HTTP {resp.status_code}", by="Supervisor"
                 )
-                return marker + sanitized[-_ADDON_LOG_MAX_CHARS:]
-            return sanitized
+
+            return _sanitized_tail(resp.text, _ADDON_LOG_MAX_CHARS)
     except httpx.RequestError as e:
-        logger.warning(f"Failed to fetch addon logs: {e}")
-
-    return ""
+        return _not_served("app log", e, by="Supervisor")
 
 
-async def _fetch_core_error_log(client: Any, integration: str | None = None) -> str:
-    """Fetch the Home Assistant error log (home-assistant.log) via the client.
+async def _fetch_core_error_log(client: Any) -> tuple[str, str | None]:
+    """The end of the Home Assistant error log (home-assistant.log).
 
-    Read through the shared component window when available. Without it the
-    read goes to Core's public logging APIs, and the report opens with a
-    bracketed notice saying so.
+    Read through the shared component window when available; without a
+    component, or when that read fails in any way, from Core's public logging
+    APIs, and the text opens with a bracketed notice saying so. When neither
+    served it, the text names both reasons. The second value is the component's
+    error when only Core's own read worked: both failing points at the
+    connection rather than at the component.
+    """
+    failure = None
+    # Both broad by design: the bug-report path must stay robust whatever the
+    # client raises (auth, role, connection, transport, a command timeout).
+    try:
+        page = await core_log_window(client, lines=_CORE_LOG_WINDOW_LINES)
+    except Exception as e:  # noqa: BLE001
+        failure = extract_tool_error_message(str(e)) or type(e).__name__
+        try:
+            page = await core_api_log_window(
+                client,
+                _CORE_LOG_WINDOW_LINES,
+                0,
+                "The ha_mcp_tools component did not serve this log, so it was "
+                "read through Home Assistant's API.",
+            )
+        except Exception as core_error:  # noqa: BLE001
+            reasons = dict.fromkeys([str(core_error), failure])
+            return _not_served("error log", "; ".join(filter(None, reasons))), None
 
-    ``integration`` keeps only the lines of that integration's package and of
-    the loggers its manifest names. ha-mcp asks only the component for that
-    filter, so without one this returns "". An installed component that fails
-    the read is an error: the text is then a bracketed notice saying why.
+    notices = "\n".join(
+        f"[{notice}]" for notice in (page.warning, page.disabled_reason) if notice
+    )
+    text = _sanitized_tail(page.text, _CORE_LOG_MAX_CHARS)
+    return "\n".join(filter(None, [notices, text])), failure
 
-    Best-effort: returns sanitized text (last ``_CORE_LOG_MAX_CHARS`` chars of a
-    ``_CORE_LOG_WINDOW_LINES`` window, with a truncation marker prepended) or an
-    empty string on any failure of the unfiltered read, so a log-fetch problem
-    never breaks the bug-report path.
+
+def _not_served(log: str, error: object, by: str = "Home Assistant") -> str:
+    """Says in the log's place why it is missing, so it does not read as quiet."""
+    logger.info("Could not read the %s for the bug report: %s", log, error)
+    reason = sanitize_log_text(str(error) or type(error).__name__)
+    return f"[{by} did not serve the {log}: {reason}]"
+
+
+def _utc(timestamp: float) -> str:
+    return f"{datetime.fromtimestamp(timestamp, UTC):%Y-%m-%d %H:%M:%S}Z"
+
+
+def _format_log_entry(entry: dict[str, Any]) -> str:
+    """One of Core's system log entries: its facts on one line, whatever fields
+    Core sends, then every wording it was logged with and the traceback."""
+    facts = {k: v for k, v in entry.items() if k not in ("message", "exception")}
+    for moment in ("timestamp", "first_occurred"):
+        facts[moment] = _utc(facts[moment])
+    return "\n".join(
+        [format_facts(facts), *entry["message"], entry["exception"].rstrip()]
+    ).rstrip()
+
+
+async def _fetch_component_log(client: Any) -> str:
+    """The warnings and errors Core keeps about the component, oldest first.
+
+    ``system_log/list`` needs no component and holds no debug line, so the
+    integration's debug logging cannot push an error out. An entry counts when
+    it names the integration anywhere: the component's and the in-process
+    server's loggers carry its package name, and so does what Core logs about
+    the integration under a logger of its own.
     """
     try:
-        if integration and await get_component_caps(client) is None:
-            return ""
-        page = await core_log_window(
-            client, lines=_CORE_LOG_WINDOW_LINES, integration=integration
+        reply = await client.send_websocket_message(
+            {"type": "system_log/list", "_wait_timeout": _READ_TIMEOUT_S}
+        )
+        if not reply.get("success"):
+            return _not_served("system log", reply.get("error"))
+        entries = [
+            entry for entry in reversed(reply["result"]) if _COMPONENT in str(entry)
+        ]
+        return _sanitized_tail(
+            "\n".join(map(_format_log_entry, entries)), _CORE_LOG_MAX_CHARS
         )
     except Exception as e:  # noqa: BLE001
-        # Broad by design — the bug-report path must stay robust whatever the
-        # client raises (auth, role, connection, transport). Logged at INFO so
-        # a missing error log is visible without alarming on a routine 403.
-        logger.info(
-            "Could not fetch HA error log%s for bug report: %s (%s)",
-            f" for {integration}" if integration else "",
-            e,
-            type(e).__name__,
-        )
-        if integration:
-            return f"[The component did not serve its log lines: {sanitize_log_text(str(e))}]"
-        return ""
-
-    notice = f"[{page.warning}]\n" if page.warning else ""
-    if not page.text:
-        return notice.rstrip()
-
-    # Strip ANSI, then sanitize, then truncate — sanitizing before truncating
-    # keeps a secret straddling the cut boundary from leaking through.
-    sanitized = sanitize_log_text(ANSI_ESCAPE_RE.sub("", page.text))
-    if len(sanitized) > _CORE_LOG_MAX_CHARS:
-        marker = (
-            f"[...truncated, showing last {_CORE_LOG_MAX_CHARS} of "
-            f"{len(sanitized)} chars...]\n"
-        )
-        return notice + marker + sanitized[-_CORE_LOG_MAX_CHARS:]
-    return notice + sanitized
+        return _not_served("system log", e)
 
 
-# Kept from system_health's ``homeassistant`` block. The rest (user,
-# config_dir, timezone) describes the person's setup rather than the install.
-_HA_INSTALL_KEYS = (
-    "installation_type",
-    "os_name",
-    "os_version",
-    "arch",
-    "python_version",
-    "container_arch",
-    "docker",
-    "hassio",
-    "dev",
+# Fields of Core's system information that describe the person's setup rather
+# than the install. Everything else is passed on as Core sends it.
+_PERSONAL_HEALTH_FIELDS = frozenset(
+    {"user", "config_dir", "timezone", "nameservers", "installed_addons"}
 )
 
 
@@ -196,17 +231,33 @@ class _UnsuccessfulReply(Exception):
 # default 30 s command wait, twice, before the report is assembled. The reply
 # wait is the command's own; the outer deadline also covers connecting, which
 # the pooled client bounds separately at about 20 s.
-_IDENTIFIER_READ_TIMEOUT_S = 10.0
+_READ_TIMEOUT_S = 10.0
 IDENTIFIER_READ_DEADLINE_S = 15.0
 
 
-async def _ws_result(client: Any, command: str) -> Any:
+async def _ws_result(
+    client: Any, command: str, expected: frozenset[str] = frozenset(), **fields: Any
+) -> Any:
     reply = await client.send_websocket_message(
-        {"type": command, "_wait_timeout": _IDENTIFIER_READ_TIMEOUT_S}
+        {"type": command, "_wait_timeout": _READ_TIMEOUT_S, **fields},
+        expected_error_codes=expected,
     )
     if not reply.get("success"):
         raise _UnsuccessfulReply(reply.get("error_code") or "unsuccessful reply")
     return reply.get("result")
+
+
+def _reason(command: str, error: Exception) -> str:
+    """Why a read failed. The error text could carry this instance's hostnames,
+    so only Home Assistant's error code or the exception type is named."""
+    code = (
+        str(error)
+        if isinstance(error, _UnsuccessfulReply)
+        else getattr(error, "code", None)
+    )
+    cause = code or type(error).__name__
+    logger.info("Bug report read failed at %s: %s", command, cause)
+    return f"{command}: {cause}"
 
 
 async def _read_identifiers(
@@ -221,11 +272,7 @@ async def _read_identifiers(
             )
         )
     except Exception as e:  # noqa: BLE001
-        # The error text could carry the very hostnames being collected, so
-        # only Home Assistant's error code or the exception type is reported.
-        reason = str(e) if isinstance(e, _UnsuccessfulReply) else type(e).__name__
-        logger.info("Known-identifier read failed at %s: %s", command, reason)
-        return f"{command}: {reason}"
+        return _reason(command, e)
     return None
 
 
@@ -272,93 +319,129 @@ async def collect_known_identifiers(
     return KnownIdentifiers(frozenset(hosts), frozenset(addresses)), warning
 
 
-async def fetch_ha_install(client: Any) -> dict[str, Any] | None:
-    """Read Home Assistant's install facts from ``system_health/info``.
+async def fetch_system_information(client: Any) -> dict[str, dict[str, Any]] | str:
+    """The ``homeassistant`` and ``hassio`` blocks of Core's System information.
 
-    ``None`` when the WebSocket cannot be opened or the reply does not arrive.
+    ``hassio`` is missing on an install without a Supervisor. The reason as
+    text when the read failed.
     """
-    ws_client = None
     try:
-        ws_client, _ = await get_connected_ws_client(
-            client.base_url, client.token, verify_ssl=client.verify_ssl
+        ws_client = await get_websocket_client(
+            url=client.base_url, token=client.token, verify_ssl=client.verify_ssl
         )
-        if ws_client is None:
-            return None
-        _, event_response = await ws_client.send_command_with_event(
-            "system_health/info", wait_timeout=10.0
-        )
-        info = event_response["event"]["data"]["homeassistant"]["info"]
-        return {key: info[key] for key in _HA_INSTALL_KEYS if key in info}
+        health = (await read_system_health(ws_client))["health_info"]
+        return {
+            domain: {
+                key: value
+                for key, value in health[domain]["info"].items()
+                if key not in _PERSONAL_HEALTH_FIELDS
+            }
+            for domain in ("homeassistant", "hassio")
+            if domain in health or domain == "homeassistant"
+        }
     except Exception as e:  # noqa: BLE001
-        logger.info("system_health read for the report failed: %s", e)
-        return None
-    finally:
-        if ws_client is not None:
-            with contextlib.suppress(Exception):
-                await ws_client.disconnect()
+        return _reason("system_health/info", e)
 
 
-async def read_server_entry_status(client: Any, webhook_auth: str | None) -> str | None:
-    """Describe the in-process "HA-MCP Server" entry, best-effort.
+def describe_install(information: dict[str, dict[str, Any]] | str) -> dict[str, str]:
+    """The report's install and Supervisor lines. Call it inside
+    ``known_identifiers_scope``: a failed check can carry this instance's URL."""
+    if isinstance(information, str):
+        unread = f"unknown ({information})"
+        return {"ha_install": unread, "supervisor": unread}
+    return {
+        "ha_install": format_facts(information["homeassistant"]),
+        "supervisor": (
+            format_facts(information["hassio"])
+            if "hassio" in information
+            else "none (Home Assistant runs without a Supervisor)"
+        ),
+    }
+
+
+async def read_component_version(client: Any) -> str:
+    """The version of the component Home Assistant runs, from Core's manifest,
+    or why there is none."""
+    try:
+        manifest = await _ws_result(
+            client, "manifest/get", frozenset({"not_found"}), integration=_COMPONENT
+        )
+        return str(manifest["version"])
+    except Exception as e:  # noqa: BLE001
+        if isinstance(e, _UnsuccessfulReply) and str(e) == "not_found":
+            return "not installed"
+        return f"unknown ({_reason('manifest/get', e)})"
+
+
+async def read_component_entries(client: Any) -> dict[str, str]:
+    """The report's lines about the component's entries and repair issues.
 
     Core's entry rows do not say which ``ha_mcp_tools`` entry is the server
-    entry; the component's "Download diagnostics" file does, and a found server
-    entry gets ``webhook_auth`` appended. When the file is not served or lists
-    no entries, Core's rows are listed unclassified (title and state). None
-    when ``config_entries/get`` fails; the report must not break. Call it
-    inside ``known_identifiers_scope``: the line is sanitized.
+    entry; the component's "Download diagnostics" file does, and it carries the
+    server's own summary and the integration's repair issues. When Core does
+    not serve the file, the first line lists Core's rows instead. Entries and
+    issues keep every field that has a value, the summary keeps all. Call it
+    inside ``known_identifiers_scope``: the lines are sanitized.
     """
     try:
-        response = await client.send_websocket_message(
-            {"type": "config_entries/get", "domain": "ha_mcp_tools"}
-        )
+        rows = await _ws_result(client, "config_entries/get", domain=_COMPONENT)
     except Exception as e:  # noqa: BLE001
-        logger.info("Server-entry status probe failed: %s", e)
-        return None
-    if not isinstance(response, dict) or not response.get("success"):
-        return None
-    rows = response.get("result")
-    if not isinstance(rows, list):
-        return None
+        return dict.fromkeys(
+            ("tools_entry_status", "server_entry_status", "component_repairs"),
+            f"unknown ({_reason('config_entries/get', e)})",
+        )
     if not rows:
-        return "not added"
+        return {
+            "tools_entry_status": "not added",
+            "server_entry_status": "not added",
+            "component_repairs": "none",
+        }
     # Any entry's file describes every entry of the component. Core serves it
     # once the domain is loaded, whatever the entries' states (failed ones
     # included); when the domain never loaded (every entry disabled at startup)
     # or the diagnostics component is absent, the rows below are listed instead.
     download = await fetch_integration_diagnostics(
-        client, rows[0].get("entry_id"), timeout_seconds=10.0, data_path="data.entries"
+        client, rows[0]["entry_id"], timeout_seconds=_READ_TIMEOUT_S
     )
-    entries = download.get("data")
+    file = download.get("data") or {}
+    summary = file.get("data") or {}
+    entries = summary.get("entries")
     if not isinstance(entries, list):
-        listed = ", ".join(
-            f'"{row.get("title")}" ({_entry_state(row)})' for row in rows
+        cause = download.get("error") or "the file lists no entries"
+        # The rows once: the pre-filled issue link is cut to fit, and the
+        # user's own text goes first.
+        return {
+            "tools_entry_status": "one of these, the component sent no file to "
+            "tell which: " + "; ".join(map(_set_facts, rows)),
+            "server_entry_status": "one of the entries above, or not added",
+            "component_repairs": sanitize_log_text(f"unknown ({cause})"),
+        }
+    # A component released before it sent ``reason`` leaves it out of the file;
+    # Core's rows list the same entries in the same order.
+    entries = [
+        {**entry, "reason": entry.get("reason") or row.get("reason")}
+        for entry, row in zip_longest(
+            entries, rows[: len(entries)], fillvalue=dict[str, Any]()
         )
-        error = download.get("error")
-        cause = (
-            f"Core did not serve the component's diagnostics file: {error}"
-            if error
-            else "the component's diagnostics file lists no entries"
-        )
-        return sanitize_log_text(f"not identified ({cause}): {listed}")
-    servers = [
-        e for e in entries if isinstance(e, dict) and e.get("entry_type") == "server"
     ]
-    if not servers:
-        return "not added"
-    status = sanitize_log_text(", ".join(f"added ({_entry_state(e)})" for e in servers))
-    if webhook_auth:
-        status += f", webhook auth: {webhook_auth}"
-    return status
+
+    def added(entry_type: str) -> str:
+        found = [e for e in entries if e.get("entry_type") == entry_type]
+        return "; ".join(f"added ({_set_facts(e)})" for e in found) or "not added"
+
+    server = added("server")
+    if summary.get("server"):
+        server += f"; {format_facts(summary['server'])}"
+    repairs = "; ".join(map(_set_facts, file.get("issues") or []))
+    return {
+        "tools_entry_status": added("tools"),
+        "server_entry_status": server,
+        "component_repairs": repairs or "none",
+    }
 
 
-def _entry_state(entry: dict[str, Any]) -> str:
-    """A config entry's state, with its reason when it has one: scrubbed of
-    stored secrets by the component in its file, Core's raw text in Core's
-    rows. The caller sanitizes the line either way."""
-    state = str(entry.get("state") or "unknown state")
-    reason = entry.get("reason")
-    return f"{state}: {reason}" if reason else state
+def _set_facts(fields: dict[str, Any]) -> str:
+    return format_facts({k: v for k, v in fields.items() if v is not None})
 
 
 def detect_platform() -> dict[str, str]:

@@ -2,9 +2,10 @@
 
 A report from a broken install needs the facts ``ha_report_issue`` collects,
 but that tool runs only inside a working MCP session. This download works
-without one, from the integration page. ``ha_report_issue`` also reads its
-``entries`` to tell the server entry from the tools entry, so those keys are a
-contract with the server (test_component_info_report_contract.py).
+without one, from the integration page. ``ha_report_issue`` also builds its
+lines about the component from ``entries``, ``server`` and Core's ``issues``, so
+the keys of an entry are a contract with the server
+(test_component_info_report_contract.py and test_report_issue_environment.py).
 
 Home Assistant's diagnostics component already wraps the result with the Core
 version and installation type, every custom integration's version, this
