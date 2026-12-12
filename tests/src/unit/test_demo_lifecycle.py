@@ -2,9 +2,87 @@
 
 import os
 import subprocess
+from importlib import import_module
 from pathlib import Path
+from unittest.mock import Mock, patch
+
+import pytest
+from requests.exceptions import ReadTimeout
 
 SCRIPT = Path(__file__).parents[2] / "lab-setup" / "setup-ha-mcp.sh"
+
+
+@pytest.mark.parametrize(
+    ("demo", "results", "fatal"),
+    [
+        (
+            True,
+            [
+                ReadTimeout,
+                ReadTimeout,
+                None,
+                ReadTimeout,
+                ReadTimeout,
+                KeyboardInterrupt,
+            ],
+            False,
+        ),
+        (True, [ReadTimeout] * 3, True),
+        (False, [ReadTimeout], True),
+    ],
+)
+def test_watchdog_timeouts(
+    monkeypatch: pytest.MonkeyPatch, demo: bool, results: list, fatal: bool
+) -> None:
+    monkeypatch.syspath_prepend(str(SCRIPT.parents[1]))
+    launcher = import_module("test_env_manager")
+    watchdog = launcher._run_non_interactive  # noqa: SLF001 - exercise the service loop
+    env = Mock(demo_component=Path("demo") if demo else None)
+    wrapped = env.container.get_wrapped_container.return_value
+    wrapped.status = "running"
+    wrapped.reload.side_effect = results
+    with patch.object(launcher.time, "sleep"):
+        if fatal:
+            with pytest.raises(SystemExit) as error:
+                watchdog(env)
+            assert error.value.code == 1
+        else:
+            watchdog(env)
+    assert wrapped.reload.call_count == len(results)
+
+
+def test_cached_selection_preserves_rollback_and_tracks_image(tmp_path: Path) -> None:
+    image = "ghcr.io/home-assistant/home-assistant:2026.12.1"
+    for tag in ("v1.0.0", "v2.0.0", "v3.0.0"):
+        tests = tmp_path / tag / "tests"
+        tests.mkdir(parents=True)
+        (tests / "test_constants.py").write_text(
+            f'_DEFAULT_HA_TEST_IMAGE = "{image}"\n'
+        )
+    (tmp_path / "current").symlink_to("v1.0.0")
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\nexit 0\n")
+    docker.chmod(0o755)
+    curl = tmp_path / "curl"
+    for tag in ("v2.0.0", "v2.0.0", "v3.0.0"):
+        curl.write_text(f"""#!/bin/sh\necho '{{"tag_name":"{tag}"}}'\n""")
+        curl.chmod(0o755)
+        release = tmp_path / tag
+        launcher = release / "tests" / "test_env_manager.py"
+        launcher.write_text("stale")
+        subprocess.run(
+            ["bash", SCRIPT.with_name("deploy-demo-release.sh"), tmp_path],
+            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            timeout=10,
+            check=True,
+        )
+        assert launcher.read_bytes() == (SCRIPT.parents[1] / launcher.name).read_bytes()
+        rollback = tmp_path / "previous" / "tests" / launcher.name
+        assert rollback.read_bytes() == launcher.read_bytes()
+        assert (release / ".demo-image").read_text().strip() == image
+        assert (tmp_path / "current").readlink() == Path(tag)
+        assert (tmp_path / "previous").readlink() == Path("v1.0.0")
+        assert (tmp_path / "restart-required").exists()
 
 
 def test_checkout_precedes_release_selection() -> None:

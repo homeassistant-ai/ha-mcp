@@ -51,6 +51,9 @@ printf '%s\n' "$image" > "$root/current/.demo-image"
 rm -f -- "$root/restart-required"
 
 # Never prune the Docker host globally. Only remove images recorded by this service.
+# A selector may be staging a cached release. Defer cleanup without blocking it.
+exec 8>"$root/.deploy.lock"
+flock -n 8 || exit 0
 for release in "$root"/v* "$root"/pilot-*; do
     [[ -d "$release" && ! -L "$release" && -f "$release/.demo-image" ]] || continue
     tag=${release##*/}

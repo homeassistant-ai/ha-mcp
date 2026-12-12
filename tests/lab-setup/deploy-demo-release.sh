@@ -3,6 +3,10 @@
 set -euo pipefail
 
 root=${1:?usage: deploy-demo-release.sh RELEASE_DIRECTORY}
+mkdir -p "$root"
+# Setup and the update service can both stage a release.
+exec 8>"$root/.deploy.lock"
+flock 8
 tag=$(curl -fsS --retry 3 --max-time 30 \
     https://api.github.com/repos/homeassistant-ai/ha-mcp/releases/latest |
     python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])')
@@ -10,12 +14,6 @@ tag=$(curl -fsS --retry 3 --max-time 30 \
     echo "Unexpected stable release tag: $tag" >&2
     exit 1
 }
-
-mkdir -p "$root"
-if [[ "$(readlink "$root/current" || true)" == "$tag" ]]; then
-    echo "Demo already follows $tag"
-    exit 0
-fi
 
 stage=$(mktemp -d "$root/.stage.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -29,8 +27,6 @@ if [[ ! -d "$root/$tag" ]]; then
         "ha-mcp-${tag#v}/tests/test_constants.py" \
         "ha-mcp-${tag#v}/tests/initial_test_state" \
         "ha-mcp-${tag#v}/custom_components/ha_mcp_tools"
-    # The host owns the container lifecycle, even for releases predating the demo.
-    cp -- "$(dirname "$0")/../test_env_manager.py" "$stage/release/tests/"
     if python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get("zip_release"))' "$stage/release/hacs.json"; then
         # Marketplace bundles contain generated dependencies absent from Git tags.
         curl -fsS --retry 3 --max-time 180 \
@@ -58,7 +54,21 @@ docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
 # Serialize the switch with the reset's readiness acknowledgement.
 exec 9>"$root/.selection.lock"
 flock 9
-if [[ -L "$root/current" ]]; then
+# Track failed starts too, so the next healthy reset can reclaim their images.
+printf '%s\n' "$image" > "$stage/image"
+mv -Tf -- "$stage/image" "$root/$tag/.demo-image"
+# Refresh host lifecycle code even when reusing a cached release.
+for release in "$root/$tag" "$root/current" "$root/previous"; do
+    [[ -d "$release/tests" ]] || continue
+    cp -- "$(dirname "$0")/../test_env_manager.py" "$stage/launcher"
+    mv -Tf -- "$stage/launcher" "$release/tests/test_env_manager.py"
+done
+if [[ "$(readlink "$root/current" || true)" == "$tag" ]]; then
+    echo "Demo already follows $tag"
+    exit 0
+fi
+# A pending release has not proved it can serve requests yet.
+if [[ -L "$root/current" && ! -e "$root/restart-required" ]]; then
     ln -s -- "$(readlink "$root/current")" "$stage/previous"
     mv -Tf -- "$stage/previous" "$root/previous"
 fi
