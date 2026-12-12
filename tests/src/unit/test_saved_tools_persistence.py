@@ -12,8 +12,9 @@ import pytest
 from ha_mcp._vendor.fastmcp import FastMCP
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import get_global_settings
+from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools.tools_code import register_code_tools
+from ha_mcp.utils.data_paths import get_data_dir
 
 
 @pytest.fixture
@@ -188,3 +189,51 @@ async def test_load_caps_large_files_and_tool_rejects_growth_at_the_cap(
     assert len((await _call(start(path), list_saved=True))["saved_tools"]) == len(
         listed
     )
+
+
+@pytest.fixture
+def boot_embedded(core_client: HomeAssistantClient, embedded, monkeypatch, tmp_path):
+    """Start the in-process server's custom tool, optionally with a saved-tools path."""
+    monkeypatch.setenv("ENABLE_BETA_FEATURES", "true")
+    monkeypatch.setenv("ENABLE_CODE_MODE", "true")
+
+    def boot(saved_tools_path=None):
+        if saved_tools_path is None:
+            monkeypatch.delenv("CODE_MODE_SAVED_TOOLS_PATH", raising=False)
+        else:
+            monkeypatch.setenv("CODE_MODE_SAVED_TOOLS_PATH", str(saved_tools_path))
+        reset_global_settings()
+        mcp = FastMCP("embedded-saved-tools")
+        register_code_tools(mcp, core_client)
+        return mcp
+
+    yield boot
+    boot(tmp_path / "final-empty.json")
+
+
+async def test_embedded_server_keeps_saved_tools_across_restart(
+    boot_embedded, tmp_path
+):
+    """The in-process server keeps saved tools when Home Assistant restarts.
+
+    It has no saved-tools path option of its own, so without a default every
+    tool an agent saved is gone after a restart (#3359).
+    """
+    saved = await _save(boot_embedded())
+    assert saved["saved_as"] == "example"
+    assert "save_warning" not in saved
+    assert (get_data_dir() / "saved_tools.json").exists()
+    # A process that read another file has none of the tools in memory, as
+    # after a restart.
+    boot_embedded(tmp_path / "other-process.json")
+    assert (await _call(boot_embedded(), run_saved="example"))["result"] == 2
+
+
+async def test_embedded_server_writes_saved_tools_to_a_path_the_operator_set(
+    boot_embedded, tmp_path
+):
+    """An explicit saved-tools path wins over the in-process server's default."""
+    chosen = tmp_path / "chosen.json"
+    await _save(boot_embedded(chosen))
+    assert "example" in json.loads(chosen.read_text())["saved_tools"]
+    assert not (get_data_dir() / "saved_tools.json").exists()

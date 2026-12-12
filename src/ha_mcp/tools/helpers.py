@@ -10,6 +10,7 @@ import logging
 import re
 import sys
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal, NoReturn, overload
 
 from ha_mcp._vendor.fastmcp import Context
@@ -29,11 +30,15 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..redaction import scrub_known_secrets
+from ..redaction import redaction_enabled, scrub_known_secrets
+from ..redaction_configs import ConfigCredentialRedactor
 from ..utils.usage_logger import log_tool_call
 from .coercion import UNSET, parse_json_param
 
 logger = logging.getLogger(__name__)
+
+# The ``status`` of a write whose answer was lost: it may have been applied.
+APPLIED_BUT_UNVERIFIED = "applied_but_unverified"
 
 
 def raise_tool_error(error_response: dict[str, Any]) -> NoReturn:
@@ -121,6 +126,17 @@ def ha_error_code_field(code: object) -> dict[str, str]:
     failure carries one as a string, else nothing, so a failure without a
     code from Core has no such key rather than null."""
     return {"ha_error_code": code} if isinstance(code, str) and code else {}
+
+
+def _structured_error_body(exc: ToolError) -> dict[str, Any] | None:
+    """The response a ToolError raised by :func:`raise_tool_error` carries."""
+    try:
+        payload = json.loads(str(exc))
+    except ValueError, TypeError:
+        return None
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        return payload
+    return None
 
 
 def tool_error_ha_code(exc: ToolError) -> str | None:
@@ -493,6 +509,15 @@ def exception_to_structured_error(
     Raises:
         ToolError: If raise_error=True (default), raises with JSON-serialized error
     """
+    if isinstance(error, ToolError):
+        # Already a structured error with its own code (a component that is
+        # outdated or failed, a validation refusal): a broad handler that
+        # caught it must not recode it as an unexpected one.
+        body = _structured_error_body(error)
+        if body is not None:
+            if raise_error:
+                raise error
+            return body
     error_msg = str(error)
     error_response = create_client_error_response(error, context)
 
@@ -632,8 +657,9 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
     ``invalid_info``, a registry refusing an update such as a rename into
     another domain; the recorder's ``invalid_start_time``),
     ``service_validation_error`` and ``not_supported`` (e.g. ``todo/item/move``
-    on a list without reordering) refuse the caller's input; ``not_found`` is an
-    item Core does not hold (e.g. a YAML-configured helper); ``unauthorized``
+    on a list without reordering) refuse the caller's input; ``not_found`` and
+    every ``<what>_not_found`` (Matter's ``node_not_found``) mark an item Core does
+    not hold (e.g. a YAML-configured helper); ``unauthorized``
     is Core refusing the token's user, e.g. an admin-only command on a non-admin
     token."""
     code = result.get("error_code")
@@ -641,7 +667,7 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
         isinstance(code, str) and code.startswith("invalid_")
     ):
         return ErrorCode.VALIDATION_INVALID_PARAMETER
-    if code == "not_found":
+    if code == "not_found" or (isinstance(code, str) and code.endswith("_not_found")):
         return ErrorCode.RESOURCE_NOT_FOUND
     if code == "unauthorized":
         return ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS
@@ -736,3 +762,21 @@ def register_tool_methods(mcp: Any, instance: Any) -> None:
             count += 1
     if count == 0:
         logger.warning(f"No @tool-decorated methods found on {type(instance).__name__}")
+
+
+def redacting_replies(
+    call: Callable[..., Awaitable[Any]], client: Any
+) -> Callable[..., Awaitable[Any]]:
+    """``call`` with its reply's config credentials redacted (redact_secrets on).
+
+    For the Code Mode bridges: sandbox code reshapes their replies, so the
+    response middleware no longer finds a credential by its place in a config.
+    """
+
+    async def redacted(*args: Any, **kwargs: Any) -> Any:
+        reply = await call(*args, **kwargs)
+        if not redaction_enabled():
+            return reply
+        return await ConfigCredentialRedactor(lambda: client).redact(reply)
+
+    return redacted

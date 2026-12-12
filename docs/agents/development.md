@@ -109,6 +109,24 @@ time:
   the test process's localhost. Only the host changes; the port is the one
   testcontainers resolves for its connection mode. CI leaves it unset.
 
+`E2E_BACKEND=embedded` runs the session on the embedded backend: one Home
+Assistant container with the checkout's wheel installed and the in-process
+server entry seeded. It exercises in-process behaviour, a Core restart
+included, on the local machine; the fork routes above (`pr.yml` on a fork
+branch, or the [live dev environment](../dev-ha-env.md)) do the same on GitHub
+runners. Either is fine:
+
+```bash
+(cd tests && E2E_BACKEND=embedded uv run pytest src/e2e/workflows/embedded/<file> -n0 -v)
+```
+
+The in-process server reads its feature flags from `_EMBEDDED_FEATURE_FLAGS` in
+`tests/src/e2e/_conftest_embedded.py`, not from pytest's environment, so a flag
+that list does not seed (such as `enable_code_mode`) needs a local edit there.
+A test reaches the server at `ha_container_with_fresh_config["embedded_webhook_url"]`
+over Streamable HTTP; after a Core restart it waits with
+`_wait_for_embedded_webhook_ready`.
+
 Do not set `HOMEASSISTANT_URL` manually before testcontainer E2E tests.
 `tests/.env.test` contains placeholders, and the fixture supplies the real
 URL dynamically. The shared token is in `tests/test_constants.py`.

@@ -37,7 +37,7 @@ The setup script is **idempotent** (safe to re-run) and performs:
 3. **Docker** — Via official get.docker.com script
 4. **uv** — Python package manager for running ha-mcp
 5. **ha-mcp repo** — Clones to `~/ha-mcp`, pulls an existing checkout, or safely replaces an incomplete checkout left by an interrupted deployment
-6. **Systemd service** — Removes legacy user/root cron deployments, then creates `hamcp-demo.service` (starts on boot, exits+restarts if HA container dies) and two timers: `hamcp-demo-reset.timer` (daily at 19:00 UTC: fresh HA restart, 2h before nightly CI check) and `hamcp-demo-update.timer` (daily at 03:00 UTC: select the latest published stable release and restart)
+6. **Systemd service** — Removes legacy user/root cron deployments, then creates `hamcp-demo.service` (starts on boot, exits+restarts if HA container dies) and two timers: `hamcp-demo-reset.timer` (daily at 19:00 UTC: fresh HA restart, 2h before nightly CI check) and `hamcp-demo-update.timer` (daily at 03:00 UTC: restart only when the published stable release changes)
 7. **Caddy** — Reverse proxy with automatic Let's Encrypt TLS for your domain
 8. **Unattended upgrades** — Auto-updates OS packages, reboots at 4am if needed
 9. **Container cleanup** — Removes stale HA containers and any leaked processes
@@ -104,14 +104,13 @@ sudo systemctl restart caddy
 sudo systemctl restart hamcp-demo
 ```
 
-### Full reset (re-clone and restart from scratch)
-```bash
-sudo systemctl stop hamcp-demo
-docker ps -aq --filter "ancestor=ghcr.io/home-assistant/home-assistant" | xargs -r docker rm -f 2>/dev/null || true
-docker ps -aq --filter "ancestor=testcontainers/ryuk" | xargs -r docker rm -f 2>/dev/null || true
-rm -rf ~/ha-mcp
-sudo ./setup-ha-mcp.sh your-domain.example.com
-```
+### Full reset
+
+Run `sudo systemctl start hamcp-demo-reset.service`. This removes any
+orphaned `hamcp-public-demo` container and rebuilds its configuration from
+the selected release. Only temporary HA configs under the dedicated
+`/var/cache/hamcp-demo` directory are cleaned. Legacy installations with
+unnamed containers need a one-time check of the port owner before migration.
 
 ## Embedded public demo and release deployment
 
@@ -125,7 +124,14 @@ only on the host loopback, behind Caddy.
 
 `deploy-demo-release.sh` selects the latest published stable release and
 atomically updates the `~/ha-mcp-demo/current` symlink. Preview tags are
-outside this automatic path. To roll back, point `current` at the previous
+outside this automatic path. The host checkout supplies the launcher.
+When HACS requires a ZIP, the selector installs the published Marketplace
+bundle. Startup waits for an MCP handshake. A failed upgrade switches
+back to the previous release for the next service start. Successful starts
+retain the active and previous release and clean up older recorded images.
+Check `journalctl -u hamcp-demo -u hamcp-demo-update` after failures.
+The daily check in `demo-health.yml` probes both HTTPS and MCP.
+ To roll back, point `current` at the previous
 release on disk and restart `hamcp-demo`. The fallback update timer can
 reselect the latest stable release, so pause it while investigating.
 

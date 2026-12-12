@@ -27,8 +27,8 @@ from .errors import (
 
 def core_validation_errors(error: HomeAssistantAPIError) -> dict[str, Any]:
     """``{"errors": [...]}`` from a 400 whose body lists each error with its
-    path, as Core's automation and script config views answer from 2026.12;
-    empty otherwise."""
+    path, as Core's automation and script config views answer; empty
+    otherwise."""
     body = error.response_data
     errors = body.get("errors") if isinstance(body, dict) else None
     return {"errors": errors} if isinstance(errors, list) else {}

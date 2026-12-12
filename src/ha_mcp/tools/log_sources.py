@@ -55,6 +55,7 @@ from .log_common import (
     _addon_auth_error_suggestions,
     _coerce_limit,
 )
+from .no_component import no_component_only
 from .util_helpers import normalize_log_level
 
 logger = logging.getLogger(__name__)
@@ -254,6 +255,11 @@ class CoreLogSourcesMixin:
             raise_tool_error(
                 create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, warning)
             )
+        return await self._core_system_entries(warning), warning
+
+    @no_component_only
+    async def _core_system_entries(self, warning: str) -> list[Any]:
+        """Core's ``system_log/list``, without integration attribution."""
         result = await self._client.send_websocket_message({"type": "system_log/list"})
         if not result.get("success"):
             raise_tool_error(
@@ -263,7 +269,8 @@ class CoreLogSourcesMixin:
                     suggestions=[warning],
                 )
             )
-        return result["result"], warning
+        entries: list[Any] = result["result"]
+        return entries
 
     @staticmethod
     def _system_log_sort_key(entry: Any) -> float:

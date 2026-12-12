@@ -5,10 +5,10 @@
 
 # PYTHON_BASE lets CI point the runtime base at another registry holding the
 # same digest when ECR Public rate-limits the pull; the default is the pin.
-ARG PYTHON_BASE=public.ecr.aws/docker/library/python:3.14-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
+ARG PYTHON_BASE=public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 # --- Build stage: install dependencies with uv ---
-FROM ghcr.io/astral-sh/uv:0.13.9-python3.14-trixie-slim@sha256:da0f1f04404173d7d2fa158112e09624d5a80262efa86c89882b68389dfd44eb AS builder
+FROM ghcr.io/astral-sh/uv:0.13.13-python3.14-trixie-slim@sha256:5a81133c178ad30d16e45cf046d3ae4f28ca050d2858cdee8dd2a7b4cc83024e AS builder
 
 WORKDIR /app
 
@@ -31,6 +31,17 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # --- Runtime stage: clean image without uv ---
 FROM ${PYTHON_BASE}
+
+# The base image ships Debian packages as of its last upstream rebuild, which
+# can lag Debian security fixes by weeks; take them at build time (#3333).
+# BUILD_VERSION is declared first because every RUN after it takes it as an
+# environment variable: a new version misses the layer cache, so a cached
+# package set from an earlier build cannot be reused. --error-on=any fails the
+# build when an index cannot be fetched instead of upgrading nothing.
+ARG BUILD_VERSION=""
+RUN apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 LABEL org.opencontainers.image.title="Home Assistant MCP Server" \
       org.opencontainers.image.description="AI assistant integration for Home Assistant via Model Context Protocol" \
@@ -85,11 +96,10 @@ ENV HOME=/home/mcpuser
 # Activate virtual environment via PATH
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Propagate dev build version into the runtime so startup logs / bug reports can
-# surface e.g. '7.3.0.dev390' instead of the bare pyproject base version.
-# Stable builds leave BUILD_VERSION unset; ha_mcp._version.get_version() then
-# falls back to package metadata.
-ARG BUILD_VERSION=""
+# Propagate the build version into the runtime so startup logs / bug reports can
+# surface e.g. '7.3.0.dev390' instead of the bare pyproject base version. Every
+# publish sets BUILD_VERSION; a local build without it leaves
+# ha_mcp._version.get_version() to fall back to package metadata.
 ENV HA_MCP_BUILD_VERSION=${BUILD_VERSION}
 
 # Environment variables (can be overridden)

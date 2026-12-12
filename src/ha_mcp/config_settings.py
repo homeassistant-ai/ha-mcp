@@ -412,11 +412,13 @@ class Settings(BaseSettings):
         ),
     ] = Field(100, alias="CODE_MODE_MAX_INVOCATIONS")
     # Path to a JSON file for persisting saved custom tools across restarts.
-    # Empty string disables persistence (saved tools live in process memory
-    # and are lost on restart). The addon sets this to /data/saved_tools.json
+    # Outside the in-process server, an empty string disables persistence
+    # (saved tools live in process memory and are lost on restart). The addon sets this to /data/saved_tools.json
     # by default so saved tools survive addon restarts (the /data directory
     # is mapped per-addon by Supervisor and is preserved across addon
-    # updates).
+    # updates). The in-process server replaces an empty value with
+    # saved_tools.json in its data directory (config._apply_embedded_connection),
+    # so it has no in-memory-only mode.
     code_mode_saved_tools_path: Annotated[
         str,
         Setting(surface="advanced", section="beta_codemode", restart_required=True),
@@ -431,7 +433,7 @@ class Settings(BaseSettings):
     # there is one copy to keep correct. A denied key typed into this setting
     # is simply ignored, with the component's explanation on first use.
     # Nor does it lift the packages-only restriction on automation/script/
-    # scene: those keep reaching packages/*.yaml through their own per-key
+    # scene: those keep reaching package files through their own per-key
     # toggles and stay rejected in configuration.yaml.
     # Empty (the default) keeps today's behaviour exactly.
     # An advanced setting (section ``beta_yamlkeys``), not a feature flag,
@@ -546,8 +548,9 @@ class Settings(BaseSettings):
     # Redact Secrets — opt-in secret redaction (issue #2157). When on,
     # add-on option values whose schema entry carries ``format: password``
     # and integration option fields marked secret or with a password selector are
-    # replaced with set/empty sentinels, and any tool response is scrubbed
-    # of secret values already seen while serving those surfaces (see
+    # replaced with set/empty sentinels, as are webhook trigger ids and the
+    # backup encryption key (redaction_configs.py), and any tool response is
+    # scrubbed of secret values already seen while serving those surfaces (see
     # redaction.py). Off by default; no redaction runs while off, with one
     # deliberate exception: the sentinel write guards are unconditional, so
     # a submitted value that is or contains a redaction marker is rejected
@@ -571,6 +574,15 @@ class Settings(BaseSettings):
             restart_required=True,
         ),
     ] = Field("", alias="REDACT_APP_OPTION_KEYS")
+
+    # Legacy component fallback: an installed ha_mcp_tools component that is
+    # outdated or fails a command makes the tool take its route for installs
+    # without the component (with the install-or-update notice) instead of
+    # failing. Off by default. The embedded server is the component: it does
+    # not offer the setting and ignores it (``component_api._fallback_allowed``).
+    legacy_component_fallback: Annotated[
+        bool, Setting(surface="feature", app=_ALL_FLAVORS, external_only=True)
+    ] = Field(False, alias="LEGACY_COMPONENT_FALLBACK")
 
     # IPv6 networks, beyond the local ones, that may reach the app's port and
     # the in-process server's "Local network" port (#2915); see
@@ -635,14 +647,13 @@ class Settings(BaseSettings):
     ] = Field(True, alias="ENABLE_YAML_EDIT_CONFIRM")
 
     # Per-key gates for ``automation`` / ``script`` / ``scene`` under
-    # ``packages/*.yaml``. The custom component accepts these three
+    # package files. The custom component accepts these three
     # PACKAGES_ONLY_YAML_KEYS unconditionally; ha-mcp's UI exposes a
     # toggle per key so an operator who wants YAML-managed
     # automations/scripts/scenes in packages but not the others can
-    # narrow the surface. ha_config_set_yaml rejects packages/*.yaml
-    # writes for a disabled key client-side, and passes the disabled set
-    # to the custom component so the underlying service rejects too
-    # (writes of these keys to configuration.yaml are rejected
+    # narrow the surface. ha_config_set_yaml passes the disabled set to
+    # the custom component, which rejects package-file writes of those
+    # keys (writes of these keys to configuration.yaml are rejected
     # independently of these flags). Each
     # toggle is meaningful only when ``enable_yaml_config_editing`` is
     # on; the UI nests these rows under that parent and dims them when

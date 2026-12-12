@@ -20,7 +20,9 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import (
     BETA_FEATURE_FIELDS,
     get_global_settings,
+    reset_embedded_connection,
     reset_global_settings,
+    set_embedded_connection,
 )
 from ha_mcp.server import HomeAssistantSmartMCPServer
 
@@ -94,6 +96,30 @@ class TestSave:
             response = await http.post(FEATURES, json={"enable_lite_docstrings": True})
 
         assert response.json()["error"]["suggestion"]
+
+
+class TestExternalOnlyFlags:
+    """``legacy_component_fallback`` is for an external server that meets an
+    outdated or failing component; the embedded server is the component."""
+
+    async def test_an_external_server_offers_the_legacy_fallback(self) -> None:
+        async with settings_http() as http:
+            flags = (await http.get(FEATURES)).json()["flags"]
+
+        assert "legacy_component_fallback" in flags
+
+    async def test_the_embedded_server_neither_lists_nor_saves_it(self) -> None:
+        set_embedded_connection("http://homeassistant.invalid", "token")
+        try:
+            async with settings_http() as http:
+                flags = (await http.get(FEATURES)).json()["flags"]
+            refused = await _save({"legacy_component_fallback": True})
+        finally:
+            reset_embedded_connection()
+
+        assert "legacy_component_fallback" not in flags
+        assert "enable_tool_search" in flags
+        assert refused.status_code == 400
 
 
 class TestBetaMasterSwitch:

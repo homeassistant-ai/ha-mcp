@@ -248,7 +248,7 @@ class TestWsCommandMode:
         )
 
         assert result["success"] is True
-        sent.ws.assert_awaited_once_with({"type": command, **(data or {})})
+        sent.ws.assert_awaited_once_with({"type": command, **(data or {})}, listen=0)
 
     @pytest.mark.parametrize(("command", "data"), SNAPSHOT_DELETE_WS)
     async def test_snapshot_delete_always_redirects_to_ha_manage_backup(

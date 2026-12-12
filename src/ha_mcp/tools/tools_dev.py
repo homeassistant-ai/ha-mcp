@@ -33,6 +33,7 @@ from ..policy.editing import PolicyCaller
 from ..renamed_tools import current_tool_name
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -519,18 +520,18 @@ class DevTools:
             _FEATURE_FLAG_INT_BOUNDS,
             ADVANCED_SETTINGS_BOUNDS,
             ADVANCED_SETTINGS_FIELDS,
-            FEATURE_FLAG_FIELDS,
             OAUTH_MODE_TOKEN,
             _read_feature_flag_override_file,
             get_feature_flag_origin,
             get_global_settings,
+            offered_feature_flags,
         )
 
         settings = get_global_settings()
         overrides = _read_feature_flag_override_file()
         rows: list[dict[str, Any]] = []
         bounds: tuple[float, float] | None
-        for fname, env_name, ftype in FEATURE_FLAG_FIELDS:
+        for fname, env_name, ftype in offered_feature_flags():
             origin = get_feature_flag_origin(env_name)
             row: dict[str, Any] = {
                 "setting": fname,
@@ -942,12 +943,12 @@ class DevTools:
             _FEATURE_FLAG_INT_BOUNDS,
             ADVANCED_SETTINGS_BOUNDS,
             ADVANCED_SETTINGS_FIELDS,
-            FEATURE_FLAG_FIELDS,
             _read_feature_flag_override_file,
             get_feature_flag_origin,
+            offered_feature_flags,
         )
 
-        features = {f: (e, t) for f, e, t in FEATURE_FLAG_FIELDS}
+        features = {f: (e, t) for f, e, t in offered_feature_flags()}
         advanced = {f: (e, t, s, ed) for f, e, t, s, ed in ADVANCED_SETTINGS_FIELDS}
         bounds: tuple[float, float] | None
         sentinel: int | None
@@ -2011,33 +2012,24 @@ class DevTools:
         the final ``{success, data}`` envelope, or ``None`` to fall back to the
         legacy options-flow submit.
 
-        The write is IDEMPOTENT (it targets a specific merged options set), so —
-        unlike ``ha_call_service`` — a post-send ambiguity is harmless: EVERY
-        component error (capability miss, unknown_command, connection/timeout, or a
-        malformed reply) returns ``None``, and the legacy submit then re-applies the
-        SAME delta, which the entry's ``DATA_LAST_OPTIONS`` guard collapses to a
-        no-op reload if the component's write already landed. ``unknown_command``
-        additionally invalidates the cached caps so the next call re-probes.
+        The write is IDEMPOTENT, so a post-send ambiguity is harmless: a lost
+        answer returns ``None`` (with ``legacy_component_fallback`` on; by
+        default it is the tool's error, ``component_failed``) and the
+        legacy submit re-applies the SAME delta, which ``DATA_LAST_OPTIONS``
+        collapses to a no-op reload if the component's write landed. The
+        component's refusal is the update's error.
         """
         caps = await get_component_caps(self._client)
         if not component_supports(caps, "server_entry_update"):
             return None
         try:
-            # verify_ssl included so a verify_ssl=False client never establishes (or
-            # keys) a default-verification pooled connection (mirrors the pooled
-            # ``send_websocket_message`` path). ``getattr`` guards duck-typed clients
-            # that omit the attribute — falling back to the pool's global default.
             ws = await get_websocket_client(
                 url=self._client.base_url,
                 token=self._client.token,
                 verify_ssl=getattr(self._client, "verify_ssl", None),
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "%s establishment failed; falling back to legacy: %r",
-                WS_SERVER_ENTRY_UPDATE,
-                exc,
-            )
+            component_failed(WS_SERVER_ENTRY_UPDATE, f"not sent: {exc!r}", exc)
             return None
         deltas: dict[str, Any] = {}
         if pip_spec is not None:
@@ -2045,40 +2037,26 @@ class DevTools:
         try:
             raw = await ws.send_command(WS_SERVER_ENTRY_UPDATE, **deltas)
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
+            if isinstance(exc, HomeAssistantCommandError) and not is_unknown_command(
+                exc
+            ):
+                # The component's refusal is the update's error.
+                exception_to_structured_error(exc, context={"action": "update_source"})
             if is_unknown_command(exc):
-                logger.warning(
-                    "%s unknown_command; invalidating caps and falling back to "
-                    "legacy: %r",
-                    WS_SERVER_ENTRY_UPDATE,
-                    exc,
-                )
                 invalidate_caps(self._client)
-            else:
-                logger.warning(
-                    "%s command error; falling back to legacy: %r",
-                    WS_SERVER_ENTRY_UPDATE,
-                    exc,
-                )
+            component_failed(WS_SERVER_ENTRY_UPDATE, f"not answered: {exc!r}", exc)
             return None
         except Exception as exc:  # noqa: BLE001
             # HomeAssistantConnectionError (pooled-WS drop) or a plain post-send
             # transport failure. The write is idempotent, so a legacy re-apply is
             # safe (see docstring) — fall back rather than report a phantom error.
-            logger.warning(
-                "%s connection error; falling back to legacy: %r",
-                WS_SERVER_ENTRY_UPDATE,
-                exc,
-            )
+            component_failed(WS_SERVER_ENTRY_UPDATE, f"not answered: {exc!r}", exc)
             return None
         result = raw.get("result")
         if not isinstance(result, dict) or not (
             result.get("scheduled") or result.get("unchanged")
         ):
-            logger.warning(
-                "%s returned an unusable result; falling back to legacy: %r",
-                WS_SERVER_ENTRY_UPDATE,
-                result,
-            )
+            component_failed(WS_SERVER_ENTRY_UPDATE, "unusable result")
             return None
         return {"success": True, "data": self._component_update_data(result)}
 

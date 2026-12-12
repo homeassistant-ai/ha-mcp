@@ -9,7 +9,18 @@ Thank you for your interest in contributing!
 3. **Install hooks**: `uv run lefthook install`
 4. **Test**: `uv run pytest tests/src/e2e/ -n2 --dist loadscope -v` (requires Docker; the [test commands](docs/agents/development.md#test-commands) list what else the host needs)
 5. **Make changes** and commit
-6. **Open Pull Request**
+6. **Run CI on your fork**: see [Before you open a pull request](#before-you-open-a-pull-request)
+7. **Open Pull Request**
+
+## Before you open a pull request
+
+GitHub waits for a maintainer to approve CI runs on your first pull request. Get CI green on your fork first, so a run that fails does not take a maintainer's time:
+
+1. Install the commit hooks once: `uv run lefthook install`. After that, every commit runs lint, the type checks and the unit tests on your machine.
+2. Turn on Actions in your fork: open its **Actions** tab and enable workflows.
+3. Run the PR workflow on your branch: `gh workflow run pr.yml --repo <you>/ha-mcp --ref <branch>`, or **Actions > PR Validation Pipeline > Run workflow**. Do this again after every push.
+
+On a first pull request, a `Fork CI` status shows on your latest commit, and the `needs fork CI` label and a bot comment stay until the checks the comment lists pass on your fork for that commit. The gate looks again on every push and every 30 minutes.
 
 ## Local stdio support
 
@@ -42,7 +53,7 @@ uv run ast-grep scan --error       # AST lint (error handling patterns)
 uv run python scripts/error_wording.py  # No decision by an error's wording
 ```
 
-On every commit, hooks run `ruff check --fix` (lint), `ast-grep scan` (AST lint), `mypy` (type check), and unit tests in parallel via [lefthook](https://github.com/evilmartians/lefthook). When issue-intake files change, they also run the issue-intake tests; when settings UI, consent form or site files change, they run the JSDOM-based UI tests. On pull requests the **Fast Checks** CI job re-runs the lint, AST lint and type checks, plus `ruff format --check` on changed Python files, the `uv.lock` sync check, the HA-core constraint-alignment check, the docs-size check, the check that no test is exempted from the real-Core checks, the check that no public name is used only by the tests, the check that no test reaches a private name through a string, the check that no test stands in for a real integration under its name, the check that no production code decides by the wording of an error, and HACS and Hassfest validation. Unit tests run in the separate **Unit Tests** job.
+On every commit, hooks run `ruff check --fix` (lint), `ast-grep scan` (AST lint), `mypy` (type check), and unit tests in parallel via [lefthook](https://github.com/evilmartians/lefthook). When issue-intake files change, they also run the issue-intake tests; when the fork CI gate's files change, they run its tests; when settings UI, consent form or site files change, they run the JSDOM-based UI tests. On pull requests the **Fast Checks** CI job re-runs the lint, AST lint and type checks, plus `ruff format --check` on changed Python files, the `uv.lock` sync check, the HA-core constraint-alignment check, the docs-size check, the check that no test is exempted from the real-Core checks, the check that no public name is used only by the tests, the check that no test reaches a private name through a string, the check that no test stands in for a real integration under its name, the check that no production code decides by the wording of an error, and HACS and Hassfest validation. Unit tests run in the separate **Unit Tests** job.
 
 ## 🔄 Migrating from pre-commit to lefthook
 

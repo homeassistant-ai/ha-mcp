@@ -130,6 +130,17 @@
       "title": "HA-MCP süreç içi sunucusu başlatılamadı",
       "description": "HA-MCP süreç içi sunucusu Home Assistant içinde başlatılamadı:\n\n{detail}\n\nHome Assistant günlüklerini kontrol edin, ardından yeniden denemek için entegrasyonu yeniden yükleyin."
     },
+    "server_restart_needed": {
+      "title": "HA-MCP işlem içi sunucusunu başlatmak için Home Assistant'ı yeniden başlatın",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Home Assistant yeniden başlatılsın mı?",
+            "description": "{detail}\n\nŞimdi yeniden başlatmak için **Gönder** öğesine tıklayın."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "HA-MCP süreç içi sunucu paketi kurulamadı",
       "fix_flow": {

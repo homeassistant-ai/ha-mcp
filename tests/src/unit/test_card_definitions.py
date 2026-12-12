@@ -394,19 +394,17 @@ async def test_a_stuck_index_build_cannot_hold_a_saved_write(
 # --- server: ha_config_get_dashboard(describe=True) ---------------------------
 
 
-async def test_describe_compacts_the_editor_form(
-    card_index: CardIndex, component_core_client: HomeAssistantClient
+async def test_describe_returns_the_editor_form_as_the_frontend_defines_it(
+    card_index: CardIndex,
+    definitions: cd.CardDefinitions,
+    component_core_client: HomeAssistantClient,
 ) -> None:
+    """A reshaped form drops what ha-form reads: selectors, groups, ``flatten``."""
     result = await describe_mod.describe_card_response(component_core_client, "tile")
 
-    assert result["name"] == card_name("tile")
-    assert result["description"] == card_description("tile")
-    fields = {field["name"]: field for field in result["fields"]}
-    assert fields["entity"] == {"name": "entity", "type": "entity"}
-    assert fields["color"]["type"] == "ui_color"
-    assert fields["color"]["description"]
-    # The form's flattened and unnamed groups are inlined, not listed.
-    assert not {"content", "interactions"} & set(fields)
+    described = definitions.describe("tile")
+    assert described is not None
+    assert result == {"success": True, **described}
 
 
 async def test_describe_unknown_card_type_lists_the_real_ones(

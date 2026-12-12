@@ -346,9 +346,8 @@ async def _update_via_component(
 ) -> tuple[dict[str, Any], str | None, list[str]] | None:
     """Update through Core's collection in-process; ``None`` uses the WS commands.
 
-    An entity_id the component cannot find also returns ``None``, so the
-    legacy path reports it with its usual error; a bare id it cannot find is
-    no stored helper and an error.
+    An entity_id or a bare id the component cannot find is no stored helper
+    and an error.
     """
     item = await read_stored_helper_item(
         client, helper_type, helper_id, entity_id, name

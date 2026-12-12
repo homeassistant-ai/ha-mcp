@@ -94,6 +94,7 @@ class LoopbackServer:
     call_delay: float = 0.0
     list_delay: float = 0.0
     list_error: BaseException | None = None
+    listings: int = 0
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
 
@@ -114,6 +115,7 @@ def _build_app(
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
+        state.listings += 1
         if state.list_delay:
             await asyncio.sleep(state.list_delay)
         if state.list_error is not None:

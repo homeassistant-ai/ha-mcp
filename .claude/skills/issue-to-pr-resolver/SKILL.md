@@ -19,15 +19,14 @@ gh issue view "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --json title,body,labe
 **Create a worktree from repo root:**
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git checkout master && git pull origin master
-git worktree add "worktree/issue-$ARGUMENTS" -b "feature/issue-$ARGUMENTS"
+git fetch origin master
+git worktree add --no-track "worktree/issue-$ARGUMENTS" -b "feature/issue-$ARGUMENTS" origin/master
 git -C "worktree/issue-$ARGUMENTS" submodule update --init --recursive
 cd "worktree/issue-$ARGUMENTS"
 ```
 
 ## Phase 2: Implement
 
-- Analyze codebase structure and patterns before writing code
 - Follow project conventions (see `AGENTS.md` for patterns, naming, error handling)
 - Write tests — all new MCP tools in `src/ha_mcp/tools/` need E2E tests
 - Make atomic, well-described commits using conventional commit prefixes

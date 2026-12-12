@@ -197,8 +197,7 @@ class EnergyTools:
                     "is per person in Settings > Energy; the read leaves out the "
                     "meters dismissed by the Home Assistant account HA-MCP connects "
                     "as (dismissed_by), which may not be the person using the panel. "
-                    "Computed by the installed frontend through the component; Home "
-                    "Assistant 2026.12 and later."
+                    "Computed by the installed frontend through the component."
                 )
             ),
         ] = False,

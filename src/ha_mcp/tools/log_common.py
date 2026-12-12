@@ -13,8 +13,8 @@ from typing import Literal
 
 from .._version import is_running_in_addon
 from ..errors import ErrorCode, create_error_response
+from .app_supervisor_calls import _is_valid_supervisor_slug
 from .helpers import raise_tool_error
-from .tools_addons import _is_valid_supervisor_slug
 
 DEFAULT_LIMIT = 50
 DEFAULT_LOG_LIMIT = 100

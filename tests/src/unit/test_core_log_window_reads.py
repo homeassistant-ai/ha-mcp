@@ -5,7 +5,6 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import aiohasupervisor.models
 import pytest
 from homeassistant.core import HomeAssistant
 
@@ -71,10 +70,6 @@ async def test_a_timeline_without_supervisor_keeps_core_and_names_the_journal(
     assert not page.get("warnings"), "no update is missing: there is no Supervisor"
 
 
-@pytest.mark.skipif(
-    hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.12 reads the journal itself; this is the 2026.11 fallback",
-)
 async def test_a_supervisor_install_with_a_log_file_merges_it_with_the_journal(
     log_file: Path,
     component_core_client: HomeAssistantClient,
@@ -94,10 +89,6 @@ async def test_a_supervisor_install_with_a_log_file_merges_it_with_the_journal(
     assert [row["source"] for row in page["records"]] == ["core", "host"]
 
 
-@pytest.mark.skipif(
-    not hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.11's Supervisor client does not implement native journal reads",
-)
 async def test_a_timeline_keeps_the_journal_when_cores_log_file_cannot_be_read(
     hass: HomeAssistant,
     log_file: Path,

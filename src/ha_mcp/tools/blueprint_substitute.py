@@ -41,11 +41,17 @@ def raise_substitute_failure(
 
     Core answers a blueprint it cannot render with ``unknown_error`` whatever
     the cause, so under that code the wording tells the causes apart
-    (``error_wording``); any other code is reported as it came.
+    (``error_wording``). ``invalid_format`` is Core refusing the request
+    itself (its schema, or a domain it keeps no blueprints for), and its text
+    says which; any other code is reported as it came.
     """
     message = error_text(response, "Failed to render the blueprint")
-    lowered = message.lower() if error_code(response) == "unknown_error" else ""
-    if blueprint_missing_input(lowered):
+    core_code = error_code(response)
+    lowered = message.lower() if core_code == "unknown_error" else ""
+    if core_code == "invalid_format":
+        code = ErrorCode.VALIDATION_INVALID_PARAMETER
+        suggestions: list[str] = []
+    elif blueprint_missing_input(lowered):
         code = ErrorCode.VALIDATION_FAILED
         suggestions = [
             (

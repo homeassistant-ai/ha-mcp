@@ -25,7 +25,11 @@ const FEATURE_META = {
   },
   redact_secrets: {
     label: "Redact Secrets",
-    help: "Redacts secrets from tool responses before they reach the AI assistant. App (add-on) options and integration fields marked as passwords are replaced with a set/empty marker (so \"is this credential configured?\" stays answerable), and other tool responses are scrubbed of secret values the server has already seen (values shorter than 6 characters are skipped, since replacing tiny fragments would corrupt unrelated output). Other fields are not detected, except private keys in app options and the app option names listed below. Off by default.",
+    help: "Redacts secrets from tool responses before they reach the AI assistant. These are replaced with a set/empty marker (so \"is this credential configured?\" stays answerable): app (add-on) options and integration fields marked as passwords, private keys in app options, the app option names listed below, webhook ids and the Home Assistant backup encryption key. No other secret is detected. A password or key redacted this way is also removed from every later tool response (values shorter than 6 characters are skipped, since replacing tiny fragments would corrupt unrelated output). Direct file access tools may not honor Redact Secrets or entity visibility consistently, as they are considered escape-hatch style tools. A file read returns file text as stored, webhook ids included, minus the passwords and keys the server has already redacted. Off by default.",
+  },
+  legacy_component_fallback: {
+    label: "Legacy component fallback",
+    help: "When the ha_mcp_tools component is installed but outdated or fails a command, fall back to the routes for installations without the component instead of returning an error. Off by default: update the component instead. Has no effect on the in-Home-Assistant server.",
   },
   enable_mandatory_bps: {
     label: "Attach best-practice skills on writes",
@@ -41,31 +45,31 @@ const FEATURE_META = {
   },
   enable_yaml_config_editing: {
     label: "Enable YAML config editing (beta)",
-    help: "Beta feature. Allows AI assistants to add, replace, or remove top-level keys in configuration.yaml and packages/*.yaml. Only whitelisted keys are allowed (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant, http, and recorder are blocked. Each edit validates YAML syntax, runs a config check, and creates an automatic backup. Changes to most keys require a full HA restart to take effect. See docs/beta.md for known limitations. Dedicated tools (automations, scripts, scenes, helpers, template sensors) should be preferred when available. REQUIRES the master \"Enable beta features\" toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless of its value here.",
+    help: "Beta feature. Allows AI assistants to add, replace, or remove top-level keys in configuration.yaml and package files. Only whitelisted keys are allowed (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant and http are blocked. Each edit validates YAML syntax, runs a config check, and creates an automatic backup. Each write runs the reloads Home Assistant has for the key; a key without one needs a full HA restart. See docs/beta.md for known limitations. Dedicated tools (automations, scripts, scenes, helpers, template sensors) should be preferred when available. Direct file access tools may not honor Redact Secrets or entity visibility consistently, as they are considered escape-hatch style tools. REQUIRES the master \"Enable beta features\" toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless of its value here.",
   },
   enable_yaml_edit_confirm: {
     label: "Require confirmation for YAML edits (diff preview)",
     help: "Sub-toggle of YAML config editing, ON by default (recommended). The first ha_config_set_yaml call returns a unified diff of exactly what would change on disk plus a confirm token and writes nothing; the edit only lands when the call is repeated with that token. Exists so unintended changes outside the requested edit are caught before they reach disk (issue #1720). Turn off only to save one round-trip per edit.",
   },
   enable_yaml_packages_automation: {
-    label: "Allow automation in packages/*.yaml",
-    help: "Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts yaml_path='automation' inside packages/*.yaml. When off, the call is rejected both client-side and server-side. The storage-mode tool (ha_config_set_automation) is unaffected. Default OFF; only takes effect when \"Enable YAML config editing\" above is also on.",
+    label: "Allow automation in package files",
+    help: "Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts yaml_path='automation' inside package files. When off, the call is rejected. The storage-mode tool (ha_config_set_automation) is unaffected. Default OFF; only takes effect when \"Enable YAML config editing\" above is also on.",
   },
   enable_yaml_packages_script: {
-    label: "Allow script in packages/*.yaml",
-    help: "Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts yaml_path='script' inside packages/*.yaml. When off, the call is rejected both client-side and server-side. The storage-mode tool (ha_config_set_script) is unaffected. Default OFF; only takes effect when \"Enable YAML config editing\" above is also on.",
+    label: "Allow script in package files",
+    help: "Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts yaml_path='script' inside package files. When off, the call is rejected. The storage-mode tool (ha_config_set_script) is unaffected. Default OFF; only takes effect when \"Enable YAML config editing\" above is also on.",
   },
   enable_yaml_packages_scene: {
-    label: "Allow scene in packages/*.yaml",
-    help: "Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts yaml_path='scene' inside packages/*.yaml. When off, the call is rejected both client-side and server-side. The storage-mode tool (ha_config_set_scene) is unaffected. Default OFF; only takes effect when \"Enable YAML config editing\" above is also on.",
+    label: "Allow scene in package files",
+    help: "Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts yaml_path='scene' inside package files. When off, the call is rejected. The storage-mode tool (ha_config_set_scene) is unaffected. Default OFF; only takes effect when \"Enable YAML config editing\" above is also on.",
   },
   enable_filesystem_tools: {
     label: "Enable filesystem tools (beta)",
-    help: "Sets HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Enables direct file read/write access to your Home Assistant filesystem. WARNING: This gives the MCP server sensitive direct file access to your system. Only enable if you trust the AI assistant with file operations. Requires restart to take effect. REQUIRES the master \"Enable beta features\" toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless of its value here.",
+    help: "Sets HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Enables direct file read/write access to your Home Assistant filesystem. WARNING: This gives the MCP server sensitive direct file access to your system. Only enable if you trust the AI assistant with file operations. Direct file access tools may not honor Redact Secrets or entity visibility consistently, as they are considered escape-hatch style tools. Requires restart to take effect. REQUIRES the master \"Enable beta features\" toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless of its value here.",
   },
   enable_code_mode: {
     label: "Enable custom tool sandbox (beta)",
-    help: "Beta feature. Enables the ha_manage_custom_tool tool, which lets AI assistants create, run, save, and delete custom Python code in a secure sandbox when no built-in tool can handle the request. Code runs in an isolated interpreter with no filesystem or arbitrary network access. Sandbox code can hit the HA REST API (api_get/api_post), send WebSocket commands (ws_send), call existing MCP tools (call_tool), or remove a saved tool (delete_saved_tool). Saved tools persist to /data/saved_tools.json by default so they survive app (add-on) restarts, and are visible to any client that can connect. See docs/beta.md for known limitations. Requires restart to take effect. REQUIRES the master \"Enable beta features\" toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless of its value here.",
+    help: "Beta feature: requires the master \"Enable beta features\" toggle to be on, and a restart to take effect. Enables the ha_manage_custom_tool tool, which lets AI assistants create, run, save, and delete custom Python tools when no built-in tool can handle the request. The code runs in a limited, secure sandbox with no filesystem or network access of its own. The tools themselves have the same access that HA-MCP itself has to the HA REST API (api_get/api_post), WebSocket commands (ws_send) and existing MCP tools (call_tool), and can remove a saved tool (delete_saved_tool). Saved tools persist by default (to /data/saved_tools.json in the app, and to .ha_mcp/saved_tools.json in the Home Assistant config directory for the in-process server) and are visible to any client that can connect. WARNING: This tool is deliberately broad, intended to work as an escape hatch. It can do almost anything an administrator can do in the Home Assistant UI, including changing HA-MCP settings. It is not intended to be used unattended. See docs/beta.md for known limitations.",
   },
   enable_lite_docstrings: {
     label: "Enable lite tool docstrings (beta)",

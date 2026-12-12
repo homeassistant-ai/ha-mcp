@@ -34,12 +34,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools import websocket_api as component_ws_api
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import component_api, component_config_reads
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from ._client_spies import sent_commands
+from ._component_frames import older_component
 from ._config_dir_yaml import setup_scenes
 from ._routing_core import (
     held_command,
@@ -48,6 +48,7 @@ from ._routing_core import (
     sent_frames,
     sent_types,
 )
+from ._tool_errors import rejected_call_body
 
 LOOKUP = "ha_mcp_tools/entity_lookup"
 ENTITY_DUMP = "config/entity_registry/list"
@@ -191,6 +192,7 @@ async def test_an_empty_recheck_falls_back_to_the_storage_key_guess(
     assert NAIVE_ID in removed.polled
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unanswered_recheck_falls_back_to_the_registry_not_a_guess(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -229,22 +231,20 @@ async def test_reading_a_scene_asks_the_component_only_which_scene_has_the_key(
     assert ENTITY_DUMP not in sent_types(sent)
 
 
-async def test_a_component_without_the_capability_leaves_it_to_the_registry(
+async def test_a_component_without_the_capability_is_refused(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [c for c in system.CAPABILITIES if c != "entity_lookup"],
+    older_component(monkeypatch, "entity_lookup")
+
+    body = await rejected_call_body(
+        ConfigSceneTools(client).ha_config_remove_scene(scene_id=SCENE_ID, wait=True)
     )
 
-    removed = await _remove(hass, client)
-
-    assert removed.lookups == []
-    assert removed.dumps == 1
-    assert ENTITY_ID in removed.polled
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert hass.states.get(ENTITY_ID) is not None
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_command_is_invalidated_and_core_resolves(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -259,6 +259,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_resolves(
     invalidate.assert_called_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_timed_out_lookup_falls_back_and_keeps_the_capability(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -271,6 +272,7 @@ async def test_a_timed_out_lookup_falls_back_and_keeps_the_capability(
     invalidate.assert_not_called()
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreachable_component_socket_falls_back_to_the_registry(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:

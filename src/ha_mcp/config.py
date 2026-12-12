@@ -33,6 +33,7 @@ from ha_mcp.config_registry import (
     ADVANCED_SETTINGS_FIELDS as ADVANCED_SETTINGS_FIELDS,
     BACKUP_OVERRIDE_FIELDS as BACKUP_OVERRIDE_FIELDS,
     BETA_FEATURE_FIELDS as BETA_FEATURE_FIELDS,
+    EXTERNAL_ONLY_FEATURE_FIELDS as EXTERNAL_ONLY_FEATURE_FIELDS,
     FEATURE_FLAG_FIELDS as FEATURE_FLAG_FIELDS,
     BackupOverrideField as BackupOverrideField,
     FeatureFlagField as FeatureFlagField,
@@ -68,6 +69,7 @@ __all__ = [
     "_settings",
     "get_backup_setting_origin",
     "get_embedded_config_dir",
+    "offered_feature_flags",
     "get_feature_flag_origin",
     "get_global_settings",
     "get_settings",
@@ -181,6 +183,18 @@ def is_embedded_mode() -> bool:
     return bool(_EMBEDDED_CONNECTION)
 
 
+def offered_feature_flags() -> tuple[FeatureFlagField, ...]:
+    """The feature flags this server offers for reading and saving. The
+    embedded server leaves out the ones only an external server has."""
+    if not is_embedded_mode():
+        return FEATURE_FLAG_FIELDS
+    return tuple(
+        row
+        for row in FEATURE_FLAG_FIELDS
+        if row.field not in EXTERNAL_ONLY_FEATURE_FIELDS
+    )
+
+
 def get_embedded_config_dir() -> str | None:
     """Home Assistant's configuration directory, when running embedded.
 
@@ -219,6 +233,8 @@ def reset_embedded_connection() -> None:
 def _apply_embedded_connection(settings: Settings) -> None:
     """Apply the in-process embedded HA connection (url/token/verify_ssl) if registered.
 
+    Also defaults ``code_mode_saved_tools_path`` to the data directory when unset.
+
     No-op outside embedded mode. Plain ``setattr`` (``validate_assignment`` is off
     on ``Settings``, mirroring ``_apply_backup_overrides``), so the loopback URL
     and admin token are set in memory without ever passing through ``os.environ``.
@@ -233,6 +249,12 @@ def _apply_embedded_connection(settings: Settings) -> None:
     verify_ssl = _EMBEDDED_CONNECTION.get("verify_ssl")
     if isinstance(verify_ssl, bool):
         settings.verify_ssl = verify_ssl
+    if _EMBEDDED_CONNECTION and not settings.code_mode_saved_tools_path:
+        # The integration has no option for this path, so saved custom tools
+        # go to the server's data directory and survive a restart (#3359).
+        from .utils.data_paths import get_data_dir
+
+        settings.code_mode_saved_tools_path = str(get_data_dir() / "saved_tools.json")
 
 
 def get_global_settings() -> Settings:

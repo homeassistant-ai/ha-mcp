@@ -44,6 +44,7 @@ from ._conftest_readiness import (
 from ._conftest_seed import (
     _collect_manifest_requirements,
     _install_custom_component,
+    _seed_bracketed_file,
     _seed_legacy_yaml_backups,
     _seed_non_yaml_package_file,
     _seed_yaml_package_scene,
@@ -254,6 +255,9 @@ def _prepare_testcontainer_config(
     # A non-YAML file in the bound packages folder for the glob warn-and-continue
     # e2e (#1788): same pre-boot reason, and no tool can write it there.
     _seed_non_yaml_package_file(config_path)
+    # A file whose name carries a bracket class for the exact-name read e2e:
+    # same pre-boot reason, and no tool can write it.
+    _seed_bracketed_file(config_path)
 
     # A YAML-package scene with an ``id`` for the not-storage-scene e2e (#1971):
     # registers in the registry yet 404s on the config API. Same pre-boot reason.
@@ -297,6 +301,25 @@ def _hand_back_pip_cache_command(container_dir: str) -> str:
         f'(chown -R "$(stat -c %u:%g /config)" {container_dir} '
         f"|| echo '⚠️ could not hand {container_dir} back to the /config owner' >&2)"
     )
+
+
+def _ha_install_command(wheel: str, constraints: str | None = None) -> str:
+    """Home Assistant's ``install_package`` command for ``wheel``.
+
+    A failed install retries without the image's extra index, as Core does
+    when that index fails. The image sets UV_NO_CACHE, which a mounted cache
+    has to lift.
+    """
+    mount = pip_cache_mount()
+    command = (
+        ("python3" if mount is None else "env -u UV_NO_CACHE python3")
+        + " -m uv pip install --quiet "
+        + ("--no-cache" if mount is None else f"--cache-dir {mount[1]}")
+        + " --index-strategy unsafe-first-match --upgrade "
+        + ("" if constraints is None else f'--constraint "{constraints}" ')
+        + wheel
+    )
+    return f"{{ {command} || env -u UV_EXTRA_INDEX_URL {command}; }}"
 
 
 def _build_ha_testcontainer(
@@ -410,7 +433,10 @@ def _build_ha_testcontainer(
         # ha-mcp pin above an image-shipped version forces a non-atomic
         # in-place replacement — interrupt it and the package is torn). The
         # snapshots land in the bind-mounted /config so the test reads them
-        # host-side.
+        # host-side. The install is Home Assistant's own command for the
+        # manifest's ha-mcp pin (util/package.py install_package): uv with
+        # --upgrade, so every package ha-mcp admits a newer version of moves
+        # (#3335), resolved the way Home Assistant resolves it.
         quoted_wheel = shlex.quote(f"/config/{embedded_wheel_name}")
         constraints_probe = (
             "HACONS=\"$(python3 -c 'import homeassistant, os; "
@@ -422,8 +448,8 @@ def _build_ha_testcontainer(
             f"{constraints_probe} && "
             f'if [ -f "$HACONS" ]; then '
             f'cp "$HACONS" /config/{EMBEDDED_HA_CONSTRAINTS_COPY} && '
-            f'pip install {cache_flags}--constraint "$HACONS" {quoted_wheel}; '
-            f"else pip install {cache_flags}{quoted_wheel}; fi && "
+            f"{_ha_install_command(quoted_wheel, constraints='$HACONS')}; "
+            f"else {_ha_install_command(quoted_wheel)}; fi && "
             f"pip list --format=freeze > /config/{EMBEDDED_FREEZE_AFTER}"
         )
         logger.info(

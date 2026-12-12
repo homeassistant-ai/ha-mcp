@@ -9,7 +9,7 @@ edit_yaml_config:
       name: File
       description: >-
         Relative path to the YAML file. Supports configuration.yaml,
-        packages/*.yaml, and themes/*.yaml.
+        themes/*.yaml, and the package files Home Assistant loads.
       required: true
       example: "configuration.yaml"
       selector:

@@ -24,6 +24,8 @@ async def tools(
         from custom_components.ha_mcp_tools import websocket_api
 
         websocket_api.async_register_commands(hass)
+        # Core's flow tools, which the component runs a flow helper's step with.
+        assert await async_setup_component(hass, "llm", {})
     yield HelperConfigTools(core_client)
     await hass.async_block_till_done()
 

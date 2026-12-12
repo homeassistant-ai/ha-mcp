@@ -1,7 +1,4 @@
-from ha_mcp.visibility.model import (
-    VisibilityConfig,
-    wire_has_allowlist_dimensions,
-)
+from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.resolver import config_has_active_hide_dimensions
 
 
@@ -45,16 +42,13 @@ def test_enforce_is_not_an_active_hide_dimension():
     assert config_has_active_hide_dimensions(cfg) is False
 
 
-def test_config_and_wire_allowlist_predicates_agree():
-    """Both predicates answer "are any allow dimensions set", enabled or not."""
+def test_allowlist_is_active_when_any_allow_dimension_is_set():
+    """Any allow dimension makes the allowlist active, enabled or not."""
     for config in (
         VisibilityConfig(enabled=False, allow_labels=["voice"]),
         VisibilityConfig(enabled=True, allow_labels=["voice"]),
         VisibilityConfig(allow_entity_ids=["light.a"]),
         VisibilityConfig(allow_areas=["kitchen"]),
-        VisibilityConfig(),
     ):
-        assert config.allowlist_active is wire_has_allowlist_dimensions(
-            config.to_wire()
-        )
+        assert config.allowlist_active is True
     assert VisibilityConfig().allowlist_active is False

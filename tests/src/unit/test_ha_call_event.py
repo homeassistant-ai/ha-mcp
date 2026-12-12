@@ -529,6 +529,7 @@ async def test_a_refused_connection_is_an_error_not_a_partial_success(
     assert "Check Home Assistant connection" in error_of(exc_info)["suggestions"]
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_that_lost_call_event_falls_back_to_cores_fire(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:

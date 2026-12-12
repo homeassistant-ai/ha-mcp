@@ -130,6 +130,17 @@
       "title": "HA-MCP 處理程序內伺服器啟動失敗",
       "description": "無法在 Home Assistant 內啟動 HA-MCP 處理程序內伺服器：\n\n{detail}\n\n請檢查 Home Assistant 記錄檔，然後重新載入整合（或修正根本問題並重新載入）以重試。"
     },
+    "server_restart_needed": {
+      "title": "重新啟動 Home Assistant 以啟動 HA-MCP 行內伺服器",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "是否要重新啟動 Home Assistant？",
+            "description": "{detail}\n\n按一下 **提交** 以立即重新啟動。"
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "無法安裝 HA-MCP 處理程序內伺服器套件",
       "fix_flow": {

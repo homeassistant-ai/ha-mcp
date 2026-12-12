@@ -7,12 +7,12 @@ real pages (``_core_release_pages``).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from homeassistant.components import update as update_component
 from homeassistant.components.update import UpdateEntityFeature
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -23,12 +23,13 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp import update_check
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.helpers import core_error_message
+from ha_mcp.tools.update_release_notes import MAX_RELEASE_NOTES_LENGTH
 
 from ._client_spies import sent_messages
-from ._command_faults import pooled_socket
-from ._component_frames import dropped
 from ._core_release_pages import (
+    BLOG_202610,
     BLOG_202611,
+    BREAKING_CHANGES_202611,
     RELEASES,
     blog_page,
     listing,
@@ -50,6 +51,7 @@ from ._tools_updates_core import (
 )
 from ._tools_updates_core import web as web
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 RELEASE_URL = "https://github.com/owner/repo/releases/tag/v1.0.0"
 RAW = "https://raw.githubusercontent.com/owner/repo/v1.0.0/"
 
@@ -108,21 +110,15 @@ class TestReleaseNotes:
         notes: str | None,
         has_warning: bool,
     ) -> None:
-        """Core 2026.12 answers an object: its notes must come back as text, and
-        its translated warnings must survive the GitHub fallback for notes."""
-        if has_warning and (MAJOR_VERSION, MINOR_VERSION) < (2026, 12):
-            pytest.skip("Core added update messages in 2026.12")
+        """Core answers an object: its notes must come back as text, and its
+        translated warnings must survive the GitHub fallback for notes."""
 
         class FirmwareUpdate(SoftwareUpdate):
             @property
             def release_notes_messages(self) -> tuple[Any, ...]:
                 if not has_warning:
                     return ()
-                warning = getattr(
-                    update_component, "RELEASE_NOTES_MESSAGE_DO_NOT_INTERRUPT", None
-                )
-                assert warning is not None
-                return (warning,)
+                return (update_component.RELEASE_NOTES_MESSAGE_DO_NOT_INTERRUPT,)
 
         github = "https://api.github.com/repos/owner/repo/releases/tags/v1.0.0"
         web.serve(github, json={"body": "Published changelog"})
@@ -139,6 +135,7 @@ class TestReleaseNotes:
                 "websocket",
             )
             assert web.requested == []
+            assert not [w for w in result.get("warnings", []) if "release_notes" in w]
         else:
             assert (result["release_notes"], result["release_notes_source"]) == (
                 "Published changelog",
@@ -151,6 +148,113 @@ class TestReleaseNotes:
             assert message["message"]
         else:
             assert "release_notes_messages" not in result
+
+    @pytest.mark.parametrize("source", ["websocket", "github_api"])
+    async def test_a_whole_changelog_comes_in_pages_that_each_fit_one_tool_result(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        web: Web,
+        source: str,
+    ) -> None:
+        """#3301: an app's whole changelog came back in release_notes, more
+        than a client accepts as one tool result; cut to its head instead, the
+        older releases could not be read at all."""
+        changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        assert len(changelog) > MAX_RELEASE_NOTES_LENGTH
+        from_core = source == "websocket"
+        web.serve(
+            "https://api.github.com/repos/owner/repo/releases/tags/v1.0.0",
+            json={"body": changelog},
+        )
+        entity = SoftwareUpdate(
+            "update.thing",
+            features=UpdateEntityFeature.RELEASE_NOTES
+            if from_core
+            else UpdateEntityFeature(0),
+            notes=changelog if from_core else None,
+            release_url=RELEASE_URL,
+        )
+
+        result = await get_update(hass, core_client, entity)
+        assert [w for w in result["warnings"] if f"of {len(changelog):,}." in w]
+        pages = []
+        for _ in range(len(changelog) // MAX_RELEASE_NOTES_LENGTH + 1):
+            assert result["release_notes_source"] == source
+            assert len(result["release_notes"]) <= MAX_RELEASE_NOTES_LENGTH
+            pages.append(result["release_notes"])
+            offset = result.get("release_notes_next_offset")
+            if offset is None:
+                break
+            assert [
+                w for w in result["warnings"] if f"release_notes_offset={offset}" in w
+            ]
+            result = await manage_updates(
+                core_client,
+                action="get",
+                entity_ids=[entity.entity_id],
+                release_notes_offset=offset,
+            )
+        else:
+            pytest.fail("release_notes_next_offset never reached the end")
+
+        assert "".join(pages) == changelog
+
+    async def test_notes_as_long_as_one_page_come_back_whole_without_a_warning(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """Notes of exactly the page size are the whole notes, not a cut."""
+        notes = "x" * MAX_RELEASE_NOTES_LENGTH
+        entity = SoftwareUpdate(
+            "update.thing", features=UpdateEntityFeature.RELEASE_NOTES, notes=notes
+        )
+
+        result = await get_update(hass, core_client, entity)
+
+        assert result["release_notes"] == notes
+        assert "release_notes_next_offset" not in result
+        assert not [w for w in result.get("warnings", []) if "release_notes" in w]
+
+    async def test_notes_one_character_longer_than_a_page_come_in_two_pages(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """One character over the page size is already more than one page."""
+        entity = SoftwareUpdate(
+            "update.thing",
+            features=UpdateEntityFeature.RELEASE_NOTES,
+            notes="x" * (MAX_RELEASE_NOTES_LENGTH + 1),
+        )
+
+        result = await get_update(hass, core_client, entity)
+
+        assert len(result["release_notes"]) == MAX_RELEASE_NOTES_LENGTH
+        assert result["release_notes_next_offset"] == MAX_RELEASE_NOTES_LENGTH
+
+    async def test_an_offset_past_the_end_of_cores_notes_does_not_read_github(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
+    ) -> None:
+        """The empty page past the end is still Core's notes, not a reason to
+        return a GitHub release in their place."""
+        entity = SoftwareUpdate(
+            "update.thing",
+            features=UpdateEntityFeature.RELEASE_NOTES,
+            notes="Faster startup",
+            release_url=RELEASE_URL,
+        )
+        await set_up_updates(hass, entity)
+
+        result = await manage_updates(
+            core_client,
+            action="get",
+            entity_ids=[entity.entity_id],
+            release_notes_offset=100,
+        )
+
+        assert (result["release_notes"], result["release_notes_source"]) == (
+            "",
+            "websocket",
+        )
+        assert web.requested == []
 
     async def test_an_update_core_has_no_notes_for_gets_its_github_release(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
@@ -171,12 +275,10 @@ class TestReleaseNotes:
             "github_api",
         )
 
-    async def test_a_language_reaches_core_or_is_dropped_with_a_warning(
+    async def test_release_notes_forward_the_requested_language(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
-        """Core 2026.12 takes ``language`` for its messages; an older Core
-        refuses the field, so the notes are read again without it and the
-        caller is told the language was not used."""
+        """The release notes request forwards the caller's language to Core."""
         entity = SoftwareUpdate(
             "update.firmware",
             features=UpdateEntityFeature.RELEASE_NOTES,
@@ -198,42 +300,7 @@ class TestReleaseNotes:
             for c in sent.call_args_list
             if c.args[0]["type"] == "update/release_notes"
         ]
-        assert requests[0]["language"] == "de"
-        dropped = any("takes no language" in w for w in result.get("warnings", []))
-        if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12):
-            assert (len(requests), dropped) == (1, False)
-        else:
-            assert (len(requests), dropped) == (2, True)
-            assert "language" not in requests[1]
-
-    @pytest.mark.skipif(
-        (MAJOR_VERSION, MINOR_VERSION) >= (2026, 12),
-        reason="Core takes the language since 2026.12",
-    )
-    async def test_a_refused_language_is_reported_when_the_second_read_is_lost(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
-    ) -> None:
-        """Core refused the language; losing the read without it must not
-        hide that from the caller."""
-        entity = SoftwareUpdate(
-            "update.firmware",
-            features=UpdateEntityFeature.RELEASE_NOTES,
-            notes="Faster startup",
-        )
-        await set_up_updates(hass, entity)
-
-        # Core refuses the first read by its schema; only the second reaches
-        # the handler, where the client loses its connection.
-        socket = await pooled_socket(core_client)
-        with dropped(hass, "update/release_notes", socket):
-            result = await manage_updates(
-                core_client,
-                action="get",
-                entity_ids=[entity.entity_id],
-                language="de",
-            )
-
-        assert any("takes no language" in w for w in result.get("warnings", []))
+        assert [request["language"] for request in requests] == ["de"]
 
     async def test_hint_links_the_release_when_no_changelog_file_exists(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
@@ -456,6 +523,41 @@ class TestCoreReleaseAnalysis:
         assert (notes["version"], notes["source_url"]) == ("2026.11.0", BLOG_202611)
         assert notes["content"].startswith("2026.11: Placeholder title")
         assert "Example Hub" in notes["content"]
+        assert not [
+            w for w in result.get("warnings", []) if "multi_version_release_notes" in w
+        ]
+
+    @pytest.mark.parametrize("core_versions", [("2026.9.3", "2026.11.0")])
+    async def test_the_release_posts_share_one_release_notes_length(
+        self,
+        hass: HomeAssistant,
+        hassio_updates: Supervisor,
+        core_client: HomeAssistantClient,
+        web: Web,
+    ) -> None:
+        """#3301: each post went out whole, and the blog posts run past the limit."""
+        web.listings[RELEASES] = [
+            *listing("2026.11.0", "2026.10.4", "2026.10.0"),
+            patch_release("2026.9.3"),
+        ]
+        long_post = blog_page(
+            BREAKING_CHANGES_202611 + "<p>" + "Placeholder sentence. " * 2000 + "</p>"
+        )
+        web.serve(BLOG_202610, text=long_post)
+        web.serve(BLOG_202611, text=long_post)
+
+        result = await core_analysis(core_client)
+
+        notes = result["multi_version_release_notes"]
+        assert [n["version"] for n in notes] == ["2026.10.0", "2026.11.0"]
+        assert sum(len(n["content"]) for n in notes) <= MAX_RELEASE_NOTES_LENGTH
+        for note in notes:
+            assert note["content"].startswith("2026.11: Placeholder title")
+            assert [
+                w
+                for w in result["warnings"]
+                if note["version"] in w and note["source_url"] in w
+            ]
 
     @pytest.mark.parametrize("core_versions", [("2026.10.0", "2026.10.2")])
     async def test_only_stable_releases_inside_the_range_are_checked(

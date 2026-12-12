@@ -4,11 +4,13 @@ Enable/disable, add (config flow), update options (options flow) and
 reconfigure are mutually exclusive. The tool runs on the server's own client
 against a real ``hass``; the flows are a test integration's own, run by Core's
 flow managers, and every refusal below comes before Core is asked anything.
+Flows run on both routes: Core's own flow tools through the component, and
+Core's REST flow endpoints without it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -18,13 +20,12 @@ from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntry,
     ConfigEntryDisabler,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -41,7 +42,9 @@ from ._mock_flow_integration import answer_translations, open_flow_ids
 from ._tool_errors import rejected_call_body
 
 DOMAIN = "routed_flow"
-MAC = "AA:BB:CC:DD:EE:FF"
+_OPTIONS = vol.Schema(
+    {vol.Optional("scan_interval"): int, vol.Optional("name_prefix"): str}
+)
 
 
 class _Options(OptionsFlow):
@@ -51,7 +54,10 @@ class _Options(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         return self.async_show_form(
-            step_id="init", data_schema=vol.Schema({vol.Optional("scan_interval"): int})
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                _OPTIONS, self.config_entry.options
+            ),
         )
 
 
@@ -70,8 +76,14 @@ class _Flow(ConfigFlow):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        entry = self._get_reconfigure_entry()
+        if user_input is not None:
+            return self.async_update_reload_and_abort(entry, data_updates=user_input)
         return self.async_show_form(
-            step_id="reconfigure", data_schema=vol.Schema({vol.Required("host"): str})
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required("host"): str}), entry.data
+            ),
         )
 
     @staticmethod
@@ -81,10 +93,12 @@ class _Flow(ConfigFlow):
 
 
 @pytest.fixture
-def tools(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> Iterator[IntegrationTools]:
-    """The tool on an integration with a setup, an options and a reconfigure flow."""
+async def integration(hass: HomeAssistant) -> AsyncIterator[None]:
+    """An integration with a setup, an options and a reconfigure flow, whose
+    entries set up and unload; Core serves its config API and (``llm``) its
+    own flow tools."""
+    for domain in ("config", "llm"):
+        assert await async_setup_component(hass, domain, {})
     mock_integration(
         hass,
         MockModule(
@@ -96,14 +110,41 @@ def tools(
     mock_platform(hass, f"{DOMAIN}.config_flow")
     answer_translations(hass)
     with mock_config_flow(DOMAIN, _Flow):
-        yield IntegrationTools(core_client)
+        yield
 
 
 @pytest.fixture
-async def entry(hass: HomeAssistant, tools: IntegrationTools) -> MockConfigEntry:
-    assert await async_setup_component(hass, "config", {})
-    added = MockConfigEntry(domain=DOMAIN, title="Hub")
+def tools(core_client: HomeAssistantClient, integration: None) -> IntegrationTools:
+    """The tool without the component."""
+    return IntegrationTools(core_client)
+
+
+@pytest.fixture
+def both_tools(flow_client: HomeAssistantClient, integration: None) -> IntegrationTools:
+    """The tool with the component and without it."""
+    return IntegrationTools(flow_client)
+
+
+@pytest.fixture
+def component_tools(
+    component_core_client: HomeAssistantClient, integration: None
+) -> IntegrationTools:
+    """The tool with the component."""
+    return IntegrationTools(component_core_client)
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, integration: None) -> MockConfigEntry:
+    """A loaded entry with no device, entity or unique_id (Core's own flow
+    tool edits only a loaded entry's options)."""
+    added = MockConfigEntry(
+        domain=DOMAIN,
+        title="Hub",
+        data={"host": "192.0.2.1"},
+        options={"scan_interval": 10, "name_prefix": "hub"},
+    )
     added.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(added.entry_id)
     return added
 
 
@@ -180,27 +221,6 @@ async def test_a_call_naming_no_mode_is_refused(tools: IntegrationTools) -> None
     await _refused(tools.ha_set_integration(), "Nothing to do")
 
 
-async def test_identity_guards_are_refused_outside_reconfigure(
-    hass: HomeAssistant,
-    tools: IntegrationTools,
-    entry: MockConfigEntry,
-    writes: dict[str, Mock],
-) -> None:
-    """The identity guards must not ride an unguarded options update."""
-    body = await _refused(
-        tools.ha_set_integration(
-            entry_id=entry.entry_id,
-            config={"scan_interval": 30},
-            expected_device_id="device-1",
-        ),
-        "reconfigure",
-    )
-
-    assert body["rejected_parameters"] == ["expected_device_id"]
-    _assert_nothing_started(hass, writes)
-    assert dict(entry.options) == {}
-
-
 async def test_set_integration_has_explicit_safety_annotations(
     tools: IntegrationTools,
 ) -> None:
@@ -215,51 +235,74 @@ async def test_set_integration_has_explicit_safety_annotations(
 # --- each mode reaches its own flow ------------------------------------------------
 
 
-async def test_a_domain_with_config_adds_the_integration(
-    hass: HomeAssistant, tools: IntegrationTools, entry: MockConfigEntry
+async def test_a_domain_with_config_adds_the_integration_in_one_call(
+    hass: HomeAssistant, both_tools: IntegrationTools, entry: MockConfigEntry
 ) -> None:
-    result = await tools.ha_set_integration(domain=DOMAIN, config={"name": "Office"})
+    result = await both_tools.ha_set_integration(
+        domain=DOMAIN, config={"name": "Office"}
+    )
 
-    assert result["success"] is True
-    titles = [e.title for e in hass.config_entries.async_entries(DOMAIN)]
-    assert sorted(titles) == ["Hub", "Office"]
+    created = hass.config_entries.async_get_entry(result["entry_id"])
+    assert created is not None
+    assert (created.title, result["step"]["type"]) == ("Office", "create_entry")
+
+
+async def test_a_setup_runs_step_by_step_on_the_flow_id_it_returns(
+    hass: HomeAssistant, both_tools: IntegrationTools, entry: MockConfigEntry
+) -> None:
+    opened = await both_tools.ha_set_integration(domain=DOMAIN)
+    assert opened["step"]["step_id"] == "user"
+    assert [f["flow_id"] for f in hass.config_entries.flow.async_progress()] == [
+        opened["flow_id"]
+    ]
+
+    result = await both_tools.ha_set_integration(
+        domain=DOMAIN, flow_id=opened["flow_id"], config={"name": "Office"}
+    )
+
+    created = hass.config_entries.async_get_entry(result["entry_id"])
+    assert created is not None
+    assert created.title == "Office"
+    assert hass.config_entries.flow.async_progress() == []
 
 
 async def test_an_entry_id_alone_opens_its_options_form(
-    hass: HomeAssistant, tools: IntegrationTools, entry: MockConfigEntry
+    hass: HomeAssistant, both_tools: IntegrationTools, entry: MockConfigEntry
 ) -> None:
-    result = await tools.ha_set_integration(entry_id=entry.entry_id)
+    result = await both_tools.ha_set_integration(entry_id=entry.entry_id)
 
     assert [f["flow_id"] for f in hass.config_entries.options.async_progress()] == [
         result["flow_id"]
     ]
-    assert dict(entry.options) == {}
+    assert dict(entry.options) == {"scan_interval": 10, "name_prefix": "hub"}
 
 
-async def test_an_entry_id_with_config_saves_its_options(
-    tools: IntegrationTools, entry: MockConfigEntry
+async def test_an_options_edit_of_one_field_keeps_the_others(
+    both_tools: IntegrationTools, entry: MockConfigEntry
 ) -> None:
-    await tools.ha_set_integration(
+    """Core stores what the answer carries, so the fields the caller leaves
+    out go back as the form shows them."""
+    await both_tools.ha_set_integration(
         entry_id=entry.entry_id, config={"scan_interval": 30}
     )
 
-    assert dict(entry.options) == {"scan_interval": 30}
+    assert dict(entry.options) == {"scan_interval": 30, "name_prefix": "hub"}
 
 
 @pytest.mark.parametrize("reconfigure", [False, True], ids=["options", "reconfigure"])
 async def test_abort_ends_the_flow_the_tool_opened(
     hass: HomeAssistant,
-    tools: IntegrationTools,
-    identified_entry: MockConfigEntry,
+    both_tools: IntegrationTools,
+    entry: MockConfigEntry,
     reconfigure: bool,
 ) -> None:
-    opened = await tools.ha_set_integration(
-        entry_id=identified_entry.entry_id, reconfigure=reconfigure
+    opened = await both_tools.ha_set_integration(
+        entry_id=entry.entry_id, reconfigure=reconfigure
     )
     assert open_flow_ids(hass) == [opened["flow_id"]]
 
-    await tools.ha_set_integration(
-        entry_id=identified_entry.entry_id,
+    await both_tools.ha_set_integration(
+        entry_id=entry.entry_id,
         reconfigure=reconfigure,
         flow_id=opened["flow_id"],
         abort=True,
@@ -268,44 +311,13 @@ async def test_abort_ends_the_flow_the_tool_opened(
     assert open_flow_ids(hass) == []
 
 
-@pytest.fixture
-def identified_entry(
-    entry: MockConfigEntry,
-    device_registry: dr.DeviceRegistry,
-    entity_registry: er.EntityRegistry,
-) -> MockConfigEntry:
-    """The entry with a device that reports ``MAC`` and one entity on it."""
-    device = device_registry.async_get_or_create(
-        config_entry_id=entry.entry_id,
-        connections={(dr.CONNECTION_NETWORK_MAC, MAC)},
-    )
-    entity_registry.async_get_or_create(
-        "switch",
-        DOMAIN,
-        "relay",
-        config_entry=entry,
-        device_id=device.id,
-        suggested_object_id="relay",
-    )
-    return entry
-
-
-async def test_reconfigure_opens_the_reconfigure_form_when_the_identity_holds(
-    hass: HomeAssistant,
-    tools: IntegrationTools,
-    identified_entry: MockConfigEntry,
-    device_registry: dr.DeviceRegistry,
+async def test_reconfigure_opens_the_reconfigure_form_of_an_entry_without_identity(
+    hass: HomeAssistant, both_tools: IntegrationTools, entry: MockConfigEntry
 ) -> None:
-    device = dr.async_entries_for_config_entry(
-        device_registry, identified_entry.entry_id
-    )[0]
-
-    result = await tools.ha_set_integration(
-        entry_id=identified_entry.entry_id,
-        reconfigure=True,
-        expected_device_id=device.id,
-        expected_mac=MAC,
-        expected_entity_ids=["switch.relay"],
+    """An entry with no device, entity or unique_id is reconfigured by its
+    entry_id alone, as Core's own flow tool does."""
+    result = await both_tools.ha_set_integration(
+        entry_id=entry.entry_id, reconfigure=True
     )
 
     flows = hass.config_entries.flow.async_progress()
@@ -315,19 +327,34 @@ async def test_reconfigure_opens_the_reconfigure_form_when_the_identity_holds(
     assert hass.config_entries.options.async_progress() == []
 
 
-async def test_reconfigure_of_an_entry_without_that_identity_opens_no_flow(
-    hass: HomeAssistant, tools: IntegrationTools, identified_entry: MockConfigEntry
+@pytest.mark.parametrize(
+    ("host", "updated"), [("192.0.2.9", True), ("192.0.2.1", False)]
+)
+async def test_a_finished_reconfigure_reports_the_entrys_state_and_whether_it_changed(
+    hass: HomeAssistant,
+    component_tools: IntegrationTools,
+    entry: MockConfigEntry,
+    host: str,
+    updated: bool,
 ) -> None:
-    body = await rejected_call_body(
-        tools.ha_set_integration(
-            entry_id=identified_entry.entry_id,
-            reconfigure=True,
-            expected_device_id="another-device",
-        )
+    """Core reloads the entry after the commit; a resubmit of the stored
+    values changes nothing. The component reads the entry in process."""
+    opened = await component_tools.ha_set_integration(
+        entry_id=entry.entry_id, reconfigure=True
     )
 
-    assert "device_id" in body["error"]["message"]
-    assert open_flow_ids(hass) == []
+    result = await component_tools.ha_set_integration(
+        entry_id=entry.entry_id,
+        reconfigure=True,
+        flow_id=opened["flow_id"],
+        config={"host": host},
+    )
+
+    assert result["step"]["type"] == "abort"
+    assert result["entry_updated"] is updated
+    assert result["entry_state"] == ConfigEntryState.LOADED.value
+    assert entry.data["host"] == host
+    assert hass.config_entries.flow.async_progress() == []
 
 
 # --- enable / disable ------------------------------------------------------------
@@ -337,7 +364,6 @@ async def test_disabling_an_entry_marks_it_disabled_by_the_user(
     hass: HomeAssistant, tools: IntegrationTools, entry: MockConfigEntry
 ) -> None:
     """Core unloads the loaded entry, so no restart is needed."""
-    assert await hass.config_entries.async_setup(entry.entry_id)
 
     result = await tools.ha_set_integration(entry_id=entry.entry_id, enabled=False)
 
@@ -350,7 +376,6 @@ async def test_disabling_an_entry_marks_it_disabled_by_the_user(
 async def test_enabling_an_entry_clears_its_disabled_by(
     hass: HomeAssistant, tools: IntegrationTools
 ) -> None:
-    assert await async_setup_component(hass, "config", {})
     disabled = MockConfigEntry(domain=DOMAIN, disabled_by=ConfigEntryDisabler.USER)
     disabled.add_to_hass(hass)
 

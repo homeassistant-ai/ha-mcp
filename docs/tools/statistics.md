@@ -11,9 +11,9 @@ The stored unit can differ from the output unit.
 
 `unit_source="recorder_metadata"` identifies a resolved unit. Missing or
 unavailable metadata leaves the output unit null with `unit_source="unknown"`,
-a `unit_reason`, and a warning. Metadata reporting a genuinely unitless
-statistic is distinguished by `unit_reason="statistics_are_unitless"`.
-Current entity attributes are never silently substituted for recorder metadata.
+a `unit_reason`, and a warning. Metadata that reports a truly unitless
+statistic is marked with `unit_reason="statistics_are_unitless"`.
+The tool never silently substitutes current entity attributes for recorder metadata.
 Metadata is independent of pagination, including empty pages. Core's row fields,
 including interval end timestamps, are preserved.
 
@@ -22,7 +22,7 @@ To discover the statistics configured in the Energy Dashboard, call
 `statistics_metadata` lists the referenced source, device, cost, and rate
 statistics and their metadata. Missing references have explicit reasons.
 This inspection does not change preferences or their configuration hashes.
-Pass a returned statistic ID to `ha_get_history` to retrieve its readings.
+Pass a returned statistic ID to `ha_get_history` to get its readings.
 
 Neither path requires the custom component. Both use the running Core's native
 recorder API, including Core's handling of statistics without a current entity.
@@ -34,7 +34,7 @@ The default follows Core's display conversion. Explicit units are described belo
 the running Core's contract when the component supports discovery. Descriptions
 are marked complete only when strict serialization succeeds, including nested
 validators; unsupported callables produce an explicit incomplete-description warning. Discovery failures preserve the read
-result and produce a top-level warning; energy dry runs still invoke the
+result and produce a top-level warning; energy dry runs still call the
 actual registered save schema. Without the capability, previews explicitly
 report `proposal_validation.status="unavailable"` and `partial=True`.
 
@@ -60,9 +60,9 @@ from percent. `core_options` passes additional native recorder options, such as
 `{"units": {"energy": "MWh"}}`. It cannot override the tool's controlled
 query fields. Explicit-unit labels use Core's converter through the component;
 without it, values are preserved and explicitly requested classes remain unknown.
-Unrequested classes retain their native display-unit labels. Core parameter
-rejections retain Core's message and are reported as invalid parameters, rather
-than as recorder service failures.
+Unrequested classes keep their native display-unit labels. When Core rejects a
+parameter, the tool keeps Core's message and reports an invalid parameter, not
+a recorder service failure.
 
 History rows rename only the compact keys Core actually returns, once:
 
@@ -92,5 +92,5 @@ On an unconfigured installation without the component, `config` is empty
 instead of fabricated defaults; use its full `config_hash` for the first save.
 
 Energy `current_state_validation` and `post_save_validation` preserve native
-semantic validation results. These checks concern persisted state, whereas
-proposal validation checks the save schema without writing.
+semantic validation results. These checks cover persisted state. Proposal
+validation checks the save schema without writing.

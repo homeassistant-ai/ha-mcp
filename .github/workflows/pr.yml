@@ -23,7 +23,7 @@ env:
   PYTHON_VERSION: "3.14"
   UV_CACHE_DIR: /tmp/.uv-cache
   # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.11.3"
+  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.12.2"
   # Disable Testcontainers' Ryuk reaper: it has been reported to leave
   # zombie containers on GHA runners (see #366, Ilya0527 2026-05-18).
   # The E2E fixture in tests/src/e2e/conftest.py relies instead on the
@@ -266,6 +266,10 @@ jobs:
       uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
       with:
         category: integration
+        # A fork has issues off and no topics. HACS skips these repository
+        # settings checks for a pull request from a fork, but not when the
+        # workflow runs in the fork itself.
+        ignore: ${{ github.event.repository.fork && 'archived description issues topics' || '' }}
 
     - name: Hassfest
       if: success() || failure()
@@ -278,10 +282,10 @@ jobs:
       # job's container image tag (group "uv"), so both move in one Renovate
       # PR and cannot drift apart.
       if: success() || failure()
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
-        version: "0.13.9"
+        version: "0.13.11"
 
     - name: Set up Python
       if: success() || failure()
@@ -319,7 +323,7 @@ jobs:
       # forever while it checked nothing.
       run: |
         minimum=$(python3 -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')
-        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]
+        [[ "$minimum" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+(b[0-9]+)?$ ]]
         failed=0
         image="${HA_IMAGE_GHCR##*:}"
         for ha_version in "$image" "$minimum"; do
@@ -348,20 +352,48 @@ jobs:
       if: success() || failure()
       run: uv run ruff check src/ tests/ custom_components/ homeassistant-addon/ homeassistant-addon-webhook-proxy/ homeassistant-addon-webhook-proxy-dev/ scripts/
 
+    # The commit the changes are compared with. A pull request is checked out
+    # as the merge commit GitHub built for the event; its first parent is the
+    # base that was merged. The branch tip can move on before a job or a
+    # re-run starts, and comparing with it would report entries it lowered
+    # since. The shallow checkout hides the parents from rev-parse, but the
+    # commit object still names them. A manual run, as on a contributor's
+    # fork, compares with the commit where the branch left upstream master,
+    # so it checks what a pull request from the branch would.
+    - name: Find the base commit
+      id: base
+      if: success() || failure()
+      env:
+        BASE_REF: ${{ github.base_ref }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if [ -n "$BASE_REF" ]; then
+          parents=$(git cat-file -p HEAD | sed -n '/^$/q; s/^parent //p')
+          if [ "$(echo "$parents" | wc -l)" -ne 2 ]; then
+            echo "::error::HEAD is not the pull request merge commit"
+            exit 1
+          fi
+          base_sha=$(echo "$parents" | head -n 1)
+        else
+          base_sha=$(gh api "repos/homeassistant-ai/ha-mcp/compare/master...${GITHUB_SHA}" --jq .merge_base_commit.sha)
+        fi
+        git fetch --depth=1 origin "$base_sha"
+        echo "sha=$base_sha" >> "$GITHUB_OUTPUT"
+
     - name: Run ruff format check on changed Python files
       if: success() || failure()
+      env:
+        BASE_SHA: ${{ steps.base.outputs.sha }}
       run: |
         # Changed-files-only gate per the maintainer call on issue #1318:
         # new edits must be formatted; pre-existing format-debt on
         # untouched files stays grandfathered. Avoids the disruption of a
         # repo-wide sweep while still preventing fresh debt from landing.
-        if [ -z "${GITHUB_BASE_REF}" ]; then
-          echo "::notice::no PR base ref (workflow_dispatch) - the ruff format check did not run"
-          exit 0
+        if [ -z "$BASE_SHA" ]; then
+          echo "::error::no base commit to compare with"
+          exit 1
         fi
-        git fetch --depth=1 origin "${GITHUB_BASE_REF}"
-        base_sha=$(git rev-parse "origin/${GITHUB_BASE_REF}")
-        changed_py=$(git diff --name-only --diff-filter=ACMR "${base_sha}" -- '*.py')
+        changed_py=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA" -- '*.py')
         if [ -z "$changed_py" ]; then
           echo "::notice::no Python files changed - the ruff format check did not run"
           exit 0
@@ -406,33 +438,21 @@ jobs:
     # plain files: a hand edit could raise an entry or list a new copy and
     # every other check would pass. --base also checks the files against the
     # baselines sync-ratchet-baselines.yml would write from the base, since a
-    # pull request does not lower them itself. A pull request is checked out
-    # as the merge commit GitHub built for the event; its first parent is the
-    # base that was merged. The branch tip can move on before a job or a
-    # re-run starts, and comparing with it would report entries it lowered
-    # since. The shallow checkout hides the parents from rev-parse, but the
-    # commit object still names them.
+    # pull request does not lower them itself.
     - name: Check the ratchet baselines and files against the base
       if: success() || failure()
       env:
-        BASE_REF: ${{ github.base_ref }}
+        BASE_SHA: ${{ steps.base.outputs.sha }}
       run: |
-        if [ -z "$BASE_REF" ]; then
-          echo "not a pull request - no base branch to compare with"
-          exit 0
-        fi
-        parents=$(git cat-file -p HEAD | sed -n '/^$/q; s/^parent //p')
-        if [ "$(echo "$parents" | wc -l)" -ne 2 ]; then
-          echo "::error::HEAD is not the pull request merge commit"
+        if [ -z "$BASE_SHA" ]; then
+          echo "::error::no base commit to compare with"
           exit 1
         fi
-        base_sha=$(echo "$parents" | head -n 1)
-        git fetch --depth=1 origin "$base_sha"
         status=0
-        uv run python scripts/module_size_ratchet.py --base "$base_sha" || status=1
-        uv run python scripts/duplicate_code_ratchet.py --base "$base_sha" || status=1
+        uv run python scripts/module_size_ratchet.py --base "$BASE_SHA" || status=1
+        uv run python scripts/duplicate_code_ratchet.py --base "$BASE_SHA" || status=1
         # No test is exempted from the real-Core checks (tests/AGENTS.md).
-        uv run python scripts/stand_in_lists_ratchet.py --base "$base_sha" || status=1
+        uv run python scripts/stand_in_lists_ratchet.py --base "$BASE_SHA" || status=1
         # No public name exists only for the tests (tests/AGENTS.md).
         uv run python scripts/test_only_public_names.py || status=1
         exit "$status"
@@ -454,7 +474,7 @@ jobs:
         persist-credentials: false
 
     - name: Setup Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "22"
@@ -490,7 +510,7 @@ jobs:
         shard: ["1/2", "2/2"]
     container:
       # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
-      image: ghcr.io/astral-sh/uv:0.13.9-python3.14-trixie-slim
+      image: ghcr.io/astral-sh/uv:0.13.13-python3.14-trixie-slim
     # Bumped 5 → 8 for the issue #2027 regression tests, which spawn real
     # subprocesses — including a full stdio server session — costing tens
     # of seconds on a slow runner. 8 → 10 after #2360: pytest alone is ~3.6
@@ -525,12 +545,14 @@ jobs:
         submodules: true
 
     - name: Set up Node.js
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "24"
         cache: npm
-        cache-dependency-path: tests/js/package-lock.json
+        cache-dependency-path: |
+          tests/js/package-lock.json
+          tests/zwave_mock/package-lock.json
 
     - name: Install Python dependencies
       run: uv sync --all-extras --dev
@@ -540,6 +562,10 @@ jobs:
       # discipline as uv.lock on the Python side. setup-node caches npm's
       # download cache; node_modules is intentionally recreated by npm ci.
       run: cd tests/js && corepack npm ci
+
+    - name: Install the Z-Wave mock's packages (zwave-js)
+      # The dev environment's joining Z-Wave mock runs under Node in its unit tests.
+      run: cd tests/zwave_mock && npm ci --no-audit --no-fund
 
     - name: Run unit tests
       # xdist's `auto` counts physical cores (2 on the hosted runner);
@@ -634,7 +660,7 @@ jobs:
         shard: ["1/2", "2/2"]
     container:
       # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
-      image: ghcr.io/astral-sh/uv:0.13.9-python3.14-trixie-slim
+      image: ghcr.io/astral-sh/uv:0.13.13-python3.14-trixie-slim
     timeout-minutes: 15
 
     steps:
@@ -716,16 +742,22 @@ jobs:
 
     - name: Set up Node.js
       if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         # Corepack is bundled only through Node 24; `corepack npm ci` enforces packageManager.
         node-version: "24"
         cache: npm
-        cache-dependency-path: tests/js/package-lock.json
+        cache-dependency-path: |
+          tests/js/package-lock.json
+          tests/zwave_mock/package-lock.json
 
     - name: Install JS test dependencies (jsdom, esbuild)
       if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
       run: cd tests/js && corepack npm ci
+
+    - name: Install the Z-Wave mock's packages (zwave-js)
+      if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
+      run: cd tests/zwave_mock && npm ci --no-audit --no-fund
 
     # --no-sync throughout: a plain `uv run` re-syncs the venv to the lock and
     # would quietly test the stable Core again.
@@ -796,10 +828,10 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
-        version: "0.13.9"
+        version: "0.13.11"
 
     - name: Set up Python
       run: uv python install ${{ env.PYTHON_VERSION }}
@@ -905,10 +937,10 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
-        version: "0.13.9"
+        version: "0.13.11"
 
     - name: Set up Python
       run: uv python install ${{ env.PYTHON_VERSION }}
@@ -1017,10 +1049,10 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
-        version: "0.13.9"
+        version: "0.13.11"
 
     - name: Set up Python
       run: uv python install ${{ env.PYTHON_VERSION }}
@@ -1097,10 +1129,10 @@ jobs:
         cache-binary: true
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
-        version: "0.13.9"
+        version: "0.13.11"
 
     - name: Set up Python
       run: uv python install ${{ env.PYTHON_VERSION }}

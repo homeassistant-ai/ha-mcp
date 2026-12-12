@@ -130,6 +130,17 @@
       "title": "La en-proceza servilo de HA-MCP ne sukcesis starti",
       "description": "La en-proceza servilo de HA-MCP ne povis esti startigita ene de Home Assistant:\n\n{detail}\n\nKontrolu la protokolojn de Home Assistant, poste reŝarĝu la integradon (aŭ riparu la suban problemon kaj reŝarĝu) por reprovi."
     },
+    "server_restart_needed": {
+      "title": "Rekomencu Home Assistant por starti la enprocezan servilon de HA-MCP",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Rekomenci Home Assistant?",
+            "description": "{detail}\n\nKlaku sur **Sendi** por rekomenci nun."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "La pakaĵo de la en-proceza servilo de HA-MCP ne povis esti instalita",
       "fix_flow": {

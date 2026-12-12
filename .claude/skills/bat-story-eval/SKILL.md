@@ -61,7 +61,7 @@ Skip if `--stories` or `--all-stories` was passed.
 
 ### 0c. Design Custom Stories (at least 1)
 
-Read the diff carefully. Your job is to catch regressions. For each changed code path NOT covered by selected pre-built stories, ask: "could this break something a user would notice?" If yes, design a custom story to test that hypothesis.
+Your job is to catch regressions. For each changed code path NOT covered by selected pre-built stories, ask: "could this break something a user would notice?" If yes, design a custom story to test that hypothesis.
 
 **Guidelines**: Always create at least 1 custom story. Each must test a distinct regression hypothesis — don't create stories that overlap. Stop when you've covered the risky gaps.
 
@@ -291,8 +291,8 @@ don't expose it.)
 ```
 | Story | Agent  | Model            | Quant | Baseline | Target | Trend  | Baseline Tokens | Target Tokens | Delta |
 |-------|--------|------------------|-------|----------|--------|--------|-----------------|---------------|-------|
-| s01   | claude | claude-sonnet-4-6| -     | pass     | pass   | stable | 36,262          | 34,100        | -6%   |
-| s03   | claude | claude-sonnet-4-6| -     | pass     | pass   | stable | 42,000          | 41,500        | -1%   |
+| s01   | claude | <model>          | -     | pass     | pass   | stable | 36,262          | 34,100        | -6%   |
+| s03   | claude | <model>          | -     | pass     | pass   | stable | 42,000          | 41,500        | -1%   |
 ```
 
 ### Custom Story Details

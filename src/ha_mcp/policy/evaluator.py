@@ -2,9 +2,9 @@
 
 import logging
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
 from .model import Policy, Predicate, Rule
@@ -130,6 +130,12 @@ MISSING = object()
 """What ``iter_path_values(..., report_missing=True)`` yields for a dead end."""
 
 
+def _arg_segments(path: str) -> list[str]:
+    """``path``'s segments below ``args``; the leading ``args`` is optional."""
+    parts = path.split(".")
+    return parts[1:] if parts[0] == "args" else parts
+
+
 def iter_path_values(
     args: dict[str, Any], path: str, *, report_missing: bool = False
 ) -> Iterator[Any]:
@@ -153,9 +159,7 @@ def iter_path_values(
     Allow mode needs that: an operation without the constrained field is a
     value the predicate never saw.
     """
-    parts = path.split(".")
-    if parts[0] == "args":
-        parts = parts[1:]
+    parts = _arg_segments(path)
 
     def walk(cur: Any, rest: list[str]) -> Iterator[Any]:
         if not rest:
@@ -376,15 +380,78 @@ def match_rule(
     )
 
 
+class RetiredArgumentRule(Rule):
+    """A rule that gates a call only because it reads ``retired_argument``,
+    which its tool no longer takes (``_retired_argument``)."""
+
+    retired_argument: str
+
+
+def matched_rule_payload(
+    rule: Rule, *, mode: Literal["python", "json"] = "python"
+) -> dict[str, Any]:
+    """The ``matched_rule`` an approval names, with the reason a stale rule
+    gated the call; ``mode`` is each predicate's ``model_dump`` mode."""
+    payload: dict[str, Any] = {
+        "tool_name": rule.tool_name,
+        "when": [p.model_dump(mode=mode) for p in rule.when],
+    }
+    if isinstance(rule, RetiredArgumentRule):
+        payload["reason"] = (
+            f"{rule.tool_name} no longer takes the argument "
+            f"'{rule.retired_argument}' this rule reads, so the rule can never "
+            "match and holds every call of the tool instead; rewrite or remove it"
+        )
+    return payload
+
+
 def find_matching_rule(
-    tool_name: str, args: dict[str, Any], policy: Policy
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
 ) -> Rule | None:
-    """First rule gating this call under a require-approval list, else None."""
+    """First rule gating this call under a require-approval list, else None.
+
+    ``declared`` are the tool's parameter names; with them a rule on an
+    argument the tool no longer takes gates every call no rule matches
+    (``_retired_argument``), as a ``RetiredArgumentRule`` with no remember
+    window: that window was set for the calls it used to match, not for every
+    call.
+    """
     if policy.rule_effect != "require_approval":
         return None
     for rule in policy.rules:
         if match_rule(rule, tool_name, args):
             return rule
+    if declared is not None:
+        for rule in policy.rules:
+            if argument := _retired_argument(rule, tool_name, declared):
+                return RetiredArgumentRule(
+                    tool_name=rule.tool_name,
+                    when=rule.when,
+                    retired_argument=argument,
+                )
+    return None
+
+
+def _retired_argument(
+    rule: Rule, tool_name: str, declared: Collection[str]
+) -> str | None:
+    """The argument a rule scoped to ``tool_name`` reads but the tool does not declare.
+
+    Such a rule was written for a parameter the tool has since dropped or
+    renamed, and can never match again. Under a require-approval list it gates
+    every call instead (fail closed), and when no other rule matches the
+    approval names it, so the operator learns the rule needs rewriting. A ``*`` rule and a path starting
+    at a wildcard or at ``args`` itself name no argument of one tool.
+    """
+    if rule.tool_name != tool_name:
+        return None
+    for predicate in rule.when:
+        parts = _arg_segments(predicate.path)
+        if parts and parts[0] not in ("*", KEYS_SEGMENT, *declared):
+            return parts[0]
     return None
 
 
@@ -407,9 +474,7 @@ def _predicate_reaches_operations(path: str) -> bool:
     into the list. Any other concrete first segment (e.g. ``selector``) can
     only ever address selector-inspectable fields and is precisely excluded.
     """
-    parts = path.split(".")
-    if parts and parts[0] == "args":
-        parts = parts[1:]
+    parts = _arg_segments(path)
     if not parts:
         return False
     if parts[0] == "operations":
@@ -431,8 +496,7 @@ def _rule_reads_scene_capture(rule: Rule, tool_name: str, args: dict[str, Any]) 
     if not (devices or entities):
         return False
     for p in rule.when:
-        parts = p.path.split(".")
-        parts = parts[1:] if parts[0] == "args" else parts
+        parts = _arg_segments(p.path)
         if not devices and parts[1:] == ["entities", KEYS_SEGMENT]:
             continue
         if parts[1:] == [KEYS_SEGMENT] and parts[0] in ("config", "*"):
@@ -461,10 +525,18 @@ def _rule_needs_resolved_operations(rule: Rule) -> bool:
     return any(_predicate_reaches_operations(p.path) for p in rule.when)
 
 
-def evaluate(tool_name: str, args: dict[str, Any], policy: Policy) -> Verdict:
-    """Decide whether one tool call requires approval under ``policy``."""
+def evaluate(
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
+) -> Verdict:
+    """Decide whether one tool call requires approval under ``policy``.
+
+    ``declared``: the tool's parameter names, see ``find_matching_rule``.
+    """
     if policy.rule_effect == "require_approval":
-        return _evaluate_require_approval_list(tool_name, args, policy)
+        return _evaluate_require_approval_list(tool_name, args, policy, declared)
     return _evaluate_allow_list(tool_name, args, policy)
 
 
@@ -495,7 +567,10 @@ def _evaluate_allow_list(
 
 
 def _evaluate_require_approval_list(
-    tool_name: str, args: dict[str, Any], policy: Policy
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
 ) -> Verdict:
     """Require-approval mode (the default): gate matching calls.
 
@@ -512,7 +587,7 @@ def _evaluate_require_approval_list(
     (``_rule_reads_scene_capture``). See the fail-safe blocks below for the
     full reasoning behind each.
     """
-    if find_matching_rule(tool_name, args, policy) is not None:
+    if find_matching_rule(tool_name, args, policy, declared) is not None:
         return Verdict.REQUIRE_APPROVAL
     # ha_call_service exposes a raw WebSocket escape hatch (``ws_command``) that
     # carries no ``domain``/``service`` argument, so a rule keyed on

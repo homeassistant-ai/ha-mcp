@@ -33,6 +33,10 @@ _CHANGELOG_FILES = (
 )
 # Shorter than this, a changelog file is a placeholder rather than notes.
 _MIN_CHANGELOG_LENGTH = 50
+# Longer notes are returned in pages of this size, so each page of a whole
+# changelog (an app's changelog ran to 338,590 characters, #3301) fits in one
+# tool result.
+MAX_RELEASE_NOTES_LENGTH = 40_000
 
 
 def _rate_limited(response: httpx.Response) -> bool:
@@ -46,14 +50,32 @@ def http_problem(what: str, response: httpx.Response) -> str:
     return problem
 
 
-def entity_release_notes(result: Any) -> dict[str, Any]:
-    """``update/release_notes``'s answer as ``release_notes`` plus its other
-    non-empty fields under a ``release_notes_`` prefix. Core 2026.12+ answers an
-    object (translated ``messages`` beside the notes), earlier Core the notes alone."""
-    if not isinstance(result, dict):
-        return {"release_notes": result}
+def _paged(notes: str | None, offset: int) -> dict[str, Any]:
+    """One page of ``release_notes`` from ``offset``; see the warning it adds
+    for a partial page."""
+    if not notes or (offset == 0 and len(notes) <= MAX_RELEASE_NOTES_LENGTH):
+        return {"release_notes": notes}
+    start = min(offset, len(notes))
+    end = min(start + MAX_RELEASE_NOTES_LENGTH, len(notes))
+    warning = f"release_notes holds characters {start:,} to {end:,} of {len(notes):,}."
+    page: dict[str, Any] = {"release_notes": notes[start:end]}
+    if end < len(notes):
+        page["release_notes_next_offset"] = end
+        warning += (
+            " The rest (in a changelog, the older releases) follows from "
+            f"ha_manage_updates(action='get') on this update with "
+            f"release_notes_offset={end}."
+        )
+    return {**page, "warnings": [warning]}
+
+
+def entity_release_notes(result: dict[str, Any], offset: int = 0) -> dict[str, Any]:
+    """Core's answer as ``release_notes`` (one page, see ``_paged``) plus each
+    other non-empty field (the translated ``messages``) under a ``release_notes_``
+    prefix; for a partial page, also ``warnings``, for the caller's top-level
+    warnings."""
     return {
-        "release_notes": result.get("release_notes"),
+        **_paged(result.get("release_notes"), offset),
         **{
             f"release_notes_{key}": value
             for key, value in result.items()
@@ -69,22 +91,21 @@ async def release_notes_fields(
     *,
     is_core: bool,
     language: str | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
     """Core's release notes for the entity, else GitHub's, else a hint, with
     the other fields of Core's answer (``release_notes_messages``) either way;
     Core's refusal (other than having no notes) as ``release_notes_error``.
-    ``warnings`` says when this Core takes no ``language``."""
-    reply, warnings = await _core_release_notes(client, entity_id, language)
-    fields: dict[str, Any] = {"warnings": warnings} if warnings else {}
+    Notes past the limit come one page at a time, from ``offset`` (``_paged``).
+    """
+    reply = await _core_release_notes(client, entity_id, language)
+    fields: dict[str, Any] = {}
     if reply and reply.get("success"):
-        fields.update(entity_release_notes(reply.get("result")))
-        notes = fields.pop("release_notes")
-        if notes:
-            return {
-                **fields,
-                "release_notes": notes,
-                "release_notes_source": "websocket",
-            }
+        fields.update(entity_release_notes(reply["result"], offset))
+        # A page past the end is empty, yet the notes are Core's.
+        if reply["result"].get("release_notes"):
+            return {**fields, "release_notes_source": "websocket"}
+        del fields["release_notes"]
 
     if (
         reply
@@ -100,7 +121,8 @@ async def release_notes_fields(
     problems: list[str] = []
     found = await _github_release_notes(release_url, core_version, problems)
     if found:
-        fields["release_notes"], fields["release_notes_source"] = found
+        notes, source = found
+        fields.update(_paged(notes, offset), release_notes_source=source)
     else:
         fields["release_notes_hint"] = _hint(release_url, problems)
     return fields
@@ -108,30 +130,18 @@ async def release_notes_fields(
 
 async def _core_release_notes(
     client: Any, entity_id: str, language: str | None
-) -> tuple[dict[str, Any] | None, list[str]]:
-    """Core's reply, and a warning when Core refused ``language`` as a field
-    it does not know (before 2026.12) and answered again without it."""
+) -> dict[str, Any] | None:
+    """Read the release notes in the requested language."""
     message = {"type": "update/release_notes", "entity_id": entity_id}
-    warnings: list[str] = []
     try:
         reply: dict[str, Any] = await client.send_websocket_message(
             message if language is None else {**message, "language": language},
-            expected_error_codes=_ANSWERED_CODES | {"invalid_format"},
+            expected_error_codes=_ANSWERED_CODES,
         )
-        # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-        if language is not None and reply.get("error_code") == "invalid_format":
-            # Known from here on, also when the second call gets no answer.
-            warnings.append(
-                "This Home Assistant takes no language for release notes "
-                "(2026.12+), so they come in its configured language"
-            )
-            reply = await client.send_websocket_message(
-                message, expected_error_codes=_ANSWERED_CODES
-            )
     except HomeAssistantConnectionError as e:
         logger.debug(f"update/release_notes unanswered for {entity_id}: {e}")
-        return None, warnings
-    return reply, warnings
+        return None
+    return reply
 
 
 def _hint(release_url: str | None, problems: list[str]) -> str:

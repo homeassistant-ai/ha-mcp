@@ -17,13 +17,14 @@ jobs:
   deploy:
     if: >-
       github.repository == 'homeassistant-ai/ha-mcp' &&
+      github.ref == 'refs/heads/master' &&
       vars.DEMO_SSH_KNOWN_HOSTS != '' &&
       (github.event_name == 'workflow_dispatch' ||
         (github.event.workflow_run.conclusion == 'success' &&
          github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     environment: demo-production
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - name: Redeploy the latest stable release over restricted SSH
         env:

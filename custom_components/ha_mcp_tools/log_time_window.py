@@ -78,9 +78,6 @@ async def _source(
         entries //= 2
     if reply.get("unavailable") and not is_hassio(hass):
         return {"error": "This installation has no Supervisor journal.", "status": 404}
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    if reply.get("unavailable"):
-        return {**reply, "requests": _requests(name, start, end, wanted, raw, skip)}
     if "text" not in reply:
         return reply
     lines = _lines(reply["text"])
@@ -246,17 +243,6 @@ def _window(msg: dict[str, Any]) -> tuple[datetime, datetime] | None:
     return start.astimezone(UTC), end.astimezone(UTC)
 
 
-# Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-def _given(msg: dict[str, Any], name: str) -> dict[str, Any] | None:
-    """Journal text the caller read itself, where this install could not."""
-    if name not in msg.get("journal_text", {}):
-        return None
-    return {
-        "lines": _lines(msg["journal_text"][name]),
-        "byte_limited": name in msg.get("journal_limited", ()),
-    }
-
-
 async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.components.system_log.llm import LOG_QUERY_READ_LINES
 
@@ -270,15 +256,10 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     count = msg["limit"] + 1 if raw else LOG_QUERY_READ_LINES
     batches = []
     errors: dict[str, str] = {}
-    requests: dict[str, list[dict[str, str]]] = {}
     statuses: set[int | None] = set()
     for name in names:
-        batch = _given(msg, name) or await _source(
-            hass, name, start, end, count, raw, msg["offset"]
-        )
-        if batch.get("unavailable"):
-            requests[name] = batch["requests"]
-        elif "lines" not in batch:
+        batch = await _source(hass, name, start, end, count, raw, msg["offset"])
+        if "lines" not in batch:
             errors[name] = batch["error"]
             statuses.add(batch.get("status"))
         elif raw:
@@ -288,10 +269,6 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
             batches.append(
                 (name, lines, bool(batch.get("byte_limited")) or len(lines) >= count)
             )
-    if requests:
-        # Core 2026.11 fallback (the caller makes these reads): remove when the
-        # minimum Home Assistant is 2026.12.
-        return {"unavailable": True, "requests": requests}
     if errors and not batches:
         text = " ".join(f"{name}: {error}" for name, error in errors.items())
         return {"error": text, "status": statuses.pop() if len(statuses) == 1 else None}
@@ -314,11 +291,6 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
                 vol.Required("limit"): vol.All(int, vol.Range(min=1, max=500)),
                 vol.Optional("search", default=""): str,
                 vol.Optional("raw", default=False): bool,
-                # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-                vol.Optional("journal_text"): vol.All(
-                    {str: vol.All(str, vol.Length(max=1_000_000))}, vol.Length(max=12)
-                ),
-                vol.Optional("journal_limited"): [str],
                 vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
             },
             lambda hass, msg, **result: result,

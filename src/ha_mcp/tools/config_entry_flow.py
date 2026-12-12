@@ -1,23 +1,13 @@
 """
 Config-entry flow machinery shared by the helper, integration and backup tools.
 
-``ha_config_set_helper`` and ``ha_set_integration`` answer one flow step per
-call (``integration_flow_steps``), as the HA UI does. What lives here is the
-part no caller answers step by step: a backup restore replays a stored
-snapshot into a flow's forms (``restore_config_entry_options``,
-``recreate_flow_helper`` and, for subentries, ``config_subentry_restore``),
-and the guards for ha-mcp's own config entries.
-
-The step machinery lives in sibling modules, each importing only modules
-upstream of it:
-
-- ``config_entry_flow_introspect``: the flow-type vocabulary and the shielded
-  flow aborts
-- ``config_entry_flow_errors``: Home Assistant's flow answers as structured
-  errors, and the reconfigure outcome vocabulary
-- ``config_entry_flow_form``: one form's submit, as the HA dialog builds it
-- ``config_entry_flow_progress``: waiting out a progress step within a budget
-- ``config_entry_flow_submit``: submitting a step and classifying its answer
+Every tool that drives a flow answers one step per call through
+``integration_flow_steps``, as the HA UI does. What lives here is the part no
+caller answers step by step: a backup restore replays a stored snapshot into
+the forms of Core's REST flows (``restore_config_entry_options``,
+``recreate_flow_helper`` and, for subentries, ``config_subentry_restore``)
+and is verified by readback, the guards for ha-mcp's own config entries, and
+the subentry listing helpers the step drivers share.
 """
 
 import asyncio
@@ -35,12 +25,11 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from ..redaction import placeholder_option_keys
 from .component_flow import flow_outline, steps_after
-from .config_entry_flow_form import MISSING, shown_value
+from .config_entry_flow_form import MISSING, _rejected_on_submit, shown_value
 from .config_entry_flow_introspect import (
     _FlowType,
     abort_failed_flow_type_only,
 )
-from .config_entry_flow_submit import _rejected_on_submit
 from .helpers import raise_tool_error
 from .ignored_entries import refuse_ignored_entry
 
@@ -681,7 +670,7 @@ def is_component_domain(domain: object) -> bool:
     Core's integration lookup (config flows, log levels) is case-sensitive
     today, so there a mixed-case or padded domain fails downstream anyway and
     the normalisation is defence in depth. Core's service registry does
-    lowercase a domain, which is why ha_call_service's guard needs it.
+    lowercase a domain, which is why the service-call guards need it.
     """
     return isinstance(domain, str) and domain.strip().lower() == COMPONENT_DOMAIN
 

@@ -15,7 +15,6 @@ from ..tools.component_helper_collections import (
     HELPER_CAPABILITIES,
     fetch_helper_schemas,
 )
-from ..tools.config_helpers.describe import MAX_OPTIONS
 from ..tools.config_helpers.schemas import (
     SIMPLE_CONFIG_KEYS_DESCRIPTION,
     SIMPLE_HELPER_TYPES,
@@ -28,13 +27,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _TOOL = "ha_config_set_helper"
+# Past this many choices a field's listing names only how many there are.
+_MAX_LISTED_OPTIONS = 12
 
 
 def _render_field(field: dict[str, Any]) -> str:
     options = field.get("options")
     if not options:
         kind = field.get("type")
-    elif len(options) > MAX_OPTIONS:
+    elif len(options) > _MAX_LISTED_OPTIONS:
         # A long choice list belongs in describe, not in every tool listing.
         kind = f"one of {len(options)} choices"
     else:

@@ -28,6 +28,7 @@ from .evaluator import (
     find_matching_rule,
     has_dynamic_selector_targets,
     has_unresolved_scene_members,
+    matched_rule_payload,
     normalize_stringified_containers,
 )
 from .events import emit_approval_requested
@@ -50,6 +51,24 @@ PROXY_META_TOOLS = CALL_PROXY_META_TOOLS | {"ha_search_tools"}
 def _passes_ungated(name: str, args: dict[str, Any]) -> bool:
     """Calls that must bypass gating: proxy meta-tools + queue management."""
     return name in PROXY_META_TOOLS or is_approval_management_call(name, args)
+
+
+async def _declared_arguments(
+    context: MiddlewareContext, name: str, policy: Policy
+) -> frozenset[str] | None:
+    """The tool's parameter names when a rule is scoped to it, else None."""
+    if policy.rule_effect != "require_approval":
+        return None  # only a require-approval list reads it
+    ctx = getattr(context, "fastmcp_context", None)
+    if ctx is None or not any(rule.tool_name == name for rule in policy.rules):
+        return None
+    try:
+        tool = await ctx.fastmcp.get_tool(name)
+    except Exception:  # noqa: BLE001  # an unknown tool fails in call_next
+        return None
+    if tool is None:
+        return None
+    return frozenset((tool.parameters or {}).get("properties", {}))
 
 
 class PolicyMiddleware(Middleware):
@@ -175,11 +194,12 @@ class PolicyMiddleware(Middleware):
         resumed = ApprovalContinuation.resume(
             context, self._queue, name, args_hash, policy
         )
-        if evaluate(name, args, policy) != Verdict.REQUIRE_APPROVAL:
+        declared = await _declared_arguments(context, name, policy)
+        if evaluate(name, args, policy, declared) != Verdict.REQUIRE_APPROVAL:
             return await call_next(context)
 
         return await self._gate_approval(
-            context, call_next, policy, name, args, args_hash, resumed
+            context, call_next, policy, name, args, args_hash, resumed, declared
         )
 
     async def _gate_approval(
@@ -191,9 +211,10 @@ class PolicyMiddleware(Middleware):
         args: dict[str, Any],
         args_hash: str,
         resumed: tuple[ApprovalContinuation, PendingApproval] | None,
+        declared: frozenset[str] | None,
     ) -> Any:
         """Wait on one approval, returning a continuation only while it is pending."""
-        rule = find_matching_rule(name, args, policy)
+        rule = find_matching_rule(name, args, policy, declared)
         # A capture_devices scene call is single-use like a selector call: its
         # device entities are read inside the tool, after this gate. A
         # capture_entities call names its entities, and the states it captures
@@ -785,10 +806,7 @@ class PolicyMiddleware(Middleware):
         # glance WHY the call was gated. Critical for "I added a
         # specific condition but every call is still gated" diagnostics.
         if rule is not None:
-            context["matched_rule"] = {
-                "tool_name": rule.tool_name,
-                "when": [p.model_dump() for p in rule.when],
-            }
+            context["matched_rule"] = matched_rule_payload(rule)
         if dynamic_targets:
             # No expires_in_seconds here: the caller already removed this
             # entry from the queue before raising, so there is no live

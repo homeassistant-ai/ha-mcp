@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from aiohasupervisor.models.addons import AddonsConfigValidate
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
@@ -21,7 +22,8 @@ from ha_mcp.redaction import (
     collect_addon_secret_values,
     known_secret_values,
 )
-from ha_mcp.tools.tools_addons import get_addon_info, register_addon_tools
+from ha_mcp.tools.app_reads import get_addon_info
+from ha_mcp.tools.tools_addons import register_addon_tools
 
 from ._redaction_registry import clean_registry as clean_registry
 from ._redaction_registry import redacted_options
@@ -72,6 +74,10 @@ def serve_info(
             monkeypatch,
             {
                 ("get", f"/addons/{BACKUP_SLUG}/info"): info,
+                (
+                    "post",
+                    f"/addons/{BACKUP_SLUG}/options/validate",
+                ): AddonsConfigValidate(message="", valid=True, pwned=False).to_dict(),
                 ("post", f"/addons/{BACKUP_SLUG}/options"): {},
             },
         )

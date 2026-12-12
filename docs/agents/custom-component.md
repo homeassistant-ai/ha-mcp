@@ -67,27 +67,60 @@ Marketplace.
 The embedded server always runs the build its component release pins. An
 external server (app, Docker, standalone) updates on its own, and in practice
 before the component, so the skew that matters is a newer server meeting an
-older component. The capability handshake covers it: the server asks the
-component only for what it advertises, and says so in its answer when a
-capability is missing.
+older component. The capability handshake detects it.
 
-Running an outdated component is not supported. When a capability is missing
-the server tells the user to update the component (or to install it when none
-answered) and returns what it has without it. Do not rebuild the missing
-behaviour on the server side to keep an older component working.
+Running an outdated component is not supported, on any install. When a
+component answers but does not advertise a capability a tool needs, the tool
+fails and tells the user to update the component. The server requires every
+capability the component of its own release advertises
+(`REQUIRED_CAPABILITIES`, held equal to the component's list by a unit test),
+so a component missing any of them is outdated for every call. Do not rebuild
+the missing behaviour on the server side, and do not keep a second capability
+or code path for an older component.
 
-A component that advertises a read command and then fails it (an error reply,
-a timeout or a malformed result) is treated as a missing component. The tool
-takes the route it takes without the component, and gives the same warning to
-install or update it where that route returns less. Do not add a separate
-error, code path or test for a failing read. A fallback that already exists
-stays; do not remove it. The logbook read is the one exception: apart from
-`unknown_command`, its bridge errors and timeouts surface instead of falling
-back, and a timed-out read is not run again as a second recorder query.
+A component that is installed and fails a command (an error reply, a refusal,
+a malformed result or a timeout) is an error the tool reports with the
+component's own code and text, on every install. It is not a reason to take
+the route for installations without the component: a bridge that fails gets
+fixed. The handshake follows the same rule: an `info` that Home Assistant
+answers with an error or a malformed reply is an installed component that
+fails, and only `unknown_command` with no enabled config entry of the
+component, or a Home Assistant that was not reached, means no component is
+installed.
 
-This covers reads only. What a write does when its bridge command fails is
-that tool's own rule, because a write that may have run cannot simply be
-repeated; the
+A step after a write Core already saved (a post-write lookup, the recorder
+wait) reports the component's failure as a warning: a retry would repeat the
+write. A step that only explains another error may fail with the component's
+own error.
+
+A case that needs the component to fail, the connection to drop mid-call, or
+Core's own API to fail is not a defect when the answer says to install,
+update or repair the component. A write Core applied but reported as failed
+is one.
+
+There is no fallback. When a component is installed, every component-backed
+route goes through it, and an outdated or failing component is that call's
+error, never a reason to take another route. That includes a component Home
+Assistant holds an enabled config entry for whose commands do not answer: it
+is installed, and the call fails. On an external server the error's first
+suggestion is to try again if Home Assistant started less than 30 seconds
+ago: Core answers before it has set the component up. The route for installations without the
+component runs only when no component is installed (no enabled config entry
+and no answer to the handshake), and only on an app, Docker or standalone
+server. The embedded server is the component, so it never takes that route
+(see the
+[native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+
+The `legacy_component_fallback` setting (off by default; the embedded server
+does not offer it and ignores it) is the one exception: with it on, an external server that
+meets an outdated or failing component takes the no-component route with its
+notice instead of returning the error. It exists for a user who cannot update
+the component yet. It re-enables routes that already exist and is no reason
+to write, extend or repair one: the no-component routes are frozen, and the
+answer to a gap in them is to install or update the component.
+
+What a write does when its bridge command may have run is that tool's own
+rule, because such a write cannot simply be repeated; the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)
 describe `ha_call_event` and the todo bridge.
 
@@ -119,19 +152,54 @@ standalone lock's selected versions when widening a range; widen or raise a
 floor only with compatibility evidence. Pydantic follows its major-version
 boundary; HTTPX is pre-1.0, so its minor-version boundary remains capped.
 
-Dependabot continues updating Pydantic and HTTPX for standalone, Docker, and
-app installations. Their standalone lock versions may advance independently
-of Core's pins while the package requirements still admit those pins. Review
-requirement changes against that range; an incompatible floor
-must fail alignment checks rather than silently strand embedded users.
-Renovate advances the Core E2E image, not these package requirements. Never
-fix an embedded resolver failure by dropping HA's constraints or eagerly
-upgrading its shared packages.
+Home Assistant installs the manifest's `ha-mcp` pin with uv's eager
+`--upgrade`, in place in the image's site-packages, under the modules it has
+already imported. A package ha-mcp admits a newer version of than the image
+ships is therefore replaced under Home Assistant: with uvicorn 0.55 imported
+by Core's `mcp` integrations and 0.56 written over it, the in-process server
+closed every connection (#3335). So ha-mcp never admits a newer version than
+the image of Core `CAPS_CORE` ships: the newest Core release, a beta while
+one is out. Core's exact (`==`) pins in `package_constraints.txt`, and what
+those releases pin exactly in turn (pydantic's pydantic-core), hold those
+packages; `scripts/sync_ha_image_caps.py` caps every other runtime package that
+image ships at its version, loosely constrained ones included, re-locks
+`uv.lock` there (the Docker and app installs run the lock's versions; while the
+caps follow a beta, the dev group's stable Core can hold some below them), and lists
+the capped packages in Dependabot's ignores. Renovate moves `CAPS_CORE` to each
+beta and stable release and runs the script. A package ha-mcp needs newer than
+Home Assistant ships waits for Home Assistant or is vendored.
+
+Home Assistant reinstalls the pin on the first boot after a Core update. Until
+ha-mcp updates too, that install moves the capped packages back to the older
+image's versions (a restart settles them), and a cap the new Core's pins rule
+out fails the component's setup. ha-mcp releases for each Core on its release
+day; the beta E2E lanes show such a conflict before that Core ships.
+
+While the caps follow a beta, dev builds are ready for it, and on the current
+stable Home Assistant's install moves the capped packages to the beta's
+versions (a restart settles them). `semver-release.yml` therefore refuses a
+stable release, failing the run, until `CAPS_CORE` equals the stable Core the
+E2E lanes run.
+
+The script reads the versions from the image itself, streaming its layers
+from the registry (no Docker needed) and following the `.dist-info`
+directories each layer adds and whites out. The embedded E2E no-stomp guard
+installs with Home Assistant's own command (`uv pip install --upgrade
+--index-strategy unsafe-first-match` under Core's constraints) against the
+real image and fails on any package the install
+replaces, except a move to exactly what `CAPS_CORE`'s image ships on a Core
+older than `CAPS_CORE`; caps older than the lane's Core fail as stale.
+
+Dependabot ignores Pydantic and HTTPX: the lock takes the versions Core pins
+(`check_ha_constraint_alignment.py --sync-lock`). An incompatible floor must
+fail alignment checks rather than silently strand embedded users. Never fix an
+embedded resolver failure by dropping HA's constraints or by raising a shared
+package past what the image ships.
 
 Fast Checks verifies direct dependency alignment against both the current
 Core image and the `hacs.json` minimum, without adding E2E lanes. Existing
 current-Core embedded E2E on x64/ARM64 covers transitive installation and
-preinstall/runtime replacement of HA-governed packages; nightly beta E2E
+eager preinstall/runtime replacement of any package the image ships; nightly beta E2E
 provides advance notice of upcoming Core regressions.
 
 The minimum-version check does not prove transitive installability or runtime
@@ -176,10 +244,10 @@ list.
 When changing component-backed behavior:
 
 - Update the component producer, server consumer and capability gate in the
-  same pull request, and the existing no-component fallback when the change
-  touches what it serves. A new component-backed feature needs no fallback;
-  the [native contracts](native-core-contracts.md#choose-the-authoritative-path)
-  say when one may grow.
+  same pull request. A new component-backed feature gets no fallback, and an
+  existing no-component route gets no new behaviour: the
+  [native contracts](native-core-contracts.md#choose-the-authoritative-path)
+  freeze those routes.
 - Serve shared commands identically from both entry types.
 - Gate privileged or beta behavior on an explicit tools-entry signal.
 - Exercise both topologies, including the no-tools lanes described in

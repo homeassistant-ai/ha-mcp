@@ -99,9 +99,11 @@ adequate author testing solely to satisfy this requirement.
    keep the PR unready for merge. Static review, green CI, or a checked box
    without supporting evidence does not satisfy the requirement. The exception
    is behavior that needs hardware neither the dev environment nor an emulator
-   provides (a Zigbee radio, for example): a maintainer may accept tests on the
-   real Core integration for it, and the Testing section records what was not
-   live-tested and why.
+   provides: a maintainer may accept tests on the real Core integration for
+   it, and the Testing section records what was not live-tested and why.
+   Something the dev environment lacks but can be given is not such hardware:
+   its [radio emulators](../dev-ha-env.md#radios-without-hardware) cover
+   Z-Wave, Zigbee, Matter and a Thread border router.
 5. Clean up test resources and cancel a dev-environment run when finished.
 
 Reviewers without live access can assess live evidence supplied by the author
@@ -121,6 +123,7 @@ Triage-state labels:
 | `needs-info` | Awaiting the reporter. Any label application starts reminders on days 3/5/6 and closure on day 7; a reporter reply after labeling removes it. See [issue intake](issue-intake.md). |
 | `missing bug report output (Override)` | A maintainer or admin requires generated output. The reporter has 24 hours from the request notice to supply it. See [issue intake](issue-intake.md#report-gate). |
 | `missing bug report output` | A bug report with neither an `ha_report_issue` report nor a reason. The report gate applies it and closes the issue after 24 hours; adding either clears it, and a maintainer removing it waives the requirement. See [issue intake](issue-intake.md#report-gate). |
+| `needs fork CI` | A first-time contributor's pull request whose fork has not passed CI for the head commit. `fork-ci-gate.yml` applies and removes it. Approve the held workflow runs only when the head commit's `Fork CI` status is green: the label can lag a push by one gate run, the status belongs to the commit. |
 | `priority: high/medium/low` | Relative priority. |
 | `triaged` | Historical marker from the retired triage bot. |
 | `triage-failed` | Historical failure marker from the retired triage bot. |
@@ -214,6 +217,9 @@ The permission, worktree, draft, testing, scope, and completion rules are in
 [`AGENTS.md`](../../AGENTS.md). Once a pull request exists, use this loop:
 
 1. Update tests and documentation when the root testing rules require them.
+   A behaviour change also updates every user guide that describes it: the
+   `docs/` guides (read on GitHub; the website and README link to them), the
+   app `DOCS.md`, and settings-panel help in `src/ha_mcp/settings_ui/locales/en.json`.
 2. Commit and push the scoped change.
 3. Monitor CI; do not use a fixed sleep as a substitute for checking state.
 4. Inspect failures with `gh run view <run-id> --log-failed`.
@@ -228,8 +234,15 @@ The permission, worktree, draft, testing, scope, and completion rules are in
 `pr.yml` (unit tests, lint, E2E validation and the required gates),
 `codeql-quality.yml` and `performance-tests.yml` run only for pull requests
 that target `master`; HAOS E2E and a few path-filtered
-workflows run for any base. Open a stacked pull request against `master` and
-say in its body which pull request must merge first.
+workflows run for any base. A pull request of a GitHub stack counts as
+targeting the stack's base: open stacked pull requests as a stack on `master`
+(each one based on the branch below it, linked with `gh stack` or the Stacks
+API), so these workflows and `master`'s rules run on every one of them, and
+say in each body which pull request must merge first. Merging a stacked pull
+request merges the ones below it with it, and needs a linear history between
+the branches. A stack needs every branch in this repository, so a contributor
+working from a fork opens each stacked pull request against `master` instead
+and names in its body the pull request that must merge first.
 
 Before recommending merge, verify the current head, applicable live-testing
 evidence, the complete required-check state, and the review-thread state. Post
@@ -266,6 +279,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `dev-ha-env.yml` | Manual, forks only | Live throwaway HA (Docker or HAOS) running a branch's server standalone, embedded or as the app, behind encrypted-URL tunnels; see [`docs/dev-ha-env.md`](../dev-ha-env.md). |
 | `test.yml` | Manual | Smoke-test the generic Codex action and secret refresh. |
 | `issue-intake.yml` | Human issue activity or manual | Factual issue documentation with maintainer overrides, after the report gate. |
+| `fork-ci-gate.yml` | First-time contributor's pull request, every 30 minutes, or manual | Set a `Fork CI` commit status on the head commit from its fork's `pr.yml` checks, and label `needs fork CI` and comment until they pass; it never runs pull-request code. |
 | `report-gate.yml` | Hourly or manual | Close bug reports still missing the answer required by their report label after 24 hours. |
 | `slash-agent.yml` | Maintainer slash command, trusted continuation event, or manual | Issue response and issue-to-PR implementation through readiness. |
 | `slash-agent-review-event.yml` | PR review or inline comment | Secretless wakeup for the slash controller; it reads no PR code. |
@@ -354,10 +368,23 @@ manifests, then `uv lock`, which takes the new Core's requirement pins, then
 runtime packages Core pins only in `package_constraints.txt` (pydantic,
 httpx). Fast Checks compare the lock with that file on every pull request
 (they warn instead when the file is unreachable). Dependabot ignores the
-runtime dependencies Core pins exactly and the integration pins, since a bump
-of one would only fail that check or the unit tests.
+runtime dependencies Core pins exactly, the capped packages and the
+integration pins, since a bump of one would only fail that check, the caps
+or the unit tests.
 
-Renovate moves those pins only to stable releases. `pr.yml`'s
+The dev webhook proxy's Python base digest update runs
+`python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh`,
+which raises the dev app's version, as its version guard requires, and adds the
+release-notes entry; it commits only the dev `config.yaml`, `manifest.json`
+and `CHANGELOG.md`. The stable proxy's base moves only through promotion.
+
+A separate rule moves `CAPS_CORE` in `scripts/sync_ha_image_caps.py` to
+the newest Core tag, betas included (`ignoreUnstable: false`, nightly `.dev`
+tags excluded), and runs that script, which caps the runtime packages that
+image ships at its versions and re-locks them
+([custom component](custom-component.md#dependencies-shared-with-core)).
+
+Renovate moves the dev group's Core pins only to stable releases. `pr.yml`'s
 `Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta
 Core from `beta.json`, installs that `homeassistant` and `pytest-homeassistant`
 with the integration requirements of its manifests over the locked
@@ -422,6 +449,19 @@ For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use
 `force` only when a release is required but no releasable commit has landed
 since the previous stable tag.
+
+When a release is due, `semver-release.yml`'s `Dependency caps follow stable
+Core` job fails the run while ha-mcp's dependency caps follow a Core other than
+the stable one the E2E lanes run
+([custom component](custom-component.md#dependencies-shared-with-core)). For
+a beta, release once that Core is out and Renovate has moved both pins to it.
+For stale caps, merge Renovate's `CAPS_CORE` update. An urgent release while
+the caps follow a beta first sets `CAPS_CORE` back to the stable Core and runs
+`scripts/sync_ha_image_caps.py` in a pull request. The job also fails while a
+cap is newer than the image of the `hacs.json` minimum ships: the release
+installs there too. Raise the minimum (with `MIN_EMBEDDED_HOME_ASSISTANT_VERSION`,
+`core_floor.py` and the app configs, which `test_component_metadata.py` keeps
+level) to a Core that ships the caps' versions.
 
 The Home Assistant app flavors and custom component have additional release
 rules in [Home Assistant apps](home-assistant-apps.md) and

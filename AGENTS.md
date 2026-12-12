@@ -24,7 +24,7 @@ may be committed directly on `master` or `main`:
 
 ```bash
 git fetch origin master
-git worktree add worktree/<name> -b <branch> origin/master
+git worktree add --no-track worktree/<name> -b <branch> origin/master
 ```
 
 Before committing, verify that the working directory is the intended checkout.
@@ -97,7 +97,7 @@ Testing behavior belongs in this root because it applies to every code change:
 
 - Complete applicable live testing before merge per the [live-review procedure](docs/agents/github-workflow.md#live-testing-in-pr-reviews); static review and CI cannot replace it.
 - Only current stable HA is officially supported; the next beta may be, with a fallback to stable. While a beta is out, test every change on it and on stable. Releases down to the `hacs.json` minimum run but get no new fallbacks or tests; test an older release only for an update path.
-- Bug fixes need a failing regression test first, then the minimal fix, unless it would restate a freely chosen configuration value ([rule 4](tests/AGENTS.md)) or test a [failing component read](docs/agents/custom-component.md).
+- Bug fixes need a failing regression test first, then the minimal fix, unless it would restate a freely chosen configuration value ([rule 4](tests/AGENTS.md)).
 - New MCP tools need E2E coverage. Any existing tool without tests gains E2E coverage even when it is not otherwise part of the current pull request. Core changes in `client/`, `server.py`, or `errors.py` need focused coverage.
 - Refactors with strong existing coverage, documentation-only changes, minor parameters on well-tested tools, and utilities whose behaviour an existing test already asserts may not need a new test; assess live testing separately.
 - Run the smallest relevant tests after changes; follow the [test rules](tests/AGENTS.md) and [commands](docs/agents/development.md#test-commands).
@@ -158,7 +158,7 @@ For read/write tools, follow [native contracts](docs/agents/native-core-contract
 - Python: type-hint every function outside `tests/`; use async/await consistently for I/O.
 - Keep modules focused. A source file over 1,000 lines (Pylint's `max-module-lines` default) spans several concerns, and `test_module_size_ratchet.py` fails when a new file crosses that limit or a listed one grows; split along responsibilities and update internal imports and test patch targets together, since internal module paths are not a public MCP tool contract.
 - Import an existing helper instead of copying it. `test_duplicate_code_ratchet.py` fails when a new Python function or class has the same code as another; the [development reference](docs/agents/development.md#code-quality) explains the baseline.
-- Never hand-edit the root `CHANGELOG.md` or its `homeassistant-addon/CHANGELOG.md` copy; semantic-release generates both. The webhook-proxy app changelogs are maintained by hand per their scoped `AGENTS.md`.
+- Never hand-edit the root `CHANGELOG.md` or `homeassistant-addon/CHANGELOG.md`; semantic-release generates the first, `scripts/app_changelog.py` the second from it. The webhook-proxy app changelogs are maintained by hand per their scoped `AGENTS.md`.
 
 ## Terminology: apps, not add-ons
 
@@ -174,11 +174,9 @@ Tools wait for completion when a reliable signal exists; query and fire-and-forg
 
 ## Custom Component
 
-Before changing `custom_components/ha_mcp_tools/` or a server dependency on it, read the [custom-component guide](docs/agents/custom-component.md). It owns the paired release version cycle, minimum-version gate, backward compatibility, two-entry command surface, and pre-merge live-test requirement.
-Functionality used by the embedded server must be registered on the shared
-command surface available from the server entry; never leave it on the tools
-entry alone. Only the privileged filesystem and YAML services remain
-intentionally tools-entry-only.
+Server and component release in lockstep, every release shipping both: a component change needs no release of its own.
+Before changing `custom_components/ha_mcp_tools/` or a server dependency on it, read the [custom-component guide](docs/agents/custom-component.md): version cycle, minimum-version gate, compatibility, two-entry command surface, pre-merge live test.
+Register what the embedded server uses on the server entry's shared command surface; only the privileged filesystem and YAML services stay tools-entry-only.
 
 ## Translations
 

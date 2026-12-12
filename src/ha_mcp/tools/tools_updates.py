@@ -33,7 +33,7 @@ from .helpers import (
 from .tool_hints import write_hints
 from .update_channel import set_supervisor_channel, supervisor_channel
 from .update_entities import mark_server_app, read_update_rows
-from .update_release_notes import release_notes_fields
+from .update_release_notes import MAX_RELEASE_NOTES_LENGTH, release_notes_fields
 from .update_repairs import fix_repair, set_repairs_ignored
 
 logger = logging.getLogger(__name__)
@@ -297,6 +297,7 @@ class UpdateTools:
         entity_id: str,
         include_release_notes: bool = False,
         language: str | None = None,
+        release_notes_offset: int = 0,
     ) -> dict[str, Any]:
         """Internal helper to get details for a specific update entity."""
         if not entity_id.startswith("update."):
@@ -317,7 +318,12 @@ class UpdateTools:
         # The row carries every attribute Core wrote, under Core's own keys.
         is_core = row["category"] == "core"
         notes = await release_notes_fields(
-            self._client, entity_id, row, is_core=is_core, language=language
+            self._client,
+            entity_id,
+            row,
+            is_core=is_core,
+            language=language,
+            offset=release_notes_offset,
         )
         if notes_warnings := notes.pop("warnings", None):
             result["warnings"] = [*result.get("warnings", []), *notes_warnings]
@@ -409,6 +415,7 @@ class UpdateTools:
         entity_ids: list[str] | str | None,
         include_release_notes: bool,
         language: str | None = None,
+        release_notes_offset: int = 0,
     ) -> dict[str, Any]:
         """Validate the 'get' action's single-entity requirement and fetch details."""
         ids = [entity_ids] if isinstance(entity_ids, str) else list(entity_ids or [])
@@ -421,7 +428,7 @@ class UpdateTools:
                 )
             )
         return await self._get_update_details(
-            ids[0], bool(include_release_notes), language
+            ids[0], bool(include_release_notes), language, release_notes_offset
         )
 
     async def _backup_settings(
@@ -795,11 +802,22 @@ class UpdateTools:
             str | None,
             Field(
                 description="For get: the language of the messages Home Assistant "
-                "adds to the release notes, such as 'de' (Home Assistant "
-                "2026.12+; default: its configured language).",
+                "adds to the release notes, such as 'de' (default: its "
+                "configured language).",
                 default=None,
             ),
         ] = None,
+        release_notes_offset: Annotated[
+            int,
+            Field(
+                description="For get: the character of release_notes to start "
+                f"from. Notes longer than {MAX_RELEASE_NOTES_LENGTH} characters "
+                "come in pages; release_notes_next_offset gives the next page's "
+                "offset, in the source release_notes_source names.",
+                default=0,
+                ge=0,
+            ),
+        ] = 0,
     ) -> dict[str, Any]:
         """Manage Home Assistant updates (list, get, refresh, install, skip, clear_skipped, set_channel) and Repairs issues (ignore, unignore, fix).
 
@@ -831,8 +849,10 @@ class UpdateTools:
         and read it with action='get'. Finished updates drop out of 'list',
         which also returns ha_mcp_update, this MCP server's own update status.
 
-        A fix flow runs as the Repairs dialog runs it, until the result says
-        the issue is fixed or the flow aborted.
+        A fix flow runs as the Repairs dialog runs it: each call returns Home
+        Assistant's step as step, with flow_id while the flow is open, until
+        the result says the issue is fixed or the flow aborted. A progress
+        step is returned, not waited on.
 
         EXAMPLES:
         - Pre-update analysis: ha_manage_updates(action="get", entity_ids=["update.home_assistant_core_update"], include_release_notes=True)
@@ -846,7 +866,10 @@ class UpdateTools:
 
             if action == "get":
                 return await self._handle_get_action(
-                    entity_ids, bool(include_release_notes), language
+                    entity_ids,
+                    bool(include_release_notes),
+                    language,
+                    release_notes_offset,
                 )
 
             if action == "refresh":

@@ -135,6 +135,8 @@ class TestExemptionRules:
             ({"slug": "a0d7b954_nodered", "path": "/flows"}, True),
             ({"slug": "x", "path": "/api", "method": "GET"}, True),
             ({"slug": "x", "path": "/api", "method": "get"}, True),
+            ({"slug": "x", "path": "/api", "method": "HEAD"}, True),
+            ({"slug": "x", "path": "/api", "method": "options"}, True),
             ({"slug": "x", "path": "/api", "method": "POST"}, False),
             ({"slug": "x", "path": "/api", "method": "DELETE"}, False),
             ({"slug": "x", "action": "install"}, False),
@@ -672,6 +674,18 @@ _EXEMPT_TOOL_MODULES = {
     "ha_manage_logs": "tools_logs_manage.py",
 }
 
+# The ha_manage_app parameters that each make a call an app (add-on) config
+# change. Pinned here, so one the read-only predicate stops checking fails
+# below rather than silently passing.
+_ADDON_CONFIG_WRITE_PARAMS_MANIFEST = (
+    "configuration",
+    "options",
+    "network",
+    "boot",
+    "auto_update",
+    "watchdog",
+)
+
 # INDEPENDENT, hardcoded manifests of the argument names each exempt
 # tool's write predicate inspects. These are duplicated here ON PURPOSE
 # (not derived from the predicates): if a future edit drops a name from a
@@ -686,11 +700,7 @@ _EXEMPT_INSPECTED_ARGS = {
     "ha_manage_backup": {"scope", "action"},
     "ha_manage_app": {
         "action",
-        "options",
-        "network",
-        "boot",
-        "auto_update",
-        "watchdog",
+        *_ADDON_CONFIG_WRITE_PARAMS_MANIFEST,
         "array_patch",
         "websocket",
         "method",
@@ -698,22 +708,11 @@ _EXEMPT_INSPECTED_ARGS = {
     "ha_manage_energy_prefs": {"mode", "dry_run"},
     "ha_manage_pipeline": {"action"},
     "ha_manage_custom_tool": {"list_saved", "code", "run_saved"},
-    "ha_manage_radio": {"action"},
+    "ha_manage_radio": {"command"},
     "ha_manage_updates": {"action"},
     "ha_manage_security_policy": {"action"},
     "ha_manage_blueprints": {"action"},
 }
-
-# The ha_manage_app parameters that each make a call an app (add-on) config
-# change. Pinned here, so one the read-only predicate stops checking fails
-# below rather than silently passing.
-_ADDON_CONFIG_WRITE_PARAMS_MANIFEST = (
-    "options",
-    "network",
-    "boot",
-    "auto_update",
-    "watchdog",
-)
 
 # REVERSE-direction manifests: every signature parameter of an exempt tool
 # that the predicate does NOT inspect, each one deliberately classified as
@@ -763,24 +762,17 @@ _EXEMPT_GATED_OR_READ_ARGS = {
     },
     "ha_manage_app": {
         # Read-path selectors/modifiers of the allowed GET proxy.
-        "slug",
-        "path",
-        "debug",
-        "port",
-        "offset",
-        "limit",
-        "summarize",
-        "python_transform",
-        "request_headers",
-        # Sent only on POST/PUT/PATCH (method check) or as the WS initial
-        # message (websocket check) — both inspected and blocked.
-        "body",
+        *("slug", "path", "debug", "port", "offset", "limit", "summarize"),
+        *("python_transform", "request_headers", "timeout"),
+        # The request body: the method check blocks every method but the safe
+        # ones (GET, HEAD, OPTIONS), and the websocket check its use as the
+        # initial message.
+        *("body", "body_base64"),
         # WebSocket-only modifiers, gated by the inspected websocket flag.
-        "wait_for_close",
-        "message_limit",
-        "message_offset",
-        # Only consumed by the repository actions, gated by action.
-        "repository",
+        *("wait_for_close", "message_limit", "message_offset", "subprotocols"),
+        "send_messages",
+        # Lifecycle, store and registry payloads require a corresponding action.
+        *("action_options", "repository", "registry"),
     },
     "ha_manage_energy_prefs": {
         # Get-mode inspection and write payloads gated by mode/dry_run.
@@ -825,23 +817,22 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         "save_as",
     },
     "ha_manage_radio": {
-        # Node/network targeting + the confirm gate are all consumed only
-        # under the inspected ``action`` dispatch (reads need no confirm;
-        # writes are blocked before they run), so none is independently
-        # write-capable.
-        "radio",
-        "device_id",
-        "entity_id",
-        "params",
-        "confirm",
+        # The radio and the command's fields are sent only with the
+        # inspected ``command``, whose writes are blocked before they run,
+        # so none is independently write-capable. ``listen`` only decides
+        # how long a sent command's events are collected and ``timeout`` how
+        # long answers are waited for (the command's, and for a fabric
+        # removal the diagnostics read before it); ``confirm`` only unlocks
+        # commands that are all writes.
+        *("radio", "data", "listen", "timeout", "confirm"),
     },
     "ha_manage_updates": {
-        # Targets and payloads of the write actions (install, skip, set_channel,
-        # the repair actions): the inspected ``action`` blocks them first...
+        # Write-action targets and payloads: the inspected ``action`` blocks them...
         *("entity_ids", "categories", "backup", "version", "channel"),
         *("repairs", "flow_id", "config", "menu_choice", "abort"),
         # ...and read-path modifiers of the allowed list/get actions.
         *("include_skipped", "include_release_notes", "language"),
+        "release_notes_offset",
     },
     "ha_manage_security_policy": {
         # Both carry the write payload for action='set', which the

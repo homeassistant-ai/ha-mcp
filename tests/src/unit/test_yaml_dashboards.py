@@ -5,17 +5,17 @@ is the test's ``tmp_path``.
 """
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
 import yaml
-from homeassistant.core import HomeAssistant
+from homeassistant.components.system_log import DOMAIN as SYSTEM_LOG
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.const import (
-    DASHBOARD_URL_PATH_PATTERN,
-    RESERVED_DASHBOARD_URL_PATHS,
-)
+from custom_components.ha_mcp_tools.file_post_action import reload_yaml_key
 
 from ._edit_yaml import EditYaml, make_edit_yaml
 
@@ -26,67 +26,14 @@ async def edit_yaml(hass: HomeAssistant) -> EditYaml:
     return await make_edit_yaml(hass)
 
 
-class TestDashboardUrlPathPattern:
-    """url_path must match HA's lovelace dashboard rules: lowercase, hyphenated."""
-
-    @pytest.mark.parametrize(
-        "url_path",
-        [
-            "energy-dashboard",
-            "my-dashboard",
-            "main-view",
-            "a-b",
-            "long-multi-segment-path",
-            "with-123-numbers",
-        ],
+@pytest.fixture
+def packages_bound(tmp_path: Path) -> None:
+    """A configuration.yaml whose packages are the files in ``packages/``: a
+    package file write is checked against the folder Core loads."""
+    (tmp_path / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
     )
-    def test_accepts_valid_url_paths(self, url_path):
-        assert DASHBOARD_URL_PATH_PATTERN.fullmatch(url_path), url_path
-
-    @pytest.mark.parametrize(
-        "url_path",
-        [
-            "",  # empty
-            "no_underscore",  # underscores not allowed
-            "NoUpper",  # uppercase not allowed
-            "single",  # must contain a hyphen
-            "-leading-hyphen",  # cannot start with hyphen
-            "trailing-hyphen-",  # cannot end with hyphen
-            "double--hyphen",  # no consecutive hyphens
-            "has space",  # no spaces
-            "has/slash",  # no slashes
-            "has.dot",  # no dots
-            "..",  # path traversal-ish
-        ],
-    )
-    def test_rejects_invalid_url_paths(self, url_path):
-        assert not DASHBOARD_URL_PATH_PATTERN.fullmatch(url_path), url_path
-
-
-class TestReservedDashboardUrlPaths:
-    """Reserved url_paths used by HA core dashboards must be excluded."""
-
-    def test_includes_lovelace(self):
-        assert "lovelace" in RESERVED_DASHBOARD_URL_PATHS
-
-    def test_includes_core_dashboard_routes(self):
-        for name in (
-            "overview",
-            "map",
-            "logbook",
-            "history",
-            "energy",
-            "developer-tools",
-            "config",
-            "profile",
-            "media-browser",
-            "todo",
-            "calendar",
-        ):
-            assert name in RESERVED_DASHBOARD_URL_PATHS, name
-
-    def test_is_frozenset(self):
-        assert isinstance(RESERVED_DASHBOARD_URL_PATHS, frozenset)
+    (tmp_path / "packages").mkdir()
 
 
 async def _write_error(
@@ -197,6 +144,7 @@ class TestYamlPathShapes:
         assert says in err
 
 
+@pytest.mark.usefixtures("packages_bound")
 class TestPackagesOnlyKeys:
     """PACKAGES_ONLY_YAML_KEYS (automation/script/scene) gating.
 
@@ -223,7 +171,7 @@ class TestPackagesOnlyKeys:
     ) -> None:
         err = await _write_error(edit_yaml, key, content=_PACKAGES_CONTENT[key])
         assert err is not None
-        assert "packages/*.yaml" in err
+        assert "only allowed in package files" in err
         # Spell each tool name out individually — an agent reading the
         # rejection sees the combined slash-form as one malformed name.
         assert "ha_config_set_automation" in err
@@ -251,6 +199,7 @@ class TestPackagesOnlyKeys:
         assert not {"automation", "script", "scene"} & _allowed_keys(err)
 
 
+@pytest.mark.usefixtures("packages_bound")
 class TestExtraAllowedKeys:
     """Operator-configured extra write keys and the deny floor (#1887).
 
@@ -286,7 +235,7 @@ class TestExtraAllowedKeys:
             edit_yaml, key, content=_PACKAGES_CONTENT[key], extra_allowed_keys=[key]
         )
         assert err is not None
-        assert "packages/*.yaml" in err
+        assert "only allowed in package files" in err
         assert f"ha_config_set_{key}" in err
 
     @pytest.mark.parametrize("key", ["automation", "script", "scene"])
@@ -451,23 +400,65 @@ class TestHandleEditYamlConfigDashboards:
         assert result["success"] is False
         assert "filename" in result["error"]
 
-    async def test_rejects_reserved_url_path(
-        self, tmp_path: Path, edit_yaml: EditYaml
+    @pytest.mark.parametrize(
+        ("url_path", "entry", "says"),
+        [
+            ("single", "title: x\n", "Url path needs to contain a hyphen (-)"),
+            ("Up-per", "title: x\n", "invalid slug Up-per (try up-per)"),
+            (
+                "no-title",
+                "",
+                "Invalid config for 'lovelace' at configuration.yaml, line 4: "
+                "required key 'title' not provided",
+            ),
+        ],
+    )
+    async def test_rejects_an_entry_home_assistant_refuses(
+        self, tmp_path: Path, edit_yaml: EditYaml, url_path: str, entry: str, says: str
     ) -> None:
+        """Home Assistant would not set up lovelace, nor the frontend with it."""
         cfg = tmp_path / "configuration.yaml"
-        cfg.write_text("")
+        cfg.write_text("default_config:\n")
 
         result = await edit_yaml(
             {
                 "file": "configuration.yaml",
                 "action": "add",
-                "yaml_path": "lovelace.dashboards.lovelace",
-                "content": "mode: yaml\ntitle: x\nfilename: dashboards/x.yaml\n",
+                "yaml_path": f"lovelace.dashboards.{url_path}",
+                "content": f"mode: yaml\n{entry}filename: dashboards/x.yaml\n",
                 "backup": False,
             }
         )
+
         assert result["success"] is False
-        assert "reserved" in result["error"].lower()
+        assert says in result["error"]
+        assert cfg.read_text() == "default_config:\n"
+
+    async def test_removes_an_entry_home_assistant_refuses(
+        self, tmp_path: Path, edit_yaml: EditYaml
+    ) -> None:
+        """Removing the entry is how that configuration gets repaired, one
+        refused entry at a time."""
+        cfg = tmp_path / "configuration.yaml"
+        cfg.write_text(
+            "lovelace:\n  dashboards:\n    single:\n"
+            "      mode: yaml\n      filename: dashboards/x.yaml\n"
+            "    other:\n      mode: yaml\n      filename: dashboards/y.yaml\n"
+        )
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "remove",
+                "yaml_path": "lovelace.dashboards.single",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert list(yaml.safe_load(cfg.read_text())["lovelace"]["dashboards"]) == [
+            "other"
+        ]
 
     async def test_remove_dashboard_entry_only(
         self, tmp_path: Path, edit_yaml: EditYaml
@@ -615,11 +606,11 @@ class TestHandleEditYamlConfigSingleKey:
         assert result["success"] is False
         assert "command_line" in result["error"]
 
-    async def test_the_reload_advertised_for_template_loads_the_new_entity(
+    async def test_the_write_reloads_template_and_loads_the_new_entity(
         self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
     ) -> None:
-        """The edit is on disk only; the service the reply names is what makes
-        Core read it, so calling it must create the entity."""
+        """Core has template.reload, so the write runs it and the entity exists
+        when the reply comes back."""
         (tmp_path / "configuration.yaml").write_text("")
         for domain in ("homeassistant", "template"):
             assert await async_setup_component(hass, domain, {})
@@ -634,16 +625,130 @@ class TestHandleEditYamlConfigSingleKey:
             }
         )
         assert result["success"] is True, result
-        assert result["post_action"] == "reload_available"
-        assert hass.states.get("sensor.t") is None
-
-        domain, service = result["reload_service"].split(".")
-        await hass.services.async_call(domain, service, blocking=True)
+        assert result["post_action"] == "reload_performed"
+        assert result["reload_service"] == "template.reload"
         await hass.async_block_till_done()
 
         state = hass.states.get("sensor.t")
         assert state is not None
         assert state.state == "ok"
+
+    async def test_a_platform_core_refuses_at_setup_is_reported(
+        self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
+    ) -> None:
+        """The legacy template sensor passes the schema but not the setup: the
+        platform's reload runs, its log error comes back as Core's
+        ``system_log/list`` row, and the integrations the edit touches are
+        named for the server's repairs read."""
+        (tmp_path / "configuration.yaml").write_text("")
+        for domain in ("homeassistant", "system_log", "sensor", "template"):
+            assert await async_setup_component(hass, domain, {})
+        logging.getLogger("before_the_write").error("an older error")
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "sensor",
+                "content": (
+                    "- platform: template\n"
+                    "  sensors:\n"
+                    "    legacy:\n"
+                    "      value_template: 'ok'\n"
+                ),
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert result["reload_service"] == "template.reload"
+        assert set(result["repair_domains"]) == {"sensor", "template"}
+        assert "repair_issues" not in result
+        records = hass.data[SYSTEM_LOG].records.to_list()
+        logged = result["reload_log"]
+        assert logged and all(entry in records for entry in logged), logged
+        assert any("template" in " ".join(e["message"]) for e in logged), logged
+        assert "before_the_write" not in [e["name"] for e in logged]
+
+    async def test_an_edit_of_a_mapping_reloads_its_platform(
+        self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
+    ) -> None:
+        """A key that holds one platform's mapping: an ``add`` merges into it
+        and changes that platform, although the content names no platform."""
+        (tmp_path / "configuration.yaml").write_text(
+            "sensor:\n  platform: template\n  sensors:\n"
+            "    a:\n      value_template: 'a'\n"
+        )
+        for domain in ("homeassistant", "template"):
+            assert await async_setup_component(hass, domain, {})
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "sensor",
+                "content": "sensors:\n  b:\n    value_template: 'b'\n",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert result["post_action"] == "reload_performed"
+        assert result["reload_service"] == "template.reload"
+
+    @pytest.mark.parametrize("fails", [False, True], ids=["reloads", "reload fails"])
+    async def test_a_platform_without_a_reload_needs_a_restart_after_the_others(
+        self, fails: bool, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
+    ) -> None:
+        """time_date has no reload: template's reload runs, the edit still waits
+        for a restart, and a failed reload is still named."""
+        (tmp_path / "configuration.yaml").write_text("")
+        for domain in ("homeassistant", "template"):
+            assert await async_setup_component(hass, domain, {})
+        assert not hass.services.has_service("time_date", "reload")
+        if fails:
+
+            async def _fail(call: ServiceCall) -> None:
+                raise HomeAssistantError("boom")
+
+            hass.services.async_register("template", "reload", _fail)
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "sensor",
+                "content": (
+                    "- platform: time_date\n"
+                    "- platform: template\n"
+                    "  sensors:\n"
+                    "    t:\n"
+                    "      value_template: 'ok'\n"
+                ),
+                "backup": False,
+            }
+        )
+
+        assert result["post_action"] == "restart_required", result
+        assert result["reload_service"] == "template.reload"
+        assert result.get("reload_error") == (
+            "template.reload: boom" if fails else None
+        )
+
+    async def test_a_scene_naming_its_homeassistant_platform_needs_no_restart(
+        self, hass: HomeAssistant, tmp_path: Path
+    ) -> None:
+        """Core has no homeassistant.reload: scene.reload reloads a scene's
+        ``platform: homeassistant``, so that platform is not left unreloaded."""
+        (tmp_path / "configuration.yaml").write_text("")
+        for domain in ("homeassistant", "scene"):
+            assert await async_setup_component(hass, domain, {})
+        assert not hass.services.has_service("homeassistant", "reload")
+
+        result = await reload_yaml_key(hass, "scene", ["homeassistant"])
+
+        assert result["post_action"] == "reload_performed", result
+        assert result["reload_service"] == "scene.reload"
 
     async def test_a_key_whose_integration_is_not_loaded_needs_a_restart(
         self, hass: HomeAssistant, tmp_path: Path, edit_yaml: EditYaml
@@ -717,15 +822,16 @@ class TestHandleEditYamlConfigPathTraversal:
             }
         )
         assert result["success"] is False
-        assert "packages/*.yaml" in result["error"]
+        assert "only allowed in package files" in result["error"]
         assert "ha_config_set_automation" in result["error"]
 
 
+@pytest.mark.usefixtures("packages_bound")
 class TestHandleEditYamlConfigPackagesGate:
-    """Server-side per-key gate: the component independently refuses a
-    PACKAGES_ONLY key when the caller passes it in ``disabled_packages_keys``,
-    even if the wrapper's client-side gate were bypassed (defense in depth).
-    Mirrors the wrapper-side coverage in test_yaml_config_tool.py."""
+    """Per-key gate: the component refuses a PACKAGES_ONLY key the caller
+    passes in ``disabled_packages_keys``. The server sends the keys whose
+    toggle is off and leaves the refusal to the component; its side is
+    covered in test_yaml_config_tool.py."""
 
     @pytest.mark.parametrize("key", ["automation", "script", "scene"])
     async def test_disabled_key_rejected_server_side(

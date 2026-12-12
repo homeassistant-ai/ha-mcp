@@ -25,13 +25,19 @@ NON_ADMIN_TEST_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIzNzkyOTc
 # lane (.github/workflows/e2e-beta-tests.yml) points it at the current
 # beta Core image resolved at run time.
 # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:2026.11.3"
+_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
 HA_TEST_IMAGE = os.environ.get("HA_TEST_IMAGE", _DEFAULT_HA_TEST_IMAGE)
 
-# Node image that runs the Z-Wave JS server on zwave-js's mock controller
-# (tests/zwave_mock) for the radio E2E tests.
+# Node image that runs the Z-Wave JS servers on zwave-js's mock controller
+# (tests/zwave_mock packages) and the matter.js lights, in a dev environment
+# and the radio E2E tests.
 # renovate: datasource=docker depName=public.ecr.aws/docker/library/node
 ZWAVE_MOCK_IMAGE = "public.ecr.aws/docker/library/node:22.23.5-slim"
+
+# Matter Server that runs beside the virtual Matter lights, in a Docker dev
+# environment (.github/dev-ha-env/run_emulators.py) and the radio E2E tests.
+# renovate: datasource=docker depName=ghcr.io/matter-js/matterjs-server
+MATTER_SERVER_IMAGE = "ghcr.io/matter-js/matterjs-server:1.6.1"
 
 # Test user credentials (for UI access)
 TEST_USER = "mcp"

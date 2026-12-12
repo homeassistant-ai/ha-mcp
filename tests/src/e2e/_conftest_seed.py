@@ -141,6 +141,25 @@ def _seed_non_yaml_package_file(config_path: Path) -> None:
     )
 
 
+# Read by its exact name in the bracketed-filename e2e.
+E2E_BRACKETED_FILE = "packages/e2e_bracket[a].yaml"
+
+
+def _seed_bracketed_file(config_path: Path) -> None:
+    """Stage a YAML file whose name carries a bracket class, pre-boot.
+
+    ``ha_config_get_yaml`` reads ``packages/`` whether or not configuration.yaml
+    binds it, but no tool can write this file: ha_config_set_yaml refuses it in
+    the ``!include_dir_named`` folder (Core refuses the package name, no slug)
+    and outside a bound folder, and ``write_file`` is never granted package
+    access. Inert at boot: initial_test_state binds ``custom_packages``, so
+    Core never loads ``packages/``.
+    """
+    target = config_path / E2E_BRACKETED_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("shell_command:\n  e2e_bracket_probe: echo 1\n")
+
+
 # scene_id / entity_id the YAML-package scene below lands at. HA slugifies the
 # ``name`` into the entity_id while the declared ``id`` becomes the registry
 # unique_id / storage key. They are deliberately DIFFERENT here so the e2e can

@@ -130,6 +130,17 @@
       "title": "Proses daxilindəki HA-MCP serverini başlatmaq mümkün olmadı",
       "description": "Proses daxilindəki HA-MCP serverini Home Assistant daxilində başlatmaq mümkün olmadı:\n\n{detail}\n\nHome Assistant jurnallarını yoxlayın, sonra yenidən cəhd etmək üçün inteqrasiyanı yenidən yükləyin (və ya əsas problemi aradan qaldırıb yenidən yükləyin)."
     },
+    "server_restart_needed": {
+      "title": "HA-MCP daxili serverini işə salmaq üçün Home Assistant-ı yenidən başladın",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Home Assistant yenidən başlasın?",
+            "description": "{detail}\n\nİndi yenidən başlatmaq üçün **Təsdiq edin** düyməsini basın."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "Proses daxilindəki HA-MCP server paketini quraşdırmaq mümkün olmadı",
       "fix_flow": {

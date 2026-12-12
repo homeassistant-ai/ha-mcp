@@ -39,6 +39,7 @@ from ..backup_todo import TodoListNotLoaded
 from ..client.rest_client import HomeAssistantClient
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
+from ..redaction_configs import redact_blueprint_input_patches
 from .auto_backup import raise_if_snapshot_path_refused
 from .backup_access import (
     gate_backup_combo as _gate_combo,
@@ -57,7 +58,10 @@ from .backup_update_settings import (
     configure_update_backup_settings,
 )
 from .coercion import JSON_STRING_COERCION
-from .config_file_visibility import refuse_reading_hidden_backup
+from .config_file_visibility import (
+    omit_hidden_invalid_items,
+    refuse_reading_hidden_backup,
+)
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -471,9 +475,23 @@ async def _dispatch_edits_action(
     if action == "view":
         return await _edits_view(mgr, scope, action, backup_name)
     if action == "diff":
-        return await _edits_diff(mgr, scope, action, backup_name)
+        response = await _edits_diff(mgr, scope, action, backup_name)
+
+        async def configs() -> tuple[Any, Any]:
+            snapshot, live = await mgr.snapshot_comparison(str(backup_name))
+            return snapshot["config"], live
+
+        if warnings := await redact_blueprint_input_patches(
+            client, response["data"].get("patch") or [], configs
+        ):
+            response["warnings"] = [*response.get("warnings", []), *warnings]
+        return response
     if action == "restore":
-        return await _edits_restore(mgr, scope, action, backup_name)
+        restored = await _edits_restore(mgr, scope, action, backup_name)
+        await omit_hidden_invalid_items(
+            client, "ha_manage_backup", restored["data"].get("result")
+        )
+        return restored
     # action == "delete"
     return await _edits_delete(mgr, domain, entity_id, backup_name, older_than_days)
 

@@ -2,7 +2,6 @@
 
 from unittest.mock import AsyncMock, patch
 
-import aiohasupervisor.models
 import pytest
 from homeassistant.const import KEY_DATA_LOGGING
 from homeassistant.core import HomeAssistant
@@ -18,10 +17,6 @@ from ._tools_addons_core import supervisor as supervisor
 from ._tools_addons_core import target_app as target_app
 
 
-@pytest.mark.skipif(
-    not hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.11's Supervisor client does not implement native journal reads",
-)
 async def test_latest_app_uses_core_supervisor_client(
     component_core_client: HomeAssistantClient, core_supervisor: Supervisor
 ) -> None:
@@ -46,10 +41,6 @@ async def test_latest_app_uses_core_supervisor_client(
     assert not any("/hassio/" in call.args[1] for call in rest.await_args_list)
 
 
-@pytest.mark.skipif(
-    not hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.11's Supervisor client does not implement native journal reads",
-)
 async def test_large_journal_search_retries_a_smaller_native_range(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -75,10 +66,6 @@ async def test_large_journal_search_retries_a_smaller_native_range(
     assert any("byte limit" in warning for warning in result["warnings"])
 
 
-@pytest.mark.skipif(
-    not hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.11's Supervisor client does not implement native journal reads",
-)
 async def test_a_searched_window_over_the_byte_limit_is_read_in_pieces(
     component_core_client: HomeAssistantClient, core_supervisor: Supervisor
 ) -> None:
@@ -102,10 +89,6 @@ async def test_a_searched_window_over_the_byte_limit_is_read_in_pieces(
     assert core_supervisor.headers("GET", path)["Range"].startswith("entries=c1:")
 
 
-@pytest.mark.skipif(
-    not hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.11's Supervisor client does not implement native journal reads",
-)
 async def test_a_one_line_tail_is_the_newest_line(
     component_core_client: HomeAssistantClient, core_supervisor: Supervisor
 ) -> None:
@@ -119,10 +102,6 @@ async def test_a_one_line_tail_is_the_newest_line(
     assert core_supervisor.headers("GET", path)["Range"] == "entries=:-1:2"
 
 
-@pytest.mark.skipif(
-    not hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.11's Supervisor client does not implement native journal reads",
-)
 async def test_a_failure_supervisor_gives_no_reason_for_points_at_its_log(
     component_core_client: HomeAssistantClient, core_supervisor: Supervisor
 ) -> None:
@@ -143,10 +122,6 @@ async def test_a_failure_supervisor_gives_no_reason_for_points_at_its_log(
     assert "SupervisorError" not in message
 
 
-@pytest.mark.skipif(
-    not hasattr(aiohasupervisor.models, "LogsOptions"),
-    reason="Core 2026.11's Supervisor client does not implement native journal reads",
-)
 async def test_a_timeline_names_the_source_that_failed_and_keeps_the_rest(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

@@ -53,10 +53,10 @@ jobs:
           fetch-depth: 0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.9"
+          version: "0.13.11"
 
       - name: Generate dev version
         id: version
@@ -101,10 +101,10 @@ jobs:
           submodules: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.9"
+          version: "0.13.11"
 
       - name: Temporarily set package name and version for dev build
         run: |
@@ -244,6 +244,10 @@ jobs:
           **Docker (dev channel):** \`docker pull ghcr.io/${GITHUB_REPOSITORY}:dev\`
 
           **PyPI (dev channel):** \`pip install ha-mcp-dev\`
+
+          While ha-mcp follows a Home Assistant beta, installing this build on
+          stable Home Assistant can leave the in-process server failing every
+          request: restart Home Assistant once more.
           EOF
 
           # Delete old pre-release with same tag if exists

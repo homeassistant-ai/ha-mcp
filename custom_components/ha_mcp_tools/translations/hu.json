@@ -130,6 +130,17 @@
       "title": "A HA-MCP folyamaton belüli szerver indítása nem sikerült",
       "description": "A HA-MCP folyamaton belüli szervert nem sikerült elindítani a Home Assistanton belül:\n\n{detail}\n\nEllenőrizze a Home Assistant naplóit, majd az újbóli próbálkozáshoz töltse újra az integrációt (vagy javítsa ki a mögöttes problémát és töltse újra)."
     },
+    "server_restart_needed": {
+      "title": "Indítsa újra a Home Assistantot a HA-MCP folyamaton belüli szerver elindításához",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Újraindítja a Home Assistantot?",
+            "description": "{detail}\n\nA toborzáshoz kattintson a **Küldés** gombra az azonnali újraindításhoz."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "A HA-MCP folyamaton belüli szerver csomagját nem sikerült telepíteni",
       "fix_flow": {

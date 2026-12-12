@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "ha-mcp"
-version = "9.3.0"
+version = "9.5.0"
 description = "Configure and automate Home Assistant with Claude, ChatGPT, and other AI assistants."
 readme = "README.md"
 # Upper bound widened to <3.15 so the package installs on Home Assistant's
@@ -98,6 +98,53 @@ dependencies = [
     "pydantic-monty==0.0.18",
     "tzdata>=2024.1",
     "packaging>=24.0",
+    # Never newer than the image of Core CAPS_CORE ships (the newest release, a
+    # beta while one is out): Home Assistant installs this package with uv's
+    # eager --upgrade, in place, under the modules it has already imported
+    # (#3335). scripts/sync_ha_image_caps.py rewrites everything between the
+    # markers when Renovate moves CAPS_CORE.
+    # ha-image-caps:start
+    "annotated-types<=0.8.0",
+    "authlib<=1.9.11",
+    "cachetools<=7.3.6",
+    "certifi<=2026.11.20",
+    "click<=8.1.8; sys_platform != 'emscripten'",
+    "colorama<=0.4.6; sys_platform != 'emscripten' and sys_platform == 'win32'",
+    "dnspython<=2.9.2",
+    "docstring-parser<=0.18.0",
+    "idna<=3.21",
+    "jaraco-classes<=3.4.0",
+    "jaraco-context<=6.1.2",
+    "jaraco-functools<=4.6.0",
+    "jeepney<=0.9.0; sys_platform == 'linux'",
+    "joserfc<=1.8.0",
+    "jsonschema<=4.26.0",
+    "jsonschema-specifications<=2025.9.1",
+    "keyring<=25.7.0",
+    "markdown-it-py<=4.3.0",
+    "mdurl<=0.1.2",
+    "more-itertools<=11.2.1",
+    "opentelemetry-api<=1.46.1",
+    "packaging<=26.4",
+    "platformdirs<=4.14.10",
+    "psutil<=7.2.2",
+    "pycparser<=3.12; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'",
+    "pydantic-settings<=2.16.4",
+    "pygments<=2.21.0",
+    "python-dotenv<=1.2.4",
+    "python-multipart<=0.0.34",
+    "referencing<=0.37.0",
+    "rich<=15.0.0",
+    "rpds-py<=2026.9.1",
+    "secretstorage<=3.5.0; sys_platform == 'linux'",
+    "socksio<=1.0.0",
+    "sse-starlette<=3.7.1",
+    "starlette<=1.10.0",
+    "typing-extensions<=4.16.0",
+    "typing-inspection<=0.4.5",
+    "tzdata<=2026.6",
+    "uvicorn<=0.56.0; sys_platform != 'emscripten'",
+    # ha-image-caps:end
 ]
 
 [project.urls]
@@ -345,6 +392,7 @@ markers = [
     # Test types
     "unit: unit tests (isolated, fast)",
     "loop_debug: unit tests whose code crosses threads keep asyncio debug mode on, which Core's test plugin turns on for every test (tests/src/unit/conftest.py)",
+    "legacy_component_fallback: unit tests that run with the legacy_component_fallback setting on, so an outdated or failing ha_mcp_tools component takes the no-component route (tests/src/unit/conftest.py)",
     "e2e: end-to-end tests with full system",
     "performance: performance and load tests",
 
@@ -452,9 +500,9 @@ dev = [
     # --sync-lock). Both stay on the Core version of the
     # e2e image (tests/test_constants.py); Renovate bumps all three together.
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "homeassistant==2026.11.3",
+    "homeassistant==2026.12.2",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "pytest-homeassistant==2026.11.3",
+    "pytest-homeassistant==2026.12.2",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not
@@ -503,27 +551,29 @@ dev = [
     # rewrites everything between the markers when Renovate bumps Core, and
     # test_sync_dev_integration_pins.py keeps the block equal to its output.
     # core-integration-pins:start
-    "aiohasupervisor==0.8.1",
+    "aiohasupervisor==0.11.0",
     "aiousbwatcher==1.1.2",
-    "av==19.0.0",
+    "av==19.0.2",
+    "cronsim==2.8",
     "gazetteer-matcher==1.1.0",
     "ha-ffmpeg==3.2.2",
     "ha-silabs-firmware-client==0.4.0",
-    "hass-nabucasa==2.8.1",
-    "hassil==3.12.1",
-    "home-assistant-frontend==20261028.8",
-    "home-assistant-intents==2026.10.27",
+    "hass-nabucasa==2.9.1",
+    "hassil==3.13.1",
+    "home-assistant-frontend==20261125.5",
+    "home-assistant-intents==2026.12.1",
     "ical==14.3.1",
-    "infrared-protocols==10.5.0",
-    "knx-frontend==2026.11.8.11926",
-    "knx-telegram-store[postgres,sqlite]==0.15.2",
+    "infrared-protocols==10.9.0",
+    "knx-frontend==2026.12.3.95500",
+    "knx-telegram-store[postgres,sqlite]==0.16.0",
     "matter-ble-proxy==0.7.1",
-    "matter-python-client==1.5.5",
+    "matter-python-client==1.6.1",
     "mutagen==1.48.1",
     "numpy==2.3.2",
     "openai==3.26.0",
     "pygbl==1.2.0",
     "pymicro-vad==1.0.1",
+    "pyotp==2.10.0",
     "pyroute2==0.9.6",
     "pyspeex-noise==1.0.2",
     "python-otbr-api==3.1.0",
@@ -531,10 +581,10 @@ dev = [
     "serialx==1.15.1",
     "universal-silabs-flasher==1.3.0",
     "xknx==4.1.1",
-    "xknxproject==3.10.0",
-    "zha==2.4.3",
-    "zha-quirks==2.4.1",
-    "zwave-js-server-python==0.74.0",
+    "xknxproject==3.12.0",
+    "zha==2.5.2",
+    "zha-quirks==2.5.1",
+    "zwave-js-server-python==0.75.0",
     # core-integration-pins:end
 ]
 

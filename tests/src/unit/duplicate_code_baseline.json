@@ -208,10 +208,6 @@
     "custom_components/ha_mcp_tools/oauth_ha_auth.py::_stable_origin_or_unreproducible",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_indirect.py::_stable_origin_or_unreproducible"
   ],
-  "9c0d2742752d": [
-    "custom_components/ha_mcp_tools/repairs.py::LegacyOAuthRestartRepairFlow",
-    "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/repairs.py::OAuthRestartRepairFlow"
-  ],
   "9fe200745afb": [
     "tests/src/e2e/workflows/dashboards/test_lifecycle.py::parse_mcp_result",
     "tests/src/e2e/workflows/todo/test_lifecycle.py::enhanced_parse_mcp_result"
@@ -239,10 +235,6 @@
   "b941eb05b141": [
     "homeassistant-addon-webhook-proxy-dev/start.py::_log",
     "homeassistant-addon/start.py::_log_with_timestamp"
-  ],
-  "be61eddea6a0": [
-    "custom_components/ha_mcp_tools/repairs.py::LegacyOAuthRestartRepairFlow.async_step_confirm",
-    "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/repairs.py::OAuthRestartRepairFlow.async_step_confirm"
   ],
   "c552212d71b5": [
     "custom_components/ha_mcp_tools/oauth_ha_auth.py::_valid_cimd_client_id",

@@ -3,9 +3,9 @@
 Bug 11: passing ``name`` and ``helper_id`` together is the rename pattern; it
 must update the helper, not be refused or turned into a create.
 
-Bug 12: Core's ``<type>/create`` numbers a duplicate name (``_2``), so a
-create whose name an existing helper already has is refused before anything
-is sent, pointing at the existing helper's id.
+Bug 12: Core's ``<type>/create`` numbers a duplicate name (``_2``). A create
+whose name an existing helper already has goes through, as in Home Assistant,
+and the result says a second helper now exists, with the existing one's id.
 
 The tool runs on the server's own client against a real ``hass`` without the
 component, so the duplicate check reads Core's helper lists and config entries.
@@ -15,7 +15,7 @@ The component's check is covered in ``test_storage_helper_native_real_core.py``.
 from __future__ import annotations
 
 import uuid
-from unittest.mock import patch
+from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -23,11 +23,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.config_helpers import flow
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
-
-from ._client_spies import sent_messages
-from ._tool_errors import error_of
 
 
 @pytest.fixture
@@ -72,27 +68,29 @@ async def test_name_with_helper_id_renames_the_helper(
     assert hass.states.async_entity_ids("input_boolean") == [created["entity_id"]]
 
 
-async def test_create_with_an_existing_name_points_at_that_helper(
+def _says_second_beside(result: dict[str, Any], existing_id: str) -> bool:
+    return any(
+        f"'{existing_id}'" in w and "second one" in w
+        for w in result.get("warnings", [])
+    )
+
+
+async def test_create_with_an_existing_name_creates_a_second_and_says_so(
     hass: HomeAssistant, core_client: HomeAssistantClient, tools: HelperConfigTools
 ) -> None:
-    """Bug 12: Core would create a numbered duplicate instead."""
+    """Bug 12: Core numbers the duplicate; the caller learns which helper
+    already had the name."""
     name = _name("Kitchen Light")
     await tools.ha_config_set_helper(helper_type="input_boolean", name=name, wait=False)
     (existing_id,) = await _stored(core_client)
 
-    with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc_info:
-        await tools.ha_config_set_helper(
-            helper_type="input_boolean", name=name, wait=False
-        )
+    result = await tools.ha_config_set_helper(
+        helper_type="input_boolean", name=name, wait=False
+    )
 
-    error = error_of(exc_info)
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "input_boolean/create" not in [
-        call.args[0]["type"] for call in sent.await_args_list
-    ]
-    # The suggestion steers the caller to an update of the existing helper.
-    assert any(f"helper_id={existing_id!r}" in s for s in error["suggestions"])
-    assert len(hass.states.async_entity_ids("input_boolean")) == 1
+    assert result["action"] == "create"
+    assert _says_second_beside(result, existing_id)
+    assert len(hass.states.async_entity_ids("input_boolean")) == 2
 
 
 async def test_create_with_a_new_name_beside_another_helper_is_not_refused(
@@ -122,11 +120,11 @@ async def test_empty_name_is_refused_as_missing_not_as_a_duplicate(
 
     message = str(exc_info.value)
     assert "VALIDATION_INVALID_PARAMETER" in message
-    assert "already exists" not in message
+    assert "already" not in message
     assert len(hass.states.async_entity_ids("input_boolean")) == 1
 
 
-async def test_flow_helper_with_an_existing_title_is_refused_before_a_flow_opens(
+async def test_flow_helper_with_an_existing_title_is_created_and_says_so(
     hass: HomeAssistant, tools: HelperConfigTools
 ) -> None:
     title = _name("Room Temp")
@@ -136,23 +134,16 @@ async def test_flow_helper_with_an_existing_title_is_refused_before_a_flow_opens
     )
     (entry,) = hass.config_entries.async_entries("template")
 
-    with (
-        patch.object(flow, "advance_flow", wraps=flow.advance_flow) as advance,
-        pytest.raises(ToolError) as exc_info,
-    ):
-        await tools.ha_config_set_helper(
-            **template, config={"name": title, "state": "{{ 2 }}"}
-        )
+    result = await tools.ha_config_set_helper(
+        **template, config={"name": title, "state": "{{ 2 }}"}
+    )
 
-    error = error_of(exc_info)
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert entry.entry_id in error["message"]
-    advance.assert_not_awaited()
-    assert hass.config_entries.flow.async_progress() == []
-    assert len(hass.config_entries.async_entries("template")) == 1
+    assert result["action"] == "create"
+    assert _says_second_beside(result, entry.entry_id)
+    assert len(hass.config_entries.async_entries("template")) == 2
 
 
-async def test_flow_helper_with_a_new_title_is_created(
+async def test_flow_helper_with_a_new_title_carries_no_duplicate_warning(
     hass: HomeAssistant, tools: HelperConfigTools
 ) -> None:
     template = {"helper_type": "template", "menu_choice": "sensor", "wait": False}
@@ -165,8 +156,8 @@ async def test_flow_helper_with_a_new_title_is_created(
         **template, config={"name": title, "state": "{{ 2 }}"}
     )
 
-    assert result["success"] is True
     assert result["action"] == "create"
+    assert not any("second one" in w for w in result.get("warnings", []))
     (entry,) = [
         e for e in hass.config_entries.async_entries("template") if e.title == title
     ]

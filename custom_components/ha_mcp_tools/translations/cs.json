@@ -130,6 +130,17 @@
       "title": "Server HA-MCP běžící ve stejném procesu se nepodařilo spustit",
       "description": "Server HA-MCP běžící ve stejném procesu se nepodařilo spustit uvnitř Home Assistanta:\n\n{detail}\n\nZkontrolujte protokoly Home Assistanta a poté znovu načtěte integraci (nebo opravte základní problém a znovu načtěte) pro opakování."
     },
+    "server_restart_needed": {
+      "title": "Restartujte Home Assistanta pro spuštění in-process serveru HA-MCP",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Restartovat Home Assistanta?",
+            "description": "{detail}\n\nKlepnutím na **Odeslat** restartujte nyní."
+          }
+        }
+      }
+    },
     "server_package_install_failed": {
       "title": "Balíček serveru HA-MCP běžícího ve stejném procesu se nepodařilo nainstalovat",
       "fix_flow": {

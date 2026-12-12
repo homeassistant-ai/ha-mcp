@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.ha_mcp_tools import config_flow
 from custom_components.ha_mcp_tools.config_flow import (
     REMOTE_ACCESS_DISABLED,
     SETUP_ADMIN_TOKEN,
@@ -31,6 +32,7 @@ from custom_components.ha_mcp_tools.const import (
     DOMAIN,
     ENTRY_TYPE_SERVER,
     ENTRY_TYPE_TOOLS,
+    MIN_EMBEDDED_HOME_ASSISTANT_VERSION,
     OPT_BIND_HOST,
     OPT_ENABLE_WEBHOOK,
     OPT_WEBHOOK_AUTH,
@@ -83,8 +85,11 @@ def saved_options(hass: HomeAssistant) -> dict[str, Any]:
     return dict(entry.options)
 
 
-async def test_server_branch_shows_the_setup_form(hass: HomeAssistant) -> None:
-    """Choosing the server asks for the account, remote access and network access."""
+async def test_server_branch_shows_the_setup_form(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The minimum Home Assistant version itself can set up the server."""
+    monkeypatch.setattr(config_flow, "HA_VERSION", MIN_EMBEDDED_HOME_ASSISTANT_VERSION)
     form = await start_entry_type_flow(hass, ENTRY_TYPE_SERVER)
 
     assert form["type"] is FlowResultType.FORM

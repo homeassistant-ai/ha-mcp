@@ -25,6 +25,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.policy import events
 from ha_mcp.policy.approval_queue import PendingApproval
+from ha_mcp.policy.evaluator import RetiredArgumentRule
 from ha_mcp.policy.events import (
     APPROVAL_REQUESTED_EVENT,
     APPROVAL_RESULT_EVENT,
@@ -71,6 +72,21 @@ def test_payload_carries_the_matched_rule_when_there_is_one():
         "tool_name": "ha_call_service",
         "when": [{"path": "args.domain", "op": "in", "value": ["lock"]}],
     }
+
+
+def test_payload_says_why_a_rule_on_a_retired_argument_gated_the_call():
+    rule = RetiredArgumentRule(
+        tool_name="ha_manage_radio",
+        when=[Predicate(path="args.action", op="in", value=["remove"])],
+        retired_argument="action",
+    )
+
+    payload = build_requested_payload(make_entry(), rule)
+
+    assert payload["matched_rule"]["when"] == [
+        {"path": "args.action", "op": "in", "value": ["remove"]}
+    ]
+    assert "no longer takes the argument 'action'" in payload["matched_rule"]["reason"]
 
 
 def _record(hass: HomeAssistant, event_type: str) -> list[Event]:

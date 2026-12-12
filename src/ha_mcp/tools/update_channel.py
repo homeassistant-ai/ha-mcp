@@ -14,7 +14,7 @@ _INFO = "/supervisor/info"
 async def _supervisor(
     client: Any, endpoint: str, method: str = "GET", data: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    from .tools_addons import _supervisor_api_call
+    from .app_supervisor_calls import _supervisor_api_call
 
     try:
         reply = await _supervisor_api_call(client, endpoint, method, data)

@@ -16,8 +16,6 @@ from ..tool_catalog import tool_search_active
 from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_api import (
-    DEVICE_REGISTRY_CHILD_SEMANTICS,
-    ENTITY_COMPOSED_NAME,
     component_supports,
     get_component_caps,
 )
@@ -33,9 +31,7 @@ from .search.component import (
 )
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
-    ComponentNaming,
     _composed_name_notes,
-    _requested_membership,
     _validate_result_field_names,
 )
 from .search.notes import (
@@ -445,7 +441,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             )
 
         caps = await get_component_caps(self._client)
-        supports_references = component_supports(caps, "search_entry_references")
+        served = component_supports(caps, "search")
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,
@@ -466,50 +462,26 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             registry_eligible=registry_eligible,
             body_eligible=body_eligible,
             body_skipped_by_intent_gate=body_skipped_by_intent_gate,
-            entry_references=supports_references,
-            include_disabled=include_disabled
-            and component_supports(caps, "search_disabled_entities"),
+            entry_references=served,
+            include_disabled=include_disabled and served,
         )
 
         if not _component_serves_search_types(req):
             return _omit_empty_warnings(await self._legacy_ha_search(req, ctx))
 
-        naming: ComponentNaming = "absent"
-        if caps is not None:
-            naming = (
-                "current"
-                if component_supports(caps, ENTITY_COMPOSED_NAME)
-                else "outdated"
-            )
         component_response: dict[str, Any] | None = None
         component_answered = False
-        mode_supported = component_supports(caps, "search_unified") or (
-            bool(req.query_text) and not (req.area_filter or "").strip()
-        )
         editor_body_notes = _check_editor_body_support(req, caps)
-        if (
-            mode_supported
-            and (
-                supports_references or "config_entry" not in (parsed_search_types or ())
-            )
-            and component_supports(caps, "search")
-            and component_supports(caps, DEVICE_REGISTRY_CHILD_SEMANTICS)
-            and (
-                not _requested_membership(parsed_result_fields)
-                or component_supports(caps, "search_entity_membership")
-            )
-        ):
+        if served:
             (
                 route_component,
                 visibility,
-            ) = await self._resolve_component_search_visibility(caps)
+            ) = await self._resolve_component_search_visibility()
             if route_component:
                 (
                     component_response,
                     component_answered,
-                ) = await self._ha_search_via_component(
-                    req, ctx, visibility=visibility, caps=caps
-                )
+                ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
 
         response = (
             component_response
@@ -517,8 +489,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             else await self._legacy_ha_search(req, ctx)
         )
         notes = _composed_name_notes(
-            name_served=component_answered and naming == "current",
-            component=naming,
+            name_served=component_answered,
+            component_installed=caps is not None,
             name_requested=_COMPOSED_NAME_FIELD in (parsed_result_fields or ()),
             nothing_found=bool(req.query_text)
             and not response.get("count")

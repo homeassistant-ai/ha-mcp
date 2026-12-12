@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import probatio
 import pytest
@@ -130,7 +131,9 @@ def redaction_flows(
         BROKEN: _BrokenOptions,
     }
     for domain in flows:
-        mock_integration(hass, MockModule(domain))
+        mock_integration(
+            hass, MockModule(domain, async_setup_entry=AsyncMock(return_value=None))
+        )
         mock_platform(hass, f"{domain}.config_flow", None)
     with (
         mock_config_flow(FORM, options_only_config_flow(_FormOptions)),

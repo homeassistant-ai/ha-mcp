@@ -66,7 +66,7 @@ EDIT_FILE_SERVICE = "edit_file"
 # component's own version. An older component (a lower version, or no
 # ``version`` in the get_caller_token response) gets an actionable "update"
 # error.
-MIN_COMPONENT_VERSION = "9.3.0"
+MIN_COMPONENT_VERSION = "9.5.0"
 
 
 def _version_tuple(version: str) -> tuple[int, ...]:
@@ -496,7 +496,7 @@ async def _assert_mcp_tools_available(client: Any) -> None:
     Must be called within a try block that handles API errors via
     exception_to_structured_error, so connection failures are classified
     correctly rather than masked as COMPONENT_NOT_INSTALLED. ``get_component_caps``
-    returns None (not raises) on a transport failure, so the live
+    returns None (not raises) when Home Assistant was not reached, so the live
     ``get_services()`` probe still surfaces the connection error to that handler
     (a raise is never memoized — only a verdict is).
     """

@@ -47,18 +47,15 @@ async def _component_command(
     that lacks the commands.
     """
     from ..client.websocket_client import get_websocket_client
-    from ..tools.component_api import (
-        ComponentDiscoveryError,
-        component_supports,
-        get_component_caps,
-    )
+    from ..tools.component_api import ComponentDiscoveryError, get_component_caps
 
     client = server.client
     try:
         caps = await get_component_caps(client, strict=True)
     except ComponentDiscoveryError as exc:
         raise HomeAssistantError(str(exc)) from exc
-    if not component_supports(caps, CAPABILITY):
+    # The panel's own reply, not the tools' outdated-component error.
+    if caps is None or CAPABILITY not in caps.capabilities:
         raise _Unavailable(
             "This HA-MCP component cannot edit the callback list. Update the "
             "HA-MCP integration in the Marketplace."

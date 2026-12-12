@@ -281,10 +281,18 @@ def test_python_runtime_automation_is_digest_only() -> None:
     )
 
     proxy_rule = next(rule for rule in python_rules if rule.get("enabled") is False)
-    assert set(proxy_rule.get("matchFileNames", [])) == {
-        "homeassistant-addon-webhook-proxy/Dockerfile",
-        "homeassistant-addon-webhook-proxy-dev/Dockerfile",
-    }, "webhook-proxy images change only through the dev-first promotion workflow"
+    assert proxy_rule.get("matchFileNames") == [
+        "homeassistant-addon-webhook-proxy/Dockerfile"
+    ], "the stable webhook-proxy image changes only through the promotion workflow"
+    # The dev proxy's version guard fails any change to the app without a
+    # version bump, so its base updates must carry one.
+    dev_proxy_rule = next(
+        rule
+        for rule in python_rules
+        if rule.get("matchFileNames")
+        == ["homeassistant-addon-webhook-proxy-dev/Dockerfile"]
+    )
+    assert dev_proxy_rule.get("enabled", True)
 
     # The runtime stage takes the PYTHON_BASE build arg, whose default is the
     # pin (CI may point it at Docker Hub); a bare FROM is the pre-arg form.
@@ -303,6 +311,7 @@ def test_python_runtime_automation_is_digest_only() -> None:
         "Dockerfile",
         "homeassistant-addon/Dockerfile",
         "homeassistant-addon-dev/Dockerfile",
+        "homeassistant-addon-webhook-proxy-dev/Dockerfile",
         "tests/haos_image_build/screenshot_engine_mock/Dockerfile",
     }
     assert not any("matchUpdateTypes" in rule for rule in python_rules), (
@@ -313,7 +322,46 @@ def test_python_runtime_automation_is_digest_only() -> None:
         "Python minor-version changes span independent runtime contracts and must "
         "not be rewritten by the old dead asdf task"
     )
-    assert not any("postUpgradeTasks" in rule for rule in python_rules)
+    assert [rule for rule in python_rules if "postUpgradeTasks" in rule] == [
+        dev_proxy_rule
+    ]
+
+
+def test_debian_security_refresh_reruns_for_every_build_version() -> None:
+    """A published image must not ship the base image's stale Debian packages.
+
+    The base image lags Debian security fixes until upstream rebuilds it
+    (#3333), so each image CI publishes upgrades its packages at build time.
+    The layer cache keys a RUN on the build args declared before it, so the
+    upgrade misses the cache only when BUILD_VERSION, which every publish
+    sets, is declared ahead of it. Supervisor builds the webhook proxy apps on
+    each install, where an upgrade would give one version different packages
+    per install, so they take Debian's fixes through Renovate's digest updates.
+    """
+    upgrading = set()
+    for path in _tracked_dockerfiles():
+        text = path.read_text(encoding="utf-8")
+        *_, runtime_from = re.finditer(r"^FROM ", text, re.MULTILINE)
+        runtime = text[runtime_from.start() :]
+        if "apt-get upgrade" not in runtime:
+            continue
+        upgrading.add(path.relative_to(_REPO_ROOT).as_posix())
+        before = runtime[: runtime.index("apt-get upgrade")]
+        assert re.search(r"^ARG BUILD_VERSION\b", before, re.MULTILINE), path
+        # Without it an unreachable mirror is only a warning, and the image
+        # builds with the base image's stale packages.
+        assert "apt-get update --error-on=any" in before, path
+    assert upgrading >= {
+        "Dockerfile",
+        "homeassistant-addon/Dockerfile",
+        "homeassistant-addon-dev/Dockerfile",
+    }
+    assert upgrading.isdisjoint(
+        {
+            "homeassistant-addon-webhook-proxy/Dockerfile",
+            "homeassistant-addon-webhook-proxy-dev/Dockerfile",
+        }
+    )
 
 
 def test_dev_release_tag_cleanup_uses_authenticated_github_api() -> None:

@@ -25,7 +25,9 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import (
     BACKUP_OVERRIDE_FIELDS,
     get_global_settings,
+    reset_embedded_connection,
     reset_global_settings,
+    set_embedded_connection,
 )
 from ha_mcp.tools.tools_dev import FEATURE_FLAG, DevTools
 from ha_mcp.utils.data_paths import get_data_dir
@@ -182,6 +184,26 @@ class TestSettingsMatrix:
             await dev_tools.ha_dev_manage_settings(
                 action="set", setting="no_such_setting", value=1
             )
+
+    async def test_the_embedded_server_neither_lists_nor_saves_an_external_only_setting(
+        self, dev_tools: DevTools, core_client: HomeAssistantClient
+    ) -> None:
+        """``legacy_component_fallback`` is an external server's setting."""
+        external = await dev_tools.ha_dev_manage_settings(action="list")
+        set_embedded_connection(core_client.base_url, core_client.token)
+        try:
+            embedded = await dev_tools.ha_dev_manage_settings(action="list")
+            with pytest.raises(ToolError, match="Unknown setting"):
+                await dev_tools.ha_dev_manage_settings(
+                    action="set", setting="legacy_component_fallback", value=True
+                )
+        finally:
+            reset_embedded_connection()
+
+        offered = {row["setting"] for row in embedded["data"]["settings"]}
+        assert {row["setting"] for row in external["data"]["settings"]} - offered == {
+            "legacy_component_fallback"
+        }
 
     async def test_set_refuses_a_display_only_setting(
         self, dev_tools: DevTools, monkeypatch: pytest.MonkeyPatch

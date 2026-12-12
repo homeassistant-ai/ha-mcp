@@ -278,13 +278,18 @@ def _guard_call_service_target(hass: HomeAssistant, domain: str, service: str) -
     * **ServiceNotFound** — an unknown service is a clean ``SERVICE_NOT_FOUND``, not
       a phantom write. Both raises propagate to the WS handler (D7).
     """
+    _refuse_reserved_domain(domain)
+    if not hass.services.has_service(domain, service):
+        raise ServiceNotFound(domain, service)
+
+
+def _refuse_reserved_domain(domain: str) -> None:
+    """D1: the component's own services are never callable through it."""
     if str(domain).strip().lower() == DOMAIN:
         raise HomeAssistantError(
             "the ha_mcp_tools domain is not callable through call_service; "
             "use the dedicated ha_* tools"
         )
-    if not hass.services.has_service(domain, service):
-        raise ServiceNotFound(domain, service)
 
 
 def _event_state_value(state: Any) -> Any:

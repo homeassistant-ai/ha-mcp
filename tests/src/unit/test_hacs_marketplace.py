@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -50,6 +51,7 @@ from ._held_command import held_command
 from ._tool_errors import error_body, rejected_call_body
 from ._tools_addons_core import outwait, timers
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 CARD = "piitaya/lovelace-mushroom"
 YOUTUBE_ID = "555000111"
 REPOSITORIES = {
@@ -102,12 +104,12 @@ class TestWithoutTheMarketplace:
     async def test_a_core_without_the_marketplace_is_a_missing_component(
         self, tools: HacsTools
     ) -> None:
-        """Core older than 2026.11 has no ``marketplace/*`` command; nothing
-        falls back to the HACS integration."""
+        """With the Marketplace not loaded, Core has no ``marketplace/*``
+        command; nothing falls back to the HACS integration."""
         body = await rejected_call_body(tools.ha_get_hacs_info(action="search"))
         assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
         assert body["ha_error_code"] == "unknown_command"
-        assert any("2026.11" in s for s in suggestions(body))
+        assert any("why the Marketplace is not loaded" in s for s in suggestions(body))
 
     async def test_an_unloaded_marketplace_keeps_cores_answer(
         self,
@@ -535,6 +537,48 @@ class TestInfo:
         assert data["pending_upgrade"] is True
         assert "Release notes for v2.0.0" in data["release_notes"]
         assert "release_notes_messages" not in data
+
+    async def test_the_page_warning_of_long_release_notes_is_a_top_level_warning(
+        self,
+        hass: HomeAssistant,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+        tools: HacsTools,
+    ) -> None:
+        """#3301: the warning that the update entity's notes are one page of
+        them reaches the result's top-level warnings."""
+        changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        serve_repository(
+            aioclient_mock,
+            CARD,
+            int(CARD_ID),
+            ("lovelace-mushroom.js",),
+            releases=("v2.0.0", "v1.0.0"),
+            notes={"v2.0.0": changelog},
+        )
+        entry = add_connected_marketplace(
+            hass,
+            aioclient_mock,
+            hass_storage,
+            {
+                CARD_ID: stored(
+                    CARD,
+                    "plugin",
+                    installed="v1.0.0",
+                    last_version="v2.0.0",
+                    releases=True,
+                )
+            },
+        )
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        try:
+            await hass.async_block_till_done()
+            out = await tools.ha_get_hacs_info(
+                action="info", repository_id=CARD_ID, include_releases=True
+            )
+        finally:
+            await hass.config_entries.async_unload(entry.entry_id)
+        assert [w for w in out["warnings"] if "release_notes" in w]
 
 
 REMOVED = [

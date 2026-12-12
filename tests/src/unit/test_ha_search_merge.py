@@ -414,6 +414,7 @@ async def test_scenes_of_integrations_alone_are_not_fetched_or_reported_missing(
     assert response["partial"] is False
 
 
+@pytest.mark.legacy_component_fallback
 async def test_failed_dashboards_leg_is_added_after_the_components_own_reason(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

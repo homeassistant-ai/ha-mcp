@@ -111,7 +111,7 @@ Pull requests do not run a whole-run no-tools lane. For one, dispatch
 `e2e-tests.yml` (its no-component and server-entry-only jobs also run on every
 `master` push) or `haos-e2e-tests.yml` with `topology: without-tools`. HAOS
 stdio is manual-only in `haos-e2e-stdio.yml`. ARM64, update-path and HAOS
-external run as before.
+external jobs do not combine topologies.
 
 ## No-tools lanes (`E2E_NO_TOOLS_ENTRY=1`, #2292)
 
@@ -383,6 +383,21 @@ every copy of the root adds the repository's `custom_components` to that
 namespace package's path again. Core lists that folder and reads its manifests
 once per entry in every test that sets up `hass`.
 
+### No-component routes under the component
+
+A function that serves only installations without the component carries
+`no_component_only` (`src/ha_mcp/tools/no_component.py`). Every unit test
+fails when such a function runs while Home Assistant serves the component;
+a test that needs a no-component route uses the client without the
+component. The one exception is the `legacy_component_fallback` marker,
+which turns that setting on for the test: with it an outdated or failing
+component takes the no-component route, as the setting does for a user. Do
+not add a test of a fallback for a failing bridge outside that marker, and do
+not use the marker to make a test of the component path pass. A test whose
+subject is the record itself (the guard's own test, or an absence the server
+remembers for a window after the component appears) asserts on
+`no_component_paths` and clears it.
+
 ## Test Design Rules
 
 Every test under `tests/` follows these. Reviewers check new and changed
@@ -497,7 +512,9 @@ Other available helpers: `wait_for_entity_state()`, `wait_for_condition()`, `wai
 
 **Exception handling in polling helpers.** `wait_helpers.py` catches a narrow `_POLLING_TRANSIENT_ERRORS` tuple inside retry loops; bugs like `TypeError` / `AttributeError` / `KeyError` / `AssertionError` propagate immediately. Don't broaden to `except Exception`.
 
-**Z-Wave without a radio.** `start_zwave_mock()` (`src/e2e/utilities/zwave_mock.py`) runs `tests/zwave_mock` in a Node container: a Z-Wave JS server whose driver talks to zwave-js's mock controller in the same process, with one switch node. The `zwave_network` fixture in `src/e2e/tools/test_radio_management.py` adds Core's `zwave_js` entry for it and removes the entry after the class, so every other test still runs without a radio. Tests that use it are `container_only`: the Home Assistant container reaches the server over Docker's bridge. A test that starts inclusion or exclusion stops it in its `finally`. The mock has no firmware update service and does not finish a hard reset. To move the pinned versions, edit `tests/zwave_mock/package.json` and run `npm install --package-lock-only` in that directory.
+**Z-Wave without a radio.** `start_zwave_mock()` (`src/e2e/utilities/zwave_mock.py`) runs the dev environment's Z-Wave emulator (`.github/dev-ha-env/emulators/zwave_mock/server.mjs`) on the packages pinned in `tests/zwave_mock`, in a Node container: a Z-Wave JS server whose driver talks to zwave-js's mock controller in the same process, with one switch node; 2 s after an inclusion starts an S2 device joins (it logs its DSK and PIN at startup), and an exclusion removes the device that joined last. The `zwave_network` fixture in `src/e2e/tools/test_radio_management.py` adds Core's `zwave_js` entry for it and removes the entry after the class, so every other test still runs without a radio. Tests that use it are `container_only`: the Home Assistant container reaches the server over Docker's bridge. A test that starts inclusion or exclusion stops it in its `finally`. The mock has no firmware update service and does not finish a hard reset. To move the pinned versions, edit `tests/zwave_mock/package.json` and run `npm install --package-lock-only` in that directory.
+
+**Matter without a radio.** `start_matter_rig()` (`src/e2e/utilities/matter_device.py`) runs the dev environment's `.github/dev-ha-env/emulators/matter_device`, a matter.js on/off light commissionable over IP, and the Matter Server image (`MATTER_SERVER_IMAGE` in `tests/test_constants.py`) with the test-net DCL enabled, so the server trusts the light's test certificates. Matter needs mDNS and IPv6, which Docker's default bridge does not carry, so both containers use host networking (Linux only); the Home Assistant container reaches the server through the bridge gateway. Tests that use it are `container_only`.
 
 ## JS Behaviour Testing (`tests/js/`, `tests/src/unit/_js_harness.py`)
 

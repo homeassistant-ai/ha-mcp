@@ -36,7 +36,7 @@ env:
   PYTHON_VERSION: "3.14"
   UV_CACHE_DIR: /tmp/.uv-cache
   # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.11.3"
+  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.12.2"
   # Disable Testcontainers' Ryuk reaper: it has been reported to leave
   # zombie containers on GHA runners (see #366, Ilya0527 2026-05-18).
   # The E2E fixture in tests/src/e2e/conftest.py relies instead on the
@@ -87,10 +87,10 @@ jobs:
         exit 1
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
-        version: "0.13.9"
+        version: "0.13.11"
 
     - name: Set up Python
       run: uv python install ${{ env.PYTHON_VERSION }}

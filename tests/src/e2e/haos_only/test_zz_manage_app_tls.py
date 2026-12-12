@@ -35,6 +35,7 @@ from tests.src.haos_runtime import (
 )
 
 from .._conftest_embedded import _wait_for_embedded_webhook_ready
+from .._conftest_readiness import _wait_for_core_state_running
 from ..utilities.assertions import MCPAssertions, safe_call_tool
 from ..utilities.cleanup import CleanupSteps
 from .test_manage_addon_modes import (
@@ -65,8 +66,11 @@ async def _flows_request(
     direct port (CONNECTION_FAILED), and nginx binds before Node-RED itself
     listens on its upstream socket (502/503/504). Core Ingress can expose the
     same window after Core's TLS restart, so both routes share this readiness
-    gate. Retry only those transient shapes until the app answers with a
-    settled status; every other outcome goes back to the caller's assertions
+    gate. In that window Supervisor also answers Ingress with 403 for an app
+    whose panel is admin-only: it cannot fetch Core's user list yet, so it
+    falls back to the session's own record, which carries no admin flag.
+    Retry only those transient shapes until the app answers with a settled
+    status; every other outcome goes back to the caller's assertions
     unchanged.
     """
     deadline = time.monotonic() + _NODERED_HTTP_READY_TIMEOUT_S
@@ -88,10 +92,11 @@ async def _flows_request(
         )
         error = payload.get("error")
         code = error.get("code") if isinstance(error, dict) else None
-        transient = code == "CONNECTION_FAILED" or payload.get("status_code") in (
-            502,
-            503,
-            504,
+        status = payload.get("status_code")
+        transient = (
+            code == "CONNECTION_FAILED"
+            or status in (502, 503, 504)
+            or (status == 403 and port is None)
         )
         remaining = deadline - time.monotonic()
         if not transient or remaining <= 0:
@@ -325,3 +330,11 @@ async def test_manage_app_reproduces_legacy_tls_failure_then_uses_fix(  # noqa: 
                         restored = get_home_assistant_http_config(http_base_url, token)
                     assert restored.get("pending") is None, restored
                     assert restored.get("active_config_type") == "stable", restored
+            with cleanup.step():
+                if tls_requested:
+                    # The HTTP config endpoint answers during startup. The next
+                    # topology needs to be able to request another Core restart.
+                    ready, _, state, *_ = _wait_for_core_state_running(
+                        http_base_url, {"Authorization": f"Bearer {token}"}, timeout=300
+                    )
+                    assert ready, f"Core did not finish restoring HTTP: {state}"

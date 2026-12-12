@@ -27,6 +27,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.tools import tools_dev
@@ -136,11 +137,13 @@ async def test_embedded_unchanged_reply_maps_without_submit(
     submitted.assert_not_awaited()
 
 
-async def test_embedded_component_absent_falls_back_to_options_flow(
+@pytest.mark.legacy_component_fallback
+async def test_an_entry_whose_commands_do_not_answer_takes_the_options_flow(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """No component → the legacy (deferred) options-flow submit, resending the
-    preserved server_url override alongside the pip_spec change."""
+    """Under the setting, a server entry whose component does not answer gets
+    the legacy (deferred) options-flow submit, resending the preserved
+    server_url override alongside the pip_spec change."""
     assert await async_setup_component(hass, "config", {})
     entry = server_entry(hass, pip_spec="", server_url=SERVER_URL)
     socket = await pooled(core_client)
@@ -158,46 +161,50 @@ async def test_embedded_component_absent_falls_back_to_options_flow(
     assert frames(sent, tools_dev.WS_SERVER_ENTRY_UPDATE) == []
 
 
-async def test_embedded_unknown_command_invalidates_caps_and_falls_back(
+@pytest.mark.usefixtures("embedded")
+async def test_embedded_unknown_command_invalidates_caps_and_is_the_error(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``server_entry_update`` advertised but answered ``unknown_command`` (Core's
     answer for a command it never registered, as from a component predating
-    it) → invalidate the cached caps and fall back to the legacy submit."""
-    entry = server_entry(hass, pip_spec="")
+    it) → invalidate the cached caps; the embedded server reports the outdated
+    component and submits nothing through the options flow."""
+    server_entry(hass, pip_spec="")
     monkeypatch.setattr(
         tools_dev, "WS_SERVER_ENTRY_UPDATE", "ha_mcp_tools/server_entry_update_retired"
     )
     invalidated = MagicMock(wraps=tools_dev.invalidate_caps)
     monkeypatch.setattr(tools_dev, "invalidate_caps", invalidated)
 
-    with _flow_calls(client) as (_, submitted):
+    with (
+        _flow_calls(client) as (_, submitted),
+        pytest.raises(ToolError, match="COMPONENT_OUTDATED"),
+    ):
         await update_source(client, PIP_SPEC)
-        await applied(entry, PIP_SPEC)
 
-    submitted.assert_awaited_once()
+    submitted.assert_not_awaited()
     invalidated.assert_called_once_with(client)
 
 
-async def test_embedded_connection_drop_falls_back(
+@pytest.mark.usefixtures("embedded")
+async def test_embedded_connection_drop_is_the_error(
     hass: HomeAssistant,
     client: HomeAssistantClient,
     socket: HomeAssistantWebSocketClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The connection dropping on the ``server_entry_update`` frame falls back
-    to the legacy submit (the write is idempotent, so a re-apply is safe) and
-    keeps the capability: a lost answer is not a downgrade."""
-    entry = server_entry(hass, pip_spec="")
+    """The connection dropping on the ``server_entry_update`` frame is the
+    embedded server's error: nothing goes through the options flow, and the
+    capability stays (a lost answer is not a downgrade)."""
+    server_entry(hass, pip_spec="")
     drop_connection_on(hass, tools_dev.WS_SERVER_ENTRY_UPDATE, socket)
     invalidated = MagicMock(wraps=tools_dev.invalidate_caps)
     monkeypatch.setattr(tools_dev, "invalidate_caps", invalidated)
 
-    with _flow_calls(client) as (_, submitted):
+    with _flow_calls(client) as (_, submitted), pytest.raises(ToolError):
         await update_source(client, PIP_SPEC)
-        await applied(entry, PIP_SPEC)
 
-    submitted.assert_awaited_once()
+    submitted.assert_not_awaited()
     invalidated.assert_not_called()
 
 

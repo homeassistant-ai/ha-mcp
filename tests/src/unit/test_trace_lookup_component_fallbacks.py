@@ -58,6 +58,7 @@ def _sent(client: HomeAssistantClient) -> list[dict[str, Any]]:
     return [call.args[0] for call in send.call_args_list]
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_that_gives_no_answer_still_tries_core(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -78,6 +79,7 @@ async def test_a_component_that_gives_no_answer_still_tries_core(
     assert _sent(component_core_client) == [COMPONENT_LOOKUP, CORE_LOOKUP]
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unknown_component_command_falls_back_and_drops_the_capability(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

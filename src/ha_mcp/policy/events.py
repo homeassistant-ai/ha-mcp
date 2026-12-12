@@ -16,6 +16,7 @@ import anyio
 
 from ..client.rest_client import HomeAssistantAdminRequiredError
 from .approval_queue import PendingApproval
+from .evaluator import matched_rule_payload
 from .model import Rule
 
 if TYPE_CHECKING:
@@ -105,10 +106,7 @@ def build_requested_payload(
     else:
         payload["expires_at"] = entry.expires_at.isoformat()
     if rule is not None:
-        payload["matched_rule"] = {
-            "tool_name": rule.tool_name,
-            "when": [p.model_dump(mode="json") for p in rule.when],
-        }
+        payload["matched_rule"] = matched_rule_payload(rule, mode="json")
     return payload
 
 

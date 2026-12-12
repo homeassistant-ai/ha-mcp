@@ -31,6 +31,18 @@ from ha_mcp.client.websocket_client import (
 
 from ._ws_transport import abort_transport
 
+# A case run with ``legacy_component_fallback`` off (the component's failure is
+# the tool's error) and on (the no-component route, as before the setting).
+BOTH_SETTINGS = pytest.mark.parametrize(
+    "fallback",
+    [
+        pytest.param(False, id="setting_off"),
+        pytest.param(
+            True, id="setting_on", marks=pytest.mark.legacy_component_fallback
+        ),
+    ],
+)
+
 
 def older_component(monkeypatch: pytest.MonkeyPatch, *missing: str) -> None:
     """The component's ``ha_mcp_tools/info`` advertises all but ``missing``."""

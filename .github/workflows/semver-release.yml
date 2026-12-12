@@ -111,6 +111,28 @@ jobs:
             echo "No releasable changes since $LATEST_TAG"
           fi
 
+  # ha-mcp's dependency caps follow the newest Core, a beta while one is out
+  # (scripts/sync_ha_image_caps.py, #3335). A stable release must wait until
+  # that Core is stable: on the current stable it would make Home Assistant
+  # move shared packages under the modules it has loaded. This job fails the
+  # run (GitHub emails the failure) instead of releasing. It runs only when a
+  # release would, so a skipped week or a week without changes sends nothing.
+  caps-follow-stable:
+    name: Dependency caps follow stable Core
+    needs: check-changes
+    if: needs.check-changes.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.9"
+      - name: Refuse while the caps follow another Core
+        run: uv run --no-project --with packaging --with zstandard python -I scripts/sync_ha_image_caps.py --check-release
+
   # Validate Docker build before committing to a release
   validate-docker:
     name: Validate Docker Build
@@ -136,7 +158,7 @@ jobs:
 
   # Semantic versioning and release creation
   semantic-release:
-    needs: [check-changes, validate-docker]
+    needs: [check-changes, validate-docker, caps-follow-stable]
     if: needs.check-changes.outputs.has_changes == 'true'
     # This display name is load-bearing: sync-integration-mirror.yml's gate
     # matches the triggering run's jobs by this exact name to decide whether a
@@ -214,11 +236,15 @@ jobs:
 
         echo "✓ Created draft release $TAG"
 
-    - name: Copy changelog to addon directory
+    - name: Write app changelog from root changelog
       if: steps.semantic.outputs.released == 'true'
+      env:
+        VERSION: ${{ steps.semantic.outputs.version }}
       run: |
         set -e
-        cp CHANGELOG.md homeassistant-addon/CHANGELOG.md
+        # Rewrite the release headings so Home Assistant can cut an app
+        # update's notes to the pending versions (#3301).
+        python3 scripts/app_changelog.py CHANGELOG.md homeassistant-addon/CHANGELOG.md "$VERSION"
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
         git add homeassistant-addon/CHANGELOG.md

@@ -11,23 +11,7 @@ one frame, invalidate on ``unknown_command``, fall back on any component error.
 from every config-entry endpoint — the REST list, ``config_entries/get`` and
 ``config_entries/get_single`` all serialize ``ConfigEntry.as_json_fragment``,
 which has no ``unique_id`` key — so the component, which holds the live
-``ConfigEntry``, is the only source of that anchor.
-
-**Three states, and callers must keep them apart.** ``unique_id`` is not a
-two-valued field here:
-
-- **known, with a value** — the component answered and the entry has one.
-- **known to be absent** — the component answered and the entry has none
-  (MQTT-style entries genuinely have no unique_id). The key is present, the
-  value is ``None``.
-- **unknown** — no component, an older component predating the field, or a
-  transport failure. Nothing can be concluded.
-
-:func:`fetch_config_entry_unique_id` returns exactly that distinction so a
-caller never mistakes "we could not read it" for "the entry has none". That is
-what lets the field be additive within ``schema_version`` 1 with no version
-gate: an older component omits the KEY, which is distinguishable from sending
-it as ``None`` — the same discipline as ``device_get``'s opt-in entities join.
+``ConfigEntry``, is the only source of it.
 """
 
 from __future__ import annotations
@@ -41,6 +25,7 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -50,18 +35,6 @@ from .component_api import (
 logger = logging.getLogger(__name__)
 
 WS_CONFIG_ENTRIES = "ha_mcp_tools/config_entries"
-
-
-class EntryUniqueId(NamedTuple):
-    """A config entry's ``unique_id``, and whether it could be read at all."""
-
-    #: False when no component answered or its answer could not be trusted.
-    known: bool
-    #: The value when ``known``; always ``None`` when not.
-    value: str | None
-
-
-UNKNOWN_UNIQUE_ID = EntryUniqueId(known=False, value=None)
 
 
 # Worded like the component's and ha_config_list_helpers' degraded-scrub warnings.
@@ -78,9 +51,6 @@ class ComponentEntries(NamedTuple):
     #: The component could not read ``secrets.yaml``, so ``options`` went out
     #: unscrubbed.
     secret_scrub_degraded: bool
-    #: The component applied ``integration_type``; False means the rows are
-    #: not filtered by type and the caller must match the type itself.
-    type_filtered: bool = False
 
 
 async def fetch_config_entries(
@@ -94,8 +64,8 @@ async def fetch_config_entries(
 
     Pass ``entry_id`` for the single entry (no rows ⇒ no such entry) or
     ``domain`` to filter the list (the component's exact comparison); neither
-    lists all. ``integration_type`` is sent only to a component advertising
-    ``config_entries_type_filter``; ``type_filtered`` says whether it was.
+    lists all. ``integration_type`` is Core's own type match, as the REST
+    list's ``?type=``.
 
     ``None`` means "use your legacy path": no capability, a downgrade
     (``unknown_command`` also invalidates the cached caps), any other command
@@ -103,6 +73,8 @@ async def fetch_config_entries(
     payload. The connection failure is caught on purpose: the callers' legacy
     paths are REST or the REST client's WS bridge, not this pooled socket, so
     a pooled-WS outage must not kill a tool that can still serve the read.
+    That fallback runs when no component answers or with ``legacy_component_fallback`` on; by default
+    an outdated or failing component is the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
     if not component_supports(caps, "config_entries"):
@@ -112,10 +84,7 @@ async def fetch_config_entries(
         query["entry_id"] = entry_id
     if domain is not None:
         query["domain"] = domain
-    type_filtered = integration_type is not None and component_supports(
-        caps, "config_entries_type_filter"
-    )
-    if type_filtered:
+    if integration_type is not None:
         query["type_filter"] = [integration_type]
     try:
         ws = await get_websocket_client(
@@ -132,9 +101,11 @@ async def fetch_config_entries(
             invalidate_caps(client)
         else:
             logger.warning("%s failed: %r", WS_CONFIG_ENTRIES, exc)
+        component_failed(WS_CONFIG_ENTRIES, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
         logger.warning("%s connection error: %r", WS_CONFIG_ENTRIES, exc)
+        component_failed(WS_CONFIG_ENTRIES, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result") if isinstance(raw, dict) else None
     if not isinstance(result, dict):
@@ -144,46 +115,9 @@ async def fetch_config_entries(
         not isinstance(row, dict) for row in entries
     ):
         logger.debug("%s returned a malformed result", WS_CONFIG_ENTRIES)
+        component_failed(WS_CONFIG_ENTRIES, "malformed result")
         return None
     return ComponentEntries(
         rows=list(entries),
         secret_scrub_degraded=result.get("secret_scrub_degraded") is True,
-        type_filtered=type_filtered,
     )
-
-
-async def fetch_config_entry_unique_id(client: Any, entry_id: str) -> EntryUniqueId:
-    """Read one config entry's ``unique_id`` through the component.
-
-    Returns :data:`UNKNOWN_UNIQUE_ID` whenever the answer cannot be trusted —
-    no ``config_entries`` capability, a downgraded component, a transport
-    failure or a malformed payload. Never
-    raises: an unreadable ``unique_id`` degrades the anchor, and the caller
-    decides what that means, rather than failing the whole reconfigure here.
-    """
-    read = await fetch_config_entries(client, entry_id=entry_id)
-    if read is None or not read.rows:
-        return UNKNOWN_UNIQUE_ID
-    row = read.rows[0]
-    if row.get("entry_id") != entry_id:
-        # Reading another entry's anchor would be worse than reading none.
-        logger.debug(
-            "%s answered for %r when %r was asked; unique_id unavailable",
-            WS_CONFIG_ENTRIES,
-            row.get("entry_id"),
-            entry_id,
-        )
-        return UNKNOWN_UNIQUE_ID
-    value = row.get("unique_id")
-    if value is not None and not isinstance(value, str):
-        # Malformed is unknown, NOT known-absent: silently turning junk into
-        # "this entry has no unique_id" is the exact conflation this type
-        # exists to prevent.
-        logger.debug(
-            "%s returned a non-string unique_id (%r) for %s; unique_id unavailable",
-            WS_CONFIG_ENTRIES,
-            value,
-            entry_id,
-        )
-        return UNKNOWN_UNIQUE_ID
-    return EntryUniqueId(known=True, value=value)

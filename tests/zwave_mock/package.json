@@ -2,7 +2,7 @@
   "name": "ha-mcp-zwave-mock",
   "version": "0.0.0",
   "private": true,
-  "description": "A Z-Wave JS server on zwave-js's mock controller, for the radio E2E tests. Not shipped; started by tests/src/e2e/utilities/zwave_mock.py.",
+  "description": "The Z-Wave JS server packages the dev environment's Z-Wave emulator runs on, in the dev environment and the radio E2E tests, and a plain mock controller server. Not shipped.",
   "type": "module",
   "dependencies": {
     "@zwave-js/server": "3.12.0",

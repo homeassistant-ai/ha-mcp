@@ -112,36 +112,36 @@ async def test_paging_ends_at_the_journal_end_without_repeating(
 ) -> None:
     """Small pages of a quiet service's whole journal end, without a repeat.
 
-    ``multicast`` logs little after boot, so its journal is a few pages of 2
-    entries. Oldest-first paging follows the journal to its end, so an entry
-    logged meanwhile may follow the first single read's lines: they are a
-    prefix of what was paged. A second single read after paging holds every
-    entry paged, so the paged lines are a prefix of it, which a repeated
-    entry would break.
+    The audio service is present on fresh and upgraded HAOS installations.
+    Entries logged during the reads can extend the journal. The earlier
+    read must be a prefix of the later one at either page size.
     """
     window = {
         "source": "system_service",
-        "slug": "multicast",
+        "slug": "audio",
         "hours_back": _WHOLE_JOURNAL,
         "order": "oldest",
     }
-    async with MCPAssertions(mcp_client) as mcp:
-        whole = await mcp.call_tool_success("ha_get_logs", {**window, "limit": 500})
-        assert whole["has_more"] is False, "multicast logged more than expected"
-        pages = [await mcp.call_tool_success("ha_get_logs", {**window, "limit": 2})]
-        while pages[-1]["has_more"]:
-            assert len(pages) < 300, "paging does not end"
-            pages.append(
-                await mcp.call_tool_success(
-                    "ha_get_logs",
-                    {**window, "limit": 2, "offset": pages[-1]["next_offset"]},
-                )
-            )
-        after = await mcp.call_tool_success("ha_get_logs", {**window, "limit": 500})
-        assert after["has_more"] is False, "multicast logged more than expected"
 
-    paged = [line for page in pages for line in page["log"].splitlines()]
-    whole_lines = whole["log"].splitlines()
-    assert whole_lines
-    assert paged[: len(whole_lines)] == whole_lines
-    assert after["log"].splitlines()[: len(paged)] == paged
+    async def read_pages(mcp: MCPAssertions, limit: int) -> tuple[list[str], int]:
+        lines: list[str] = []
+        seen: set[str] = set()
+        args = {**window, "limit": limit}
+        while True:
+            page = await mcp.call_tool_success("ha_get_logs", args)
+            lines.extend(page["log"].splitlines())
+            if not page["has_more"]:
+                return lines, len(seen) + 1
+            cursor = page["next_offset"]
+            assert cursor and cursor not in seen, "journal cursor did not advance"
+            seen.add(cursor)
+            args["offset"] = cursor
+
+    async with MCPAssertions(mcp_client) as mcp:
+        before, _ = await read_pages(mcp, 500)
+        paged, page_count = await read_pages(mcp, 1)
+        after, _ = await read_pages(mcp, 500)
+
+    assert before and page_count > 1
+    assert paged[: len(before)] == before
+    assert after[: len(paged)] == paged

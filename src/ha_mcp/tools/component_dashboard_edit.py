@@ -6,9 +6,12 @@ import asyncio
 import logging
 from typing import Any, NoReturn
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import HomeAssistantCommandError, HomeAssistantCommandNotSent
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -147,6 +150,8 @@ async def edit_dashboard_via_component(
             token=client.token,
             verify_ssl=getattr(client, "verify_ssl", None),
         )
+    except ToolError:
+        raise
     except Exception as exc:
         _LOGGER.warning(
             "Unable to prepare the dashboard edit connection", exc_info=True
@@ -166,6 +171,7 @@ async def edit_dashboard_via_component(
         # Pre-dispatch cancellation still propagates; after dispatch it cannot
         # establish whether Core saved unless an explicit rejection says so.
         _handle_command_failure(exc, client, url_path, action)
+        component_failed(WS_DASHBOARD_EDIT, f"refused: {exc!r}", exc)
         return None
     return _validate_edit_result(
         raw, url_path, action, hash_supplied=expected_hash is not None

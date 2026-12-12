@@ -50,8 +50,9 @@ def test_ha_owned_requirements_allow_core_patch_updates(
         (0, 78, 0),
     ],
 )
+@pytest.mark.parametrize("floor", ["2026.8.0", "2026.8.0b0"])
 def test_alignment_checks_both_versions_and_preserves_failures(
-    tmp_path, current_status, floor_status, expected
+    tmp_path, current_status, floor_status, expected, floor
 ):
     workflow = yaml.safe_load((_ROOT / ".github/workflows/pr.yml").read_text())
     step = next(
@@ -59,7 +60,7 @@ def test_alignment_checks_both_versions_and_preserves_failures(
         for step in workflow["jobs"]["fast-checks"]["steps"]
         if step.get("name") == "Check dependency alignment with HA core constraints"
     )
-    (tmp_path / "hacs.json").write_text(json.dumps({"homeassistant": "2026.8.0"}))
+    (tmp_path / "hacs.json").write_text(json.dumps({"homeassistant": floor}))
     (tmp_path / "python3").symlink_to(sys.executable)
     uv = tmp_path / "uv"
     uv.write_text(
@@ -70,7 +71,7 @@ def test_alignment_checks_both_versions_and_preserves_failures(
         "lock = 'lock' if '--lock' in sys.argv else '-'\n"
         "with Path('checked').open('a') as output:\n"
         "    output.write(f'{version} {lock}\\n')\n"
-        f"sys.exit({{'2026.9.1': {current_status}, '2026.8.0': {floor_status}}}[version])\n"
+        f"sys.exit({{'2026.9.1': {current_status}, {floor!r}: {floor_status}}}[version])\n"
     )
     uv.chmod(0o755)
     result = subprocess.run(
@@ -88,6 +89,6 @@ def test_alignment_checks_both_versions_and_preserves_failures(
     assert result.returncode == expected, result.stdout + result.stderr
     # uv.lock follows the image's Core (the dev group pins it), not the floor.
     assert set((tmp_path / "checked").read_text().splitlines()) == {
-        "2026.8.0 -",
+        f"{floor} -",
         "2026.9.1 lock",
     }

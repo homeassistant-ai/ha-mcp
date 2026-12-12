@@ -579,18 +579,16 @@ async def test_without_the_component_the_hint_says_core_was_not_read(
 
 
 @pytest.mark.parametrize("domain", ["script", "automation"])
-async def test_a_component_without_the_config_keys_is_answered_the_same(
+async def test_an_outdated_component_keeps_the_rejection_and_says_to_update(
     monkeypatch: pytest.MonkeyPatch,
     component_core_client: HomeAssistantClient,
     domain: str,
 ) -> None:
     older_component(monkeypatch, "config_keys")
 
-    _assert_keys_unread(
-        await _trace_rejection(component_core_client, domain),
-        domain,
-        "component is too old",
-    )
+    body = await _trace_rejection(component_core_client, domain)
+
+    _assert_keys_unread(body, domain, "Update it")
 
 
 @pytest.mark.parametrize(
@@ -600,21 +598,21 @@ async def test_a_component_without_the_config_keys_is_answered_the_same(
         ("automation", automation_config, "PLATFORM_SCHEMA"),
     ],
 )
-async def test_a_component_whose_keys_command_fails_points_at_the_log(
+async def test_a_component_whose_keys_command_fails_keeps_the_rejection(
     monkeypatch: pytest.MonkeyPatch,
     component_core_client: HomeAssistantClient,
     domain: str,
     core_module: object,
     schema: str,
 ) -> None:
-    """A current component on a Core without the schema fails the command; it
-    is neither absent nor too old."""
+    """A current component on a Core without the schema fails the command;
+    the rejection it was asked about stands, with the failure as its note."""
     monkeypatch.delattr(core_module, schema)
 
     _assert_keys_unread(
         await _trace_rejection(component_core_client, domain),
         domain,
-        "component gave no keys",
+        "component failed",
     )
 
 

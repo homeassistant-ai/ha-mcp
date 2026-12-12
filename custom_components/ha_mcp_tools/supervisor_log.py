@@ -2,7 +2,6 @@
 
 import re
 from contextlib import aclosing
-from importlib import import_module
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -32,7 +31,7 @@ async def _open(client: Any, source: str, options: Any, msg: dict[str, Any]) -> 
 
 
 async def _read(client: Any, msg: dict[str, Any]) -> dict[str, Any]:
-    models = import_module("aiohasupervisor.models")
+    from aiohasupervisor import models
 
     if msg.get("listing") == "boots":
         return {"boots": await client.host.log_boots()}
@@ -78,9 +77,6 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.components.hassio import get_supervisor_client
 
     client = get_supervisor_client(hass)
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    if not hasattr(client.homeassistant, "logs"):
-        return {"unavailable": True}
     try:
         return await _read(client, msg)
     except ValueError as exc:

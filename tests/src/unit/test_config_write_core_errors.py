@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -19,11 +18,6 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 
 from ._config_writes import automation_tools, script_tools
 from ._tool_errors import error_body
-
-pytestmark = pytest.mark.skipif(
-    (MAJOR_VERSION, MINOR_VERSION) < (2026, 12),
-    reason="Core's config views list the errors since 2026.12",
-)
 
 # Two independent mistakes: the state trigger names no entity, the delay is
 # not a time.

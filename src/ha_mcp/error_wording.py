@@ -101,6 +101,15 @@ def invalid_platform_key(text: str) -> re.Match[str] | None:
     return _INVALID_KEY.search(text)
 
 
+# --- Core: llm/flow.py ---------------------------------------------------------
+# async_configure_step's refusals name Core's own tool arguments
+# ('next_step_id', 'user_input'), which this server's tools name differently.
+
+
+def names_flow_tool_argument(text: str) -> bool:
+    return "next_step_id" in text or "user_input" in text
+
+
 # --- Core: websocket_api/commands.py handle_call_service ---------------------
 
 

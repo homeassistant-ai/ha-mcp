@@ -26,6 +26,7 @@ from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from .auto_backup import with_auto_backup
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -41,6 +42,7 @@ from .helpers import (
     validate_identifier_not_empty,
     ws_failure_code,
 )
+from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
 from .ws_waiters import wait_for_entity_removed
 from .zone_home import HOME_ZONE, set_home_zone
@@ -298,13 +300,19 @@ class ZoneTools:
           than dying identically), with a ``warnings[]`` entry + ``log.warning``.
           A token HA rejects (``HomeAssistantAuthError``) takes this branch too,
           but the legacy reads use the same token and fail with it.
+
+        Each fallback named here runs when no component answers or with
+        ``legacy_component_fallback`` on; by default an outdated or failing component
+        is the tool's error (``component_failed``).
         """
         try:
             raw = await self._send_component_zone_list()
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
+                component_failed("ha_mcp_tools/helpers_list", repr(exc), exc)
                 return None
+            component_failed("ha_mcp_tools/helpers_list", f"refused: {exc!r}", exc)
             response = await self._legacy_zone_result(zone_id)
             response.setdefault("warnings", []).append(
                 f"component zone listing failed ({exc}); served via legacy path"
@@ -315,6 +323,7 @@ class ZoneTools:
             )
             return response
         except Exception as exc:  # noqa: BLE001
+            component_failed("ha_mcp_tools/helpers_list", f"not answered: {exc!r}", exc)
             response = await self._legacy_zone_result(zone_id)
             response.setdefault("warnings", []).append(
                 f"component zone listing connection error ({exc}); "
@@ -329,9 +338,9 @@ class ZoneTools:
         result = raw.get("result") or {}
         covered = result.get("covered_types")
         if not (isinstance(covered, list) and "zone" in covered):
-            # The component did not authoritatively enumerate zones (older
-            # component with no covered_types): don't trust its list — fall back
-            # to the legacy listing silently.
+            # The component did not authoritatively enumerate zones: its
+            # failure.
+            component_failed("ha_mcp_tools/helpers_list", "no zone coverage")
             return None
         rows = _shape_component_zone_rows(result)
         try:
@@ -391,17 +400,17 @@ class ZoneTools:
                 if isinstance(found, dict):
                     return list(found.values())
                 logger.warning("ha_mcp_tools/states returned a malformed payload")
+                component_failed("ha_mcp_tools/states", "malformed payload")
             # A raw socket reset reaches here unwrapped (send_command keeps
             # writes at-most-once), and every state is still readable.
             except (HomeAssistantCommandError, *_NO_ANSWER_ERRORS) as exc:
                 if is_unknown_command(exc):
                     invalidate_caps(self._client)
-                logger.warning(
-                    "ha_mcp_tools/states failed; reading all states: %r", exc
-                )
+                component_failed("ha_mcp_tools/states", repr(exc), exc)
         states: list[dict[str, Any]] = await self._client.get_states()
         return states
 
+    @no_component_only
     async def _legacy_zone_result(self, zone_id: str | None) -> dict[str, Any]:
         """Serve ha_get_zone from Core's own commands."""
         rows, gaps = await self._legacy_zone_rows()

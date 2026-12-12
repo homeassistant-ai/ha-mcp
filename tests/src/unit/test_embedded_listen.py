@@ -114,18 +114,31 @@ class _FakeMcp:
         return object()
 
 
+async def _answer_http(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> None:
+    await reader.readline()
+    writer.write(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+    await writer.drain()
+    writer.close()
+
+
 class _Uvicorn:
     """Stub uvicorn recording what the worker serves.
 
     ``serve`` listens on the sockets it is handed, as uvicorn does, reports
-    itself started when ``starts`` is set, and runs until told to exit.
+    itself started when ``starts`` is set, answers each request unless
+    ``answers`` is off (#3335), and runs until told to exit.
     """
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, starts: bool) -> None:
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, *, starts: bool, answers: bool = True
+    ) -> None:
         self.app: Any = None
         self.config: dict[str, Any] = {}
         self.served: list[socket.socket] = []
         self.starts = starts
+        self.answers = answers
         self.server = SimpleNamespace(
             should_exit=False, started=False, serve=self.serve
         )
@@ -139,14 +152,27 @@ class _Uvicorn:
         self.config = config
         return SimpleNamespace()
 
+    async def _connection(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        if self.answers:
+            await _answer_http(reader, writer)
+        else:
+            await reader.readline()
+            writer.close()
+
     async def serve(self, sockets: list[socket.socket] | None = None) -> None:
+        servers = []
         for sock in sockets or []:
             sock.listen()
             self.served.append(sock)
+            servers.append(await asyncio.start_server(self._connection, sock=sock))
         self.server.started = self.starts
         # uvicorn's own main loop polls should_exit the same way.
         while not self.server.should_exit:  # noqa: ASYNC110
             await asyncio.sleep(0.01)
+        for server in servers:
+            server.close()
 
 
 async def _worker(
@@ -155,6 +181,7 @@ async def _worker(
     options: dict[str, Any],
     *,
     starts: bool = True,
+    answers: bool = True,
 ) -> tuple[es.EmbeddedServerManager, _Uvicorn]:
     """A manager whose real start runs the worker on the stubbed server.
 
@@ -167,7 +194,7 @@ async def _worker(
     )  # before the stub uvicorn: the guard imports it
     _stub_ha_mcp_surface(monkeypatch, mcp=_FakeMcp(), served=helpers)
     sys.modules["ha_mcp.config"].get_global_settings().ipv6_allowed_networks = ""
-    uvicorn = _Uvicorn(monkeypatch, starts=starts)
+    uvicorn = _Uvicorn(monkeypatch, starts=starts, answers=answers)
     data = {DATA_ADMIN_TOKEN: await issue_admin_token(hass)}
     entry = add_server_entry(hass, data=data, options=options)
     return es.EmbeddedServerManager(hass, entry), uvicorn
@@ -224,6 +251,7 @@ async def test_readiness_ignores_another_process_on_the_port(
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as other:
         other.bind(("127.0.0.1", 0))
         other.listen()
+        answering = await asyncio.start_server(_answer_http, sock=other)
         options = {
             OPT_BIND_HOST: BIND_HOST_LOOPBACK,
             OPT_SERVER_PORT: other.getsockname()[1],
@@ -238,3 +266,54 @@ async def test_readiness_ignores_another_process_on_the_port(
         await started.async_start()  # its own server started, and the port answers
         assert started.is_running is True
         await started.async_stop()
+        answering.close()
+
+
+@pytest.mark.usefixtures("module_cache")
+async def test_a_server_that_answers_no_request_asks_for_a_restart(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#3335: started and accepting connections, but every request dropped
+    because a package was replaced under the loaded server. The TCP probe
+    alone reported it running."""
+    monkeypatch.setattr(es, "READY_POLL_INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(embedded_listen, "PROBE_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(embedded_listen, "UNANSWERED_SECONDS", 0.5)
+    _require_ipv6_loopback()  # the dual-stack bind hands the stub its sockets
+    options = {OPT_BIND_HOST: BIND_HOST_ALL, OPT_SERVER_PORT: free_port()}
+    manager, _ = await _worker(hass, monkeypatch, options, answers=False)
+
+    with pytest.raises(es.EmbeddedServerError, match="answers no request") as exc:
+        await manager.async_start()
+
+    assert exc.value.kind == "restart"
+    assert manager.is_running is False
+
+
+async def test_a_response_that_arrives_in_pieces_counts_as_an_answer() -> None:
+    async def split(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readline()
+        writer.write(b"HT")
+        await writer.drain()
+        await asyncio.sleep(0.05)
+        writer.write(b"TP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(split, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        assert await embedded_listen.async_probe_loopback(port, 2.0) is True
+    finally:
+        server.close()
+
+
+def test_a_package_gone_mid_scan_keeps_the_restart_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def gone(name: str) -> Any:
+        raise embedded_listen.importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(embedded_listen.importlib.metadata, "distribution", gone)
+
+    assert "Restart Home Assistant" in embedded_listen.unanswered_failure(9584)

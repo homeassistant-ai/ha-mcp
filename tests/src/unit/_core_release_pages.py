@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 RELEASES = "https://api.github.com/repos/home-assistant/core/releases"
+BLOG_202610 = "https://www.home-assistant.io/blog/2026/10/07/release-202610/"
 BLOG_202611 = "https://www.home-assistant.io/blog/2026/11/04/release-202611/"
 
 _ARROW = """      <div class="details-block-arrow">
@@ -111,7 +112,7 @@ _BODIES = {
         "- Remove the placeholder interval from `example_pool` ([@contributor-three]"
         " - [#100020]) ([example_pool docs]) (breaking-change)"
     ),
-    "2026.10.0": "https://www.home-assistant.io/blog/2026/10/07/release-202610/",
+    "2026.10.0": BLOG_202610,
 }
 
 

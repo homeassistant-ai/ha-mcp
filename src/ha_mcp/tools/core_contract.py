@@ -8,6 +8,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
+    COMPONENT_INSTALL_HINT,
+    component_outdated,
     component_supports,
     component_unusable_warning,
     get_component_caps,
@@ -110,15 +112,18 @@ async def _contract_bridge(
         ):
             return result
         raise ValueError(f"malformed ha_mcp_tools/{capability} response")
+    except ToolError:
+        raise
     except Exception as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
+            component_outdated(f"ha_mcp_tools/{capability}")
             return unavailable
         logger.warning("%s failed", feature, exc_info=True)
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
-                f"Could not obtain {feature}: {exc}",
+                f"Could not obtain {feature}: {exc}. {COMPONENT_INSTALL_HINT}",
                 context={
                     **{k: v for k, v in params.items() if k != "payload"},
                     **ha_error_code_field(getattr(exc, "code", None)),
@@ -128,14 +133,24 @@ async def _contract_bridge(
         return {}  # unreachable
 
 
+def transport_keys(payload: dict[str, Any]) -> set[str]:
+    """The payload keys the WebSocket transport owns.
+
+    ``id`` and ``type`` are the envelope. ``_wait_timeout`` is a client option,
+    and every key starting with ``_`` is reserved for such options (Home
+    Assistant's fields never start with one).
+    """
+    return {k for k in payload if k in ("id", "type") or k.startswith("_")}
+
+
 def command_payload(command: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Preserve every payload field while preventing command-envelope injection."""
-    # The client takes _wait_timeout out of a message as its own reply wait.
-    if {"id", "type", "_wait_timeout"} & payload.keys():
+    if transport_keys(payload):
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_FAILED,
-                "id, type and _wait_timeout are reserved WebSocket transport fields",
+                "id, type and keys starting with '_' are reserved WebSocket "
+                "transport fields",
             )
         )
     return {"type": command, **payload}

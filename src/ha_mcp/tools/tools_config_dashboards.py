@@ -56,6 +56,7 @@ from ..utils.python_sandbox import (
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_json_param
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -107,6 +108,7 @@ from .helpers import (
     validate_identifier_not_empty,
     ws_failure_code,
 )
+from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
 
 if TYPE_CHECKING:
@@ -159,9 +161,12 @@ async def _attach_dashboard_skill(
     missing-vendor-warning path is consistent across every write tool.
     """
     files = _DASHBOARD_SKILL_FILES
-    if MandatoryBPS and not component_supports(
-        await get_component_caps(client), "dashboard_cards"
-    ):
+    # Picks a guide; never refuses after a write.
+    try:
+        caps = await get_component_caps(client)
+    except ToolError:
+        caps = None
+    if MandatoryBPS and (caps is None or "dashboard_cards" not in caps.capabilities):
         files += ("references/dashboard-cards.md",)
     attach_skill_content(
         response,
@@ -889,24 +894,11 @@ async def _dashboards_via_component(
 ) -> dict[str, Any] | None:
     """One ``ha_mcp_tools/dashboards`` read; ``None`` ⇒ use the legacy path.
 
-    Global-Constraint-2 idiom (mirrors
-    ``component_devices.fetch_device_via_component``). Returns the component's
-    ``result`` dict for ``mode`` (``list`` / ``get`` / ``search`` / ``docs``) when the
-    component advertises the ``dashboards`` capability AND reports
-    ``available: true`` (the lovelace integration is set up). Returns ``None`` —
-    the caller runs its unchanged legacy path — on capability miss, downgrade
-    (``unknown_command`` → invalidate the cached caps), command error/timeout
-    (logged), a connection-establishment failure (logged), a malformed
-    envelope, or ``available: false`` (lovelace not set up). A
-    ``HomeAssistantConnectionError`` — a pooled-WS drop, or a failed
-    (re)connect — is caught here and mapped to ``None``: the legacy dashboards
-    path rides the
-    ``send_websocket_message`` bridge (and the auto-backup capture consumer
-    forbids a blocked write), so a wedged component read must fall back to
-    legacy rather than escape into a set/delete write path. If the transport
-    itself is dead the legacy bridge raises in turn (#1947) and the write
-    fails loud, which is the correct outcome for a write that cannot be
-    confirmed.
+    The component's ``result`` for ``mode``; with ``available: false``
+    (Lovelace is not set up) its empty answer. ``None`` without a component,
+    or where ``component_failed`` lets a failure through: with
+    ``legacy_component_fallback`` on. By default an outdated or failing
+    component is the tool's error.
     """
     caps = await get_component_caps(client)
     if not component_supports(caps, "dashboards"):
@@ -926,25 +918,21 @@ async def _dashboards_via_component(
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-        else:
-            logger.warning("%s failed; fell back to legacy: %r", WS_DASHBOARDS, exc)
+        component_failed(WS_DASHBOARDS, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
-        # HomeAssistantConnectionError: a pooled-WS drop or a failed
-        # (re)connect. Fall back to the
-        # legacy bridge rather than escape here; if the transport is genuinely
-        # dead the bridge raises there instead (#1947).
-        logger.warning(
-            "%s connection error; falling back to legacy: %r", WS_DASHBOARDS, exc
-        )
+        component_failed(WS_DASHBOARDS, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
-    if not isinstance(result, dict) or not result.get("available"):
-        logger.debug(
-            "%s (mode=%s) returned unavailable/malformed result; falling back to legacy",
-            WS_DASHBOARDS,
-            mode,
-        )
+    if not isinstance(result, dict) or not isinstance(result.get("available"), bool):
+        component_failed(WS_DASHBOARDS, f"{mode}: malformed")
+        return None
+    if (
+        mode == "search"
+        and result["available"]
+        and not isinstance(result.get("document_matches"), list)
+    ):
+        component_failed(WS_DASHBOARDS, "search: no document_matches list")
         return None
     return result
 
@@ -968,11 +956,7 @@ async def _component_dashboard_rows(client: Any) -> list[dict[str, Any]] | None:
         return None
     rows = result.get("dashboards")
     if not isinstance(rows, list):
-        logger.debug(
-            "%s list returned a non-list 'dashboards' (%s); falling back to legacy",
-            WS_DASHBOARDS,
-            type(rows).__name__,
-        )
+        component_failed(WS_DASHBOARDS, "list: no dashboards list")
         return None
     return [row for row in rows if isinstance(row, dict)]
 
@@ -1009,12 +993,7 @@ async def _component_dashboard_read(
         return status, None
     config = result.get("config")
     if not isinstance(config, dict):
-        logger.debug(
-            "%s get returned status=ok but a non-dict config for url_path=%r; "
-            "falling back to legacy",
-            WS_DASHBOARDS,
-            url_path,
-        )
+        component_failed(WS_DASHBOARDS, "get: status ok without a config")
         return None, None
     return status, config
 
@@ -1022,27 +1001,18 @@ async def _component_dashboard_read(
 async def fetch_dashboards_list(
     client: Any,
 ) -> list[dict[str, Any]] | None:
-    """Fetch and normalise the lovelace/dashboards/list WebSocket response.
-
-    Returns the list of dashboard registry entries on success, or ``None``
-    when the response shape is unrecognised.  A warning is logged on
-    unexpected shapes so that future HA response-format changes surface at
-    every fetch site rather than silently degrading.
-
-    When the ``ha_mcp_tools`` component advertises the ``dashboards`` capability
-    the rows — YAML rows included, tagged with ``mode`` (see
-    ``_component_dashboard_rows``) — are served from one in-process ``list`` frame (the
-    ``_resolve_dashboard`` / ``_lookup_existing_dashboards`` / list-mode callers
-    all funnel here); otherwise the legacy ``lovelace/dashboards/list`` WS read
-    runs unchanged.
-
-    Callers decide how to handle ``None`` (e.g. fall through to ``[]`` or
-    propagate the failure).
+    """The dashboard rows, YAML ones included and tagged with ``mode``: the
+    component's ``list``, else Core's ``lovelace/dashboards/list``. ``None``
+    when Core's reply has an unexpected shape (logged); callers decide.
     """
     component_rows = await _component_dashboard_rows(client)
     if component_rows is not None:
         return component_rows
+    return await _core_dashboards_list(client)
 
+
+@no_component_only
+async def _core_dashboards_list(client: Any) -> list[dict[str, Any]] | None:
     result = await client.send_websocket_message({"type": "lovelace/dashboards/list"})
     if isinstance(result, dict) and isinstance(result.get("result"), list):
         return cast(list[dict[str, Any]], result["result"])
@@ -1664,7 +1634,7 @@ class DashboardConfigTools:
         ] = None,
         describe: Annotated[
             bool,
-            Field(description="Return card_type's fields from HA's card editor"),
+            Field(description="Return card_type's editor form from HA's frontend"),
         ] = False,
     ) -> dict[str, Any] | ToolResult:
         """Get Lovelace dashboards: list them, read one config, or search their cards.
@@ -1678,13 +1648,12 @@ class DashboardConfigTools:
         - Any of query / entity_id / card_type / heading searches cards and
           header cards, AND-ing the criteria, in url_path or, when it is
           omitted, every storage dashboard. View badges answer entity_id and
-          query, and heading excludes them.
-          Cards nested at any depth count, including
-          custom cards' own keys such as groups[].cards[].card. Nesting is
-          found heuristically, under the keys cards, card, custom_fields and
-          states; a card under any other key is read only as its parent's
-          text, by query. Each match has a
-          jq_path and a python_path to append to `config` in
+          query, and heading excludes them. Cards nested at any depth count,
+          including custom cards' own keys such as groups[].cards[].card.
+          Nesting is found heuristically, under the keys cards, card,
+          custom_fields and states; a card under any other key is read only
+          as its parent's text, by query. Each match has a jq_path and a
+          python_path to append to `config` in
           ha_config_set_dashboard(python_transform=...), e.g.
           f'config{m["python_path"]}["icon"] = "mdi:x"'. Each match carries its
           dashboard's url_path and config_hash; a one-dashboard search also
@@ -1708,8 +1677,9 @@ class DashboardConfigTools:
         - Find cards by entity (wildcards allowed): ha_config_get_dashboard(url_path="my-dash", entity_id="sensor.temperature_*")
         - Find heading: ha_config_get_dashboard(url_path="my-dash", heading="Climate", card_type="heading")
         - Which dashboards use an entity: ha_config_get_dashboard(query="light.bedroom")
-        - Fields of a card type before writing one (omit card_type to list types):
-          ha_config_get_dashboard(card_type="tile", describe=True)
+        - A card type's editor form (omit card_type to list types; an unnamed or
+          flatten group's fields sit at the card's top level, a named group's
+          under its name): ha_config_get_dashboard(card_type="tile", describe=True)
         """
         if describe:
             return await describe_card_response(self._client, card_type)
@@ -2083,16 +2053,18 @@ class DashboardConfigTools:
     async def _search_docs(self) -> tuple[list[dict[str, Any]], list[str]]:
         """Every storage dashboard's ``{url_path, config}`` and warnings about gaps.
 
-        One component frame when it advertises ``dashboards_docs``; otherwise, or
-        when that frame is unavailable, one read per storage dashboard HA lists,
-        which never includes the default.
+        One component frame; without the component, one read per storage
+        dashboard HA lists, which never includes the default.
         """
-        caps = await get_component_caps(self._client)
-        if component_supports(caps, "dashboards_docs"):
-            result = await _dashboards_via_component(self._client, "docs")
-            if result is not None and isinstance(result.get("docs"), list):
-                failed = int(result.get("load_failed", 0) or 0)
-                return result["docs"], _unread_dashboards_warning(failed)
+        result = await _dashboards_via_component(self._client, "docs")
+        if result is not None and not result["available"]:
+            return [], [
+                "Home Assistant has not set up Lovelace, so no dashboard "
+                "could be read or searched."
+            ]
+        if result is not None and isinstance(result.get("docs"), list):
+            failed = int(result.get("load_failed", 0) or 0)
+            return result["docs"], _unread_dashboards_warning(failed)
         docs, unread = await self._collect_legacy_search_docs()
         return docs, [
             *unread,
@@ -2101,6 +2073,7 @@ class DashboardConfigTools:
             "available. Search it with url_path='default'.",
         ]
 
+    @no_component_only
     async def _collect_legacy_search_docs(
         self,
     ) -> tuple[list[dict[str, Any]], list[str]]:
@@ -2922,6 +2895,7 @@ class DashboardConfigTools:
             screenshot_options=screenshot_options,
         )
 
+    @no_component_only
     async def _save_dashboard_edit_legacy(
         self,
         url_path: str,

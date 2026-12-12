@@ -146,6 +146,13 @@ def _write_blueprint(hass: HomeAssistant, domain: str, path: str, text: str) -> 
     target.write_text(text, encoding="utf-8")
 
 
+@pytest.fixture
+async def blueprint_stores(hass: HomeAssistant) -> None:
+    """Core's automation and script blueprint stores, which the read is jailed to."""
+    assert await async_setup_component(hass, "automation", {})
+    assert await async_setup_component(hass, "script", {})
+
+
 async def _blueprint(
     ws: MockHAClientWebSocket, path: str, domain: str = "automation"
 ) -> Any:
@@ -153,7 +160,9 @@ async def _blueprint(
 
 
 async def test_blueprint_get_returns_the_body_blueprint_list_lacks(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
 ) -> None:
     _write_blueprint(hass, "automation", "user/motion.yaml", _MOTION_LIGHT)
 
@@ -166,7 +175,9 @@ async def test_blueprint_get_returns_the_body_blueprint_list_lacks(
 
 
 async def test_blueprint_get_returns_the_file_text_byte_for_byte(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
 ) -> None:
     """The server hands ``yaml`` straight back to ``blueprint/save``, so a
     round trip keeps comments, key order and the ``!input`` tags."""
@@ -178,7 +189,9 @@ async def test_blueprint_get_returns_the_file_text_byte_for_byte(
 
 
 async def test_an_unparseable_blueprint_keeps_its_text(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
 ) -> None:
     """Without the text a caller could not see, or repair, the file Home
     Assistant refuses to load."""
@@ -194,7 +207,9 @@ async def test_an_unparseable_blueprint_keeps_its_text(
 
 
 async def test_an_input_tag_is_kept_as_a_marker(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
 ) -> None:
     _write_blueprint(hass, "automation", "user/motion.yaml", _MOTION_LIGHT)
 
@@ -205,7 +220,9 @@ async def test_an_input_tag_is_kept_as_a_marker(
 
 
 async def test_a_secret_tag_is_never_resolved(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
 ) -> None:
     write_secrets(hass, "my_api_token: hunter2\n")
     _write_blueprint(
@@ -238,7 +255,10 @@ async def test_a_secret_tag_is_never_resolved(
     ],
 )
 async def test_a_path_out_of_the_blueprint_folder_is_never_read(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, path: str
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    path: str,
+    blueprint_stores: None,
 ) -> None:
     """Neither the parsed body nor the raw text of a file outside the jail."""
     write_secrets(hass, "db_pw: hunter2\n")
@@ -248,8 +268,39 @@ async def test_a_path_out_of_the_blueprint_folder_is_never_read(
     assert result == {"metadata": None, "config": None, "yaml": None}
 
 
+async def test_a_domain_out_of_the_blueprint_folders_is_never_read(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    """The domain names the folder the read is jailed to, so only a domain
+    Core keeps blueprints for may name one: ``..`` would make the
+    configuration directory the jail."""
+    write_secrets(hass, "db_pw: hunter2\n")
+
+    result = await _blueprint(component_ws, "secrets.yaml", domain="..")
+
+    assert result == {"metadata": None, "config": None, "yaml": None}
+
+
+async def test_a_template_blueprint_is_read_from_cores_template_store(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Every domain Core keeps blueprints for is readable, not a fixed few."""
+    assert await async_setup_component(hass, "template", {})
+    await hass.async_block_till_done()  # Core copies its bundled blueprints in a task
+
+    result = await _blueprint(
+        component_ws, "homeassistant/inverted_binary_sensor.yaml", domain="template"
+    )
+
+    assert result["metadata"]["domain"] == "template"
+    assert result["yaml"].startswith("blueprint:")
+
+
 async def test_a_missing_blueprint_returns_nothing(
     component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
 ) -> None:
     result = await _blueprint(component_ws, "nope.yaml")
 
@@ -257,7 +308,9 @@ async def test_a_missing_blueprint_returns_nothing(
 
 
 async def test_the_blueprint_file_is_read_off_the_event_loop(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
 ) -> None:
     """One read in the executor serves both the parsed body and the text."""
     source = "blueprint:\n  name: S\n  domain: script\nsequence:\n  - delay: 1\n"

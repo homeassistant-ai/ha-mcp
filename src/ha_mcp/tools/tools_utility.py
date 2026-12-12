@@ -25,6 +25,7 @@ from ..error_wording import render_timed_out
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -33,6 +34,7 @@ from .component_api import (
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
+    extract_tool_error_message,
     log_tool_usage,
     raise_tool_error,
     ws_failure_code,
@@ -40,6 +42,8 @@ from .helpers import (
 from .tool_hints import read_only_hints
 
 logger = logging.getLogger(__name__)
+
+WS_TEMPLATE_DIAGNOSE = "ha_mcp_tools/template_diagnose"
 
 TEMPLATE_ERROR_SUGGESTIONS = [
     "Fix the template at the reported line, if one is given, then evaluate it again",
@@ -247,9 +251,15 @@ class UtilityTools:
                 )
             )
 
-        diagnosis, unavailable = await self._diagnose_template(
-            template, variables, strict, timeout
-        )
+        try:
+            diagnosis, unavailable = await self._diagnose_template(
+                template, variables, strict, timeout
+            )
+        except ToolError as failed:
+            # The lookup explains Home Assistant's rejection; the component's
+            # own error is a note on it and never replaces it.
+            diagnosis = None
+            unavailable = f"line lookup failed: {extract_tool_error_message(failed)}"
         error, timed_out = _render_outcome(error, report_errors, result, diagnosis)
         if diagnosis is not None and isinstance(diagnosis.get("line"), int):
             context["line"] = diagnosis["line"]
@@ -311,11 +321,14 @@ class UtilityTools:
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
+                component_failed(WS_TEMPLATE_DIAGNOSE, repr(exc), exc)
                 return None, None
             logger.warning("ha_mcp_tools/template_diagnose failed: %r", exc)
+            component_failed(WS_TEMPLATE_DIAGNOSE, f"refused: {exc!r}", exc)
             return None, f"line lookup failed: {exc}"
         except Exception as exc:
             logger.warning("ha_mcp_tools/template_diagnose unavailable", exc_info=True)
+            component_failed(WS_TEMPLATE_DIAGNOSE, f"not answered: {exc!r}", exc)
             return None, f"line lookup failed: {exc}"
         diagnosis = raw.get("result")
         if not isinstance(diagnosis, dict):

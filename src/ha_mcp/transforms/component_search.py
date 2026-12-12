@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from ha_mcp._vendor.fastmcp.server.transforms import Transform
 from ha_mcp._vendor.fastmcp.tools import Tool
 
-from ..tools.component_api import component_supports, get_component_caps
+from ..tools.component_api import get_component_caps
 
 if TYPE_CHECKING:
     from ha_mcp._vendor.fastmcp.server.transforms import GetToolNext
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_UNIFIED_CAPABILITIES = ("search", "device_registry_child_semantics", "search_unified")
+_SEARCH_CAPABILITY = "search"
 _LEGACY_PARAMETERS = frozenset({"search_types", "include_config", "config_time_budget"})
 _DESCRIPTION = (
     "Search Home Assistant entities and configuration contents.\n\n"
@@ -67,7 +67,9 @@ class ComponentSearchSchemaTransform(Transform):
             # the usable legacy contract or prevent listing unrelated tools.
             logger.debug("Search schema capability probe failed", exc_info=True)
             return False
-        return all(component_supports(caps, name) for name in _UNIFIED_CAPABILITIES)
+        # The catalog only describes the call: an outdated component is
+        # refused when ha_search runs, not while tools are listed.
+        return caps is not None and _SEARCH_CAPABILITY in caps.capabilities
 
     @staticmethod
     def _rewrite(tool: Tool) -> Tool:

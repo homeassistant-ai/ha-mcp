@@ -29,6 +29,8 @@ from ..errors import ErrorCode, create_error_response, create_validation_error
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
     UNKNOWN_COMMAND_CODE,
+    component_failed,
+    component_outdated,
     component_probe_auth_kind,
     component_supports,
     get_component_caps,
@@ -41,6 +43,7 @@ from .helpers import (
     log_tool_usage,
     raise_tool_error,
 )
+from .no_component import no_component_only
 from .tool_hints import write_hints
 
 logger = logging.getLogger(__name__)
@@ -337,15 +340,11 @@ class EventCallMixin:
         because the event may already have fired.
         """
         caps = await get_component_caps(self._client)
-        auth_kind = component_probe_auth_kind(self._client)
-        if auth_kind:
-            error: Exception = (
-                HomeAssistantAdminRequiredError(_ADMIN_EVENT_MESSAGE)
-                if auth_kind == "permission"
-                else HomeAssistantAuthError(_TOKEN_REJECTED_MESSAGE)
-            )
+        if component_probe_auth_kind(self._client) == "token":
+            # Every further request with a rejected token adds a 401 toward
+            # Home Assistant's ban.
             exception_to_structured_error(
-                error,
+                HomeAssistantAuthError(_TOKEN_REJECTED_MESSAGE),
                 context={"event_type": event_type},
                 suggestions=["Check the Home Assistant token"],
             )
@@ -357,6 +356,7 @@ class EventCallMixin:
             )
         except HomeAssistantCommandNotSent as exc:
             _stop_on_auth(exc, event_type)
+            component_failed(WS_CALL_EVENT, f"not sent: {exc}", exc)
             return None
         except HomeAssistantConnectionError:
             return _partial_result(event_type, {})
@@ -374,12 +374,14 @@ class EventCallMixin:
         )
         if payload is _UNKNOWN_COMMAND:
             invalidate_caps(self._client)
+            component_outdated(WS_CALL_EVENT)
             return None
         fields = event_listener_fields(
             _component_listener_counts(payload, event_type), event_type
         )
         return _success_result(event_type, payload, fields)
 
+    @no_component_only
     async def _fire_event_ws(
         self, event_type: str, data: dict[str, Any] | None
     ) -> dict[str, Any]:

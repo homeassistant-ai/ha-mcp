@@ -744,6 +744,7 @@
   .policy-pending-args {
     white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg);
     padding: 8px; margin: 6px 0; border-radius: 6px; font-size: 0.8rem;
+    max-height: 40vh; overflow: auto;
   }
   .policy-pending-expires { font-size: 0.75rem; color: var(--text-secondary); }
   .policy-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -1001,6 +1002,7 @@
     .header-icon { display: none; }
     .header h1 { font-size: 1.0625rem; }
     .panel { padding-top: 20px; }
+    .policy-pending-args { max-height: 30vh; }
 
     /* One control per line, aligned under its label + help. */
     .feature-row,

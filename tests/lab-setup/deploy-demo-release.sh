@@ -25,13 +25,21 @@ if [[ ! -d "$root/$tag" ]]; then
         -o "$stage/release.tar.gz"
     mkdir "$stage/release"
     tar -xzf "$stage/release.tar.gz" -C "$stage/release" --strip-components=1 \
-        "ha-mcp-${tag#v}/tests/test_env_manager.py" \
+        "ha-mcp-${tag#v}/hacs.json" \
         "ha-mcp-${tag#v}/tests/test_constants.py" \
         "ha-mcp-${tag#v}/tests/initial_test_state" \
         "ha-mcp-${tag#v}/custom_components/ha_mcp_tools"
-    if ! grep -qF -- '--demo-component' "$stage/release/tests/test_env_manager.py"; then
-        echo "$tag predates the embedded demo setup" >&2
-        exit 1
+    # The host owns the container lifecycle, even for releases predating the demo.
+    cp -- "$(dirname "$0")/../test_env_manager.py" "$stage/release/tests/"
+    if python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get("zip_release"))' "$stage/release/hacs.json"; then
+        # Marketplace bundles contain generated dependencies absent from Git tags.
+        curl -fsS --retry 3 --max-time 180 \
+            "https://github.com/homeassistant-ai/ha-mcp/releases/download/$tag/ha_mcp_tools.zip" \
+            -o "$stage/component.zip"
+        python3 -m zipfile -e "$stage/component.zip" "$stage/component"
+        test -f "$stage/component/manifest.json"
+        rm -rf -- "$stage/release/custom_components/ha_mcp_tools"
+        mv -- "$stage/component" "$stage/release/custom_components/ha_mcp_tools"
     fi
     if [[ ! -f "$stage/release/custom_components/ha_mcp_tools/embedded_read_only.py" ]]; then
         echo "$tag lacks enforced embedded read-only mode" >&2
@@ -39,6 +47,11 @@ if [[ ! -d "$root/$tag" ]]; then
     fi
     mv -T -- "$stage/release" "$root/$tag"
 fi
+if [[ -L "$root/current" ]]; then
+    ln -s -- "$(readlink "$root/current")" "$stage/previous"
+    mv -Tf -- "$stage/previous" "$root/previous"
+fi
+touch "$root/restart-required"
 ln -s -- "$tag" "$stage/current"
 mv -Tf -- "$stage/current" "$root/current"
 echo "Selected stable demo release $tag"

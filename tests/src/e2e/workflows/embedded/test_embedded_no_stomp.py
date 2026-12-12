@@ -1,51 +1,47 @@
-"""The embedded install must never replace a package HA governs.
+"""The embedded install must never replace a package the Home Assistant image ships.
 
-Issues #2135/#2146: ha-mcp's runtime install into Home Assistant's own
-site-packages is a plain pip run — non-atomic uninstall-then-extract. A
-dependency spec that forces pip to replace a package HA relies on opens a
-tear window: interrupt the replacement (restart, watchdog, OOM during HA
-startup) and the package is left with files from two releases, which for
-``websockets`` killed every WS connect with ImportError until something
-rewrote site-packages.
+Home Assistant installs the component's ``ha-mcp`` pin with uv's eager
+``--upgrade`` into the image's own site-packages, so every package ha-mcp
+admits a newer version of is replaced in place, under the modules Home
+Assistant has already imported. With uvicorn 0.55 imported by Core's ``mcp``
+integrations and 0.56 written over it, the in-process server closed every
+connection without a response (#3335); an interrupted replacement can also
+leave a package torn between two releases (#2135/#2146, ``websockets``).
 
-The policy this test enforces is the linked/unlinked split:
+ha-mcp therefore admits nothing newer than the image ships: Core's exact
+(``==``) pins in ``package_constraints.txt`` hold those packages, and
+``scripts/sync_ha_image_caps.py`` caps every other one the image ships at the
+versions of Core ``CAPS_CORE``, the newest release (a beta while one is out).
+The preinstall is eager, as Home Assistant's is, so a missing cap shows here as
+a replaced package:
 
-- **Governed packages** — anything HA itself speaks for, i.e. named in the
-  image's own ``package_constraints.txt`` (copied out of the container by
-  the entrypoint) or a direct integration requirement in the HA release's
-  ``requirements_all.txt`` (fetched for the exact image version under
-  test) — must NEVER be replaced or removed by our install. ``websockets``
-  (floor-constrained) and ``mcp`` (a real integration dependency with no
-  constraints entry) are both protected here.
-- **Ungoverned transitives** — packages present in the image only as a
-  side-effect, with no HA constraint and no integration requiring them
-  (e.g. ``rich``, which fastmcp floors at >=13.9.4 while the image happens
-  to carry 10.16.2) — may legitimately upgrade; they are OUR dependencies
-  to keep current. Such upgrades are printed loudly so a new one never
-  lands unnoticed.
-- **Removals** are never legitimate for either class.
-- **Additions** of a governed package the image does not ship (Core 2026.11
-  dropped ``aiofile``/``caio``) are legitimate only within HA's pin or
-  constraint, the version HA's own requirement processing would pick.
-
-The snapshots come from the session container every embedded-lane test
-already boots (see ``_build_ha_testcontainer`` in ``_conftest_testcontainer``), so the
-guard also covers dependencies we don't declare directly — a transitive
-floor-bump into governed territory trips it the same way the old exact
-websockets pin would have.
+- **Replacements** of any package the image shipped fail, upgrades and
+  downgrades alike. The one exception is a lane on an older Core than
+  ``CAPS_CORE`` (stable while the caps follow a beta): there a move to
+  exactly what that Core's image ships is expected. Caps that follow an older
+  Core than the lane fail: the caps went stale.
+- **Removals** are never legitimate.
+- **Additions** of a package Home Assistant governs (its constraints or
+  ``requirements_all.txt``) but the image does not ship are legitimate only
+  within HA's pin or constraint, the version HA's own requirement processing
+  would pick.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
-import time
+import sys
 from pathlib import Path
+from typing import Any
 
+import docker
 import pytest
-import requests
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 from test_constants import HA_TEST_IMAGE
 
 from ..._conftest_embedded import (
@@ -59,11 +55,6 @@ from ..._conftest_embedded import (
 # rather than a runtime skip, so the mass-skip ceiling accounts for these
 # (the ``embedded_only`` gate lives in conftest's collection hook; #2245).
 pytestmark = pytest.mark.embedded_only
-
-_REQUIREMENTS_ALL_URL = (
-    "https://raw.githubusercontent.com/home-assistant/core/"
-    "{version}/requirements_all.txt"
-)
 
 
 def _component_constant(name: str) -> str:
@@ -85,14 +76,20 @@ def _component_constant(name: str) -> str:
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(_REPO_ROOT / "scripts"))
+
+import sync_ha_image_caps as image_caps  # noqa: E402
+
 DATA_LAST_PIP_SPEC = _component_constant("DATA_LAST_PIP_SPEC")
 
 
 def _canonical(name: str) -> str:
-    return name.strip().lower().replace("_", "-")
+    # pip prints the metadata name (``jaraco.classes``); the caps are keyed
+    # by the normalized one (``jaraco-classes``).
+    return canonicalize_name(name.strip())
 
 
-def _parse_freeze(text: str) -> dict[str, str]:
+def parse_freeze(text: str) -> dict[str, str]:
     """Parse ``pip list --format=freeze`` output into {canonical_name: version}.
 
     Lines without ``==`` (editable installs, direct URLs) are recorded with
@@ -125,105 +122,131 @@ def _parse_requirement_specs(text: str) -> dict[str, SpecifierSet]:
     return specs
 
 
-# Seconds between fetch attempts, and the longest a ``Retry-After`` is obeyed.
-_FETCH_WAITS = (5, 15, 30, 60)
-_FETCH_WAIT_CAP = 120
-# Answers that can change: GitHub throttles with 429 or 403, and 408 is a
-# timeout. Any 5xx can change too.
-_FETCH_AGAIN = (403, 408, 429)
+# The image's own copies of Core's integration requirements and constraints.
+_IMAGE_REQUIREMENTS_ALL = "/usr/src/homeassistant/requirements_all.txt"
+_IMAGE_PACKAGE_CONSTRAINTS = (
+    "/usr/src/homeassistant/homeassistant/package_constraints.txt"
+)
 
 
-def fetch_requirements_all(
-    ha_version: str,
-    waits: tuple[int, ...] = _FETCH_WAITS,
-    wait_cap: int = _FETCH_WAIT_CAP,
-) -> dict[str, SpecifierSet]:
-    """Fetch the HA release's direct integration requirements (fail-closed).
+def _governed_specs(config_path: Path, container: Any) -> dict[str, SpecifierSet]:
+    """What HA allows for each package it governs: constraints and pins combined.
 
-    One attempt for each of ``waits`` and one more against
-    raw.githubusercontent, waiting at least as long as GitHub's
-    ``Retry-After`` asks (up to ``wait_cap``) when it throttles the runner.
-    An answer that will not change (a 404 for a release that does not exist)
-    is not asked for again; a throttled one (``_FETCH_AGAIN``), a server error
-    and a lost connection are. A total failure FAILS the test rather than
-    silently weakening the governed set — a guard that can quietly shrink its
-    protection is worse than a loud fetch error.
+    The pins come from the image under test, not from GitHub: a throttled
+    fetch held this sync test for minutes, long enough for Home Assistant to
+    close an async test's idle WebSocket for a missed heartbeat.
     """
-    url = _REQUIREMENTS_ALL_URL.format(version=ha_version)
-    last_error: Exception | None = None
-    for wait in (*waits, None):
-        try:
-            response = requests.get(url, timeout=30)
-            response.raise_for_status()
-            return _parse_requirement_specs(response.text)
-        except requests.exceptions.RequestException as err:
-            last_error = err
-            status = getattr(err.response, "status_code", None)
-            settled = status is not None and status not in _FETCH_AGAIN and status < 500
-            if wait is None or settled:  # no backoff after the final attempt
-                break
-            asked = getattr(err.response, "headers", {}).get("Retry-After", "")
-            longer = min(int(asked), wait_cap) if asked.isdigit() else 0
-            time.sleep(max(wait, longer))
-    raise AssertionError(
-        f"could not fetch {url} to build the governed-package set "
-        f"(last error: {last_error}); the no-stomp guard cannot run "
-        "without it"
-    )
-
-
-def _governed_specs(config_path: Path) -> dict[str, SpecifierSet]:
-    """What HA allows for each package it governs: constraints and pins combined."""
     constraints_file = config_path / EMBEDDED_HA_CONSTRAINTS_COPY
     assert constraints_file.is_file(), (
         f"missing constraints copy {constraints_file} — the entrypoint could "
         "not find the image's package_constraints.txt"
     )
-    ha_version = HA_TEST_IMAGE.rsplit(":", 1)[-1]
     specs = _parse_requirement_specs(constraints_file.read_text(encoding="utf-8"))
-    for name, pin in fetch_requirements_all(ha_version).items():
+    result = container.get_wrapped_container().exec_run(
+        ["cat", _IMAGE_REQUIREMENTS_ALL]
+    )
+    output = (result.output or b"").decode("utf-8", "replace")
+    assert result.exit_code == 0 and output, (
+        f"could not read {_IMAGE_REQUIREMENTS_ALL} in the image: {output[:300]}"
+    )
+    for name, pin in _parse_requirement_specs(output).items():
         specs[name] = specs.get(name, SpecifierSet()) & pin
     return specs
 
 
-def _assert_no_governed_changes(
+def _expected_replacements() -> dict[str, str]:
+    """``{package: version}`` the install may move the lane's image to."""
+    caps = image_caps.pyproject_caps(
+        (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    try:
+        expected = image_caps.allowed_replacements(
+            image_caps.CAPS_CORE, HA_TEST_IMAGE.rsplit(":", 1)[-1], caps
+        )
+    except image_caps.StaleCapsError as err:
+        raise AssertionError(str(err)) from None
+    if expected:
+        # A cap can drag along a package the caps' Core holds exactly, which
+        # this older Core's constraints do not hold.
+        expected |= _caps_core_pins()
+    return expected
+
+
+_IMAGE_DISTS = (
+    "import importlib.metadata as m, json, sys; json.dump({d.metadata['Name']: "
+    "[d.version, d.requires or []] for d in m.distributions()}, sys.stdout)"
+)
+
+
+def _caps_core_pins() -> dict[str, str]:
+    """``{package: version}`` that Core ``CAPS_CORE`` holds exactly: its exact
+    pins and what those pin exactly in turn (image_caps.held_exactly).
+
+    Read from that Core's own image in a container this test runs, not
+    downloaded in the test body (tests/AGENTS.md rule 6).
+    """
+    image = f"ghcr.io/home-assistant/home-assistant:{image_caps.CAPS_CORE}"
+    client = docker.from_env()
+    constraints = client.containers.run(
+        image, [_IMAGE_PACKAGE_CONSTRAINTS], entrypoint="cat", remove=True
+    )
+    pinned = {
+        name: spec.version
+        for name, specs in _parse_requirement_specs(constraints.decode()).items()
+        for spec in specs
+        if spec.operator in {"==", "==="}
+    }
+    dists = {
+        canonicalize_name(name): found
+        for name, found in json.loads(
+            client.containers.run(
+                image, ["-c", _IMAGE_DISTS], entrypoint="python3", remove=True
+            )
+        ).items()
+    }
+    held = image_caps.held_exactly(pinned, dists, lambda name, _v: dists[name][1])
+    return pinned | {name: dists[name][0] for name in held}
+
+
+def assert_image_packages_kept(
     before: dict[str, str],
     after: dict[str, str],
     governed: dict[str, SpecifierSet],
     context: str,
+    expected: dict[str, str],
 ) -> None:
-    replaced = {
+    changed = {
         name: (version, after[name])
         for name, version in before.items()
         if name in after and after[name] != version
     }
+    moved_to_caps = {
+        name: (old, new)
+        for name, (old, new) in changed.items()
+        if name in expected and Version(expected[name]) == Version(new)
+    }
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if moved_to_caps and summary:
+        # The lane runs an older Core than the caps follow (stable during a
+        # beta): these are the caps' image's versions. In the run's summary,
+        # since pytest drops a passing test's output.
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write(
+                f"no-stomp guard [{context}]: moved to the caps' Core: {moved_to_caps}\n"
+            )
+    replaced = {n: c for n, c in changed.items() if n not in moved_to_caps}
     removed = sorted(name for name in before if name not in after)
     assert not removed, (
         f"[{context}] packages present before the install are GONE after it: "
         f"{removed}. A removal is never a legitimate side effect — find the "
         "dist conflict and resolve it in pyproject.toml."
     )
-    governed_replaced = {
-        name: change for name, change in replaced.items() if name in governed
-    }
-    ungoverned_replaced = {
-        name: change for name, change in replaced.items() if name not in governed
-    }
-    if ungoverned_replaced:
-        # Legitimate: our stack's requirement on a package HA does not
-        # govern. Loud on purpose — a NEW name appearing here should be
-        # noticed and traced, not discovered in an issue report.
-        print(
-            f"no-stomp guard [{context}]: ungoverned transitive upgrades "
-            f"(ours to keep current): {ungoverned_replaced}"
-        )
-    assert not governed_replaced, (
-        f"[{context}] the install replaced packages HA GOVERNS "
-        f"(package_constraints.txt or requirements_all.txt): "
-        f"{governed_replaced}. A forced in-place replacement of an "
-        "HA-governed package is the #2135/#2146 torn-install window: loosen "
-        "the conflicting dependency spec (pyproject.toml) to admit HA's "
-        "shipped version instead of pinning past it."
+    assert not replaced, (
+        f"[{context}] the install replaced packages the Home Assistant image "
+        f"ships: {replaced}. Home Assistant's own install would replace them "
+        "in place under the modules it has loaded (#3335, #2135/#2146): run "
+        "scripts/sync_ha_image_caps.py, or vendor a package ha-mcp needs "
+        "newer than Home Assistant ships."
     )
     # ADDED packages matter too: `replaced` is built from before.items() and
     # is blind to a governed package the install PULLS IN fresh. HA's own
@@ -239,23 +262,9 @@ def _assert_no_governed_changes(
         f"[{context}] the install ADDED packages HA governs at versions HA "
         f"does not allow: {added_outside} (version, HA's specifier)."
     )
-    # websockets is the package the whole fix is about, so its presence in
-    # the baseline is asserted rather than assumed — an image that stops
-    # shipping it would otherwise turn the check below into a silent no-op.
-    assert "websockets" in before, (
-        f"[{context}] the HA image no longer ships websockets, so the "
-        "check below proved nothing. Confirm how the shared copy reaches "
-        "this environment before relaxing this assertion (#2135/#2146)."
-    )
-    assert after.get("websockets") == before["websockets"], (
-        f"[{context}] the install replaced HA's shipped websockets "
-        f"({before['websockets']} -> {after.get('websockets')}) — the "
-        "exact #2146 failure shape (ha-mcp no longer even declares it; "
-        "the vendored copy is the only one we import)"
-    )
 
 
-def test_embedded_preinstall_replaces_nothing_ha_governs(
+def test_embedded_preinstall_replaces_nothing_the_image_ships(
     ha_container_with_fresh_config,
 ):
     info = ha_container_with_fresh_config
@@ -268,8 +277,8 @@ def test_embedded_preinstall_replaces_nothing_ha_governs(
     assert before_file.is_file(), f"missing preinstall snapshot {before_file}"
     assert after_file.is_file(), f"missing postinstall snapshot {after_file}"
 
-    before = _parse_freeze(before_file.read_text(encoding="utf-8"))
-    after = _parse_freeze(after_file.read_text(encoding="utf-8"))
+    before = parse_freeze(before_file.read_text(encoding="utf-8"))
+    after = parse_freeze(after_file.read_text(encoding="utf-8"))
     assert before, "empty pip freeze snapshot — entrypoint capture broke"
     # The bracketed install must have actually DONE something, or the guard
     # is green while proving nothing (e.g. the install moved outside the
@@ -280,12 +289,16 @@ def test_embedded_preinstall_replaces_nothing_ha_governs(
         " ...) — the freeze bracket no longer surrounds the wheel install"
     )
 
-    _assert_no_governed_changes(
-        before, after, _governed_specs(config_path), context="entrypoint preinstall"
+    assert_image_packages_kept(
+        before,
+        after,
+        _governed_specs(config_path, info["container"]),
+        context="entrypoint preinstall",
+        expected=_expected_replacements(),
     )
 
 
-def test_embedded_runtime_install_replaces_nothing_ha_governs(
+def test_embedded_runtime_install_replaces_nothing_the_image_ships(
     ha_container_with_fresh_config,
 ):
     """The RUNTIME install path is guarded too, not just the preinstall.
@@ -303,7 +316,7 @@ def test_embedded_runtime_install_replaces_nothing_ha_governs(
     config_path = Path(info["config_path"])
     before_file = config_path / EMBEDDED_FREEZE_BEFORE
     assert before_file.is_file(), f"missing preinstall snapshot {before_file}"
-    before = _parse_freeze(before_file.read_text(encoding="utf-8"))
+    before = parse_freeze(before_file.read_text(encoding="utf-8"))
     assert before, "empty pip freeze snapshot — entrypoint capture broke"
 
     container = info["container"]
@@ -312,7 +325,7 @@ def test_embedded_runtime_install_replaces_nothing_ha_governs(
     )
     output = (result.output or b"").decode("utf-8", "replace")
     assert result.exit_code == 0, f"in-container pip list failed: {output[:500]}"
-    runtime = _parse_freeze(output)
+    runtime = parse_freeze(output)
     assert "ha-mcp" in runtime or "ha-mcp-dev" in runtime, (
         "ha-mcp missing from the live container environment — the bring-up "
         "never installed the server at all"
@@ -352,6 +365,25 @@ def test_embedded_runtime_install_replaces_nothing_ha_governs(
         "to pass vacuously"
     )
 
-    _assert_no_governed_changes(
-        before, runtime, _governed_specs(config_path), context="runtime install"
+    assert_image_packages_kept(
+        before,
+        runtime,
+        _governed_specs(config_path, info["container"]),
+        context="runtime install",
+        expected=_expected_replacements(),
+    )
+    # The runtime install must also leave the image's packages as the
+    # preinstall left them: an upgrade to a cap there and a downgrade here
+    # would both pass the comparison with the image alone.
+    after = parse_freeze(
+        (config_path / EMBEDDED_FREEZE_AFTER).read_text(encoding="utf-8")
+    )
+    moved_since_preinstall = {
+        name: (after[name], runtime.get(name))
+        for name in before
+        if name in after and runtime.get(name) != after[name]
+    }
+    assert not moved_since_preinstall, (
+        "[runtime install] the component's install changed image packages the "
+        f"preinstall had settled: {moved_since_preinstall}"
     )

@@ -193,20 +193,21 @@ await exercise({
   },
 });
 
-// The Core rule: a copy of this repository whose integration pin blocks are
-// empty must come back with both blocks rewritten from Core's manifests, then
-// lock, through the same executor and allowlist.
-async function exerciseCorePins() {
+// The two Core rules: a copy of this repository whose generated block is
+// empty must come back with it rewritten (the integration pins from Core's
+// manifests, the dependency caps from Core's image), then lock, through the
+// same executor and allowlist.
+async function exerciseCoreBlock({ packageFile, block, script, label }) {
   const core = 'ghcr.io/home-assistant/home-assistant';
   const matched = await applyPackageRules({
     ...getConfig(), ...repository, depName: core, packageName: core, datasource: 'docker',
-    manager: 'custom.regex', packageFile: 'pyproject.toml',
+    manager: 'custom.regex', packageFile,
   });
   const tasks = matched.postUpgradeTasks;
   assert.equal(tasks.executionMode, 'branch');
-  assert.ok(tasks.commands.some((command) => command.endsWith('scripts/sync_dev_integration_pins.py')));
+  assert.ok(tasks.commands.some((command) => command.endsWith(script)));
 
-  const scratch = mkdtempSync(join(tmpdir(), 'renovate-core-pins-'));
+  const scratch = mkdtempSync(join(tmpdir(), `renovate-${block}-`));
   const seed = join(scratch, 'seed');
   const localDir = join(scratch, 'checkout');
   cpSync('/source', seed, {
@@ -214,9 +215,11 @@ async function exerciseCorePins() {
   });
   mkdirSync(localDir);
   const written = ['pyproject.toml', '.github/dependabot.yml'];
-  const emptied = (path) => readFileSync(join('/source', path), 'utf8').replace(
-    /(# core-integration-pins:start\n)[\s\S]*?(\n[ \t]*# core-integration-pins:end)/, '$1$2'
-  );
+  const blocks = {
+    'core-integration-pins': /(# core-integration-pins:start\n)[\s\S]*?(\n[ \t]*# core-integration-pins:end)/,
+    'ha-image-caps': /(# ha-image-caps:start\n)[\s\S]*?(\n[ \t]*# ha-image-caps:end)/,
+  };
+  const emptied = (path) => readFileSync(join('/source', path), 'utf8').replace(blocks[block], '$1$2');
   for (const path of written) {
     assert.notEqual(emptied(path), readFileSync(join('/source', path), 'utf8'));
     writeFileSync(join(seed, path), emptied(path));
@@ -238,22 +241,51 @@ async function exerciseCorePins() {
   assert.ok(pythonVersioning.matches(fixturePython, matched.constraints.python));
   const result = await executePostUpgradeCommands({
     ...matched, constraints: { ...matched.constraints, python: fixturePython },
-    branchName: 'renovate/core', baseBranch: 'master', upgrades: [{ ...matched }],
+    branchName: `renovate/${block}`, baseBranch: 'master', upgrades: [{ ...matched }],
     // Renovate's own edit of the Core pin; the version stays, so the manifests
-    // are the ones the committed blocks were written from.
-    updatedPackageFiles: [{ type: 'addition', path: 'pyproject.toml', contents: emptied('pyproject.toml') }],
+    // and the image are the ones the committed blocks were written from.
+    updatedPackageFiles: [{
+      type: 'addition', path: packageFile,
+      contents: packageFile === 'pyproject.toml' ? emptied(packageFile) : readFileSync(join('/source', packageFile), 'utf8'),
+    }],
     updatedArtifacts: [], artifactErrors: [],
   });
-  assert.deepEqual(result.artifactErrors, [], 'The pin sync, uv lock and the lock sync must succeed');
+  assert.deepEqual(result.artifactErrors, [], `${label} must succeed`);
   const artifacts = new Map(result.updatedArtifacts.map((file) => [file.path, file]));
   for (const path of written) {
     assert.equal(String(artifacts.get(path)?.contents), readFileSync(join('/source', path), 'utf8'),
-      `${path} must be committed with its block rewritten`);
+      `${path} must be committed with its ${block} block rewritten`);
   }
   assert.ok([...artifacts.keys()].every((path) => tasks.fileFilters.includes(path)),
-    'Only the files the Core rule names belong in the generated artifacts');
+    `Only the files the ${block} rule names belong in the generated artifacts`);
 }
 
-await exerciseCorePins();
+await exerciseCoreBlock({
+  packageFile: 'pyproject.toml', block: 'core-integration-pins',
+  script: 'scripts/sync_dev_integration_pins.py', label: 'The pin sync, uv lock and the lock sync',
+});
+await exerciseCoreBlock({
+  packageFile: 'scripts/sync_ha_image_caps.py', block: 'ha-image-caps',
+  script: 'scripts/sync_ha_image_caps.py', label: 'The image caps sync',
+});
 
-console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins and their Dependabot ignores and re-locked.');
+// The caps follow each beta and stable Core tag, never a nightly: Renovate's
+// own release filter, with the rules the caps manager's dependency matches.
+{
+  const { filterVersions } = await load('workers/repository/process/lookup/filter.js');
+  const { get: getVersioning } = await load('modules/versioning/index.js');
+  const core = 'ghcr.io/home-assistant/home-assistant';
+  const config = await applyPackageRules({
+    ...getConfig(), ...repository, depName: core, packageName: core, datasource: 'docker',
+    manager: 'custom.regex', packageFile: 'scripts/sync_ha_image_caps.py',
+  });
+  const tags = ['2026.12.1', '2027.1.0.dev202612080217', '2027.1.0b0', '2027.1.0b3', '2027.1.0'];
+  const offered = filterVersions(
+    config, '2026.12.1', '2027.1.0', tags.map((version) => ({ version })),
+    getVersioning(config.versioning),
+  ).map((release) => release.version);
+  assert.deepEqual(offered, ['2027.1.0b0', '2027.1.0b3', '2027.1.0'],
+    'The caps must follow each beta and stable Core, never a nightly');
+}
+
+console.log('Pinned Renovate executor regenerated the websockets and FastMCP/MCP SDK trees, licenses and manifests; raised and re-locked a dependency floor the FastMCP bump needs; collected additions/deletions; rejected unauthorized commands and surfaced generator failures; rewrote the Core integration pins, the Home Assistant image caps and their Dependabot ignores and re-locked; offered the caps each beta and stable Core, no nightly.');

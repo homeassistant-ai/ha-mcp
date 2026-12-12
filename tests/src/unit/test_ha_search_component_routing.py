@@ -14,6 +14,7 @@ each route show which one served it. The dashboard routes are in
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,13 @@ from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.persistence import save_visibility_config
 
-from ._component_frames import drop_connection_on, frames, held, older_component, pooled
+from ._component_frames import (
+    BOTH_SETTINGS,
+    drop_connection_on,
+    frames,
+    held,
+    pooled,
+)
 from ._core_setup import set_up_domain
 from ._search_routing import SEARCH, bridge_types, fell_back, routes
 from ._search_tool import _build_ha_search, _setup_visibility_disabled
@@ -96,6 +103,15 @@ async def socket(client: HomeAssistantClient) -> HomeAssistantWebSocketClient:
 async def _search(client: HomeAssistantClient, **arguments: Any) -> dict[str, Any]:
     response: dict[str, Any] = await _build_ha_search(client)(**arguments)
     return response
+
+
+async def _outcome(client: HomeAssistantClient, **arguments: Any) -> dict[str, Any]:
+    """The search's response, or the body of the tool error it raised."""
+    try:
+        return await _search(client, **arguments)
+    except ToolError as failed:
+        body: dict[str, Any] = json.loads(str(failed))
+        return body
 
 
 def _ids(response: dict[str, Any]) -> list[str]:
@@ -205,58 +221,77 @@ class TestComponentPath:
 
 @pytest.mark.usefixtures("component")
 class TestFallbacks:
-    async def test_unknown_command_falls_back_silently(
+    @BOTH_SETTINGS
+    async def test_unknown_command_says_to_update_or_falls_back_silently(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
         monkeypatch: pytest.MonkeyPatch,
+        fallback: bool,
     ) -> None:
         """A component downgraded since the probe no longer registers the
-        command; Core answers ``unknown_command`` → legacy, no warning."""
+        command; Core answers ``unknown_command``: update it, or with the
+        setting on, legacy with no warning."""
         monkeypatch.delitem(hass.data["websocket_api"], SEARCH)
 
         with routes(client, socket) as spies:
-            resp = await _search(client, query="kitchen")
+            resp = await _outcome(client, query="kitchen")
 
-        spies.states.assert_awaited_once()
-        assert bridge_types(spies.bridge).count("config/entity_registry/list") == 1
-        assert not fell_back(resp)
+        if fallback:
+            spies.states.assert_awaited_once()
+            assert bridge_types(spies.bridge).count("config/entity_registry/list") == 1
+            assert not fell_back(resp)
+        else:
+            assert resp["error"]["code"] == "COMPONENT_OUTDATED"
+            spies.states.assert_not_called()
 
-    async def test_command_timeout_falls_back_with_warning(
+    @BOTH_SETTINGS
+    async def test_command_timeout_is_the_error_or_falls_back_with_warning(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
         monkeypatch: pytest.MonkeyPatch,
+        fallback: bool,
     ) -> None:
-        """The component search answering too late → legacy + a warning, not
-        an aborted call. A command error other than ``unknown_command`` takes
-        the same branch."""
+        """The component search answering too late is the search's error; with
+        the setting on, legacy + a warning. A command error other than
+        ``unknown_command`` takes the same branch."""
         async with held(hass, SEARCH, monkeypatch, client=client):
             with routes(client, socket) as spies:
-                resp = await _search(client, query="kitchen")
+                resp = await _outcome(client, query="kitchen")
 
-        spies.states.assert_awaited_once()
-        assert fell_back(resp)
+        if fallback:
+            spies.states.assert_awaited_once()
+            assert fell_back(resp)
+        else:
+            assert resp["component_path"] == SEARCH
+            spies.states.assert_not_called()
 
-    async def test_connection_drop_falls_back_with_warning(
+    @BOTH_SETTINGS
+    async def test_connection_drop_is_the_error_or_falls_back_with_warning(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
+        fallback: bool,
     ) -> None:
-        """A dropped connection → legacy + a warning, not a propagated error:
-        the legacy search reads ``/api/states`` over REST and the registry
-        bridge, which reconnects."""
+        """A dropped connection is the search's error; with the setting on,
+        legacy + a warning: the legacy search reads ``/api/states`` over REST
+        and the registry bridge, which reconnects."""
         drop_connection_on(hass, SEARCH, socket)
 
         with routes(client, socket) as spies:
-            resp = await _search(client, query="kitchen")
+            resp = await _outcome(client, query="kitchen")
 
-        spies.states.assert_awaited_once()
-        assert "light.kitchen" in _ids(resp)
-        assert fell_back(resp)
+        if fallback:
+            spies.states.assert_awaited_once()
+            assert "light.kitchen" in _ids(resp)
+            assert fell_back(resp)
+        else:
+            assert resp["component_path"] == SEARCH
+            spies.states.assert_not_called()
 
 
 async def test_component_diagnostics_mark_partial(
@@ -292,92 +327,9 @@ async def test_body_request_without_component_explains_how_to_enable_it(
     )
 
 
-class TestOlderComponent:
-    """A component without a capability keeps the legacy path for what it
-    cannot serve."""
-
-    async def test_pre_child_semantics_search_capability_uses_legacy(
-        self,
-        client: HomeAssistantClient,
-        component: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A pre-fix component's search cannot carry child-device semantics."""
-        older_component(monkeypatch, "device_registry_child_semantics")
-
-        with routes(client, socket) as spies:
-            await _search(client, query="kitchen")
-
-        spies.states.assert_awaited_once()
-        assert frames(spies.component, SEARCH) == []
-
-    async def test_missing_editor_bodies_require_an_update_before_search(
-        self,
-        hass: HomeAssistant,
-        component_core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        older_component(monkeypatch, "search_editor_bodies")
-        await set_up_domain(
-            hass,
-            "automation",
-            [
-                {
-                    "alias": "Garden routine",
-                    "triggers": [{"trigger": "event", "event_type": "garden_probe"}],
-                    "actions": [],
-                }
-            ],
-        )
-
-        metadata = await _search(
-            component_core_client,
-            query="garden_probe",
-            search_types=["automation"],
-        )
-        assert [row["entity_id"] for row in metadata["automations"]] == [
-            "automation.garden_routine"
-        ]
-
-        socket = await pooled(component_core_client)
-        with (
-            routes(component_core_client, socket) as spies,
-            pytest.raises(ToolError) as exc,
-        ):
-            await _search(
-                component_core_client,
-                query="garden_probe",
-                search_types=["automation", "helper"],
-                include_config=True,
-            )
-
-        assert "ha_mcp_tools" in str(exc.value)
-        assert "Update" in str(exc.value)
-        spies.states.assert_not_called()
-        spies.bridge.assert_not_called()
-        assert frames(spies.component, SEARCH) == []
-
-    async def test_membership_request_falls_back_from_old_component(
-        self,
-        client: HomeAssistantClient,
-        component: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        older_component(monkeypatch, "search_entity_membership")
-
-        with routes(client, socket) as spies:
-            resp = await _search(
-                client, query="kitchen", result_fields=["entity_id", "is_group"]
-            )
-
-        assert sorted(resp["entities"], key=lambda e: e["entity_id"]) == [
-            {"entity_id": "light.kitchen", "is_group": False},
-            {"entity_id": "sensor.kitchen_temp", "is_group": False},
-        ]
-        spies.states.assert_awaited_once()
-        assert frames(spies.component, SEARCH) == []
+class TestRouting:
+    """What the legacy path serves without the component, and what the
+    component serves."""
 
     @pytest.mark.parametrize(
         ("arguments", "mode"),
@@ -396,17 +348,13 @@ class TestOlderComponent:
             "state-only",
         ],
     )
-    async def test_listing_modes_bypass_a_component_without_unified_search(
+    async def test_listing_modes_without_the_component_take_the_legacy_path(
         self,
         client: HomeAssistantClient,
-        component: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
         arguments: dict[str, Any],
         mode: str,
     ) -> None:
-        older_component(monkeypatch, "search_unified")
-
         with routes(client, socket) as spies:
             data = await _search(client, **arguments)
 
@@ -417,13 +365,10 @@ class TestOlderComponent:
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
-        component: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The public tool expands an exact floor (by its alias) to all of its
         areas."""
-        older_component(monkeypatch, "search_unified")
         basement = fr.async_get(hass).async_create("Sous-sol", aliases={"Basement"})
         cave = ar.async_get(hass).async_create("Cave", floor_id=basement.floor_id)
         er.async_get(hass).async_update_entity("light.kitchen", area_id=cave.id)
@@ -436,37 +381,6 @@ class TestOlderComponent:
         assert any("expanded to 1 area(s)" in w for w in data["warnings"])
         assert frames(spies.component, SEARCH) == []
 
-    async def test_active_deny_filter_bypasses_a_component_without_visibility(
-        self,
-        client: HomeAssistantClient,
-        component: HomeAssistantClient,
-        socket: HomeAssistantWebSocketClient,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A component that cannot apply the visibility filter must not serve a
-        search while one is active, or a denied entity reappears in ha_search."""
-        older_component(
-            monkeypatch,
-            "search_visibility",
-            "search_visibility_allowlist_authorization",
-        )
-        save_visibility_config(
-            tmp_path,
-            VisibilityConfig(
-                enabled=True, exclude_categories=[], deny_entity_ids=["light.kitchen"]
-            ),
-        )
-        monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
-
-        with routes(client, socket) as spies:
-            data = await _search(client, query="kitchen")
-
-        assert frames(spies.component, SEARCH) == []
-        spies.states.assert_awaited_once()
-        assert "light.kitchen" not in _ids(data)
-        assert "sensor.kitchen_temp" in _ids(data)
-
     async def test_enabled_but_no_active_dimension_still_uses_component(
         self,
         client: HomeAssistantClient,
@@ -475,13 +389,8 @@ class TestOlderComponent:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """enabled=True with every dimension cleared hides nothing, so even a
-        component that cannot filter still serves."""
-        older_component(
-            monkeypatch,
-            "search_visibility",
-            "search_visibility_allowlist_authorization",
-        )
+        """enabled=True with every dimension cleared hides nothing, so the
+        component serves the search with no visibility filter."""
         save_visibility_config(
             tmp_path, VisibilityConfig(enabled=True, exclude_categories=[])
         )

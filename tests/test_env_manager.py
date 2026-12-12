@@ -128,6 +128,12 @@ class HomeAssistantTestEnvironment:
         if self.demo_component is not None:
             seed_public_demo(config_dir, self.demo_component)
 
+        self._set_permissions(config_dir)
+        logger.info(f"📂 Config directory prepared: {config_dir}")
+        return config_dir
+
+    @staticmethod
+    def _set_permissions(config_dir: Path) -> None:
         # Set proper permissions
         os.chmod(config_dir, 0o755)
         for item in config_dir.rglob("*"):
@@ -135,9 +141,6 @@ class HomeAssistantTestEnvironment:
                 os.chmod(item, 0o644)
             elif item.is_dir():
                 os.chmod(item, 0o755)
-
-        logger.info(f"📂 Config directory prepared: {config_dir}")
-        return config_dir
 
     def start_container(self) -> None:
         """Start the Home Assistant container."""
@@ -182,6 +185,7 @@ class HomeAssistantTestEnvironment:
             self.container.with_kwargs(privileged=True)
         else:
             self.container.with_env("READ_ONLY_MODE", "true")
+            self.container.with_name("hamcp-public-demo")
 
         self.container.start()
 
@@ -418,7 +422,7 @@ def main():
 
     except KeyboardInterrupt:
         print("\n🛑 Interrupted by user")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.error(f"❌ Error: {e}")
         if args.demo_component is not None:
             raise SystemExit(1) from e

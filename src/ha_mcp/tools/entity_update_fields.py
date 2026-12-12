@@ -12,8 +12,8 @@ async def automatic_entity_id(
     client: Any, entity_id: str, name: str | None, area_id: str | None
 ) -> str:
     """The entity_id Core would generate for the entry (the UI's restore),
-    with the call's unsaved ``name`` and ``area_id`` as Core 2026.12's
-    ``overrides``; a Core that refuses them answers for the stored ones."""
+    with the call's unsaved ``name`` and ``area_id`` as Core's
+    ``overrides``."""
     request: dict[str, Any] = {
         "type": "config/entity_registry/get_automatic_entity_ids",
         "entity_ids": [entity_id],
@@ -25,11 +25,7 @@ async def automatic_entity_id(
     }
     result = await client.send_websocket_message(
         {**request, "overrides": {entity_id: overrides}} if overrides else request,
-        expected_error_codes=frozenset({"invalid_format"}),
     )
-    # Core 2026.11 fallback: remove when the minimum Home Assistant is 2026.12.
-    if overrides and result.get("error_code") == "invalid_format":
-        result = await client.send_websocket_message(request)
     what = f"No automatic entity_id for {entity_id}"
     context = {"entity_id": entity_id}
     if not result.get("success"):
