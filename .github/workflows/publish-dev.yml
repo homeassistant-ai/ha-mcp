@@ -249,9 +249,11 @@ jobs:
 
           **PyPI (dev channel):** \`pip install ha-mcp-dev\`
 
-          While a Home Assistant beta is out, this build follows the beta and
-          may not work on stable Home Assistant. If it misbehaves there, go
-          back to an earlier HA-MCP version or join the Home Assistant beta.
+          While a Home Assistant beta is out, this build is developed against
+          it. Tools and features that rely on what the beta adds or changes
+          may not work on stable Home Assistant. If something misbehaves
+          there, go back to an earlier HA-MCP version or join the Home
+          Assistant beta.
           EOF
 
           # Delete old pre-release with same tag if exists

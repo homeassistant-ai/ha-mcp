@@ -147,7 +147,7 @@
         },
         "server_override_removed": {
             "title": "HA-MCP removed the saved server package override",
-            "description": "The HA-MCP server now ships inside the component, so each component version runs its own server and a different server build can no longer be installed. The package override saved on the HA-MCP Server entry was removed. The server and the component are both version {version}."
+            "description": "The HA-MCP server now ships inside the component, so each component version runs its own server and a different server build can no longer be installed. The package override saved on the HA-MCP Server entry was removed. The server now runs version {version}, the one this component version carries."
         },
         "server_package_install_failed": {
             "title": "HA-MCP could not load its bundled files",

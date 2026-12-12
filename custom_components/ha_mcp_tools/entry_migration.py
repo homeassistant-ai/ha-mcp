@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from homeassistant.helpers import issue_registry as ir
 
 from .const import (
-    COMPONENT_VERSION,
+    BUNDLED_SERVER_VERSION,
     DATA_LAST_PIP_SPEC,
     DOMAIN,
     ISSUE_OVERRIDE_REMOVED,
@@ -36,9 +36,9 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if isinstance(override, str) and override.strip():
             # The value can hold credentials, so neither message quotes it.
             _LOGGER.warning(
-                "Removed the saved server package override: HA-MCP %s runs the"
-                " server it ships",
-                COMPONENT_VERSION,
+                "Removed the saved server package override: HA-MCP now runs its"
+                " bundled server, version %s",
+                BUNDLED_SERVER_VERSION,
             )
             ir.async_create_issue(
                 hass,
@@ -48,6 +48,6 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 is_persistent=True,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=ISSUE_OVERRIDE_REMOVED,
-                translation_placeholders={"version": COMPONENT_VERSION},
+                translation_placeholders={"version": BUNDLED_SERVER_VERSION},
             )
     return True
