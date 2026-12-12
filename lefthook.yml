@@ -63,6 +63,44 @@ pre-commit:
           - name: mypy-webhook-proxy-dev
             glob: "**/*.py"
             run: uv run mypy homeassistant-addon-webhook-proxy-dev/start.py
+          # Checks of the whole repository that Fast Checks also runs; the
+          # unit suite tests these scripts only on made-up input. They read
+          # the working tree, not the index.
+          - name: private-test-access
+            glob:
+              # **/ needs at least one folder, so the top level is listed too.
+              - "tests/src/unit/*.py"
+              - "tests/src/unit/**/*.py"
+              - "tests/addon/*.py"
+              - "tests/addon/**/*.py"
+              - "scripts/private_test_access.py"
+            run: uv run python scripts/private_test_access.py
+          - name: integration-stand-ins
+            glob:
+              - "tests/src/unit/**"
+              - "tests/addon/**"
+              - "scripts/integration_stand_ins.py"
+              - "scripts/stand_in_allowlist.py"
+              - "uv.lock"
+            run: uv run python scripts/integration_stand_ins.py
+          # The globs are the files the script reads (its NON_PYTHON and
+          # NON_PYTHON_ANYWHERE).
+          - name: test-only-public-names
+            glob:
+              - "**/*.py"
+              - "pyproject.toml"
+              - "lefthook.yml"
+              - "sgconfig.yml"
+              - ".github/*.yml"
+              - ".github/**/*.yml"
+              - ".github/*.yaml"
+              - ".github/**/*.yaml"
+              - "homeassistant-addon*/*.yaml"
+              - "homeassistant-addon*/**/*.yaml"
+              - "**/manifest.json"
+              - "*.sh"
+              - "**/*.sh"
+            run: uv run python scripts/test_only_public_names.py
           # A locale change matches both jobs. They run one after the other,
           # so two -n auto runs never share the machine.
           - group:

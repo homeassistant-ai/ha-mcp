@@ -158,8 +158,8 @@ adding a `C901` per-file ignore. Lefthook runs `ruff --fix` on commit with
 non-`__init__` modules. Add an import and its first use in the same change or
 the hook may strip it without a separate Ruff invocation.
 
-Source files are capped at 1,000 lines by
-`tests/src/unit/ci/test_module_size_ratchet.py`. Files that were already larger
+Source files are capped at 1,000 lines by `scripts/module_size_ratchet.py`,
+which the commit hook and Fast Checks run. Files that were already larger
 are listed with their line count in
 `tests/src/unit/module_size_baseline.json`; a listed file may shrink but not
 grow, so a file that grew has to be split. Vendored trees, test fixtures and
@@ -190,14 +190,14 @@ baselines the sync would write from that base, so an entry the sync has not
 lowered yet cannot let its file grow back, and a removed copy's group cannot
 take a new one.
 
-`tests/src/unit/ci/test_duplicate_code_ratchet.py` fails when a Python function
-or class has the same code as another one: the same after docstrings,
-decorators, type hints and names are dropped, with at least two statements.
-Import the existing definition instead of copying it. Closures are not
-compared on their own, and a file with the same bytes as another counts once,
-because that is how the server and the component share code
-(`dashboard_patch.py`); such a file needs a test that the copies match.
-Copies that already existed are listed in
+`scripts/duplicate_code_ratchet.py` (in the commit hook and Fast Checks) fails
+when a Python function or class has the same code as another one: the same
+after docstrings, decorators, type hints and names are dropped, with at least
+two statements. Import the existing definition instead of copying it. Closures
+are not compared on their own, and a file with the same bytes as another counts
+once, because that is how the server and the component share code
+(`dashboard_patch.py`); such a file needs a test that the copies match. Copies
+that already existed are listed in
 `tests/src/unit/duplicate_code_baseline.json`. Removing, moving or editing a
 listed copy passes without a baseline edit; the post-merge sync rewrites it.
 `python scripts/duplicate_code_ratchet.py` refuses to write the baseline while

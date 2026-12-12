@@ -209,7 +209,3 @@ def test_unparseable_source_fails_with_its_line(guard, tmp_path, capsys):
 
     assert status == 1
     assert out.startswith("tests/src/unit/test_sample.py:2: ")
-
-
-def test_no_test_reaches_a_private_name_through_a_string(guard, capsys):
-    assert guard.main([]) == 0, capsys.readouterr().out

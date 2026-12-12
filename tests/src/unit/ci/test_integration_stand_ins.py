@@ -936,7 +936,3 @@ def test_a_made_up_domain_or_a_real_setup_passes(guard, tmp_path, capsys, source
         0,
         "No unlisted stand-in for a real integration; 0 allowlisted.\n",
     )
-
-
-def test_no_test_stands_in_for_a_real_integration_unlisted(guard, capsys):
-    assert guard.main([]) == 0, capsys.readouterr().out

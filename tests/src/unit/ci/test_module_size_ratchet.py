@@ -7,8 +7,8 @@ listed file that shrank passes; after the merge,
 ``python scripts/module_size_ratchet.py`` lowers its entry on master. That
 command can lower or drop an entry but never raise or add one.
 
-The repository pin at the bottom passes on arrival and fails only when a file
-grows. The tests above it drive the rules with made-up sizes.
+The tests drive the rules with made-up sizes. The repository itself is
+checked by the commit hook (``--staged --check``) and Fast Checks (``--base``).
 """
 
 from __future__ import annotations
@@ -344,7 +344,7 @@ def test_base_check_rejects_a_listed_file_that_grew_while_moving(
 
 def test_base_check_rejects_a_nan_entry(temp_repo: Path) -> None:
     """Every comparison with NaN is false, so a NaN entry would let its file
-    grow past the base check and the repository pin alike."""
+    grow past the base check and the hook's check alike."""
     (temp_repo / ratchet.BASELINE_NAME).write_text(
         json.dumps({"big.py": LIMIT + 1}), encoding="utf-8"
     )
@@ -374,14 +374,3 @@ def test_unknown_base_is_an_error(temp_repo: Path) -> None:
 
     with pytest.raises(subprocess.CalledProcessError):
         ratchet.main(["--base", "no-such-ref"], repo_root=temp_repo)
-
-
-def test_repository_matches_the_baseline() -> None:
-    """Fails when a source file crosses the limit or a listed file grows."""
-    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
-
-    violations = ratchet.find_violations(
-        ratchet.measure(REPO_ROOT), baseline, ratchet.LINE_LIMIT
-    )
-
-    assert not violations, "\n" + "\n".join(violations)

@@ -341,16 +341,16 @@ A file on a list would be exempt for what it already holds, and an edit to it
 could add a faked test, so a listed file a pull request changes is converted:
 the same script fails when it is still on any list.
 
-`scripts/integration_stand_ins.py` (in Fast Checks) refuses `mock_component`,
-`MockModule` (what `mock_integration` registers), `mock_platform`,
-`mock_config_flow` and `hass.config.components.add` under the name of an
-integration of the installed Core, also when the name reaches them through
-helpers' parameters: the test would run against a stand-in while the
-integration's own code never runs (#3178). Set the real integration
-up, or register the stand-in under a made-up domain, as Core's own tests do.
-A name the check cannot read fails too (one only known at runtime, or given
-to a helper handed on instead of called): write it in the call or a constant.
-A case is fixed, not listed: only one the real integration was tried for and
+`scripts/integration_stand_ins.py` (in Fast Checks and the commit hook)
+refuses `mock_component`, `MockModule` (what `mock_integration` registers),
+`mock_platform`, `mock_config_flow` and `hass.config.components.add` under
+the name of an integration of the installed Core, also when the name reaches
+them through helpers' parameters: the test would run against a stand-in while
+the integration's own code never runs (#3178). Set the real integration up,
+or register the stand-in under a made-up domain, as Core's own tests do. A
+name the check cannot read fails too (one only known at runtime, or given to
+a helper handed on instead of called): write it in the call or a constant. A
+case is fixed, not listed: only one the real integration was tried for and
 cannot serve is recorded, with its reason, in
 `src/unit/integration_stand_in_allowlist.yml`, and an entry that matches
 nothing fails. The list ratchet treats that file like the lists above, except
@@ -360,10 +360,10 @@ integration only when the check's code changed, and takes a file it drops off
 every list.
 
 Production code has no public name that only the tests use
-(`scripts/test_only_public_names.py`, in Fast Checks): a helper made public for
-a test lets it skip the entry point a user reaches. Call the tool, the command
-or the script's `main`, and make the name private or delete it. The script
-names the few that reset module state between tests.
+(`scripts/test_only_public_names.py`, in Fast Checks and the commit hook): a
+helper made public for a test lets it skip the entry point a user reaches.
+Call the tool, the command or the script's `main`, and make the name private
+or delete it. The script names the few that reset module state between tests.
 
 Private access and typing checks also cover both complete trees:
 
@@ -377,12 +377,13 @@ Private access and typing checks also cover both complete trees:
   The vendored packages' import path (`ha_mcp._vendor`) and
   the test trees' own helper modules are exempt; a private name inside a
   vendored package is not.
-- `scripts/private_test_access.py` refuses a private name passed as a string:
-  to `getattr`/`setattr`/`hasattr`/`delattr`, a `patch` or `monkeypatch`
-  target, `import_module`, or a `vars(x)`/`x.__dict__` key. It follows
-  constants, concatenation, f-strings, loops, `parametrize` values and the
-  arguments a local helper receives; a name only known at runtime is left to
-  review. It has no list.
+- `scripts/private_test_access.py` (in Fast Checks and the commit hook)
+  refuses a private name passed as a string: to
+  `getattr`/`setattr`/`hasattr`/`delattr`, a `patch` or `monkeypatch` target,
+  `import_module`, or a `vars(x)`/`x.__dict__` key. It follows constants,
+  concatenation, f-strings, loops, `parametrize` values and the arguments a
+  local helper receives; a name only known at runtime is left to review. It
+  has no list.
 - mypy checks both trees against Core's real types
   (`uv run mypy tests/src/unit/ tests/addon/`). A `None` or a placeholder
   assigned where Core declares a type is an error wherever mypy knows the

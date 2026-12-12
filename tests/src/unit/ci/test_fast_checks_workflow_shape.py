@@ -213,3 +213,26 @@ def test_renovate_groups_the_uv_pin_with_the_uv_container_image() -> None:
         "(github-releases) with ghcr.io/astral-sh/uv (docker) - the two pins "
         "would drift across separate Renovate PRs"
     )
+
+
+# Each of these checks the whole repository. The unit suite runs the scripts
+# only on made-up input, so this lane is what holds a pull request to them.
+_REPOSITORY_CHECKS = (
+    "scripts/private_test_access.py",
+    "scripts/integration_stand_ins.py",
+    "scripts/test_only_public_names.py",
+    'scripts/module_size_ratchet.py --base "$BASE_SHA"',
+    'scripts/duplicate_code_ratchet.py --base "$BASE_SHA"',
+)
+
+
+def test_every_repository_check_runs_in_the_lane() -> None:
+    """Without its step, a pull request could add a stand-in for a real
+    integration, a private name reached through a string, a public name only
+    the tests use, an oversized module or a copied function, and every
+    required check would still pass."""
+    runs = "\n".join(str(step.get("run", "")) for step in _steps())
+
+    missing = [c for c in _REPOSITORY_CHECKS if f"uv run python {c}" not in runs]
+
+    assert missing == []

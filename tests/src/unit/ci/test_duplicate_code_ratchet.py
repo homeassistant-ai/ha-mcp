@@ -4,8 +4,8 @@
 by a hash of their normalized code. ``python scripts/duplicate_code_ratchet.py``
 rewrites it to the current groups, but only when no group has a new copy.
 
-The repository pin at the bottom passes on arrival and fails when a copy is
-added. The tests above it drive the rules with made-up sources.
+The tests drive the rules with made-up sources. The repository itself is
+checked by the commit hook (``--staged --check``) and Fast Checks (``--base``).
 """
 
 from __future__ import annotations
@@ -409,13 +409,3 @@ def test_base_check_passes_existing_and_removed_copies(temp_repo: Path) -> None:
     assert ratchet.main(["--base", "HEAD"], repo_root=temp_repo) == 0
     (temp_repo / "c.py").unlink()
     assert ratchet.main(["--base", "HEAD"], repo_root=temp_repo) == 0
-
-
-def test_repository_matches_the_baseline() -> None:
-    """Fails when a function or class is copied. A listed copy that is gone
-    or was edited passes; the post-merge run rewrites the baseline."""
-    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
-
-    violations = ratchet.find_violations(ratchet.scan(REPO_ROOT), baseline)
-
-    assert not violations, "\n" + "\n".join(violations)

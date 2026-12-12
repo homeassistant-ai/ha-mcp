@@ -314,9 +314,3 @@ def test_an_exempt_entry_that_exempts_nothing_fails(
 
     assert guard.main([]) == 1
     assert f"EXEMPT lists {idle}" in capsys.readouterr().out
-
-
-def test_this_checkout_has_no_public_name_only_the_tests_use(
-    guard: ModuleType,
-) -> None:
-    assert guard.main([]) == 0

@@ -1,10 +1,10 @@
 """Lower the module-size baseline to the files' current sizes.
 
-``tests/src/unit/ci/test_module_size_ratchet.py`` fails when a tracked source file
-crosses ``LINE_LIMIT`` or when a file listed in the baseline grows past its
-entry. A file that shrank or was deleted passes, so a pull request need not
-edit the baseline and two of them do not conflict over it. After a merge,
-``.github/workflows/sync-ratchet-baselines.yml`` runs
+The commit hook (``--staged --check``) and Fast Checks (``--base``) fail when a
+tracked source file crosses ``LINE_LIMIT`` or when a file listed in the
+baseline grows past its entry. A file that shrank or was deleted passes, so a
+pull request need not edit the baseline and two of them do not conflict over
+it. After a merge, ``.github/workflows/sync-ratchet-baselines.yml`` runs
 
     python scripts/module_size_ratchet.py
 
