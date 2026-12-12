@@ -8,7 +8,15 @@ import logging
 from typing import Any, cast
 
 import pytest
+from homeassistant.components.conversation.chat_log import (
+    AssistantContent,
+    Content,
+    SystemContent,
+    ToolResultContent,
+    UserContent,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.llm import ToolInput, ToolResult
 
 from ha_mcp._vendor.websockets.protocol import State
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -99,20 +107,76 @@ async def test_the_words_of_an_assist_run_stay_out_of_the_debug_log(
     core_client: HomeAssistantClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Assist's intent-start event carries the typed sentence and its stt-end
-    event the transcript of a spoken one, also in a stored run read back."""
+    """Assist's intent-start event carries the typed sentence, its stt-end
+    event the transcript of a spoken one and its tts-start event the text to
+    speak, also in a stored run read back."""
     data = {
         "intent_input": "unlock the side door",
         "stt_output": {"text": "unlock the side door"},
+        "tts_input": "the side door is unlocked",
     }
 
     dispatched, logged = await _dispatched_and_logged(hass, core_client, caplog, data)
 
     assert dispatched == data
     (frame,) = logged
+    assert frame["event"]["data"] == dict.fromkeys(data, "<redacted>")
+
+
+async def test_a_chat_log_stays_out_of_the_debug_log(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A chat log holds the whole conversation: what the user said, answers
+    quoting it and the tool calls made from it. Core sends it to a chat log
+    subscription, the agent's part of it during a run, and its answer at the
+    end; an asked satellite answers with the sentence it heard. Another frame's
+    ``role`` is left alone, whatever its type."""
+    messages: list[Content] = [
+        SystemContent(content="The side door is a lock"),
+        UserContent(content="unlock the side door"),
+        AssistantContent(
+            agent_id="agent",
+            content="The side door is unlocked",
+            thinking_content="they mean the side door",
+            tool_calls=[ToolInput("unlock", {"name": "side door"})],
+        ),
+        ToolResultContent(
+            agent_id="agent",
+            tool_call_id="call",
+            tool_name="unlock",
+            result=ToolResult(data={"unlocked": "side door"}),
+        ),
+    ]
+    data = {
+        "chat_log": {"content": [message.as_dict() for message in messages]},
+        "chat_log_delta": {"content": "The side door"},
+        "response": {
+            "speech": {"plain": {"speech": "The side door is unlocked"}},
+            "speech_slots": {"door": "side door"},
+            "reprompt": {"plain": {"reprompt": "Which side door?"}},
+        },
+        "answer": {"id": None, "sentence": "the side door", "slots": {}},
+        "node": {"role": "router"},
+        "fields": {"role": {"name": "Role"}},
+    }
+
+    dispatched, logged = await _dispatched_and_logged(hass, core_client, caplog, data)
+
+    assert dispatched["response"] == data["response"]
+    (frame,) = logged
     assert frame["event"]["data"] == {
-        "intent_input": "<redacted>",
-        "stt_output": "<redacted>",
+        "chat_log": {"content": ["<redacted>"] * 4},
+        "chat_log_delta": "<redacted>",
+        "response": {
+            "speech": "<redacted>",
+            "speech_slots": "<redacted>",
+            "reprompt": "<redacted>",
+        },
+        "answer": {"id": None, "sentence": "<redacted>", "slots": "<redacted>"},
+        "node": {"role": "router"},
+        "fields": {"role": {"name": "Role"}},
     }
 
 

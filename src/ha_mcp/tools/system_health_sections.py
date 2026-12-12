@@ -65,7 +65,7 @@ async def read_system_health(ws_client: Any) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + HEALTH_DEADLINE_SECONDS
     subscription, queue = await ws_client.subscribe_command(
-        "system_health/info", wait_timeout=HEALTH_DEADLINE_SECONDS
+        "system_health/info", _wait_timeout=HEALTH_DEADLINE_SECONDS
     )
     data: dict[str, Any] | None = None
     try:

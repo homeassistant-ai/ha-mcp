@@ -29,25 +29,6 @@ class HomeAssistantConnectionError(HomeAssistantError):
             cause, (TimeoutError, httpx.TimeoutException, HomeAssistantCommandTimeout)
         )
 
-    @property
-    def never_sent(self) -> bool:
-        """Whether the request provably never reached Home Assistant: no
-        connection or proxy tunnel opened, a redirect was not followed, or a
-        WebSocket command never left the process. Unlike timed_out it does
-        not look through a wrapping HomeAssistantConnectionError, so a
-        wrapped error counts as possibly sent."""
-        if isinstance(self, (HomeAssistantNotReached, HomeAssistantCommandNotSent)):
-            return True
-        return isinstance(
-            self.__cause__,
-            (
-                httpx.ConnectError,
-                httpx.ConnectTimeout,
-                httpx.PoolTimeout,
-                httpx.ProxyError,
-            ),
-        )
-
 
 class HomeAssistantResponseTooLarge(HomeAssistantConnectionError):
     """A WebSocket closed because a message exceeded its size limit."""
@@ -84,11 +65,12 @@ class HomeAssistantCommandNotSent(HomeAssistantConnectionError):
     resending a rejected token over REST adds a 401 toward Home Assistant's IP ban. A
     ``websocket.send()`` failure is NOT this type: it does not prove the frame was
     untransmitted (bytes may already be on the socket when the close surfaces), so
-    these methods re-raise the original exception and the consumer treats it as
-    ambiguous. A post-send socket close (mid-await) likewise
-    raises a plain ``HomeAssistantConnectionError`` (the close handler sets it on the
-    pending future): such an error counts as possibly sent; use ``never_sent`` to
-    tell the cases apart.
+    the WebSocket client's methods re-raise the original exception
+    (``send_websocket_message`` wraps it in a ``HomeAssistantConnectionError``, the
+    original as ``__cause__``) and the consumer treats it as ambiguous. A post-send
+    socket close (mid-await) likewise raises a plain ``HomeAssistantConnectionError``
+    (the close handler sets it on the pending future), so type alone distinguishes
+    never-sent from sent-then-dropped/ambiguous.
     """
 
 

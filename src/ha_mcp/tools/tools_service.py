@@ -31,7 +31,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..read_only import RADIO_READS, require_write_access
+from ..read_only import WS_READS, require_write_access
 from ..utils.entity_membership import normalize_member_entity_ids
 from .backup_access import guard_snapshot_route
 from .bulk_selector import (
@@ -1132,9 +1132,9 @@ class ServiceTools(EventCallMixin):
                 raise_unanswered(
                     command_type,
                     e,
-                    command_type in RADIO_READS,
-                    {"ws_command": command_type},
-                    "A radio command that answers once its work is done "
+                    read=command_type in WS_READS,
+                    context={"ws_command": command_type},
+                    hint="A radio command that answers once its work is done "
                     "takes ha_manage_radio(timeout=<seconds>)",
                 )
             exception_to_structured_error(

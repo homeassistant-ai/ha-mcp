@@ -229,6 +229,8 @@ async def test_a_device_core_does_not_know_is_cores_error(
     error = error_of(exc)
     assert error["code"] == "RESOURCE_NOT_FOUND"
     assert "no-such-device" in error["message"]
+    # The radio's listing names commands, not devices.
+    assert "suggestion" not in error
 
 
 async def test_a_read_that_gets_no_answer_is_safe_to_retry(

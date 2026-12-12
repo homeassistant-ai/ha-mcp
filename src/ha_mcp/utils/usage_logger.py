@@ -339,10 +339,12 @@ _SENSITIVE_PARAM_KEYS = frozenset(
         # A settings export: the in-process server's carries its secret path and
         # signing keys under names the key match does not cover.
         "settings_file",
-        # Not a credential but user speech: ha_manage_pipeline(action='process')
-        # takes whatever the user said, which is as likely to name a person or
-        # an address as it is to turn on a light.
-        "sentence",
+        # Not a credential but user speech: a sentence for Assist
+        # (conversation/process, a pipeline run's input, the built-in agent's
+        # match debug) is whatever the user said, as likely to name a person
+        # or an address as to turn on a light.
+        "text",
+        "sentences",
     }
 )
 # Suffix match only for families with a low false-positive rate. Deliberately

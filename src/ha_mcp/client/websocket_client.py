@@ -38,13 +38,10 @@ from .rest_client import (
 )
 from .transport_errors import is_ssl_error
 from .websocket_collect import CommandCollectingMixin, command_reply
+from .websocket_log import WIRE_LOGGER, frame_for_log
 from .websocket_state import WebSocketConnectionState
 
 logger = logging.getLogger(__name__)
-# The vendored websockets client logs raw frames and the handshake headers (the
-# token included) at DEBUG, past the masking below; its logger stays at INFO.
-_WIRE_LOGGER = logging.getLogger(f"{__name__}.wire")
-_WIRE_LOGGER.setLevel(logging.INFO)
 
 # Matches the Supervisor's own Core-connection receive limit
 # (MAX_MESSAGE_SIZE_FROM_CORE in home-assistant/supervisor, see supervisor
@@ -84,48 +81,16 @@ _SUBSCRIPTION_GONE_CODES = frozenset({"not_found"})
 # later than it planned when the command hangs instead.
 DEFAULT_COMMAND_WAIT_TIMEOUT = 30.0
 
-# Field names whose value must never reach the log, matched case-insensitively
-# wherever they appear in a logged frame: the approval PIN of the approval-response
-# event (issue #2502), an app's ingress session, and the user's words that Assist's
-# intent-start and stt-end echo (the typed sentence, or a spoken one's transcript).
-# Debug lines print whole frames, so without this, turning on debug logging would
-# write any of them into Home Assistant's log in clear text.
-_REDACTED_LOG_FIELDS = frozenset({"pin", "session", "intent_input", "stt_output"})
-_REDACTED_PLACEHOLDER = "<redacted>"
-
-
-def _redacted_for_log(value: Any) -> Any:
-    """A copy of ``value`` with ``_REDACTED_LOG_FIELDS`` masked.
-
-    Only for logging: the caller keeps handling the original, so redaction
-    cannot change what the client does with a frame -- verification still
-    sees the real PIN. Containers are rebuilt rather than mutated for the
-    same reason. Anything that is not a dict or a list is returned as it
-    is, which is why this stays cheap enough to run per frame; the caller
-    runs it only when DEBUG is actually enabled.
-    """
-    if isinstance(value, dict):
-        return {
-            key: (
-                _REDACTED_PLACEHOLDER
-                if isinstance(key, str) and key.lower() in _REDACTED_LOG_FIELDS
-                else _redacted_for_log(item)
-            )
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redacted_for_log(item) for item in value]
-    return value
-
 
 def _log_frame(direction: Literal["received", "sending"], data: Any) -> None:
-    """Debug-log one frame, masking secret fields and an Assist run's input.
+    """Debug-log one frame, masked as ``frame_for_log`` masks it.
 
-    Guarded, so no copy is built when DEBUG is off (every production setup)."""
+    Its own function so the redaction cannot cost the message loop a branch it
+    does not need: the guard keeps the copy from being built at all when DEBUG
+    is off, the default (``log_level`` in the settings can turn it on).
+    """
     if logger.isEnabledFor(logging.DEBUG):
-        if isinstance(data, dict) and data.get("type") == "assist_pipeline/run":
-            data = {**data, "input": _REDACTED_PLACEHOLDER}
-        logger.debug("WebSocket %s: %s", direction, _redacted_for_log(data))
+        logger.debug("WebSocket %s: %s", direction, frame_for_log(data))
 
 
 class HomeAssistantWebSocketClient(CommandCollectingMixin):
@@ -232,7 +197,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                 additional_headers={"Authorization": f"Bearer {self.token}"},
                 ssl=ssl_ctx,
                 max_size=MAX_WS_MESSAGE_BYTES,
-                logger=_WIRE_LOGGER,
+                logger=WIRE_LOGGER,
             )
             self._state.mark_connected()
 
@@ -520,7 +485,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         """Cancel and drop a stored event future."""
         self._state.cancel_event_response(message_id)
 
-    async def send_command(self, command_type: str, **kwargs: Any) -> dict[str, Any]:
+    async def send_command(self, command_type: str, /, **kwargs: Any) -> dict[str, Any]:
         """Send command and wait for response.
 
         Args:
@@ -732,9 +697,15 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         try:
             response = await asyncio.wait_for(future, timeout=30.0)
         except BaseException:
-            # A timeout or a cancelled caller leaks the pending future, and the
-            # command is on the wire: Home Assistant may hold the subscription and
-            # only this method knows its id. The exception re-raises unchanged.
+            # A timeout or a cancelled caller leaks the pending future, which
+            # nothing ever resolves once the caller is gone. The cleanup is
+            # exception-type-independent and the original exception re-raises
+            # unchanged.
+            #
+            # The command is already on the wire by this point, so Home
+            # Assistant may well have registered the subscription: releasing
+            # it is this operation's job, not the caller's, because the id it
+            # needs is the one the caller never receives.
             await self._abandon(
                 message_id, "subscribe_events", f"release subscription({message_id})"
             )
@@ -936,8 +907,9 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
     async def subscribe_command(
         self,
         command_type: str,
+        /,
         *,
-        wait_timeout: float = 30.0,
+        _wait_timeout: float = 30.0,
         **kwargs: Any,
     ) -> tuple[int, asyncio.Queue[dict[str, Any]]]:
         """Send a subscribe-style command and return (subscription_id, queue).
@@ -950,9 +922,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         event-type handler registry; use this method for everything
         else.
 
-        ``wait_timeout`` is named apart from ``**kwargs`` because those become
-        fields of the command, and some commands (``render_template``) carry a
-        ``timeout`` field of their own.
+        ``_wait_timeout`` is the wait for the answer, underscored as for
+        :meth:`send_command`: every other keyword is a field of the command.
 
         Returns:
             (subscription_id, queue) — ``await queue.get()`` yields each
@@ -978,19 +949,26 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             self.cancel_pending_response(message_id)
             raise
         except BaseException:
-            # Cancellation mid-send skips the clause above, leaving the queue to
-            # buffer every later event; the frame may be out, as in subscribe_events.
+            # Cancellation mid-send: skips the clause above and would leave BOTH
+            # the queue and the pending future registered — the queue never
+            # drains and buffers every later event for this id forever. The
+            # frame may already be on the wire, so _abandon drops both and
+            # releases the id on Home Assistant's side too, as subscribe_events
+            # does.
             await self._abandon(
                 message_id, command_type, f"abandoned {command_type}({message_id})"
             )
             raise
 
         try:
-            response = await asyncio.wait_for(result_future, timeout=wait_timeout)
+            response = await asyncio.wait_for(result_future, timeout=_wait_timeout)
         except BaseException:
-            # A timeout or a cancelled caller leaks the future and the queue and
-            # never gets the id Home Assistant may have subscribed under, so the
-            # release is this method's job. The exception re-raises unchanged.
+            # A timeout or a cancelled caller leaks the pending future AND the
+            # subscription queue, which keeps accumulating events with no reader.
+            # The command is on the wire, so Home Assistant may have registered
+            # the subscription: the caller never receives its id, so releasing
+            # it is this method's job. The original exception re-raises
+            # unchanged.
             await self._abandon(
                 message_id, command_type, f"abandoned {command_type}({message_id})"
             )
@@ -1007,10 +985,12 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
     async def release_subscription(self, subscription_id: int) -> None:
         """Release a subscription by its command's id, from a ``finally``.
 
-        A failed or timed-out release raises nothing: it must not replace the
-        caller's result. It outlives a cancellation through an anyio cancel scope
-        (:meth:`_run_cleanup`), not a plain ``asyncio.Task.cancel()``. Without it
-        Home Assistant keeps the subscription for the life of the socket.
+        A release that fails or times out raises nothing here: it must not
+        replace the result the caller already has. The release also outlives a
+        cancellation that reaches the caller through an anyio cancel scope, the
+        shape this is called under (:meth:`_run_cleanup`); a plain
+        ``asyncio.Task.cancel()`` still cancels it. Without the release Home
+        Assistant keeps the subscription for the life of the socket.
         """
         self._state.unregister_subscription_queue(subscription_id)
         await self._release_or_finish_later(
@@ -1020,8 +1000,10 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
     async def _release_or_finish_later(self, subscription_id: int, what: str) -> None:
         """Release now, or finish in the background what the deadline cut short.
 
-        Nothing else is sure to release the id: its ack was consumed, or dropped
-        before :meth:`_abandon` marked the id.
+        When the deadline stops the release before ``unsubscribe_events`` went
+        out (the send lock was held throughout), nothing else will release the
+        id: its ack was already consumed, or dropped before :meth:`_abandon`
+        marked the id.
         """
         socket = self.websocket
         if not await self._run_cleanup(
@@ -1190,8 +1172,10 @@ class WebSocketManager:
 
     Maintains a pool of WebSocket connections keyed by (url, token) so that
     multiple OAuth users can have concurrent connections without interfering
-    with each other.  The pool is bounded to ``MAX_POOL_SIZE`` entries; when
-    this limit is exceeded, least-recently-used idle connections are evicted.
+    with each other.  When the pool holds more than ``MAX_POOL_SIZE`` entries,
+    least-recently-used idle connections are evicted; a connection a caller
+    still listens on or awaits a reply over is kept, so the pool can stay
+    above the limit until a later new connection finds them idle.
     """
 
     _instance = None
@@ -1459,20 +1443,25 @@ class WebSocketManager:
             return client
 
     async def _evict_lru_if_needed(self, keep: str) -> None:
-        """Evict least-recently-used idle connections until the pool fits its limit."""
-        # ``keep`` is the one just handed out, and one in use stays even over the
-        # limit: closing it would fail a reply or end a stream its caller awaits.
-        while len(self._clients) > MAX_POOL_SIZE and (
-            idle := [k for k, c in self._clients.items() if k != keep and not c.in_use]
-        ):
+        """Evict least-recently-used idle connections while the pool exceeds its
+        limit. ``keep``, the one just handed out, and connections in use stay, so
+        the pool can remain over the limit: closing one in use would fail a reply
+        or end a stream its caller awaits."""
+        while len(self._clients) > MAX_POOL_SIZE:
+            idle = [k for k, c in self._clients.items() if k != keep and not c.in_use]
+            if not idle:
+                return
             oldest_key = min(idle, key=lambda k: self._last_used[k])
             stale = self._clients.pop(oldest_key)
             self._last_used.pop(oldest_key, None)
             try:
                 await stale.disconnect()
             except asyncio.CancelledError:
-                # A cancelled caller must not get the freshly pooled client back
-                # (as in get_client's stale-replacement clause): propagate.
+                # The caller itself was cancelled mid-eviction: propagate.
+                # Eviction runs after the fresh client was pooled, so a
+                # swallow here would hand a connected client back to a
+                # cancelled caller (mirror of the stale-replacement clause
+                # in get_client).
                 raise
             except OSError, RuntimeError:
                 logger.warning(

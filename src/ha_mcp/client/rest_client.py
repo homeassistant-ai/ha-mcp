@@ -8,7 +8,6 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from functools import partial
 from typing import Any, NoReturn, cast
 from urllib.parse import quote
 
@@ -345,18 +344,18 @@ class HomeAssistantClient:
     def _error_message_from_response(
         response: httpx.Response,
     ) -> tuple[str, dict[str, Any]]:
-        """Build a human message and structured error data from a 4xx/5xx body: the
-        JSON object's ``message`` if a string, else the body text; if blank, the reason
-        phrase or a placeholder. The data is the object, else ``{"message": <body>}``."""
+        """Build a human message and structured error data from a 4xx/5xx body.
+
+        Prefers the JSON ``message`` field; falls back to reason phrase or a
+        placeholder when the body is empty or unparseable.
+        """
         try:
             error_data = response.json()
         except Exception:  # noqa: BLE001
-            error_data = None
-        if not isinstance(error_data, dict):
             error_data = {"message": response.text}
+
         message = error_data.get("message")
-        message = message if isinstance(message, str) else response.text
-        if not message.strip():
+        if not message or not message.strip():
             message = response.reason_phrase or "<empty body>"
         return message, error_data
 
@@ -1802,10 +1801,10 @@ class HomeAssistantClient:
             if message.get("type") == "render_template":
                 return await self._handle_render_template(ws_client, message)
             fields = message.copy()
-            collect = partial(ws_client.send_command_collecting, listen=listen or 0)
-            send = ws_client.send_command if listen is None else collect
-            result: dict[str, Any] = await send(fields.pop("type"), **fields)
-            return result
+            command: str = fields.pop("type")
+            if listen is None:
+                return await ws_client.send_command(command, **fields)
+            return await ws_client.send_command_collecting(command, listen, **fields)
         except _NO_ANSWER_ERRORS as e:
             # One error channel for "no answer came back" (#1947): the caller
             # decides the policy. A raw close during send can carry the same
@@ -1867,7 +1866,7 @@ class HomeAssistantClient:
         try:
             sub_id, queue = await ws_client.subscribe_command(
                 "render_template",
-                wait_timeout=template_timeout + RENDER_VERDICT_GRACE_S,
+                _wait_timeout=template_timeout + RENDER_VERDICT_GRACE_S,
                 **params,
             )
         except HomeAssistantCommandError as e:

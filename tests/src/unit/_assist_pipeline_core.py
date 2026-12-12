@@ -36,6 +36,11 @@ def turned_on_the_kitchen_light(response: intent.IntentResponse) -> None:
     response.async_set_results([KITCHEN])
 
 
+def partly_failed(response: intent.IntentResponse) -> None:
+    response.async_set_speech("Turned on the lights")
+    response.async_set_results([KITCHEN], [HALLWAY])
+
+
 def crashed(response: intent.IntentResponse) -> None:
     raise RuntimeError("agent crashed")
 

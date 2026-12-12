@@ -19,7 +19,7 @@ from ..client.rest_client import (
 )
 from ..client.service_identifiers import service_identifier_errors
 from ..errors import ErrorCode, create_error_response, create_validation_error
-from ..read_only import RADIO_READS
+from ..read_only import WS_READS
 from .backup_access import guard_snapshot_route
 from .config_entry_flow import is_component_domain, refuse_component_entry
 from .core_contract import command_payload, integration_commands, transport_keys
@@ -243,9 +243,9 @@ def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
                 "releases it as soon as Core answers, before the run is done.",
                 parameter="ws_command",
                 suggestions=[
-                    "Run a sentence through a pipeline with ha_manage_pipeline("
-                    "action='process', sentence=..., pipeline_id=...), which "
-                    "holds the run until its intent stage answers."
+                    "Run a pipeline with ha_manage_pipeline("
+                    "command='assist_pipeline/run', data=...), which holds the "
+                    "run until it ends."
                 ],
             )
         )
@@ -415,15 +415,26 @@ async def _returns_response(client: Any, domain: str, service: str) -> bool:
     return "response" in ((services or {}).get(domain) or {}).get(service, {})
 
 
+async def ws_read(client: Any, message: dict[str, Any]) -> Any:
+    """One read over WebSocket; Core's refusal raises."""
+    result = await client.send_websocket_message(message)
+    if not result.get("success"):
+        raise_core_refusal(
+            f"{message['type']} failed", result, {"ws_type": message["type"]}
+        )
+    return result.get("result")
+
+
 def raise_unanswered(
     command: str,
     lost: Exception,
+    *,
     read: bool,
     context: dict[str, Any],
-    longer_wait: str,
+    hint: str,
 ) -> NoReturn:
-    """Sent, or possibly sent, with no answer back; ``longer_wait`` says how
-    to wait longer for a command that answers once its work is done."""
+    """Sent, or possibly sent, with no answer back; ``hint`` is the
+    suggestion after the one not to retry."""
     if read:
         raise_tool_error(
             create_error_response(
@@ -443,7 +454,7 @@ def raise_unanswered(
             suggestions=[
                 "Do not retry automatically: a retry can repeat the change. "
                 "Check the integration's state first.",
-                longer_wait,
+                hint,
             ],
         )
     )
@@ -481,6 +492,7 @@ async def send_integration_command(
     confirm: bool = False,
     context: dict[str, Any],
     list_suggestion: str = _LIST_SUGGESTION,
+    not_found_suggestion: str | None = None,
 ) -> dict[str, Any]:
     """Send an integration's own command, collect its events, then release it.
 
@@ -488,9 +500,11 @@ async def send_integration_command(
     for its response when Core describes one. The caller has checked
     that the command belongs to the integration. ``timeout`` is how many
     seconds to wait for Core's answer (the client's default when None). A read
-    (``RADIO_READS``) that gets no answer changed nothing, so it is safe to
+    (``WS_READS``) that gets no answer changed nothing, so it is safe to
     retry. ``list_suggestion`` is the suggestion on Core's schema or
     unknown-command refusal: the caller's own listing.
+    ``not_found_suggestion`` is the one on Core's not-found refusal: where the
+    caller finds what Core looks up.
     """
     if refusal := redacted_values_refusal(payload):
         raise_tool_error(
@@ -523,10 +537,12 @@ async def send_integration_command(
         raise_unanswered(
             command,
             lost,
-            command in RADIO_READS,
-            context,
-            "A command that answers once its work is done needs a longer wait: "
-            "pass timeout=<seconds> (ws_timeout in ha_set_integration)",
+            read=command in WS_READS,
+            context=context,
+            hint=(
+                "A command that answers once its work is done needs a longer "
+                "wait: pass timeout=<seconds> (ws_timeout in ha_set_integration)"
+            ),
         )
     if not result.get("success"):
         code = ws_failure_code(result)
@@ -538,6 +554,8 @@ async def send_integration_command(
                 suggestions=[list_suggestion]
                 if code is ErrorCode.VALIDATION_INVALID_PARAMETER
                 or result.get("error_code") == "unknown_command"
+                else [not_found_suggestion]
+                if not_found_suggestion and code is ErrorCode.RESOURCE_NOT_FOUND
                 else None,
             )
         )

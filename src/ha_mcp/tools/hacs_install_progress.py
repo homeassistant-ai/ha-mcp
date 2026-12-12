@@ -37,7 +37,7 @@ async def _subscribe(ws_client: Any) -> tuple[int, asyncio.Queue[Any]] | None:
         ] = await ws_client.subscribe_command(
             "marketplace/subscribe",
             signal=_SIGNAL,
-            wait_timeout=_SUBSCRIBE_TIMEOUT,
+            _wait_timeout=_SUBSCRIBE_TIMEOUT,
         )
     except Exception as err:  # noqa: BLE001
         logger.warning("No install progress, the subscription failed: %r", err)

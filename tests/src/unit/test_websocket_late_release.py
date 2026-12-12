@@ -107,7 +107,7 @@ async def _abandon_a_late_acknowledgement(
         pytest.raises(TimeoutError),
     ):
         await client.subscribe_command(
-            "execute_script", wait_timeout=0, sequence=HELD_SCRIPT
+            "execute_script", _wait_timeout=0, sequence=HELD_SCRIPT
         )
     message_id: int = sent.await_args_list[0].args[0]["id"]
     return message_id
@@ -190,9 +190,11 @@ async def test_background_release_collects_outcome(
     release from a ``finally`` runs out of time and finishes in the
     background. ``abandon_deadline``: the same for the release a caller who
     gave up before the acknowledgement leaves behind. Each way exactly one
-    ``unsubscribe_events`` goes out for that id, a timeout Core never answered
-    stays visible at WARNING and a bug at ERROR, and nothing reaches the loop's
-    unhandled-exception handler.
+    ``unsubscribe_events`` goes out for that id (on ``abandon_deadline`` only
+    because Core has not acknowledged yet: an acknowledgement arriving after
+    the abandon on a live socket sends a second one), a timeout Core never
+    answered stays visible at WARNING and a bug at ERROR, and nothing reaches
+    the loop's unhandled-exception handler.
     Never await the background task or read its exception here: that would
     hide the bug.
     """

@@ -1,8 +1,8 @@
 """E2E smoke tests for Assist pipeline tools."""
 
 import asyncio
-import logging
 import time
+import uuid
 
 import pytest
 
@@ -12,8 +12,6 @@ from ...utilities.assertions import (
 )
 from ...utilities.wait_helpers import wait_for_entity_state
 
-logger = logging.getLogger(__name__)
-
 # Budget for a freshly exposed entity to become matchable by the conversation
 # agent.
 _INTENT_MATCH_TIMEOUT = 20
@@ -21,23 +19,19 @@ _INTENT_MATCH_TIMEOUT = 20
 
 @pytest.mark.core
 class TestAssistPipeline:
-    """ha_manage_pipeline over MCP against a live Home Assistant: process, and
-    config writes Core accepts or refuses."""
+    """ha_manage_pipeline over MCP against a live Home Assistant."""
 
-    async def test_process_executes_a_matched_intent(self, mcp_client, cleanup_tracker):
-        """A matched sentence turns on a throwaway helper through the built-in
-        agent of a running Home Assistant, over the MCP transport.
+    async def test_a_run_executes_a_matched_intent(self, mcp_client, cleanup_tracker):
+        """A matched sentence run through the preferred pipeline turns on a
+        throwaway helper through the built-in agent of a running Home
+        Assistant, over the MCP transport.
 
-        In the unit tests the built-in agent only declines a sentence;
-        matched sentences are answered by an agent they register or by an
-        automation's conversation trigger. Only here does Home Assistant's
-        own agent match, and act on, an entity exposed through
-        ha_set_entity. Blast radius is one input_boolean created here, in a
-        per-worker container.
+        In the unit tests sentences reach an agent the test registers. Only
+        here does Home Assistant's own agent match, and act on, an entity
+        exposed through ha_set_entity. Blast radius is one input_boolean
+        created here, in a per-worker container.
         """
-        logger.info("Testing ha_manage_pipeline process executing an intent...")
-
-        friendly_name = "Assist Process Probe"
+        friendly_name = f"Assist Run Probe {uuid.uuid4().hex[:8]}"
         create_data = await safe_call_tool(
             mcp_client,
             "ha_config_set_helper",
@@ -69,9 +63,6 @@ class TestAssistPipeline:
                     "ha_set_entity",
                     {"entity_id": entity_id, "expose_to": {"conversation": True}},
                 )
-                preferred = await mcp.call_tool_success(
-                    "ha_manage_pipeline", {"action": "get"}
-                )
 
             # The new exposure reaches the conversation agent asynchronously, so
             # a sentence sent right away can still come back unmatched. Retry
@@ -82,24 +73,27 @@ class TestAssistPipeline:
                 async with MCPAssertions(mcp_client) as mcp:
                     data = await mcp.call_tool_success(
                         "ha_manage_pipeline",
-                        {"action": "process", "sentence": f"turn on {friendly_name}"},
+                        {
+                            "command": "assist_pipeline/run",
+                            "data": {
+                                "start_stage": "intent",
+                                "end_stage": "intent",
+                                "input": {"text": f"turn on {friendly_name}"},
+                            },
+                        },
                     )
+                response = _intent_response(data)
                 if (
-                    data.get("error_code") != "no_intent_match"
+                    response["data"].get("code") != "no_intent_match"
                     or time.monotonic() >= deadline
                 ):
                     break
                 await asyncio.sleep(1)
 
-            assert data["response_type"] == "action_done", f"Intent not run: {data}"
-            # The pipeline route, not a direct conversation call, answered.
-            assert data["pipeline_id"] == preferred["pipeline"]["id"]
-            assert data["service_calls"]["success"], f"No target reported: {data}"
+            assert response["response_type"] == "action_done", f"Not run: {data}"
             assert entity_id in {
-                target.get("id") for target in data["service_calls"]["success"]
+                target.get("id") for target in response["data"]["success"]
             }, f"{entity_id} missing from the reported targets: {data}"
-            assert data["service_calls"]["failed"] == []
-            assert "warnings" not in data
             assert await wait_for_entity_state(mcp_client, entity_id, "on"), (
                 f"{entity_id} did not turn on"
             )
@@ -116,58 +110,8 @@ class TestAssistPipeline:
                 },
             )
 
-    async def test_update_passes_core_refusing_a_field_through_unchanged(
-        self, mcp_client
-    ):
-        """Over the MCP transport, Core's own refusal of a config field reaches
-        the caller, and the stored pipeline stays as it was."""
-        async with MCPAssertions(mcp_client) as mcp:
-            before = await mcp.call_tool_success(
-                "ha_manage_pipeline", {"action": "get"}
-            )
-            pipeline_id = before["pipeline"]["id"]
-            data = await mcp.call_tool_failure(
-                "ha_manage_pipeline",
-                {
-                    "action": "update",
-                    "pipeline_id": pipeline_id,
-                    "config": {"wake_word": "jarvis"},
-                },
-                expected_error="wake_word",
-            )
-            after = await mcp.call_tool_success(
-                "ha_manage_pipeline", {"action": "get", "pipeline_id": pipeline_id}
-            )
 
-        assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert data["ha_error_code"] == "invalid_format"
-        assert after["pipeline"] == before["pipeline"]
-
-    async def test_update_writes_a_native_field_through(self, mcp_client):
-        """A field Core accepts reaches the stored pipeline unchanged."""
-        async with MCPAssertions(mcp_client) as mcp:
-            created = await mcp.call_tool_success(
-                "ha_manage_pipeline",
-                {"action": "create", "config": {"name": "E2E update probe"}},
-            )
-            pipeline_id = created["pipeline_id"]
-            try:
-                await mcp.call_tool_success(
-                    "ha_manage_pipeline",
-                    {
-                        "action": "update",
-                        "pipeline_id": pipeline_id,
-                        "config": {"name": "E2E update probe renamed"},
-                    },
-                )
-                after = await mcp.call_tool_success(
-                    "ha_manage_pipeline", {"action": "get", "pipeline_id": pipeline_id}
-                )
-            finally:
-                await safe_call_tool(
-                    mcp_client,
-                    "ha_manage_pipeline",
-                    {"action": "delete", "pipeline_id": pipeline_id},
-                )
-
-        assert after["pipeline"]["name"] == "E2E update probe renamed"
+def _intent_response(data: dict) -> dict:
+    """The conversation response in a run's intent-end event."""
+    (intent_end,) = [e for e in data["events"] if e["type"] == "intent-end"]
+    return intent_end["data"]["intent_output"]["response"]

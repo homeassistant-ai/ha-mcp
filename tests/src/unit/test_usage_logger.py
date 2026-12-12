@@ -564,14 +564,29 @@ class TestParameterRedaction:
         data = {"status_code": 500, "cache_key": "abc"}
         assert await reported(data) == data
 
-    async def test_assist_sentence_redacted(self, reported: Reported) -> None:
-        """ha_manage_pipeline(action='process') carries user speech, which
-        ha_report_issue would otherwise publish verbatim."""
-        logged = await reported(
-            {"action": "process", "sentence": "unlock the front door for Alex"}
-        )
+    @pytest.mark.parametrize(
+        ("command", "data"),
+        [
+            pytest.param(
+                "conversation/process",
+                {"text": "unlock the front door for Alex"},
+                id="process",
+            ),
+            pytest.param(
+                "conversation/agent/homeassistant/debug",
+                {"sentences": ["unlock the front door"]},
+                id="match-debug",
+            ),
+        ],
+    )
+    async def test_assist_sentence_redacted(
+        self, reported: Reported, command: str, data: dict[str, Any]
+    ) -> None:
+        """A sentence for Assist is user speech, which ha_report_issue would
+        otherwise publish verbatim."""
+        logged = await reported({"command": command, "data": data})
         assert _shown(logged, "front door") == []
-        assert logged["action"] == "process"
+        assert logged["command"] == command
 
     async def test_a_settings_file_is_left_out(self, reported: Reported) -> None:
         """An in-process server's export carries its secret path and signing keys
