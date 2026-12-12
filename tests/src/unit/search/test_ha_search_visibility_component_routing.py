@@ -232,8 +232,10 @@ async def test_enforce_mode_omits_the_same_automation_with_and_without_the_compo
     )
 
     with_component = await _search(client)
-    # The component served it: its search command was sent once.
+    # The component served it: its search command was sent once and its
+    # answer was not replaced by the legacy recovery.
     assert len(with_component.frames) == 1
+    assert not _legacy_warning(with_component.response)
     # Core no longer answers the command: with the setting on (this test's
     # marker), the search reads Core instead.
     monkeypatch.delitem(hass.data["websocket_api"], SEARCH)
@@ -271,6 +273,7 @@ async def test_a_hidden_entity_named_after_its_config_entry_is_not_looked_for(
     monkeypatch.delitem(hass.data["websocket_api"], SEARCH)
     without_component = await _search(client)
 
+    assert not _legacy_warning(with_component.response)
     assert without_component.legacy_reads
     for searched in (with_component, without_component):
         hits = searched.response["automations"]
