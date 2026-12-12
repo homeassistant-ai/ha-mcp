@@ -417,6 +417,28 @@ async def test_a_step_holding_a_template_is_still_checked(
     assert [m["path"] for m in result["mismatches"]] == ["actions[1]"]
 
 
+async def test_a_templated_list_target_is_checked_without_failing(
+    component_ws: MockHAClientWebSocket, home: str
+) -> None:
+    """Core keeps the templated items of an ``entity_id`` list as Templates,
+    and sorting them failed the check with a TypeError; only the literal
+    names can be missing."""
+    config = {
+        "variables": {"tracking": "switch.tap", "unreliable": "switch.pump"},
+        "actions": [
+            {
+                "action": "switch.turn_off",
+                "target": {"entity_id": ["{{ tracking }}", "{{ unreliable }}"]},
+            },
+            {"action": "switch.turn_off", "target": {"entity_id": "switch.ghost"}},
+        ],
+    }
+
+    result = await _check(component_ws, config)
+
+    assert result["missing"] == [{"kind": "entity", "value": "switch.ghost"}]
+
+
 async def test_a_core_without_a_part_names_it(
     component_ws: MockHAClientWebSocket,
     home: str,
