@@ -90,10 +90,24 @@ def compare_with_base(
         return 0
     base = load_baseline(read_text(repo_root, baseline_name, ref=ref))
     if keys_are_paths:
-        moved = renamed_since(repo_root, ref)
-        base = {moved.get(path, path): allowed for path, allowed in base.items()}
+        base = follow_renames(base, renamed_since(repo_root, ref))
     head = load_baseline(read_text(repo_root, baseline_name))
     return report(find_growth(head, base) or find_growth_since(repo_root, ref))
+
+
+def follow_renames(entries: dict[str, Any], moved: dict[str, str]) -> dict[str, Any]:
+    """Key each entry of a moved file by its new path.
+
+    Git reports a rename only onto a path ``ref`` has no file at, so an entry
+    already at that path is a stale one for a deleted file: the moved file's
+    own entry replaces it.
+    """
+    destinations = set(moved.values())
+    return {
+        moved.get(path, path): allowed
+        for path, allowed in entries.items()
+        if path in moved or path not in destinations
+    }
 
 
 def renamed_since(repo_root: Path, ref: str) -> dict[str, str]:
@@ -302,13 +316,10 @@ def find_growth_since(repo_root: Path, ref: str) -> list[str]:
     since the sync never raises an entry.
     """
     base_baseline = load_baseline(read_text(repo_root, BASELINE_NAME, ref=ref))
-    moved = renamed_since(repo_root, ref)
-    synced = {
-        moved.get(path, path): lines
-        for path, lines in lowered_baseline(
-            measure(repo_root, ref=ref), base_baseline, LINE_LIMIT
-        ).items()
-    }
+    synced = follow_renames(
+        lowered_baseline(measure(repo_root, ref=ref), base_baseline, LINE_LIMIT),
+        renamed_since(repo_root, ref),
+    )
     return [
         f"{path}: {lines} lines, but the base branch has it at {synced[path]}, "
         f"and a listed file may not grow ({BASELINE_NAME} can show a higher "

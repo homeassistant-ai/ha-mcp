@@ -297,9 +297,11 @@ def test_base_check_passes_a_file_shrunk_under_a_stale_entry(temp_repo: Path) ->
     assert ratchet.main(["--base", "HEAD"], repo_root=temp_repo) == 0
 
 
-def _move_listed_file(repo: Path, lines_after: int) -> None:
+def _move_listed_file(
+    repo: Path, lines_after: int, stale: dict[str, int] | None = None
+) -> None:
     _stage(repo, "big.py", LIMIT + 1)
-    _stage_baseline(repo, json.dumps({"big.py": LIMIT + 1}))
+    _stage_baseline(repo, json.dumps({"big.py": LIMIT + 1, **(stale or {})}))
     commit(repo)
     (repo / "moved").mkdir()
     subprocess.run(["git", "mv", "big.py", "moved/big.py"], cwd=repo, check=True)
@@ -314,6 +316,15 @@ def test_base_check_passes_a_listed_file_moved_with_its_entry(
     would fail, and an oversized file could never change folders without
     being split first."""
     _move_listed_file(temp_repo, LIMIT + 1)
+
+    assert ratchet.main(["--base", "HEAD"], repo_root=temp_repo) == 0
+
+
+def test_base_check_passes_a_move_onto_a_stale_entry(temp_repo: Path) -> None:
+    """Until the sync runs, the base baseline can still list a deleted file. A
+    listed file moved to that path keeps its own count: taking the stale
+    entry's instead would fail the move."""
+    _move_listed_file(temp_repo, LIMIT + 1, stale={"moved/big.py": LIMIT - 500})
 
     assert ratchet.main(["--base", "HEAD"], repo_root=temp_repo) == 0
 
