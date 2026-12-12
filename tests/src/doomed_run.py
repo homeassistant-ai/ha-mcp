@@ -2,7 +2,7 @@
 
 Kept out of ``tests/src/e2e/conftest.py`` so the hook is testable without
 importing the heavy e2e conftest, which re-exports ``pytest_runtest_logreport``
-to register it. Tests: ``tests/src/unit/test_doomed_run.py``.
+to register it. Tests: ``tests/src/unit/e2e_harness/test_doomed_run.py``.
 """
 
 from __future__ import annotations

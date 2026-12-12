@@ -182,7 +182,7 @@
   ],
   "8eaf38809733": [
     "tests/src/unit/_js_harness.py::_render_consent_html",
-    "tests/src/unit/test_consent_form_js_behavior.py::consent_form_html"
+    "tests/src/unit/oauth/test_consent_form_js_behavior.py::consent_form_html"
   ],
   "93ec9cb4abd0": [
     "custom_components/ha_mcp_tools/oauth_dcr.py::mint_client_id",
