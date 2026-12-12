@@ -23,13 +23,13 @@ from custom_components.ha_mcp_tools import (
     SERVICE_SET_EXTRA_YAML_KEYS,
     config_flow,
     server_credentials,
+    yaml_rt,
 )
 from custom_components.ha_mcp_tools.const import (
     BIND_HOST_ALL,
     BIND_HOST_LOOPBACK,
     CONF_ENTRY_TYPE,
     DEFAULT_LOOPBACK_URL,
-    DEFAULT_PIP_SPEC,
     DOMAIN,
     ENTRY_TYPE_SERVER,
     ENTRY_TYPE_TOOLS,
@@ -47,7 +47,6 @@ from custom_components.ha_mcp_tools.const import (
     OPT_OAUTH_CLIENT_ID,
     OPT_OAUTH_CLIENT_SECRET,
     OPT_OAUTH_REGENERATE,
-    OPT_PIP_SPEC,
     OPT_REGENERATE_SECRETS,
     OPT_SECRET_PATH_OVERRIDE,
     OPT_SERVER_PORT,
@@ -78,7 +77,6 @@ from ._file_services import make_file_service
 
 CONNECT_PATH_FIELDS = [OPT_SECRET_PATH_OVERRIDE, OPT_WEBHOOK_ID_OVERRIDE]
 CLEARABLE = {
-    OPT_PIP_SPEC: "ha-mcp @ https://example/x.tgz",
     OPT_SERVER_URL: "https://ha.example:8123",
     OPT_EXTERNAL_URL: "https://ha.example.com",
     OPT_WEBHOOK_ID_OVERRIDE: "my_custom_hook",
@@ -146,6 +144,20 @@ async def test_only_the_server_branch_needs_a_current_home_assistant(
     tools = await start_entry_type_flow(hass, ENTRY_TYPE_TOOLS)
     created = await submit_config_step(hass, tools["flow_id"], {})
     assert created["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_server_setup_explains_a_failed_component_bundle(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = ImportError("Expected one bundled packaging wheel, found 0")
+    monkeypatch.setattr(yaml_rt, "BUNDLE_ERROR", error)
+
+    result = await start_entry_type_flow(hass, ENTRY_TYPE_SERVER)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "bundle_unavailable"
+    assert result["description_placeholders"] == {"detail": str(error)}
+    assert not hass.config_entries.async_entries(DOMAIN)
 
 
 async def test_tools_options_form_shows_the_stored_directories_and_keys(
@@ -301,7 +313,6 @@ async def test_form_prefills_every_field_from_saved_options(
         OPT_SERVER_PORT: 12345,
         OPT_BIND_HOST: BIND_HOST_LOOPBACK,
         OPT_WEBHOOK_AUTH: WEBHOOK_AUTH_HA,
-        OPT_PIP_SPEC: "ha-mcp==0.0.1",
         OPT_SERVER_URL: "https://ha.example:8123",
         OPT_ENABLE_LLM_API: False,
         OPT_ACCESS_OFF_AFTER_RESTART: True,
@@ -314,7 +325,6 @@ async def test_form_prefills_every_field_from_saved_options(
         OPT_OAUTH_REDIRECT_ALLOWLIST: ["https://chatgpt.example/cb"],
     }
     text_fields = (
-        OPT_PIP_SPEC,
         OPT_SERVER_URL,
         OPT_EXTERNAL_URL,
         OPT_WEBHOOK_ID_OVERRIDE,
@@ -356,9 +366,8 @@ async def test_form_prefills_every_field_from_saved_options(
     }
 
 
-@pytest.mark.parametrize("field", [OPT_PIP_SPEC, OPT_SERVER_URL])
-async def test_override_fields_are_empty_when_nothing_is_overridden(
-    hass: HomeAssistant, field: str
+async def test_server_url_is_empty_when_nothing_is_overridden(
+    hass: HomeAssistant,
 ) -> None:
     """With no override saved the field is blank, not filled with the default.
 
@@ -366,7 +375,7 @@ async def test_override_fields_are_empty_when_nothing_is_overridden(
     """
     form = await open_options_form(hass)
 
-    assert shown_value(schema_markers(form)[field]) == ""
+    assert shown_value(schema_markers(form)[OPT_SERVER_URL]) == ""
 
 
 @pytest.mark.parametrize("field", list(CLEARABLE))
@@ -401,7 +410,6 @@ async def test_submit_stores_what_was_entered(hass: HomeAssistant) -> None:
         OPT_SERVER_PORT: 9999,
         OPT_BIND_HOST: BIND_HOST_ALL,
         OPT_WEBHOOK_AUTH: WEBHOOK_AUTH_HA,
-        OPT_PIP_SPEC: "ha-mcp @ https://example/x.tgz",
         OPT_SERVER_URL: "http://ha.internal:8123",
     }
 
@@ -427,13 +435,6 @@ async def test_submit_stores_what_was_entered(hass: HomeAssistant) -> None:
         OPT_OAUTH_CLIENT_SECRET: "",
     }
     assert entry.options[OPT_OAUTH_REDIRECT_ALLOWLIST] == []
-
-
-async def test_default_pip_spec_is_saved_as_no_override(hass: HomeAssistant) -> None:
-    """The pinned default moves with each release, so it is saved as "use the paired server"."""
-    result = await _save(hass, {OPT_PIP_SPEC: DEFAULT_PIP_SPEC})
-
-    assert result["data"][OPT_PIP_SPEC] == ""
 
 
 async def test_whitespace_server_url_is_dropped(hass: HomeAssistant) -> None:

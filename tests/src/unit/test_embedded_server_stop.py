@@ -15,12 +15,12 @@ import asyncio
 import logging
 import socket
 import threading
+from unittest.mock import create_autospec
 
 import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.ha_mcp_tools import embedded_server as es
-from custom_components.ha_mcp_tools.const import OPT_PIP_SPEC
 
 from ._embedded_server_core import (
     WORKER_THREAD,
@@ -115,7 +115,7 @@ async def test_a_stop_during_the_cold_import_keeps_the_port_closed(
         import_hook.entered,
         import_hook.release,
         caplog,
-        {**server_options(), OPT_PIP_SPEC: "ha-mcp==99.0.0"},
+        server_options(),
     )
 
     assert STOPPED_BEFORE_LISTENING in caplog.text
@@ -132,3 +132,26 @@ async def test_a_restart_after_a_stop_serves(hass: HomeAssistant) -> None:
 
         assert mgr.is_running
         assert not is_closed(mgr.port)
+
+
+async def test_rejecting_a_constructed_server_closes_it(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verify = es.verify_private_modules
+    close = None
+
+    def verify_origin():
+        nonlocal close
+        if threading.current_thread().name == WORKER_THREAD:
+            server_type = es.server_module("server").HomeAssistantSmartMCPServer
+            close = create_autospec(server_type.close, side_effect=server_type.close)
+            monkeypatch.setattr(server_type, "close", close)
+            raise ImportError("unexpected private origin")
+        verify()
+
+    monkeypatch.setattr(es, "verify_private_modules", verify_origin)
+    manager, _ = await new_manager(hass, token=True, options=server_options())
+    with pytest.raises(es.EmbeddedServerError, match="unexpected private origin"):
+        await manager.async_start()
+    assert close is not None
+    close.assert_awaited_once()

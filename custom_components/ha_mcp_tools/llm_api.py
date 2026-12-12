@@ -34,9 +34,8 @@ read-only middleware exactly like any MCP client's call.
 The server runs on its own worker thread behind a loopback HTTP listener, and
 ``ha_mcp`` must never be imported in the HA main process (see
 :mod:`embedded_server`), so this module talks real MCP to the server over
-loopback streamable HTTP with Home Assistant's shared ``mcp`` SDK (the manifest
-requires ``mcp>=1.24.0``, so 1.x or 2.x), never ha-mcp's vendored copy. Every SDK import here
-is lazy and the first one runs on the executor.
+loopback streamable HTTP with the Home Assistant image's shared ``mcp`` SDK.
+Every SDK import here is lazy and the first one runs on the executor.
 
 The tool list is fetched on every ``async_get_api_instance`` call. Core keeps
 the instance for the whole conversation, so a newly exposed or registered tool
@@ -109,25 +108,10 @@ CALL_TOOL_TIMEOUT_SECONDS = 300.0
 
 @cache
 def _schema_converter() -> Callable[[Any], Any]:
-    """Resolve the Core-provided schema converter once, off the event loop."""
-    try:
-        legacy = importlib.import_module("voluptuous_openapi")
-    except ModuleNotFoundError as err:
-        if err.name != "voluptuous_openapi":
-            raise
-        probatio = importlib.import_module("probatio")
-        _LOGGER.warning(
-            "voluptuous-openapi is not importable; converting tool schemas "
-            "with probatio instead. The manifest declares it, so this is "
-            "Home Assistant running with skip_pip, or a deps tree that lost "
-            "the package after setup. A requirement that genuinely failed to "
-            "install never reaches this line -- Home Assistant reports that "
-            "itself and abandons the integration before importing it. "
-            "Probatio's OpenAPI codec cannot express the node it builds for "
-            "an integer, so a numeric parameter can reach the conversation "
-            "agent as a string, an empty schema or a plain number."
-        )
-        return cast(Callable[[Any], Any], probatio.from_openapi)
+    """Resolve the bundled converter that produces Core schemas, off the event loop."""
+    legacy = importlib.import_module(
+        "custom_components.ha_mcp_tools._bundled.voluptuous_openapi"
+    )
     return cast(Callable[[Any], Any], legacy.convert_to_voluptuous)
 
 
@@ -219,10 +203,6 @@ def _to_inclusive_bounds(schema: Any, rewrite: _Rewrite | None = None) -> Any:
     enforces the real bound when the call arrives, so nothing becomes callable
     that was not callable before. A boolean is the Draft-4 flag rather than a
     bound and is dropped outright.
-
-    Normalising here rather than only at the source covers the server versions
-    this component does not control: the ha-mcp package installs and updates
-    independently of the component, and an explicit pip-spec pins it outright.
     """
     if isinstance(schema, list):
         return [_to_inclusive_bounds(item, rewrite) for item in schema]
@@ -788,10 +768,9 @@ class HaMcpLlmApi(llm.API):
         ]
         if not stamped:
             _LOGGER.warning(
-                "The running server does not stamp LLM-API exposure metadata "
-                "(older ha-mcp package); applying the component's built-in "
-                "conservative deny-list instead. Update the server package "
-                "for per-tool control from the settings UI."
+                "The running server does not stamp LLM-API exposure metadata; "
+                "applying the component's built-in conservative deny-list "
+                "instead of the per-tool settings."
             )
 
         prompt = init_result.instructions or _FALLBACK_API_PROMPT

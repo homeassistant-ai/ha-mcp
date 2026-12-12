@@ -173,7 +173,9 @@ jobs:
       run: uv python install ${{ env.PYTHON_VERSION }}
 
     - name: Install dependencies
-      run: uv sync --all-extras --dev
+      run: |
+        uv sync --all-extras --dev
+        uv run --no-sync python scripts/bundle_component.py --check --archives build
 
     - name: Cache HA Docker image
       id: cache-ha-image
@@ -265,7 +267,9 @@ jobs:
       run: uv python install ${{ env.PYTHON_VERSION }}
 
     - name: Install dependencies
-      run: uv sync --all-extras --dev
+      run: |
+        uv sync --all-extras --dev
+        uv run --no-sync python scripts/bundle_component.py --check --archives build
 
     - name: Cache HA Docker image
       id: cache-ha-image
@@ -322,10 +326,7 @@ jobs:
   # webhook. Runs in parallel with the container lane above (a separate job — it
   # does not extend that job's runtime). Matrixed x64 + arm64 to mirror the PR
   # lane (pr.yml's e2e-validation-embedded). -n2/-n3 (vs the container lane's -n3):
-  # each worker additionally builds a ha-mcp wheel and its container preinstalls
-  # the fastmcp dependency tree before HA boots, so a lower worker count keeps peak
-  # memory + concurrent-pip pressure in check (arm gets +1). The larger timeout
-  # covers that per-worker preinstall window.
+  # each worker runs a separate Core and embedded server instance.
   e2e-tests-embedded:
     name: E2E Tests (Embedded Server, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -368,7 +369,9 @@ jobs:
       run: uv python install ${{ env.PYTHON_VERSION }}
 
     - name: Install dependencies
-      run: uv sync --all-extras --dev
+      run: |
+        uv sync --all-extras --dev
+        uv run --no-sync python scripts/bundle_component.py --check --archives build
 
     - name: Cache HA Docker image
       id: cache-ha-image
@@ -428,7 +431,7 @@ jobs:
   # so the filesystem/YAML services are not registered. Both entries belong to
   # the same component and every other lane creates both, which is why the split
   # is invisible until a user hits it. One ubuntu-latest lane at -n2, matching
-  # the per-worker wheel build + in-container preinstall cost of the embedded
+  # the worker count of the embedded
   # matrix above.
   e2e-tests-embedded-server-only:
     name: E2E Tests (Embedded Server, server entry only)
@@ -461,7 +464,9 @@ jobs:
       run: uv python install ${{ env.PYTHON_VERSION }}
 
     - name: Install dependencies
-      run: uv sync --all-extras --dev
+      run: |
+        uv sync --all-extras --dev
+        uv run --no-sync python scripts/bundle_component.py --check --archives build
 
     - name: Cache HA Docker image
       id: cache-ha-image
@@ -514,15 +519,11 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Update-path e2e lane (#1783/#1785): mirrors pr.yml's e2e-validation-update-path
-  # on master push. Each run parametrizes over the component source — the released
-  # ``stable`` git tag (proves a new server release won't break existing installs)
-  # AND this checkout's working tree (proves the PR's own update machinery still
-  # works) — with the ha-mcp server installed from PyPI stable in both. The test
-  # then drives the in-process update that installs THIS commit's freshly built
-  # wheel over the running server (the real reload/purge/restart path) and asserts
-  # the server survives. A single ubuntu-latest lane runs both scenarios serially
-  # (no -n), not the parallel suite. fetch-depth 0 is REQUIRED — the default
-  # shallow checkout omits the ``stable`` tag the stable scenario checks out from.
+  # on master push. The one test boots the component of the released ``stable``
+  # tag, replaces it with this checkout's, restarts Core and asserts the server
+  # answers with this build. It runs on its own ubuntu-latest lane (no -n), not
+  # in the parallel suite. fetch-depth 0 is REQUIRED — the default shallow
+  # checkout omits the ``stable`` tag the released component comes from.
   e2e-tests-update-path:
     name: E2E Tests (Update Path)
     runs-on: ubuntu-latest
@@ -531,11 +532,8 @@ jobs:
     env:
       HA_IMAGE_GHCR: ${{ needs.resolve-beta.outputs.image }}
       HA_TEST_IMAGE: ${{ needs.resolve-beta.outputs.image }}
-    # 30m: each of the two scenarios (component@stable and component@working-tree)
-    # does a first bring-up that installs ha-mcp plus the full fastmcp dependency
-    # tree from PyPI stable before the in-process update swaps in the PR wheel. The
-    # two containers run sequentially in this one job (observed ~50s per scenario),
-    # so 30m still fits comfortably.
+    # 30m: the one test boots the released component, replaces it with the
+    # checkout's and restarts Core.
     timeout-minutes: 30
 
     steps:
@@ -570,7 +568,9 @@ jobs:
       run: uv python install ${{ env.PYTHON_VERSION }}
 
     - name: Install dependencies
-      run: uv sync --all-extras --dev
+      run: |
+        uv sync --all-extras --dev
+        uv run --no-sync python scripts/bundle_component.py --check --archives build
 
     - name: Cache HA Docker image
       id: cache-ha-image
@@ -612,11 +612,9 @@ jobs:
       # E2E_BACKEND deliberately UNSET (container backend): the test drives its
       # own dedicated container end to end and never touches the session
       # backend, but conftest's autouse session fixture boots one regardless —
-      # the default container backend boots it cheaply, while
-      # E2E_BACKEND=embedded would add a wheel build + in-container preinstall
-      # of the whole fastmcp tree that nothing in this lane uses.
+      # the default container backend avoids starting an additional embedded server.
       run: |
-        echo "🚀 Running the update-path e2e lane (released component + PyPI server → PR wheel)..."
+        echo "🚀 Running the update-path e2e lane (released component → this checkout's component)..."
         cd tests
         uv run pytest src/e2e/workflows/embedded/test_embedded_update_path.py \
           -m update_path \

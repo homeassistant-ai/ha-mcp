@@ -13,11 +13,28 @@ from typing import Any
 
 from annotatedyaml import SECRET_YAML
 from annotatedyaml.loader import FastSafeLoader
-from ruamel.yaml import YAML
-from ruamel.yaml.comments import CommentedMap, CommentedSeq
-from ruamel.yaml.error import CommentMark
-from ruamel.yaml.scalarbool import ScalarBoolean
-from ruamel.yaml.tokens import CommentToken
+
+from .bundled_server import prepare_component
+
+# Core must still be able to import the integration to show its Repairs card.
+BUNDLE_ERROR: ImportError | None = None
+try:
+    prepare_component()
+    from custom_components.ha_mcp_tools._bundled.ruamel import yaml as ruamel_yaml
+    from custom_components.ha_mcp_tools._bundled.ruamel.yaml.comments import (
+        CommentedMap,
+        CommentedSeq,
+    )
+    from custom_components.ha_mcp_tools._bundled.ruamel.yaml.error import CommentMark
+    from custom_components.ha_mcp_tools._bundled.ruamel.yaml.scalarbool import (
+        ScalarBoolean,
+    )
+    from custom_components.ha_mcp_tools._bundled.ruamel.yaml.tokens import CommentToken
+except ImportError as err:
+    BUNDLE_ERROR = err
+except SyntaxError as err:
+    BUNDLE_ERROR = ImportError(f"Could not import the bundled YAML library: {err}")
+    BUNDLE_ERROR.__cause__ = err
 
 
 class _TaggedScalar:
@@ -75,13 +92,14 @@ def _register_ha_tags() -> None:
     time; ``make_yaml()`` then only creates a fresh (thread-safe) instance.
     """
     # Use a temporary instance to access the Constructor/Representer classes
-    _tmp = YAML(typ="rt")
+    _tmp = ruamel_yaml.YAML(typ="rt")
     for tag in _HA_TAGS:
         _tmp.Constructor.add_constructor(tag, _make_tag_constructor(tag))
     _tmp.Representer.add_representer(_TaggedScalar, _represent_tagged_scalar)
 
 
-_register_ha_tags()
+if BUNDLE_ERROR is None:
+    _register_ha_tags()
 
 
 # Effectively-infinite emitter line width. ruamel's default (~80 columns)
@@ -127,7 +145,7 @@ def detect_seq_indent(text: str) -> tuple[int, int] | None:
     return None
 
 
-def apply_seq_indent(ry: YAML, style: tuple[int, int] | None) -> None:
+def apply_seq_indent(ry: ruamel_yaml.YAML, style: tuple[int, int] | None) -> None:
     """Apply a detected sequence style (or the compact default) to *ry*.
 
     ``make_yaml()`` instances are cached per-thread, so the style MUST be
@@ -138,9 +156,9 @@ def apply_seq_indent(ry: YAML, style: tuple[int, int] | None) -> None:
     ry.indent(mapping=2, sequence=sequence, offset=offset)
 
 
-def _build_yaml() -> YAML:
+def _build_yaml() -> ruamel_yaml.YAML:
     """Create a fresh round-trip YAML instance with HA tag support."""
-    ry = YAML(typ="rt")
+    ry = ruamel_yaml.YAML(typ="rt")
     ry.preserve_quotes = True
     ry.width = _NEVER_WRAP_WIDTH
     return ry
@@ -149,14 +167,13 @@ def _build_yaml() -> YAML:
 class _YAMLStorage(threading.local):
     """Thread-local storage for ruamel.yaml instances."""
 
-    def __init__(self) -> None:
-        self.yaml = _build_yaml()
+    yaml: ruamel_yaml.YAML
 
 
 _STORAGE = _YAMLStorage()
 
 
-def make_yaml() -> YAML:
+def make_yaml() -> ruamel_yaml.YAML:
     """Return a round-trip YAML instance with HA tag support.
 
     The instance is cached per-thread to prevent ruamel.yaml from performing
@@ -166,6 +183,8 @@ def make_yaml() -> YAML:
     Thread-local storage is used because ruamel.yaml instances are not
     thread-safe.
     """
+    if BUNDLE_ERROR is not None:
+        raise BUNDLE_ERROR
     try:
         return _STORAGE.yaml
     except AttributeError:
@@ -173,7 +192,7 @@ def make_yaml() -> YAML:
         return _STORAGE.yaml
 
 
-def yaml_dumps(ry: YAML, data: Any) -> str:
+def yaml_dumps(ry: ruamel_yaml.YAML, data: Any) -> str:
     """Dump *data* to a string using the given YAML instance."""
     buf = StringIO()
     ry.dump(data, buf)

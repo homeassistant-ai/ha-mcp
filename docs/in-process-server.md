@@ -16,12 +16,16 @@ File & YAML services entry](#relationship-to-the-file--yaml-services-entry) belo
 
 ## Who it's for
 
-- **Home Assistant Container and Home Assistant Core users**, who cannot install
-  apps (apps require the Supervisor). You run ha-mcp inside Home Assistant
-  instead of in a separate Docker container or over stdio.
-- **Home Assistant OS / Supervised users** who would rather not run a separate
-  app. The app remains a supported alternative on HAOS, but you only need one
-  of them; the two are fully independent.
+- **Home Assistant Container users** can run ha-mcp inside the official Core
+  image on their Docker host. Apps require the Supervisor.
+- **Home Assistant OS users** can run the server inside Core or install the
+  separate HA-MCP app.
+
+These are Home Assistant's two [supported installation methods](https://www.home-assistant.io/installation/).
+Home Assistant [ended support for the Core virtualenv and Supervised installation methods in 2025.12](https://www.home-assistant.io/blog/2025/12/03/release-202512/).
+The bundled native packages target only the official Home Assistant images.
+If you still run Core in a Python virtual environment, you must install the
+matching native packages and any other missing HA-MCP dependencies yourself.
 
 The server reaches the internet through a Home Assistant webhook, so the connect
 URL works through **Nabu Casa remote UI** (or any reverse proxy pointing at Home
@@ -32,10 +36,12 @@ uses the same mechanism.
 
 Once the in-process server config entry exists, it:
 
-1. Runs the `ha-mcp` server build this component release pins. Home Assistant
-   installs it as an integration requirement when it loads the component. The
-   first start takes longer while it downloads; see
-   [First start](#first-start-takes-a-little-longer) below.
+1. Loads the server and its bundled dependencies from the installed component.
+   Each Core process unpacks the pure-Python wheels into its temporary directory
+   on first use. HAOS mounts that directory with `noexec`, so the server unpacks
+   native wheels into a fresh private directory under `/config/.cache/ha_mcp_tools/`.
+   Core excludes `.cache/` from backups. A normal shutdown removes the directory.
+   The next server start removes leftovers from a crash and loads a fresh copy.
 2. Connects to Home Assistant's own listener (loopback, or the listen address
    you restricted it to) with an administrator account's long-lived access
    token. Setup creates the token from that account's login, or you paste it in.
@@ -46,25 +52,22 @@ Once the in-process server config entry exists, it:
 
 The server starts in the background, so it never delays Home Assistant startup.
 
+The bundle generator checks the runtime dependencies in `uv.lock` against
+the exact package pins installed in the official Core image. Other dependencies
+use private imports, with three exceptions covered by
+[focused boundary tests](../tests/src/unit/test_component_shared_boundaries.py).
+
+| Shared package | What crosses the boundary |
+| --- | --- |
+| `typing-extensions` | Core's Pydantic builds the MCP request model from the SDK's `TypedDict`. |
+| `certifi` | HA-MCP's HTTP client uses Core's TLS context and its certificate authorities. |
+| `pydantic-core` | FastMCP hands a native `PydanticCustomError` to Core's Pydantic when renaming a tool argument in a validation error. Pydantic pins its native library exactly. |
+
 ## Requirements
 
 The minimum is Home Assistant 2026.12.1. Of the versions that meet it, ha-mcp
 supports the current stable release, and the next beta while one is out.
-Update ha-mcp with Home Assistant: each ha-mcp release follows the newest Core.
-After a Home Assistant update, the in-process server can need one more restart,
-or fail to load, until you update ha-mcp. When the minimum moves up, an older
-Home Assistant gets no ha-mcp updates until you update it.
-
-- **The Marketplace installs the component only on Home Assistant 2026.12.1
-  or newer** (`hacs.json`), and Supervisor installs and updates the app only
-  there. On 2026.12.0, its install would replace uvicorn under Core's loaded
-  MCP integrations (#3335), so the in-process server refuses to start there:
-  update Home Assistant to 2026.12.1, then reload the integration. A manual
-  copy on a release before 2026.12 fails to load: the component imports Core
-  APIs that arrive in 2026.12.
-
-Older Core releases also limit other dependencies to versions that cannot run
-current `ha-mcp` servers.
+The Marketplace enforces the minimum in `hacs.json`.
 
 ## Setup
 
@@ -254,7 +257,6 @@ options; its Configure screen only says so.)
 | **Server port** | `9584` | Local TCP port the server listens on. `9584` avoids the app's `9583` so an existing app install does not conflict. |
 | **Network access** | this machine only (`127.0.0.1`) for new installs | `127.0.0.1` restricts direct access to the Home Assistant machine. Local network makes the port reachable on your LAN with the secret path as the credential, like the app: over IPv4, and over IPv6 from the local network only (extra IPv6 networks can be allowed under **Extra IPv6 networks allowed** in the settings panel). The webhook and panel work either way. Entries created before setup asked for it keep local network unless you change it. |
 | **Authentication mode** | as chosen at setup (`ha_auth` when remote access was left disabled) | `none`: the secret webhook URL is the credential. `ha_auth`: clients sign in with your Home Assistant account. `legacy`: self-hosted OAuth with a static Client ID + Secret, for clients that need a credential to paste. See [Security](#security). |
-| **ha-mcp package (advanced)** | empty (the server this component release installed) | Leave it empty unless you are testing a specific build. It accepts any pip requirement string, including a version pin, a pull-request tarball or a wheel URL. Saving it reinstalls the server and restarts it in place, without restarting Home Assistant; clearing it returns to the paired server. See [Server updates](#server-updates). |
 | **Home Assistant URL for the server (advanced)** | empty (derived from your HA's http config) | How the in-process server reaches Home Assistant. Empty derives the URL from your instance's real port, SSL setting and listen address: loopback by default, or the first listen address when you restricted them under HTTP server settings. The server reaches an SSL-enabled HA with certificate verification off, since its certificate names its hostname, not this address. The `ha_auth` sign-in always uses the derived route for its token exchange. Set a value only when the server must take a different route entirely. |
 | **Remote access via webhook** | off for new installs (as chosen at setup) | Turn off for local-only mode: the webhook is never registered, so Home Assistant (including Nabu Casa) cannot reach the server at all. Direct port access and the sidebar panel keep working. |
 | **Turn access off after a restart** | off | Start with the **Access** switch off after every Home Assistant restart, instead of keeping its last state. Enable the switch first: while it is disabled, nothing can turn access back on. See [Turning access on and off](#turning-access-on-and-off). |
@@ -269,14 +271,7 @@ options; its Configure screen only says so.)
 
 ### Server updates
 
-The server is part of the component release. Each HA-MCP integration
-release names its exact `ha-mcp` build as an integration requirement, and
-Home Assistant installs it like any integration's Python packages. For
-Marketplace-managed installs, update the component from its update entity
-under **Settings → System → Updates**; for manual installs, replace the
-component files with the new release. Either path carries the matching
-server, and restarting Home Assistant after the update installs both. The
-component never downloads or swaps the server on its own.
+Update the integration under **Settings → System → Updates**, then restart Home Assistant. The Marketplace download includes the matching server. For a manual update, copy the complete component directory and restart.
 
 HA-MCP is in the default catalog, which the Marketplace refreshes every six
 hours without a GitHub connection. Custom repositories, including the
@@ -288,32 +283,9 @@ this before it became optional keep it on.
 
 **Development builds** follow the main branch. To receive them, turn on the
 **Pre-release** switch of the HA-MCP repository (on its Marketplace device,
-where the entity starts disabled). Each
-pre-release pins the exact `ha-mcp-dev` build published from the same commit.
-Turn the switch off to return to stable releases with the next stable update.
-Moving between the two swaps `ha-mcp-dev` and `ha-mcp` as described below.
+where the entity starts disabled). Turn the switch off to receive the next stable release.
 
-**Testing a specific build** is what the **ha-mcp package (advanced)** option is
-for. Set it to a pip requirement (a version pin, a pull-request tarball such
-as `https://github.com/homeassistant-ai/ha-mcp/archive/refs/pull/<PR>/head.tar.gz`,
-or a wheel URL) and save. The server entry reloads, installs that build and
-restarts the server in place, with no Home Assistant restart. Clear the field to
-return to the server this component release installed. Home Assistant puts the
-paired server back each time it starts, so with an override set, every Home
-Assistant restart installs the override again afterwards (this needs network
-access at startup). An override stays across updates until you clear the field.
-The one exception: updating to the current stable release clears, once, an
-override saved under a much older release.
-
-`ha-mcp` and `ha-mcp-dev` share the same import package. When the pin or an
-override installs one of them while the other is present, the other is
-uninstalled and the requested one reinstalled, so only one is ever installed at
-a time.
-
-If a server installed through the override needs a newer custom component
-than the one you have, a repair issue titled **Update the HA-MCP Custom
-Component** appears under **Settings → Repairs**. The server keeps
-running; update the component to clear it.
+A branch or pull request has no release. To try one, use the [dev environment](dev-ha-env.md), which builds it from source and loads later commits from a snapshot branch.
 
 ### Upgrading from component 2.x
 
@@ -515,20 +487,7 @@ an external app, Docker, or stdio server as well as the in-process server. Add o
 remove it at any time from the same **Add Integration** menu (choose **HA-MCP
 File & YAML Tools**); it changes nothing about how the in-process server runs.
 
-Both entries share the integration's package requirements. A File & YAML-only
-installation also installs the paired `ha-mcp` package, even when the actual
-server runs in an app, Docker or another process. It does **not** need
-an HA-MCP Server entry and does not start an embedded server. If installing a
-shared requirement fails, neither entry can load; Home Assistant shows an
-**Invalid config** persistent notification with a **Show logs** link.
-
-## First start takes a little longer
-
-The first time Home Assistant loads the component after an install or update,
-it downloads and installs the pinned `ha-mcp` package. This can take a minute or
-two (occasionally longer), depending on your connection and hardware. The
-server starts automatically once the install finishes. Later restarts are fast
-because the package is already installed.
+The File & YAML Tools entry can run on its own with an external server. A Tools-only install downloads no Python dependencies. The component ships the libraries it uses, and its manifest has an empty requirements list. Only the HA-MCP Server entry starts the bundled server.
 
 ## Troubleshooting
 
@@ -539,49 +498,25 @@ Repairs** with the specific reason. Fix the cause (for a port conflict, set a
 different **Server port**), then reload the entry (save the options, or use
 **⋮ → Reload**) to retry.
 
-**The server package is broken.** If the server cannot be installed or its
-code cannot be imported, the repair is titled **The HA-MCP in-process server
-package could not be installed**. A common cause is another integration that
-pins an older version of one of the server's dependencies: Home Assistant
-installs that version for it, and only checks the server's own version
-afterwards. If the repair names such an integration, update or remove it first.
-If you set **ha-mcp package (advanced)**, check that value too: reinstalling a
-requirement that cannot be installed fails the same way.
-Then open the repair and select **Submit**: Home Assistant restarts and
-reinstalls the server package before the server starts, along with any
-dependency whose version no longer satisfies it.
-A restart is needed because the broken package stays loaded in Home Assistant
-until then.
-
-**The integration does not load at all.** Home Assistant installs the server
-build each component release pins before it loads the integration. If that
-install fails (no network at startup, or a conflict with a package Home
-Assistant itself needs), neither entry loads and no repair issue is filed.
-Open **Notifications → Invalid config → ha_mcp_tools (Show logs)**. The log
-reads `Requirements for ha_mcp_tools not found`. Fix the cause the log
-names above that line, then restart Home Assistant.
+**The bundled server cannot be imported.** Open **Settings → System → Repairs**
+to see the import error. Redownload the installed HA-MCP version from the
+Marketplace, then restart Home Assistant.
 
 **Nothing happens after updating the component.** Home Assistant loads custom
 integration code at startup. After the Marketplace or a manual copy delivers a
 new version, **restart Home Assistant** for the update to take effect.
 
-**Skill guidance is empty after installing from a GitHub tarball.** The **ha-mcp
-package (advanced)** field can install from a GitHub tarball URL, but a git
-archive excludes submodules, and the bundled skill content ships as a submodule.
-A tarball install therefore omits it, so the skill-guidance tools report empty
-listings. Pin a PyPI version instead (every PyPI build includes the skill
-content); the tarball override is only meant for quick pre-release testing.
-
 **Reporting a problem without a working connection.** `ha_report_issue` needs a
 working MCP session. Without one, open the **HA-MCP integration**
 page, open the **⋮** menu of either entry and choose **Download
 diagnostics** (the item appears only while the entry is loaded), then attach the
-file to your issue. It lists the component version and the installed server
-version, each entry's state, whether the server is running, the last startup
-error, and the webhook auth mode. It leaves out secrets such as the webhook ID,
+file to your issue. It lists each entry's state, whether the server is running,
+the last startup error, and the webhook auth mode. It also reports the server
+version the component expects and the distribution version read from the installed
+server wheel. An unreadable or missing wheel reports no installed version.
+The file leaves out secrets such as the webhook ID,
 the access token or OAuth credentials, and replaces any that appear in the
-startup error with `**REDACTED**`. For the package override and the
-external URL, the file only says whether they are set.
+startup error with `**REDACTED**`. It only reports whether an external URL is set.
 
 **Where the logs are.** The in-process server logs into the normal Home Assistant
 log (**Settings → System → Logs**, or `home-assistant.log`). Its working data
@@ -597,13 +532,3 @@ find an external or internal URL, the Configure screen shows the
 webhook path on its own (`/api/webhook/<webhook-id>`); prefix it with your Home
 Assistant URL. Set your internal/external URLs under **Settings → System →
 Network** so the full URL is shown.
-
-## Component dependency wheels
-
-`custom_components/ha_mcp_tools/bundle/wheels.json` lists the dependency wheels
-for the official Home Assistant images on amd64 and arm64; `uv.lock` pins each
-one's hash. The wheels themselves are not committed. To refresh the inventory
-after a lockfile change, run `uv run --locked python scripts/bundle_component.py`.
-`--check` fails on a stale inventory instead of rewriting it, `--inspect-image`
-compares the package pins with the official image, and `--wheels` downloads the
-listed wheels into the component, each checked against its locked hash.

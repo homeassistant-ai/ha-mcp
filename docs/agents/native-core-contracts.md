@@ -91,7 +91,7 @@ the component exists to end. The answer for a user who wants more is to
 install the component.
 
 Component and server releases are paired: every release stamps both with one
-version and the component pins the server build it runs. A bridge and its
+version and the component contains the server build it runs. A bridge and its
 consumer therefore ship together. For an external server that meets another
 component version, the capability handshake is the gate for every bridge; only
 the filesystem and YAML path adds its `MIN_COMPONENT_VERSION` floor. Version

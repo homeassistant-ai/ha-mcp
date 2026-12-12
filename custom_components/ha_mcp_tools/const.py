@@ -29,12 +29,15 @@ from homeassistant.loader import PACKAGE_CUSTOM_COMPONENTS
 DOMAIN = "ha_mcp_tools"
 
 # Component version: the server version this release shares, stamped together
-# with ``manifest.json``'s ``version`` and its ``ha-mcp`` pin by semantic-release
+# with ``manifest.json``'s ``version`` by semantic-release
 # (``version_variables`` in pyproject.toml). ``ha_mcp_tools/info`` reports it so
 # the server can display/debug the running component build. Capability
 # negotiation — not this version — gates each WS command (see
 # ``websocket_api.constants.CAPABILITIES``).
 COMPONENT_VERSION = "9.5.0"
+# The version of the server wheel shipped beside this file. A dev snapshot's
+# stamp writes its ``.devN`` build here; the loader refuses a wheel that differs.
+BUNDLED_SERVER_VERSION = COMPONENT_VERSION
 
 # Config-entry discriminator (``entry.data[CONF_ENTRY_TYPE]``). A missing value
 # means "tools" so the pre-existing services entry keeps working across the
@@ -49,9 +52,8 @@ ENTRY_TYPE_SERVER = "server"
 TOOLS_ENTRY_TITLE = "HA-MCP File & YAML Tools"
 TOOLS_ENTRY_LEGACY_TITLE = "HA MCP Tools"
 SERVER_ENTRY_TITLE = "HA-MCP Server"
-# Level with the hacs.json minimum: no dependency cap is newer than this
-# Core's image ships (scripts/sync_ha_image_caps.py --check-release), so the
-# embedded install moves nothing under the modules Home Assistant has loaded.
+# Minimum Core version the server entry starts on. ``hacs.json`` carries the
+# same value for the Marketplace (test_component_metadata keeps them equal).
 MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.1"
 
 # Allowed directories for file operations (relative to config dir).
@@ -264,33 +266,12 @@ YAML_KEY_DENYLIST = frozenset(
 # ``DOMAIN`` (distinct hass.data sub-keys, distinct entry unique_id).
 # ---------------------------------------------------------------------------
 
-# PyPI distribution names. The server ships as ``ha-mcp``; master builds are
-# also published as ``ha-mcp-dev``. Both wheels contain the *same* ``ha_mcp``
-# import package (publish-dev.yml only renames the distribution), so only one
-# may be installed at a time — see EmbeddedServerManager's conflicting-dist
-# handling.
-# server_pin.SERVER_DISTS repeats these: scripts and CI load server_pin.py by
-# path without Home Assistant, so it cannot import this file.
-# test_server_pin_names_match_the_component pins the two.
+# The server wheel's distribution names: checked when reading the bundled
+# wheel's version, and recognised when redacting an older release's errors.
 DIST_NAME_STABLE = "ha-mcp"
 DIST_NAME_DEV = "ha-mcp-dev"
 
-# The server requirement when the component manifest carries no ``ha-mcp``
-# pin, which only a hand-edited manifest lacks: semantic-release stamps every
-# release's pin and scripts/stamp_component_version.py every pre-release's.
-# Typing it into the options flow's pip-spec field means "no override".
-DEFAULT_PIP_SPEC = DIST_NAME_STABLE
-
-# Release channels the server used to be selected by (``channel`` option).
-# The paired manifest pin replaced them; kept only so ha_mcp_tools/
-# server_entry_update still accepts what older servers send.
-CHANNEL_STABLE = "stable"
-CHANNEL_DEV = "dev"
-
-# Options-flow keys (stored in entry.options).
-# Retired keys, no longer defined here: entries saved before the
-# paired-release change may still carry ``channel`` and ``auto_update``. Nothing acts on them; only the server_entry
-# / server_entry_update WS commands still echo ``channel`` for older servers.
+# Options stored in the server entry.
 OPT_SERVER_PORT = "server_port"
 OPT_BIND_HOST = "bind_host"
 OPT_WEBHOOK_AUTH = "webhook_auth"
@@ -356,11 +337,6 @@ OPT_OAUTH_ALLOW_ANY_CALLBACK = "oauth_allow_any_callback"
 # entry.data keys (persisted ids + secrets; entry.data is fine for secrets).
 DATA_WEBHOOK_ID = "webhook_id"
 DATA_SECRET_PATH = "secret_path"
-# Set by the package repair's fix flow: the next start reinstalls the server
-# package even though its version is satisfied, before anything imports it. A
-# dependency another integration downgraded only resolves again on a
-# reinstall, and the broken module stays loaded until Home Assistant restarts.
-DATA_REINSTALL_REQUESTED = "reinstall_requested"
 # Legacy OAuth mode credentials, minted by embedded_entry._ensure_secrets and
 # consumed by oauth_legacy.LegacyOAuthProvider. DATA_OAUTH_SIGNING_KEY is a hex
 # string (entry.data must be JSON-serializable, so raw bytes aren't stored
@@ -391,9 +367,7 @@ DATA_ADMIN_TOKEN = "admin_token"
 # an account's login (#2427), so a switch or the entry's removal revokes it.
 DATA_ISSUED_TOKEN_ID = "issued_token_id"
 DATA_ACCESS_TOKEN = "access_token"
-# Last pip spec that was successfully installed. Lets a changed spec (a
-# pip-spec override) force an actual reinstall on the next start instead
-# of hitting the requirements manager's is-installed shortcut.
+# An older entry can contain a private URL. Redact it from diagnostics.
 DATA_LAST_PIP_SPEC = "last_pip_spec"
 # State of the server's access switch (#2801). Absent means on, so installs
 # from before the switch keep serving.
@@ -453,16 +427,6 @@ SERVER_CONFIG_SUBDIR = ".ha_mcp"
 # namespace (mirrors the webhook-proxy add-on's /api/mcp_proxy/oauth base).
 OAUTH_BASE = "/api/ha_mcp_tools/oauth"
 
-# Docs section explaining how the server is updated (it arrives with each
-# component release; the pip-spec override is the testing escape hatch),
-# linked as learn_more_url from the component-outdated repair issue. The
-# anchor is the GitHub slug of the "Server updates" heading in
-# docs/in-process-server.md; hassfest forbids literal URLs inside strings.json.
-SERVER_UPDATES_DOCS_URL = (
-    "https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/"
-    "in-process-server.md#server-updates"
-)
-
 # Usage guide for the conversation-agent LLM API option (#1745). Injected into
 # the options form as a description placeholder — hassfest forbids literal
 # URLs inside strings.json.
@@ -481,12 +445,6 @@ ISSUE_RESTART_NEEDED = "server_restart_needed"
 # Fixable repair issue: the server has no usable Home Assistant credential
 # (#2427). Its fix flow asks for an administrator's long-lived access token.
 ISSUE_TOKEN_NEEDED = "server_token_needed"
-# Repair issue surfaced when the installed ha-mcp server requires a newer
-# custom component than the one running. Each component release pins the
-# server it was built with, so this only fires for a pip-spec override that
-# installs a newer server; it points the user at the component update in the
-# Marketplace (non-blocking).
-ISSUE_COMPONENT_OUTDATED = "component_outdated"
 # Repair issue surfaced when the legacy OAuth mode's root /authorize + /token
 # views are out of sync with the CONFIGURED webhook_auth mode — either just
 # enabled (views not yet bound with the current credentials) or just disabled
@@ -498,6 +456,9 @@ ISSUE_LEGACY_OAUTH_RESTART = "legacy_oauth_restart"
 # are both marked installed for this integration, which the Marketplace
 # refuses to update or uninstall (#2993). Its fix forgets the duplicate.
 ISSUE_STORE_RECORDS_CONFLICT = "store_records_conflict"
+# Notice: the update removed a saved server package override, so the entry now
+# runs the server its component ships. The user dismisses it.
+ISSUE_OVERRIDE_REMOVED = "server_override_removed"
 
 # How long the in-process server's listener keeps an idle keep-alive connection
 # (uvicorn's default). The webhook relay drops its pooled connections sooner, or

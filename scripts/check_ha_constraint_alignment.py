@@ -1,11 +1,7 @@
 """Check ha-mcp's dependencies and locked runtime closure against HA core's pins.
 
-Why (issues #2135/#2146): the in-process embedded install pip-installs ha-mcp
-into Home Assistant's own site-packages. A dependency spec that forces pip to
-replace a package HA already ships opens a torn-install window — pip's
-uninstall-then-extract is not atomic, and an interruption leaves files from
-two releases in one tree (for ``websockets`` that killed every WS connect
-with ImportError). The cure is alignment: where HA speaks, we must agree.
+The embedded server shares its unbundled dependencies with Home Assistant.
+The standalone and app installs should work with those same versions.
 
 Two rules, applied to every ``[project.dependencies]`` entry whose canonical
 name appears in ``homeassistant/package_constraints.txt`` of the HA version
@@ -13,15 +9,15 @@ under test (the same version the e2e lanes run against — renovate keeps it
 current, so drift on either side fails the very PR that introduces it):
 
 1. HA pins the package exactly (``==V``): our specifier must admit ``V``.
-   The embedded install then reuses HA's copy — or fails loudly at resolve
-   time, never silently. Rules out an ha-mcp exact pin drifting from HA's.
+   The embedded server uses HA's copy, so an ha-mcp exact pin must not
+   drift from HA's.
 2. HA constrains it loosely (floor/range): our specifier must NOT be a lone
-   exact pin — an exact pin above whatever the image shipped is precisely
-   the forced in-place replacement that tears packages (websockets, #2146).
+   exact pin, which would demand a version the image may not ship
+   (websockets, #2146).
    This rule is SHAPE-only by necessity: constraints files don't say which
    version an image actually ships, so a range that still excludes the
    shipped version passes here. The value-level backstop is the embedded
-   e2e no-stomp guard, which diffs the real install against the real image.
+   e2e no-stomp guard, which diffs the image's packages before and after.
 
 With ``--lock uv.lock`` a third rule applies, for the Core version the dev
 group and the e2e image share:
@@ -35,10 +31,8 @@ group and the e2e image share:
    only in ``package_constraints.txt`` (pydantic, httpx) is moved by
    ``--sync-lock``, which Renovate runs after it bumps the dev group's Core.
 
-Packages HA does not pin exactly but its image ships are capped at the
-image's versions by scripts/sync_ha_image_caps.py, and the embedded-lane
-no-stomp guard (tests/src/e2e/workflows/embedded/test_embedded_no_stomp.py)
-fails when an eager install against the real image replaces any of them.
+The embedded E2E lanes also check that installing the component preserves every
+package the official image shipped.
 
 Scope limit worth knowing: rules 1-2 read ``[project.dependencies]`` only;
 rule 3 covers the transitive packages HA pins exactly, for the image's Core

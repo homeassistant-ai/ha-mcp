@@ -346,10 +346,10 @@ def test_the_push_allowlist_covers_exactly_the_pipeline_outputs() -> None:
         for match in re.finditer(r"^\s*([^\s\"$(]+)\)\s*(?:;;)?\s*$", push_run, re.M)
     }
     assert labels == {
-        "src/ha_mcp/settings_ui/locales/*",
-        "custom_components/ha_mcp_tools/translations/*",
-        "homeassistant-addon/translations/*",
-        "homeassistant-addon-dev/translations/*",
+        "src/ha_mcp/settings_ui/locales/*.json",
+        "custom_components/ha_mcp_tools/translations/*.json",
+        "homeassistant-addon/translations/*.yaml",
+        "homeassistant-addon-dev/translations/*.yaml",
         "tests/src/unit/locale_source_baseline.json",
         "tests/src/unit/locale_sync_progress.json",
         "*",

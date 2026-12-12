@@ -434,10 +434,10 @@ jobs:
         git diff --staged --name-only --no-renames > /tmp/staged-files
         while IFS= read -r f; do
           case "$f" in
-            src/ha_mcp/settings_ui/locales/*) ;;
-            custom_components/ha_mcp_tools/translations/*) ;;
-            homeassistant-addon/translations/*) ;;
-            homeassistant-addon-dev/translations/*) ;;
+            src/ha_mcp/settings_ui/locales/*.json) ;;
+            custom_components/ha_mcp_tools/translations/*.json) ;;
+            homeassistant-addon/translations/*.yaml) ;;
+            homeassistant-addon-dev/translations/*.yaml) ;;
             tests/src/unit/locale_source_baseline.json) ;;
             tests/src/unit/locale_sync_progress.json) ;;
             *)
@@ -446,6 +446,7 @@ jobs:
               ;;
           esac
         done < /tmp/staged-files
+        git diff --staged --raw --no-renames | awk '$2 != "100644" && $2 != "000000" {bad=1} END {exit bad}'
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
         git commit -m "chore(internal): machine-translate locale updates"

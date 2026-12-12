@@ -260,16 +260,17 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `renovate-auto-merge.yml` | Renovate enables auto-merge or updates its PR | Approve the verified current head with the separate maintainer account; GitHub enforces merge requirements. |
 | `mirror-python-base.yml` | Push touching a Dockerfile or the workflow, weekly, or manual | Copy the Dockerfiles' pinned `python` base digests unchanged to `ghcr.io/homeassistant-ai/ha-mcp-python-base`, which CI image builds and the HAOS bake pull first. |
 | `e2e-tests.yml` | Push to `master` touching code, or manual | Full container-backend E2E validation on the pinned stable Core image, including the whole-run no-component and server-entry-only lanes that pull requests cover in a combined lane. |
+| `embedded-component-compatibility.yml` | Nightly or manual | Boot the latest released and master components on stable and beta Core and check that installation preserves every image package version. |
 | `haos-e2e-tests.yml` | Pull request or manual | External, embedded and app HAOS lanes against a baked qcow2; embedded and app cover both tool-entry states. A dispatch picks one `lane` and can keep the tools entry absent (`topology: without-tools`). |
 | `demo-health.yml` | Daily or manual | Check that the public demo Home Assistant homepage responds. |
 | `stdio-unit-tests.yml` | Manual | Run the frozen Local stdio tests in `tests/src/manual_stdio/`, kept for reference. |
 | `haos-e2e-stdio.yml` | Manual | Optional diagnostics for deprecated Local stdio over the installed `ha-mcp` command's stdio transport. |
 | `haos-e2e-beta-tests.yml` | Push to `master`, nightly, or manual | The inaddon and embedded HAOS lanes against the current beta OS, Supervisor, and Core; skipped on push and nightly only when all three equal stable. |
 | `e2e-beta-tests.yml` | PR validation (external Docker lane), push to `master`, nightly, or manual | The container-backend E2E jobs against the current beta Core image; skipped on push and nightly when beta equals the stable lane's pin. |
-| `publish-dev.yml` | Push to `master`, or manual; this repository only | Development `<next>.devN` release, published as `ha-mcp-dev`; its GitHub pre-release tags a commit with the component stamped to pin that build, for the Marketplace, and the mirror sync pins the same build via its `dev-version` artifact. |
-| `sync-integration-mirror.yml` | `workflow_run` after SemVer Release or Publish Dev Channel; docs pushes; manual | Distribution mirror releases: the component with its version and server pin (`ha-mcp` stable, `ha-mcp-dev` pre-release), tagged once PyPI serves the pinned build. |
+| `publish-dev.yml` | Push to `master`, or manual; this repository only | Publish `ha-mcp-dev` and a Marketplace pre-release whose component ZIP is built from the same source. The `dev-version` artifact names that build for the mirror. |
+| `sync-integration-mirror.yml` | `workflow_run` after SemVer Release or Publish Dev Channel; docs pushes; manual | Publish the stable Marketplace snapshot after semantic-release. It can reach the mirror before the standalone package reaches PyPI. Dev snapshots wait for the matching pre-release, whose ZIP the mirror's release copies. |
 | `notify-dev-channel.yml` | Push to `master` touching `src/` | Development-testing notices. |
-| `semver-release.yml` | Biweekly or manual; this repository only | Stable version tag and GitHub release. |
+| `semver-release.yml` | Biweekly or manual; this repository only | Stable version tag and GitHub release, with the component ZIP attached before the release is published. |
 | `release-publish.yml` | `workflow_run` after SemVer Release, or manual | Stable container images and MCP registry. |
 | `addon-publish.yml` | Called by `semver-release.yml`, or manual | Home Assistant app publishing. |
 | `deploy.yml` | `workflow_run` after SemVer Release; push to `master` touching the workflow; weekly; or manual with a `ref` | Build the docs site from the `stable` tag (or the dispatched `ref`) and deploy it to GitHub Pages. |
@@ -297,6 +298,20 @@ The fast-check order in `pr.yml` is security-sensitive. HACS and Hassfest run
 before anything that executes pull-request-controlled code. The AGENTS size
 check may precede them because it only reads a text file. Do not insert another
 step ahead of those validators without preserving that invariant.
+
+## Bundle publication
+
+Nothing built is committed: git holds the component's source and
+`bundle/wheels.json`, and ignores the dependency wheels and the two
+source-derived archives. Each stable and development release builds a
+version-stamped `ha_mcp_tools.zip` (the component with that bundle) and
+attaches it before the release is published, because a published release is
+immutable. `hacs.json` names the ZIP (`zip_release`, `filename`) and hides the
+default branch, so the Marketplace installs a release's ZIP. The mirror's
+release job copies the ZIP from this repository's release of the same build.
+No workflow publishes a pull request's build. To load a branch's commit on a
+running dev environment, push a snapshot branch that holds the built bundle
+([dev environment guide](../dev-ha-env.md)).
 
 ## Dependency scans and release policy
 
@@ -332,18 +347,15 @@ The action must discover `renovate.json` as repository configuration only.
 Passing the same file as action-global `configurationFile` as well duplicates
 custom managers and dependency-dashboard entries.
 
-The private websockets and FastMCP pins each have a narrowly scoped
-post-upgrade task. For websockets, Renovate installs Python 3.14, runs
-`python3 -I scripts/vendor_websockets.py` and includes only
-`src/ha_mcp/_vendor/websockets/**` as generated artifacts alongside the pin.
-For FastMCP, it installs Python 3.14.2 or later and uv (`uv lock` resolves the
-dev group's `homeassistant`, which needs at least 3.14.2), runs
-`uv run --no-project --with packaging python -I scripts/vendor_fastmcp.py`,
-then `uv lock`, and includes the FastMCP / MCP SDK trees plus `pyproject.toml`
-and `uv.lock`. The generator raises each `[project.dependencies]` floor the new
-versions need on a supported Python and platform: Home Assistant keeps any
-installed version that meets the published floor, so a floor left behind would
-keep the older release installed. It prints every floor it raises and every
+Renovate regenerates the websockets tree with `scripts/vendor_websockets.py`.
+The **vendored fastmcp** update runs `scripts/vendor_fastmcp.py`, updates the
+FastMCP and MCP SDK trees, raises the standalone package's dependency floors
+and runs `uv lock`. Both updates then run `scripts/bundle_component.py` and
+commit the resulting Marketplace files. The native wheel versions come from
+HA-MCP's lock. Core and QuickJS lock updates also regenerate the bundle.
+
+The FastMCP generator checks each dependency floor against the vendored
+code's requirements on supported Python versions and platforms. It prints every floor it raises and every
 entry it leaves alone. An entry without a single `>=` floor, or whose other
 specifiers exclude the need (a ceiling, an exact pin), and a new requirement
 still fail `test_vendored_fastmcp.py` for a person to resolve. Fast Checks runs
@@ -367,22 +379,18 @@ manifests, then `uv lock`, which takes the new Core's requirement pins, then
 `scripts/check_ha_constraint_alignment.py --sync-lock`, which moves the
 runtime packages Core pins only in `package_constraints.txt` (pydantic,
 httpx). Fast Checks compare the lock with that file on every pull request
-(they warn instead when the file is unreachable). Dependabot ignores the
-runtime dependencies Core pins exactly, the capped packages and the
-integration pins, since a bump of one would only fail that check, the caps
-or the unit tests.
+(they warn instead when the file is unreachable). Dependabot leaves Core's
+exact runtime and integration pins to the Core update. Renovate also owns
+the bundled dependencies so that each lock update ships its regenerated wheels.
+HA-MCP pins `pydantic-monty` for the API used by `ha_manage_custom_tool`. Renovate
+and Dependabot skip this package. Changing the pin requires updating the tool
+for the target API and regenerating the bundle.
 
 The dev webhook proxy's Python base digest update runs
 `python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh`,
 which raises the dev app's version, as its version guard requires, and adds the
 release-notes entry; it commits only the dev `config.yaml`, `manifest.json`
 and `CHANGELOG.md`. The stable proxy's base moves only through promotion.
-
-A separate rule moves `CAPS_CORE` in `scripts/sync_ha_image_caps.py` to
-the newest Core tag, betas included (`ignoreUnstable: false`, nightly `.dev`
-tags excluded), and runs that script, which caps the runtime packages that
-image ships at its versions and re-locks them
-([custom component](custom-component.md#dependencies-shared-with-core)).
 
 Renovate moves the dev group's Core pins only to stable releases. `pr.yml`'s
 `Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta
@@ -449,19 +457,6 @@ For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use
 `force` only when a release is required but no releasable commit has landed
 since the previous stable tag.
-
-When a release is due, `semver-release.yml`'s `Dependency caps follow stable
-Core` job fails the run while ha-mcp's dependency caps follow a Core other than
-the stable one the E2E lanes run
-([custom component](custom-component.md#dependencies-shared-with-core)). For
-a beta, release once that Core is out and Renovate has moved both pins to it.
-For stale caps, merge Renovate's `CAPS_CORE` update. An urgent release while
-the caps follow a beta first sets `CAPS_CORE` back to the stable Core and runs
-`scripts/sync_ha_image_caps.py` in a pull request. The job also fails while a
-cap is newer than the image of the `hacs.json` minimum ships: the release
-installs there too. Raise the minimum (with `MIN_EMBEDDED_HOME_ASSISTANT_VERSION`,
-`core_floor.py` and the app configs, which `test_component_metadata.py` keeps
-level) to a Core that ships the caps' versions.
 
 The Home Assistant app flavors and custom component have additional release
 rules in [Home Assistant apps](home-assistant-apps.md) and

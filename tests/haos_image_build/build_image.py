@@ -218,13 +218,12 @@ HA_MCP_TEST_SECRET_PATH = "/mcp_e2e_test_path"
 # the ha_mcp_tools component (``entry_type="server"``), so no separate component
 # is copied — the ha_mcp_tools staging loop already lays down the component; this
 # only injects the server config entry, seeded DISABLED. The entry is baked
-# disabled on purpose: enabling it triggers a multi-minute runtime pip install of
-# the fastmcp tree plus a server thread, and we only want that cost on the one
-# session that runs the embedded-server test (the
+# disabled on purpose: enabling it starts a server thread, and we only want
+# that cost on the one session that runs the embedded-server test (the
 # ``tests/src/e2e/haos_only/test_embedded_server_haos.py`` fixture enables it via
-# the ``config_entries/disable`` WS command). The ``pip_spec`` is a placeholder
-# here; the _conftest_haos.py HAOS branch overwrites it with a ``file://`` URL to a wheel
-# built from the checkout before boot (haos_runtime.stage_embedded_server_wheel_in_qcow2).
+# the ``config_entries/disable`` WS command). The _conftest_haos.py HAOS branch
+# replaces the baked component with the checkout's before boot
+# (haos_runtime.stage_embedded_component_in_qcow2).
 #
 # These constants MUST stay in sync with tests/src/haos_runtime.py's copies
 # (same manual-sync arrangement as HA_MCP_TEST_SECRET_PATH above); a cross-
@@ -238,13 +237,6 @@ HA_MCP_SERVER_ENTRY_ID = "e2e_test_ha_mcp_server_entry"
 HA_MCP_SERVER_WEBHOOK_ID = "mcp_e2e_ha_mcp_server_haos"
 HA_MCP_SERVER_SECRET_PATH = "/private_e2e_ha_mcp_server_haos"
 HA_MCP_SERVER_PORT = 9584
-# Placeholder file:// wheel spec — deliberately points at a nonexistent wheel so
-# that if the _conftest_haos.py delivery step ever fails to overwrite it, the entry's
-# bring-up fails cleanly (repair issue, webhook never registers) and only the
-# embedded-server test times out, rather than silently installing wrong code.
-HA_MCP_SERVER_PLACEHOLDER_PIP_SPEC = (
-    "ha-mcp @ file:///config/ha_mcp-0.0.0-py3-none-any.whl"
-)
 
 # Webhook-proxy addon baked into the qcow2 from local source so the addon's
 # ``start.py`` runtime (Supervisor auto-discovery of the MCP addon, webhook
@@ -2182,9 +2174,8 @@ def _stage_embedded_server_integration(staging: Path) -> None:
     server config entry with the webhook id / secret / options the HAOS
     embedded-server E2E addresses. The entry is ``disabled_by="user"`` so the
     multi-minute server bring-up only fires when the test enables it — every
-    other HAOS session boots with the entry present but inert. The ``pip_spec``
-    is a placeholder; the _conftest_haos.py HAOS branch rewrites it to a ``file://`` wheel
-    built from the checkout before boot.
+    other HAOS session boots with the entry present but inert. Before boot the
+    worker refreshes the component from the checkout and sets the test credential.
     """
     ce_path = staging / ".storage" / "core.config_entries"
     ce_data = json.loads(ce_path.read_text())
@@ -2220,14 +2211,9 @@ def _stage_embedded_server_integration(staging: Path) -> None:
                 "discovery_keys": {},
                 "domain": HA_MCP_SERVER_DOMAIN,
                 "entry_id": HA_MCP_SERVER_ENTRY_ID,
-                "minor_version": 2,  # past the one-time pip_spec clear
+                "minor_version": 3,
                 "modified_at": "2025-09-07T23:56:28.040747+00:00",
                 "options": {
-                    # Overwritten with the checkout wheel by the _conftest_haos.py HAOS
-                    # branch before boot; placeholder points at a nonexistent
-                    # wheel so an un-delivered entry fails loudly rather than
-                    # installing wrong code.
-                    "pip_spec": HA_MCP_SERVER_PLACEHOLDER_PIP_SPEC,
                     "server_port": HA_MCP_SERVER_PORT,
                     "bind_host": "127.0.0.1",
                     "webhook_auth": "none",

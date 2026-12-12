@@ -19,13 +19,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools.const import DOMAIN, OPT_PIP_SPEC
+from custom_components.ha_mcp_tools.const import DOMAIN, OPT_SERVER_PORT
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_dev import find_server_config_entry
 
 from ._server_entry import add_server_entry
 
-PIP_SPEC = "ha-mcp==7.0.0"
+PORT = 9586
 
 
 def _add_services_entry(hass: HomeAssistant) -> MockConfigEntry:
@@ -53,7 +53,7 @@ async def test_real_server_entry_picks_the_server_entry_over_services(
     ``find_server_config_entry`` opens exactly its flow."""
     assert await async_setup_component(hass, "config", {})
     services_entry = _add_services_entry(hass)
-    server_entry = add_server_entry(hass, options={OPT_PIP_SPEC: PIP_SPEC})
+    server_entry = add_server_entry(hass, options={OPT_SERVER_PORT: PORT})
     client = component_core_client
 
     with (
@@ -77,7 +77,7 @@ async def test_real_server_entry_picks_the_server_entry_over_services(
         open_flow["flow_id"]
         for open_flow in options_flows.async_progress_by_handler(entry_id)
     ] == [flow["flow_id"]]
-    assert current[OPT_PIP_SPEC] == PIP_SPEC
+    assert current[OPT_SERVER_PORT] == PORT
     # Exactly one flow was opened, for the entry the component identified —
     # the services entry was never touched (no abort, no probe).
     opened.assert_awaited_once_with(server_entry.entry_id)

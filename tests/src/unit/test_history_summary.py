@@ -7,8 +7,11 @@ recorded after the tool's ``now`` comes back from Core as it would when Core's
 clock runs ahead of the reading the tool took before its query.
 """
 
+import importlib
+import sys
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta, tzinfo
+from pathlib import Path
 from typing import Any, Self
 from unittest.mock import AsyncMock, patch
 
@@ -23,6 +26,8 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import tools_history
 from ha_mcp.tools.tools_history import HistoryTools
 
+from ._component_core import ws_call, ws_result
+
 # 2023-11-14T22:13:20Z: Toronto is on EST then.
 _START = 1_700_000_000.0
 # Before every window, so Core answers the state at the window start.
@@ -31,11 +36,89 @@ _BEFORE = -100.0
 _LATER = 10 * 86400.0
 
 
+@pytest.mark.usefixtures("recorder")
+async def test_component_summary_without_a_public_server(
+    hass: HomeAssistant, component_ws: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from custom_components.ha_mcp_tools import history_page
+
+    await _record(hass, "switch.pump", ("off", _BEFORE), ("on", 5))
+    monkeypatch.setitem(sys.modules, "ha_mcp", None)
+    # The cached public helper would still import with only its parent blocked.
+    monkeypatch.setitem(sys.modules, "ha_mcp.history_summary", None)
+    # Start with a cold summary helper even when another history test ran first.
+    importlib.reload(history_page)
+    result = await ws_result(
+        component_ws,
+        "ha_mcp_tools/history_page",
+        query={
+            "entity_ids": ["switch.pump"],
+            "start_time": _iso(0),
+            "end_time": _iso(10),
+            "minimal_response": True,
+            "no_attributes": True,
+            "significant_changes_only": True,
+            "include_start_time_state": True,
+        },
+        summary_until=_START + 10,
+        limit=2,
+        offset=0,
+        order="asc",
+    )
+
+    assert result["entities"]["switch.pump"]["summary"]["states"] == {
+        "off": {"periods": 1, "duration_s": 5.0},
+        "on": {"periods": 1, "duration_s": 5.0},
+    }
+
+
 @pytest.fixture
 async def recorder(recorder_mock: Recorder, hass: HomeAssistant) -> None:
     """Core's recorder and history, in UTC unless a test sets another zone."""
     assert await async_setup_component(hass, "history", {})
     await hass.config.async_set_time_zone("UTC")
+
+
+@pytest.mark.usefixtures("recorder")
+async def test_missing_history_wheel_reports_a_repair_and_keeps_ordinary_pages(
+    hass: HomeAssistant,
+    component_ws: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.ha_mcp_tools import history_page
+    from custom_components.ha_mcp_tools.const import DOMAIN, ISSUE_PACKAGE_FAILED
+
+    await _record(hass, "switch.pump", ("off", _BEFORE), ("on", 5))
+    importlib.reload(history_page)
+    monkeypatch.setattr(history_page, "BUNDLE", tmp_path)
+    request = {
+        "query": {
+            "entity_ids": ["switch.pump"],
+            "start_time": _iso(0),
+            "end_time": _iso(10),
+            "minimal_response": True,
+            "no_attributes": True,
+            "significant_changes_only": True,
+            "include_start_time_state": True,
+        },
+        "limit": 2,
+        "offset": 0,
+        "order": "asc",
+    }
+    command = "ha_mcp_tools/history_page"
+    response = await ws_call(
+        component_ws, command, summary_until=_START + 10, **request
+    )
+    assert not response["success"]
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PACKAGE_FAILED)
+    assert issue is not None and not issue.is_fixable
+    assert issue.translation_placeholders is not None
+    assert "server.whl" in issue.translation_placeholders["detail"]
+    page = await ws_result(component_ws, command, **request)
+    assert page["entities"]["switch.pump"]["total_count"] == 2
 
 
 @pytest.fixture(params=["component", "core"])

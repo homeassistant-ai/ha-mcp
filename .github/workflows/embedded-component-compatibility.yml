@@ -1,0 +1,80 @@
+name: Embedded component compatibility
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.component }} component on Core ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [release, master]
+        image: [stable, beta]
+    env:
+      E2E_BACKEND: embedded
+      HA_TEST_IMAGE: ghcr.io/home-assistant/home-assistant:${{ matrix.image }}
+      HAMCP_ENV_FILE: tests/.env.test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'master' || github.sha }}
+          persist-credentials: false
+          submodules: true
+      - name: Resolve the latest Marketplace release
+        if: matrix.component == 'release'
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo homeassistant-ai/ha-mcp --json tagName --jq .tagName)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: matrix.component == 'release'
+        with:
+          repository: homeassistant-ai/ha-mcp
+          ref: ${{ steps.release.outputs.tag }}
+          path: released
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.11"
+      # Git holds no built bundle: the checkout's is built here, and a release
+      # that ships a ZIP is installed from it, as the Marketplace installs it.
+      - name: Build the checkout's bundle
+        if: matrix.component == 'master'
+        run: uv run --locked python scripts/bundle_component.py --check --archives build
+      - name: Unpack the release's ZIP
+        if: matrix.component == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          asset=$(jq -r 'if .zip_release then .filename else "" end' released/hacs.json)
+          if [ -n "$asset" ]; then
+            component=released/custom_components/ha_mcp_tools
+            gh release download "$TAG" --repo homeassistant-ai/ha-mcp --pattern "$asset" --dir "$RUNNER_TEMP"
+            rm -rf "$component"
+            mkdir -p "$component"
+            unzip -q "$RUNNER_TEMP/$asset" -d "$component"
+          fi
+      - name: Boot the integration and check the image packages
+        env:
+          COMPONENT: ${{ matrix.component }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$COMPONENT" = release ]; then
+            export HA_MCP_TEST_COMPONENT="$GITHUB_WORKSPACE/released/custom_components/ha_mcp_tools"
+          else
+            export HA_MCP_TEST_COMPONENT="$GITHUB_WORKSPACE/custom_components/ha_mcp_tools"
+          fi
+          cd tests
+          uv run --locked pytest src/e2e/workflows/embedded/test_embedded_no_stomp.py -v

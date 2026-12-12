@@ -20,11 +20,9 @@ from contextlib import suppress
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from awesomeversion import AwesomeVersion, AwesomeVersionException
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.loader import async_get_integration
 
 from .const import (
     BIND_HOST_ALL,
@@ -39,7 +37,6 @@ from .const import (
     DEFAULT_ENABLE_LLM_API,
     DEFAULT_SERVER_PORT,
     DOMAIN,
-    ISSUE_COMPONENT_OUTDATED,
     ISSUE_LEGACY_OAUTH_RESTART,
     ISSUE_PACKAGE_FAILED,
     ISSUE_RESTART_NEEDED,
@@ -53,7 +50,6 @@ from .const import (
     OPT_EXTERNAL_URL,
     OPT_SERVER_PORT,
     OPT_WEBHOOK_AUTH,
-    SERVER_UPDATES_DOCS_URL,
     WEBHOOK_AUTH_LEGACY,
     WEBHOOK_AUTH_NONE,
 )
@@ -61,6 +57,7 @@ from .embedded_server import EmbeddedServerError, EmbeddedServerManager
 from .llm_api import async_register_llm_api, async_unregister_llm_api
 from .mcp_webhook import async_register_webhook, async_unregister_webhook
 from .oauth_legacy import legacy_credentials_active
+from .repairs import create_server_issue
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -96,12 +93,6 @@ async def async_bring_up_server(
 
     try:
         await manager.async_start()
-
-        # The package is installed and importable now: verify the running
-        # component satisfies the server's MIN_COMPONENT_VERSION and file/clear
-        # the component-outdated repair issue. Advisory only — it never blocks
-        # the (already started) server.
-        await _async_check_component_compat(hass, entry)
 
         auth_mode = str(entry.options.get(OPT_WEBHOOK_AUTH, WEBHOOK_AUTH_NONE))
         secret_path = str(entry.data[DATA_SECRET_PATH])
@@ -194,12 +185,12 @@ async def async_bring_up_server(
         if err.kind == "token":
             _create_token_issue(hass, entry, str(err))
         else:
-            _create_issue(hass, entry, err.kind, str(err))
+            create_server_issue(hass, entry, err.kind, str(err))
     except Exception as err:
         _LOGGER.exception("HA-MCP in-process server: bring-up failed")
         with suppress(Exception):
             await async_teardown_server(hass)
-        _create_issue(hass, entry, "start", str(err))
+        create_server_issue(hass, entry, "start", str(err))
 
 
 async def async_teardown_server(hass: HomeAssistant) -> None:
@@ -230,7 +221,6 @@ async def async_revoke_credentials_on_remove(
     """Release the credentials an older release provisioned when the entry is removed."""
     await EmbeddedServerManager(hass, entry).async_revoke_credentials()
     _clear_issues(hass)
-    ir.async_delete_issue(hass, DOMAIN, ISSUE_COMPONENT_OUTDATED)
     # Clear the legacy-OAuth restart repair too: it is filed only from bring-up,
     # which never runs again for a removed entry, so a restart that was still
     # pending at removal would otherwise leave a dangling warning for a server
@@ -508,46 +498,6 @@ def _async_update_legacy_oauth_issue(hass: HomeAssistant, restart_needed: bool) 
         ir.async_delete_issue(hass, DOMAIN, ISSUE_LEGACY_OAUTH_RESTART)
 
 
-_ISSUE_BY_KIND = {
-    "package": ISSUE_PACKAGE_FAILED,
-    "restart": ISSUE_RESTART_NEEDED,
-    "start": ISSUE_START_FAILED,
-}
-
-
-def _create_issue(
-    hass: HomeAssistant, entry: ConfigEntry, kind: str, detail: str
-) -> None:
-    """File the repair issue matching the failure ``kind`` (package / start).
-
-    Exhaustive lookup on purpose: an unknown kind is a coding error and must
-    raise here rather than silently filing the wrong user-facing repair issue.
-    A package failure is fixable: its fix flow reinstalls the server. A
-    restart failure's fix flow restarts Home Assistant.
-    """
-    issue_id = _ISSUE_BY_KIND[kind]
-    if kind in ("package", "restart"):
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            issue_id,
-            is_fixable=True,
-            severity=ir.IssueSeverity.ERROR,
-            translation_key=issue_id,
-            data={"entry_id": entry.entry_id, "detail": detail},
-        )
-        return
-    ir.async_create_issue(
-        hass,
-        DOMAIN,
-        issue_id,
-        is_fixable=False,
-        severity=ir.IssueSeverity.ERROR,
-        translation_key=issue_id,
-        translation_placeholders={"detail": detail},
-    )
-
-
 def _create_token_issue(hass: HomeAssistant, entry: ConfigEntry, reason: str) -> None:
     """Ask for a replacement administrator token; its fix flow takes one.
 
@@ -569,89 +519,3 @@ def _clear_issues(hass: HomeAssistant) -> None:
     """Clear any previously-filed server-bring-up repair issues."""
     for issue_id in _ISSUE_IDS:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
-
-
-# ---------------------------------------------------------------------------
-# Component / server version-compatibility repair issue
-# ---------------------------------------------------------------------------
-
-
-def _read_min_component_version() -> str | None:
-    """Return the server's declared ``MIN_COMPONENT_VERSION``, or None (blocking).
-
-    Imported here (in an executor thread) so the heavy ``ha_mcp`` import stays
-    off the event loop and out of this module's top level. Guards older/newer
-    server layouts that do not expose the constant by returning None (skip).
-    """
-    try:
-        from ha_mcp.tools.tools_filesystem import MIN_COMPONENT_VERSION
-    except ImportError, AttributeError:
-        return None
-    return str(MIN_COMPONENT_VERSION)
-
-
-async def _async_check_component_compat(
-    hass: HomeAssistant, entry: ConfigEntry
-) -> None:
-    """File/clear the component-outdated repair issue for the running server.
-
-    The ha-mcp server declares the minimum custom-component version it needs
-    (``MIN_COMPONENT_VERSION``). Each component release pins the server it was
-    built with, so only a pip-spec override can install a server that expects
-    a newer component. When it does, surface a WARNING repair issue pointing
-    at the component update; clear it once the component is new enough.
-
-    Advisory only — it must never block or fail server startup, so an
-    unexpected error is logged (visible, not silent) and swallowed rather than
-    propagated to the bring-up's failure handling.
-    """
-    required = await hass.async_add_executor_job(_read_min_component_version)
-    if required is None:
-        # Server predates MIN_COMPONENT_VERSION, or a newer layout moved it —
-        # nothing to enforce.
-        return
-
-    try:
-        integration = await async_get_integration(hass, DOMAIN)
-        if integration.version is None:
-            # None rather than an exception; "None" would then reach
-            # AwesomeVersion and compare as an ordinary string.
-            raise ValueError("the manifest carries no version")
-        own = str(integration.version)
-    except Exception:
-        # The loader legitimately raises a wide, varied surface
-        # (IntegrationNotFound, manifest errors); advisory check, logged
-        # visibly with the traceback rather than swallowed silently.
-        _LOGGER.warning(
-            "Could not read the HA-MCP component version for the compatibility check",
-            exc_info=True,
-        )
-        return
-
-    try:
-        outdated = AwesomeVersion(own) < AwesomeVersion(required)
-    except AwesomeVersionException as err:
-        # Incomparable version strategies only; real bugs propagate.
-        _LOGGER.debug("HA-MCP component-compat version compare failed: %s", err)
-        return
-
-    if outdated:
-        _LOGGER.warning(
-            "The installed ha-mcp server requires the HA-MCP integration %s or "
-            "newer, but %s is running; update the integration via the "
-            "Marketplace.",
-            required,
-            own,
-        )
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            ISSUE_COMPONENT_OUTDATED,
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key=ISSUE_COMPONENT_OUTDATED,
-            translation_placeholders={"required": required, "installed": own},
-            learn_more_url=SERVER_UPDATES_DOCS_URL,
-        )
-    else:
-        ir.async_delete_issue(hass, DOMAIN, ISSUE_COMPONENT_OUTDATED)

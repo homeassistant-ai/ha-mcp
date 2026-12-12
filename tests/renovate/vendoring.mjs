@@ -35,6 +35,14 @@ const bundleCommand = 'uv run --no-project --with packaging --with pyyaml python
 const pinFile = 'src/ha_mcp/_vendor/requirements.txt';
 const wheelFile = 'custom_components/ha_mcp_tools/bundle/wheels.json';
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+const skillsPath = 'src/ha_mcp/resources/skills-vendor';
+const skillsCommit = git('/source', '-c', 'safe.directory=/source', 'rev-parse', `HEAD:${skillsPath}`).trim();
+function commitFixture(seed) {
+  git(seed, 'init', '-b', 'master');
+  git(seed, 'add', '.');
+  git(seed, 'update-index', '--add', '--cacheinfo', `160000,${skillsCommit},${skillsPath}`);
+  git(seed, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
+}
 
 // Resolving a Python range uses GitHub GraphQL, which requires authentication.
 // Keep this fixture credential-free: install a published, compatible exact
@@ -74,6 +82,7 @@ async function exercise({
   cpSync('/source', seed, {
     recursive: true,
     filter: (path) => !/\/(\.git|node_modules)$/.test(path)
+      && path !== '/source/' + skillsPath
       && !vendorDirs.some((dir) => path === '/source/' + dir),
   });
   mkdirSync(join(seed, 'scripts'), { recursive: true });
@@ -89,9 +98,7 @@ async function exercise({
     writeFileSync(join(seed, dir, 'obsolete.py'), '# Must disappear when the tree is replaced.\n');
     writeFileSync(join(seed, dir, 'VENDORED'), 'stale\n');
   }
-  git(seed, 'init', '-b', 'master');
-  git(seed, 'add', '.');
-  git(seed, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'fixture');
+  commitFixture(seed);
 
   GlobalConfig.set({
     ...getConfig(), localDir, baseDir: scratch, cacheDir: join(scratch, 'cache'),
@@ -141,8 +148,8 @@ async function exercise({
   assert.ok([...artifacts.keys()].every((path) =>
     matched.postUpgradeTasks.fileFilters.some((filter) => matchesGlob(path, filter))),
     'Only vendored outputs and the files the rule names belong in the generated artifacts');
-  assert.ok([...artifacts.keys()].every((path) => !path.endsWith('.whl')),
-    'Regeneration pins the wheels; it must not download or commit them');
+  assert.ok([...artifacts.keys()].every((path) => !path.endsWith('.whl') && !path.endsWith('.zip')),
+    'Regeneration pins the wheels; it must not download, build or commit an archive');
   check(localDir, artifacts);
 
   // A failed regeneration must stay visible, not silently accept a pin-only bump.
@@ -211,12 +218,11 @@ async function exerciseCoreBlock({ packageFile, block, script, label }) {
   const seed = join(scratch, 'seed');
   const localDir = join(scratch, 'checkout');
   cpSync('/source', seed, {
-    recursive: true, filter: (path) => !/\/(\.git|node_modules)$/.test(path),
+    recursive: true, filter: (path) => !/\/(\.git|node_modules)$/.test(path) && path !== '/source/' + skillsPath,
   });
   mkdirSync(localDir);
   const written = ['pyproject.toml', '.github/dependabot.yml'];
   const blocks = {
-    'ha-image-caps': /(# ha-image-caps:start\n)[\s\S]*?(\n[ \t]*# ha-image-caps:end)/,
     'core-integration-pins': /(# core-integration-pins:start\n)[\s\S]*?(\n[ \t]*# core-integration-pins:end)/,
   };
   const emptied = (path) => readFileSync(join('/source', path), 'utf8').replace(blocks[block], '$1$2');
@@ -231,9 +237,7 @@ async function exerciseCoreBlock({ packageFile, block, script, label }) {
     writeFileSync(join(seed, snapshot), JSON.stringify(previous));
     written.push(snapshot);
   }
-  git(seed, 'init', '-b', 'master');
-  git(seed, 'add', '.');
-  git(seed, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
+  commitFixture(seed);
 
   GlobalConfig.set({
     ...getConfig(), localDir, baseDir: scratch, cacheDir: join(scratch, 'cache'),
@@ -272,30 +276,6 @@ await exerciseCoreBlock({
   packageFile: 'pyproject.toml', block: 'core-integration-pins',
   script: 'scripts/sync_dev_integration_pins.py', label: 'The pin sync, uv lock and the lock sync',
 });
-
-await exerciseCoreBlock({
-  packageFile: 'scripts/sync_ha_image_caps.py', block: 'ha-image-caps',
-  script: 'scripts/sync_ha_image_caps.py', label: 'The image caps sync',
-});
-
-// The caps follow each beta and stable Core tag, never a nightly: Renovate's
-// own release filter, with the rules the caps manager's dependency matches.
-{
-  const { filterVersions } = await load('workers/repository/process/lookup/filter.js');
-  const { get: getVersioning } = await load('modules/versioning/index.js');
-  const core = 'ghcr.io/home-assistant/home-assistant';
-  const config = await applyPackageRules({
-    ...getConfig(), ...repository, depName: core, packageName: core, datasource: 'docker',
-    manager: 'custom.regex', packageFile: 'scripts/sync_ha_image_caps.py',
-  });
-  const tags = ['2026.12.1', '2027.1.0.dev202612080217', '2027.1.0b0', '2027.1.0b3', '2027.1.0'];
-  const offered = filterVersions(
-    config, '2026.12.1', '2027.1.0', tags.map((version) => ({ version })),
-    getVersioning(config.versioning),
-  ).map((release) => release.version);
-  assert.deepEqual(offered, ['2027.1.0b0', '2027.1.0b3', '2027.1.0'],
-    'The caps must follow each beta and stable Core, never a nightly');
-}
 
 // Exercise a transitive wheel. Start with a stale lock and inventory, then let
 // Renovate request the version in the checked-in inventory through uv.

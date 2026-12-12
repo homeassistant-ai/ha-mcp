@@ -1,50 +1,12 @@
-"""End-to-end test for the in-process MCP server entry (issue #1527).
-
-Proves the whole install method for real, in a throwaway Home Assistant Core
-container: the in-process MCP server entry is installed, its config entry is seeded
-(with a locally-built ha-mcp wheel as the pip spec), HA schedules the background
-bring-up which runtime-installs the server package, starts the FastMCP server on
-its worker thread, and registers the ingress webhook. The test then drives the
-real MCP protocol over ``POST /api/webhook/<id>`` — ``initialize`` → ``tools/list``
-→ one read-only tool call — asserting a Streamable-HTTP response parses and the
-full tool inventory is present.
-
-Also proves the conversation-agent LLM API (#1745) for real: the bring-up
-registered it inside HA (log assertion), and the transport half of the client
-stack ``llm_api.py`` uses — mcp SDK streamable-HTTP session, ``initialize``
-instructions, the full ``tools/list`` catalog, one read-only call, and the
-per-tool exposure stamps — works against the real server. The CONVERSION half
-is not provable from here: this process runs the test host's schema library,
-not the one Home Assistant resolved, and Core re-emits every converted schema
-before a conversation turn sees it. That proof lives in
-``test_llm_api_in_ha.py``, which runs the component's own client path inside
-Home Assistant's interpreter (#2361).
-
-This uses a DEDICATED, module-scoped container (not the shared session one): the
-always-on server would otherwise runtime-install the whole fastmcp tree and run a
-server thread in every e2e session. It only runs on the testcontainer backend and
-is skipped when Docker is unavailable or the HAOS backend is selected.
-
-Strategy notes:
-- The pip spec is a ``file://`` URL to a wheel built from the local checkout by
-  ``uv build --wheel`` and copied into the bind-mounted ``/config``; its
-  DEPENDENCIES (fastmcp etc.) still resolve from PyPI under HA's constraints file
-  — which is exactly the cryptography/py-version compatibility this proves.
-- First bring-up runtime-installs that dependency tree, so readiness is polled
-  with a generous timeout (minutes).
-- The entry-driven pip path and every unit of the webhook / manager / flow logic
-  are covered hermetically in tests/src/unit/test_{embedded_server,mcp_webhook,
-  embedded_setup,config_flow,ha_mcp_server_entry}.py; this test is
-  the real-container proof of the mechanism end to end.
-"""
+"""Start the bundled server and exercise its webhook and LLM API inside Core."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import json
+import os
 import shutil
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -62,8 +24,8 @@ from ...utilities.wait_helpers import wait_for_condition
 # ``not_on_embedded``: this test boots its OWN dedicated in-process MCP server container to
 # prove the install method end to end. The embedded backend (E2E_BACKEND=embedded)
 # already exercises that exact path as its session backend for every test in the
-# suite, so running this here would redundantly repeat a full container boot + pip
-# install. It keeps running on the plain container lane (where the session server
+# suite, so running this here would redundantly repeat a full container boot.
+# It keeps running on the plain container lane (where the session server
 # is in-process, not the embedded integration), which is its real home.
 pytestmark = [
     pytest.mark.slow,
@@ -88,47 +50,13 @@ _SERVER_PORT = 9584
 # _conftest_embedded's _EMBEDDED_SERVER_CONFIG_SUBDIR.
 _SERVER_CONFIG_SUBDIR = ".ha_mcp"
 
-# The whole fastmcp dependency tree is runtime-installed on first bring-up.
+# Wait for the bundled server and its webhook to become ready.
 _READY_TIMEOUT_S = 600
 _READY_POLL_S = 5
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 _INITIAL_STATE = _REPO_ROOT / "tests" / "initial_test_state"
 _INTEGRATION_SRC = _REPO_ROOT / "custom_components" / "ha_mcp_tools"
-
-# Run INSIDE the live HA container (a separate ``python3`` process, so HA itself
-# is never touched) to prove _safe_invalidate_caches() recovers from the
-# Python-3.14 setuptools editable-finder KeyError (#1891/#1985) on the REAL
-# component code + container interpreter. The crash needs a stale editable
-# placeholder the container does not have, so we inject a meta-path finder that raises the
-# exact KeyError while the stale placeholder is cached (what CPython 3.14's
-# PathFinder `del` trips on). With the fix, the helper prunes the placeholder and
-# the retry succeeds; revert the fix and the KeyError propagates → exit != 0.
-_INVALIDATE_RECOVERY_PROBE = """
-import sys
-sys.path.insert(0, "/config")
-from custom_components.ha_mcp_tools.embedded_server import _safe_invalidate_caches
-
-PLACEHOLDER = "__editable__.homeassistant-2026.7.2.finder.__path_hook__"
-
-
-class _EditableFinderKeyErrorSim:
-    def find_spec(self, fullname, path=None, target=None):
-        return None
-
-    def invalidate_caches(self):
-        if PLACEHOLDER in sys.path_importer_cache:
-            raise KeyError(PLACEHOLDER)
-
-
-sys.path_importer_cache[PLACEHOLDER] = None
-sys.meta_path.insert(0, _EditableFinderKeyErrorSim())
-
-_safe_invalidate_caches()
-
-assert PLACEHOLDER not in sys.path_importer_cache, "stale placeholder not pruned"
-print("RECOVERY_OK")
-"""
 
 
 def _docker_available() -> bool:
@@ -141,37 +69,14 @@ def _docker_available() -> bool:
         return False
 
 
-def _build_wheel(dest_dir: Path) -> Path:
-    """Build a ha-mcp wheel from the local checkout into ``dest_dir`` via ``uv build``.
-
-    Uses ``uv build``, NOT ``sys.executable -m pip wheel``: the E2E lanes run under
-    ``uv run pytest`` in a uv-created venv that ships no ``pip``, so ``python -m pip
-    wheel`` exits non-zero — which used to make this test green-by-SKIP on every CI
-    run (its wheel path never actually executed). ``uv`` is always on PATH (setup-uv)
-    and builds in an isolated env without needing pip in the venv, matching
-    _conftest_embedded._build_embedded_server_wheel.
-    """
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["uv", "build", "--wheel", "--out-dir", str(dest_dir), str(_REPO_ROOT)],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    wheels = list(dest_dir.glob("ha_mcp-*.whl"))
-    if not wheels:
-        raise AssertionError(f"no ha_mcp wheel built in {dest_dir}")
-    return wheels[0]
-
-
-def _seed_config(config_path: Path, wheel_name: str) -> None:
+def _seed_config(config_path: Path, *, server_disabled: bool = False) -> None:
     """Install the integration + seed a config entry into a fresh config dir."""
     shutil.copytree(_INITIAL_STATE, config_path, dirs_exist_ok=True)
 
     dest = config_path / "custom_components" / _DOMAIN
     dest.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(_INTEGRATION_SRC, dest, dirs_exist_ok=True)
+    component = os.environ.get("HA_MCP_TEST_COMPONENT") or _INTEGRATION_SRC
+    shutil.copytree(component, dest, dirs_exist_ok=True)
 
     storage_file = config_path / ".storage" / "core.config_entries"
     data = json.loads(storage_file.read_text())
@@ -186,16 +91,13 @@ def _seed_config(config_path: Path, wheel_name: str) -> None:
                 # The component no longer provisions an administrator (#2427).
                 "admin_token": TEST_TOKEN,
             },
-            "disabled_by": None,
+            "disabled_by": "user" if server_disabled else None,
             "discovery_keys": {},
             "domain": _DOMAIN,
             "entry_id": _ENTRY_ID,
-            # 2: past the one-time migration that clears pip_spec.
             "minor_version": 2,
             "modified_at": "2025-09-07T23:56:28.040747+00:00",
             "options": {
-                # file:// wheel + PyPI-resolved deps under HA's constraints file.
-                "pip_spec": f"ha-mcp @ file:///config/{wheel_name}",
                 "server_port": _SERVER_PORT,
                 "bind_host": "127.0.0.1",
                 "webhook_auth": "none",
@@ -300,33 +202,17 @@ def embedded_ha():
     """Boot a dedicated HA container running the in-process MCP server entry.
 
     Yields ``(base_url, session_id, config_path, container)`` once the in-process
-    MCP server has installed itself, started, and registered its ingress webhook.
+    MCP server has started and registered its ingress webhook.
     ``config_path`` is the bind-mounted /config dir — the LLM-API test reads
     ``home-assistant.log`` from it to prove the registration ran inside HA.
-    ``container`` is the testcontainers handle — the invalidate-caches recovery
-    test ``exec_run``s an in-container probe through it.
     """
     if not _docker_available():
         pytest.skip("Docker is not available for the embedded-server e2e")
 
     from testcontainers.core.container import DockerContainer
 
-    wheel_dir = Path(tempfile.mkdtemp(prefix="ha_mcp_wheel_"))
-    try:
-        wheel = _build_wheel(wheel_dir)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as err:
-        # FAIL, don't skip: a wheel that can't be built is a real problem this
-        # test exists to catch. Skipping here is exactly what hid the pip-less
-        # venv bug (green-by-skip on every CI run). Surface the build stderr so
-        # the failure is actionable.
-        stderr = (getattr(err, "stderr", "") or "").strip()
-        pytest.fail(f"could not build the ha-mcp wheel: {err}\nstderr:\n{stderr}")
-    except AssertionError as err:
-        pytest.fail(str(err))
-
     config_path = Path(tempfile.mkdtemp(prefix="ha_mcp_server_e2e_"))
-    shutil.copy2(wheel, config_path / wheel.name)
-    _seed_config(config_path, wheel.name)
+    _seed_config(config_path)
 
     container = (
         DockerContainer(HA_TEST_IMAGE)
@@ -343,9 +229,9 @@ def embedded_ha():
 
         _wait_http_ok(f"{base_url}/api/", headers, timeout=120)
 
-        # Poll until the bring-up (runtime pip install of the fastmcp tree, then
-        # server start + webhook registration) completes and MCP initialize
-        # returns a valid JSON-RPC result.
+        # Poll until the bring-up (loading the bundled server, then server
+        # start + webhook registration) completes and MCP initialize returns a
+        # valid JSON-RPC result.
         deadline = time.monotonic() + _READY_TIMEOUT_S
         session_id: str | None = None
         ready = False
@@ -407,40 +293,6 @@ class TestEmbeddedServerEndToEnd:
         assert "result" in parsed, parsed
         # The tool ran against the real HA instance and returned content.
         assert parsed["result"].get("content"), parsed
-
-    def test_invalidate_caches_recovers_from_editable_finder_keyerror(
-        self, embedded_ha
-    ):
-        """_safe_invalidate_caches() recovers from the 3.14 editable-finder
-        KeyError on the REAL component code + container interpreter (#1891/#1985).
-
-        The reaching-ready ``embedded_ha`` fixture already proves the happy path
-        (bring-up runs ``installed_ha_mcp_version`` → ``_safe_invalidate_caches``
-        without crashing). This drives the FAILURE path: a ``python3`` process in
-        the same container injects the exact KeyError and asserts the helper
-        prunes the stale entry and the retry completes. Reverting the fix makes
-        the probe exit non-zero.
-
-        NOTE (skip-ceiling coupling): like its siblings this module is
-        ``container_only`` + ``not_on_embedded`` (see the file-level
-        ``pytestmark``), so this test is SKIPPED on the haos, haos_inaddon,
-        haos_embedded, and embedded lanes and RUNS only on the container lane.
-        Each such skip counts toward ``SKIP_CEILING_PER_LANE`` in
-        tests/src/e2e/basic/test_backend_dispatch_smoke.py — adding this test
-        tripped ``test_session_skipped_count_below_ceiling`` until those four
-        ceilings were bumped by 1. Any future marker-gated test added here will
-        trip that guard the same way until its ceilings are bumped.
-        """
-        _base_url, _session_id, _config, container = embedded_ha
-        result = container.get_wrapped_container().exec_run(
-            ["python3", "-c", _INVALIDATE_RECOVERY_PROBE]
-        )
-        output = (result.output or b"").decode("utf-8", "replace")
-        assert result.exit_code == 0, (
-            "in-container _safe_invalidate_caches() did not recover from the "
-            f"injected editable-finder KeyError (exit {result.exit_code}):\n{output}"
-        )
-        assert "RECOVERY_OK" in output, output
 
     def test_llm_api_registered_inside_ha(self, embedded_ha):
         """The bring-up registered the toolset as an LLM API in the REAL HA.
@@ -561,9 +413,8 @@ class TestEmbeddedServerEndToEnd:
         MCP ``initialize`` succeeded, which is past server start and so past
         the lifespan.
 
-        NOTE (skip-ceiling coupling): see
-        ``test_invalidate_caches_recovers_from_editable_finder_keyerror``
-        above — this module is ``container_only`` + ``not_on_embedded``, so
+        NOTE (skip-ceiling coupling): this module is ``container_only`` +
+        ``not_on_embedded``, so
         adding a test here bumps the haos, haos_inaddon, haos_embedded and
         embedded ceilings in
         tests/src/e2e/basic/test_backend_dispatch_smoke.py by one.

@@ -49,6 +49,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          submodules: true
           # Full history: the dev version number is the commit count.
           fetch-depth: 0
 
@@ -73,13 +74,27 @@ jobs:
           echo "Dev version: $DEV_VERSION (sha: $SHORT_SHA)"
           echo "$DEV_VERSION" > dev-version.txt
 
-      # The mirror sync pins the component pre-release to exactly this build, so it
-      # reads the number from here rather than recomputing it.
+      - name: Build and verify the stamped Marketplace component
+        env:
+          VERSION: ${{ steps.version.outputs.dev_version }}
+        run: |
+          gen=(uv run --no-project --python 3.14 --with packaging --with pyyaml python scripts/bundle_component.py --check --archives)
+          uv version --no-sync "$VERSION"
+          python3 scripts/stamp_component_version.py --component-dir custom_components/ha_mcp_tools \
+            --version "${VERSION%.dev*}" --pin "$VERSION"
+          "${gen[@]}" build
+          "${gen[@]}" verify --zip ha_mcp_tools.zip
+
+      # Both Marketplace pre-releases ship this ZIP.
       - name: Hand the dev version to the mirror sync
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dev-version
-          path: dev-version.txt
+          path: |
+            dev-version.txt
+            ha_mcp_tools.zip
+            pyproject.toml
+            uv.lock
           retention-days: 7
 
   publish-pypi-dev:
@@ -174,9 +189,7 @@ jobs:
 
   create-prerelease:
     name: Create GitHub pre-release
-    # The Marketplace installs this tag, and Home Assistant then installs its pin from
-    # PyPI: only master's build is the dev pre-release (a branch dispatch
-    # computes master's number), and only once PyPI serves it.
+    # Publish the component built from the same master commit as the standalone distribution.
     needs: [prepare, publish-pypi-dev]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -190,37 +203,28 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # The Marketplace installs a pre-release from the commit its tag names, so that
-      # commit must carry the component stamped with this build's version and
-      # its ha-mcp-dev pin (#2763). The stamp goes on a commit of its own that
-      # only the tag references; master is untouched.
+      # The Marketplace installs a pre-release from the ZIP attached below and
+      # reads hacs.json and manifest.json from the commit its tag names, so that
+      # commit carries the same stamp as the ZIP (#2763). The stamp goes on a
+      # commit of its own that only the tag references; master is untouched.
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
-      - name: Wait for the build on PyPI
-        env:
-          VERSION: ${{ needs.prepare.outputs.dev_version }}
-        run: |
-          for _ in $(seq 1 60); do
-            if curl -fsS -o /dev/null "https://pypi.org/pypi/ha-mcp-dev/${VERSION}/json"; then
-              echo "PyPI serves ha-mcp-dev ${VERSION}"
-              exit 0
-            fi
-            sleep 30
-          done
-          echo "::error::PyPI never served ha-mcp-dev ${VERSION}; not tagging a component that pins it."
-          exit 1
-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dev-version
+          path: ${{ runner.temp }}/dev-version
       - name: Stamp the component for this build
         env:
           VERSION: ${{ needs.prepare.outputs.dev_version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp "$RUNNER_TEMP"/dev-version/{pyproject.toml,uv.lock} .
           python3 scripts/stamp_component_version.py \
             --component-dir custom_components/ha_mcp_tools \
-            --version "${VERSION%.dev*}" --pin "$VERSION" --dist ha-mcp-dev
+            --version "${VERSION%.dev*}" --pin "$VERSION"
           git commit --quiet -am "chore(internal): stamp the component for dev build ${VERSION} [skip ci]"
 
       - name: Create pre-release
@@ -245,9 +249,9 @@ jobs:
 
           **PyPI (dev channel):** \`pip install ha-mcp-dev\`
 
-          While ha-mcp follows a Home Assistant beta, installing this build on
-          stable Home Assistant can leave the in-process server failing every
-          request: restart Home Assistant once more.
+          While a Home Assistant beta is out, this build follows the beta and
+          may not work on stable Home Assistant. If it misbehaves there, go
+          back to an earlier HA-MCP version or join the Home Assistant beta.
           EOF
 
           # Delete old pre-release with same tag if exists
@@ -262,7 +266,8 @@ jobs:
             --verify-tag \
             --title "Dev Build $VERSION" \
             --notes-file release_notes.md \
-            --prerelease
+            --prerelease \
+            "$RUNNER_TEMP/dev-version/ha_mcp_tools.zip"
 
           echo "✓ Created pre-release $TAG"
 
