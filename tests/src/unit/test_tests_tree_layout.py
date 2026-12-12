@@ -179,8 +179,11 @@ FOLDER_PREFIXES = {
     "dashboard": ("test_dashboard_", "test_card_", "test_custom_card_"),
     "helpers": ("test_helper_", "test_remove_helper"),
     "integrations": (
+        "test_component_integration_",
         "test_flow_step_",
+        "test_integration_",
         "test_options_restore_",
+        "test_rest_client_get_config_entry",
         "test_tools_integrations_",
     ),
     "redaction": ("test_redaction",),

@@ -14,8 +14,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from ._component_core import ws_result
-from ._knx_core import set_up_knx
+from .._component_core import ws_result
+from .._knx_core import set_up_knx
 
 
 async def _listing(component_ws: Any, domain: str) -> list[dict[str, Any]]:
