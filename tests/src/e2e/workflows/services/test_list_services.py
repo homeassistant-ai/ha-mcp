@@ -575,15 +575,12 @@ async def test_service_discovery_integration(mcp_client):
 
 async def _bridge_catalog(mcp_client, arguments: dict) -> dict | None:
     """The catalog's response, or None after checking the refusal without the component."""
-    if not component_surface_available():
-        async with MCPAssertions(mcp_client) as mcp:
-            failure = await mcp.call_tool_failure("ha_list_services", arguments)
-        assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-        return None
-    return assert_mcp_success(
-        await mcp_client.call_tool("ha_list_services", arguments),
-        f"list {arguments['catalog']}",
-    )
+    async with MCPAssertions(mcp_client) as mcp:
+        if component_surface_available():
+            return await mcp.call_tool_success("ha_list_services", arguments)
+        failure = await mcp.call_tool_failure("ha_list_services", arguments)
+    assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    return None
 
 
 @pytest.mark.component_topology
