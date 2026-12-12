@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Bu qeyd artıq quraşdırılıb.",
+      "bundle_storage_unavailable": "HA-MCP daxil edilmiş fayllarını aça bilmədi ({detail}). Home Assistant-ın müvəqqəti yaddaşında və konfiqurasiya qovluğundakı `.cache/ha_mcp_tools` daxilində yer boşaldın və ya yazma iczasını bərpa edin, sonra Home Assistant-ı yenidən başladın.",
+      "bundle_unavailable": "HA-MCP daxil edilmiş fayllarını yükləyə bilmədi ({detail}). Marketplace-dən quraşdırılmış HA-MCP versiyasını yenidən yükləyin, sonra Home Assistant-ı yenidən başladın.",
       "unsupported_home_assistant": "Proses daxilində işləyən HA-MCP Server üçün Home Assistant versiyası {required} və ya daha yeni olmalıdır, lakin bu quraşdırmada {installed} versiyası işləyir. Bu komponentin HA-MCP File & YAML Tools qeydindən tətbiq (əlavə) və ya Docker konteyneri kimi işləyən xarici ha-mcp serveri ilə yenə də istifadə edə bilərsiniz."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Köhnə OAuth: fərdi müştəri ID-si (istəyə bağlı)",
           "oauth_client_secret_override": "Köhnə OAuth: fərdi müştəri gizli açarı (istəyə bağlı)",
           "oauth_regenerate": "Köhnə OAuth: müştəri ID-sini/gizli açarını indi yenidən yarat",
-          "pip_spec": "Proqramçı: ha-mcp paketini əvəz etmə",
           "server_url": "Home Assistant URL-i (qabaqcıl)",
           "external_url": "Xarici URL (istəyə bağlı)",
           "webhook_id_override": "Fərdi webhook gizli açarı (istəyə bağlı)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Köhnə OAuth üçün avtomatik yaradılmış müştəri ID-sini əvəz edir. Mövcud ID-ni saxlamaq üçün boş buraxın. Yalnız doğrulama rejimi köhnə OAuth olduqda istifadə olunur.",
           "oauth_client_secret_override": "Köhnə OAuth üçün avtomatik yaradılmış müştəri gizli açarını əvəz edir. Mövcud açarı saxlamaq üçün boş buraxın. Yalnız doğrulama rejimi köhnə OAuth olduqda istifadə olunur.",
           "oauth_regenerate": "Birdəfəlik əməliyyat: köhnə OAuth rejimi üçün yeni müştəri ID-si və gizli açar yaradır. Yalnız düzəliş bildirişinin tələb etdiyi kimi Home Assistant yenidən başladıldıqdan sonra qüvvəyə minir - siz yenidən başladanadək əvvəlki müştəri ID-si və gizli açar işləməyə davam edir, yeniləri isə işləmir. Həmçinin yuxarıdakı iki əvəzləmə sahəsini təmizləyir.",
-          "pip_spec": "Bu komponent buraxılışının quraşdırdığı ha-mcp serverini işə salmaq üçün boş buraxın. Yalnız müəyyən ha-mcp qurulumunu (versiya pini, pull-request tarball-ı və ya wheel URL-i) sınaqdan keçirmək üçündür; Home Assistant-ı yenidən başlatmadan serveri yenidən yükləməklə tətbiq olunur. Cütləşdirilmiş serverə qayıtmaq üçün onu təmizləyin.",
           "server_url": "Proses daxilindəki serverin sizin Home Assistant quraşdırmanızla əlaqə yaratmaq üçün istifadə etdiyi URL (adətən bu quraşdırmanın özü). Onu bu quraşdırmanın port və SSL parametrlərindən müəyyən etmək üçün boş buraxın; yalnız serverə fərqli marşrut lazım olduqda dəyər daxil edin.",
           "external_url": "Əsas əlaqə URL-i kimi göstərilir - Home Assistant sizin domeniniz və ya əks proksi arxasında olduqda bundan istifadə edin. Protokol sxemi daxil olmaqla tam əsas ünvanı daxil edin. Ünvan birbaşa Home Assistant-a yönəlməlidir - brauzerdə açıldıqda HA giriş səhifəniz görünməlidir - və :8123 kimi port (və ya hər hansı digər port) göstərilməməlidir, əks halda uzaqdakı MCP müştəriləri onunla əlaqə yarada bilməyəcək. Nabu Casa / lokal ünvanın avtomatik istifadə olunması üçün boş buraxın.",
           "webhook_id_override": "Əlaqə URL-indəki (/api/webhook/...) təsadüfi webhook gizli açarını əvəz edir. URL giriş məlumatıdır - uzun və təxmin edilməsi çətin olan dəyərdən istifadə edin. Mövcud dəyəri saxlamaq üçün boş buraxın.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "Proses daxilindəki HA-MCP server paketini quraşdırmaq mümkün olmadı",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "HA-MCP serverini yenidən quraşdırın",
-            "description": "HA-MCP proses daxilindəki serverini quraşdırmaq və ya işə salmaq mümkün olmadı:\n\n{detail}\n\nHome Assistant-ı yenidən başlatmaq üçün təqdim edin; server paketi işə düşməzdən əvvəl, versiyası artıq ona uyğun gəlməyən hər hansı Asılılıq ilə birlikdə yenidən quraşdırılır. Yuxarıdakı mesaj həmin paketlərdən birini dəyişdirən başqa bir inteqrasiyanın adını çəkirsə, əvvəlcə həmin inteqrasiyanı yeniləyin və ya silin: əks halda Home Assistant növbəti dəfə işə düşəndə onun versiyasını geri qaytaracaq. Əgər HA-MCP Server seçimlərində **ha-mcp package (advanced)** təyin etmisinizsə, əvvəlcə həmin dəyəri yoxlayın: quraşdırıla bilməyən paketin yenidən quraşdırılması eyni şəkildə uğursuz olur."
-          }
-        },
-        "abort": {
-          "entry_removed": "HA-MCP Server qeydi artıq mövcud deyil.",
-          "externally_managed": "Home Assistant skip_pip ilə işə salınıb, ona görə də o, Python paketlərini quraşdırmır. Sisteminizin paket meneceri ilə ha-mcp paketini yenidən quraşdırın, sonra inteqrasiyanı yenidən yükləyin."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Home Assistant asılılığı HA-MCP serveri ilə ziddiyyət təşkil edir",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "HA-MCP inteqrasiyasını yeniləyin",
-      "description": "Quraşdırılmış ha-mcp serveri HA-MCP inteqrasiyasının {required} və ya daha yeni versiyasını tələb edir, lakin sizdə {installed} quraşdırılıb. İnteqrasiyanı Tənzimləmələr > Sistem > Yeniləmələr bölməsindən yeniləyin (əgər hələ heç bir yeniləmə görünmürsə, Marketplace-də HA-MCP inteqrasiyasını açın və 'Məlumatı yenilə' düyməsindən istifadə edin) və Home Assistant-ı yenidən başladın. Bu müddət ərzində server işləməyə davam edəcək, lakin inteqrasiya yenilənənə qədər bəzi yeni xüsusiyyətlər işləməyə bilər."
+    "server_override_removed": {
+      "title": "HA-MCP saxlanılan server paketi əvəzləməsini silib",
+      "description": "HA-MCP serveri artıq komponentin daxilində gəlir, ona görə də hər bir komponent versiyası öz serverini işlədir və başqa server qurucusunu artıq quraşdırmaq mümkün deyil. HA-MCP Server qeydində saxlanılan paket əvəzləməsi silindi. Server artıq bu komponent versiyasının daşıdığı {version} versiyasını işlədir."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP daxil edilmiş fayllarını yükləyə bilmədi",
+      "description": "```\n{detail}\n```\n\nMarketplace-dən quraşdırılmış HA-MCP versiyasını yenidən yükləyin, sonra Home Assistant-ı yenidən başladın."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP daxil edilmiş fayllarını aça bilmədi",
+      "description": "```\n{detail}\n```\n\nHA-MCP fayllarını Home Assistant-ın müvəqqəti yaddaşına və konfiqurasiya qovluğundakı `.cache/ha_mcp_tools` daxilinə açır. Orada yer boşaldın və ya yazma iczasını bərpa edin, sonra Home Assistant-ı yenidən başladın."
     },
     "legacy_oauth_restart": {
       "title": "Köhnə OAuth parametrlərini tətbiq etmək üçün Home Assistant-ı yenidən başlat",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Beta/qabaqcıl fayl və YAML alətləri modulu (istəyə bağlı): Quraşdırılıb",
     "tools_module_not_installed": "Beta/qabaqcıl fayl və YAML alətləri modulu (istəyə bağlı): Quraşdırılmayıb — əlavə etmək üçün bu inteqrasiyanın səhifəsində \"Add entry\" düyməsinə basın və \"HA-MCP File & YAML Tools\" seçin",
     "tools_module_not_loaded": "Beta/qabaqcıl fayl və YAML alətləri modulu (istəyə bağlı): Quraşdırılıb, lakin yüklənməyib — bu inteqrasiyanın səhifəsində \"HA-MCP File & YAML Tools\" qeydini aktivləşdirin və ya yenidən yükləyin",
-    "version_line": "Komponent {component_version} - Server ha-mcp {server_version} ({source})",
-    "server_source_paired": "bu komponent buraxılışı ilə quraşdırılıb",
-    "server_source_override": "pip tələbi ləğvetməsi",
-    "version_not_installed": "hələ quraşdırılmayıb",
-    "version_unknown": "naməlum"
+    "component_version_line": "Komponent {component_version}"
   },
   "entity": {
     "switch": {

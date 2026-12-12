@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Ova stavka je već podešena.",
+      "bundle_storage_unavailable": "HA-MCP nije mogao da raspakuje svoje upakovane datoteke ({detail}). Oslobodite prostor ili vratite pristup pisanju u privremenom skladištu Home Assistant-a i u `.cache/ha_mcp_tools` u konfiguracionom direktorijumu, a zatim ponovo pokrenite Home Assistant.",
+      "bundle_unavailable": "HA-MCP nije mogao da učita svoje upakovane datoteke ({detail}). Ponovo preuzmite instaliranu HA-MCP verziju sa prodavnice Marketplace, a zatim ponovo pokrenite Home Assistant.",
       "unsupported_home_assistant": "Ugrađeni HA-MCP Server zahteva Home Assistant {required} ili noviji, ali ova instanca koristi {installed}. I dalje možete koristiti stavku HA-MCP Alati za datoteke i YAML ove komponente sa eksternim ha-mcp serverom koji radi kao app (add-on) ili Docker kontejner."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Stari OAuth: prilagođeni Client ID (opciono)",
           "oauth_client_secret_override": "Stari OAuth: prilagođeni Client Secret (opciono)",
           "oauth_regenerate": "Stari OAuth: ponovo generiši Client ID/Secret sada",
-          "pip_spec": "Programer: zamena ha-mcp paketa",
           "server_url": "Home Assistant URL (napredno)",
           "external_url": "Spoljni URL (opciono)",
           "webhook_id_override": "Prilagođena tajna webhook-a (opciono)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Zamenjuje automatski generisani stari OAuth Client ID. Ostavite prazno da zadržite trenutni. Koristi se samo dok je Režim autentifikacije podešen na stari OAuth.",
           "oauth_client_secret_override": "Zamenjuje automatski generisani stari OAuth Client Secret. Ostavite prazno da zadržite trenutni. Koristi se samo dok je Režim autentifikacije podešen na stari OAuth.",
           "oauth_regenerate": "Jednokratna radnja: kreira novi Client ID i Secret za stari OAuth režim. Stupa na snagu tek nakon ponovnog pokretanja Home Assistant-a koje zahteva obaveštenje za popravku — dok ne restartujete, prethodni Client ID i Secret nastavljaju da rade, a novi ne rade. Takođe briše dva polja za zamenu iznad.",
-          "pip_spec": "Ostavite prazno da pokrenete ha-mcp server koji je instaliralo ovo izdanje komponente. Samo za testiranje određene verzije ha-mcp-a (fiksna verzija, pull-request arhiva ili wheel URL); primenjuje se ponovnim učitavanjem servera, bez restartovanja Home Assistant-a. Obrišite polje da se vratite na upareni server.",
           "server_url": "URL koji ugrađeni server koristi za pristup vašem Home Assistant-u (obično ovoj istoj instanci). Ostavite prazno da se izvede iz porta i SSL podešavanja ove instance; unesite vrednost samo kada je serveru potrebna drugačija ruta.",
           "external_url": "Prikazuje se kao primarni URL za povezivanje — koristite ovo kada se Home Assistant nalazi iza vašeg domena ili obrnutog proksija (reverse proxy). Unesite punu osnovnu adresu uključujući šemu. Mora da pokazuje direktno na Home Assistant — otvaranje u pregledaču treba da vodi na vašu HA stranicu za prijavu — i ne sme da sadrži port kao što je :8123 (niti bilo koji drugi port), inače udaljeni MCP klijenti neće moći da mu pristupe. Ostavite prazno da se automatski koristi Nabu Casa / lokalna adresa.",
           "webhook_id_override": "Zamenjuje nasumičnu tajnu webhook-a u URL-u za povezivanje (/api/webhook/...). URL je kredencijal — koristite dugačku vrednost koju je teško pogoditi. Ostavite prazno da zadržite trenutnu.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "Instalacija paketa ugrađenog HA-MCP servera nije uspela",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Ponovo instalirajte HA-MCP server",
-            "description": "Ugrađeni HA-MCP server nije mogao biti instaliran ili pokrenut:\n\n{detail}\n\nPotvrdite da biste ponovo pokrenuli Home Assistant; paket servera će biti ponovo instaliran pre pokretanja servera, zajedno sa svim zavisnostima čija verzija više ne odgovara. Ako poruka iznad navodi neku drugu integraciju koja je promenila jedan od tih paketa, prvo ažurirajte ili uklonite tu integraciju: u suprotnom će Home Assistant vratiti njenu verziju pri sledećem pokretanju. Ako ste u opcijama za HA-MCP Server podesili **ha-mcp paket (napredno)**, prvo proverite tu vrednost: ponovna instalacija paketa koji ne može biti instaliran ponovo će biti neuspešna na isti način."
-          }
-        },
-        "abort": {
-          "entry_removed": "Stavka HA-MCP Server više ne postoji.",
-          "externally_managed": "Home Assistant je pokrenut sa opcijom skip_pip, pa ne instalira Python pakete. Ponovo instalirajte ha-mcp paket pomoću menadžera paketa vašeg sistema, a zatim ponovo učitajte integraciju."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Zavisnost Home Assistant-a je u konfliktu sa HA-MCP serverom",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "Ažurirajte HA-MCP integraciju",
-      "description": "Instalirani ha-mcp server zahteva HA-MCP integraciju {required} ili noviju, dok je trenutno instalirana {installed}. Ažurirajte integraciju sa opcije Settings > System > Updates (ako se ažuriranje još uvek ne prikazuje, otvorite HA-MCP integraciju u Marketplace-u i koristite 'Refresh information') i ponovo pokrenite Home Assistant. Server u međuvremenu nastavlja da radi, ali neke novije funkcije možda neće raditi dok se integracija ne ažurira."
+    "server_override_removed": {
+      "title": "HA-MCP je uklonio sačuvano prepisivanje serverskog paketa",
+      "description": "HA-MCP server se sada isporučuje unutar komponente, tako da svaka verzija komponente pokreće sopstveni server i drugačija verzija servera se više ne može instalirati. Prepisivanje paketa sačuvano na unosu za HA-MCP server je uklonjeno. Server sada pokreće verziju {version}, onu koju ova verzija komponente sadrži."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP nije mogao da učita svoje upakovane datoteke",
+      "description": "```\n{detail}\n```\n\nPonovo preuzmite instaliranu HA-MCP verziju sa prodavnice Marketplace, a zatim ponovo pokrenite Home Assistant."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP nije mogao da raspakuje svoje upakovane datoteke",
+      "description": "```\n{detail}\n```\n\nHA-MCP raspakuje svoje datoteke u privremeno skladište Home Assistant-a i u `.cache/ha_mcp_tools` u konfiguracionom direktorijumu. Oslobodite prostor ili vratite pristup pisanju tamo, a zatim ponovo pokrenite Home Assistant."
     },
     "legacy_oauth_restart": {
       "title": "Ponovo pokrenite Home Assistant da biste primenili stara OAuth podešavanja",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Beta/napredni modul alata za datoteke i YAML (opciono): Instaliran",
     "tools_module_not_installed": "Beta/napredni modul alata za datoteke i YAML (opciono): Nije instaliran — pritisnite \"Dodaj stavku\" na stranici ove integracije i izaberite \"HA-MCP File & YAML Tools\" da biste ga dodali",
     "tools_module_not_loaded": "Beta/napredni modul alata za datoteke i YAML (opciono): Instaliran, ali nije učitan — omogućite ili ponovo učitajte stavku \"HA-MCP File & YAML Tools\" na stranici ove integracije",
-    "version_line": "Komponenta {component_version} - Server ha-mcp {server_version} ({source})",
-    "server_source_paired": "instaliran sa ovim izdanjem komponente",
-    "server_source_override": "zamena pip zahteva",
-    "version_not_installed": "još nije instaliran",
-    "version_unknown": "nepoznato"
+    "component_version_line": "Komponenta {component_version}"
   },
   "entity": {
     "switch": {
