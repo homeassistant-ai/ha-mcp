@@ -342,6 +342,21 @@ def test_base_check_rejects_a_listed_file_that_grew_while_moving(
     )
 
 
+def test_base_check_rejects_a_new_file_over_the_limit(
+    temp_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fast Checks runs only the base check. A new oversized file it let
+    through would merge, and the post-merge sync would then fail on master."""
+    _stage(temp_repo, "small.py", 10)
+    commit(temp_repo)
+    _stage(temp_repo, "big.py", LIMIT + 1)
+
+    assert ratchet.main(["--base", "HEAD"], repo_root=temp_repo) == 1
+    assert f"big.py: {LIMIT + 1} lines is over the {LIMIT}-line limit" in (
+        capsys.readouterr().err
+    )
+
+
 def test_base_check_rejects_a_nan_entry(temp_repo: Path) -> None:
     """Every comparison with NaN is false, so a NaN entry would let its file
     grow past the base check and the hook's check alike."""

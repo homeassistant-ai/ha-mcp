@@ -16,7 +16,8 @@ growth: split the file instead.
 pre-commit hook runs it with ``--staged`` to measure the staged content.
 The baseline is a plain file, so CI also runs ``--base <ref>``: it fails when
 the baseline raises or adds an entry compared with that commit's baseline, or
-when a file grew past the baseline the sync would write from that commit.
+when a file breaks the baseline the sync would write from that commit: a
+listed file that grew, or a file not listed there that is over the limit.
 """
 
 from __future__ import annotations
@@ -306,8 +307,9 @@ def find_growth(baseline: dict[str, int], base: dict[str, int]) -> list[str]:
 
 
 def find_growth_since(repo_root: Path, ref: str) -> list[str]:
-    """Return one message per listed file that grew past the baseline the
-    sync would write from ``ref``.
+    """Return one message per file the baseline the sync would write from
+    ``ref`` does not allow: a listed file that grew past its entry, or a file
+    not listed there that is over the limit.
 
     Until the sync runs after a merge, ``ref``'s baseline can still hold an
     entry above its file. Checking against that entry would let a pull
@@ -320,13 +322,16 @@ def find_growth_since(repo_root: Path, ref: str) -> list[str]:
         lowered_baseline(measure(repo_root, ref=ref), base_baseline, LINE_LIMIT),
         renamed_since(repo_root, ref),
     )
-    return [
+    sizes = measure(repo_root)
+    grown = [
         f"{path}: {lines} lines, but the base branch has it at {synced[path]}, "
         f"and a listed file may not grow ({BASELINE_NAME} can show a higher "
         "figure until sync-ratchet-baselines.yml lowers it). Move code out of it."
-        for path, lines in sorted(measure(repo_root).items())
+        for path, lines in sorted(sizes.items())
         if path in synced and lines > synced[path]
     ]
+    unlisted = {path: lines for path, lines in sizes.items() if path not in synced}
+    return grown + find_violations(unlisted, {}, LINE_LIMIT)
 
 
 def parse_args(argv: list[str] | None, description: str) -> argparse.Namespace:
