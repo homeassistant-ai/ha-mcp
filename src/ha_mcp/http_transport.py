@@ -56,14 +56,15 @@ class _DiagnosticLogLevel:
     lock: Lock = field(default_factory=Lock)
 
 
+_DIAGNOSTIC_LEVEL = _DiagnosticLogLevel()
+
+
 @contextmanager
 def _diagnostic_logging() -> Iterator[None]:
     """Temporarily enable diagnostic records without changing other loggers."""
-    # Keep ownership on this logger so a retiring worker cannot reset its
-    # replacement's level.
-    state: _DiagnosticLogLevel = vars(logger).setdefault(
-        "_ha_mcp_http_diagnostics_level", _DiagnosticLogLevel()
-    )
+    # The user count keeps a retiring worker from resetting its replacement's
+    # level.
+    state = _DIAGNOSTIC_LEVEL
     with state.lock:
         if state.users == 0:
             state.previous_level = logger.level

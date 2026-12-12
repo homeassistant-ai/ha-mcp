@@ -389,8 +389,8 @@ DATA_ACCESS_LOCK = "access_lock"
 # the unload starts nothing.
 DATA_UNLOADED_ENTRIES = "unloaded_entries"
 # Snapshot of entry.options taken at setup so the update listener reloads only
-# on a genuine options change — the background bring-up persists ids/token/pip
-# spec to entry.data, and those writes must not trigger a self-reload.
+# on a genuine options change — the background bring-up persists ids and the
+# token to entry.data, and those writes must not trigger a self-reload.
 DATA_LAST_OPTIONS = "last_options"
 # Unregister callback for the conversation-agent LLM API (#1745), stored by
 # the bring-up success path and invoked (idempotently) by teardown.

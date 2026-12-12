@@ -516,7 +516,7 @@ jobs:
       - name: Run full E2E suite against the HAOS embedded server
         # HAOS_TEST_MODE=embedded flips conftest.py's HAOS dispatch into the
         # embedded branch: pre-boot it stages the feature-flag override next to
-        # the wheel staging, then the session fixture enables the baked-disabled
+        # the component staging, then the session fixture enables the baked-disabled
         # in-process server entry once, waits for the in-process server's webhook, and
         # mcp_client drives that webhook for the whole suite. external_only tests
         # (out-of-process server unreachable by test-process env/monkeypatch) and

@@ -239,8 +239,8 @@ def _wait_for_embedded_webhook_ready(
 ) -> bool:
     """Poll the embedded server's ingress webhook until MCP ``initialize`` works.
 
-    A valid JSON-RPC ``result`` means the in-process MCP server has installed
-    itself, started its worker thread, and registered the webhook. Returns False
+    A valid JSON-RPC ``result`` means the in-process MCP server has loaded,
+    started its worker thread, and registered the webhook. Returns False
     on timeout so the caller can dump diagnostics and fail with context.
     ``verify=False`` lets the TLS scenario poll the ``https://`` webhook while
     Core runs its trial certificate.

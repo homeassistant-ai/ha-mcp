@@ -403,7 +403,7 @@ async def test_a_build_without_the_mcp_sdk_skips_the_feature_with_a_warning(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The SDK arrives with the runtime-installed server package."""
+    """The feature needs Core's ``mcp`` package; the bundle carries none."""
     monkeypatch.setitem(sys.modules, "mcp.client.session", None)
 
     with caplog.at_level(logging.WARNING):
