@@ -94,10 +94,12 @@ SERVICES_YAML: dict[str, Any] = {
             "core_field": {
                 "description": "Field text for {who}.",
                 "selector": {"text": None},
-            }
+            },
+            "section": {"fields": {"nested": {"description": "Nested for {who}."}}},
         },
     },
     "untitled": {"fields": {"some_key": {"selector": {"text": None}}}},
+    "empty_nested_field": {"fields": {"section": {"fields": {"bad": None}}}},
     "nulls": {
         "description": None,
         "fields": {"field_1": {"description": None, "selector": {"text": None}}},
@@ -338,6 +340,8 @@ async def test_service_level_placeholders_resolve_in_core_text(
     assert service["name"] == "Dynamic for you"
     assert service["description"] == "Dynamic text for you."
     assert service["fields"]["core_field"]["description"] == "Field text for you."
+    nested = service["fields"]["section"]["fields"]["nested"]
+    assert nested["description"] == "Nested for you."
 
 
 async def test_placeholders_are_filled_as_core_fills_them(
@@ -394,6 +398,21 @@ async def test_discarded_field_metadata_is_labelled_incomplete(
     assert "incomplete" in result["warnings"][0]
     assert f"{DRIFT_DOMAIN}.not_a_mapping.fields" in result["warnings"][0]
     assert f"{DRIFT_DOMAIN}.mixed.fields.bad" in result["warnings"][0]
+
+
+async def test_an_empty_nested_field_is_reported_with_placeholders_too(
+    hass: HomeAssistant, list_services: Any
+) -> None:
+    """Core's services.yaml schema accepts a section's field without a value."""
+    hass.services.async_register(
+        DOMAIN, "empty_nested_field", _no_op, description_placeholders=PLACEHOLDERS
+    )
+
+    result = await list_services(domain=DOMAIN, detail_level="full")
+
+    (warning,) = result["warnings"]
+    assert warning.endswith(f"{DOMAIN}.empty_nested_field.fields.bad")
+    assert result["services"][f"{DOMAIN}.dynamic"]["name"] == "Dynamic for you"
 
 
 async def test_shaped_field_metadata_adds_no_incomplete_warning(

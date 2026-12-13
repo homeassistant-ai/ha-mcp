@@ -103,7 +103,11 @@ def _fill_texts(
             filled[key] = substitute_translation_placeholders(text, placeholders)
     if isinstance(fields := filled.get("fields"), Mapping):
         filled["fields"] = {
-            name: _fill_texts(field, placeholders) for name, field in fields.items()
+            # Core accepts a section's field without a value.
+            name: _fill_texts(field, placeholders)
+            if isinstance(field, Mapping)
+            else field
+            for name, field in fields.items()
         }
     return filled
 
