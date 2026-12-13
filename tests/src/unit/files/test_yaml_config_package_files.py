@@ -283,10 +283,14 @@ async def test_a_package_file_holding_a_tag_is_written(
 
 
 async def test_a_file_a_package_includes_deeper_is_refused(
-    hass: HomeAssistant, tool: YamlConfigTools
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The file holds a package's customize section, not a package: a top-level
-    key written there is not read."""
+    key written there is not read, but what the file defines can be edited."""
+    monkeypatch.setattr(backup_settings, "enable_filesystem_tools", True)
     customize = "light.desk:\n  icon: mdi:lamp\n"
     await write_config_files(
         hass,
@@ -305,7 +309,9 @@ async def test_a_file_a_package_includes_deeper_is_refused(
             content=SCRIPT,
         )
 
-    assert "File 'packages/lights.yaml' is not allowed" in str(refused.value)
+    error = error_body(refused)["error"]
+    assert "File 'packages/lights.yaml' is not allowed" in error["message"]
+    assert "use ha_write_file with edits" in str(error)
     assert await _read(hass, "packages/lights.yaml") == customize
 
 

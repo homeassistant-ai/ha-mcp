@@ -114,14 +114,14 @@ def _unsupported_file_suggestions(file: str, custom_path_allowed: Any) -> list[s
     ``custom_path_allowed`` is the component's word on whether its settings UI
     would take the file as a custom path.
     """
+    suggestions = []
     if custom_path_allowed and fnmatch(posixpath.normpath(file), "packages/*.yaml"):
-        return [
-            (
-                "Put the key in configuration.yaml or a package file Home Assistant "
-                "loads, or ask the user to include this file under "
-                "`homeassistant: packages:` first"
-            )
-        ]
+        # The file may still be loaded: a package can include it one level deeper.
+        suggestions.append(
+            "For a new key, use configuration.yaml or a package file Home Assistant "
+            "loads. If no loaded file includes this one, nothing in it takes effect: "
+            "ask the user to include this file under `homeassistant: packages:` first"
+        )
     if not custom_path_allowed:
         rest = (
             "No file tool can change this file: leave anything else in it to the user"
@@ -141,6 +141,7 @@ def _unsupported_file_suggestions(file: str, custom_path_allowed: Any) -> list[s
             "the user to edit it"
         )
     return [
+        *suggestions,
         (
             "For a new item, one Home Assistant stores, such as the UI's items in "
             "automations.yaml, scripts.yaml and scenes.yaml, or a blueprint file, "
