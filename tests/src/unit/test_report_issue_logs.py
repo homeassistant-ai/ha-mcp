@@ -114,53 +114,7 @@ class TestHomeAssistantLog:
 
         log = (await report_issue(core_client))["core_error_log"]
 
-        assert "environment" in log
-
-    @pytest.mark.parametrize(
-        ("logged", "reported"),
-        [
-            pytest.param(
-                "Error handling message: Timeout (timeout) Erika Mustermann from "
-                "172.30.32.2 (Mozilla/5.0)",
-                "Timeout (timeout) [USER] from [IP] (Mozilla/5.0)",
-                id="failed",
-            ),
-            # Core joins several validation errors with line breaks and quotes
-            # the value it was sent.
-            pytest.param(
-                "Error handling message: expected int at 'a'. Got 'Lamp (old) moved from "
-                "attic'\nexpected int at 'b'. Got 'x'\nexpected int at 'c'. Got 'y' (invalid_format) "
-                "Erika Mustermann from 172.30.32.2 (Mozilla/5.0)",
-                "(old) moved from attic'\nexpected int at 'b'. Got 'x'\nexpected int at 'c'. Got 'y' (invalid_format) [USER] from [IP] (Mozilla/5.0)",
-                id="several-errors",
-            ),
-            pytest.param(
-                "Error handling message: Timeout (timeout) Erika Mustermann from fe80::1",
-                "Timeout (timeout) [USER] from ",
-                id="ipv6-without-a-browser",
-            ),
-            pytest.param(
-                "Refusing to allow Erika Mustermann to subscribe to event probe",
-                "Refusing to allow [USER] to subscribe to event probe",
-                id="refused",
-            ),
-        ],
-    )
-    async def test_the_user_core_names_in_the_log_is_redacted(
-        self,
-        write_error_log: Callable[[str], None],
-        core_client: HomeAssistantClient,
-        logged: str,
-        reported: str,
-    ) -> None:
-        """Core names the user of a WebSocket command it fails or refuses; the
-        report is public."""
-        write_error_log(f"2026-12-12 ERROR (MainThread) [core] {logged}\n")
-
-        log = (await report_issue(core_client))["core_error_log"]
-
-        assert "Mustermann" not in log
-        assert reported in log
+        assert log.endswith("\n[Home Assistant writes no log file: environment]")
 
 
 class TestComponentLog:
@@ -192,24 +146,37 @@ class TestComponentLog:
         assert "SERVER_LINE" in log
         assert "Setup failed for 'ha_mcp_tools'" in log
         assert "OTHER_LINE" not in log
+        assert "did not serve the integration log: No ha_mcp_tools component" in log
         for surface in ("formatted_report", "issue_body"):
             assert log in report[surface].split("HA-MCP Component Log", 1)[1]
 
-    async def test_debug_logging_does_not_push_the_error_out(
+    async def test_debug_logging_comes_along_and_does_not_push_the_error_out(
         self,
+        write_error_log: Callable[[str], None],
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        caplog: pytest.LogCaptureFixture,
+        component_core_client: HomeAssistantClient,
     ) -> None:
         """Debug logging is what a reporter is asked to switch on."""
         await set_up_core_logs(hass)
         component = logging.getLogger("custom_components.ha_mcp_tools")
-        caplog.set_level(logging.DEBUG, logger=component.name)
         component.error("THE_ERROR")
-        for number in range(1_000):
-            component.debug("frame %d %s", number, "x" * 100)
+        stamp = "2026-12-12 10:00:00.000+00:00"
+        write_error_log(
+            f"{stamp} ERROR (MainThread) [{component.name}] THE_ERROR\n"
+            + f"{stamp} DEBUG (MainThread) [{component.name}] old {'x' * 100}\n" * 400
+            + f"{stamp} DEBUG (MainThread) [{component.name}] token {JWT}\n"
+            + f"{stamp} DEBUG (MainThread) [{component.name}] NEWEST_DEBUG\n"
+            + f"{stamp} ERROR (MainThread) [homeassistant.core] OTHER_LINE\n"
+        )
 
-        assert "THE_ERROR" in (await report_issue(core_client))["component_log"]
+        log = (await report_issue(component_core_client))["component_log"]
+
+        errors, debug = log.split("[...truncated", 1)
+        assert "THE_ERROR" in errors
+        assert "THE_ERROR" not in debug
+        assert debug.endswith("NEWEST_DEBUG")
+        assert "token [REDACTED" in debug
+        assert "OTHER_LINE" not in log
 
     async def test_a_long_component_log_keeps_its_newest_entries(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -261,7 +228,8 @@ class TestComponentLog:
         core_client: HomeAssistantClient,
     ) -> None:
         """Where it was logged, how often, each wording and the traceback: what
-        a maintainer otherwise has to ask for."""
+        a maintainer otherwise has to ask for. A field a newer Core adds comes
+        along."""
         await set_up_core_logs(hass)
         component = logging.getLogger("custom_components.ha_mcp_tools")
         for attempt in range(3):
@@ -271,30 +239,6 @@ class TestComponentLog:
                 except ValueError:
                     component.exception("Bring-up %d failed", attempt)
 
-        log = (await report_issue(core_client))["component_log"]
-
-        reply = await core_client.send_websocket_message({"type": "system_log/list"})
-        [entry] = [e for e in reply["result"] if e["name"] == component.name]
-        assert entry["count"] == 3
-        for fact in (
-            f"name={component.name}",
-            "level=ERROR",
-            entry["source"][0],
-            "timestamp=2026-12-12 10:02:00Z",
-            "count=3",
-            "first_occurred=2026-12-12 10:00:00Z",
-            "Bring-up 0 failed",
-            "Bring-up 1 failed",
-            "Bring-up 2 failed",
-            entry["exception"].rstrip(),
-        ):
-            assert fact in log
-
-    async def test_a_field_core_adds_to_an_entry_reaches_the_report(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
-    ) -> None:
-        await set_up_core_logs(hass)
-        logging.getLogger("custom_components.ha_mcp_tools").error("THE_ERROR")
         core_entry = system_log.LogEntry.to_dict
 
         def newer_core(entry: system_log.LogEntry) -> dict[str, Any]:
@@ -302,26 +246,42 @@ class TestComponentLog:
 
         with patch.object(system_log.LogEntry, "to_dict", newer_core):
             log = (await report_issue(core_client))["component_log"]
+            reply = await core_client.send_websocket_message(
+                {"type": "system_log/list"}
+            )
 
-        assert "thread_name=MainThread" in log
+        [entry] = [e for e in reply["result"] if e["name"] == component.name]
+        assert entry["thread_name"] == "MainThread"
+        assert entry["count"] == 3
+        assert len(entry["message"]) == 3
+        for key, value in entry.items():
+            assert f"{key}: " in log
+            for part in value if isinstance(value, list) else [value]:
+                assert str(part).rstrip() in log
 
     async def test_a_secret_in_an_entry_is_scrubbed(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
+        """Escaped, the quotes and the line break would hide both secrets from
+        the scrubber."""
         await set_up_core_logs(hass)
-        logging.getLogger("custom_components.ha_mcp_tools").error("token %s", JWT)
+        logging.getLogger("custom_components.ha_mcp_tools").error(
+            '{"password": "two words"}\nBearer %s', "c0ffee"
+        )
 
         log = (await report_issue(core_client))["component_log"]
 
-        assert "[REDACTED_JWT]" in log
-        assert "eyJ" not in log
+        assert "Bearer [REDACTED]" in log
+        assert "two words" not in log
+        assert "c0ffee" not in log
 
+    @pytest.mark.usefixtures("write_error_log")
     async def test_a_quiet_component_gets_no_section(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
         await set_up_core_logs(hass)
 
-        report = await report_issue(core_client)
+        report = await report_issue(component_core_client)
 
         assert report["component_log"] == ""
         assert "HA-MCP Component Log" not in report["issue_body"]
@@ -335,7 +295,6 @@ class TestComponentLog:
         report = await report_issue(core_client)
 
         assert rejected["error"] in report["component_log"]
-        assert "HA-MCP Component Log" in report["issue_body"]
 
     async def test_an_unanswered_system_log_is_not_a_quiet_component(
         self,
@@ -348,7 +307,7 @@ class TestComponentLog:
         with dropped_on(hass, "system_log/list", socket):
             report = await report_issue(core_client)
 
-        assert "did not serve" in report["component_log"]
+        assert "did not serve the system log" in report["component_log"]
 
 
 class TestAddOnLog:

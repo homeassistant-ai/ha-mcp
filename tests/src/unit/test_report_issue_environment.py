@@ -30,10 +30,10 @@ from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnecti
 from ha_mcp.config import get_global_settings
 from ha_mcp.tools import server_version, tools_bug_report
 from ha_mcp.tools.bug_report_config import collect_config_toggles
-from ha_mcp.tools.diagnostics_helpers import fetch_integration_diagnostics
 from ha_mcp.utils.data_paths import get_data_dir
 
 from ._bug_report_core import url_body
+from ._command_faults import registry_lookup_failing
 from ._core_setup import set_up_tools_entry
 from ._report_issue import report_issue, report_line, set_up_system_health
 from ._server_entry import add_server_entry, replace_server
@@ -67,8 +67,9 @@ async def test_a_healthy_install_is_described_from_core_and_the_process(
     assert report_line(report, "Home Assistant Version") == HA_VERSION
     assert report_line(report, "Connection Status") == "Connected"
     assert report_line(report, "Entity Count") == str(len(hass.states.async_all()))
-    assert report_line(report, "Location Name") == "Test Home"
-    assert report_line(report, "Time Zone") == "America/New_York"
+    # The report is public; the home's name and whereabouts diagnose nothing.
+    for personal in ("Test Home", "America/New_York"):
+        assert personal not in str(report)
     assert report_line(report, "ha-mcp Version") == __version__
     assert report_line(report, "Supervisor").startswith("none")
     assert not [
@@ -323,8 +324,6 @@ async def test_an_unserved_diagnostics_download_lists_cores_rows(
     listed unclassified, with their state and reason. Core's raw reason loses
     the instance's own host there too."""
     await _failed_server_entry(hass, monkeypatch)
-    [entry] = hass.config_entries.async_entries(DOMAIN)
-    unserved = await fetch_integration_diagnostics(core_client, entry.entry_id)
 
     report = await report_issue(core_client)
 
@@ -333,7 +332,7 @@ async def test_an_unserved_diagnostics_download_lists_cores_rows(
     assert "state=setup_error" in line
     assert "reason=no answer from [HA_HOST]:8123" in line
     assert "entries above" in report_line(report, "In-process Server entry")
-    assert report_line(report, "Component repairs") == f"unknown ({unserved['error']})"
+    assert report_line(report, "Component repairs") == "unknown (diagnostics: HTTP 404)"
 
 
 async def test_unserved_entry_rows_leave_the_link_to_the_users_text(
@@ -359,10 +358,12 @@ async def test_unserved_entry_rows_leave_the_link_to_the_users_text(
     assert description.strip() in url_body(report["issue_url"])
 
 
-async def test_without_the_component_its_version_reads_not_installed(
+async def test_a_component_core_does_not_find_is_reported_in_cores_words(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Core's ``not_found`` is an answer; only a failed read is unknown."""
+    """Core gives the same answer for a missing folder and a broken manifest, so
+    "not installed" would be wrong for the second. Any other refusal is no
+    version either."""
     missing = IntegrationNotFound(DOMAIN)
     with patch(
         "homeassistant.components.websocket_api.commands.async_get_integration",
@@ -370,7 +371,14 @@ async def test_without_the_component_its_version_reads_not_installed(
     ):
         report = await report_issue(core_client)
 
-    assert report_line(report, "Custom Component") == "not installed"
+    assert report_line(report, "Custom Component") == "Integration not found"
+
+    with registry_lookup_failing(hass, "manifest/get"):
+        report = await report_issue(core_client)
+
+    assert report_line(report, "Custom Component") == (
+        "unknown (manifest/get: home_assistant_error)"
+    )
 
 
 async def test_entries_core_does_not_serve_read_unknown(

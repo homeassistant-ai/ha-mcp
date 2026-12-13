@@ -386,10 +386,6 @@ def _build_formatted_report(
         report_lines.extend(
             filter(None, [diagnostic_info.get("mcp_connection_warning")])
         )
-    if "location_name" in diagnostic_info:
-        report_lines.append(f"Location Name: {diagnostic_info['location_name']}")
-    if "time_zone" in diagnostic_info:
-        report_lines.append(f"Time Zone: {diagnostic_info['time_zone']}")
     if config_toggles:
         report_lines.extend(["", "=== ha-mcp Config Toggles ==="])
         for key, value in config_toggles.items():
@@ -438,8 +434,6 @@ class BugReportTools:
             config = await self._client.get_config()
             diagnostic_info["connection_status"] = "Connected"
             diagnostic_info["home_assistant_version"] = config.get("version", "Unknown")
-            diagnostic_info["location_name"] = config.get("location_name", "Unknown")
-            diagnostic_info["time_zone"] = config.get("time_zone", "Unknown")
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to get Home Assistant config: {e}")
             diagnostic_info["connection_status"] = (
@@ -701,13 +695,11 @@ class BugReportTools:
             if install_method == "addon":
                 addon_logs = await _fetch_addon_logs()
 
-            # Home Assistant's error log on every install type: it carries the
-            # auth / integration errors (issue #1694) the add-on log above lacks.
-            # The second read holds the integration's own warnings and errors,
-            # which a busy log pushes out of the first window.
             # The report is about the component as it is now, not as an earlier
             # call found it.
             invalidate_caps(self._client)
+            # Home Assistant's error log on every install type: it carries the
+            # auth / integration errors (issue #1694) the add-on log above lacks.
             (
                 (core_error_log, log_failure),
                 component_log,

@@ -497,8 +497,8 @@ def _generate_runtime_bug_template(
         if component_log:
             log_sections += _log_section(
                 "HA-MCP Component Log",
-                "Click to expand the warnings and errors Home Assistant "
-                "logged about the ha_mcp_tools integration",
+                "Click to expand what Home Assistant logged about the "
+                "ha_mcp_tools integration",
                 component_log,
             )
 

@@ -80,59 +80,28 @@ _SUBSCRIPTION_GONE_CODES = frozenset({"not_found"})
 # later than it planned when the command hangs instead.
 DEFAULT_COMMAND_WAIT_TIMEOUT = 30.0
 
-# Field names whose value must never reach the log, matched case-insensitively
-# wherever they appear in a frame. The approval-response event carries the
-# user's approval PIN in ``event.data.pin`` (issue #2502), a camera's or image's
-# state carries its ``access_token``, and the picture URLs of both and of media
-# players carry one as a query parameter -- and the debug line below prints
-# decoded frames, so without this, turning on debug logging would write them
-# into Home Assistant's log in clear text.
-_REDACTED_LOG_FIELDS = frozenset(
-    {"pin", "access_token", "entity_picture", "entity_picture_local"}
-)
-_REDACTED_PLACEHOLDER = "<redacted>"
-
 # The library's own debug lines print the handshake's headers and the frames as
 # sent, this client's access token among them.
 _library_logger = logging.getLogger(f"{__name__}.library")
 _library_logger.setLevel(logging.INFO)
 
 
-def _redacted_for_log(value: Any) -> Any:
-    """A copy of ``value`` with ``_REDACTED_LOG_FIELDS`` masked.
+def _log_frame(direction: str, data: dict[str, Any]) -> None:
+    """Debug-log which frame was sent or received, never what it carries.
 
-    Only for logging: the caller keeps handling the original, so redaction
-    cannot change what the client does with a frame -- verification still
-    sees the real PIN. Containers are rebuilt rather than mutated for the
-    same reason. Anything that is not a dict or a list is returned as it
-    is, which is why this stays cheap enough to run per frame; the caller
-    runs it only when DEBUG is actually enabled.
+    Frames hold secrets in fields Home Assistant and automations name freely
+    (the approval PIN of #2502, a camera's access token), and one reply can hold
+    every state of the instance.
     """
-    if isinstance(value, dict):
-        return {
-            key: (
-                _REDACTED_PLACEHOLDER
-                if isinstance(key, str) and key.lower() in _REDACTED_LOG_FIELDS
-                else _redacted_for_log(item)
-            )
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redacted_for_log(item) for item in value]
-    return value
-
-
-def _log_frame(direction: str, data: Any) -> None:
-    """Debug-log one sent or received frame, with secret fields masked.
-
-    Its own function so the redaction cannot cost the message loop a
-    branch it does not need: the guard keeps the copy from being built at
-    all while DEBUG is off, the default.
-    """
-    if logger.isEnabledFor(logging.DEBUG):
-        # A reply can hold every state of the instance and a command a whole log
-        # window: uncut, a few tool calls fill Home Assistant's log.
-        logger.debug(f"WebSocket {direction}: %.2000s", _redacted_for_log(data))
+    # Core's error is an object; an integration's own reply may hold text.
+    error = data.get("error")
+    logger.debug(
+        "WebSocket %s: type=%s id=%s error=%s",
+        direction,
+        data.get("type"),
+        data.get("id"),
+        error.get("code") if isinstance(error, dict) else None,
+    )
 
 
 class HomeAssistantWebSocketClient(CommandCollectingMixin):

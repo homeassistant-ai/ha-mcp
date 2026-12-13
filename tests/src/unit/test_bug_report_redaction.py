@@ -157,60 +157,6 @@ class TestSanitizeLogText:
         assert sanitize_log_text(blob) == blob
         assert sanitize_log_text("https" + blob) == "https" + blob
 
-    @pytest.mark.timeout(10)
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "Error handling message: " * 10_000,
-            "ERROR (MainThread) [core] Error handling message: x\n" * 10_000,
-            "Error handling message: " + "(a) " * 60_000,
-            "Refusing to allow " * 13_000,
-        ],
-        ids=["prefixes", "prefix-lines", "codes", "refusals"],
-    )
-    def test_core_errors_without_a_user_are_scrubbed_in_linear_time(
-        self, text: str
-    ) -> None:
-        # Anyone who may call system_log.write can log such a text.
-        assert sanitize_log_text(text) == text
-
-    def test_redacts_the_user_after_an_error_that_quotes_another_one(self) -> None:
-        result = sanitize_log_text(
-            "Home Assistant started\n"
-            "Error handling message: Got 'Error handling message: '\n"
-            "Got 'x' (invalid_format) Erika Mustermann from None"
-        )
-        assert result.endswith("Got 'x' (invalid_format) [USER] from None")
-
-    def test_redacts_each_user_of_errors_that_follow_one_another(self) -> None:
-        result = sanitize_log_text(
-            "Error handling message: Timeout (timeout) Erika from None\n"
-            "Error handling message: Got 'x'\n"
-            "Got 'y' (invalid_format) Max from None\n"
-            "Refusing to allow Eva to subscribe to event probe\n"
-            "Read (again) something from None\n"
-        )
-        assert result == (
-            "Error handling message: Timeout (timeout) [USER] from None\n"
-            "Error handling message: Got 'x'\n"
-            "Got 'y' (invalid_format) [USER] from None\n"
-            "Refusing to allow [USER] to subscribe to event probe\n"
-            "Read (again) something from None\n"
-        )
-
-    def test_redacts_a_refused_user_whose_event_quotes_an_error(self) -> None:
-        result = sanitize_log_text(
-            "Refusing to allow Erika to subscribe to event "
-            "Error handling message: x (a) b from None"
-        )
-        assert "Erika" not in result
-
-    def test_a_user_name_with_parentheses_is_redacted_whole(self) -> None:
-        result = sanitize_log_text(
-            "Error handling message: Timeout (timeout) Erika (Admin) Mustermann from None"
-        )
-        assert result == "Error handling message: Timeout (timeout) [USER] from None"
-
     def test_redacts_userinfo_after_a_scheme_glued_to_other_text(self) -> None:
         result = sanitize_log_text("url=1https://admin:supersecret@ha.local/api")
         assert "supersecret" not in result

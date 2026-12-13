@@ -14,11 +14,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
-from custom_components import ha_mcp_tools
 from custom_components.ha_mcp_tools import diagnostics
 from custom_components.ha_mcp_tools.const import (
     BUNDLED_SERVER_VERSION,
@@ -141,58 +139,6 @@ async def test_a_repair_issue_keeps_every_field_core_serves(
         for key, value in issue.to_json().items()
         if value is not None and f"{key}=" not in line
     ]
-
-
-async def test_an_older_components_file_gets_the_reason_from_core(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """A released component lists its entries without ``reason``; Core's rows
-    carry it for each of them."""
-    current = diagnostics.async_get_config_entry_diagnostics
-
-    async def released(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
-        summary = await current(hass, entry)
-        for listed in summary["entries"]:
-            del listed["reason"]
-        return summary
-
-    refuse = AsyncMock(side_effect=ConfigEntryError("port taken"))
-    with patch.object(diagnostics, "async_get_config_entry_diagnostics", released):
-        await set_up_tools_entry(hass)
-        with patch.object(ha_mcp_tools, "async_setup_entry", refuse):
-            assert not await set_up(hass, add_server_entry(hass))
-        report = await report_issue(core_client)
-
-    assert report_line(report, "File & YAML Tools entry") == (
-        "added (entry_type=tools, state=loaded)"
-    )
-    assert report_line(report, "In-process Server entry").startswith(
-        "added (entry_type=server, state=setup_error, reason=port taken)"
-    )
-
-
-async def test_a_reason_that_is_gone_in_the_file_is_not_reported(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """Core's rows are read first; an entry can recover before the file is."""
-    current = diagnostics.async_get_config_entry_diagnostics
-
-    async def recovered(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
-        summary = await current(hass, entry)
-        for listed in summary["entries"]:
-            listed |= {"state": "loaded", "reason": None}
-        return summary
-
-    refuse = AsyncMock(side_effect=ConfigEntryError("port taken"))
-    with patch.object(diagnostics, "async_get_config_entry_diagnostics", recovered):
-        await set_up_tools_entry(hass)
-        with patch.object(ha_mcp_tools, "async_setup_entry", refuse):
-            assert not await set_up(hass, add_server_entry(hass))
-        report = await report_issue(core_client)
-
-    assert report_line(report, "In-process Server entry").startswith(
-        "added (entry_type=server, state=loaded)"
-    )
 
 
 async def test_a_field_the_component_adds_reaches_the_report(

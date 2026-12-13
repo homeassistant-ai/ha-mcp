@@ -139,26 +139,6 @@ _LAN_HOST_RE = re.compile(
 _TAILNET_HOST_RE = re.compile(
     r"(?<![\w.-])(?:[A-Za-z0-9-]+\.)+ts\.net(?![\w-]|\.[\w-])", re.IGNORECASE
 )
-# Core names the Home Assistant user when it fails or refuses a WebSocket
-# command: ``Error handling message: <error> (<code>) <user> from <address>``,
-# where the error can span lines and quote what was sent, and ``Refusing to
-# allow <user> to subscribe``. The address is an IPv4 placeholder by now, an
-# IPv6 address or None. An error's user is taken to start after the first
-# ``(word) `` of the first line that has both one and such an ending: text quoted
-# in that shape is taken for the code and the user, but a user name that contains
-# a ``(word) `` goes whole. Each line is tried once, from its start, and an
-# error's lines end where the next error begins, so a text full of beginnings
-# without an end stays linear.
-_CORE_WS_USER = r".+(?= from (?:\[|[\da-fA-F]*:|None\b)| to subscribe )"
-_CORE_WS_REFUSED_USER_RE = re.compile(
-    rf"^((?>.*?Refusing to allow )){_CORE_WS_USER}", re.MULTILINE
-)
-_CORE_WS_FAILED_USER_RE = re.compile(
-    r"^((?>.*?Error handling message: )"
-    r"(?:(?!^.*Error handling message: ).*\n)*?"
-    rf"(?>.*?\(\w+\) )){_CORE_WS_USER}",
-    re.MULTILINE,
-)
 # Microsoft Graph calendar ID in a URL path.
 _GRAPH_CALENDAR_ID_RE = re.compile(r"(/me/calendars/)[^/?#\s'\"]+", re.IGNORECASE)
 
@@ -178,10 +158,9 @@ def sanitize_log_text(text: str) -> str:
     JWTs, bearer tokens, long hex tokens, ``key=value`` style credentials,
     URL userinfo, IPv4 addresses with network context (including quoted and
     ``*.plex.direct`` dashed forms), ``.lan`` and tailnet ``.ts.net`` hostnames,
-    Microsoft Graph calendar IDs, the user name in Core's WebSocket errors, and
-    the MCP connect-URL secret path (the add-on's LAN auth). Inside
-    known_identifiers_scope this instance's own hostnames and addresses are
-    redacted first, wherever they appear.
+    Microsoft Graph calendar IDs, and the MCP connect-URL secret path (the
+    add-on's LAN auth). Inside known_identifiers_scope this instance's own
+    hostnames and addresses are redacted first, wherever they appear.
     """
     for pattern, replacement in _known_identifier_rules(_known_identifiers.get()):
         text = pattern.sub(replacement, text)
@@ -238,8 +217,6 @@ def sanitize_log_text(text: str) -> str:
     text = _TAILNET_HOST_RE.sub("[TAILNET_HOST]", text)
     text = _LAN_HOST_RE.sub("[HOST]", text)
     text = _GRAPH_CALENDAR_ID_RE.sub(r"\1[CALENDAR_ID]", text)
-    text = _CORE_WS_REFUSED_USER_RE.sub(r"\1[USER]", text)
-    text = _CORE_WS_FAILED_USER_RE.sub(r"\1[USER]", text)
     # MCP connect-URL secret path — the add-on's LAN auth. Redact by the
     # configured value (catches custom paths) and the generated
     # ``/private_<token>`` convention. Only bug-report output is scrubbed here;

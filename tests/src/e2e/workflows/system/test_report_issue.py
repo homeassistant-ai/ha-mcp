@@ -168,7 +168,9 @@ class TestReportIssueE2E:
         self, mcp_client: Client
     ) -> None:
         """The entry lines come from the component's diagnostics file, the
-        component's log section from Core's system log."""
+        component's log section from Core's system log and, where the component
+        answers, from the integration's own log."""
+        reads = 2 if component_surface_available() else 1
         marker = f"e2e-3355-{uuid.uuid4().hex[:8]}"
         await MCPAssertions(mcp_client).call_tool_success(
             "ha_call_service",
@@ -187,10 +189,10 @@ class TestReportIssueE2E:
             mcp_client,
             tool_name="ha_report_issue",
             arguments={"fields": "issue_body,component_log,diagnostic_info"},
-            predicate=lambda d: marker in d.get("component_log", ""),
+            predicate=lambda d: d.get("component_log", "").count(marker) >= reads,
             timeout=30,
             poll_interval=2,
-            description="component log carrying the written line",
+            description="component log carrying the written line from each read",
         )
         section = data["issue_body"].split("HA-MCP Component Log", 1)[1]
         assert marker in section

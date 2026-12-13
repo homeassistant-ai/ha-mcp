@@ -82,18 +82,24 @@ class TestCollectKnownIdentifiers:
             external_url="https://Home.Example.org",
         )
 
-        with patch.object(
-            core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
-        ) as sent:
+        with (
+            patch.object(
+                core_client,
+                "send_websocket_message",
+                wraps=core_client.send_websocket_message,
+            ) as sent,
+            patch(
+                "homeassistant.helpers.network._get_cloud_url",
+                return_value="https://abc.ui.nabu.casa",
+            ),
+        ):
             identifiers, warning = await collect_known_identifiers(core_client)
 
         assert warning is None
         # The client's own base URL is loopback, like the lo adapter: neither
         # identifies anybody.
         assert identifiers == KnownIdentifiers(
-            hosts=frozenset({"home.example.org"}),
+            hosts=frozenset({"home.example.org", "abc.ui.nabu.casa"}),
             addresses=frozenset(
                 {"172.17.0.3", "192.168.1.150", "fe80::364d:ad1c:8b5b:e0f5"}
             ),

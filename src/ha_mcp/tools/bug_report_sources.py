@@ -2,10 +2,8 @@
 identifiers, Home Assistant's install facts and the component's version and
 entries. None of them raises.
 
-The report has to work whatever state the component is in. Two sections ask
-the component first, its entries (through its diagnostics file) and the Home
-Assistant error log, and fall back to what Core serves without it; the others
-never ask it.
+The report has to work whatever state the component is in: what the component
+does not serve comes from Core, or the report says why it is missing.
 """
 
 import asyncio
@@ -13,22 +11,21 @@ import ipaddress
 import logging
 import platform
 from collections.abc import Callable
-from datetime import UTC, datetime
-from itertools import zip_longest
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
 from .._version import is_running_in_addon
+from ..client.exceptions import HomeAssistantCommandError, http_failure_status
 from ..client.supervisor_client import make_supervisor_httpx_client
 from ..client.websocket_client import get_websocket_client
 from ..config import get_global_settings
+from ..error_wording import COMMAND_FAILED
 from .bug_report_redaction import KnownIdentifiers, sanitize_log_text
 from .bug_report_templates import format_facts
 from .coercion import ANSI_ESCAPE_RE
-from .core_log_reader import core_api_log_window, core_log_window
-from .diagnostics_helpers import fetch_integration_diagnostics
+from .core_log_reader import CoreLogWindow, core_api_log_window, core_log_window
 from .helpers import extract_tool_error_message
 from .system_health_sections import read_system_health
 
@@ -135,58 +132,74 @@ async def _fetch_core_error_log(client: Any) -> tuple[str, str | None]:
             reasons = dict.fromkeys([str(core_error), failure])
             return _not_served("error log", "; ".join(filter(None, reasons))), None
 
-    notices = "\n".join(
-        f"[{notice}]" for notice in (page.warning, page.disabled_reason) if notice
-    )
-    text = _sanitized_tail(page.text, _CORE_LOG_MAX_CHARS)
-    return "\n".join(filter(None, [notices, text])), failure
+    return _log_window_text(page), failure
+
+
+def _log_window_text(page: CoreLogWindow) -> str:
+    """The end of a log window, after what its reader says about it."""
+    lines = [f"[{page.warning}]"] if page.warning else []
+    if page.disabled_reason:
+        lines.append(f"[Home Assistant writes no log file: {page.disabled_reason}]")
+    lines.append(_sanitized_tail(page.text, _CORE_LOG_MAX_CHARS))
+    return "\n".join(filter(None, lines))
 
 
 def _not_served(log: str, error: object, by: str = "Home Assistant") -> str:
     """Says in the log's place why it is missing, so it does not read as quiet."""
     logger.info("Could not read the %s for the bug report: %s", log, error)
-    reason = sanitize_log_text(str(error) or type(error).__name__)
+    text = extract_tool_error_message(str(error)) or type(error).__name__
+    reason = sanitize_log_text(text)
     return f"[{by} did not serve the {log}: {reason}]"
 
 
-def _utc(timestamp: float) -> str:
-    return f"{datetime.fromtimestamp(timestamp, UTC):%Y-%m-%d %H:%M:%S}Z"
-
-
 def _format_log_entry(entry: dict[str, Any]) -> str:
-    """One of Core's system log entries: its facts on one line, whatever fields
-    Core sends, then every wording it was logged with and the traceback."""
-    facts = {k: v for k, v in entry.items() if k not in ("message", "exception")}
-    for moment in ("timestamp", "first_occurred"):
-        facts[moment] = _utc(facts[moment])
-    return "\n".join(
-        [format_facts(facts), *entry["message"], entry["exception"].rstrip()]
-    ).rstrip()
+    """One of Core's system log entries, whatever fields Core sends. Texts stay
+    unescaped: a traceback has to read as one, and an escaped quote or line
+    break would hide a secret from the scrubber."""
+    lines = []
+    for key, value in entry.items():
+        text = "\n".join(map(str, value)) if isinstance(value, list) else value
+        lines.append(f"{key}: {text}")
+    return "\n".join(lines)
 
 
-async def _fetch_component_log(client: Any) -> str:
+async def _fetch_component_errors(client: Any) -> str:
     """The warnings and errors Core keeps about the component, oldest first.
 
-    ``system_log/list`` needs no component and holds no debug line, so the
-    integration's debug logging cannot push an error out. An entry counts when
-    it names the integration anywhere: the component's and the in-process
-    server's loggers carry its package name, and so does what Core logs about
-    the integration under a logger of its own.
+    ``system_log/list`` needs no component. An entry counts when it names the
+    integration anywhere, not by its logger: Core logs an entry that fails at
+    startup under ``homeassistant.config_entries`` and a failed import under
+    ``homeassistant.setup``, which its own integration filter leaves out.
     """
     try:
-        reply = await client.send_websocket_message(
-            {"type": "system_log/list", "_wait_timeout": _READ_TIMEOUT_S}
-        )
-        if not reply.get("success"):
-            return _not_served("system log", reply.get("error"))
-        entries = [
-            entry for entry in reversed(reply["result"]) if _COMPONENT in str(entry)
-        ]
+        logged = await _ws_result(client, "system_log/list")
+        entries = [entry for entry in reversed(logged) if _COMPONENT in str(entry)]
         return _sanitized_tail(
             "\n".join(map(_format_log_entry, entries)), _CORE_LOG_MAX_CHARS
         )
     except Exception as e:  # noqa: BLE001
         return _not_served("system log", e)
+
+
+async def _fetch_integration_log(client: Any) -> str:
+    """The end of the integration's own log, its debug lines included, or why
+    the component did not serve it."""
+    try:
+        page = await core_log_window(
+            client, lines=_CORE_LOG_WINDOW_LINES, integration=_COMPONENT
+        )
+    except Exception as e:  # noqa: BLE001
+        return _not_served("integration log", e, by="The component")
+    return _log_window_text(page)
+
+
+async def _fetch_component_log(client: Any) -> str:
+    """What Home Assistant logged about the component. Both parts have a cap of
+    their own, so debug logging cannot push an error out."""
+    parts = await asyncio.gather(
+        _fetch_component_errors(client), _fetch_integration_log(client)
+    )
+    return "\n\n".join(filter(None, parts))
 
 
 # Fields of Core's system information that describe the person's setup rather
@@ -223,10 +236,6 @@ def _add_url_host(url: Any, hosts: set[str], addresses: set[str]) -> None:
         _add_host(host, hosts, addresses)
 
 
-class _UnsuccessfulReply(Exception):
-    """A WebSocket command Home Assistant answered with an error."""
-
-
 # Each read gets its own short deadline: a silent socket must not add the
 # default 30 s command wait, twice, before the report is assembled. The reply
 # wait is the command's own; the outer deadline also covers connecting, which
@@ -243,19 +252,18 @@ async def _ws_result(
         expected_error_codes=expected,
     )
     if not reply.get("success"):
-        raise _UnsuccessfulReply(reply.get("error_code") or "unsuccessful reply")
+        raise HomeAssistantCommandError.from_reply(reply)
     return reply.get("result")
 
 
 def _reason(command: str, error: Exception) -> str:
     """Why a read failed. The error text could carry this instance's hostnames,
-    so only Home Assistant's error code or the exception type is named."""
-    code = (
-        str(error)
-        if isinstance(error, _UnsuccessfulReply)
-        else getattr(error, "code", None)
-    )
-    cause = code or type(error).__name__
+    so only Home Assistant's error code, the HTTP status or the exception type
+    is named."""
+    if status := http_failure_status(error):
+        cause = f"HTTP {status}"
+    else:
+        cause = getattr(error, "code", None) or type(error).__name__
     logger.info("Bug report read failed at %s: %s", command, cause)
     return f"{command}: {cause}"
 
@@ -293,8 +301,8 @@ async def collect_known_identifiers(
     _add_url_host(client.base_url, hosts, addresses)
 
     def _urls(urls: Any) -> None:
-        for key in ("internal", "external", "cloud"):
-            _add_url_host(urls.get(key), hosts, addresses)
+        for url in urls.values():
+            _add_url_host(url, hosts, addresses)
 
     def _adapters(network: Any) -> None:
         for adapter in network.get("adapters") or []:
@@ -360,16 +368,17 @@ def describe_install(information: dict[str, dict[str, Any]] | str) -> dict[str, 
 
 
 async def read_component_version(client: Any) -> str:
-    """The version of the component Home Assistant runs, from Core's manifest,
-    or why there is none."""
+    """The version of the component Home Assistant has, from its manifest.
+    Core's own answer when it finds none, which covers a missing folder and a
+    broken manifest alike."""
     try:
         manifest = await _ws_result(
             client, "manifest/get", frozenset({"not_found"}), integration=_COMPONENT
         )
         return str(manifest["version"])
     except Exception as e:  # noqa: BLE001
-        if isinstance(e, _UnsuccessfulReply) and str(e) == "not_found":
-            return "not installed"
+        if getattr(e, "code", None) == "not_found":
+            return sanitize_log_text(str(e).removeprefix(COMMAND_FAILED))
         return f"unknown ({_reason('manifest/get', e)})"
 
 
@@ -396,34 +405,28 @@ async def read_component_entries(client: Any) -> dict[str, str]:
             "server_entry_status": "not added",
             "component_repairs": "none",
         }
-    # Any entry's file describes every entry of the component. Core serves it
-    # once the domain is loaded, whatever the entries' states (failed ones
-    # included); when the domain never loaded (every entry disabled at startup)
-    # or the diagnostics component is absent, the rows below are listed instead.
-    download = await fetch_integration_diagnostics(
-        client, rows[0]["entry_id"], timeout_seconds=_READ_TIMEOUT_S
-    )
-    file = download.get("data") or {}
+    # Any entry's file describes every entry of the component.
+    cause = "the file lists no entries"
+    try:
+        file = await client._request(
+            "GET",
+            f"/diagnostics/config_entry/{client.path_segment(rows[0]['entry_id'])}",
+            timeout=_READ_TIMEOUT_S,
+        )
+    except Exception as e:  # noqa: BLE001
+        file, cause = None, _reason("diagnostics", e)
+    file = file or {}
     summary = file.get("data") or {}
     entries = summary.get("entries")
     if not isinstance(entries, list):
-        cause = download.get("error") or "the file lists no entries"
         # The rows once: the pre-filled issue link is cut to fit, and the
         # user's own text goes first.
         return {
             "tools_entry_status": "one of these, the component sent no file to "
             "tell which: " + "; ".join(map(_set_facts, rows)),
             "server_entry_status": "one of the entries above, or not added",
-            "component_repairs": sanitize_log_text(f"unknown ({cause})"),
+            "component_repairs": f"unknown ({cause})",
         }
-    # A component released before it sent ``reason`` leaves it out of the file;
-    # Core's rows list the same entries in the same order.
-    entries = [
-        {**entry, "reason": entry.get("reason", row.get("reason"))}
-        for entry, row in zip_longest(
-            entries, rows[: len(entries)], fillvalue=dict[str, Any]()
-        )
-    ]
 
     def added(entry_type: str) -> str:
         found = [e for e in entries if e.get("entry_type") == entry_type]
