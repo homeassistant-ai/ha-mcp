@@ -456,9 +456,10 @@ An E2E test lives under `tests/src/e2e/`. It drives the server as a user's
 client would, normally through an MCP client, against a real Home Assistant
 (a container or a HAOS VM) that the harness boots. Its world is the test
 process and what the harness starts: those machines, emulators and local
-servers. Nothing else answers. It checks what only the whole system shows:
-wiring, packaging, transports, each backend's behaviour, and how real Home
-Assistant answers. A unit test on real Core is not E2E.
+servers. Nothing else answers, except Supervisor's real app store in the
+tests rule 6 names. It checks what only the whole system shows: wiring,
+packaging, transports, each backend's behaviour, and how real Home Assistant
+answers. A unit test on real Core is not E2E.
 
 An action that works only when Home Assistant calls an outside service (a
 Marketplace install calls GitHub) has no E2E test. A unit test on real Core
