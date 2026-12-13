@@ -408,21 +408,28 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
 
 
 #: Tools whose data holds what a user said, under names only Core knows, with
-#: the parameters whose values are logged.
-_NAMES_ONLY_TOOLS = {
-    "ha_manage_pipeline": frozenset({"command", "integration", "listen", "timeout"})
+#: the parameters whose values are logged and the types these take.
+_NAMES_ONLY_TOOLS: dict[str, dict[str, type | tuple[type, ...]]] = {
+    "ha_manage_pipeline": {
+        "command": str,
+        "integration": str,
+        "listen": (int, float),
+        "timeout": (int, float),
+    }
 }
 
 
-def _names_only(parameters: dict[str, Any], shown: frozenset[str]) -> dict[str, Any]:
+def _names_only(
+    parameters: dict[str, Any], shown: dict[str, type | tuple[type, ...]]
+) -> dict[str, Any]:
     """The arguments with the values of ``shown`` and an object's field names.
 
-    A call refused for an argument the tool does not have arrives here too, with
-    a field of ``data`` beside it.
+    A call refused for its arguments arrives here too, with a field of ``data``
+    beside it or a value of another type.
     """
     return {
         name: value
-        if name in shown or value is None
+        if value is None or isinstance(value, shown.get(name, ()))
         else list(value)
         if isinstance(value, dict)
         else _REDACTED_VALUE
@@ -612,10 +619,11 @@ class UsageLogger:
             # Mask secrets (alarm/lock codes, tokens, passwords) before the entry
             # reaches the ring buffer or disk. Returns a copy — never mutates the
             # caller's live kwargs dict.
-            if shown := _NAMES_ONLY_TOOLS.get(tool_name):
-                parameters = _names_only(parameters, shown)
-                error_message = error_message and _error_codes(error_message)
             redacted_parameters = _redact_parameters(parameters)
+            if shown := _NAMES_ONLY_TOOLS.get(tool_name):
+                # After the masking, which parses an object sent as a JSON string.
+                redacted_parameters = _names_only(redacted_parameters, shown)
+                error_message = error_message and _error_codes(error_message)
             log_entry = ToolUsageLog(
                 timestamp=datetime.now(UTC).isoformat(),
                 tool_name=tool_name,

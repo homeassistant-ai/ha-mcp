@@ -31,6 +31,7 @@ async def test_a_call_to_assist_is_logged_by_its_field_names(
         AssistPipelineTools(core_client).ha_manage_pipeline(
             command="assist_satellite.announce",
             data={"message": "Alex is at the front door"},
+            timeout=5,
         )
     )
 
@@ -38,6 +39,7 @@ async def test_a_call_to_assist_is_logged_by_its_field_names(
     assert logged["parameters"] == {
         "command": "assist_satellite.announce",
         "data": ["message"],
+        "timeout": 5,
     }
     assert "front door" not in json.dumps(logged)
 
@@ -80,13 +82,49 @@ async def test_speech_beside_data_stays_out_of_the_log(
     with pytest.raises(ToolError):
         await mcp.call_tool(
             "ha_manage_pipeline",
-            {"command": "conversation/process", "text": "unlock the front door"},
+            {
+                "command": "conversation/process",
+                "integration": "conversation",
+                "text": "unlock the front door",
+                "listen": 0.5,
+            },
         )
 
     logged = get_recent_logs(1)[0]
-    assert logged["parameters"]["command"] == "conversation/process"
-    assert "text" in logged["parameters"]
+    assert logged["parameters"] == {
+        "command": "conversation/process",
+        "integration": "conversation",
+        "text": "[REDACTED]",
+        "listen": 0.5,
+    }
     assert "text" in logged["error_message"]
+    assert "front door" not in json.dumps(logged)
+
+
+@pytest.mark.parametrize(
+    ("argument", "logged_as"),
+    [
+        ({"command": {"text": "unlock the front door"}}, ["text"]),
+        ({"command": '{"text": "unlock the front door"}'}, ["text"]),
+        ({"integration": {"text": "unlock the front door"}}, ["text"]),
+        ({"listen": "unlock the front door"}, "[REDACTED]"),
+        ({"timeout": "unlock the front door"}, "[REDACTED]"),
+        ({"timeout": ["unlock the front door"]}, "[REDACTED]"),
+    ],
+)
+async def test_an_argument_of_the_wrong_type_is_logged_without_its_value(
+    core_client: HomeAssistantClient, argument: dict[str, object], logged_as: object
+) -> None:
+    """The call is refused, with the argument as the client sent it."""
+    mcp = FastMCP("test")
+    mcp.add_middleware(ValidationErrorMiddleware())
+    register_assist_pipeline_tools(mcp, core_client)
+
+    with pytest.raises(ToolError):
+        await mcp.call_tool("ha_manage_pipeline", argument)
+
+    logged = get_recent_logs(1)[0]
+    assert logged["parameters"][next(iter(argument))] == logged_as
     assert "front door" not in json.dumps(logged)
 
 
