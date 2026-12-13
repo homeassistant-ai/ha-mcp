@@ -758,12 +758,13 @@ async def _refresh_hidden_set(config: VisibilityConfig, client: Any) -> HiddenMa
         client.send_websocket_message({"type": "config/entity_registry/list"}),
         core_device_list_reply(client),
         client.send_websocket_message({"type": "config/area_registry/list"}),
+        client.send_websocket_message({"type": "config_entries/get"}),
     ]
     fetched = await asyncio.gather(*coros, return_exceptions=True)
     for item in fetched:
         if isinstance(item, BaseException):
             raise VisibilityDataUnavailable("registry/state fetch failed") from item
-    places = _place_names(fetched[2], fetched[3])
+    places = _place_names(fetched[2], fetched[3], fetched[4])
     device_result = fetched[2] if need_device else None
     if need_device:
         # The resolver's device parser fails open (skips unusable payloads and
@@ -795,17 +796,22 @@ async def _refresh_hidden_set(config: VisibilityConfig, client: Any) -> HiddenMa
     )
 
 
-def _place_names(devices: Any, areas: Any) -> set[str]:
-    """The device and area names, which a hidden entity's name may be part of.
+def _place_names(devices: Any, areas: Any, entries: Any) -> set[str]:
+    """The device and area names and config entry titles, which a hidden
+    entity's name may be part of.
 
     Unreadable, they raise like any other fetch: without them a hidden
     entity's name could not be told from its device's.
     """
     names: set[str] = set()
-    for reply, keys in ((devices, ("name", "name_by_user")), (areas, ("name",))):
+    for reply, keys in (
+        (devices, ("name", "name_by_user")),
+        (areas, ("name",)),
+        (entries, ("title",)),
+    ):
         rows = reply.get("result") if isinstance(reply, dict) else None
         if not (reply.get("success") and isinstance(rows, list)):
-            raise VisibilityDataUnavailable("device or area registry unusable")
+            raise VisibilityDataUnavailable("device, area or entry list unusable")
         for row in rows:
             if isinstance(row, dict):
                 names.update(v for k in keys if isinstance(v := row.get(k), str))

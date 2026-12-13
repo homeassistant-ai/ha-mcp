@@ -583,6 +583,8 @@ async def test_an_enforcing_search_finds_a_hidden_id_as_the_output_scan_does(
             id="part-of-a-visible-name",
         ),
         pytest.param("Home", "Home Assistant started", True, id="single-word"),
+        pytest.param("Home Assistant", "Home Assistant started", True, id="product"),
+        pytest.param("Home Assistant Core", "Home Assistant Core on", False, id="pre"),
     ],
 )
 async def test_an_enforcing_search_finds_a_hidden_name_as_the_output_scan_does(

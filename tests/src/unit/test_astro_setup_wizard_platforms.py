@@ -135,3 +135,35 @@ def test_scope_hover_leaving_restores_the_selected_diagram(
     assert 'data-after-remote-hidden="true"' in result.dom, (
         "preview diagram still shown"
     )
+
+
+@pytest.mark.parametrize(
+    "client_id, shown",
+    [("claude-code", True), ("cursor", False)],
+)
+def test_claude_code_https_sign_in_note_only_on_its_webhook_url(
+    client_id: str,
+    shown: bool,
+    setup_script: str,
+    wizard_vars: dict[str, Any],
+) -> None:
+    """A Claude Code user copying the built-in webhook URL is told that
+    ha_auth needs HTTPS on a LAN address (#3357); the note is Claude Code's
+    own, so another client's instructions do not carry it."""
+    result = run_script(
+        setup_script,
+        initial_html=_build_wizard_dom(wizard_vars),
+        invoke=(
+            _click("server-method", "ha-component")
+            + _click("client", client_id)
+            + _click("scope", "remote")
+            + _click("remote-path", "builtin-webhook")
+            + CAPTURE_WIZARD_OUTPUT
+        ),
+    )
+    _assert_clean_init(result)
+    match = re.search(r'data-instructions-html="([^"]*)"', result.dom)
+    assert match is not None, "instructions were not captured"
+    instructions = html.unescape(match.group(1))
+    note = "Claude Code requires HTTPS for Home Assistant sign-in"
+    assert (note in instructions) is shown
