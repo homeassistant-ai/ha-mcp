@@ -407,6 +407,34 @@ async def test_get_names_an_update_entity_core_does_not_have(
     assert error["message"] == "Update entity not found: update.missing"
 
 
+async def test_a_skip_core_applied_succeeds_when_the_read_back_fails_in_the_embedded_server(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, embedded: None
+) -> None:
+    """Home Assistant saved the skip, so the bridge failing on the read after
+    it is a warning: an error would invite repeating the write."""
+    await set_up_updates(hass, SoftwareUpdate("update.thing"))
+    reads: list[dict[str, Any]] = []
+
+    def refuse_after_the_first(msg: dict[str, Any]) -> None:
+        reads.append(msg)
+        if len(reads) > 1:
+            raise HomeAssistantError("updates unavailable")
+
+    with before_handling(hass, "ha_mcp_tools/update_entities", refuse_after_the_first):
+        result = await manage_updates(
+            component_core_client, action="skip", entity_ids=["update.thing"]
+        )
+
+    state = hass.states.get("update.thing")
+    assert state is not None
+    assert state.attributes["skipped_version"] == "1.1.0"
+    [item] = result["results"]
+    assert item["success"] is True
+    [warning] = [w for w in result["warnings"] if "could not be read back" in w]
+    assert "updates unavailable" in warning
+    assert "{" not in warning
+
+
 async def answered(
     hass: HomeAssistant, call: asyncio.Task[Any], besides: set[asyncio.TimerHandle]
 ) -> None:
