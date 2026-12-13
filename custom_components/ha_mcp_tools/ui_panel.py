@@ -87,7 +87,7 @@ _TRANSFER_EXPORTING = {
 _COOKIE_NAME = "ha_mcp_tools_ui_session"
 _COOKIE_PATH = f"{_UI_BASE}/app"
 # Keep in sync with ``ha_mcp.settings_ui.i18n.LOCALE_COOKIE`` without
-# importing the separately installed server package into the HA component.
+# importing the bundled server into the HA component.
 _LOCALE_COOKIE_NAME = "ha_mcp_locale"
 
 

@@ -9,6 +9,13 @@ history from before the fork.
 -->
 
 
+## 3.0.7.dev4
+
+_Released 2026-12-12_
+
+- No change in behaviour: a code-style fix in the OAuth client
+  registration code.
+
 ## 3.0.7.dev3
 
 _Released 2026-12-07_

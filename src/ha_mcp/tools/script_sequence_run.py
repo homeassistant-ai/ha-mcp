@@ -102,8 +102,10 @@ async def run_script_sequence(
             )
             + "; they are most likely still running.",
             "warnings": [
-                "Check the actions' effects before sending them again: a second "
-                "run would repeat any step the first one has already done."
+                (
+                    "Check the actions' effects before sending them again: a second "
+                    "run would repeat any step the first one has already done."
+                )
             ],
         }
     if not result.get("success"):
@@ -116,8 +118,10 @@ async def run_script_sequence(
             result,
             context={"action": "run_sequence"},
             suggestions=[
-                "Steps before the failing one may already have run; check "
-                "their effects before sending the actions again."
+                (
+                    "Steps before the failing one may already have run; check "
+                    "their effects before sending the actions again."
+                )
             ]
             if may_have_run
             else None,

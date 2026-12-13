@@ -425,9 +425,11 @@ class SupervisorLogSourcesMixin:
                         str(e),
                         context=context,
                         suggestions=[
-                            f"Supervisor rejected the request for '{slug}' — "
-                            "verify slug format or that the app (add-on) is installed "
-                            "and running",
+                            (
+                                f"Supervisor rejected the request for '{slug}' — "
+                                "verify slug format or that the app (add-on) is installed "
+                                "and running"
+                            ),
                             "Use ha_get_app() to list installed app slugs",
                             "Ensure Supervisor is available (HA OS or Supervised install)",
                         ],
@@ -506,32 +508,40 @@ class SupervisorLogSourcesMixin:
                 # The request went straight to Supervisor, so a 404 is
                 # Supervisor's own answer: the service is not exposed.
                 suggestions = [
-                    f"Service '{service}' not found at "
-                    f"http://supervisor/{service}/logs — Supervisor may "
-                    "not expose it on this HA OS version",
+                    (
+                        f"Service '{service}' not found at "
+                        f"http://supervisor/{service}/logs — Supervisor may "
+                        "not expose it on this HA OS version"
+                    ),
                 ]
             else:
                 await self._client._is_supervised_install()
                 if self._client._supervised_detected is True:
                     suggestions = [
-                        f"Service '{service}' not found at "
-                        f"http://supervisor/{service}/logs — Supervisor may "
-                        "not expose it on this HA OS version",
+                        (
+                            f"Service '{service}' not found at "
+                            f"http://supervisor/{service}/logs — Supervisor may "
+                            "not expose it on this HA OS version"
+                        ),
                     ]
                 elif self._client._supervised_detected is False:
                     suggestions = [
-                        "These log sources need a Supervisor-managed install "
-                        "(Home Assistant OS or Supervised); this instance is "
-                        "not managed by Supervisor",
+                        (
+                            "These log sources need a Supervisor-managed install "
+                            "(Home Assistant OS or Supervised); this instance is "
+                            "not managed by Supervisor"
+                        ),
                     ]
                 else:
                     # The probe could not confirm either way (transport
                     # failure leaves the flag None); do not assert the
                     # instance is unmanaged.
                     suggestions = [
-                        "Supervisor management could not be confirmed (the "
-                        "probe failed): the instance may be unsupervised or "
-                        "this HA OS version may not expose the service",
+                        (
+                            "Supervisor management could not be confirmed (the "
+                            "probe failed): the instance may be unsupervised or "
+                            "this HA OS version may not expose the service"
+                        ),
                     ]
             exception_to_structured_error(
                 e,

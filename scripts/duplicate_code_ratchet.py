@@ -1,10 +1,11 @@
 """Keep the number of copied Python functions and classes from growing.
 
-``tests/src/unit/test_duplicate_code_ratchet.py`` fails when a function or
-class has the same code as another one. Two definitions have the same code
-when they match after their docstrings, decorators, type hints and own names
-are dropped and the names bound inside functions are renamed in order of use.
-Definitions with fewer than ``MIN_STATEMENTS`` statements are not compared.
+The commit hook (``--staged --check``) and Fast Checks (``--base``) fail when a
+function or class has the same code as another one. Two definitions have the
+same code when they match after their docstrings, decorators, type hints and
+own names are dropped and the names bound inside functions are renamed in order
+of use. Definitions with fewer than ``MIN_STATEMENTS`` statements are not
+compared.
 
 ``duplicate_code_baseline.json`` lists the groups of copies that already
 exist, keyed by a hash of their code. A group passes when the baseline has the

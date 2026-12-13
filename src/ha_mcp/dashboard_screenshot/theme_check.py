@@ -21,8 +21,10 @@ _BUILT_IN_THEME = "default"
 
 def _unchecked(theme: str, reason: str) -> list[str]:
     return [
-        f"Home Assistant's theme list could not be read ({reason}), so theme "
-        f"{theme!r} was not checked; an unknown name renders the default theme."
+        (
+            f"Home Assistant's theme list could not be read ({reason}), so theme "
+            f"{theme!r} was not checked; an unknown name renders the default theme."
+        )
     ]
 
 
@@ -67,12 +69,16 @@ async def check_requested_theme(
         modes = {}
     if dark_mode and "dark" not in modes:
         return [
-            f"Theme {theme!r} defines no dark mode in Home Assistant's theme "
-            "list, so dark_mode=true has no dark variant to use."
+            (
+                f"Theme {theme!r} defines no dark mode in Home Assistant's theme "
+                "list, so dark_mode=true has no dark variant to use."
+            )
         ]
     if not dark_mode and modes and "light" not in modes:
         return [
-            f"Theme {theme!r} defines only a dark mode in Home Assistant's theme "
-            "list, so dark_mode=false has no light variant to use."
+            (
+                f"Theme {theme!r} defines only a dark mode in Home Assistant's theme "
+                "list, so dark_mode=false has no light variant to use."
+            )
         ]
     return []

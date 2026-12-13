@@ -36,7 +36,7 @@ name: CodeQL Code Quality
 # later steps reporting after an earlier red while still stopping a cancelled
 # run. `always()` is deliberately NOT used: it would keep burning runner
 # minutes after a cancel. Same idiom as pr.yml's Fast Checks lane; both
-# clauses are pinned by tests/src/unit/test_codeql_workflow_shape.py.
+# clauses are pinned by tests/src/unit/ci/test_codeql_workflow_shape.py.
 #
 # Each language gets its OWN CodeQL database directory and its OWN SARIF file.
 # Separate matrix legs had separate filesystems, so sharing either name was

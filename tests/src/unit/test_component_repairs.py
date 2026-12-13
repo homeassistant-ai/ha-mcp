@@ -32,10 +32,8 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from custom_components.ha_mcp_tools.const import (
     DATA_ADMIN_TOKEN,
     DATA_ISSUED_TOKEN_ID,
-    DATA_REINSTALL_REQUESTED,
     DOMAIN,
     ISSUE_LEGACY_OAUTH_RESTART,
-    ISSUE_PACKAGE_FAILED,
     ISSUE_RESTART_NEEDED,
     ISSUE_STORE_RECORDS_CONFLICT,
     ISSUE_TOKEN_NEEDED,
@@ -377,114 +375,6 @@ def test_token_repair_catalog_explains_every_refusal(catalog_path: str) -> None:
         "credentials_needed",
     ):
         assert step["error"][reason]
-
-
-# --- server_package_install_failed (#2427) -------------------------------------
-# Reinstall the server and its dependencies, the only fix for a dependency
-# another integration downgraded.
-
-
-@pytest.fixture
-def pip_allowed(hass: HomeAssistant, flows: RepairsFlowManager) -> None:
-    """Home Assistant started without ``--skip-pip``, so it installs packages.
-
-    Set after ``flows`` loads the component, so Core does not pip-install the
-    requirements of its after_dependencies.
-    """
-    hass.config.skip_pip = False
-
-
-async def _open_package_repair(
-    flows: RepairsFlowManager, hass: HomeAssistant, entry_id: str
-) -> dict[str, Any]:
-    return await _open(
-        flows,
-        hass,
-        ISSUE_PACKAGE_FAILED,
-        {"entry_id": entry_id, "detail": "No module named 'pydantic_core'"},
-    )
-
-
-@pytest.mark.usefixtures("pip_allowed")
-async def test_package_repair_shows_the_failure_before_reinstalling(
-    hass: HomeAssistant, flows: RepairsFlowManager, stop: AsyncMock
-) -> None:
-    entry = add_server_entry(hass)
-
-    result = await _open_package_repair(flows, hass, entry.entry_id)
-
-    assert result["type"] == "form"
-    assert "pydantic_core" in result["description_placeholders"]["detail"]
-    stop.assert_not_awaited()
-
-
-@pytest.mark.usefixtures("pip_allowed")
-async def test_package_repair_reinstalls_the_server_on_a_fresh_start(
-    hass: HomeAssistant, flows: RepairsFlowManager, stop: AsyncMock
-) -> None:
-    """A failed import leaves the broken dependency loaded in Home Assistant's
-    process, so the reinstall must run at the next start, before any import."""
-    entry = add_server_entry(hass)
-    before = dict(entry.data)
-    opened = await _open_package_repair(flows, hass, entry.entry_id)
-
-    result = await _answer(flows, opened, {})
-
-    assert result["type"] == "create_entry"
-    assert entry.data == {**before, DATA_REINSTALL_REQUESTED: True}
-    stop.assert_awaited_once_with(hass, True)
-
-
-@pytest.mark.usefixtures("pip_allowed")
-async def test_a_refused_restart_keeps_the_repair_and_the_reinstall_request(
-    hass: HomeAssistant,
-    flows: RepairsFlowManager,
-    stop: AsyncMock,
-    issue_registry: ir.IssueRegistry,
-) -> None:
-    """The repair stays open, and the next start still reinstalls."""
-    entry = add_server_entry(hass)
-    opened = await _open_package_repair(flows, hass, entry.entry_id)
-    await _break_configuration(hass)
-
-    with pytest.raises(HomeAssistantError):
-        await _answer(flows, opened, {})
-
-    assert entry.data[DATA_REINSTALL_REQUESTED] is True
-    assert _issue(issue_registry, ISSUE_PACKAGE_FAILED) is not None
-    stop.assert_not_awaited()
-
-
-@pytest.mark.usefixtures("pip_allowed")
-async def test_package_repair_explains_when_the_entry_is_gone(
-    hass: HomeAssistant, flows: RepairsFlowManager, stop: AsyncMock
-) -> None:
-    result = await _open_package_repair(flows, hass, "removed-entry")
-
-    assert (result["type"], result["reason"]) == ("abort", "entry_removed")
-    stop.assert_not_awaited()
-
-
-async def test_package_repair_explains_when_home_assistant_installs_nothing(
-    hass: HomeAssistant, flows: RepairsFlowManager, stop: AsyncMock
-) -> None:
-    # Home Assistant started with --skip-pip: its packages are managed outside.
-    hass.config.skip_pip = True
-    entry = add_server_entry(hass)
-
-    result = await _open_package_repair(flows, hass, entry.entry_id)
-
-    assert (result["type"], result["reason"]) == ("abort", "externally_managed")
-    stop.assert_not_awaited()
-
-
-@pytest.mark.parametrize("catalog_path", CATALOGS)
-def test_package_repair_catalog_has_its_fix_flow(catalog_path: str) -> None:
-    issues = _catalog(catalog_path)["issues"]
-    fix_flow = issues["server_package_install_failed"]["fix_flow"]
-    assert "{detail}" in fix_flow["step"]["confirm"]["description"]
-    for reason in ("entry_removed", "externally_managed"):
-        assert fix_flow["abort"][reason]
 
 
 # --- Two store listings claim the integration (#2993) -------------------------

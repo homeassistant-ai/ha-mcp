@@ -510,22 +510,28 @@ def _parse_error_log_structured(
     if extracted.matched == 0:
         if extracted.unparseable > 0:
             result["warnings"] = [
-                f"No log lines could be parsed ({extracted.unparseable} of "
-                f"{total_raw_lines} did not match the expected Home Assistant log "
-                "format). This summary is NOT evidence that the log is clean - "
-                "re-run with structured=False to read the raw text."
+                (
+                    f"No log lines could be parsed ({extracted.unparseable} of "
+                    f"{total_raw_lines} did not match the expected Home Assistant log "
+                    "format). This summary is NOT evidence that the log is clean - "
+                    "re-run with structured=False to read the raw text."
+                )
             ]
         else:
             result["warnings"] = [
-                f"No log entries arrived to parse ({total_raw_lines} lines "
-                f"fetched, none of them log entries). {_EMPTY_FETCH_WARNING} "
-                "Re-run with structured=False to see the raw response."
+                (
+                    f"No log entries arrived to parse ({total_raw_lines} lines "
+                    f"fetched, none of them log entries). {_EMPTY_FETCH_WARNING} "
+                    "Re-run with structured=False to see the raw response."
+                )
             ]
     elif not parsed:
         result["warnings"] = [
-            f"None of the {extracted.matched} parsed log entries matched the "
-            "requested filters. The log itself parsed fine, so this reflects "
-            "the filters, not a parse failure."
+            (
+                f"None of the {extracted.matched} parsed log entries matched the "
+                "requested filters. The log itself parsed fine, so this reflects "
+                "the filters, not a parse failure."
+            )
         ]
     return result
 

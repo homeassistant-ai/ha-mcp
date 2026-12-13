@@ -691,10 +691,12 @@ class EntitySearchMixin(_SearchBase):
             # fetch warning names the outage; this one names what the outage
             # cost the caller, so "no match" is not read as "no such area".
             return set(), [
-                f"Floor data is unavailable, so '{area_query}' was matched only "
-                "against exact area IDs, names, and aliases; close-spelling "
-                "matching was skipped. Retry, or pass an exact area_id from "
-                "ha_list_floors_areas."
+                (
+                    f"Floor data is unavailable, so '{area_query}' was matched only "
+                    "against exact area IDs, names, and aliases; close-spelling "
+                    "matching was skipped. Retry, or pass an exact area_id from "
+                    "ha_list_floors_areas."
+                )
             ]
 
         fuzzy_floor_ids, floor_score = cls._match_fuzzy_registry_ids(
@@ -709,8 +711,10 @@ class EntitySearchMixin(_SearchBase):
                 for floor_id in fuzzy_floor_ids
             )
             return set(), [
-                f"'{area_query}' ambiguously matches multiple floors: "
-                f"{', '.join(floor_names)}. Use an exact floor name or ID."
+                (
+                    f"'{area_query}' ambiguously matches multiple floors: "
+                    f"{', '.join(floor_names)}. Use an exact floor name or ID."
+                )
             ]
         if len(fuzzy_floor_ids) == 1 and floor_score > area_score:
             area_ids, warning = cls._expand_floor_ids(

@@ -24,9 +24,9 @@
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth.py::OAuthProvider._validate_token"
   ],
   "17acad1bbaea": [
-    "tests/src/unit/test_config.py::isolated_data_dir",
-    "tests/src/unit/test_individual_fetch_settings.py::isolated_data_dir",
-    "tests/src/unit/test_search_time_budget_settings.py::isolated_data_dir"
+    "tests/src/unit/search/test_individual_fetch_settings.py::isolated_data_dir",
+    "tests/src/unit/search/test_search_time_budget_settings.py::isolated_data_dir",
+    "tests/src/unit/test_config.py::isolated_data_dir"
   ],
   "1922dcf67f88": [
     "custom_components/ha_mcp_tools/oauth_legacy.py::LegacyOAuthProvider._issue_token",
@@ -70,10 +70,6 @@
   "38b3dc026d22": [
     "custom_components/ha_mcp_tools/oauth_legacy.py::PKCECodeStore.consume_code",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth.py::PKCECodeStore.consume_code"
-  ],
-  "3de4cb4258ba": [
-    "tests/src/e2e/workflows/embedded/test_embedded_dependency_conflict.py::_docker_available",
-    "tests/src/e2e/workflows/embedded/test_embedded_server.py::_docker_available"
   ],
   "44acf302f8d7": [
     "custom_components/ha_mcp_tools/oauth_ha_auth.py::_translation_for",
@@ -172,10 +168,6 @@
     "custom_components/ha_mcp_tools/oauth_ha_auth.py::rewrite_token_response_body",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_indirect.py::rewrite_token_response_body"
   ],
-  "8878c3561656": [
-    "tests/src/unit/test_log_filters_install.py::TestInstallSdkLogFiltersIdempotent.teardown_method",
-    "tests/src/unit/test_log_filters_install.py::TestInstallSdkLogFiltersReplacesStaleGeneration.teardown_method"
-  ],
   "88f781cc9eb7": [
     "tests/src/unit/test_build_skill_content.py::TestDegradedPaths.test_nothing_requested",
     "tests/src/unit/test_build_skill_content.py::TestIncludeSkillOff.test_canonical_suppressed_when_off"
@@ -190,7 +182,7 @@
   ],
   "8eaf38809733": [
     "tests/src/unit/_js_harness.py::_render_consent_html",
-    "tests/src/unit/test_consent_form_js_behavior.py::consent_form_html"
+    "tests/src/unit/oauth/test_consent_form_js_behavior.py::consent_form_html"
   ],
   "93ec9cb4abd0": [
     "custom_components/ha_mcp_tools/oauth_dcr.py::mint_client_id",
@@ -293,10 +285,6 @@
   "e34422a43d9c": [
     "custom_components/ha_mcp_tools/oauth_ha_auth.py::resolve_forward_client_id",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_indirect.py::resolve_forward_client_id"
-  ],
-  "e41af98d69df": [
-    "tests/src/e2e/workflows/embedded/test_embedded_dependency_conflict.py::_dump_logs",
-    "tests/src/e2e/workflows/embedded/test_embedded_update_path.py::_dump_logs"
   ],
   "ea80f53a904b": [
     "custom_components/ha_mcp_tools/oauth_ha_auth.py::_lookup_cimd",

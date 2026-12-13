@@ -1,0 +1,45 @@
+name: Fork CI gate
+
+# GitHub holds a first-time contributor's workflow runs until a maintainer
+# approves them. This workflow reads the CI results of the contributor's fork
+# for the pull request's head commit, sets a "Fork CI" status on that commit
+# and labels the pull request until they pass (.github/fork-ci-gate/gate.mjs). It runs on pull_request_target so it
+# needs no approval itself, and it never checks out or runs pull-request code.
+# The schedule picks up a fork run that finishes after the last push.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches: [master]
+  schedule:
+    - cron: "23,53 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  gate:
+    if: github.repository == 'homeassistant-ai/ha-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Queued, not cancelled, so a run never stops between labeling and
+    # commenting. The sweep has its own group; the gate edits its existing
+    # comment, so the two can only both post when neither finds one.
+    concurrency:
+      group: fork-ci-gate-${{ github.event.pull_request.number || 'sweep' }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout trusted gate code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # pull_request_target must never check out the pull request's code.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Label pull requests without green fork CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/fork-ci-gate/gate.mjs

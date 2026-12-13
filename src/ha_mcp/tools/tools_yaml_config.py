@@ -117,9 +117,11 @@ def _raise_component_failure(
     if code == "file_invalid":
         error = ErrorCode.CONFIG_INVALID
         suggestions = [
-            "This tool edits only a file whose content parses as a mapping: "
-            'restore the file with ha_manage_backup(scope="edits"), or ask the '
-            "user to repair its YAML"
+            (
+                "This tool edits only a file whose content parses as a mapping: "
+                'restore the file with ha_manage_backup(scope="edits"), or ask the '
+                "user to repair its YAML"
+            )
         ]
     elif code:
         error = ErrorCode.SERVICE_CALL_FAILED

@@ -68,8 +68,10 @@ def replace_hash_problems(
             "Nothing was written.",
             suggestions=[
                 *([create_instead] if create_instead else []),
-                f"Read the full config with {read}, apply your change to that "
-                "config, and submit it with its config_hash",
+                (
+                    f"Read the full config with {read}, apply your change to that "
+                    "config, and submit it with its config_hash"
+                ),
                 f"For a targeted edit, use {edit_modes} instead of resending the whole config",
                 "Set force_replace=true only to overwrite it deliberately",
             ],

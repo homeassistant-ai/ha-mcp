@@ -211,14 +211,20 @@ def _supervisor_unknown_outcome_suggestions(endpoint: str, method: str) -> list[
         ]
     if action in {"restart", "rebuild"}:
         return [
-            f"The {action} request may have been accepted; do not replay it "
-            "automatically",
-            f"Inspect Supervisor jobs and logs for {method} {endpoint} before "
-            "deciding whether manual action is needed",
+            (
+                f"The {action} request may have been accepted; do not replay it "
+                "automatically"
+            ),
+            (
+                f"Inspect Supervisor jobs and logs for {method} {endpoint} before "
+                "deciding whether manual action is needed"
+            ),
         ]
     return [
-        "The request may have been accepted; check the relevant durable state "
-        "with ha_get_app before retrying",
+        (
+            "The request may have been accepted; check the relevant durable state "
+            "with ha_get_app before retrying"
+        ),
         f"Check Supervisor jobs and logs for {method} {endpoint}",
     ]
 
@@ -613,11 +619,15 @@ async def _supervisor_api_call(
                             "waited_seconds": round(waited, 1),
                         },
                         suggestions=[
-                            "Another job has held this app (add-on)'s job group for "
-                            f"over {_JOB_COLLISION_RETRY_WINDOW:.0f}s — check "
-                            "Supervisor logs for a stuck or long-running job",
-                            "Retry once the in-flight app operation "
-                            "(install, update, restart or backup) finishes",
+                            (
+                                "Another job has held this app (add-on)'s job group for "
+                                f"over {_JOB_COLLISION_RETRY_WINDOW:.0f}s — check "
+                                "Supervisor logs for a stuck or long-running job"
+                            ),
+                            (
+                                "Retry once the in-flight app operation "
+                                "(install, update, restart or backup) finishes"
+                            ),
                         ],
                     )
                 )

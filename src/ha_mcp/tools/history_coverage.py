@@ -48,8 +48,10 @@ def _oldest_state_reason(status: dict[str, Any], start_ts: float) -> list[str]:
     if start_ts >= oldest:
         return []
     return [
-        f"The recorder's oldest state is from {when(oldest)} (auto_purge: "
-        f"{status['auto_purge']}, purge_keep_days: {status['purge_keep_days']})."
+        (
+            f"The recorder's oldest state is from {when(oldest)} (auto_purge: "
+            f"{status['auto_purge']}, purge_keep_days: {status['purge_keep_days']})."
+        )
     ]
 
 
@@ -235,8 +237,10 @@ async def empty_statistics_warnings(
         return []
     if metadata_failure is not None:
         warnings = [
-            f"No statistics returned for: {', '.join(empty)}. Their metadata was "
-            "not read, so it is unknown whether they exist."
+            (
+                f"No statistics returned for: {', '.join(empty)}. Their metadata was "
+                "not read, so it is unknown whether they exist."
+            )
         ]
         return warnings + await _statistics_issues(client, empty)
     unknown = [i for i in empty if i not in metadata]

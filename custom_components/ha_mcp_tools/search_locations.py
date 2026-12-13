@@ -195,18 +195,22 @@ def _resolve_area_query(
         return _expand_floors(areas, floors, exact_floors, query, fuzzy=False)
     if not floor_registry_available:
         return set(), [
-            f"Floor data is unavailable, so '{query}' was matched only "
-            "against exact area IDs, names, and aliases; close-spelling "
-            "matching was skipped. Retry, or pass an exact area_id from "
-            "ha_list_floors_areas."
+            (
+                f"Floor data is unavailable, so '{query}' was matched only "
+                "against exact area IDs, names, and aliases; close-spelling "
+                "matching was skipped. Retry, or pass an exact area_id from "
+                "ha_list_floors_areas."
+            )
         ]
     near_floors, floor_score = _best_matches(floors, normalized)
     _, area_score = _best_matches(areas, normalized)
     if len(near_floors) > 1 and floor_score > area_score:
         names = sorted(str(floors[key].get("name") or key) for key in near_floors)
         return set(), [
-            f"'{query}' ambiguously matches multiple floors: "
-            f"{', '.join(names)}. Use an exact floor name or ID."
+            (
+                f"'{query}' ambiguously matches multiple floors: "
+                f"{', '.join(names)}. Use an exact floor name or ID."
+            )
         ]
     if len(near_floors) == 1 and floor_score > area_score:
         return _expand_floors(areas, floors, near_floors, query, fuzzy=True)
@@ -229,6 +233,8 @@ def _expand_floors(
     names = ", ".join(str(floors[key].get("name") or key) for key in sorted(floor_ids))
     suffix = " from a close spelling" if fuzzy else ""
     return area_ids, [
-        f"'{query}' is a floor, not an area — expanded to "
-        f"{len(area_ids)} area(s) on the matched floor(s) ({names}){suffix}."
+        (
+            f"'{query}' is a floor, not an area — expanded to "
+            f"{len(area_ids)} area(s) on the matched floor(s) ({names}){suffix}."
+        )
     ]

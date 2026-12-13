@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Ĉi tiu eniro jam estas agordita.",
+      "bundle_storage_unavailable": "HA-MCP ne povis malpaki siajn faskigitajn dosierojn ({detail}). Liberigu spacon aŭ restarigu skriban aliron en la provizora konservejo de Home Assistant kaj en `.cache/ha_mcp_tools` en la agorda dosierujo, poste rekomencu Home Assistant.",
+      "bundle_unavailable": "HA-MCP ne povis ŝargi siajn faskigitajn dosierojn ({detail}). Elŝutu denove la instalitan HA-MCP-version el la Marketplace, poste rekomencu Home Assistant.",
       "unsupported_home_assistant": "La enproceza HA-MCP Server postulas Home Assistant {required} aŭ pli novan, sed ĉi tiu instanco rulas {installed}. Vi ankoraŭ povas uzi la eniron HA-MCP File & YAML Tools de ĉi tiu kompenento kun ekstera ha-mcp servilo rulanta kiel apo (aldonaĵo) aŭ Docker-ujo."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Hereda OAuth: propra Klienta ID (laŭvola)",
           "oauth_client_secret_override": "Hereda OAuth: propra Klienta Sekreto (laŭvola)",
           "oauth_regenerate": "Hereda OAuth: regeneru Klientan ID/Sekreton nun",
-          "pip_spec": "Programisto: ha-mcp pakaĵa superrego",
           "server_url": "Home Assistant URL (altnivela)",
           "external_url": "Ekstera URL (laŭvola)",
           "webhook_id_override": "Propra retkroĉa sekreto (laŭvola)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Anstataŭigas la aŭtomate generitan heredan OAuth Klientan ID. Lasu malplena por konservi la nunan. Nur uzata kiam Aŭtentiga reĝimo estas agordita al hereda OAuth.",
           "oauth_client_secret_override": "Anstataŭigas la aŭtomate generitan heredan OAuth Klientan Sekreton. Lasu malplena por konservi la nunan. Nur uzata kiam Aŭtentiga reĝimo estas agordita al hereda OAuth.",
           "oauth_regenerate": "Unufoja ago: kreas novan Klientan ID kaj Sekreton por hereda OAuth-reĝimo. Ĝi ekvalidas nur post la rekomenco de Home Assistant, kiun la ripara peto petas — ĝis vi rekomencos, la antaŭaj Klienta ID kaj Sekreto daŭre funkcias kaj la novaj ne. Ankaŭ malplenigas la du superregajn kampojn supre.",
-          "pip_spec": "Lasu malplena por ruli la ha-mcp servilon kiun ĉi tiu komponenta eldono instalis. Nur por testi specifan ha-mcp eldonon (versian pinglon, tir-petan tarball aŭ wheel URL); aplikiĝas per reŝargo de la servilo, sen rekomenci Home Assistant. Malplenigu ĝin por reveni al la parigita servilo.",
           "server_url": "La URL, kiun la servilo funkcianta en la sama procezo uzas por atingi vian Home Assistant (kutime ĉi tiu instanco mem). Lasu ĝin malplena por derivi la valoron el la pordo kaj la SSL-agordoj de ĉi tiu instanco; agordu valoron nur kiam la servilo bezonas alian vojon.",
           "external_url": "Montrata kiel la ĉefa konekta URL — uzu ĉi tion kiam Home Assistant sidas malantaŭ via propra domajno aŭ inversa prokurilo. Enigu la plenan bazan adreson inkluzive de la skemo. Ĝi devas montri rekte al Home Assistant — malfermante ĝin en retumilo devus atingi vian HA ensalutan paĝon — kaj ne devas enhavi pordon kiel :8123 (aŭ iu ajn alia pordo), alie malproksimaj MCP klientoj ne povos atingi ĝin. Lasu malplena por uzi Nabu Casa / la lokan adreson aŭtomate.",
           "webhook_id_override": "Anstataŭigas la hazardan retkroĉan sekreton en la konekta URL (/api/webhook/...). La URL estas la akreditaĵo — uzu longan, malfacile diveneblan valoron. Lasu malplena por konservi la nunan.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "La pakaĵo de la en-proceza servilo de HA-MCP ne povis esti instalita",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Rekomencinstali la HA-MCP servilon",
-            "description": "La enproceza servilo de HA-MCP ne povis esti instalita aŭ startita:\n\n{detail}\n\nSendu por rekomenci Home Assistant; la servila pakaĵo estas rekomencinstalita antaŭ ol la servilo startas, kune kun ajna dependeco kies versio jam ne kontentigas ĝin. Se la mesaĝo supre nomas alian integriĝon kiu ŝanĝis unu el tiuj pakaĵoj, ĝisdatigu aŭ forigu tiun integriĝon unue: alie Home Assistant remetas sian version la venontan fojon kiam ĝi startas. Se vi agordis **ha-mcp package (advanced)** en la opcioj de la HA-MCP Server, kontrolu tiun valoron unue: rekomencinstali pakaĵon, kiu ne povas esti instalita, malsukcesas same."
-          }
-        },
-        "abort": {
-          "entry_removed": "La ero de la HA-MCP Server jam ekzistas ne plu.",
-          "externally_managed": "Home Assistant estis startita kun skip_pip, do ĝi ne instalas Python-pakaĵojn. Rekomencinstalu la pakaĵon ha-mcp per la pakaĵmastrumilo de via sistemo, tiam reŝargu la integriĝon."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Dependeco de Home Assistant konfliktas kun la servilo HA-MCP",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "Ĝisdatigu la HA-MCP integriĝon",
-      "description": "La instalita ha-mcp servilo postulas la HA-MCP integriĝon {required} aŭ pli novan, sed vi havas {installed}. Ĝisdatigu la integriĝon el Settings > System > Updates (se ĝisdatigo ankoraŭ ne montriĝas, malfermu la HA-MCP integriĝon en la Marketplace kaj uzu 'Refresh information') kaj rekomencu Home Assistant. La servilo daŭre funkcias dume, sed iuj pli novaj funkcioj eble ne funkcios ĝis la integriĝo estos ĝisdatigita."
+    "server_override_removed": {
+      "title": "HA-MCP forigis la konservitan servilpakaĵan anstataŭaĵon",
+      "description": "La servilo HA-MCP nun liveriĝas ene de la kompenento, do ĉiu komponenta versio rulas sian propran servilon kaj alia servila konstruaĵo ne plu povas esti instalita. La pakaĵa anstataŭaĵo konservita en la enskribo de la servilo HA-MCP estis forigita. La servilo nun rulas version {version}, kiun ĉi tiu komponenta versio kunportas."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP ne povis ŝargi siajn faskigitajn dosierojn",
+      "description": "```\n{detail}\n```\n\nElŝutu denove la instalitan HA-MCP-version el la Marketplace, poste rekomencu Home Assistant."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP ne povis malpaki siajn faskigitajn dosierojn",
+      "description": "```\n{detail}\n```\n\nHA-MCP malpakas siajn dosierojn en la provizoran konservejon de Home Assistant kaj en `.cache/ha_mcp_tools` en la agorda dosierujo. Liberigu spacon aŭ restarigu skriban aliron tie, poste rekomencu Home Assistant."
     },
     "legacy_oauth_restart": {
       "title": "Rekomencu Home Assistant por apliki la heredajn OAuth-agordojn",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Instalita",
     "tools_module_not_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Ne instalita — premu \"Aldoni eniron\" sur la paĝo de ĉi tiu integriĝo kaj elektu \"HA-MCP File & YAML Tools\" por aldoni ĝin",
     "tools_module_not_loaded": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Instalita sed ne ŝargita — ebligu aŭ reŝarĝu la eniron \"HA-MCP File & YAML Tools\" sur la paĝo de ĉi tiu integriĝo",
-    "version_line": "Komponento {component_version} - Servilo ha-mcp {server_version} ({source})",
-    "server_source_paired": "instalita kun ĉi tiu komponenta eldono",
-    "server_source_override": "pip-postula anstataŭigo",
-    "version_not_installed": "ankoraŭ ne instalita",
-    "version_unknown": "nekonata"
+    "component_version_line": "Komponento {component_version}"
   },
   "entity": {
     "switch": {

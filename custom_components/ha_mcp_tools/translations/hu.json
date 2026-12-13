@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Ez a bejegyzés már be van állítva.",
+      "bundle_storage_unavailable": "A HA-MCP nem tudta kicsomagolni a csomagolt fájljait ({detail}). Szabadítson fel helyet vagy állítsa vissza az írási jogot a Home Assistant átmeneti tárhelyén és a konfigurációs könyvtárban található `.cache/ha_mcp_tools` mappában, majd indítsa újra a Home Assistantot.",
+      "bundle_unavailable": "A HA-MCP nem tudta betölteni a csomagolt fájljait ({detail}). Töltse le újra a telepített HA-MCP verziót a Marketplace-ről, majd indítsa újra a Home Assistantot.",
       "unsupported_home_assistant": "A folyamaton belüli HA-MCP Server a Home Assistant {required} vagy újabb verzióját igényli, de ezen a példányon a {installed} fut. A komponens HA-MCP File & YAML Tools bejegyzését továbbra is használhatja egy külső ha-mcp szerverrel, amely alkalmazásként (bővítményként) vagy Docker-konténerként fut."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Régi (Legacy) OAuth: egyedi kliensazonosító (Client ID) (opcionális)",
           "oauth_client_secret_override": "Régi (Legacy) OAuth: egyedi klienstitok (Client Secret) (opcionális)",
           "oauth_regenerate": "Régi (Legacy) OAuth: kliensazonosító/titok újragenerálása most",
-          "pip_spec": "Fejlesztő: ha-mcp csomag felülbírálása",
           "server_url": "Home Assistant URL (haladóknak)",
           "external_url": "Külső URL (opcionális)",
           "webhook_id_override": "Egyedi webhook titok (opcionális)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Felülbírálja az automatikusan generált régi (legacy) OAuth kliensazonosítót. Hagyja üresen az aktuális megőrzéséhez. Csak akkor használatos, ha a hitelesítási mód régi (legacy) OAuth-ra van állítva.",
           "oauth_client_secret_override": "Felülbírálja az automatikusan generált régi (legacy) OAuth klienstitkot. Hagyja üresen az aktuális megőrzéséhez. Csak akkor használatos, ha a hitelesítási mód régi (legacy) OAuth-ra van állítva.",
           "oauth_regenerate": "Egyszeri művelet: új kliensazonosítót és titkot hoz létre a régi (legacy) OAuth módhoz. Csak a javítási felszólításban kért Home Assistant újraindítás után lép életbe – az újraindításig az előző kliensazonosító és titok továbbra is működik, az újak pedig nem. Ezenkívül törli a fenti két felülbírálási mezőt is.",
-          "pip_spec": "Hagyja üresen a komponens ezen kiadása által telepített ha-mcp szerver futtatásához. Csak egy adott ha-mcp build teszteléséhez (verziórögzítés, pull-request tarball vagy wheel URL); a szerver újratöltésével érvényesül, a Home Assistant újraindítása nélkül. Törölje a párosított szerverre való visszatéréshez.",
           "server_url": "Az URL, amelyen a folyamaton belüli szerver eléri az Ön Home Assistant rendszerét (általában magát ezt a példányt). Ha üresen hagyja, az érték a példány port- és SSL-beállításaiból adódik; csak akkor adjon meg értéket, ha a szervernek más útvonalra van szüksége.",
           "external_url": "Elsődleges csatlakozási URL-ként jelenik meg – akkor használja, ha a Home Assistant a saját domainje vagy fordított proxyja (reverse proxy) mögött van. Adja meg a teljes alalcímet a sémával együtt. Közvetlenül a Home Assistantra kell mutatnia – a böngészőben megnyitva el kell érnie a HA bejelentkezési oldalát –, és nem tartalmazhat olyan portot, mint a :8123 (vagy bármilyen más portot), különben a távoli MCP kliensek nem fogják elérni. Hagyja üresen a Nabu Casa / helyi cím automatikus használatához.",
           "webhook_id_override": "Felülbírálja a véletlenszerű webhook titkot a csatlakozási URL-ben (/api/webhook/...). Az URL a hitelesítő adat – használjon hosszú, nehezen kitalálható értéket. Hagyja üresen az aktuális megőrzéséhez.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "A HA-MCP folyamaton belüli szerver csomagját nem sikerült telepíteni",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "A HA-MCP szerver újratelepítése",
-            "description": "A HA-MCP folyamaton belüli szervert nem sikerült telepíteni vagy elindítani:\n\n{detail}\n\nKüldje el a űrlapot a Home Assistant újraindításához; a szerver csomagja a szerver indulása előtt újra telepítésre kerül, azokkal a függőségekkel együtt, amelyek verziója már nem felel meg neki. Ha a fenti üzenet egy másik integrációt említ, amely megváltoztatta valamelyik csomagot, először frissítse vagy távolítsa el azt az integrációt: ellenkező esetben a Home Assistant a következő indításkor visszateszi a saját verzióját. Ha beállította a **ha-mcp package (advanced)** lehetőséget a HA-MCP Server beállításaiban, először ellenőrizze azt az értéket: egy olyan csomag újratelepítése, amelyet nem lehet telepíteni, ugyanolyan hibával hiúsul meg."
-          }
-        },
-        "abort": {
-          "entry_removed": "A HA-MCP Server bejegyzés már nem létezik.",
-          "externally_managed": "A Home Assistant a skip_pip paraméterrel indult, így nem telepít Python-csomagokat. Telepítse újra a ha-mcp csomagot a rendszer csomagkezelőjével, majd töltse újra az integrációt."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Egy Home Assistant függőség ütközik a HA-MCP szerverrel",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "Frissítse a HA-MCP integrációt",
-      "description": "A telepített ha-mcp szerver a(z) {required} vagy újabb HA-MCP integrációt igényli, de Önnek a(z) {installed} verzió van meg. Frissítse az integrációt a Beállítások > Rendszer > Frissítések menüpontban (ha még nem jelenik meg frissítés, nyissa meg a HA-MCP integrációt a Piactéren, és használja az „Információk frissítése” lehetőséget), majd indítsa újra a Home Assistantot. A szerver ezalatt is futva marad, de egyes újabb funkciók az integráció frissítéséig nem fognak működni."
+    "server_override_removed": {
+      "title": "A HA-MCP eltávolította a mentett szervercsomag-felülbírálást",
+      "description": "A HA-MCP szerver mostantól a komponensen belül érkezik, így minden komponensverzió a saját szerverét futtatja, és külön szerverbuild már nem telepíthető. A HA-MCP szerver bejegyzésnél mentett csomagfelülbírálás eltávolításra került. A szerver most a {version} verziót futtatja, amelyet ez a komponensverzió tartalmaz."
+    },
+    "server_package_install_failed": {
+      "title": "A HA-MCP nem tudta betölteni a csomagolt fájljait",
+      "description": "```\n{detail}\n```\n\nTöltse le újra a telepített HA-MCP verziót a Marketplace-ről, majd indítsa újra a Home Assistantot."
+    },
+    "bundle_storage_unavailable": {
+      "title": "A HA-MCP nem tudta kicsomagolni a csomagolt fájljait",
+      "description": "```\n{detail}\n```\n\nA HA-MCP a fájljait a Home Assistant átmeneti tárhelyére és a konfigurációs könyvtárban található `.cache/ha_mcp_tools` mappába csomagolja ki. Szabadítson fel helyet vagy állítsa vissza ott az írási jogot, majd indítsa újra a Home Assistantot."
     },
     "legacy_oauth_restart": {
       "title": "Indítsa újra a Home Assistantot a régi OAuth-beállítások alkalmazásához",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Béta / speciális fájl- és YAML-eszközök modul (opcionális): Telepítve",
     "tools_module_not_installed": "Béta / haladó fájl- és YAML-eszközök modul (opcionális): Nincs telepítve – nyomja meg a „Bejegyzés hozzáadása” gombot az integráció oldalán, és válassza a „HA-MCP File & YAML Tools” lehetőséget a hozzáadásához",
     "tools_module_not_loaded": "Béta / haladó fájl- és YAML-eszközök modul (opcionális): Telepítve, but nincs betöltve – engedélyezze vagy töltse újra a „HA-MCP File & YAML Tools” bejegyzést az integráció oldalán",
-    "version_line": "{component_version} komponens - ha-mcp szerver {server_version} ({source})",
-    "server_source_paired": "telepítve ezzel a komponenskiadással",
-    "server_source_override": "pip követelmény felülbírálás",
-    "version_not_installed": "még nincs telepítve",
-    "version_unknown": "ismeretlen"
+    "component_version_line": "Komponens: {component_version}"
   },
   "entity": {
     "switch": {

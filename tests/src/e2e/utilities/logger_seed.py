@@ -5,7 +5,7 @@ top-level ``logger:`` block that raises the ha_mcp_tools component to INFO for
 the in-HA LLM-API proof. A test that needs its own logger entry cannot append a
 second ``logger:`` key, which is a duplicate mapping key Home Assistant refuses
 to load, so it merges the entry under the seed's ``logs:`` mapping instead.
-Pure string function, unit-tested in ``tests/src/unit/test_logger_seed.py``.
+Pure string function, unit-tested in ``tests/src/unit/e2e_harness/test_logger_seed.py``.
 """
 
 from __future__ import annotations

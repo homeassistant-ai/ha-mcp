@@ -31,13 +31,17 @@ def event_listener_fields(
     if exact == 0:
         if wildcard:
             fields["warnings"] = [
-                f"No event listeners are registered for {event_type!r}. "
-                f"{wildcard} match-all listener(s) are also registered; the "
-                "recorder, when enabled, is one and only stores events."
+                (
+                    f"No event listeners are registered for {event_type!r}. "
+                    f"{wildcard} match-all listener(s) are also registered; the "
+                    "recorder, when enabled, is one and only stores events."
+                )
             ]
         else:
             fields["warnings"] = [
-                f"No event listeners were registered for {event_type!r} "
-                "when the count was read."
+                (
+                    f"No event listeners were registered for {event_type!r} "
+                    "when the count was read."
+                )
             ]
     return fields

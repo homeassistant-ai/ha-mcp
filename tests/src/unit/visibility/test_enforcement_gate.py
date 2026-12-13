@@ -25,13 +25,13 @@ from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.persistence import VISIBILITY_FILENAME, save_visibility_config
 
 from .._tool_errors import error_body
-from .._visibility_core import error_code, unreached_call_next
 from ._chained_enforcement import (
     _ChainedEnforcement,
     _returns,
     make_context,
     text_result,
 )
+from ._visibility_core import error_code, unreached_call_next
 
 _ENFORCEMENT_LOGGER = "ha_mcp.visibility.enforcement"
 
@@ -178,8 +178,10 @@ class TestReportIssueRestriction:
             )
 
         assert _bypass_logs(caplog) == [
-            "visibility enforce: bypassing ha_report_issue because "
-            "restrict_report_issue=false"
+            (
+                "visibility enforce: bypassing ha_report_issue because "
+                "restrict_report_issue=false"
+            )
         ]
 
     @pytest.mark.parametrize(
@@ -292,8 +294,10 @@ class TestConfigLoadFailure:
 
         assert result.content[0].text == "diagnostics still available"
         assert [r.message for r in _load_failures(caplog)] == [
-            "visibility enforce: config load failed; allowing ha_report_issue because "
-            "its diagnostic exemption defaults to unrestricted"
+            (
+                "visibility enforce: config load failed; allowing ha_report_issue because "
+                "its diagnostic exemption defaults to unrestricted"
+            )
         ]
 
     async def test_corrupt_config_after_enforce_off_load_passes_through(

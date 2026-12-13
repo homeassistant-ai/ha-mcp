@@ -22,7 +22,7 @@ that override lasts only until the next weekly or release-driven rebuild.
 
 ## Setup Wizard (`site/src/pages/setup.astro` + `site/src/scripts/setup-wizard/`)
 
-`setup.astro` holds the picker markup and the page CSS; its `<script>` only imports and starts the wizard. The behaviour lives in ES modules under `site/src/scripts/setup-wizard/`, which Astro bundles with the page. They are plain JavaScript (the inline script they came from was not type-checked), and `tests/src/unit/test_module_size_ratchet.py` caps each at 1,000 lines, so a step that grows past that gets its own module.
+`setup.astro` holds the picker markup and the page CSS; its `<script>` only imports and starts the wizard. The behaviour lives in ES modules under `site/src/scripts/setup-wizard/`, which Astro bundles with the page. They are plain JavaScript (the inline script they came from was not type-checked), and `scripts/module_size_ratchet.py` caps each at 1,000 lines, so a step that grows past that gets its own module.
 
 | Module | Owns |
 |---|---|

@@ -214,8 +214,10 @@ def _not_restored(
     if not keys:
         return []
     return [
-        f"Not restored: {', '.join(keys)}. The backup holds a value for each, and "
-        f"Home Assistant's command to {command} a {noun} does not take it."
+        (
+            f"Not restored: {', '.join(keys)}. The backup holds a value for each, and "
+            f"Home Assistant's command to {command} a {noun} does not take it."
+        )
     ]
 
 

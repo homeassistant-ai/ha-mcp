@@ -169,8 +169,10 @@ def _select_started_verified_engine(
                 "engine's expected identity and schema.",
                 context={"matched_slugs": [slug for slug, _ in addon_infos]},
                 suggestions=[
-                    "Verify the app is Puppet or WPE Screenshot Engine and "
-                    "matches its repository configuration"
+                    (
+                        "Verify the app is Puppet or WPE Screenshot Engine and "
+                        "matches its repository configuration"
+                    )
                 ],
             )
         )

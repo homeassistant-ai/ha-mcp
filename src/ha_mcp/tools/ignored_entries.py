@@ -30,8 +30,10 @@ def refuse_ignored_entry(entry: dict[str, Any], *, action: str, entry_id: str) -
             f"Cannot {action} config entry '{entry_id}': it is ignored, so "
             "Home Assistant never set it up and starts no flow for it.",
             suggestions=[
-                "Stop ignoring it in the Home Assistant UI (Settings > Devices "
-                "& services, ignored integrations), then set the integration up."
+                (
+                    "Stop ignoring it in the Home Assistant UI (Settings > Devices "
+                    "& services, ignored integrations), then set the integration up."
+                )
             ],
             context={"entry_id": entry_id, "domain": entry.get("domain")},
         )

@@ -202,8 +202,10 @@ def _check_restore_request(
                 "Restore not started: " + "; ".join(reasons),
                 context={"backup_id": target.get("backup_id")},
                 suggestions=[
-                    "List snapshots with ha_manage_backup(scope='snapshot', "
-                    "action='list') to see what the backup holds"
+                    (
+                        "List snapshots with ha_manage_backup(scope='snapshot', "
+                        "action='list') to see what the backup holds"
+                    )
                 ],
             )
         )
@@ -306,8 +308,10 @@ async def restore_backup(
                             "agent_errors": details["result"].get("agent_errors") or {}
                         },
                         suggestions=[
-                            "List snapshots with ha_manage_backup(scope='snapshot', "
-                            "action='list') before retrying"
+                            (
+                                "List snapshots with ha_manage_backup(scope='snapshot', "
+                                "action='list') before retrying"
+                            )
                         ],
                     )
                 )

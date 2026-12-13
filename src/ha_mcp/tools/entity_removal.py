@@ -28,9 +28,11 @@ from .helpers import (
 
 def _unread(entity_id: str, reason: Any) -> list[str]:
     return [
-        f"Whether {entity_id} belongs to a stored helper could not be read "
-        f"({reason}); if it does, the helper stays and Home Assistant adds its "
-        "entity again when it restarts."
+        (
+            f"Whether {entity_id} belongs to a stored helper could not be read "
+            f"({reason}); if it does, the helper stays and Home Assistant adds its "
+            "entity again when it restarts."
+        )
     ]
 
 
@@ -67,9 +69,11 @@ async def _stored_helper_note(client: Any, entity_id: str) -> list[str]:
         )
     )
     return [
-        f"{entity_id} is the entity of the stored {platform} {storage_id!r}, "
-        "which stays: Home Assistant adds its entity again when it restarts. "
-        f"To remove the {platform} itself, use {remove}."
+        (
+            f"{entity_id} is the entity of the stored {platform} {storage_id!r}, "
+            "which stays: Home Assistant adds its entity again when it restarts. "
+            f"To remove the {platform} itself, use {remove}."
+        )
     ]
 
 

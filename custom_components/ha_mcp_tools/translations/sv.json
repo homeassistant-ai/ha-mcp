@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Denna post är redan konfigurerad.",
+      "bundle_storage_unavailable": "HA-MCP kunde inte packa upp sina medföljande filer ({detail}). Frigör utrymme eller återställ skrivåtkomsten i Home Assistants temporära lagring och i `.cache/ha_mcp_tools` i konfigurationskatalogen och starta sedan om Home Assistant.",
+      "bundle_unavailable": "HA-MCP kunde inte läsa in sina medföljande filer ({detail}). Ladda ner den installerade HA-MCP-versionen från Marketplace igen och starta sedan om Home Assistant.",
       "unsupported_home_assistant": "Den inbyggda HA-MCP-servern kräver Home Assistant {required} eller nyare, men denna instans kör {installed}. Du kan fortfarande använda denna komponents post för HA-MCP File & YAML Tools med en extern ha-mcp-server som körs som en app (tillägg) eller Docker-behållare."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Äldre OAuth: anpassat klient-ID (valfritt)",
           "oauth_client_secret_override": "Äldre OAuth: anpassad klienthemlighet (valfritt)",
           "oauth_regenerate": "Äldre OAuth: generera nytt klient-ID/hemlighet nu",
-          "pip_spec": "Utvecklare: åsidosättning av ha-mcp-paket",
           "server_url": "Home Assistant URL (avancerat)",
           "external_url": "Extern URL (valfritt)",
           "webhook_id_override": "Anpassad webhook-hemlighet (valfritt)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Ersätter det automatiskt genererade äldre OAuth-klient-ID:t. Lämna tomt för att behålla det nuvarande. Används endast när autentiseringsläget är inställt på äldre OAuth.",
           "oauth_client_secret_override": "Ersätter den automatiskt genererade äldre OAuth-klienthemligheten. Lämna tomt för att behålla den nuvarande. Används endast när autentiseringsläget är inställt på äldre OAuth.",
           "oauth_regenerate": "Engångsåtgärd: skapar ett nytt klient-ID och hemlighet för äldre OAuth-läge. Det träder i kraft först efter den Home Assistant-omstart som reparationsmeddelandet ber om – tills du startar om fortsätter det tidigare klient-ID:t och hemligheten att fungera och de nya gör det inte. Rensar även de två åsidosättningsfälten ovan.",
-          "pip_spec": "Lämna tomt för att köra den ha-mcp-server som denna komponentversion installerade. Endast för att testa ett specifik ha-mcp-bygge (en versionslåsning, ett pull-request-arkiv eller en wheel-URL); tillämpas genom att servern läses in på nytt, utan att Home Assistant startas om. Rensa för att återgå till den parkopplade servern.",
           "server_url": "URL:en som den inbyggda servern använder för att nå din Home Assistant (vanligtvis denna instans själv). Lämna tomt för att härleda den från denna instans port- och SSL-inställningar; ange ett värde endast när servern behöver en annan rutt.",
           "external_url": "Visas som den primära anslutnings-URL:en – använd detta när Home Assistant ligger bakom din egen domän eller omvänd proxy. Ange den fullständiga basadressen inklusive schemat. Den måste peka direkt på Home Assistant – att öppna den i en webbläsare ska nå din HA-inloggningssida – och får inte innehålla en port som :8123 (eller någon annan port), annars kommer fjärranslutna MCP-klienter inte att kunna nå den. Lämna tomt för att automatiskt använda Nabu Casa / den lokala adressen.",
           "webhook_id_override": "Ersätter den slumpmässiga webhook-hemligheten i anslutnings-URL:en (/api/webhook/...). URL:en är autentiseringsuppgiften – använd ett långt, svårt att gissa värde. Lämna tomt för att behålla den nuvarande.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "HA-MCP-serverpaketet i processen kunde inte installeras",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Installera om HA-MCP-servern",
-            "description": "Den inbyggda HA-MCP-servern kunde inte installeras eller startas:\n\n{detail}\n\nSkicka in för att starta om Home Assistant; serverpaketet installeras om innan servern startar, tillsammans med alla beroenden vars version inte längre uppfyller kraven. Om meddelandet ovan nämner en annan integration som ändrade ett av dessa paket, uppdatera eller ta bort den integrationen först: annars sätter Home Assistant tillbaka sin version nästa gång den startar. Om du ställer in <strong>ha-mcp package (advanced)</strong> i alternativen för HA-MCP-servern, kontrollera det värdet först: att installera om ett paket som inte kan installeras misslyckas på samma sätt."
-          }
-        },
-        "abort": {
-          "entry_removed": "HA-MCP Server-posten finns inte längre.",
-          "externally_managed": "Home Assistant startades med skip_pip, så den installerar inte Python-paket. Installera om ha-mcp-paketet med systemets pakethanterare och läs sedan om integrationen."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Ett beroende i Home Assistant är i konflikt med HA-MCP-servern",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "Uppdatera HA-MCP-integrationen",
-      "description": "Den installerade ha-mcp-servern kräver HA-MCP-integrationen {required} eller nyare, men du har {installed}. Uppdatera integrationen från Inställningar > System > Uppdateringar (om ingen uppdatering visas än, öppna HA-MCP-integrationen i Marketplace och använd 'Uppdatera information') och starta om Home Assistant. Servern fortsätter att köra under tiden, men vissa nyare funktioner kanske inte fungerar förrän integrationen har uppdaterats."
+    "server_override_removed": {
+      "title": "HA-MCP tog bort den sparade överstyrningen av serverpaketet",
+      "description": "HA-MCP-servern levereras nu inuti komponenten, så varje komponentversion kör sin egen server och en annan serverversion kan inte längre installeras. Det paket som sparades som överstyrning på HA-MCP-serverposten togs bort. Servern kör nu version {version}, den som denna komponentversion medför."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP kunde inte läsa in sina medföljande filer",
+      "description": "```\n{detail}\n```\n\nLadda ner den installerade HA-MCP-versionen från Marketplace igen och starta sedan om Home Assistant."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP kunde inte packa upp sina medföljande filer",
+      "description": "```\n{detail}\n```\n\nHA-MCP packar upp sina filer i Home Assistants temporära lagring och i `.cache/ha_mcp_tools` i konfigurationskatalogen. Frigör utrymme eller återställ skrivåtkomsten där och starta sedan om Home Assistant."
     },
     "legacy_oauth_restart": {
       "title": "Starta om Home Assistant för att tillämpa de äldre OAuth-inställningarna",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Beta/avancerad fil- & YAML-verktygsmodul (valfritt): Installerad",
     "tools_module_not_installed": "Beta/avancerad fil- & YAML-verktygsmodul (valfritt): Ej installerad — tryck på \"Lägg till post\" på denna integrationssida och välj \"HA-MCP File & YAML Tools\" för att lägga till den",
     "tools_module_not_loaded": "Beta/avancerad fil- & YAML-verktygsmodul (valfritt): Installerad men inte laddad — aktivera eller ladda om posten \"HA-MCP File & YAML Tools\" på denna integrationssida",
-    "version_line": "Komponent {component_version} - Server ha-mcp {server_version} ({source})",
-    "server_source_paired": "installerad med denna komponentversion",
-    "server_source_override": "åsidosättning av pip-krav",
-    "version_not_installed": "inte installerad ännu",
-    "version_unknown": "okänd"
+    "component_version_line": "Komponent {component_version}"
   },
   "entity": {
     "switch": {

@@ -60,8 +60,10 @@ async def set_entry_settings_or_ignore(
         ignore,
         "ignore",
         suggestions=[
-            "Pass the title the ignored entry keeps, e.g. the discovery's "
-            "context.title_placeholders name."
+            (
+                "Pass the title the ignored entry keeps, e.g. the discovery's "
+                "context.title_placeholders name."
+            )
         ],
     )
     return await ignore_flow(client, str(domain).strip().lower(), str(flow_id), title)
@@ -83,8 +85,10 @@ def _reject_conflicts(entry_id: str | None, others: dict[str, Any]) -> None:
                 "entry_settings applies with entry_id (and subentry_id to rename "
                 "a subentry) only" + (f"; drop {', '.join(given)}" if given else ""),
                 suggestions=[
-                    "Example: ha_set_integration(entry_id='abc123', "
-                    "entry_settings={'title': 'Kitchen', 'pref_disable_polling': True})"
+                    (
+                        "Example: ha_set_integration(entry_id='abc123', "
+                        "entry_settings={'title': 'Kitchen', 'pref_disable_polling': True})"
+                    )
                 ],
             )
         )
@@ -115,8 +119,10 @@ async def update_entry_settings(
     }
     if answer.get("require_restart"):
         response["warnings"] = [
-            "Home Assistant could not reload the entry with its new settings; "
-            "restart Home Assistant to apply them."
+            (
+                "Home Assistant could not reload the entry with its new settings; "
+                "restart Home Assistant to apply them."
+            )
         ]
     return response
 
@@ -185,8 +191,10 @@ async def update_subentry(
     response: dict[str, Any] = {"success": True, **context, "subentry": subentry}
     if subentry is None:
         response["warnings"] = [
-            "The subentry was updated, but reading it back failed: "
-            f"{listed.get('error')}"
+            (
+                "The subentry was updated, but reading it back failed: "
+                f"{listed.get('error')}"
+            )
         ]
     return response
 

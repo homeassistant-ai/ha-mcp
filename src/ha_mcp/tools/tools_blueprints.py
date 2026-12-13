@@ -730,8 +730,10 @@ class BlueprintTools:
         id_param = _CONSUMER_ID_PARAMS.get(domain)
         if id_param is None:
             return [
-                f"Edit the YAML configuration of the {domain} entities that use "
-                "it: remove them, or re-point them at another blueprint",
+                (
+                    f"Edit the YAML configuration of the {domain} entities that use "
+                    "it: remove them, or re-point them at another blueprint"
+                ),
                 (
                     f'Reload them so Home Assistant sees the change: ha_reload_core(target="{domain}")'
                 ),

@@ -252,9 +252,11 @@ def redact_addon_info(
         register_known_secret_values(_collect_stored(options, listed, False))
         redacted = {key: sentinel_replacement(value) for key, value in options.items()}
         return {**addon, "options": redacted}, [
-            f"redact_secrets: no options schema readable for '{slug}' — "
-            "every option value was redacted conservatively (the "
-            "password fields cannot be told apart without the schema)"
+            (
+                f"redact_secrets: no options schema readable for '{slug}' — "
+                "every option value was redacted conservatively (the "
+                "password fields cannot be told apart without the schema)"
+            )
         ]
     register_known_secret_values(_collect_addon_secret_values(options, schema, listed))
     unknown = sorted(
@@ -268,8 +270,10 @@ def redact_addon_info(
     )
     warnings = (
         [
-            f"redact_app_option_keys names {', '.join(unknown)} for '{slug}', "
-            "but this app has no such option, so nothing was redacted for them"
+            (
+                f"redact_app_option_keys names {', '.join(unknown)} for '{slug}', "
+                "but this app has no such option, so nothing was redacted for them"
+            )
         ]
         if unknown
         else []

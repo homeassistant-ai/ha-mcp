@@ -242,8 +242,10 @@ async def refuse_unactivatable_scene(client: Any, entity_id: str) -> None:
                 "nothing would be activated",
                 context={"entity_id": entity_id},
                 suggestions=[
-                    "If it is disabled, enable it with "
-                    f"ha_set_entity(entity_id='{entity_id}', enabled=True)",
+                    (
+                        "If it is disabled, enable it with "
+                        f"ha_set_entity(entity_id='{entity_id}', enabled=True)"
+                    ),
                     "Otherwise find the scene's entity_id with ha_search",
                 ],
             )
@@ -296,9 +298,11 @@ async def raise_scene_not_storage_error(
     if disabled:
         status = "is disabled in the entity registry and"
         suggestions = [
-            f"Enable it with ha_set_entity(entity_id='{entity_id}', enabled=True), "
-            "or, if its definition is gone, remove the leftover entry with "
-            f"ha_remove_entity(entity_id='{entity_id}').",
+            (
+                f"Enable it with ha_set_entity(entity_id='{entity_id}', enabled=True), "
+                "or, if its definition is gone, remove the leftover entry with "
+                f"ha_remove_entity(entity_id='{entity_id}')."
+            ),
         ]
     elif leftover:
         status = "has only a restored state and"

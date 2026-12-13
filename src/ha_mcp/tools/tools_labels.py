@@ -469,8 +469,10 @@ class LabelTools:
                     "area assignment was not applied.",
                     context={"areas": parsed_areas},
                     suggestions=[
-                        "Retry ha_config_get_label() to confirm the label, "
-                        "then assign with ha_set_area_or_floor(kind='area').",
+                        (
+                            "Retry ha_config_get_label() to confirm the label, "
+                            "then assign with ha_set_area_or_floor(kind='area')."
+                        ),
                     ],
                 )
             )

@@ -164,8 +164,10 @@ def _redirect_uris_error(value: Any) -> tuple[str, str] | None:
     ):
         return (
             "invalid_redirect_uri",
-            "redirect_uris must be https URLs or http loopback URLs "
-            "(RFC 8252) without fragments",
+            (
+                "redirect_uris must be https URLs or http loopback URLs "
+                "(RFC 8252) without fragments"
+            ),
         )
     return None
 

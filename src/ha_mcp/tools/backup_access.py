@@ -136,9 +136,11 @@ def _enforce_backup_controls(
                 "(enable_settings_transfer_actions=false).",
                 context={"scope": scope, "action": action},
                 suggestions=[
-                    "Ask the user to turn on 'Allow ha_manage_backup to export and "
-                    "import settings' in the web settings UI's Backups tab, or set "
-                    "ENABLE_SETTINGS_TRANSFER_ACTIONS=true. Tools cannot change it.",
+                    (
+                        "Ask the user to turn on 'Allow ha_manage_backup to export and "
+                        "import settings' in the web settings UI's Backups tab, or set "
+                        "ENABLE_SETTINGS_TRANSFER_ACTIONS=true. Tools cannot change it."
+                    ),
                 ],
             )
         )
@@ -245,8 +247,10 @@ def _require_snapshot_route_access(action: str | None) -> None:
                 "ha_manage_backup.",
                 context={"scope": "snapshot", "action": action},
                 suggestions=[
-                    "Use ha_manage_backup(scope='snapshot', action='delete') so "
-                    "enable_snapshot_delete and its protections apply."
+                    (
+                        "Use ha_manage_backup(scope='snapshot', action='delete') so "
+                        "enable_snapshot_delete and its protections apply."
+                    )
                 ],
             )
         )

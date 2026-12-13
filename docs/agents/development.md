@@ -66,6 +66,13 @@ uv run hamcp-test-env
 uv run hamcp-test-env --no-interactive
 ```
 
+Git holds none of the component's bundle but `wheels.json`: the dependency
+wheels, `bundle/server.whl` and `private-imports.zip` are ignored. The E2E
+session builds them from the checkout when it starts. A unit run does not:
+before unit tests that load the embedded server, run
+`uv run python scripts/bundle_component.py --check --archives build`, as CI
+does. It downloads the wheels and builds the two archives.
+
 Locally, `-n2` limits the number of simultaneous Home Assistant containers;
 more workers usually add memory pressure without proportional speed. CI uses
 `-n3`, a value tuned for CI's 2-vCPU, 15 GB runners. The unit
@@ -79,11 +86,11 @@ Pytest reports the full failure set by default, collection errors included:
 fails to import does not end the run. Pass `-x` to stop a focused run at its
 first failure.
 
-Both testcontainer lanes preinstall pip packages before Home Assistant's
-`/init` — the component's manifest requirements, and on the embedded lane the
-checkout wheel plus its whole dependency tree — so a slow PyPI window can
-outlast the API-ready budget. Two opt-in variables make that survivable on a
-slow host or network:
+The external-server testcontainer lane preinstalls a component's manifest
+requirements before Home Assistant's `/init`; the embedded lane leaves them
+to Core. A release from before the bundle still pins packages, so a slow PyPI
+window can outlast the API-ready budget. Two opt-in variables make that
+survivable on a slow host or network:
 
 - `HA_E2E_PIP_CACHE=<dir>` binds that host directory over the image's pip cache
   (`/root/.cache/pip`) and lets the preinstalls cache wheels, so later runs skip
@@ -158,8 +165,8 @@ adding a `C901` per-file ignore. Lefthook runs `ruff --fix` on commit with
 non-`__init__` modules. Add an import and its first use in the same change or
 the hook may strip it without a separate Ruff invocation.
 
-Source files are capped at 1,000 lines by
-`tests/src/unit/test_module_size_ratchet.py`. Files that were already larger
+Source files are capped at 1,000 lines by `scripts/module_size_ratchet.py`,
+which the commit hook and Fast Checks run. Files that were already larger
 are listed with their line count in
 `tests/src/unit/module_size_baseline.json`; a listed file may shrink but not
 grow, so a file that grew has to be split. Vendored trees, test fixtures and
@@ -177,6 +184,11 @@ hatch; the checks below reject only a raised entry or a new copy. The lefthook
 pre-commit hook runs both commands with `--staged --check`, which reports
 violations in the staged content without writing a baseline.
 
+Moving a file listed in `module_size_baseline.json` is the one edit a pull
+request makes to it: rename the file's entry to the new path and keep its
+count. The base check follows git's rename detection, so the entry still
+counts as the old one, and the moved file may not grow past it.
+
 Never raise or add a baseline entry by hand. The `Fast Checks` job compares
 each baseline with the one in the base commit the pull request was merged
 with, and fails when an entry was raised or added, or a group of copies was
@@ -185,14 +197,14 @@ baselines the sync would write from that base, so an entry the sync has not
 lowered yet cannot let its file grow back, and a removed copy's group cannot
 take a new one.
 
-`tests/src/unit/test_duplicate_code_ratchet.py` fails when a Python function
-or class has the same code as another one: the same after docstrings,
-decorators, type hints and names are dropped, with at least two statements.
-Import the existing definition instead of copying it. Closures are not
-compared on their own, and a file with the same bytes as another counts once,
-because that is how the server and the component share code
-(`dashboard_patch.py`); such a file needs a test that the copies match.
-Copies that already existed are listed in
+`scripts/duplicate_code_ratchet.py` (in the commit hook and Fast Checks) fails
+when a Python function or class has the same code as another one: the same
+after docstrings, decorators, type hints and names are dropped, with at least
+two statements. Import the existing definition instead of copying it. Closures
+are not compared on their own, and a file with the same bytes as another counts
+once, because that is how the server and the component share code
+(`dashboard_patch.py`); such a file needs a test that the copies match. Copies
+that already existed are listed in
 `tests/src/unit/duplicate_code_baseline.json`. Removing, moving or editing a
 listed copy passes without a baseline edit; the post-merge sync rewrites it.
 `python scripts/duplicate_code_ratchet.py` refuses to write the baseline while

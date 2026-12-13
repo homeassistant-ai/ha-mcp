@@ -147,19 +147,23 @@ def _entry_deleted(entity_id: str, found: dict[str, Any]) -> Exception:
     again = "If this backup is from an earlier edit, restore it once the entity is back"
     if "deleted" not in found:
         suggestions = [
-            "Restart Home Assistant: if what provides the entity is still "
-            "there, it adds the entity again with the registry settings it "
-            "had while its config entry exists, and for 30 days after that "
-            "entry, or an entity without one, was removed. A reload does not "
-            "bring back a stored helper's entity",
+            (
+                "Restart Home Assistant: if what provides the entity is still "
+                "there, it adds the entity again with the registry settings it "
+                "had while its config entry exists, and for 30 days after that "
+                "entry, or an entity without one, was removed. A reload does not "
+                "bring back a stored helper's entity"
+            ),
             again,
         ]
     elif (deleted := found["deleted"]) is None:
         suggestions = [
-            "Home Assistant no longer keeps this entity's registry settings: "
-            "an entity added again gets a new registry entry, which this "
-            "backup cannot be restored over. Set the entity with ha_set_entity "
-            "instead"
+            (
+                "Home Assistant no longer keeps this entity's registry settings: "
+                "an entity added again gets a new registry entry, which this "
+                "backup cannot be restored over. Set the entity with ha_set_entity "
+                "instead"
+            )
         ]
     else:
         kept = (
@@ -168,10 +172,12 @@ def _entry_deleted(entity_id: str, found: dict[str, Any]) -> Exception:
             else "while its config entry exists"
         )
         suggestions = [
-            f"Home Assistant keeps the registry settings of {deleted['entity_id']} "
-            f"{kept} and gives them back when the entity is added again. If "
-            "what provides the entity is still there, restart Home Assistant; "
-            "a reload does not bring back a stored helper's entity",
+            (
+                f"Home Assistant keeps the registry settings of {deleted['entity_id']} "
+                f"{kept} and gives them back when the entity is added again. If "
+                "what provides the entity is still there, restart Home Assistant; "
+                "a reload does not bring back a stored helper's entity"
+            ),
             again,
         ]
     error: Exception = _manager().BackupRestoreError(
@@ -284,8 +290,10 @@ async def _check_references(client: Any, config: dict[str, Any]) -> None:
             f"{error.get('message')} Nothing was restored.",
             reason="missing_reference",
             suggestions=[
-                "Create the area, label or category again, then restore; or "
-                "set the entity with ha_set_entity instead"
+                (
+                    "Create the area, label or category again, then restore; or "
+                    "set the entity with ha_set_entity instead"
+                )
             ],
         ) from err
 

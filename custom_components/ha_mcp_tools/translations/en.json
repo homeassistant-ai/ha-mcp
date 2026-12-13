@@ -24,7 +24,7 @@
                     "admin_password": "That account's password"
                 },
                 "data_description": {
-                    "remote_access": "Lets MCP clients connect through a Home Assistant webhook, which works wherever Home Assistant is reachable (including Nabu Casa). Home Assistant sign-in: clients such as claude.ai log in with a Home Assistant administrator account. Legacy OAuth: a Client ID and Secret to paste into clients that need one. Secret URL: the webhook link itself is the only credential - anyone who has it can use every tool.",
+                    "remote_access": "Lets MCP clients connect through a Home Assistant webhook, which works wherever Home Assistant is reachable (including Nabu Casa). Home Assistant sign-in: clients such as claude.ai log in with a Home Assistant administrator account. Legacy OAuth: a Client ID and Secret to paste into clients that need one. Secret URL: the webhook link itself is the only credential - anyone who has it can use every tool. Claude Code requires HTTPS for Home Assistant sign-in (ha_auth) when connecting to a LAN IP address. If your webhook URL starts with http:// and you're on a trusted LAN, choose Secret URL. If you want Home Assistant sign-in, use an HTTPS webhook URL.",
                     "bind_host": "Who can connect to the server's own port directly. This machine only is the safe default. Local network lets other devices on your network connect with the secret direct-access URL shown on the Configure screen.",
                     "admin_token": "A long-lived access token of an administrator account. Your own works: open your profile (your name at the bottom of the sidebar), select the Security tab, and under Long-lived access tokens select Create token. Your own token also works from outside your home network if it ever leaks, and Home Assistant records the server's changes under your name. Safer: an account made just for HA-MCP, with Local access only on (see the fields below).",
                     "admin_username": "Only for an account you created just for HA-MCP, under Settings → People → Add person with Allow login, Local access only and Administrator on. Never enter your own login here: to use your own account, paste its token above instead. HA-MCP creates this account's token (named HA-MCP Server), so nobody has to log in as it, and the password is not kept. Its token works only from your local network, where the server runs, and Home Assistant records the server's changes under this account.",
@@ -34,6 +34,8 @@
         },
         "abort": {
             "already_configured": "This entry is already set up.",
+            "bundle_storage_unavailable": "HA-MCP could not unpack its bundled files ({detail}). Free up space or restore write access in Home Assistant's temporary storage and in `.cache/ha_mcp_tools` in the configuration directory, then restart Home Assistant.",
+            "bundle_unavailable": "HA-MCP could not load its bundled files ({detail}). Redownload the installed HA-MCP version from the Marketplace, then restart Home Assistant.",
             "unsupported_home_assistant": "The in-process HA-MCP Server requires Home Assistant {required} or newer, but this instance is running {installed}. You can still use this component's HA-MCP File & YAML Tools entry with an external ha-mcp server running as an app (add-on) or Docker container."
         },
         "error": {
@@ -79,7 +81,6 @@
                     "oauth_client_id_override": "Legacy OAuth: custom Client ID (optional)",
                     "oauth_client_secret_override": "Legacy OAuth: custom Client Secret (optional)",
                     "oauth_regenerate": "Legacy OAuth: regenerate Client ID/Secret now",
-                    "pip_spec": "Developer: ha-mcp package override",
                     "server_url": "Home Assistant URL (advanced)",
                     "external_url": "External URL (optional)",
                     "webhook_id_override": "Custom webhook secret (optional)",
@@ -100,11 +101,10 @@
                 "data_description": {
                     "server_port": "The port this server listens on. The ha-mcp app (add-on) uses 9583, so this defaults to 9584 to let both run side by side - if you don't run the app (add-on), any free port works.",
                     "bind_host": "Who can connect to the MCP server port directly. Local network makes it reachable from your local network, with the secret path as the credential, like the app (add-on). This machine only allows connections from the Home Assistant machine itself - the webhook URL and the sidebar panel work either way.",
-                    "webhook_auth": "How MCP clients prove themselves at the webhook URL. With the secret URL, the link itself is the only credential - OAuth still runs for clients that use it, and a sign-in that returns to an allowed callback URL (see below) is approved automatically: no login and no Client ID or Secret needed. With Home Assistant sign-in, clients such as claude.ai log in with a Home Assistant administrator account (OAuth). With legacy OAuth, this integration runs its own sign-in service and issues a Client ID and Secret to paste into clients that require one - a Home Assistant restart may be needed to fully turn it on or off.",
+                    "webhook_auth": "How MCP clients prove themselves at the webhook URL. With the secret URL, the link itself is the only credential - OAuth still runs for clients that use it, and a sign-in that returns to an allowed callback URL (see below) is approved automatically: no login and no Client ID or Secret needed. With Home Assistant sign-in, clients such as claude.ai log in with a Home Assistant administrator account (OAuth). With legacy OAuth, this integration runs its own sign-in service and issues a Client ID and Secret to paste into clients that require one - a Home Assistant restart may be needed to fully turn it on or off. Claude Code requires HTTPS for Home Assistant sign-in (ha_auth) when connecting to a LAN IP address. If your webhook URL starts with http:// and you're on a trusted LAN, choose Secret webhook URL. If you want Home Assistant sign-in, use an HTTPS webhook URL.",
                     "oauth_client_id_override": "Replaces the auto-generated legacy OAuth Client ID. Leave empty to keep the current one. Only used while Authentication mode is set to legacy OAuth.",
                     "oauth_client_secret_override": "Replaces the auto-generated legacy OAuth Client Secret. Leave empty to keep the current one. Only used while Authentication mode is set to legacy OAuth.",
                     "oauth_regenerate": "One-time action: mints a fresh Client ID and Secret for legacy OAuth mode. It takes effect only after the Home Assistant restart the repair prompt asks for - until you restart, the previous Client ID and Secret keep working and the new ones do not. Also clears the two override fields above.",
-                    "pip_spec": "Leave empty to run the ha-mcp server this component release installed. Only for testing a specific ha-mcp build (a version pin, a pull-request tarball or a wheel URL); applied by reloading the server, without restarting Home Assistant. Clear it to return to the paired server.",
                     "server_url": "The URL the in-process server uses to reach your Home Assistant (usually this instance itself). Leave empty to derive it from this instance's port and SSL settings; set a value only when the server needs a different route.",
                     "external_url": "Shown as the primary connect URL - use this when Home Assistant sits behind your own domain or reverse proxy. Enter the full base address including the scheme. It must point directly at Home Assistant - opening it in a browser should reach your HA login page - and must not contain a port such as :8123 (or any other port), or remote MCP clients won't be able to reach it. Leave empty to use Nabu Casa / the local address automatically.",
                     "webhook_id_override": "Replaces the random webhook secret in the connect URL (/api/webhook/...). The URL is the credential - use a long, hard-to-guess value. Leave empty to keep the current one.",
@@ -141,24 +141,21 @@
                 }
             }
         },
-        "server_package_install_failed": {
-            "title": "The HA-MCP in-process server package could not be installed",
-            "fix_flow": {
-                "step": {
-                    "confirm": {
-                        "title": "Reinstall the HA-MCP server",
-                        "description": "The HA-MCP in-process server could not be installed or started:\n\n{detail}\n\nSubmit to restart Home Assistant; the server package is reinstalled before the server starts, along with any dependency whose version no longer satisfies it. If the message above names another integration that changed one of those packages, update or remove that integration first: otherwise Home Assistant puts its version back the next time it starts. If you set **ha-mcp package (advanced)** in the HA-MCP Server options, check that value first: reinstalling a package that cannot be installed fails the same way."
-                    }
-                },
-                "abort": {
-                    "entry_removed": "The HA-MCP Server entry no longer exists.",
-                    "externally_managed": "Home Assistant was started with skip_pip, so it does not install Python packages. Reinstall the ha-mcp package with your system's package manager, then reload the integration."
-                }
-            }
+        "server_dependency_conflict": {
+            "title": "A Home Assistant dependency conflicts with the HA-MCP server",
+            "description": "{detail}"
         },
-        "component_outdated": {
-            "title": "Update the HA-MCP integration",
-            "description": "The installed ha-mcp server requires the HA-MCP integration {required} or newer, but you have {installed}. Update the integration from Settings > System > Updates (if no update is shown yet, open the HA-MCP integration in the Marketplace and use 'Refresh information') and restart Home Assistant. The server keeps running in the meantime, but some newer features may not work until the integration is updated."
+        "server_override_removed": {
+            "title": "HA-MCP removed the saved server package override",
+            "description": "The HA-MCP server now ships inside the component, so each component version runs its own server and a different server build can no longer be installed. The package override saved on the HA-MCP Server entry was removed. The server now runs version {version}, the one this component version carries."
+        },
+        "server_package_install_failed": {
+            "title": "HA-MCP could not load its bundled files",
+            "description": "```\n{detail}\n```\n\nRedownload the installed HA-MCP version from the Marketplace, then restart Home Assistant."
+        },
+        "bundle_storage_unavailable": {
+            "title": "HA-MCP could not unpack its bundled files",
+            "description": "```\n{detail}\n```\n\nHA-MCP unpacks its files into Home Assistant's temporary storage and into `.cache/ha_mcp_tools` in the configuration directory. Free up space or restore write access there, then restart Home Assistant."
         },
         "legacy_oauth_restart": {
             "title": "Restart Home Assistant to apply the legacy OAuth settings",
@@ -251,11 +248,7 @@
         "tools_module_installed": "Beta/advanced file & YAML tools module (optional): Installed",
         "tools_module_not_installed": "Beta/advanced file & YAML tools module (optional): Not installed — press \"Add entry\" on this integration's page and choose \"HA-MCP File & YAML Tools\" to add it",
         "tools_module_not_loaded": "Beta/advanced file & YAML tools module (optional): Installed but not loaded — enable or reload the \"HA-MCP File & YAML Tools\" entry on this integration's page",
-        "version_line": "Component {component_version} - Server ha-mcp {server_version} ({source})",
-        "server_source_paired": "installed with this component release",
-        "server_source_override": "pip requirement override",
-        "version_not_installed": "not installed yet",
-        "version_unknown": "unknown"
+        "component_version_line": "Component {component_version}"
     },
     "entity": {
         "switch": {

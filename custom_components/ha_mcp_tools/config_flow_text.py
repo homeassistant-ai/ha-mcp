@@ -38,13 +38,7 @@ _COMMON_FALLBACKS: dict[str, str] = {
         "Open the [HA-MCP settings panel](/ha-mcp) for tool management and "
         "server settings."
     ),
-    "version_line": (
-        "Component {component_version} - Server ha-mcp {server_version} ({source})"
-    ),
-    "server_source_paired": "installed with this component release",
-    "server_source_override": "pip requirement override",
-    "version_unknown": "unknown",
-    "version_not_installed": "not installed yet",
+    "component_version_line": "Component {component_version}",
     "tools_module_installed": (
         "Beta/advanced file & YAML tools module (optional): Installed"
     ),
@@ -88,7 +82,7 @@ _COMMON_FALLBACKS: dict[str, str] = {
 def _fill(common: dict[str, str], key: str, /, **values: str) -> str:
     """Return the ``common`` string ``key`` with ``values`` substituted.
 
-    Placeholder parity is asserted in tests/src/unit/test_locale_parity.py, but
+    Placeholder parity is asserted in tests/src/unit/ci/test_locale_parity.py, but
     a catalog is data: one malformed brace, or a placeholder the parity check
     cannot see (``{component_version.major}`` reads as no placeholder at all),
     would otherwise take the whole options form down. The English source is a

@@ -5,7 +5,7 @@
 - Component is installed into the Docker container by `_install_custom_component` in `src/e2e/_conftest_seed.py`
 - HA's `call_service(return_response=True)` wraps results in `{"changed_states": [], "service_response": {...}}`. Most tools unwrap it with `unwrap_service_response()` (`src/ha_mcp/tools/util_helpers.py`); `ha_call_service` instead *splits* it, projecting `changed_states` into `result` and surfacing `service_response` once at the top level (issue #2085)
 - `hass.async_add_executor_job` only passes positional args — use `lambda:` wrappers for calls needing kwargs (e.g., `mkdir(parents=True, exist_ok=True)`)
-- HA Docker image uses `annotatedyaml` (PyYAML wrapper), NOT `ruamel.yaml` — custom components needing ruamel must declare it in `manifest.json` requirements
+- HA Docker image uses `annotatedyaml` (PyYAML wrapper), NOT `ruamel.yaml` — `ha_mcp_tools` ships ruamel in its bundle (its manifest declares no requirements)
 - Feature flags (`ENABLE_YAML_CONFIG_EDITING`, `HAMCP_ENABLE_FILESYSTEM_TOOLS`) are set in `ha_container_with_fresh_config` fixture
 
 ## Backend Lanes and How to Gate a Test
@@ -21,7 +21,7 @@ before adding a gate:
 | `haos_only` | HAOS backends only (`HAOS_TEST_IMAGE_PATH` set). **Auto-applied** to everything under `src/e2e/haos_only/` — no marker needed there |
 | `beta_haos_only` | HAOS beta-image lanes where OS/Supervisor/Core version expectations are configured. If any expectation is set, the test runs so partial configuration fails visibly |
 | `container_only` | the testcontainer backend only (includes the container-embedded lane) |
-| `embedded_only` | the embedded testcontainer backend only (`E2E_BACKEND=embedded`) — the one lane whose session container has ha-mcp installed inside the HA image. Skips everywhere else, including `haos_embedded` |
+| `embedded_only` | the embedded testcontainer backend only (`E2E_BACKEND=embedded`) — the one lane whose session Core runs the in-process server. Skips everywhere else, including `haos_embedded` |
 | `external_only` | anywhere the server-under-test runs IN the pytest process: plain testcontainer and HAOS external. Skips stdio, inaddon, container-embedded and HAOS-embedded, which cannot be reconfigured via test-process env / monkeypatch or reach an in-process mock. The name is historical — it does NOT mean "HAOS external only" |
 | `inaddon_only` | HAOS inaddon mode only (`HAOS_TEST_MODE=inaddon`), where `is_running_in_addon()` paths are live |
 | `haos_stdio_only` | HAOS stdio mode only (`HAOS_TEST_MODE=stdio`), where the installed `ha-mcp` command is exercised through a real subprocess transport |
@@ -161,6 +161,66 @@ there; do not commit rows or shift timestamps. The
 [test commands](../docs/agents/development.md#test-commands) say what the
 generator needs from the host.
 
+## Where a Unit Test Goes
+
+`tests/src/unit/` has a folder for each feature that has been sorted. A new
+unit test goes in the folder of the feature it tests, whichever layer it
+drives: a tool, a component command or a helper module.
+
+| Folder | Feature |
+|---|---|
+| `ci/` | Anything under `scripts/` or `.github/`: a script, a workflow, an issue template, the dev environment |
+| `apps/` | The app (add-on) tools: `ha_get_app` and `ha_manage_app`, and how they reach Supervisor |
+| `automation/` | Automations, scripts, scenes, blueprints and their traces: the config tools, `ha_manage_blueprints`, the trace tools and the component's automation and trace commands |
+| `backup/` | Backups: `src/ha_mcp/backup_*.py`, the backup tools, and the pre-write backups that other tools take |
+| `dashboard/` | Dashboards and cards: the dashboard tools, `src/ha_mcp/dashboard_screenshot/` and the component's dashboard commands |
+| `e2e_harness/` | The E2E harness: the `tests/src/e2e/` conftest modules and `utilities/`, `tests/src/haos_runtime.py`, `tests/src/doomed_run.py`, the HAOS image build in `tests/haos_image_build/`, the E2E session, its lanes and the recorder seed |
+| `embedded/` | The in-process server: its bring-up, worker, listener, teardown, credential and access switch |
+| `files/` | The File & YAML Tools entry: the file and YAML tools and the component's file and YAML services |
+| `helpers/` | Helpers: `ha_config_list_helpers`, `ha_config_set_helper`, removing a helper, storage and flow helpers |
+| `history/` | `ha_get_history` and the recorder and statistics reads behind it |
+| `integrations/` | Config entries and their flows: the integration tools, `src/ha_mcp/tools/config_entry_flow*.py` and the component's config-entry and flow commands |
+| `oauth/` | OAuth and OIDC sign-in: `ha-mcp-oauth`, `ha-mcp-oidc`, the component's OAuth views and the consent form |
+| `policy/` | Tool security policies: `src/ha_mcp/policy/` |
+| `radio/` | `ha_manage_radio`: Zigbee, Z-Wave, Matter and Thread |
+| `redaction/` | Secret redaction under `redact_secrets`: `src/ha_mcp/redaction*.py` and what each tool hides |
+| `registry/` | Entities, devices, areas, floors and labels: their tools and the component's registry, device and exposure commands |
+| `search/` | `ha_search`: smart and deep search, `src/ha_mcp/tools/smart_search/` and the component's search command. Tool search (`ha_search_tools`) is not here |
+| `server/` | The MCP server: how it is built and wired, startup and shutdown, HTTP transports and the listener. The in-process server's bring-up is in `embedded/` |
+| `tool_search/` | Tool search: `ha_search_tools`, the categorized search proxies and their catalogs |
+| `visibility/` | Hidden entities: `src/ha_mcp/visibility/` |
+| `webhook_proxy/` | The Webhook Proxy app: `homeassistant-addon-webhook-proxy*/` |
+
+These go in `tests/src/unit/` itself:
+
+- a test whose subject is the settings page: it runs the page's script in
+  JSDOM or calls a settings route, also for a feature's own tab;
+- a test of a feature with no folder yet.
+
+Some older tests of the features in the table are also still there.
+
+A test that runs or reads a file under `scripts/` or `.github/` goes in
+`ci/`, also when it checks product files against it (locale parity, the
+tool docs). When a commit changes no Python file outside those two folders,
+the commit hook runs `ci/` instead of the whole unit suite, so a test of them
+outside `ci/` is skipped there. That run starts for a change under
+`scripts/` or `.github/`, to a Markdown file (`ci/` checks every link) or to
+a locale or translation file.
+
+`src/unit/test_tests_tree_layout.py` fails when a test whose file name
+belongs to a folder (`test_backup_*`, `test_dashboard_*`, ...) is left in
+`tests/src/unit/` itself, or a test outside `ci/` reaches into `scripts/`
+or `.github/`.
+
+Before adding a test, search the feature's folder for one that already
+covers the behaviour (Test Design Rule 3).
+
+A helper module (`_name.py`) sits in the folder of the tests that import
+it. A helper imported from more than one folder stays in `tests/src/unit/`,
+and tests in a folder import it as `from .._name import ...`. A new folder
+needs an empty `__init__.py`; a path built from `__file__` needs one more
+`parents[...]` level inside it.
+
 ## Unit Tests Run on Real Home Assistant Core
 
 `tests/src/unit/` and `tests/addon/` import Core from the dev group
@@ -231,7 +291,7 @@ guess of what Core does, and such guesses have shipped bugs (#2752):
   (`AsyncMock(wraps=client.get_states)`): it calls through, so the reply is
   still Core's.
 - An integration a test runs gets its requirements in the dev group at the
-  pins of Core's manifest (`src/unit/test_sync_dev_integration_pins.py` keeps
+  pins of Core's manifest (`src/unit/ci/test_sync_dev_integration_pins.py` keeps
   them equal). Add its domain to `INTEGRATIONS` in
   `scripts/sync_dev_integration_pins.py`, run that script, then `uv lock`. The
   script writes the pins and their Dependabot ignore entries, and Renovate
@@ -296,16 +356,16 @@ A file on a list would be exempt for what it already holds, and an edit to it
 could add a faked test, so a listed file a pull request changes is converted:
 the same script fails when it is still on any list.
 
-`scripts/integration_stand_ins.py` (in Fast Checks) refuses `mock_component`,
-`MockModule` (what `mock_integration` registers), `mock_platform`,
-`mock_config_flow` and `hass.config.components.add` under the name of an
-integration of the installed Core, also when the name reaches them through
-helpers' parameters: the test would run against a stand-in while the
-integration's own code never runs (#3178). Set the real integration
-up, or register the stand-in under a made-up domain, as Core's own tests do.
-A name the check cannot read fails too (one only known at runtime, or given
-to a helper handed on instead of called): write it in the call or a constant.
-A case is fixed, not listed: only one the real integration was tried for and
+`scripts/integration_stand_ins.py` (in Fast Checks and the commit hook)
+refuses `mock_component`, `MockModule` (what `mock_integration` registers),
+`mock_platform`, `mock_config_flow` and `hass.config.components.add` under
+the name of an integration of the installed Core, also when the name reaches
+them through helpers' parameters: the test would run against a stand-in while
+the integration's own code never runs (#3178). Set the real integration up,
+or register the stand-in under a made-up domain, as Core's own tests do. A
+name the check cannot read fails too (one only known at runtime, or given to
+a helper handed on instead of called): write it in the call or a constant. A
+case is fixed, not listed: only one the real integration was tried for and
 cannot serve is recorded, with its reason, in
 `src/unit/integration_stand_in_allowlist.yml`, and an entry that matches
 nothing fails. The list ratchet treats that file like the lists above, except
@@ -315,10 +375,10 @@ integration only when the check's code changed, and takes a file it drops off
 every list.
 
 Production code has no public name that only the tests use
-(`scripts/test_only_public_names.py`, in Fast Checks): a helper made public for
-a test lets it skip the entry point a user reaches. Call the tool, the command
-or the script's `main`, and make the name private or delete it. The script
-names the few that reset module state between tests.
+(`scripts/test_only_public_names.py`, in Fast Checks and the commit hook): a
+helper made public for a test lets it skip the entry point a user reaches.
+Call the tool, the command or the script's `main`, and make the name private
+or delete it. The script names the few that reset module state between tests.
 
 Private access and typing checks also cover both complete trees:
 
@@ -332,12 +392,13 @@ Private access and typing checks also cover both complete trees:
   The vendored packages' import path (`ha_mcp._vendor`) and
   the test trees' own helper modules are exempt; a private name inside a
   vendored package is not.
-- `scripts/private_test_access.py` refuses a private name passed as a string:
-  to `getattr`/`setattr`/`hasattr`/`delattr`, a `patch` or `monkeypatch`
-  target, `import_module`, or a `vars(x)`/`x.__dict__` key. It follows
-  constants, concatenation, f-strings, loops, `parametrize` values and the
-  arguments a local helper receives; a name only known at runtime is left to
-  review. It has no list.
+- `scripts/private_test_access.py` (in Fast Checks and the commit hook)
+  refuses a private name passed as a string: to
+  `getattr`/`setattr`/`hasattr`/`delattr`, a `patch` or `monkeypatch` target,
+  `import_module`, or a `vars(x)`/`x.__dict__` key. It follows constants,
+  concatenation, f-strings, loops, `parametrize` values and the arguments a
+  local helper receives; a name only known at runtime is left to review. It
+  has no list.
 - mypy checks both trees against Core's real types
   (`uv run mypy tests/src/unit/ tests/addon/`). A `None` or a placeholder
   assigned where Core declares a type is an error wherever mypy knows the

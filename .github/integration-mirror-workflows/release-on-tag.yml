@@ -83,8 +83,19 @@ jobs:
           case "$GITHUB_REF_NAME" in
             *-dev.*) PRERELEASE_FLAG="--prerelease" ;;
           esac
+          # A tag whose hacs.json selects a release ZIP ships the ZIP the main
+          # repository attached to the same build's release (vX.Y.Z, or
+          # vX.Y.Z.devN for this repository's vX.Y.Z-dev.N). It goes up with
+          # the release: a published release is immutable.
+          ASSET=()
+          if jq -e '.zip_release == true' hacs.json >/dev/null; then
+            FILE=$(jq -er '.filename' hacs.json)
+            gh release download "${GITHUB_REF_NAME/-dev./.dev}" \
+              --repo homeassistant-ai/ha-mcp --pattern "$FILE" --dir "$RUNNER_TEMP"
+            ASSET=("$RUNNER_TEMP/$FILE")
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "$VER" -F /tmp/notes.md $PRERELEASE_FLAG
+            --title "$VER" -F /tmp/notes.md $PRERELEASE_FLAG "${ASSET[@]}"
 
       - name: Retire superseded dev pre-releases
         # A stable release supersedes every dev pre-release cut before it:

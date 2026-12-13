@@ -12,8 +12,7 @@ broken and that the container lane cannot reach —
   against a real Supervised Home Assistant with ``SUPERVISOR_TOKEN`` in the env
   — is the regression signal that the embedded-mode routing
   (``src/ha_mcp/_version.py`` / ``config.py``) takes its non-add-on branch.
-* Real-HAOS ``install_package`` behavior: enabling the entry runs HA's runtime
-  requirement install of the fastmcp tree inside the HAOS core container.
+* Load the bundled server and native libraries inside the HAOS Core container.
 * Host networking / webhook ingress: the request path is
   ``http://<vm>:8123/api/webhook/<id>`` → the mcp_webhook handler →
   ``127.0.0.1:9584`` (the in-process server), all inside HAOS.
@@ -23,12 +22,8 @@ broken and that the container lane cannot reach —
 
 How the entry gets here: the bake seeds a DISABLED in-process server config entry
 into the qcow2 (``build_image._stage_embedded_server_integration``) and the
-conftest HAOS branch delivers a wheel built from the checkout into ``/config`` +
-rewrites the entry's ``pip_spec`` to it
-(``haos_runtime.stage_embedded_server_wheel_in_qcow2``). The module fixture below
-enables the entry (``config_entries/disable`` with ``disabled_by=null``) so the
-multi-minute bring-up only runs on this test's session, then waits for the
-server to install itself, start, and register the webhook.
+conftest stages the component from the checkout. The fixture enables the entry
+and waits for the server to answer through the webhook.
 
 Every unit of the webhook / manager / flow logic is covered hermetically in
 ``tests/src/unit/test_{embedded_server,mcp_webhook,embedded_setup,...}.py``; this
@@ -51,7 +46,6 @@ from haos_runtime import (
     HA_MCP_SERVER_SECRET_PATH,
     HA_MCP_SERVER_WEBHOOK_ID,
     enable_config_entry,
-    read_embedded_staging_status,
     ssh_exec,
 )
 
@@ -59,16 +53,14 @@ from ..utilities.streamable_http import parse_mcp_response
 
 LOG = logging.getLogger(__name__)
 
-# Enabling the entry kicks off a runtime pip install of the whole fastmcp tree
-# inside HAOS — minutes on the resource-constrained QEMU guest — before the
-# webhook answers. Poll the webhook, never sleep-then-assert.
+# Allow a cold QEMU guest to load the bundled server and bind its listener.
 _READY_TIMEOUT_S = 600
 _READY_POLL_S = 5
 
 # The module-scoped fixture's bring-up wait runs during the FIRST test item, so
 # that item's pytest-timeout must exceed the poll budget. pyproject.toml's
 # global timeout=300 is fine on the fast container lane (which never waits that
-# long) but would kill a legitimately slower HAOS install mid-poll; override it
+# long) but would kill a legitimately slower HAOS bring-up mid-poll; override it
 # to sit just above _READY_TIMEOUT_S. The fixture's own 600s AssertionError still
 # fires first with an actionable message; this is only the safety ceiling above it.
 pytestmark = [
@@ -149,9 +141,11 @@ def embedded_server(
     """Enable the baked in-process server entry and wait for its webhook to answer.
 
     Yields ``(base_url, session_id, container_info)`` once the in-process server
-    has installed itself, started, and registered its ingress webhook.
+    has started and registered its ingress webhook.
     """
     info = ha_container_with_fresh_config
+    if error := info["embedded_token_error"]:
+        pytest.fail(error)
     base_url = info["base_url"]
     token = info["token"]
 
@@ -169,32 +163,34 @@ def embedded_server(
     while time.monotonic() < deadline:
         try:
             ready, session_id = _initialize(base_url)
-        except requests.exceptions.RequestException:
-            # Bring-up still installing/starting — the webhook 404s / connection
-            # resets until mcp_webhook registers. Retry until the deadline.
+        except requests.exceptions.RequestException as err:
+            LOG.debug("Embedded webhook is not ready: %s", err)
             ready = False
         if ready:
             break
         time.sleep(_READY_POLL_S)
     if not ready:
-        # The pre-boot wheel staging logs to a session-fixture logger that CI
-        # does not capture, so read its recorded outcome and fold it in — this
-        # distinguishes "wheel delivery failed" from "delivery ok but the in-VM
-        # install/start failed" without digging through the diagnostics artifact.
-        staging = read_embedded_staging_status()
         raise AssertionError(
-            "The in-process in-process MCP server did not become reachable via its "
-            f"webhook within {_READY_TIMEOUT_S}s of enabling {HA_MCP_SERVER_ENTRY_ID}. "
-            f"Wheel-staging status for this worker: {staging}. "
-            "If staging ok=True, the runtime pip install of the fastmcp tree or "
-            "the server thread start failed (see <worker>/ha-core-runtime.log in the HAOS "
-            "diagnostics artifact); if ok=False or None, the checkout wheel never "
-            "reached the VM (haos_runtime.stage_embedded_server_wheel_in_qcow2)."
+            f"The bundled server did not answer within {_READY_TIMEOUT_S}s; see ha-core-runtime.log"
         )
     yield base_url, session_id, info
 
 
 class TestEmbeddedServerOnHaos:
+    def test_native_extensions_load_inside_core(self, embedded_server):
+        probe = """
+import sys
+sys.path.insert(0, "/config")
+from custom_components.ha_mcp_tools.bundled_server import bundled_module
+assert bundled_module("pydantic_monty").Monty("6 * 7").run() == 42
+for name in ("watchfiles._rust_notify", "rpds.rpds", "psutil._psutil_linux"):
+    extension = bundled_module(name)
+    assert extension.__file__.endswith(".so"), extension.__file__
+"""
+        ssh_exec(
+            ["docker", "exec", "homeassistant", "python3", "-c", probe], timeout=60
+        )
+
     def test_initialize_and_list_tools(
         self, embedded_server: tuple[str, str | None, dict[str, Any]]
     ) -> None:
@@ -225,7 +221,7 @@ class TestEmbeddedServerOnHaos:
         path (Supervisor-direct routing) unless the integration set
         ``HA_MCP_EMBEDDED`` before the first ``ha_mcp`` import. The tool ran
         against the real HA instance and returned content, which means the whole
-        embedded chain — runtime install, server thread, loopback REST/WS client,
+        embedded chain — bundle import, server thread, loopback REST/WS client,
         webhook ingress — works end to end on real HAOS.
         """
         base_url, session_id, _ = embedded_server
@@ -289,7 +285,7 @@ class TestEmbeddedServerOnHaos:
             )
 
 
-# A self-restart reinstalls nothing (warm start) but does tear the worker down
+# A self-restart is a warm start, but it does tear the worker down
 # and set the entry back up; on a loaded QEMU guest that is seconds, not the
 # multi-minute first bring-up.
 _RESTART_RECOVER_TIMEOUT_S = 180

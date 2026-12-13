@@ -136,16 +136,20 @@ async def _custom_template_action(
     if not rel_path.endswith(".jinja"):
         return {
             "warnings": [
-                f"Home Assistant loads only *.jinja files from custom_templates/, "
-                f"so templates cannot import {rel_path}."
+                (
+                    f"Home Assistant loads only *.jinja files from custom_templates/, "
+                    f"so templates cannot import {rel_path}."
+                )
             ]
         }
     limit = _max_custom_template_size()
     if limit is not None and size > limit:
         return {
             "warnings": [
-                f"{rel_path} is {size:,} bytes; Home Assistant skips custom "
-                f"templates over {limit:,} bytes, so templates cannot import it."
+                (
+                    f"{rel_path} is {size:,} bytes; Home Assistant skips custom "
+                    f"templates over {limit:,} bytes, so templates cannot import it."
+                )
             ]
         }
     return await reload_after_edit(hass, "homeassistant", "reload_custom_templates")
@@ -185,10 +189,12 @@ def _dashboard_action(hass: HomeAssistant, rel_path: str) -> dict[str, Any]:
         return {"dashboards": rows}
     return {
         "warnings": [
-            f"No YAML dashboard names {rel_path} as its file (files a dashboard "
-            "!includes were not checked). A dashboard is added under lovelace: "
-            "dashboards: (ha_config_set_yaml, yaml_path "
-            "'lovelace.dashboards.<url_path>') and needs a restart."
+            (
+                f"No YAML dashboard names {rel_path} as its file (files a dashboard "
+                "!includes were not checked). A dashboard is added under lovelace: "
+                "dashboards: (ha_config_set_yaml, yaml_path "
+                "'lovelace.dashboards.<url_path>') and needs a restart."
+            )
         ]
     }
 
@@ -288,9 +294,11 @@ async def after_file_write(
     if top == "www" and not _local_served(hass):
         return {
             "warnings": [
-                "Home Assistant serves www/ at /local/ only if the folder existed "
-                f"when it started, so /local/{normalized[4:]} is not served until "
-                "Home Assistant restarts."
+                (
+                    "Home Assistant serves www/ at /local/ only if the folder existed "
+                    f"when it started, so /local/{normalized[4:]} is not served until "
+                    "Home Assistant restarts."
+                )
             ]
         }
     return {}
@@ -312,9 +320,11 @@ async def after_file_delete(hass: HomeAssistant, rel_path: str) -> dict[str, Any
             names = ", ".join(str(row["url_path"]) for row in rows)
             return {
                 "warnings": [
-                    f"The YAML dashboards {names} name {normalized} as their file "
-                    "and fail to load until it is restored or their lovelace: "
-                    "dashboards: entry is removed."
+                    (
+                        f"The YAML dashboards {names} name {normalized} as their file "
+                        "and fail to load until it is restored or their lovelace: "
+                        "dashboards: entry is removed."
+                    )
                 ]
             }
     if top == "www":
@@ -322,17 +332,21 @@ async def after_file_delete(hass: HomeAssistant, rel_path: str) -> dict[str, Any
         if urls is None:
             return {
                 "warnings": [
-                    "The dashboard resources could not be read, so whether one "
-                    f"still loads {normalized} is unknown; the Home Assistant log "
-                    "has the error."
+                    (
+                        "The dashboard resources could not be read, so whether one "
+                        f"still loads {normalized} is unknown; the Home Assistant log "
+                        "has the error."
+                    )
                 ]
             }
         if urls:
             return {
                 "warnings": [
-                    f"The dashboard resources {', '.join(urls)} load {normalized} "
-                    "and fail in the browser until it is restored or they are "
-                    "removed (ha_config_delete_dashboard_resource)."
+                    (
+                        f"The dashboard resources {', '.join(urls)} load {normalized} "
+                        "and fail in the browser until it is restored or they are "
+                        "removed (ha_config_delete_dashboard_resource)."
+                    )
                 ]
             }
     return {}

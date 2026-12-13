@@ -307,10 +307,6 @@ jobs:
           PYTEST_PATHS: ${{ github.event.inputs.pytest_paths || 'src/e2e/' }}
           PYTEST_ARGS: ${{ github.event.inputs.pytest_args }}
           HAOS_EXPECTED_CORE_VERSION: ${{ steps.versions.outputs.core_version }}
-          # Feeds _conftest_haos.py's Marketplace token injection (qcow2 pre-boot
-          # edit) so the Marketplace's GitHub calls don't hit the unauthenticated
-          # shared-IP GitHub rate limit.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract HAOS + app diagnostics from booted qcow2 (always)
         if: always()
@@ -381,10 +377,9 @@ jobs:
             cat "$outdir/config.yaml" || true
           done
           ls -laR /tmp/haos-inaddon-beta-diagnostics/ || true
-          # The Marketplace token injection (_conftest_haos.py pre-boot edit) puts GITHUB_TOKEN
-          # into core.config_entries inside the extracted storage.tar files.
-          # Redact them (fail-closed: an unredactable tar is deleted) so no
-          # credential persists into the downloadable artifact.
+          # Redact credential values in core.config_entries inside the
+          # extracted storage.tar files (fail-closed: an unredactable tar is
+          # deleted) so no credential persists into the downloadable artifact.
           python3 scripts/redact_diagnostics_secrets.py /tmp/haos-inaddon-beta-diagnostics
 
       - name: Upload HAOS inaddon diagnostics
@@ -516,7 +511,7 @@ jobs:
       - name: Run full E2E suite against the HAOS embedded server
         # HAOS_TEST_MODE=embedded flips conftest.py's HAOS dispatch into the
         # embedded branch: pre-boot it stages the feature-flag override next to
-        # the wheel staging, then the session fixture enables the baked-disabled
+        # the component staging, then the session fixture enables the baked-disabled
         # in-process server entry once, waits for the in-process server's webhook, and
         # mcp_client drives that webhook for the whole suite. external_only tests
         # (out-of-process server unreachable by test-process env/monkeypatch) and
@@ -540,10 +535,6 @@ jobs:
           HAOS_EXPECTED_CORE_VERSION: ${{ steps.versions.outputs.core_version }}
           PYTEST_PATHS: ${{ github.event.inputs.pytest_paths || 'src/e2e/' }}
           PYTEST_ARGS: ${{ github.event.inputs.pytest_args }}
-          # Feeds _conftest_haos.py's Marketplace token injection (qcow2 pre-boot
-          # edit) so the Marketplace's GitHub calls don't hit the unauthenticated
-          # shared-IP GitHub rate limit.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract HA diagnostics from booted qcow2 (always)
         if: always()
@@ -597,10 +588,9 @@ jobs:
             cat "$outdir/config-dir-listing.txt" || true
           done
           ls -laR /tmp/haos-embedded-beta-diagnostics/ || true
-          # The Marketplace token injection (_conftest_haos.py pre-boot edit) puts GITHUB_TOKEN
-          # into core.config_entries inside the extracted storage.tar files.
-          # Redact them (fail-closed: an unredactable tar is deleted) so no
-          # credential persists into the downloadable artifact.
+          # Redact credential values in core.config_entries inside the
+          # extracted storage.tar files (fail-closed: an unredactable tar is
+          # deleted) so no credential persists into the downloadable artifact.
           python3 scripts/redact_diagnostics_secrets.py /tmp/haos-embedded-beta-diagnostics
 
       - name: Upload HAOS embedded diagnostics

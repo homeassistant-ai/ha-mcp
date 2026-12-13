@@ -46,8 +46,10 @@ def _repair_items(
                 "{'domain': ..., 'issue_id': ...} objects"
                 + (", exactly one." if action == "fix_repair" else "."),
                 suggestions=[
-                    "Read domain and issue_id from ha_get_overview's repairs "
-                    "(include_dismissed_repairs=True lists ignored ones too)",
+                    (
+                        "Read domain and issue_id from ha_get_overview's repairs "
+                        "(include_dismissed_repairs=True lists ignored ones too)"
+                    ),
                 ],
                 context={"action": action},
             )

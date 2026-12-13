@@ -80,8 +80,10 @@ async def reorder_area_or_floor(
             e,
             context=context,
             suggestions=[
-                f"Nothing was reordered: the order of the {kind}s before the "
-                "call could not be read. Try again"
+                (
+                    f"Nothing was reordered: the order of the {kind}s before the "
+                    "call could not be read. Try again"
+                )
             ],
         )
     context["previous_order"] = previous
@@ -94,8 +96,10 @@ async def reorder_area_or_floor(
             e,
             context=context,
             suggestions=[
-                f"Nothing was reordered: the reorder of the {kind}s was not "
-                "sent. Try again"
+                (
+                    f"Nothing was reordered: the reorder of the {kind}s was not "
+                    "sent. Try again"
+                )
             ],
         )
     except Exception as e:  # noqa: BLE001
@@ -122,10 +126,12 @@ async def reorder_area_or_floor(
         "previous_order": previous,
         "order": None,
         "warnings": [
-            "A reorder is not covered by the auto-backup: previous_order, read "
-            "just before the reorder, is the only record of the earlier order; "
-            "a reorder made between that read and this one is not in it. Pass "
-            "it as order to go back to it."
+            (
+                "A reorder is not covered by the auto-backup: previous_order, read "
+                "just before the reorder, is the only record of the earlier order; "
+                "a reorder made between that read and this one is not in it. Pass "
+                "it as order to go back to it."
+            )
         ],
         "message": f"Successfully reordered {kind}s",
     }

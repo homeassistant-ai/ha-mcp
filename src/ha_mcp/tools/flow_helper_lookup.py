@@ -30,8 +30,10 @@ def not_stored_reply(
         )
     return (
         ErrorCode.RESOURCE_NOT_FOUND,
-        f"Home Assistant has no stored {helper_type} '{unique_id}': {target} is "
-        f"YAML-configured or was already deleted. {YAML_HELPER_REMOVAL}",
+        (
+            f"Home Assistant has no stored {helper_type} '{unique_id}': {target} is "
+            f"YAML-configured or was already deleted. {YAML_HELPER_REMOVAL}"
+        ),
         YAML_HELPER_SUGGESTION,
     )
 

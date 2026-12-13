@@ -128,11 +128,13 @@ class TestConfigYamlMisroute:
         ("content", "res_type"),
         [
             (
-                "// Card for displaying automation status\n"
-                "export const automation_card = {\n"
-                "  type: 'custom:automation-status',\n"
-                "  scene: 'morning',\n"
-                "};\n",
+                (
+                    "// Card for displaying automation status\n"
+                    "export const automation_card = {\n"
+                    "  type: 'custom:automation-status',\n"
+                    "  scene: 'morning',\n"
+                    "};\n"
+                ),
                 "module",
             ),
             (".automation, .scene { color: red; padding: 0; }\n", "css"),

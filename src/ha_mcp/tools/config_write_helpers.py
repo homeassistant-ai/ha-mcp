@@ -118,8 +118,10 @@ def refuse_write_by_bare_id_of_another_key(
             f"is '{storage_key}'",
             suggestions=[
                 f"Pass '{domain}.{identifier}' to update that {domain}",
-                f"To create a new {domain}, pass a key whose {domain}.<key> "
-                f"entity_id no other {domain} has",
+                (
+                    f"To create a new {domain}, pass a key whose {domain}.<key> "
+                    f"entity_id no other {domain} has"
+                ),
             ],
             context={f"{domain}_id": identifier, "storage_key": storage_key},
         )

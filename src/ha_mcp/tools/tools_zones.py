@@ -453,15 +453,19 @@ class ZoneTools:
         if registry_error:
             # Without the registry no zone state can be told apart from a stored zone.
             return rows, [
-                "Zone entity_ids, icons set in the entity registry, and zones "
-                f"outside the zone storage such as 'home', are missing: {registry_error}"
+                (
+                    "Zone entity_ids, icons set in the entity registry, and zones "
+                    f"outside the zone storage such as 'home', are missing: {registry_error}"
+                )
             ]
         try:
             states = await self._client.get_states()
         except (HomeAssistantAPIError, HomeAssistantConnectionError) as exc:
             return rows, [
-                "Zones outside the zone storage such as 'home', and who is in "
-                f"each zone, are missing: {exc}"
+                (
+                    "Zones outside the zone storage such as 'home', and who is in "
+                    f"each zone, are missing: {exc}"
+                )
             ]
         rows = _with_occupancy(rows, states)
         stored = set(entity_ids.values())
@@ -881,8 +885,10 @@ class ZoneTools:
             try:
                 if not await wait_for_entity_removed(self._client, entity_id):
                     response["warnings"] = [
-                        f"Deletion confirmed but {entity_id} is still present "
-                        "after the wait window."
+                        (
+                            f"Deletion confirmed but {entity_id} is still present "
+                            "after the wait window."
+                        )
                     ]
             except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
                 response["warnings"] = [

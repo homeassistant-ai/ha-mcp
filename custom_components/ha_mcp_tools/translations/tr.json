@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Bu kayıt zaten yapılandırılmış.",
+      "bundle_storage_unavailable": "HA-MCP, paketlenmiş dosyalarını açamadı ({detail}). Home Assistant'ın geçici depolama alanında ve yapılandırma dizinindeki `.cache/ha_mcp_tools` içinde yer açın veya yazma erişimini geri yükleyin, ardından Home Assistant'ı yeniden başlatın.",
+      "bundle_unavailable": "HA-MCP, paketlenmiş dosyalarını yükleyemedi ({detail}). Marketplace'ten kurulu HA-MCP sürümünü yeniden indirin, ardından Home Assistant'ı yeniden başlatın.",
       "unsupported_home_assistant": "Süreç içi HA-MCP Sunucusu Home Assistant {required} veya daha yeni bir sürüm gerektirir; bu kurulumda {installed} çalışıyor. Uygulama (eklenti) veya Docker konteyneri olarak çalışan harici bir ha-mcp sunucusuyla bu bileşenin HA-MCP Dosya ve YAML Araçları kaydını yine de kullanabilirsiniz."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Eski OAuth: özel Client ID (isteğe bağlı)",
           "oauth_client_secret_override": "Eski OAuth: özel Client Secret (isteğe bağlı)",
           "oauth_regenerate": "Eski OAuth: Client ID/Secret şimdi yenile",
-          "pip_spec": "Geliştirici: ha-mcp paket geçersiz kılma",
           "server_url": "Home Assistant URL'si (gelişmiş)",
           "external_url": "Harici URL (isteğe bağlı)",
           "webhook_id_override": "Özel webhook gizli anahtarı (isteğe bağlı)",
@@ -104,7 +105,6 @@
           "oauth_client_id_override": "Otomatik üretilen eski OAuth Client ID değerini değiştirir. Mevcut değeri korumak için boş bırakın. Yalnızca kimlik doğrulama modu Eski OAuth iken kullanılır.",
           "oauth_client_secret_override": "Otomatik üretilen eski OAuth Client Secret değerini değiştirir. Mevcut değeri korumak için boş bırakın. Yalnızca kimlik doğrulama modu Eski OAuth iken kullanılır.",
           "oauth_regenerate": "Tek seferlik işlem: Eski OAuth modu için yeni bir Client ID ve Secret üretir. Yalnızca onarım isteminin istediği Home Assistant yeniden başlatmasından sonra etkinleşir; ayrıca yukarıdaki iki geçersiz kılma alanını temizler.",
-          "pip_spec": "Bu bileşen sürümünün kurduğu ha-mcp sunucusunu çalıştırmak için boş bırakın. Yalnızca belirli bir ha-mcp derlemesini test etmek içindir (sürüm sabitleme, PR arşivi veya wheel URL'si); Home Assistant'ı yeniden başlatmadan sunucuyu yeniden yükleyerek uygulanır.",
           "server_url": "Süreç içi sunucunun Home Assistant'a ulaşmak için kullandığı URL. Bu kurulumun port ve SSL ayarlarından otomatik türetmek için boş bırakın; yalnızca farklı bir yol gerektiğinde değer girin.",
           "external_url": "Birincil bağlantı URL'si olarak gösterilir; Home Assistant kendi alan adınızın veya ters proxy'nizin arkasındaysa bunu kullanın. Şemayı içeren tam temel adresi girin ve :8123 gibi port numarası eklemeyin; aksi halde uzak MCP istemcileri erişemez. Nabu Casa veya yerel adresi otomatik kullanmak için boş bırakın.",
           "webhook_id_override": "Bağlantı URL'sindeki (/api/webhook/...) rastgele webhook gizli anahtarını değiştirir. URL'nin kendisi kimlik bilgisidir; uzun ve tahmin edilmesi zor bir değer kullanın. Mevcut değeri korumak için boş bırakın.",
@@ -141,24 +141,21 @@
         }
       }
     },
-    "server_package_install_failed": {
-      "title": "HA-MCP süreç içi sunucu paketi kurulamadı",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "HA-MCP sunucusunu yeniden kur",
-            "description": "HA-MCP süreç içi sunucusu kurulamadı veya başlatılamadı:\n\n{detail}\n\nHome Assistant'ı yeniden başlatmak için gönderin; sunucu başlamadan önce sunucu paketi ve uyumsuz bağımlılıkları yeniden kurulur. Yukarıdaki mesaj bu paketlerden birini değiştiren başka bir entegrasyon adı veriyorsa önce o entegrasyonu güncelleyin veya kaldırın. HA-MCP Sunucusu seçeneklerinde **ha-mcp package (advanced)** ayarını belirlediyseniz önce o değeri kontrol edin."
-          }
-        },
-        "abort": {
-          "entry_removed": "HA-MCP Sunucusu kaydı artık mevcut değil.",
-          "externally_managed": "Home Assistant skip_pip ile başlatıldığı için Python paketleri kurmuyor. ha-mcp paketini sistem paket yöneticinizle yeniden kurup entegrasyonu yeniden yükleyin."
-        }
-      }
+    "server_dependency_conflict": {
+      "title": "Bir Home Assistant bağımlılığı, HA-MCP sunucusuyla çakışıyor",
+      "description": "{detail}"
     },
-    "component_outdated": {
-      "title": "HA-MCP entegrasyonunu güncelleyin",
-      "description": "Yüklü ha-mcp sunucusu HA-MCP entegrasyonu {required} veya daha yeni bir sürüm gerektiriyor; sizde {installed} yüklü. Entegrasyonu Ayarlar > Sistem > Güncellemeler bölümünden güncelleyin (henüz güncelleme görünmüyorsa Marketplace içinde HA-MCP entegrasyonunu açıp 'Bilgileri yenile' seçeneğini kullanın) ve Home Assistant'ı yeniden başlatın. Sunucu bu sırada çalışmaya devam eder, ancak bazı yeni özellikler güncelleme yapılana kadar çalışmayabilir."
+    "server_override_removed": {
+      "title": "HA-MCP, kaydedilen sunucu paketi geçersiz kılmasını kaldırdı",
+      "description": "HA-MCP sunucusu artık bileşenin içinde gelmektedir; bu nedenle her bileşen sürümü kendi sunucusunu çalıştırır ve farklı bir sunucu derlemesi artık kurulamaz. HA-MCP Sunucusu girdisinde kaydedilen paket geçersiz kılma ayarı kaldırıldı. Sunucu artık bu bileşen sürümünün barındırdığı {version} sürümünü çalıştırmaktadır."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP, paketlenmiş dosyalarını yükleyemedi",
+      "description": "```\n{detail}\n```\n\nMarketplace'ten kurulu HA-MCP sürümünü yeniden indirin, ardından Home Assistant'ı yeniden başlatın."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP, paketlenmiş dosyalarını açamadı",
+      "description": "```\n{detail}\n```\n\nHA-MCP, dosyalarını Home Assistant'ın geçici depolama alanına ve yapılandırma dizinindeki `.cache/ha_mcp_tools` içine açar. Orada yer açın veya yazma erişimini geri yükleyin, ardından Home Assistant'ı yeniden başlatın."
     },
     "legacy_oauth_restart": {
       "title": "Eski OAuth ayarlarını uygulamak için Home Assistant'ı yeniden başlatın",
@@ -251,11 +248,7 @@
     "tools_module_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu",
     "tools_module_not_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu değil — eklemek için bu entegrasyonun sayfasında \"Kayıt ekle\"ye basıp \"HA-MCP File & YAML Tools\" seçeneğini seçin",
     "tools_module_not_loaded": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu ancak yüklü değil — bu entegrasyonun sayfasında \"HA-MCP File & YAML Tools\" kaydını etkinleştirin veya yeniden yükleyin",
-    "version_line": "Bileşen {component_version} - Sunucu ha-mcp {server_version} ({source})",
-    "server_source_paired": "bu bileşen sürümüyle birlikte kurulu",
-    "server_source_override": "pip paketi geçersiz kılma",
-    "version_not_installed": "henüz kurulu değil",
-    "version_unknown": "bilinmiyor"
+    "component_version_line": "Bileşen {component_version}"
   },
   "entity": {
     "switch": {

@@ -9,18 +9,17 @@ Core's issue registry, so the handler reads the shape bring-up actually writes.
 from __future__ import annotations
 
 import asyncio
-import importlib.metadata
+import hashlib
 import json
-import shutil
-from collections.abc import Callable
+import platform
 from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Literal, get_args, get_type_hints
 from unittest.mock import AsyncMock
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
-from homeassistant import loader
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.registry import SAVE_DELAY_LONG
@@ -29,10 +28,10 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant.typing import ClientSessionGenerator
 
-import custom_components
-import custom_components.ha_mcp_tools.embedded_server as eserver
 import custom_components.ha_mcp_tools.embedded_setup as esetup
+from custom_components.ha_mcp_tools import bundled_server
 from custom_components.ha_mcp_tools.const import (
+    BUNDLED_SERVER_VERSION,
     DATA_ACCESS_ENABLED,
     DATA_ACCESS_TOKEN,
     DATA_DCR_SIGNING_KEY,
@@ -44,9 +43,6 @@ from custom_components.ha_mcp_tools.const import (
     DATA_SECRET_PATH,
     DATA_SERVER_USER_ID,
     DATA_WEBHOOK_ID,
-    DEFAULT_PIP_SPEC,
-    DIST_NAME_DEV,
-    DIST_NAME_STABLE,
     DOMAIN,
     ISSUE_PACKAGE_FAILED,
     ISSUE_START_FAILED,
@@ -68,11 +64,11 @@ from custom_components.ha_mcp_tools.embedded_server import (
 
 # Bound before the autouse ``server`` fixture replaces the module attribute.
 from custom_components.ha_mcp_tools.embedded_setup import async_bring_up_server
-from custom_components.ha_mcp_tools.server_pin import server_dist
 
+from ._embedded_server_core import cold_bundle
 from ._server_entry import add_server_entry, replace_server, set_up
 
-type FailureKind = Literal["package", "start", "token"]
+type FailureKind = Literal["package", "dependency", "restart", "start", "token"]
 
 # Every failure kind bring-up can file, except "token": that one files the
 # token repair, which carries the refusal reason rather than an error detail
@@ -142,48 +138,6 @@ async def _setup_server_entry(
     entry = add_server_entry(hass, data=data, options=options)
     assert await set_up(hass, entry)
     return entry
-
-
-@pytest.fixture(autouse=True)
-def installed_version_calls(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """Spy on the installed-version read; records the distribution read first."""
-    calls: list[Any] = []
-    real = eserver.installed_ha_mcp_version
-
-    def _version(preferred_dist: str | None = None) -> str | None:
-        calls.append(preferred_dist)
-        return real(preferred_dist)
-
-    monkeypatch.setattr(eserver, "installed_ha_mcp_version", _version)
-    return calls
-
-
-@pytest.fixture
-def manifest_pin(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> Callable[[str | None], None]:
-    """Have Core's loader find the component with ``pin`` as its server pin.
-
-    The loader reads the manifest of the first ``custom_components`` path
-    holding the domain, so a copy there replaces the server pin (None: no pin).
-    """
-
-    def _pin(pin: str | None) -> None:
-        component = Path(eserver.__file__).parent
-        copy = tmp_path / "custom_components" / DOMAIN
-        shutil.copytree(component, copy, ignore=shutil.ignore_patterns("__pycache__"))
-        manifest = json.loads((copy / "manifest.json").read_text())
-        manifest["requirements"] = [
-            *(r for r in manifest["requirements"] if server_dist(r) is None),
-            *([pin] if pin else []),
-        ]
-        (copy / "manifest.json").write_text(json.dumps(manifest))
-        paths = [str(copy.parent), *custom_components.__path__]
-        monkeypatch.setattr(custom_components, "__path__", paths)
-        # Core's enable_custom_integrations: the loader scans the paths again.
-        hass.data.pop(loader.DATA_CUSTOM_COMPONENTS, None)
-
-    return _pin
 
 
 async def _fail_bring_up(
@@ -534,8 +488,8 @@ async def test_server_summary_reports_configured_options(
     result = await _download(hass, hass_client, entry)
 
     assert result["data"]["server"] == {
-        "installed_server_version": importlib.metadata.version(DIST_NAME_STABLE),
-        "package_override_set": True,
+        "expected_server_version": BUNDLED_SERVER_VERSION,
+        "installed_server_version": BUNDLED_SERVER_VERSION,
         "access_enabled": False,
         "running": False,
         "bring_up_in_progress": False,
@@ -546,51 +500,16 @@ async def test_server_summary_reports_configured_options(
     }
 
 
-@pytest.mark.parametrize(
-    ("pin", "pip_spec", "first"),
-    [
-        ("ha-mcp-dev==8.8.0.dev1", DEFAULT_PIP_SPEC, DIST_NAME_DEV),
-        ("ha-mcp-dev==8.8.0.dev1", "", DIST_NAME_DEV),
-        (None, "", DIST_NAME_STABLE),
-        ("ha-mcp==8.7.0", "HA_MCP_Dev==8.7.0", DIST_NAME_DEV),
-    ],
-    ids=["default-spec-is-no-override", "pin", "no-pin", "override-wins"],
-)
-@pytest.mark.asyncio
-async def test_installed_version_reads_the_installing_distribution_first(
-    hass: HomeAssistant,
-    hass_client: ClientSessionGenerator,
-    installed_version_calls: list[Any],
-    manifest_pin: Callable[[str | None], None],
-    pin: str | None,
-    pip_spec: str,
-    first: str,
-) -> None:
-    """Read as bring-up reads it (#2765): the distribution the effective spec
-    installs goes first, so metadata another one left behind cannot mask it.
-    The default spec is no override; without a manifest pin ``ha-mcp`` is read
-    first."""
-    manifest_pin(pin)
-    entry = await _setup_server_entry(hass, {OPT_PIP_SPEC: pip_spec})
-
-    await _download(hass, hass_client, entry)
-
-    assert installed_version_calls == [first]
-
-
-@pytest.mark.parametrize("pip_spec", [None, "", DEFAULT_PIP_SPEC])
 @pytest.mark.asyncio
 async def test_server_summary_defaults_for_unset_options(
-    hass: HomeAssistant, hass_client: ClientSessionGenerator, pip_spec: str | None
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
 ) -> None:
     """Unset options read as the defaults bring-up applies; an empty pip spec
     or the default spec in the field is not an override."""
-    options = {} if pip_spec is None else {OPT_PIP_SPEC: pip_spec}
-    entry = await _setup_server_entry(hass, options)
+    entry = await _setup_server_entry(hass)
 
     server = (await _download(hass, hass_client, entry))["data"]["server"]
 
-    assert server["package_override_set"] is False
     assert server["access_enabled"] is True
     assert server["webhook_enabled"] is True
     assert server["webhook_auth"] == WEBHOOK_AUTH_NONE
@@ -644,12 +563,71 @@ async def test_running_and_bring_up_follow_the_live_objects(
 
 
 @pytest.mark.asyncio
-async def test_tools_only_install_lists_entries_without_server(
-    hass: HomeAssistant, hass_client: ClientSessionGenerator
+async def test_diagnostics_reads_the_installed_wheel_distribution_version(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    """A tools entry predating the marker has no ``entry_type``; it reads as
-    the tools entry, and the summary carries no server section."""
+    entry = await _setup_server_entry(hass)
+    with ZipFile(tmp_path / "server.whl", "w") as wheel:
+        wheel.writestr("ha_mcp/server.py", "")
+        wheel.writestr(
+            "ha_mcp-1.2.3.dist-info/METADATA",
+            "Metadata-Version: 2.1\nName: ha-mcp\nVersion: 1.2.3\n",
+        )
+    monkeypatch.setattr(bundled_server, "BUNDLE", tmp_path)
+    server = (await _download(hass, hass_client, entry))["data"]["server"]
+    assert server["installed_server_version"] == "1.2.3"
+    assert server["expected_server_version"] == BUNDLED_SERVER_VERSION
+
+
+@pytest.mark.asyncio
+async def test_missing_server_wheel_reports_expected_and_unknown_installed_versions(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    entry = await _setup_server_entry(hass)
+    monkeypatch.setattr(bundled_server, "BUNDLE", tmp_path)
+    server = (await _download(hass, hass_client, entry))["data"]["server"]
+    assert server["installed_server_version"] is None
+    assert server["expected_server_version"] == BUNDLED_SERVER_VERSION
+
+
+@pytest.mark.parametrize(
+    "control", [False, True], ids=["tools-only", "positive-control"]
+)
+@pytest.mark.asyncio
+async def test_tools_only_install_lists_entries_without_server(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+    control: bool,
+) -> None:
+    """Core loads the Tools entry without a server entry or a dependency installation."""
+    from homeassistant import requirements
+    from homeassistant.loader import async_get_integration
+
+    if control:
+        integration = await async_get_integration(hass, DOMAIN)
+        monkeypatch.setitem(integration.manifest, "requirements", ["packaging"])
+
+    monkeypatch.setattr(hass.config, "skip_pip", False)
+    original = requirements.RequirementsManager.async_process_requirements
+    calls = []
+
+    async def record(manager, name, packages, is_built_in):
+        if name == DOMAIN:
+            calls.extend(packages)
+        return await original(manager, name, packages, is_built_in)
+
+    monkeypatch.setattr(
+        requirements.RequirementsManager, "async_process_requirements", record
+    )
     entry = await _setup_entry(hass, {})
+    assert calls == (["packaging"] if control else [])
 
     result = await _download(hass, hass_client, entry)
 
@@ -671,3 +649,62 @@ async def test_server_entry_listed_after_the_tools_entry_is_found(
 
     assert [e["entry_type"] for e in result["data"]["entries"]] == ["tools", "server"]
     assert result["data"]["server"] is not None
+
+
+@pytest.fixture
+def server_wheel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(bundled_server, "BUNDLE", tmp_path)
+    index = b"[]"
+    (tmp_path / "wheels.json").write_bytes(index)
+    with ZipFile(tmp_path / "private-imports.zip", "w") as overlay:
+        overlay.comment = hashlib.sha256(index).hexdigest().encode()
+    path = tmp_path / "server.whl"
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as wheel:
+        wheel.writestr("ha_mcp/server.py", "pass")
+        wheel.writestr(
+            "ha_mcp-1.2.3.dist-info/METADATA", "Name: ha-mcp\nVersion: 1.2.3\n"
+        )
+    return path
+
+
+def _damage_server_wheel(path: Path) -> None:
+    """Corrupt the server.py DEFLATE block and leave metadata intact."""
+    # The first local header has a 30-byte fixed part, a filename, and no extra fields.
+    with path.open("r+b") as file:
+        file.seek(30 + len("ha_mcp/server.py"))
+        file.write(b"\x07")  # Reserved block type.
+
+
+def test_embedded_version_report_sees_wheel_downloaded_before_restart(
+    server_wheel: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ha_mcp.tools.server_version import running_version_report
+
+    monkeypatch.setenv("HA_MCP_EMBEDDED", "1")
+    fields, warnings = running_version_report()
+    assert fields["installed_version"] == "1.2.3"
+    assert fields["server_version"] != fields["installed_version"]
+    assert fields["version_mismatch"]
+    assert any("restart Home Assistant" in warning for warning in warnings)
+
+
+async def test_damaged_server_wheel_still_allows_diagnostics(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, server_wheel: Path
+) -> None:
+    entry = await _setup_server_entry(hass)
+    server = (await _download(hass, hass_client, entry))["data"]["server"]
+    assert server["installed_server_version"] == "1.2.3"
+
+    _damage_server_wheel(server_wheel)
+    server = (await _download(hass, hass_client, entry))["data"]["server"]
+    assert server["installed_server_version"] is None
+
+
+def test_damaged_server_wheel_reports_an_import_error(
+    server_wheel: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _damage_server_wheel(server_wheel)
+    bundle = server_wheel.parent
+    (bundle / f"cp314-musl-{platform.machine()}").mkdir()
+    with pytest.raises(ImportError, match=r"server\.whl"):
+        cold_bundle(bundle, monkeypatch).prepare_server()

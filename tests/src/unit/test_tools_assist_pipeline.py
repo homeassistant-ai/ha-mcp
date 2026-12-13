@@ -315,8 +315,10 @@ async def test_process_warns_when_some_targets_failed(
         {"name": "Hallway light", "type": "entity", "id": "light.hallway"}
     ]
     assert result["warnings"] == [
-        "1 target(s) the intent resolved failed: light.hallway. "
-        "See service_calls.failed."
+        (
+            "1 target(s) the intent resolved failed: light.hallway. "
+            "See service_calls.failed."
+        )
     ]
 
 
@@ -338,8 +340,10 @@ async def test_process_warns_when_handling_the_intent_failed(
     assert result["success"] is True
     assert result["error_code"] == "failed_to_handle"
     assert result["warnings"] == [
-        "Assist matched the intent but handling it failed. The command was "
-        "understood and not carried out."
+        (
+            "Assist matched the intent but handling it failed. The command was "
+            "understood and not carried out."
+        )
     ]
 
 

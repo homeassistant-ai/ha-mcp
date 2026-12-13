@@ -6,14 +6,12 @@ from typing import Any
 
 import voluptuous as vol
 
-from ..const import CHANNEL_DEV, CHANNEL_STABLE
 from .constants import (
     ALL_SEARCH_TYPES,
     CALL_SERVICE_DEFAULT_TIMEOUT,
     CALL_SERVICE_MAX_TIMEOUT,
     DEFAULT_LIMIT,
     REGISTRY_KINDS,
-    SERVER_ENTRY_UPDATE_MAX_PIP_SPEC,
     WS_BLUEPRINT_GET,
     WS_BULK_CALL_SERVICE,
     WS_CALL_EVENT,
@@ -37,7 +35,6 @@ from .constants import (
     WS_REGISTRY_LOOKUP,
     WS_SEARCH,
     WS_SERVER_ENTRY,
-    WS_SERVER_ENTRY_UPDATE,
     WS_SERVICES_LIST,
     WS_STATES,
     WS_SYSTEM_SNAPSHOT,
@@ -306,29 +303,6 @@ def _reference_data_schema() -> dict[Any, Any]:
 
 def _server_entry_schema() -> dict[Any, Any]:
     return {vol.Required("type"): WS_SERVER_ENTRY}
-
-
-def _single_line_pip_spec(value: str) -> str:
-    """Reject a multi-line / control-char ``pip_spec`` (defence-in-depth over D6)."""
-    if any(ord(c) < 32 for c in value):
-        raise vol.Invalid("pip_spec must be a single-line string")
-    return value
-
-
-def _server_entry_update_schema() -> dict[Any, Any]:
-    # ``_server_entry_update_prep`` requires ``pip_spec``. ``channel`` stays
-    # accepted (and ignored) because servers released before the paired-release
-    # change still send it; tightening the schema would reject their frames
-    # outright. ``pip_spec`` gets the length + single-line cap.
-    return {
-        vol.Required("type"): WS_SERVER_ENTRY_UPDATE,
-        vol.Optional("channel"): vol.In((CHANNEL_STABLE, CHANNEL_DEV)),
-        vol.Optional("pip_spec"): vol.All(
-            str,
-            vol.Length(max=SERVER_ENTRY_UPDATE_MAX_PIP_SPEC),
-            _single_line_pip_spec,
-        ),
-    }
 
 
 def _call_event_schema() -> dict[Any, Any]:

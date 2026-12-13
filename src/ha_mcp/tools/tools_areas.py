@@ -445,8 +445,10 @@ class AreaTools:
                 },
                 suggestions=[
                     f"To create a new {kind}, omit id",
-                    f"To update an existing {kind}, pass its exact {id_key} "
-                    "(list them with ha_list_floors_areas())",
+                    (
+                        f"To update an existing {kind}, pass its exact {id_key} "
+                        "(list them with ha_list_floors_areas())"
+                    ),
                 ],
             )
         )
@@ -938,8 +940,10 @@ class AreaTools:
                         f"{kind.capitalize()} not found: {id}",
                         context={**context, "ha_error_code": result.get("error_code")},
                         suggestions=[
-                            "Use ha_list_floors_areas() to see the existing "
-                            "areas and floors",
+                            (
+                                "Use ha_list_floors_areas() to see the existing "
+                                "areas and floors"
+                            ),
                         ],
                     )
                 )

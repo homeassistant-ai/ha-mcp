@@ -106,38 +106,30 @@ Run it **from your fork only**. The job refuses to run in
    gap in them goes unnoticed.
 5. Iterate the way you would update ha-mcp on any Home Assistant. The run
    starts on `track_ref`'s commit; the standalone and embedded servers run in
-   developer mode, and the run starts from a wheel built from your branch's
-   checkout.
-   - Component and embedded server: push, then load the new commit in this
-     order:
-     1. Download your branch through the Marketplace. On a new run, the
-        Marketplace refuses this until its first-run warning is accepted for
-        the user the server connects as: read the warning in Settings >
-        Marketplace, and if you accept it, call
-        `ha_manage_hacs(action="accept_warning", confirm=True)`. Add your fork
-        once with
-        `ha_manage_hacs(action="add_repository", repository="<you>/ha-mcp",
-        category="integration")`, then redownload the branch with
-        `ha_manage_hacs(action="download", repository_id=<id>, version="<branch>")`.
-        Right after a push, the Marketplace can still fetch the previous
-        commit: wait a minute and read a changed `.py` file with
-        `ha_read_file` before going on. The component keeps its pending
-        version number across dev builds, so the Marketplace's installed
-        version (the branch) is what names the build.
-     2. Restart Core with `ha_restart`, then wait until
-        `ha_dev_manage_server(action="info")` answers.
-     3. Point the embedded server at the same commit with
-        `ha_dev_manage_server(action="update_source",
-        pip_spec="ha-mcp @ git+https://github.com/<you>/ha-mcp@<commit>")`.
-        The download replaces only the component; the embedded server keeps
-        the spec it was installed from until this step.
-     4. Confirm the install took: once the server answers again, which takes
-        up to a few minutes, `info` shows
-        `component_server_entry.install_pending: false`. If it answers with
-        `true`, the install was deferred or failed and the new build is not
-        running; `info` warns how to apply it. If the embedded server does
-        not answer again, its install or start failed: see the boot-failure
-        note below.
+   developer mode.
+   - Component and embedded server: no workflow publishes a branch's build.
+     Push a snapshot of the commit to your fork and download that.
+     1. On the commit to load (for someone else's pull request, run
+        `gh pr checkout <number>` first), build the bundle and push it with
+        the commit as a snapshot branch:
+        ```bash
+        git switch --detach
+        uv run --locked python scripts/bundle_component.py --check --archives build
+        jq 'del(.zip_release, .filename, .hide_default_branch)' hacs.json > hacs.json.tmp && mv hacs.json.tmp hacs.json
+        git add -f hacs.json custom_components/ha_mcp_tools/bundle
+        git commit -m "Marketplace snapshot"
+        git push -f <fork-remote> HEAD:refs/heads/marketplace/<name>
+        git reset HEAD^ && git restore hacs.json && git switch -
+        ```
+        Git ignores the built bundle, hence `git add -f`. Without the three
+        `hacs.json` keys the Marketplace installs the branch's files; with
+        them it looks for a release ZIP under the branch's name, finds none
+        and refuses the install, which is why a source branch cannot be
+        downloaded. The last line returns to your branch and keeps the
+        built bundle for the next build. Delete the snapshot branch when
+        you are done.
+     2. In Settings > Marketplace, add your fork as a custom integration repository and download `marketplace/<name>`. With the MCP tools, use `ha_manage_hacs(action="add_repository", repository="<you>/ha-mcp", category="integration")`, then `ha_manage_hacs(action="download", repository_id=<id>, version="marketplace/<name>")`. On a new run, read and accept the Marketplace warning first.
+     3. Restart Core from the Marketplace Repairs card, then confirm the change through the server: `ha_dev_manage_server(action="info")` reports `running_server_source`, which equals `git rev-parse <sha>:src/ha_mcp` for the commit the running server was built from. `installed_server_source` is the archive on disk, and differs from it between a download and the restart. For each later commit, repeat step 1 with the same branch name, download the branch again and restart Core: the running server stays the old one until the restart.
    - App: install your branch's build as a second app and update it like
      any app. Stage the checkout as an app repository and push it to a
      branch of your fork:
@@ -181,9 +173,7 @@ Run it **from your fork only**. The job refuses to run in
    The job log's `STATUS` lines show the commit the run started from, each
    standalone switch, and any boot error. If the embedded server fails at
    boot, Home Assistant stays up but the server's own tools are gone: log
-   in to `HA:` as `mcp` / `mcp`, open the HA-MCP integration's server entry under
-   Settings → Devices & services, and put the fixed spec in Configure →
-   "Developer: ha-mcp package override".
+   in to `HA:` as `mcp` / `mcp` and open **Settings → System → Repairs** for the startup error. Redownload the installed version from the Marketplace and restart Home Assistant if the bundle cannot be imported.
 
    The instance is a normal HA you can change. On HAOS, change the Core
    version from Settings → System → Updates, or run

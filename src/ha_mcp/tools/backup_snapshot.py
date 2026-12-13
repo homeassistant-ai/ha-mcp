@@ -109,8 +109,10 @@ def _require_password(create: dict[str, Any]) -> str:
                 ErrorCode.SERVICE_CALL_FAILED,
                 "No default backup password configured in Home Assistant",
                 suggestions=[
-                    "Configure automatic backups in Home Assistant "
-                    "settings to set a default password"
+                    (
+                        "Configure automatic backups in Home Assistant "
+                        "settings to set a default password"
+                    )
                 ],
             )
         )
@@ -612,8 +614,10 @@ async def list_backups(client: HomeAssistantClient, limit: int = 200) -> dict[st
         }
         if failed := result.get("agent_errors"):
             listing["warnings"] = [
-                "Partial list: these backup agents failed to list their "
-                f"backups: {', '.join(failed)}"
+                (
+                    "Partial list: these backup agents failed to list their "
+                    f"backups: {', '.join(failed)}"
+                )
             ]
         return listing
 
@@ -771,8 +775,10 @@ async def _verify_delete_inventory(
                 ErrorCode.RESOURCE_NOT_FOUND,
                 f"Backup '{backup_id}' not found",
                 suggestions=[
-                    "Use ha_manage_backup(scope='snapshot', action='list') "
-                    "to see available backup IDs",
+                    (
+                        "Use ha_manage_backup(scope='snapshot', action='list') "
+                        "to see available backup IDs"
+                    ),
                 ],
             )
         )

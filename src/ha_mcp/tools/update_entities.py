@@ -43,8 +43,10 @@ def _raise_not_found(entity_id: str) -> NoReturn:
             f"Update entity not found: {entity_id}",
             context={"entity_id": entity_id},
             suggestions=[
-                "Use ha_manage_updates() without entity_ids to see all "
-                "available updates"
+                (
+                    "Use ha_manage_updates() without entity_ids to see all "
+                    "available updates"
+                )
             ],
         )
     )
