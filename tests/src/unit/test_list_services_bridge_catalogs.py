@@ -78,7 +78,6 @@ async def test_a_command_is_dispatchable_exactly_when_ha_call_service_sends_it(
     [
         ("config/area_registry/delete", "ha_remove_area_or_floor"),
         ("config/area_registry/update", "ha_set_area_or_floor"),
-        ("config/core/update", "ha_set_zone"),
     ],
 )
 async def test_a_refusal_names_the_commands_own_tool(
@@ -201,6 +200,9 @@ async def test_full_detail_warns_once_of_schemas_core_cannot_describe(
     assert len(full["warnings"]) == 1
     assert not any("warnings" in row for row in rows)
     assert "warnings" not in summary
+    assert not any("undescribed_fields" in r for r in summary["services"].values())
+    update = full["services"]["config/core/update"]
+    assert {"external_url", "internal_url"} <= set(update["undescribed_fields"])
 
 
 @pytest.mark.usefixtures("config_commands")

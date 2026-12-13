@@ -143,10 +143,8 @@ def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
 # wrapping MCP tool's validation (auto-backup, config-hash optimistic locking,
 # registry invariant checks), each with that tool. Both raw WebSocket surfaces
 # enforce it through `raw_ws_refusal()` below, so they stay in lockstep.
-# Registry deletion on HA Core is `remove` (not `delete`) for devices and
-# entities; ha_remove_device / ha_remove_entity emit it. Device
-# `remove_config_entry` stays blocked: Core keeps it as a deprecated alias of
-# `remove` until 2027.9.
+# Device `remove_config_entry` stays blocked: Core keeps it as a deprecated
+# alias of `remove` until 2027.9.
 BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "lovelace/config/save": "ha_config_set_dashboard",
     "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
@@ -161,15 +159,10 @@ BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "lovelace/resources/delete": "ha_config_delete_dashboard_resource",
     "lovelace/resources/update": "ha_config_set_dashboard_resource",
     "config/area_registry/delete": "ha_remove_area_or_floor",
-    "config/area_registry/disable": "ha_set_area_or_floor",
     "config/area_registry/update": "ha_set_area_or_floor",
-    "config/device_registry/delete": "ha_remove_device",
-    "config/device_registry/disable": "ha_set_device",
     "config/device_registry/update": "ha_set_device",
     "config/device_registry/remove": "ha_remove_device",
     "config/device_registry/remove_config_entry": "ha_remove_device",
-    "config/entity_registry/delete": "ha_remove_entity",
-    "config/entity_registry/disable": "ha_set_entity",
     "config/entity_registry/update": "ha_set_entity",
     "config/entity_registry/remove": "ha_remove_entity",
     "config/floor_registry/create": "ha_set_area_or_floor",
@@ -324,22 +317,17 @@ def raw_ws_refusal(
     """Why a raw WebSocket surface refuses ``command``, or ``None`` to send it.
 
     One rule set for ha_call_service's ``ws_command`` (``sandbox=False``) and the
-    Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface.
+    Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface;
+    only the sandbox refuses ``config/core/update``.
     ``params`` are the message fields besides ``type``; ``supervisor/api`` is
     judged by its ``endpoint``, and fields carrying a redaction placeholder are
     refused for any command.
     """
     lowered = command.strip().lower()
-    if lowered == "config/core/update":
+    if sandbox and lowered == "config/core/update":
         return WsRefusal(
-            f"WebSocket command {command!r} is refused: it rewrites the "
-            "installation's general settings.",
-            [
-                (
-                    "Use ha_set_zone for the home location and radius. Ask the user "
-                    "to change the other settings under Settings > System."
-                )
-            ],
+            f"WebSocket command {command!r} is blocked from the sandbox.",
+            ["Use ha_call_service(ws_command='config/core/update') via call_tool."],
         )
     if alternative := _COMPONENT_PRIVILEGED_COMMANDS.get(lowered):
         return WsRefusal(f"WebSocket command {command!r} is refused.", [alternative])

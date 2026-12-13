@@ -140,8 +140,10 @@ class ServiceDiscoveryTools:
                     "Unknown keys yield empty records. Available keys: name, description, "
                     "domain, service, target (when present), response (when present), "
                     "fields (full mode only). ws_commands records: command, "
-                    "dispatchable, refusal (when refused), schema and "
-                    "description_complete (full mode only). llm_tools records: api, "
+                    "dispatchable, refusal (when refused), schema, "
+                    "description_complete, undescribed_fields (when present), the "
+                    "last three in full mode only. "
+                    "llm_tools records: api, "
                     "name, title, description, integration, annotations, schema "
                     "(full mode only)."
                 ),
@@ -373,6 +375,7 @@ def _catalog_page(
         else:
             row.pop("schema", None)
             row.pop("description_complete", None)
+            row.pop("undescribed_fields", None)
         page[key] = row
     return {
         "success": True,

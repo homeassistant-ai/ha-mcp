@@ -9,12 +9,10 @@ authenticated endpoints.
 from __future__ import annotations
 
 import dataclasses
-import inspect
 import logging
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from probatio import UNSUPPORTED, to_json_schema, to_openapi
+from probatio import SchemaError, to_json_schema, to_openapi
 
 from .helper_collections import _INVALID_ERRORS
 
@@ -91,36 +89,6 @@ def validate_request(
     return {"status": "validated", "valid": True, "errors": []}
 
 
-def _core_serializer(node: Any, *, strict: bool = False) -> Any:
-    """Describe Core's opaque discriminated unions from their live schema objects.
-
-    cv.key_value_schemas closes over its alternatives instead of publishing a
-    serializer. This adapter only reveals those objects; it never validates or
-    supplies a list of source types/fields. Unknown wrappers remain unsupported.
-    """
-    if (
-        not inspect.isfunction(node)
-        or node.__module__ != "homeassistant.helpers.config_validation"
-    ):
-        return UNSUPPORTED
-    if node.__qualname__ != "key_value_schemas.<locals>.key_value_validator":
-        return UNSUPPORTED
-    closure = inspect.getclosurevars(node).nonlocals
-    alternatives = closure.get("value_schemas")
-    if not isinstance(alternatives, dict) or closure.get("default_schema") is not None:
-        return UNSUPPORTED
-    return {
-        "anyOf": [
-            to_json_schema(
-                schema,
-                strict=strict,
-                custom_serializer=partial(_core_serializer, strict=strict),
-            )
-            for schema in alternatives.values()
-        ]
-    }
-
-
 def describe_contract(hass: HomeAssistant, command: str) -> dict[str, Any]:
     """Use Core's serializer; never present a lossy description as validation."""
     schema = _schema(hass, command)
@@ -135,22 +103,37 @@ def describe_contract(hass: HomeAssistant, command: str) -> dict[str, Any]:
     return described
 
 
+def _undescribed_fields(schema: Any) -> list[str]:
+    """The request fields probatio cannot describe without widening them."""
+    # Core registers the fields alone, or first in an All of further checks.
+    fields = getattr(schema, "validators", [schema])[0]
+    fields = getattr(fields, "schema", fields)
+    undescribed = []
+    for key, validator in fields.items() if isinstance(fields, dict) else ():
+        try:
+            to_json_schema({key: validator}, strict=True)
+        except SchemaError:
+            undescribed.append(str(key))
+    return undescribed
+
+
 def _describe(schema: Any) -> dict[str, Any]:
+    from homeassistant.helpers.llm import selector_serializer
+
     result: dict[str, Any] = {}
     try:
         try:
-            result["schema"] = to_json_schema(
-                schema,
-                strict=True,
-                custom_serializer=partial(_core_serializer, strict=True),
-            )
+            # Without Core's serializer: it calls cv.entity_id a plain string.
+            result["schema"] = to_json_schema(schema, strict=True)
             result["description_complete"] = True
         except Exception:
             _LOGGER.debug("Core contract needs lossy serialization", exc_info=True)
             result["schema"] = to_json_schema(
-                schema, custom_serializer=_core_serializer
+                schema, custom_serializer=selector_serializer
             )
             result["description_complete"] = False
+            if fields := _undescribed_fields(schema):
+                result["undescribed_fields"] = fields
     except Exception:
         _LOGGER.debug("Core contract cannot be serialized", exc_info=True)
         result["description_complete"] = False

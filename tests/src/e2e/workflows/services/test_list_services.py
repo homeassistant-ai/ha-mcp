@@ -588,3 +588,22 @@ async def test_the_component_catalogs_answer_through_the_installed_component(
             return
         failure = await mcp.call_tool_failure("ha_list_services", arguments)
     assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_component_surface
+async def test_fields_core_registers_beside_a_further_check_are_named(mcp_client):
+    """Core registers assist_pipeline/run as an All: the fields, then a check
+    over them. Its stages are checked by plain functions."""
+    async with MCPAssertions(mcp_client) as mcp:
+        data = await mcp.call_tool_success(
+            "ha_list_services",
+            {
+                "catalog": "ws_commands",
+                "query": "assist_pipeline/run",
+                "detail_level": "full",
+            },
+        )
+    run = data["services"]["assist_pipeline/run"]
+    assert run["description_complete"] is False
+    assert {"start_stage", "end_stage"} <= set(run["undescribed_fields"])
