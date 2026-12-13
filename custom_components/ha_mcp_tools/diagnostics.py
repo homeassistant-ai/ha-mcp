@@ -2,7 +2,10 @@
 
 A report from a broken install needs the facts ``ha_report_issue`` collects,
 but that tool runs only inside a working MCP session. This download works
-without one, from the integration page.
+without one, from the integration page. ``ha_report_issue`` also builds its
+lines about the component from ``entries``, ``server`` and Core's ``issues``, so
+the keys of an entry are a contract with the server
+(test_component_info_report_contract.py and test_report_issue_environment.py).
 
 Home Assistant's diagnostics component already wraps the result with the Core
 version and installation type, every custom integration's version, this
@@ -74,9 +77,9 @@ if TYPE_CHECKING:
 _REDACTED = "**REDACTED**"
 
 # Keys whose values must never appear in the file (a plain server pin
-# excepted, see _is_server_pin). The startup error detail is free text built
-# from an exception message (a connection failure echoes the URL), so these
-# values are also scrubbed from that text.
+# excepted, see _is_server_pin). The startup error detail and each entry's
+# Core ``reason`` are free text built from an exception message (a connection
+# failure echoes the URL), so these values are also scrubbed from that text.
 _SECRET_DATA_KEYS = (
     DATA_WEBHOOK_ID,
     DATA_SECRET_PATH,
@@ -120,6 +123,7 @@ async def async_get_config_entry_diagnostics(
                 "entry_type": _entry_type(e),
                 "state": _enum_value(e.state),
                 "disabled_by": _enum_value(e.disabled_by),
+                "reason": _scrub(e.reason, e) if e.reason else None,
             }
             for e in entries
         ],

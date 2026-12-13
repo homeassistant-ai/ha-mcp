@@ -28,8 +28,6 @@ from ha_mcp.tools.component_advice import (
 from ha_mcp.tools.component_api import (
     REQUIRED_CAPABILITIES,
     get_component_caps,
-    read_component_version,
-    read_info,
 )
 from ha_mcp.tools.component_registries import core_registry_list_reply
 from ha_mcp.tools.core_contract import core_contract
@@ -119,17 +117,6 @@ async def test_a_tools_fallback_does_not_go_unnoticed_on_an_embedded_lane(
     assert component_fallback_warnings({"warnings": [warning]}) == [warning]
 
 
-@pytest.mark.usefixtures("embedded")
-async def test_the_embedded_server_reads_no_info_for_a_report_without_raising(
-    core_client: HomeAssistantClient,
-) -> None:
-    """A bug report still gets written when the component does not answer."""
-    info = await read_info(core_client)
-
-    assert info is None
-    assert await read_component_version(core_client, info) is None
-
-
 async def test_a_bridge_with_its_own_error_handler_keeps_the_outdated_code(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -205,7 +192,7 @@ async def test_without_a_component_the_listing_reads_core(
 
     assert result["exposed_entities"] == {}
     (warning,) = result["warnings"]
-    assert f"Install it {COMPONENT_VIA_MARKETPLACE}" in warning
+    assert f"install it {COMPONENT_VIA_MARKETPLACE}" in warning
 
 
 @pytest.mark.usefixtures("embedded")

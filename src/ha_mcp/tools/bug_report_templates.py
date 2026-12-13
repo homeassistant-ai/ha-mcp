@@ -1,6 +1,7 @@
 """Rendering of ha_report_issue reports: the issue body templates and the
 formatting helpers they share."""
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -53,6 +54,8 @@ LOCAL_STDIO_WARNING = (
 
 def _report_route_note(info: dict[str, Any]) -> str:
     notes = []
+    if warning := info.get("component_warning"):
+        notes.append(f"\n> **Component problem:** {warning}\n")
     if route := info.get("mcp_connection_route"):
         message = f"**Connection route:** {route}."
         if warning := info.get("mcp_connection_warning"):
@@ -177,34 +180,36 @@ def _format_client_host_for_template(diagnostic_info: dict[str, Any]) -> str:
     return "; ".join(parts) or HOST_NOT_DETECTED
 
 
-def _format_ha_install_value(diagnostic_info: dict[str, Any]) -> str:
-    """Render Home Assistant's own install facts from ``system_health/info``."""
-    install = diagnostic_info.get("ha_install")
-    if not install:
-        return "unknown (system_health unavailable)"
-    os_text = " ".join(
-        str(part)
-        for part in (install.get("os_name"), install.get("os_version"))
-        if part
-    )
-    arch = str(install.get("arch") or "unknown")
-    if install.get("container_arch"):
-        arch += f", container {install['container_arch']}"
-    return (
-        f"{install.get('installation_type') or 'unknown'}; "
-        f"{os_text or 'unknown'} ({arch}); "
-        f"Python {install.get('python_version') or 'unknown'}"
+def format_facts(facts: dict[str, Any]) -> str:
+    """Another component's facts as ``key=value``, whatever fields it sends."""
+    return sanitize_log_text(
+        ", ".join(
+            f"{key}={value if isinstance(value, str) else json.dumps(value)}"
+            for key, value in facts.items()
+        )
     )
 
 
-def _format_tools_entry_value(diagnostic_info: dict[str, Any]) -> str:
-    """Render the File & YAML Tools entry status for the report templates."""
-    return diagnostic_info.get("tools_entry_status") or "unknown (probe failed)"
+def component_facts(diagnostic_info: dict[str, Any]) -> list[tuple[str, str]]:
+    """The report's lines about the custom component, as label and value."""
+    return [
+        ("Custom Component", diagnostic_info["component_version"]),
+        ("File & YAML Tools entry", diagnostic_info["tools_entry_status"]),
+        ("In-process Server entry", diagnostic_info["server_entry_status"]),
+        ("Component repairs", diagnostic_info["component_repairs"]),
+    ]
 
 
-def _format_server_entry_value(diagnostic_info: dict[str, Any]) -> str:
-    """Render the in-process server entry status for the report templates."""
-    return diagnostic_info.get("server_entry_status") or "unknown (probe failed)"
+def install_facts(diagnostic_info: dict[str, Any]) -> list[tuple[str, str]]:
+    """The report's lines from Core's System information, as label and value."""
+    return [
+        ("Home Assistant Install", diagnostic_info["ha_install"]),
+        ("Supervisor", diagnostic_info["supervisor"]),
+    ]
+
+
+def _markdown_facts(facts: list[tuple[str, str]]) -> str:
+    return "\n".join(f"- **{label}:** {value}" for label, value in facts)
 
 
 def _format_config_toggles_for_template(toggles: dict[str, Any]) -> str:
@@ -340,16 +345,6 @@ def _close_open_block(text: str) -> str:
     return text
 
 
-def _format_supervisor_value(diagnostic_info: dict[str, Any]) -> str:
-    """Render the Supervisor probe, keeping a failed probe visible."""
-    info = diagnostic_info.get("supervisor") or {"error": "not probed"}
-    if "none" in info:
-        return "none (Home Assistant runs without a Supervisor)"
-    if "error" in info:
-        return f"probe failed ({info['error']})"
-    return f"{info['supervisor_version']} (host OS: {info['host_os']})"
-
-
 def _format_client_host_line(diagnostic_info: dict[str, Any], text: _ReportText) -> str:
     """Render the client host row, preferring the user's own answer.
 
@@ -391,6 +386,22 @@ def _tool_call_section(text: _ReportText, heading_note: str) -> str:
 """
 
 
+def _log_section(heading: str, summary: str, body: str) -> str:
+    """A collapsed log block under its own heading, after a rule."""
+    return f"""
+---
+
+## {heading}
+
+<details>
+<summary>{summary}</summary>
+
+{_fenced(body)}
+
+</details>
+"""
+
+
 def _generate_runtime_bug_template(
     diagnostic_info: dict[str, Any],
     log_summary: str,
@@ -400,6 +411,7 @@ def _generate_runtime_bug_template(
     *,
     addon_logs: str = "",
     core_error_log: str = "",
+    component_log: str = "",
     text: _ReportText = _ReportText(),
     include_logs: bool = True,
     text_cap: int | None = None,
@@ -456,66 +468,45 @@ def _generate_runtime_bug_template(
     if not include_logs:
         log_sections = f"\n---\n\n{_LOGS_LEFT_OUT}"
     else:
-        log_sections = f"""
----
-
-## 📊 Recent Tool Calls
-
-<details>
-<summary>Click to expand recent tool calls (auto-filled by ha_report_issue)</summary>
-
-{_fenced(log_summary)}
-
-</details>
-"""
+        log_sections = _log_section(
+            "📊 Recent Tool Calls",
+            "Click to expand recent tool calls (auto-filled by ha_report_issue)",
+            log_summary,
+        )
         if startup_logs:
-            log_sections += f"""
----
-
-## 🚀 Startup Logs (if relevant)
-
-<details>
-<summary>Click to expand startup logs</summary>
-
-{_fenced(startup_log_summary)}
-
-</details>
-"""
+            log_sections += _log_section(
+                "🚀 Startup Logs (if relevant)",
+                "Click to expand startup logs",
+                startup_log_summary,
+            )
         # Add-on installs only.
         if addon_logs:
-            log_sections += f"""
----
-
-## 📦 Add-on Container Logs
-
-<details>
-<summary>Click to expand ha-mcp add-on logs</summary>
-
-{_fenced(addon_logs)}
-
-</details>
-"""
+            log_sections += _log_section(
+                "📦 Add-on Container Logs",
+                "Click to expand ha-mcp add-on logs",
+                addon_logs,
+            )
         # All install types. This carries the auth / integration errors that
         # diagnose issues like #1694 and don't appear in the add-on log above.
         if core_error_log:
-            log_sections += f"""
----
-
-## Home Assistant Error Log
-
-<details>
-<summary>Click to expand home-assistant.log (auth / integration errors)</summary>
-
-{_fenced(core_error_log)}
-
-</details>
-"""
+            log_sections += _log_section(
+                "Home Assistant Error Log",
+                "Click to expand home-assistant.log (auth / integration errors)",
+                core_error_log,
+            )
+        if component_log:
+            log_sections += _log_section(
+                "HA-MCP Component Log",
+                "Click to expand what Home Assistant logged about the "
+                "ha_mcp_tools integration",
+                component_log,
+            )
 
     return f"""## 🚨 Auto-Generated by `ha_report_issue` Tool
 
 > This report was generated by the ha_report_issue tool.
-{_report_route_note(diagnostic_info)}> Environment info and logs were collected automatically.
-
+> Environment info and logs were collected automatically.
+{_report_route_note(diagnostic_info)}
 ---
 
 {_user_comment_section(text)}{description_section}
@@ -527,9 +518,7 @@ def _generate_runtime_bug_template(
 ## 🔧 Environment
 
 - **ha-mcp Version:** {_format_version_value(diagnostic_info)}
-- **Custom Component:** {diagnostic_info.get("component_version") or "not detected (not installed, or probe failed)"}
-- **File & YAML Tools entry:** {_format_tools_entry_value(diagnostic_info)}
-- **In-process Server entry:** {_format_server_entry_value(diagnostic_info)}
+{_markdown_facts(component_facts(diagnostic_info))}
 - **Installation Method:** {diagnostic_info.get("installation_method", "Unknown")}
 - **MCP Transport:** {mcp_transport} _(auto-detected — correct if wrong)_
 - **MCP Client:** {_format_client_info_for_template(client_info)} _(auto-detected from the request)_
@@ -539,8 +528,7 @@ def _generate_runtime_bug_template(
 - **Operating System:** {platform_info.get("os", "Unknown")} {platform_info.get("os_release", "")} ({platform_info.get("architecture", "Unknown")})
 - **Python Version:** {platform_info.get("python_version", "Unknown")}
 - **Home Assistant Version:** {diagnostic_info.get("home_assistant_version", "Unknown")}
-- **Home Assistant Install:** {_format_ha_install_value(diagnostic_info)}
-- **Supervisor:** {_format_supervisor_value(diagnostic_info)}
+{_markdown_facts(install_facts(diagnostic_info))}
 - **Connection Status:** {diagnostic_info.get("connection_status", "Unknown")}
 - **Entity Count:** {diagnostic_info.get("entity_count", 0)}
 
@@ -593,9 +581,7 @@ def _agent_environment_sections(
     return f"""## 📊 Environment
 
 - **ha-mcp Version:** {_format_version_value(diagnostic_info)}
-- **Custom Component:** {diagnostic_info.get("component_version") or "not detected (not installed, or probe failed)"}
-- **File & YAML Tools entry:** {_format_tools_entry_value(diagnostic_info)}
-- **In-process Server entry:** {_format_server_entry_value(diagnostic_info)}
+{_markdown_facts(component_facts(diagnostic_info))}
 - **Installation Method:** {diagnostic_info.get("installation_method", "Unknown")}
 - **MCP Transport:** {mcp_transport} _(auto-detected — correct if wrong)_
 - **MCP Client:** {_format_client_info_for_template(client_info)} _(auto-detected from the request)_
@@ -603,8 +589,7 @@ def _agent_environment_sections(
 - **MCP Client Host:** {_format_client_host_line(diagnostic_info, text)}
 - **AI Model:** {text.ai_model or ""}
 - **Home Assistant Version:** {diagnostic_info.get("home_assistant_version", "Unknown")}
-- **Home Assistant Install:** {_format_ha_install_value(diagnostic_info)}
-- **Supervisor:** {_format_supervisor_value(diagnostic_info)}
+{_markdown_facts(install_facts(diagnostic_info))}
 
 ---
 
@@ -675,8 +660,8 @@ def _generate_agent_behavior_template(
     return f"""## 🤖 Auto-Generated by `ha_report_issue` Tool
 
 > This report was generated by the ha_report_issue tool.
-{_report_route_note(diagnostic_info)}> Tool call history was collected automatically to help analyze agent behavior.
-
+> Tool call history was collected automatically to help analyze agent behavior.
+{_report_route_note(diagnostic_info)}
 ---
 
 {_user_comment_section(text)}{description_section}

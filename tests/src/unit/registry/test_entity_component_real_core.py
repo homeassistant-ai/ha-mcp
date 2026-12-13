@@ -96,7 +96,8 @@ async def test_without_a_component_the_rows_say_to_install_it(
         assert "full_name" not in entry
         assert warnings == [
             f"No ha_mcp_tools component answered, so {_WITHOUT_ENRICHMENT}. "
-            "Install it " + COMPONENT_VIA_MARKETPLACE
+            "If it is installed, enable its entry; if not, install it "
+            + COMPONENT_VIA_MARKETPLACE
         ]
 
 
@@ -216,7 +217,8 @@ async def test_without_a_component_the_listing_says_to_install_it(
     assert "entity_info" not in result
     assert result["warnings"] == [
         f"No ha_mcp_tools component answered, so {_WITHOUT_ENTITY_INFO}. "
-        "Install it " + COMPONENT_VIA_MARKETPLACE
+        "If it is installed, enable its entry; if not, install it "
+        + COMPONENT_VIA_MARKETPLACE
     ]
 
 

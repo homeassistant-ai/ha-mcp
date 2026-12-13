@@ -17,16 +17,14 @@ class WebSocketConnectionState:
         self._message_id = 0
         self._pending_requests: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._auth_messages: dict[str, dict[str, Any]] = {}
-        self._event_responses: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._event_handlers: dict[
             str, set[Callable[[dict[str, Any]], Awaitable[None]]]
         ] = defaultdict(set)
         # Continuous-subscription queues keyed by the message_id of the
         # command that subscribed. Long-lived subscriptions (e.g. ``marketplace/subscribe``)
-        # deliver many events sharing one id; the one-shot
-        # ``_event_responses`` future can't handle that. When a queue is
-        # registered for a given id, every event with that id is pushed
-        # into it instead of going to ``event_type``-keyed handlers.
+        # deliver many events sharing one id. When a queue is registered for a
+        # given id, every event with that id is pushed into it instead of going
+        # to ``event_type``-keyed handlers.
         self._subscription_queues: dict[int, asyncio.Queue[dict[str, Any]]] = {}
         # Ids of commands that may hold a subscription, whose caller gave up
         # before Home Assistant answered, with each command's type. See
@@ -63,31 +61,6 @@ class WebSocketConnectionState:
             # A done future may hold the exception reset_connection set on it;
             # retrieve it here so dropping the last reference doesn't log an
             # ERROR-level "Future exception was never retrieved" at GC.
-            future.exception()
-
-    def register_event_response(
-        self, message_id: int
-    ) -> asyncio.Future[dict[str, Any]]:
-        """Create and register a future for a follow-up event."""
-        future: asyncio.Future[dict[str, Any]] = (
-            asyncio.get_running_loop().create_future()
-        )
-        self._event_responses[message_id] = future
-        return future
-
-    def resolve_event_response(
-        self, message_id: int
-    ) -> asyncio.Future[dict[str, Any]] | None:
-        """Resolve a stored event future."""
-        return self._event_responses.pop(message_id, None)
-
-    def cancel_event_response(self, message_id: int) -> None:
-        """Remove a pending event future, cancelling it or draining its exception."""
-        future = self._event_responses.pop(message_id, None)
-        if future and not future.done():
-            future.cancel()
-        elif future and not future.cancelled():
-            # Same GC guard as cancel_pending_request above.
             future.exception()
 
     def mark_abandoned_subscription(self, message_id: int, command_type: str) -> None:
@@ -152,11 +125,6 @@ class WebSocketConnectionState:
                 # associated with another future's stack.
                 future.set_exception(error_type(message))
         self._pending_requests.clear()
-
-        for future in self._event_responses.values():
-            if not future.done():
-                future.set_exception(error_type(message))
-        self._event_responses.clear()
 
         # Drop any subscription queues. ``shutdown`` rather than just clearing
         # the dict, so blocked ``queue.get()`` awaiters unblock instead of

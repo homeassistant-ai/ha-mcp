@@ -19,8 +19,7 @@ from ha_mcp.config_registry import (
 from ha_mcp.config_settings import Settings
 from ha_mcp.runtime_config import coerce_feature_flag_bool, environment_value
 
-# All config modules log under the ``ha_mcp.config`` logger name.
-logger = logging.getLogger("ha_mcp.config")
+logger = logging.getLogger(__name__)
 
 
 # Names of beta sub-flags the master gate has already logged a

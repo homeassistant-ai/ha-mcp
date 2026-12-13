@@ -159,7 +159,17 @@ async def core_log_window(
                 ),
             )
         )
-    requested = max(MIN_LOG_WINDOW_LINES, lines if reply else (plain_lines or lines))
+    return await core_api_log_window(
+        client, lines if reply else (plain_lines or lines), offset, warning
+    )
+
+
+async def core_api_log_window(
+    client: Any, lines: int, offset: int | str, warning: str
+) -> CoreLogWindow:
+    """The window from Core's public log API, which needs no component;
+    ``warning`` says why the component did not serve it."""
+    requested = max(MIN_LOG_WINDOW_LINES, lines)
     try:
         page = await client.get_error_log(lines=requested, offset=offset)
     except HomeAssistantAPIError as exc:

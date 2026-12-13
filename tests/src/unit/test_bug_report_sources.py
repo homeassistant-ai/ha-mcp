@@ -7,7 +7,6 @@ test, so a test that needs particular adapters gives Core its own.
 """
 
 import asyncio
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -15,27 +14,32 @@ from unittest.mock import AsyncMock, patch
 import ifaddr
 import pytest
 from aiohttp import web
+from homeassistant.components.homeassistant import system_health as core_health
 from homeassistant.components.network import async_reload_adapters
 from homeassistant.const import KEY_DATA_LOGGING
 from homeassistant.core import HomeAssistant
+from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.helpers.system_info import async_get_system_info
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.client.websocket_client import (
-    DEFAULT_COMMAND_WAIT_TIMEOUT,
-    HomeAssistantWebSocketClient,
-)
-from ha_mcp.tools import bug_report_sources
+from ha_mcp.client.websocket_client import DEFAULT_COMMAND_WAIT_TIMEOUT
+from ha_mcp.tools import bug_report_sources, system_health_sections
 from ha_mcp.tools.bug_report_redaction import KnownIdentifiers
-from ha_mcp.tools.bug_report_sources import collect_known_identifiers, fetch_ha_install
+from ha_mcp.tools.bug_report_sources import (
+    collect_known_identifiers,
+    fetch_system_information,
+)
 from ha_mcp.tools.tools_bug_report import BugReportTools
 from ha_mcp.utils.usage_logger import log_tool_call
 
+from ._command_faults import unanswered
 from ._core_client import refused_url
 from ._gateway import Gateway
 from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
+from ._nabu_casa import log_in_to_nabu_casa
+from ._report_issue import report_issue, report_line, set_up_system_health
 
 ETH0 = ifaddr.Adapter(
     "eth0",
@@ -69,27 +73,20 @@ async def _set_up_network(hass: HomeAssistant, *adapters: ifaddr.Adapter) -> Non
         await async_reload_adapters(hass)
 
 
-@pytest.fixture
-def disconnect_spy() -> Iterator[Any]:
-    """Count WebSocket disconnects; each still runs."""
-    with patch.object(
-        HomeAssistantWebSocketClient,
-        "disconnect",
-        autospec=True,
-        side_effect=HomeAssistantWebSocketClient.disconnect,
-    ) as spy:
-        yield spy
-
-
 class TestCollectKnownIdentifiers:
     async def test_reads_core_urls_and_adapter_addresses(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
+        self,
+        hass: HomeAssistant,
+        hass_storage: dict[str, Any],
+        core_client: HomeAssistantClient,
     ) -> None:
         await _set_up_network(hass, LOOPBACK, ETH0)
         await hass.config.async_update(
             internal_url="http://172.17.0.3:8123",
             external_url="https://Home.Example.org",
         )
+
+        await log_in_to_nabu_casa(hass, hass_storage, "https://abc.ui.nabu.casa")
 
         with patch.object(
             core_client,
@@ -102,7 +99,7 @@ class TestCollectKnownIdentifiers:
         # The client's own base URL is loopback, like the lo adapter: neither
         # identifies anybody.
         assert identifiers == KnownIdentifiers(
-            hosts=frozenset({"home.example.org"}),
+            hosts=frozenset({"home.example.org", "abc.ui.nabu.casa"}),
             addresses=frozenset(
                 {"172.17.0.3", "192.168.1.150", "fe80::364d:ad1c:8b5b:e0f5"}
             ),
@@ -245,48 +242,82 @@ class TestCollectKnownIdentifiers:
         assert warning is not None
 
 
-class TestFetchHaInstall:
+class TestFetchSystemInformation:
     async def test_keeps_install_facts_and_drops_personal_ones(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        disconnect_spy: Any,
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
-        assert await async_setup_component(hass, "homeassistant", {})
-        assert await async_setup_component(hass, "system_health", {})
+        await set_up_system_health(hass)
         info = await async_get_system_info(hass)
 
-        install = await fetch_ha_install(core_client)
+        information = await fetch_system_information(core_client)
 
-        assert install is not None
+        assert isinstance(information, dict)
+        assert "hassio" not in information
+        install = information["homeassistant"]
         for fact in ("installation_type", "os_name", "os_version", "python_version"):
             assert install[fact] == info[fact]
         for personal in ("user", "config_dir", "timezone"):
             assert personal not in install
-        disconnect_spy.assert_awaited_once()
 
-    @pytest.mark.parametrize("failure", ["no_answer", "not_set_up"])
-    async def test_failed_read_is_none_and_disconnects(
+    async def test_a_fact_core_adds_reaches_the_report(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A list of the known fields would drop what the next release shows."""
+        await set_up_system_health(hass)
+        core_info = core_health.system_health_info
+
+        async def newer_core(hass: HomeAssistant) -> dict[str, Any]:
+            return {**await core_info(hass), "kernel_flavor": "longterm"}
+
+        with patch.object(core_health, "system_health_info", newer_core):
+            report = await report_issue(core_client)
+
+        assert "kernel_flavor=longterm" in report_line(report, "Home Assistant Install")
+
+    async def test_an_install_fact_loses_this_instances_own_host(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A failed check can name the URL it asked."""
+        assert await async_setup_component(hass, "network", {})
+        await async_process_ha_core_config(
+            hass, {"internal_url": "http://nas.example:8123"}
+        )
+        await set_up_system_health(hass)
+        core_info = core_health.system_health_info
+
+        async def failed_check(hass: HomeAssistant) -> dict[str, Any]:
+            return {**await core_info(hass), "reach": "no answer from nas.example"}
+
+        with patch.object(core_health, "system_health_info", failed_check):
+            report = await report_issue(core_client)
+
+        line = report_line(report, "Home Assistant Install")
+        assert "reach=no answer from [HA_HOST]" in line
+
+    async def test_unanswered_system_health_does_not_hold_up_the_report(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
-        disconnect_spy: Any,
-        failure: str,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        if failure == "no_answer":
-            assert await async_setup_component(hass, "system_health", {})
-            with patch.object(
-                HomeAssistantWebSocketClient,
-                "send_command_with_event",
-                side_effect=TimeoutError(),
-            ):
-                assert await fetch_ha_install(core_client) is None
-        else:
-            # Core answers ``unknown_command`` without ``system_health``.
-            assert await fetch_ha_install(core_client) is None
-        disconnect_spy.assert_awaited_once()
+        """#2279 was a report that hung for 15 minutes on one slow read."""
+        await set_up_system_health(hass)
+        monkeypatch.setattr(system_health_sections, "HEALTH_DEADLINE_SECONDS", 0.2)
 
-    async def test_unreachable_websocket_is_none(
+        async with unanswered(hass, "system_health/info", monkeypatch):
+            async with asyncio.timeout(5):
+                information = await fetch_system_information(core_client)
+
+        assert information == "system_health/info: TimeoutError"
+
+    async def test_unserved_system_health_is_named_with_cores_code(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        information = await fetch_system_information(core_client)
+
+        assert information == "system_health/info: unknown_command"
+
+    async def test_unreachable_websocket_is_named(
         self, hass_access_token: str, socket_enabled: None
     ) -> None:
         client = HomeAssistantClient(
@@ -295,9 +326,11 @@ class TestFetchHaInstall:
             verify_ssl=False,
         )
         try:
-            assert await fetch_ha_install(client) is None
+            information = await fetch_system_information(client)
         finally:
             await client.close()
+
+        assert information == "system_health/info: HomeAssistantConnectionError"
 
 
 @pytest.fixture
@@ -317,8 +350,7 @@ async def _set_up_reporting_core(hass: HomeAssistant) -> None:
     """Load the services the report consults, including the real system info."""
     await _set_up_network(hass, ETH0)
     await hass.config.async_update(internal_url="http://172.17.0.3:8123")
-    assert await async_setup_component(hass, "homeassistant", {})
-    assert await async_setup_component(hass, "system_health", {})
+    await set_up_system_health(hass)
 
 
 class TestReport:
@@ -351,7 +383,7 @@ class TestReport:
         assert "Lost [IP] link" in body
         assert "Setup failed for [IP]" in body
         info = await async_get_system_info(hass)
-        assert f"- **Home Assistant Install:** {info['installation_type']}" in body
+        assert f"installation_type={info['installation_type']}" in body
         assert info["python_version"] in body
         assert "warnings" not in result
 
@@ -383,33 +415,6 @@ class TestReport:
         notice, _, log = result["core_error_log"].partition("\n")
         assert notice.startswith("[") and notice.endswith("]")
         assert "Lost [IP] link" in log
-
-    async def test_install_without_container_arch(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
-    ) -> None:
-        await _set_up_reporting_core(hass)
-        core_install = {
-            **await async_get_system_info(hass),
-            "os_name": "Linux",
-            "installation_type": "Home Assistant Core",
-            "docker": False,
-            "container_arch": None,
-            "os_version": "6.8.0",
-            "arch": "aarch64",
-            "python_version": "3.13.7",
-        }
-        with patch(
-            "homeassistant.helpers.system_info.async_get_system_info",
-            return_value=core_install,
-        ):
-            result = await BugReportTools(core_client).ha_report_issue(
-                report_type="runtime_bug"
-            )
-
-        assert (
-            "- **Home Assistant Install:** Home Assistant Core; Linux 6.8.0 "
-            "(aarch64); Python 3.13.7" in result["issue_body"]
-        )
 
     async def test_bare_known_address_is_redacted_in_the_app_log(
         self,
@@ -451,4 +456,4 @@ class TestReport:
         assert result["success"] is True
         assert len(result["warnings"]) == 1
         assert "network/url" in result["warnings"][0]
-        assert "unknown (system_health unavailable)" in result["issue_body"]
+        assert "unknown (system_health/info: unknown_command)" in result["issue_body"]

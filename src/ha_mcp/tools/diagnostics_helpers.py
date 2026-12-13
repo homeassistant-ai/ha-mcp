@@ -139,7 +139,8 @@ async def fetch_integration_diagnostics(
 
     Hits ``GET /api/diagnostics/config_entry/{entry_id}`` (or the device-scoped
     variant when ``device_id`` is set). Requires a valid admin-scope token —
-    401 surfaces as invalid/expired token, 403 as insufficient scope. Same
+    401 surfaces as an invalid, expired or non-admin token, 403 as a
+    reverse-proxy block or an http.ban IP ban. Same
     artifact users grab via Settings → Devices & Services → [integration] → ⋯
     → Download diagnostics.
 

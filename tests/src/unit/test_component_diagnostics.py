@@ -21,6 +21,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.registry import SAVE_DELAY_LONG
 from homeassistant.setup import async_setup_component
@@ -29,6 +30,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 import custom_components.ha_mcp_tools.embedded_setup as esetup
+from custom_components import ha_mcp_tools
 from custom_components.ha_mcp_tools import bundled_server
 from custom_components.ha_mcp_tools.const import (
     BUNDLED_SERVER_VERSION,
@@ -632,9 +634,40 @@ async def test_tools_only_install_lists_entries_without_server(
     result = await _download(hass, hass_client, entry)
 
     assert result["data"] == {
-        "entries": [{"entry_type": "tools", "state": "loaded", "disabled_by": None}],
+        "entries": [
+            {
+                "entry_type": "tools",
+                "state": "loaded",
+                "disabled_by": None,
+                "reason": None,
+            }
+        ],
         "server": None,
     }
+
+
+@pytest.mark.asyncio
+async def test_a_failed_entry_carries_cores_reason_without_its_secrets(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core keeps the setup error's text as the entry's ``reason``; a stored
+    secret it quotes is replaced before the file is served."""
+    tools_entry = await _setup_entry(hass, {})
+    secret = SECRET_DATA[DATA_WEBHOOK_ID]
+
+    refuse = AsyncMock(side_effect=ConfigEntryError(f"webhook {secret} refused"))
+    monkeypatch.setattr(ha_mcp_tools, "async_setup_entry", refuse)
+    server_entry = add_server_entry(hass, data={DATA_WEBHOOK_ID: secret})
+    assert not await set_up(hass, server_entry)
+
+    result = await _download(hass, hass_client, tools_entry)
+
+    assert [e["reason"] for e in result["data"]["entries"]] == [
+        None,
+        "webhook **REDACTED** refused",
+    ]
 
 
 @pytest.mark.asyncio
