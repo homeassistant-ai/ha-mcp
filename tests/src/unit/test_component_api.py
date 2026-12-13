@@ -10,6 +10,7 @@ the pooled WebSocket connection closing or being replaced.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -411,7 +412,8 @@ async def test_an_external_server_says_to_try_again_after_a_restart(
 
     suggestion = body["error"].get("suggestion") or ""
     assert suggestion.startswith("If Home Assistant started") is not in_process
-    assert "Update it" in body["error"]["message"]
+    # The embedded server ships inside the component: never "update it".
+    assert ("Update it" in body["error"]["message"]) is not in_process
     assert "try again" not in body["error"]["message"]
 
 
@@ -579,8 +581,33 @@ async def test_a_handshake_home_assistant_answered_badly_is_the_components_failu
 
     assert body["error"]["code"] == "COMPONENT_COMMAND_FAILED"
     assert "Update the ha_mcp_tools component" in body["error"]["message"]
+    assert any("Update" in advice for advice in body["error"]["suggestions"])
     _at(freezer, probed, FAILURE_WINDOW_S + 1)
     assert component_supports(await get_component_caps(client), "search")
+
+
+@pytest.mark.parametrize("failure", ["command", "malformed", "unregistered"])
+@pytest.mark.usefixtures("embedded")
+async def test_the_embedded_server_never_says_to_update_the_component_it_ships_in(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, failure: str
+) -> None:
+    """A handshake that fails in the embedded server is only reported: the
+    server is the component's own build, so no update, reload or restart is
+    known to fix it."""
+    if failure == "unregistered":
+        await _installed(hass)
+        _component_not_set_up(hass, WS_INFO)
+        body = await rejected_call_body(get_component_caps(component_core_client))
+    else:
+        async with _failing_info(failure, hass, component_core_client):
+            body = await rejected_call_body(get_component_caps(component_core_client))
+
+    error = body["error"]
+    assert error["code"] == "COMPONENT_COMMAND_FAILED"
+    assert error["message"] == error["message"].strip()
+    assert not re.search(r"\b(update|reload|restart)\b", error["message"], re.I)
+    advice = [error["suggestion"], *error.get("suggestions", [])]
+    assert all("ha_report_issue" in text for text in advice)
 
 
 async def test_a_reply_with_a_stray_capability_still_serves_reads(

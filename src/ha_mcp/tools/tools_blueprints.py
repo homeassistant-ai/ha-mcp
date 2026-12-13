@@ -29,11 +29,8 @@ from .blueprint_write import (
     write_blueprint,
 )
 from .coercion import JSON_STRING_COERCION
-from .component_api import (
-    COMPONENT_INSTALL_HINT,
-    ask_component,
-    component_failed,
-)
+from .component_advice import COMPONENT_INSTALL_HINT
+from .component_api import ask_component, component_failed
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,

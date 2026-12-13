@@ -28,12 +28,11 @@ from ..errors import (
 from ..utils.registry_update_lock import registry_update_locks
 from .auto_backup import back_up_entities, with_auto_backup
 from .coercion import JSON_STRING_COERCION
+from .component_advice import component_unasked_warning, component_unusable_warning
 from .component_api import (
     ComponentDiscoveryError,
     component_failed,
     component_supports,
-    component_unasked_warning,
-    component_unusable_warning,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,

@@ -595,11 +595,15 @@ class UpdateTools:
         could not be read again."""
         try:
             rows, _ = await read_update_rows(self._client)
-        except HomeAssistantError as e:
+        except (HomeAssistantError, ToolError) as e:
+            # The write is saved: a component failing here is a warning, like a
+            # lost reply, so the caller does not repeat the write.
+            structured = isinstance(e, ToolError) and extract_structured_error_reason(e)
             return [
                 (
-                    f"The updates could not be read back after {action} ({e}); "
-                    "each result is what Home Assistant answered to the call."
+                    f"The updates could not be read back after {action} "
+                    f"({structured or e}); each result is what Home Assistant "
+                    "answered to the call."
                 )
             ]
         fresh = {row["entity_id"]: row for row in rows}

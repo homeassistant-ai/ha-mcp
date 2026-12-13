@@ -7,11 +7,10 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_unusable_warning, failed_bridge_hint
 from .component_api import (
-    COMPONENT_INSTALL_HINT,
     component_outdated,
     component_supports,
-    component_unusable_warning,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
@@ -123,7 +122,7 @@ async def _contract_bridge(
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
-                f"Could not obtain {feature}: {exc}. {COMPONENT_INSTALL_HINT}",
+                f"Could not obtain {feature}: {exc}. {failed_bridge_hint()}",
                 context={
                     **{k: v for k, v in params.items() if k != "payload"},
                     **ha_error_code_field(getattr(exc, "code", None)),

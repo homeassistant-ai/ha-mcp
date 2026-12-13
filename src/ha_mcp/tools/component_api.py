@@ -53,6 +53,11 @@ from ..client.rest_client import (
 from ..client.websocket_client import get_websocket_client, websocket_manager
 from ..config import get_global_settings, is_embedded_mode
 from ..errors import ErrorCode, create_error_response
+from .component_advice import (
+    COMPONENT_VIA_MARKETPLACE,
+    failed_component_remedies,
+    failed_handshake_fix,
+)
 from .helpers import (
     exception_to_structured_error,
     raise_core_refusal,
@@ -182,10 +187,6 @@ _PROBE_FAILURES: weakref.WeakKeyDictionary[Any, _ProbeFailure] = (
 # keep treating the probe as best-effort.
 _PROBE_AUTH_REJECTED: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _HANDSHAKE = "The ha_mcp_tools component handshake"
-_FIX_THE_COMPONENT = (
-    "Update the ha_mcp_tools component via the Marketplace, or reload its "
-    "HA-MCP Server entry, and restart Home Assistant."
-)
 
 
 def component_probe_auth_kind(client: Any) -> str | None:
@@ -413,8 +414,10 @@ def _after_failed_probe(
             # the no-component route; the short window finds it once it does.
             _store_transient_negative(client)
             _PROBE_FAILURES[client] = _ProbeFailure(
-                f"{INFO_COMMAND} is not registered, although Home Assistant "
-                f"has the component's config entry. {_FIX_THE_COMPONENT}",
+                (
+                    f"{INFO_COMMAND} is not registered, although Home Assistant "
+                    f"has the component's config entry. {failed_handshake_fix()}"
+                ).rstrip(),
                 answered=True,
             )
         return _checked_caps(client, None, strict, cause=exc)
@@ -423,8 +426,8 @@ def _after_failed_probe(
         return working
     if isinstance(exc, HomeAssistantCommandError):
         message = f"{INFO_COMMAND} failed: {exc}"
-        if _auth_rejection_kind(exc) is None:
-            message += f". {_FIX_THE_COMPONENT}"
+        if _auth_rejection_kind(exc) is None and (fix := failed_handshake_fix()):
+            message += f". {fix}"
     elif isinstance(exc, HomeAssistantConnectionError | HomeAssistantCommandTimeout):
         logger.debug("%s probe skipped: WS unavailable", INFO_COMMAND, exc_info=exc)
         message = f"{INFO_COMMAND} probe could not reach Home Assistant"
@@ -500,20 +503,25 @@ def _noting_restart(raised: ToolError) -> ToolError:
 
 def component_outdated(capability: str) -> None:
     """The component answers without ``capability``: an error telling the user
-    to update it, or, under ``legacy_component_fallback``, the caller's cue to
-    take its no-component path."""
+    to update it (in the embedded server, which ships inside it, to report
+    it), or, under ``legacy_component_fallback``, the caller's cue to take its
+    no-component path."""
     if _fallback_allowed():
         if capability not in _OUTDATED_WARNED:  # once: every call repeats it
             _OUTDATED_WARNED.add(capability)
             _warn_of_fallback(capability, "the component does not offer it")
         taking_no_component_path(f"capability {capability}")
         return
+    missing = f"The installed ha_mcp_tools component does not offer {capability}."
+    embedded = is_embedded_mode()
     try:
         raise_tool_error(
             create_error_response(
                 ErrorCode.COMPONENT_OUTDATED,
-                f"The installed ha_mcp_tools component does not offer "
-                f"{capability}. Update it {COMPONENT_VIA_MARKETPLACE}",
+                missing
+                if embedded
+                else f"{missing} Update it {COMPONENT_VIA_MARKETPLACE}",
+                suggestions=failed_component_remedies() if embedded else None,
                 context={"capability": capability},
             )
         )
@@ -549,6 +557,7 @@ def component_failed(
             create_error_response(
                 ErrorCode.COMPONENT_COMMAND_FAILED,
                 f"{what} failed: {reason}",
+                suggestions=failed_component_remedies(),
                 context={"component_path": what},
             )
         )
@@ -720,7 +729,7 @@ async def _probe_component_caps(
             # malformed positive snapshots too so strict callers can recover.
             _store_transient_negative(client, caps)
             _PROBE_FAILURES[client] = _ProbeFailure(
-                f"Malformed {INFO_COMMAND} response. {_FIX_THE_COMPONENT}",
+                f"Malformed {INFO_COMMAND} response. {failed_handshake_fix()}".rstrip(),
                 answered=True,
             )
         return _checked_caps(client, caps, strict)
@@ -866,15 +875,9 @@ def invalidate_caps(client: Any) -> None:
     _TRANSIENT_NEGATIVE_TS.pop(client, None)
 
 
-COMPONENT_VIA_MARKETPLACE = "via the Marketplace and restart Home Assistant."
-# Said wherever a response is poorer for want of a component command.
-COMPONENT_INSTALL_HINT = (
-    f"Install or update the ha_mcp_tools component {COMPONENT_VIA_MARKETPLACE}"
-)
-
-
 async def component_problem(client: Any, read_error: str | None) -> str | None:
-    """What is wrong with the installed component and how to fix it.
+    """What is wrong with the installed component and, outside the embedded
+    server, how to fix it.
 
     For ``ha_report_issue``, which answers whatever state the component is in.
     ``read_error`` is how the component failed the report's own read. None for
@@ -892,50 +895,20 @@ async def component_problem(client: Any, read_error: str | None) -> str | None:
         )
     failure = _PROBE_FAILURES.get(_per_user(client))
     if failure is not None and failure.answered:
-        return f"The ha_mcp_tools component is failing: {failure.message} {_RESTARTED}"
-    if caps is not None and not caps.capabilities >= REQUIRED_CAPABILITIES:
-        return (
-            f"The ha_mcp_tools component {caps.component_version} is outdated for "
-            f"this server. Update it {COMPONENT_VIA_MARKETPLACE} {_RESTARTED}"
-        )
-    if caps is not None and read_error:
-        return (
-            f"The ha_mcp_tools component is failing: {read_error.rstrip('.')}. "
-            f"{_FIX_THE_COMPONENT} {_RESTARTED}"
-        )
-    return None
-
-
-# Said where a state's last_reported comes from REST rather than the component.
-REST_LAST_REPORTED_WARNING = (
-    "last_reported comes from Home Assistant's REST API, which can keep an "
-    "older time while an entity reports an unchanged state "
-    "(home-assistant/core#181392); the ha_mcp_tools component serves the live "
-    f"value. {COMPONENT_INSTALL_HINT}"
-)
-
-
-def component_unusable_warning(caps: ComponentCaps | None, without: str) -> str:
-    """Why a read came without the component's part, and how to get it.
-
-    ``caps`` is None when no component answered (enable or install it);
-    otherwise the component is outdated or failed its command, and
-    ``legacy_component_fallback`` sent the read on without it (update it).
-    """
-    if caps is None:
-        return (
-            f"No ha_mcp_tools component answered, so {without}. If it is "
-            f"installed, enable its entry; if not, install it {COMPONENT_VIA_MARKETPLACE}"
-        )
-    return (
-        f"The ha_mcp_tools component is outdated or failed its command, so "
-        f"{without}. Update it {COMPONENT_VIA_MARKETPLACE}"
-    )
-
-
-def component_unasked_warning(exc: Exception, without: str) -> str:
-    """A read that could not ask the component whether it serves its part."""
-    return f"The ha_mcp_tools component could not be asked ({exc}), so {without}."
+        # The message ends with the fix already.
+        problem, fix = f"is failing: {failure.message}", ""
+    elif caps is not None and not caps.capabilities >= REQUIRED_CAPABILITIES:
+        problem = f"{caps.component_version} is outdated for this server."
+        fix = f"Update it {COMPONENT_VIA_MARKETPLACE}"
+    elif caps is not None and read_error:
+        problem = f"is failing: {read_error.rstrip('.')}."
+        fix = failed_handshake_fix()
+    else:
+        return None
+    warning = f"The ha_mcp_tools component {problem}"
+    if is_embedded_mode():
+        return warning
+    return " ".join(filter(None, [warning, fix, _RESTARTED]))
 
 
 async def component_serves(client: Any, capability: str) -> bool:

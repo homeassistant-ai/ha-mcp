@@ -149,6 +149,35 @@ async def test_a_component_that_fails_its_handshake_is_named(
     assert "Component problem" not in repaired["formatted_report"]
 
 
+@pytest.mark.parametrize("server", ["standalone", "embedded"])
+@pytest.mark.parametrize("state", ["info", "core_log_window", "outdated"])
+async def test_only_an_external_server_says_how_to_fix_the_component(
+    request: pytest.FixtureRequest,
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    server: str,
+    state: str,
+) -> None:
+    """The embedded server ships inside the component and starts with Home
+    Assistant, so there is nothing to update or to wait for."""
+    if server == "embedded":
+        request.getfixturevalue("embedded")
+    if state == "outdated":
+        older_component(monkeypatch, "core_log_window")
+        report = await report_issue(component_core_client)
+    else:
+        with before_handling(hass, f"ha_mcp_tools/{state}", _fail):
+            report = await report_issue(component_core_client)
+
+    warning = _component_warning(report)
+    for advice in ("via the Marketplace", "try again"):
+        assert (advice in warning) is (server == "standalone")
+    if server == "embedded":
+        logs = report["core_error_log"] + report["component_log"]
+        assert "Marketplace" not in logs
+
+
 async def test_a_handshake_nobody_answers_blames_no_component(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

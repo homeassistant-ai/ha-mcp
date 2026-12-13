@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from .component_api import component_unusable_warning, get_component_caps
+from .component_advice import component_unusable_warning
+from .component_api import get_component_caps
 from .log_sources_logbook import LogbookLogSourceMixin
 from .logbook_cursor import fill_logbook_page
 from .no_component import no_component_only

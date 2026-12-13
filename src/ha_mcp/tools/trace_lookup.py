@@ -6,10 +6,10 @@ from typing import Any, Literal, NoReturn, cast
 
 from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_unusable_warning
 from .component_api import (
     component_failed,
     component_supports,
-    component_unusable_warning,
     get_component_caps,
     invalidate_caps,
 )
