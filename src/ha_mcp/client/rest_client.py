@@ -53,6 +53,7 @@ from .models import ErrorLogPage
 from .service_identifiers import service_rest_path
 from .supervisor_client import make_supervisor_httpx_client
 from .transport_errors import is_ssl_error, redirect_refusal
+from .websocket_log import refusal_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -1823,7 +1824,7 @@ class HomeAssistantClient:
             # (issue #1889 took a live reproduction to attribute).
             logger.log(
                 logging.DEBUG if code in expected_error_codes else logging.ERROR,
-                f"WebSocket message failed ({message.get('type')}): {e}",
+                f"WebSocket message failed ({message.get('type')}): {refusal_for_log(error_str)}",
             )
             # Preserve HA's structured error code (e.g. ``not_found``) so callers
             # can distinguish HA's authoritative verdict from a transient failure

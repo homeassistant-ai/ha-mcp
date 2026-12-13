@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ..assist_speech import mask_service_speech
+from ..log_masking import mask_refused_values, mask_service_speech
 
 # The vendored websockets client logs raw frames and the handshake headers (the
 # token, or an app's ingress session cookie) at DEBUG, past the masking below.
@@ -83,11 +83,21 @@ def _redacted_for_log(value: Any) -> Any:
     return value
 
 
+def refusal_for_log(message: str) -> str:
+    """Core's refusal to log, without the values Core appends: one can hold a
+    secret whatever field Core names. The caller gets the whole message."""
+    return mask_refused_values(message, _REDACTED_PLACEHOLDER)
+
+
 def frame_for_log(frame: Any) -> Any:
-    """A copy of ``frame`` to log: secret fields and a command's speech masked,
-    the speech in an Assist service call's data included."""
+    """A copy of ``frame`` to log: secret fields, a command's speech, the speech in
+    an Assist service call's data and the values a refusal repeats masked."""
     if not isinstance(frame, dict):
         return _redacted_for_log(frame)
+    error = frame.get("error")
+    if isinstance(error, dict) and isinstance(error.get("message"), str):
+        error = {**error, "message": refusal_for_log(error["message"])}
+        frame = {**frame, "error": error}
     if frame.get("type") in _SPEECH_FIELDS:
         frame = {**frame, _SPEECH_FIELDS[frame["type"]]: _REDACTED_PLACEHOLDER}
     elif "service_data" in frame:

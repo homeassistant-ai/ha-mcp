@@ -31,6 +31,7 @@ from ..read_only import PIPELINE_READS
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
     ask_component,
+    component_failed,
     component_probe_auth_kind,
     component_unusable_warning,
     get_component_caps,
@@ -359,7 +360,18 @@ class AssistPipelineTools:
         """The start stages that wait for audio and the fields of streamed text,
         as Core's own code has them; none without the component, with a warning."""
         try:
-            contract = await ask_component(self._client, "assist_run")
+            try:
+                contract = await ask_component(self._client, "assist_run")
+            except HomeAssistantConnectionError as exc:
+                not_sent = HomeAssistantConnectionError(
+                    f"ha_mcp_tools/assist_run got no answer ({exc}), so the run "
+                    "was not sent"
+                )
+                not_sent.__cause__ = exc  # carries whether it timed out
+                component_failed(
+                    "ha_mcp_tools/assist_run", f"not answered: {exc!r}", not_sent
+                )
+                contract = None
             if contract is not None:
                 return contract
             warning = component_unusable_warning(
@@ -470,7 +482,8 @@ class AssistPipelineTools:
                     return events
                 _unanswered(
                     TimeoutError(
-                        f"the run did not end within {wait:g} s and was stopped"
+                        f"the run did not end within {wait:g} s; Core was asked to "
+                        "cancel it, but its agent may go on"
                     ),
                     {**context, **_kept_events(events, text_fields)},
                     _LONGER_WAIT if wait < RUN_WAIT_MAX_S else _LONGEST_WAIT,
@@ -573,8 +586,8 @@ class AssistPipelineTools:
                 description=(
                     "Seconds to wait for the answer (default 30); for "
                     "'assist_pipeline/run', for the run to end (default 600), "
-                    "after which it is stopped. Core's own run timeout goes in "
-                    "data."
+                    "after which Core is asked to cancel it. Core's own run "
+                    "timeout goes in data."
                 ),
                 default=None,
                 ge=1,

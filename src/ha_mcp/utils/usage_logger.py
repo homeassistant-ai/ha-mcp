@@ -20,7 +20,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
-from ..assist_speech import mask_service_speech
+from ..log_masking import mask_refused_values, mask_service_speech
 from .data_paths import get_data_dir
 
 # The usage log records tool arguments and results, so it is created owner-only.
@@ -361,9 +361,6 @@ _JSON_CONTAINER_START = re.compile(r"\s*[\[{]")
 # string, \"code\":
 _QUOTED_MEMBER_NAME = re.compile(r"""\\*["']([A-Za-z_]\w*)\\*["']\s*:""")
 _UNPARSED_VALUE = "[text naming a sensitive key omitted]"
-# Core ends each line of a schema refusal with the value it refused, cut at 500
-# characters: "expected str at 'text'. Got ['unlock the door']".
-_REFUSED_VALUE = re.compile(r"(\. Got ).*")
 
 
 def _is_sensitive_key(key: Any) -> bool:
@@ -432,7 +429,7 @@ def _without_refused_values(value: Any) -> Any:
     """``value`` with what an error repeats of the call masked: the value Core
     refused, and under ``operation`` a row ``ha_bulk_control`` did not run."""
     if isinstance(value, str):
-        return _REFUSED_VALUE.sub(rf"\g<1>{_REDACTED_VALUE}", value)
+        return mask_refused_values(value, _REDACTED_VALUE)
     if isinstance(value, dict):
         return {
             key: _redact_parameters(item)

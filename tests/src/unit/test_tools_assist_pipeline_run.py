@@ -53,7 +53,7 @@ from ._assist_pipeline_core import preferred as preferred
 from ._assist_pipeline_core import tool as tool
 from ._backup_snapshot_core import spy_on_release
 from ._client_spies import sent_messages
-from ._command_faults import dropped_on, pooled_socket
+from ._command_faults import dropped_on, pooled_socket, unanswered
 from ._component_frames import older_component
 from ._tool_errors import rejected_call_body
 from ._ws_transport import abort_transport, until
@@ -391,6 +391,58 @@ async def test_an_outdated_component_is_named_where_its_part_is_missing(
     assert "outdated" in warning
 
 
+@pytest.mark.parametrize(
+    "fallback",
+    [
+        pytest.param(True, marks=pytest.mark.legacy_component_fallback, id="on"),
+        pytest.param(False, id="off"),
+    ],
+)
+async def test_a_component_that_gives_no_answer_is_a_failing_one(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+    fallback: bool,
+) -> None:
+    """With the setting on, the run goes out without the component's part; with
+    it off, the run is not sent."""
+    agent.deltas = [
+        {"role": "assistant"},
+        *({"content": f"word{n} "} for n in range(MAX_COLLECTED_EVENTS)),
+    ]
+    call = tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
+    socket = await pooled_socket(component_core_client)
+    with dropped_on(hass, "ha_mcp_tools/assist_run", socket):
+        if fallback:
+            (warning,) = (await call)["warnings"]
+            assert "failed its command" in warning
+        else:
+            body = await rejected_call_body(call)
+            assert body["component_path"] == "ha_mcp_tools/assist_run"
+            assert "the run was not sent" in body["error"]["message"]
+    assert bool(agent.inputs) is fallback
+
+
+async def test_a_component_that_takes_too_long_is_a_timeout(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    agent_pipeline: str,
+) -> None:
+    async with unanswered(hass, "ha_mcp_tools/assist_run", monkeypatch):
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(command=RUN, data=_run(agent_pipeline))
+        )
+
+    assert body["error"]["code"] == "CONNECTION_TIMEOUT"
+    assert "the run was not sent" in body["error"]["message"]
+    assert not agent.inputs
+
+
 async def test_a_token_the_component_refuses_still_runs_a_pipeline(
     component_core_client: HomeAssistantClient,
     read_only_client: HomeAssistantClient,
@@ -510,12 +562,13 @@ async def test_a_run_of_a_pipeline_core_does_not_have_is_not_found(
     assert "assist_pipeline/pipeline/list" in body["error"]["suggestion"]
 
 
-async def test_a_run_past_the_wait_is_stopped_and_may_have_acted(
+async def test_a_run_past_the_wait_is_cancelled_and_may_have_acted(
     tool: AssistPipelineTools,
     agent: RecordingAgent,
     agent_pipeline: str,
 ) -> None:
-    """The wait bounds the whole run; Core cancels the agent, which is still held."""
+    """The wait bounds the whole run; Core cancels the agent, which is still
+    held. An agent can ignore that, so the error does not say the run stopped."""
     agent.held = asyncio.Event()
     try:
         body = await rejected_call_body(
@@ -528,6 +581,7 @@ async def test_a_run_past_the_wait_is_stopped_and_may_have_acted(
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert body["status"] == "applied_but_unverified"
     assert _types(body) == ["run-start", "intent-start"]
+    assert "may go on" in body["error"]["message"]
     assert "timeout=" in str(body["error"]["suggestions"])
 
 
@@ -630,16 +684,17 @@ async def test_a_run_that_ended_keeps_its_events_when_the_connection_closes(
 
 async def test_the_sentence_stays_out_of_the_debug_log(
     tool: AssistPipelineTools,
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     agent: RecordingAgent,
     agent_pipeline: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The run, process and match-debug commands, the services that take speech,
-    Core's intent-start event and the match debug's answer (the slots of a
-    match and of a near miss) all carry the sentence, and bug reports attach
-    the debug log."""
+    Core's intent-start event, the agent's answer and the match debug's answer
+    (the slots of a match and of a near miss) all carry speech, and bug reports
+    attach the debug log."""
     caplog.set_level(logging.DEBUG, logger="ha_mcp")
+    agent.reply = lambda response: response.async_set_speech("The door is open")
     await tool.ha_manage_pipeline(
         command=RUN, data=_run(agent_pipeline, "unlock the side door")
     )
@@ -655,14 +710,19 @@ async def test_the_sentence_stays_out_of_the_debug_log(
         data={"sentences": ["unlock the cellar door", "broadcast the door is open"]},
     )
     # ha_call_service(return_response=True) goes through the component instead.
-    await core_client.send_websocket_message(
+    answered = await component_core_client.send_websocket_message(
         {
             "type": WS_CALL_SERVICE,
             "domain": "conversation",
             "service": "process",
-            "service_data": {"text": "unlock the attic door"},
+            "service_data": {
+                "text": "unlock the attic door",
+                "agent_id": agent.agent_id,
+            },
+            "return_response": True,
         }
     )
+    assert answered["success"]
     # Logged before Core refuses the call.
     for service, speech in (
         ("assist_satellite.announce", "message"),
@@ -679,14 +739,12 @@ async def test_the_sentence_stays_out_of_the_debug_log(
     for shown in (
         RUN,
         "conversation/process",
-        "'call_service'",
+        "'type': 'call_service'",
         WS_CALL_SERVICE,
         "debug",
         "intent-start",
     ):
         assert any(shown in line for line in logged), shown
-    # The component's frame itself, not only Core's refusal naming its command.
-    assert any(WS_CALL_SERVICE in line and "service_data" in line for line in logged)
     assert not [line for line in logged if "door" in line]
     # Only the log's copy of a frame is masked, not what Core receives.
     assert "unlock the garage door" in [said.text for said in agent.inputs]
@@ -742,15 +800,17 @@ async def test_a_run_whose_connection_closed_after_sending_may_have_acted(
             body = await rejected_call_body(call)
     else:
         agent.held = asyncio.Event()
-        running = asyncio.ensure_future(rejected_call_body(call))
         try:
-            await until(lambda: bool(agent.inputs))
-            # Core answers a ping after the run's answer and events so far.
-            await socket.send_command("ping")
-            abort_transport(socket)
+            # A failure in the group cancels the run and waits for it.
+            async with asyncio.TaskGroup() as group:
+                running = group.create_task(rejected_call_body(call))
+                await until(lambda: bool(agent.inputs))
+                # Core answers a ping after the run's answer and events so far.
+                await socket.send_command("ping")
+                abort_transport(socket)
         finally:
             agent.held.set()
-            body = await running
+        body = running.result()
 
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert body["status"] == "applied_but_unverified"

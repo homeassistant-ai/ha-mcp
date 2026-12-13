@@ -336,6 +336,26 @@ async def test_a_late_failure_of_an_unanswered_command_is_logged(
         await open_gate(hass)
 
 
+async def test_a_late_refusal_is_logged_without_the_refused_value(
+    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The value can be a secret, and this line shows at the default log level."""
+    async with connected_ws(core_client) as client:
+        with answers_unread(client), pytest.raises(HomeAssistantCommandTimeout):
+            await client.send_command_collecting(
+                "subscribe_events", 0, event_type=8642975, _wait_timeout=0.05
+            )
+        assert await client.ping() is True
+
+    (late,) = [
+        record.getMessage()
+        for record in caplog.records
+        if "Late answer to subscribe_events" in record.getMessage()
+    ]
+    assert "Got <redacted>" in late
+    assert "8642975" not in late
+
+
 async def test_a_command_with_event_cancelled_awaiting_its_event_leaves_nothing(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:

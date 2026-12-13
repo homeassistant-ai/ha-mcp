@@ -369,11 +369,12 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                     task.add_done_callback(self._late_release_done)
                 else:
                     # The caller gave up waiting; this is the only record.
+                    shown = frame_for_log(data)
                     logger.warning(
                         "Late answer to %s (id %s), after the wait ended: %s",
                         abandoned,
                         message_id,
-                        data.get("error", data),
+                        shown.get("error", shown),
                     )
                 return
 

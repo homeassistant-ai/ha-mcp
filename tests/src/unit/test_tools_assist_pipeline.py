@@ -619,9 +619,10 @@ async def test_the_google_pin_reaches_core_but_no_log(
         ),
     ],
 )
-async def test_a_value_core_refuses_stays_out_of_the_usage_log(
+async def test_a_value_core_refuses_stays_out_of_the_logs(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
     tool: AssistPipelineTools,
     preferred: str,
     command: str,
@@ -629,9 +630,10 @@ async def test_a_value_core_refuses_stays_out_of_the_usage_log(
     shown: str,
     refused: str,
 ) -> None:
-    """Core's refusal repeats the value, which the log masks in the arguments.
+    """Core's refusal repeats the value, which the logs mask in the arguments.
     The agent gets it, and the logged error stays the JSON it was."""
     await log_in_to_nabu_casa(hass, hass_storage, "https://example.ui.nabu.casa")
+    caplog.set_level(logging.DEBUG, logger="ha_mcp")
 
     body = await rejected_call_body(tool.ha_manage_pipeline(command=command, data=data))
 
@@ -639,6 +641,10 @@ async def test_a_value_core_refuses_stays_out_of_the_usage_log(
     call = get_recent_logs(1)[0]
     assert refused in json.loads(call["error_message"])["error"]["message"]
     assert shown not in str(call)
+    logged = [r.getMessage() for r in caplog.records if r.name.startswith("ha_mcp")]
+    # The received frame and the client's own line about the refusal.
+    assert len([line for line in logged if "Got <redacted>" in line]) == 2
+    assert not [line for line in logged if shown in line]
 
 
 async def test_a_refused_value_without_a_secret_is_logged(

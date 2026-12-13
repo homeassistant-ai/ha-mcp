@@ -179,7 +179,8 @@ def _energy_write(args: dict[str, Any]) -> str | None:
 # write: a run or a processed sentence acts on what it matches,
 # assist_pipeline/device/capture records a satellite's audio, cloud/status and
 # cloud/webrtc/ice_servers answer with credentials, and cloud/subscription also
-# raises or clears a repair issue.
+# raises or clears a repair issue. Reading a chat log only restarts the minutes
+# Core keeps that conversation in memory.
 PIPELINE_READS = frozenset(
     {
         "assist_pipeline/pipeline/list",
