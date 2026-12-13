@@ -15,7 +15,7 @@ import logging
 import ssl
 import time
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlparse
 
 import anyio
@@ -80,17 +80,6 @@ _SUBSCRIPTION_GONE_CODES = frozenset({"not_found"})
 # delay assumes a fast failure will start its next attempt one whole timeout
 # later than it planned when the command hangs instead.
 DEFAULT_COMMAND_WAIT_TIMEOUT = 30.0
-
-
-def _log_frame(direction: Literal["received", "sending"], data: Any) -> None:
-    """Debug-log one frame, masked as ``frame_for_log`` masks it.
-
-    Its own function so the redaction cannot cost the message loop a branch it
-    does not need: the guard keeps the copy from being built at all when DEBUG
-    is off, the default (``log_level`` in the settings can turn it on).
-    """
-    if logger.isEnabledFor(logging.DEBUG):
-        logger.debug("WebSocket %s: %s", direction, frame_for_log(data))
 
 
 class HomeAssistantWebSocketClient(CommandCollectingMixin):
@@ -308,7 +297,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             async for message in self.websocket:
                 try:
                     data = json.loads(message)
-                    _log_frame("received", data)
+                    logger.debug("WebSocket received: %s", frame_for_log(data))
                     await self._process_message(data)
                 except json.JSONDecodeError as e:
                     logger.error(f"Invalid JSON received: {e}")
@@ -368,13 +357,13 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                     self._late_releases.add(task)
                     task.add_done_callback(self._late_release_done)
                 else:
-                    # The caller gave up waiting; this is the only record.
-                    shown = frame_for_log(data)
+                    # The caller gave up waiting; this is the only record, and it
+                    # leaves out Core's message, which can repeat a secret.
                     logger.warning(
                         "Late answer to %s (id %s), after the wait ended: %s",
                         abandoned,
                         message_id,
-                        shown.get("error", shown),
+                        frame_for_log(data),
                     )
                 return
 
@@ -459,7 +448,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         async with self._send_lock:
             if not self.websocket:
                 raise HomeAssistantCommandNotSent("WebSocket not connected")
-            _log_frame("sending", message)
+            logger.debug("WebSocket sending: %s", frame_for_log(message))
             await self.websocket.send(json.dumps(message))
 
     def get_next_message_id(self) -> int:

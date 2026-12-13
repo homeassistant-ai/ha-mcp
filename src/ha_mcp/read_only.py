@@ -397,12 +397,8 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     ),
     "ha_manage_pipeline": ReadOnlyExemption(
         partial(_command_write, reads=PIPELINE_READS),
-        "listing Assist's commands and services (no command) and its read "
-        "commands: pipelines, their languages, agents, engines, voices and wake "
-        "words, past runs, Assist devices, satellite configuration, the built-in "
-        "agent's match debug and language scores, custom sentences, chat logs, "
-        "timer lists, Wyoming services, and the cloud's voices and Alexa and "
-        "Google Assistant entities",
+        "listing Assist's commands (no command) and its read commands, such as "
+        "'assist_pipeline/pipeline/list'",
     ),
     "ha_manage_custom_tool": ReadOnlyExemption(
         _custom_tool_write,

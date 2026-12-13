@@ -62,18 +62,6 @@ def _schema(hass: HomeAssistant, command: str) -> Any:
     return _entry_schema(command, (hass.data.get("websocket_api") or {}).get(command))
 
 
-def schema_errors(schema: Any, message: dict[str, Any]) -> list[dict[str, Any]]:
-    """What ``schema`` refuses in ``message``, with the path of each problem."""
-    try:
-        schema(message)
-    except _INVALID_ERRORS as err:
-        return [
-            {"path": list(getattr(issue, "path", [])), "message": str(issue)}
-            for issue in (getattr(err, "errors", None) or [err])
-        ]
-    return []
-
-
 def validate_request(
     hass: HomeAssistant, command: str, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -83,8 +71,18 @@ def validate_request(
     schema = _schema(hass, command)
     if schema is None:
         return {"status": "unavailable", "reason": "Core command is not registered"}
-    errors = schema_errors(schema, {**payload, "id": 1, "type": command})
-    return {"status": "validated", "valid": not errors, "errors": errors}
+    try:
+        schema({**payload, "id": 1, "type": command})
+    except _INVALID_ERRORS as err:
+        return {
+            "status": "validated",
+            "valid": False,
+            "errors": [
+                {"path": list(getattr(issue, "path", [])), "message": str(issue)}
+                for issue in (getattr(err, "errors", None) or [err])
+            ],
+        }
+    return {"status": "validated", "valid": True, "errors": []}
 
 
 def _core_serializer(node: Any, *, strict: bool = False) -> Any:

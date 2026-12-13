@@ -2,7 +2,7 @@
 
 Sends the WebSocket commands and services of the integrations behind the Voice
 assistants panel (``_Integration``) over the integration command bridge that
-``ha_manage_radio`` uses, and lists them with Core's request schemas. Only
+``ha_manage_radio`` uses, and lists the commands with Core's schemas. Only
 ``assist_pipeline/run`` takes its own path: Core stops a run when its
 subscription is released, so the tool holds it until the run ends.
 """
@@ -10,7 +10,7 @@ subscription is released, so the tool holds it until the run ends.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from functools import partial
 from typing import Annotated, Any, Literal, NoReturn, get_args
 
 from pydantic import Field
@@ -24,22 +24,14 @@ from ..client.rest_client import (
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
-from ..client.websocket_client import get_websocket_client
+from ..client.websocket_client import HomeAssistantWebSocketClient, get_websocket_client
 from ..client.websocket_collect import MAX_COLLECTED_EVENTS
 from ..errors import ErrorCode, create_error_response
 from ..read_only import PIPELINE_READS
 from .coercion import JSON_STRING_COERCION
-from .component_api import (
-    ask_component,
-    component_failed,
-    component_probe_auth_kind,
-    component_unusable_warning,
-    get_component_caps,
-)
 from .core_contract import transport_keys
 from .helpers import (
     exception_to_structured_error,
-    extract_tool_error_message,
     log_tool_usage,
     raise_core_refusal,
     raise_tool_error,
@@ -49,7 +41,6 @@ from .integration_ws_commands import (
     list_ws_commands,
     raise_unanswered,
     send_integration_command,
-    ws_read,
 )
 from .tool_hints import write_hints
 from .util_helpers import redacted_values_refusal
@@ -74,42 +65,6 @@ _DELETE = "assist_pipeline/pipeline/delete"
 #: The longest wait for a run to end (HA-MCP's bound, for an agent Core cannot
 #: cancel at its own run timeout); the timeout Field's maximum.
 RUN_WAIT_MAX_S = 600
-#: How long to wait for Core's error event after a run ended with a stage
-#: unfinished: Core reports its own run timeout after run-end.
-RUN_GRACE_S = 5
-
-_MAY_HAVE_ACTED = (
-    "The agent may have acted on the sentence already: check before sending it again."
-)
-_NEW_CONVERSATION = "Omit conversation_id to start a new conversation."
-_LONGER_WAIT = "A slow conversation agent needs a longer wait: pass timeout=<seconds>"
-_LONGEST_WAIT = (
-    "Check that the conversation agent answers: the run had the longest wait."
-)
-_WITHOUT_CONTRACT = (
-    "every piece of streamed text is returned, and a run that starts at a stage "
-    "waiting for audio, which this tool cannot send, is not refused"
-)
-# A send that failed or a connection that closed: waiting longer would not help.
-_CONNECTION = "Check that Home Assistant answers before running it again."
-
-#: What the caller can do about each code Core ends a run with.
-_RUN_HINTS = {
-    "timeout": _MAY_HAVE_ACTED,
-    # Core ends the run this way when an exception other than a HomeAssistantError
-    # escapes the agent, even after a tool call.
-    "intent-failed": _MAY_HAVE_ACTED,
-    "intent-not-supported": (
-        "Set the pipeline's conversation_engine to an agent Home Assistant has."
-    ),
-    # Both arise only when continuing a conversation.
-    "intent-agent-not-found": _NEW_CONVERSATION,
-    "intent-unauthorized": _NEW_CONVERSATION,
-    "intent-busy": (
-        "The conversation is answering another sentence: send this one once "
-        "that finishes, or omit conversation_id."
-    ),
-}
 
 
 def _domain(command: str) -> str:
@@ -123,7 +78,6 @@ def _refuse_unusable_input(
     listen: float,
     timeout: float | None,
     integration: str | None,
-    audio_start_stages: Sequence[str],
 ) -> None:
     """Refuse, all at once and before the command is sent, parameters the call
     would ignore and data it cannot carry."""
@@ -151,14 +105,6 @@ def _refuse_unusable_input(
             ] = "Leave those keys out of data; command names the type."
         if refusal := redacted_values_refusal(data):
             problems[refusal.message] = " ".join(refusal.suggestions)
-        if data.get("start_stage") in audio_start_stages:
-            problems[
-                f"start_stage {data['start_stage']!r} waits for audio, which "
-                "this tool cannot send"
-            ] = (
-                "Start at 'intent' with input={'text': ...}, or at 'tts' to "
-                "speak a text."
-            )
     if problems:
         raise_tool_error(
             create_error_response(
@@ -170,112 +116,46 @@ def _refuse_unusable_input(
         )
 
 
-def _response_warnings(response: Any) -> list[str]:
-    """Warnings on a conversation response (Core's ``IntentResponse.as_dict``)
-    that its speech does not carry: failed targets and failed handling."""
-    if not isinstance(response, dict) or not isinstance(response.get("data"), dict):
+def _failed_target_warnings(answer: Any) -> list[str]:
+    """A warning when a conversation answer carries failed targets: Core raises
+    only when no target succeeded, so the answer otherwise reads as a success."""
+    try:
+        failed = answer["response"]["data"]["failed"]
+    except KeyError, TypeError:
         return []
-    data = response["data"]
-    warnings: list[str] = []
-    # Core raises only when no target succeeded, so a partial failure keeps
-    # response_type 'action_done' and the intent's ordinary speech.
-    if failed := data.get("failed"):
-        targets = ", ".join(
-            str(target.get("id") or target.get("name") or "unknown target")
-            for target in failed
-            if isinstance(target, dict)
-        )
-        warnings.append(
-            f"{len(failed)} target(s) the intent resolved failed"
-            + (f": {targets}" if targets else "")
-            + ". See data.failed in the response."
-        )
-    code = data.get("code") if response.get("response_type") == "error" else None
-    if code == "failed_to_handle":
-        warnings.append(
-            f"Assist matched the intent but handling it failed. {_MAY_HAVE_ACTED}"
-        )
-    elif code == "unknown":
-        # An agent raising a HomeAssistantError (even after a tool call), or a
-        # local intent handler raising unexpectedly.
-        warnings.append(
-            "Home Assistant reported an unknown error; the speech carries what "
-            f"it reported. {_MAY_HAVE_ACTED}"
-        )
-    return warnings
-
-
-def _unanswered(lost: Exception, context: dict[str, Any], hint: str) -> NoReturn:
-    """A run that was or may have been sent and did not end with an answer."""
-    raise_unanswered(_RUN, lost, read=False, context=context, hint=hint)
-
-
-def _run_concluded(events: list[dict[str, Any]]) -> bool:
-    """Whether Core said how the run went: an error, or the end of everything it
-    started. An answer without speech usually starts no tts stage."""
-    kinds = {str(event.get("type")) for event in events}
-    return "error" in kinds or all(
-        f"{kind.removesuffix('-start')}-end" in kinds
-        for kind in kinds
-        if kind.endswith("-start")
-    )
-
-
-def _is_streamed_text(event: dict[str, Any], text_fields: list[str]) -> bool:
-    """Whether an event holds only a piece of the text a streaming agent writes,
-    not a tool call, a tool's result or the start of a message."""
-    delta = (event.get("data") or {}).get("chat_log_delta")
-    return isinstance(delta, dict) and delta.keys() <= set(text_fields)
-
-
-def _kept_events(
-    events: list[dict[str, Any]], text_fields: list[str]
-) -> dict[str, Any]:
-    """The run's events to return: all but the oldest pieces of streamed text past
-    ``MAX_COLLECTED_EVENTS``. Core's debug record of the run keeps them all."""
-    pieces = [
-        n for n, event in enumerate(events) if _is_streamed_text(event, text_fields)
-    ]
-    oldest = set(pieces[:-MAX_COLLECTED_EVENTS])
-    if not oldest:
-        return {"events": events}
-    return {
-        "events": [event for n, event in enumerate(events) if n not in oldest],
-        "progress_events_dropped": len(oldest),
-    }
-
-
-def _agent_was_asked(events: list[dict[str, Any]]) -> bool:
-    """Whether the run reached the conversation agent."""
-    return any(event.get("type") == "intent-start" for event in events)
+    return [f"{len(failed)} target(s) failed: see data.failed"] if failed else []
 
 
 def _run_warnings(events: list[dict[str, Any]]) -> list[str]:
-    """Hints for the run's error events, warnings on its conversation answer,
-    and a run that ended with a stage unfinished."""
+    """What a run's events say went wrong, which the run itself outlives."""
     warnings: list[str] = []
-    agent_was_asked = _agent_was_asked(events)
-    if not _run_concluded(events):
-        # As when a task the agent awaits (its request to an LLM) is cancelled.
-        warnings.append(
-            "The run ended without finishing the stage it was in and without an error"
-            + (f". {_MAY_HAVE_ACTED}" if agent_was_asked else "")
-        )
     for event in events:
         data = event.get("data") or {}
         if event.get("type") == "error":
-            hint = _RUN_HINTS.get(data.get("code") or "")
-            if hint == _MAY_HAVE_ACTED and not agent_was_asked:
-                hint = None
-            warnings.append(
-                f"The run ended with error {data.get('code')!r}: {data.get('message')}"
-                + (f". {hint}" if hint else "")
-            )
-        elif event.get("type") == "intent-end":
-            warnings += _response_warnings(
-                (data.get("intent_output") or {}).get("response")
-            )
+            warnings.append(f"{data.get('code')}: {data.get('message')}")
+        warnings += _failed_target_warnings(data.get("intent_output"))
     return warnings
+
+
+def _unanswered(lost: Exception, context: dict[str, Any]) -> NoReturn:
+    """A run that was or may have been sent and did not end with an answer."""
+    raise_unanswered(
+        _RUN,
+        lost,
+        read=False,
+        context=context,
+        hint="Check that Home Assistant and the pipeline's conversation agent answer",
+    )
+
+
+def _kept_events(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """The run's events to return: its first and its last ones. A streaming agent
+    sends one per piece of text, mostly between its tool calls and the answer."""
+    half = MAX_COLLECTED_EVENTS // 2
+    dropped = len(events) - 2 * half
+    if dropped <= 0:
+        return {"events": events}
+    return {"events": events[:half] + events[-half:], "events_dropped": dropped}
 
 
 class AssistPipelineTools:
@@ -285,115 +165,50 @@ class AssistPipelineTools:
         self._client = client
 
     async def _list(self, integration: str | None) -> dict[str, Any]:
-        """One integration's commands with Core's request schemas and its
-        services with Core's descriptions, or the names of every integration's."""
+        """One integration's commands with Core's request schemas, or the names of
+        every integration's."""
         commands: dict[str, Any] = {}
-        services: dict[str, Any] = {}
-        rows = await ws_read(self._client, {"type": "get_services"}) or {}
         warnings: list[str] = []
         unlisted: dict[str, list[str]] = {}  # by reason, mostly the same for all
         for domain in (integration,) if integration else _ASSIST_DOMAINS:
-            if domain in rows:
-                services[domain] = rows[domain] if integration else list(rows[domain])
             listing = await list_ws_commands(self._client, domain)
             if listing["status"] != "available":
                 unlisted.setdefault(listing["reason"], []).append(domain)
-                continue
-            if listed := listing["commands"]:
-                commands[domain] = (
-                    listed if integration else [row["command"] for row in listed]
-                )
-            if integration:
+            elif integration:
+                commands[domain] = listing["commands"]
                 warnings += listing["warnings"]
-                if not (listed or services):
-                    warnings.append(
-                        f"Home Assistant has no {domain} commands or services: "
-                        "the integration is not loaded"
-                    )
-        out = {"success": True, "commands": commands, "services": services}
+            else:
+                commands[domain] = [row["command"] for row in listing["commands"]]
         warnings += [
             f"{', '.join(domains)} commands not listed: {reason}"
             for reason, domains in unlisted.items()
         ]
+        out: dict[str, Any] = {"success": True, "commands": commands}
         if warnings:
             out["warnings"] = warnings
         return out
 
-    async def _where_to_look(self, refused: str, *domains: str) -> list[str]:
+    async def _where_to_look(self, refused: str) -> list[str]:
         """Where the caller finds what a call Core refused needs: the reads Core
-        has registered for each integration (not its subscriptions, which wait
-        for changes), and the integration's listing; or why there is none."""
-        suggestions = []
-        for domain in domains:
-            listing = await list_ws_commands(self._client, domain)
-            if listing["status"] != "available":
-                suggestions.append(listing["reason"])
-                continue
-            reads = [
-                name
-                for row in listing["commands"]
-                if (name := row["command"]) in PIPELINE_READS
-                and name != refused
-                and "subscribe" not in name
-            ]
-            suggestions.append(
-                (f"Look it up with {', '.join(reads)}. " if reads else "")
-                + f"ha_manage_pipeline(integration='{domain}') lists the "
-                "commands and services with their schemas."
-            )
-        return list(dict.fromkeys(suggestions))
-
-    async def _where_to_look_for(
-        self, command: str, data: dict[str, Any], code: ErrorCode
-    ) -> list[str]:
-        """``_where_to_look`` in the command's own integration, and where entities
-        are found for one that takes an entity: first when Core did not find it."""
-        suggestions = await self._where_to_look(command, _domain(command))
-        if "entity_id" in data:
-            first = code is ErrorCode.RESOURCE_NOT_FOUND
-            suggestions.insert(
-                0 if first else len(suggestions), "ha_search finds entities."
-            )
-        return suggestions
-
-    async def _run_contract(self) -> dict[str, Any]:
-        """The start stages that wait for audio and the fields of streamed text,
-        as Core's own code has them; none without the component, with a warning."""
-        try:
-            try:
-                contract = await ask_component(self._client, "assist_run")
-            except HomeAssistantConnectionError as exc:
-                not_sent = HomeAssistantConnectionError(
-                    f"ha_mcp_tools/assist_run got no answer ({exc}), so the run "
-                    "was not sent"
-                )
-                not_sent.__cause__ = exc  # carries whether it timed out
-                component_failed(
-                    "ha_mcp_tools/assist_run", f"not answered: {exc!r}", not_sent
-                )
-                contract = None
-            if contract is not None:
-                return contract
-            warning = component_unusable_warning(
-                await get_component_caps(self._client), _WITHOUT_CONTRACT
-            )
-        except ToolError as refused:
-            # The component serves administrators only; Core runs a pipeline for
-            # every user.
-            if component_probe_auth_kind(self._client) != "permission":
-                raise
-            warning = f"{extract_tool_error_message(refused)}, so {_WITHOUT_CONTRACT}."
-        return {"audio_start_stages": [], "text_fields": [], "warning": warning}
+        has registered for its integration and the listing of its commands or
+        services, or why there is none."""
+        domain = _domain(refused)
+        listing = await list_ws_commands(self._client, domain)
+        if listing["status"] != "available":
+            return [listing["reason"]]
+        registered = {row["command"] for row in listing["commands"]}
+        reads = sorted(registered & PIPELINE_READS - {refused})
+        return [
+            *([f"Look it up with {', '.join(reads)}"] if reads else []),
+            f"ha_manage_pipeline(integration='{domain}') lists the commands"
+            if "/" in refused
+            else f"ha_list_services(domain='{domain}') lists the services",
+        ]
 
     async def _run(
-        self,
-        data: dict[str, Any],
-        timeout: float | None,
-        context: dict[str, Any],
-        contract: dict[str, Any],
+        self, data: dict[str, Any], wait: float, context: dict[str, Any]
     ) -> dict[str, Any]:
         """Run a pipeline and return the events Core sends until it ends."""
-        text_fields = contract["text_fields"]
         ws = await get_websocket_client(
             url=self._client.base_url,
             token=self._client.token,
@@ -402,21 +217,11 @@ class AssistPipelineTools:
         try:
             subscription, queue = await ws.subscribe_command(_RUN, **data)
         except HomeAssistantCommandError as exc:
-            # Core refuses a run it cannot start with a pipeline error code. The
-            # codes of these two stages begin with the stage's name; their
-            # engines are another integration's.
-            code = exc.code or ""
-            engines = {"intent": ("conversation",), "tts": ("tts",)}.get(
-                code.partition("-")[0], ()
-            )
             raise_core_refusal(
                 "Failed to run Assist pipeline",
                 {"error": str(exc), **exc.refusal_fields()},
                 context,
-                suggestions=[
-                    *([_RUN_HINTS[code]] if code in _RUN_HINTS else []),
-                    *await self._where_to_look(_RUN, "assist_pipeline", *engines),
-                ],
+                suggestions=await self._where_to_look(_RUN),
             )
         except HomeAssistantCommandNotSent:
             raise  # provably never sent, so nothing ran
@@ -426,75 +231,59 @@ class AssistPipelineTools:
             _unanswered(
                 TimeoutError("sending the run or its acknowledgement timed out"),
                 context,
-                _CONNECTION,
             )
         except (HomeAssistantConnectionError, OSError, WebSocketException) as exc:
-            _unanswered(exc, context, _CONNECTION)
+            _unanswered(exc, context)
         try:
-            events = await self._read_run(
-                queue, timeout or RUN_WAIT_MAX_S, context, text_fields
-            )
+            events, complete = await self._read_run(ws, queue, wait, context)
         finally:
             await ws.release_subscription(subscription)
-        out: dict[str, Any] = {
-            "success": True,
-            "ws_command": _RUN,
-            "result": None,
-            **_kept_events(events, text_fields),
-        }
+        out = {"success": True, "ws_command": _RUN, **_kept_events(events)}
         warnings = _run_warnings(events)
-        if "warning" in contract and (
-            len(events) > MAX_COLLECTED_EVENTS
-            or (warnings and not _agent_was_asked(events))
-        ):
-            warnings.append(contract["warning"])
+        if not complete:
+            warnings.append(
+                "Home Assistant stopped answering as the run ended: an event it "
+                "sent after that is missing here"
+            )
+        if dropped := out.get("events_dropped"):
+            warnings.append(f"{dropped} events in the middle of the run were left out")
         if warnings:
             out["warnings"] = warnings
         return out
 
     @staticmethod
     async def _read_run(
+        ws: HomeAssistantWebSocketClient,
         queue: asyncio.Queue[dict[str, Any]],
         wait: float,
         context: dict[str, Any],
-        text_fields: list[str],
-    ) -> list[dict[str, Any]]:
-        """Collect a run's events until run-end, and Core's error event after it
-        when the run ended with a stage unfinished."""
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """A run's events until it ends, and whether Core still answered then."""
         events: list[dict[str, Any]] = []
-        ended = False
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + wait
-        while True:
-            try:
-                async with asyncio.timeout_at(deadline):
-                    message = await queue.get()
-            except asyncio.QueueShutDown:
-                if ended:
-                    return events
-                _unanswered(
-                    HomeAssistantConnectionError("the connection closed mid-run"),
-                    {**context, **_kept_events(events, text_fields)},
-                    _CONNECTION,
-                )
-            except TimeoutError:
-                if ended:
-                    return events
-                _unanswered(
-                    TimeoutError(
-                        f"the run did not end within {wait:g} s; Core was asked to "
-                        "cancel it, but its agent may go on"
-                    ),
-                    {**context, **_kept_events(events, text_fields)},
-                    _LONGER_WAIT if wait < RUN_WAIT_MAX_S else _LONGEST_WAIT,
-                )
-            event = message.get("event") or {}
-            events.append(event)
-            if event.get("type") == "run-end":
-                ended = True
-                deadline = loop.time() + RUN_GRACE_S
-            if ended and _run_concluded(events):
-                return events
+        try:
+            async with asyncio.timeout(wait):
+                while not events or events[-1].get("type") != "run-end":
+                    events.append((await queue.get())["event"])
+        except asyncio.QueueShutDown:
+            _unanswered(
+                HomeAssistantConnectionError("the connection closed mid-run"),
+                {**context, **_kept_events(events)},
+            )
+        except TimeoutError:
+            _unanswered(
+                TimeoutError(
+                    f"the run did not end within {wait:g} s (timeout, at most "
+                    f"{RUN_WAIT_MAX_S}); Core was asked to cancel it, but its agent "
+                    "may go on"
+                ),
+                {**context, **_kept_events(events)},
+            )
+        # Core reports a run it timed out only after the run's end; what it sent
+        # by then arrives before its answer to a ping.
+        complete = await ws.ping()
+        while not queue.empty():
+            events.append(queue.get_nowait()["event"])
+        return events, complete
 
     async def _pipeline_before_delete(
         self, data: dict[str, Any], context: dict[str, Any]
@@ -511,7 +300,7 @@ class AssistPipelineTools:
                 f"{command} failed, so the delete was not sent",
                 read,
                 context,
-                suggestions=await self._where_to_look(command, "assist_pipeline"),
+                suggestions=await self._where_to_look(command),
             )
         return read.get("result")
 
@@ -536,8 +325,8 @@ class AssistPipelineTools:
                 description=(
                     "An Assist integration's WebSocket command (a slash, e.g. "
                     "'tts/engine/voices') or service (a dot, e.g. "
-                    "'timer_list.create_timer'). Omit to list the commands "
-                    "and services."
+                    "'timer_list.create_timer'; ha_list_services lists them). "
+                    "Omit to list the commands."
                 ),
                 default=None,
             ),
@@ -547,9 +336,8 @@ class AssistPipelineTools:
             Field(
                 description=(
                     "Without a command: list this integration's commands with "
-                    "their request schemas and its services with their fields. "
-                    "Omit to list only the names, of every integration. "
-                    "'wyoming' holds the local voice services."
+                    "their request schemas. Omit to list only the names, of "
+                    "every integration."
                 ),
                 default=None,
             ),
@@ -571,9 +359,8 @@ class AssistPipelineTools:
             Field(
                 description=(
                     "Seconds to keep collecting a subscription's events after "
-                    "its answer, e.g. for 'conversation/chat_log/subscribe' or "
-                    "'timer_list/item/subscribe'. Events sent before the answer "
-                    "are always returned."
+                    "its answer, e.g. for 'timer_list/item/subscribe'. Events "
+                    "sent before the answer are always returned."
                 ),
                 default=0,
                 ge=0,
@@ -586,8 +373,7 @@ class AssistPipelineTools:
                 description=(
                     "Seconds to wait for the answer (default 30); for "
                     "'assist_pipeline/run', for the run to end (default 600), "
-                    "after which Core is asked to cancel it. Core's own run "
-                    "timeout goes in data."
+                    "after which Core is asked to cancel it."
                 ),
                 default=None,
                 ge=1,
@@ -601,32 +387,22 @@ class AssistPipelineTools:
         ha_set_entity), and not for acting on an entity directly
         (ha_call_service).
 
-        Use it to read, create, update, delete and prefer pipelines, list
-        what their fields accept (languages, agents, engines, voices, wake
-        words), read the debug record of past runs, list Assist devices and
-        configure satellites, read and change the Alexa and Google Assistant
-        settings of Home Assistant Cloud ('cloud/alexa/entities',
-        'cloud/google_assistant/entities/update', 'cloud/update_prefs'; they
-        need a cloud login), run a sentence through a pipeline
-        ('assist_pipeline/run', collected until the run ends) or straight to
-        an agent ('conversation/process'), test what the built-in agent
-        matches without acting ('conversation/agent/homeassistant/debug'),
-        and read and change timers ('timer_list/item/list',
-        'timer_list.<service>'). Core validates each call against the
-        command's schema and answers with its own result and error text; the
-        listing needs the ha_mcp_tools component for the commands.
+        Use it to read and change pipelines, list what their fields accept
+        (agents, engines, voices, wake words), read the debug record of past
+        runs, configure satellites and the voice assistants of Home Assistant
+        Cloud, run a sentence through a pipeline ('assist_pipeline/run',
+        collected until the run ends) or straight to an agent
+        ('conversation/process'), test what the built-in agent matches
+        ('conversation/agent/homeassistant/debug'), and read and change timers.
+        Core validates each call against the command's schema and answers with
+        its own result and error text. The listing needs the ha_mcp_tools
+        component.
 
-        Caveats: the cloud commands also cover remote access, webhooks and the
-        cloud account, not only voice. assist_pipeline/run and
-        conversation/process execute what the sentence matches, and their
-        warnings name failed targets. A pipeline update takes pipeline_id and
-        the whole pipeline. A delete returns the pipeline as stored
-        (deleted_pipeline; pipeline_before_delete on an error). A re-create
-        takes it without its id and gives it a new ID; satellites set to it
-        fall back to the preferred pipeline and are not set back. Core refuses
-        to delete the preferred pipeline. Pipeline changes, past runs, devices,
-        satellite wake-word settings and tests, custom sentences, chat logs and
-        the cloud's settings need a Home Assistant administrator.
+        Caveats: assist_pipeline/run and conversation/process execute what the
+        sentence matches. The tool sends no audio. The cloud commands also
+        cover remote access, webhooks and the cloud account, not only voice. A
+        pipeline delete returns the pipeline as stored (deleted_pipeline;
+        pipeline_before_delete on an error).
 
         Examples:
         - ha_manage_pipeline(integration="tts")
@@ -639,31 +415,23 @@ class AssistPipelineTools:
         try:
             payload = data or {}
             if command is not None and _domain(command) not in _ASSIST_DOMAINS:
-                forms = ", ".join(
-                    f"'{d}/...', '{d}.<service>'" for d in _ASSIST_DOMAINS
-                )
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"ha_manage_pipeline takes the commands and services of "
-                        f"Assist's integrations: {forms}",
+                        "ha_manage_pipeline takes the commands and services of "
+                        f"{', '.join(_ASSIST_DOMAINS)}",
                         context=context,
-                        suggestions=["List them with ha_manage_pipeline()"],
+                        suggestions=[
+                            "ha_manage_pipeline() lists the commands",
+                            "ha_list_services(domain=...) lists the services",
+                        ],
                     )
                 )
-            contract = await self._run_contract() if command == _RUN else {}
-            _refuse_unusable_input(
-                command,
-                payload,
-                listen,
-                timeout,
-                integration,
-                contract.get("audio_start_stages", ()),
-            )
+            _refuse_unusable_input(command, payload, listen, timeout, integration)
             if command is None:
                 return await self._list(integration)
             if command == _RUN:
-                return await self._run(payload, timeout, context, contract)
+                return await self._run(payload, timeout or RUN_WAIT_MAX_S, context)
             deleted = (
                 await self._pipeline_before_delete(payload, context)
                 if command == _DELETE
@@ -679,15 +447,12 @@ class AssistPipelineTools:
                 listen=listen,
                 timeout=timeout,
                 context=context,
-                where_to_look=lambda code: self._where_to_look_for(
-                    command, payload, code
-                ),
+                where_to_look=partial(self._where_to_look, command),
             )
             if deleted is not None:
                 out["deleted_pipeline"] = deleted
-            if command == "conversation/process" and isinstance(out["result"], dict):
-                if warnings := _response_warnings(out["result"].get("response")):
-                    out.setdefault("warnings", []).extend(warnings)
+            if warnings := _failed_target_warnings(out["result"]):
+                out.setdefault("warnings", []).extend(warnings)
             return out
         except ToolError:
             raise

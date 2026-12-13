@@ -737,7 +737,6 @@ REQUIRED_CAPABILITIES = frozenset(
         "app_details",
         "app_ingress",
         "app_ingress_frames",
-        "assist_run",
         "automation_config",
         "blueprint_consumers",
         "blueprint_domains",

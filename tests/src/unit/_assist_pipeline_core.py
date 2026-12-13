@@ -86,9 +86,7 @@ class RecordingAgent(conversation.AbstractConversationAgent):
         self.reply(response)
         return conversation.ConversationResult(
             response=response,
-            conversation_id=user_input.conversation_id or "01JABCDEF",
-            # Not Core's own False default, so the result shows it was passed on.
-            continue_conversation=True,
+            conversation_id=user_input.conversation_id,
         )
 
     async def _stream(self) -> AsyncGenerator[Any]:

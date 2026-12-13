@@ -420,16 +420,6 @@ async def _returns_response(client: Any, domain: str, service: str) -> bool:
     return "response" in ((services or {}).get(domain) or {}).get(service, {})
 
 
-async def ws_read(client: Any, message: dict[str, Any]) -> Any:
-    """One read over WebSocket; Core's refusal raises."""
-    result = await client.send_websocket_message(message)
-    if not result.get("success"):
-        raise_core_refusal(
-            f"{message['type']} failed", result, {"ws_type": message["type"]}
-        )
-    return result.get("result")
-
-
 def raise_unanswered(
     command: str,
     lost: Exception,
@@ -493,7 +483,7 @@ async def _refusal_suggestions(
     code: ErrorCode,
     result: dict[str, Any],
     list_suggestion: str,
-    where_to_look: Callable[[ErrorCode], Awaitable[list[str]]] | None,
+    where_to_look: Callable[[], Awaitable[list[str]]] | None,
 ) -> list[str] | None:
     """The suggestions for a command Core refused, None for the error code's own."""
     bad_request = (
@@ -501,7 +491,7 @@ async def _refusal_suggestions(
         or result.get("error_code") == "unknown_command"
     )
     if where_to_look and (bad_request or code is ErrorCode.RESOURCE_NOT_FOUND):
-        return await where_to_look(code)
+        return await where_to_look()
     return [list_suggestion] if bad_request else None
 
 
@@ -515,7 +505,7 @@ async def send_integration_command(
     confirm: bool = False,
     context: dict[str, Any],
     list_suggestion: str = _LIST_SUGGESTION,
-    where_to_look: Callable[[ErrorCode], Awaitable[list[str]]] | None = None,
+    where_to_look: Callable[[], Awaitable[list[str]]] | None = None,
 ) -> dict[str, Any]:
     """Send an integration's own command, collect its events, then release it.
 

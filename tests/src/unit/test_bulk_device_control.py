@@ -22,7 +22,6 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.errors import ErrorCode
 from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_service import register_service_tools
-from ha_mcp.utils.usage_logger import get_recent_logs
 
 from ._operations import operations_without_listener as operations_without_listener
 from ._switched_states import Devices, Received, set_up_devices
@@ -58,21 +57,6 @@ async def _run_tool(
 
 
 # --- a batch with nothing valid is refused ------------------------------------
-
-
-@pytest.mark.parametrize("code", ["8642975", 8642975], ids=["text", "number"])
-async def test_a_refused_row_is_logged_without_its_code(
-    core_client: HomeAssistantClient, code: str | int
-) -> None:
-    """The error repeats the row for the agent; the usage log keeps errors too."""
-    row = {"entity_id": "lock.front", "service": "unlock", "data": {"code": code}}
-
-    with pytest.raises(ToolError, match="8642975"):
-        await _run_tool(core_client, [row])
-
-    logged = get_recent_logs(1)[0]["error_message"]
-    [skipped] = json.loads(logged)["skipped_details"]
-    assert skipped["operation"] == {**row, "data": {"code": "[REDACTED]"}}
 
 
 async def test_an_empty_batch_is_refused(core_client: HomeAssistantClient) -> None:

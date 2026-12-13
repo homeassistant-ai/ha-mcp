@@ -20,7 +20,6 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
-from ..log_masking import mask_refused_values, mask_service_speech
 from .data_paths import get_data_dir
 
 # The usage log records tool arguments and results, so it is created owner-only.
@@ -327,7 +326,6 @@ _SENSITIVE_PARAM_KEYS = frozenset(
     {
         "code",
         "pin",
-        "google_secure_devices_pin",
         "password",
         "passwd",
         "secret",
@@ -341,12 +339,6 @@ _SENSITIVE_PARAM_KEYS = frozenset(
         # A settings export: the in-process server's carries its secret path and
         # signing keys under names the key match does not cover.
         "settings_file",
-        # Not a credential but user speech: a sentence for Assist
-        # (conversation/process, a pipeline run's input, the built-in agent's
-        # match debug) is whatever the user said, as likely to name a person
-        # or an address as to turn on a light.
-        "text",
-        "sentences",
     }
 )
 # Suffix match only for families with a low false-positive rate. Deliberately
@@ -415,51 +407,41 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
     return repr(value)
 
 
-def _logged_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
-    """The arguments to log: secrets masked, and the speech in the data of an
-    Assist service, called by ``domain`` or by a ``<domain>.<service>`` command."""
-    logged: dict[str, Any] = _redact_parameters(parameters)
-    if "data" in logged:
-        domain = logged.get("domain") or str(logged.get("command")).split(".", 1)[0]
-        logged["data"] = mask_service_speech(domain, logged["data"], _REDACTED_VALUE)
-    return logged
+#: Tools whose data holds what a user said, under names only Core knows, with
+#: the parameters whose values are logged.
+_NAMES_ONLY_TOOLS = {
+    "ha_manage_pipeline": frozenset({"command", "integration", "listen", "timeout"})
+}
 
 
-def _without_refused_values(value: Any) -> Any:
-    """``value`` with what an error repeats of the call masked: the value Core
-    refused, and under ``operation`` a row ``ha_bulk_control`` did not run."""
-    if isinstance(value, str):
-        return mask_refused_values(value, _REDACTED_VALUE)
-    if isinstance(value, dict):
-        return {
-            key: _redact_parameters(item)
-            if key == "operation"
-            else _without_refused_values(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_without_refused_values(item) for item in value]
-    return value
+def _names_only(parameters: dict[str, Any], shown: frozenset[str]) -> dict[str, Any]:
+    """The arguments with the values of ``shown`` and an object's field names.
+
+    A call refused for an argument the tool does not have arrives here too, with
+    a field of ``data`` beside it.
+    """
+    return {
+        name: value
+        if name in shown or value is None
+        else list(value)
+        if isinstance(value, dict)
+        else _REDACTED_VALUE
+        for name, value in parameters.items()
+    }
 
 
-def _logged_error(message: str | None, *, arguments_masked: bool) -> str | None:
-    """The error to log. Of the events a pipeline run returned before it failed
-    only the types stay: the events hold the sentence and the answer to it. What
-    it repeats of the call goes when the arguments held something to mask."""
+def _error_codes(message: str) -> str:
+    """The codes of a structured error, whose text and context repeat the data;
+    any other text is HA-MCP's own (a refused argument, a cancelled call)."""
     try:
-        error = json.loads(message or "")
-    except ValueError, RecursionError:
-        error = None
-    if not isinstance(error, dict):
-        error = message  # plain text
-    elif isinstance(error.get("events"), list):
-        error["events"] = [
-            event.get("type") if isinstance(event, dict) else _REDACTED_VALUE
-            for event in error["events"]
-        ]
-    if arguments_masked:
-        error = _without_refused_values(error)
-    return json.dumps(error, indent=2) if isinstance(error, dict) else error
+        body = json.loads(message)
+    except ValueError:
+        return message
+    try:
+        codes = (body["error"]["code"], body.get("ha_error_code"), body.get("status"))
+    except TypeError, KeyError:
+        return _REDACTED_VALUE
+    return ", ".join(str(code) for code in codes if code)
 
 
 @dataclass
@@ -630,16 +612,17 @@ class UsageLogger:
             # Mask secrets (alarm/lock codes, tokens, passwords) before the entry
             # reaches the ring buffer or disk. Returns a copy — never mutates the
             # caller's live kwargs dict.
-            redacted_parameters = _logged_parameters(parameters)
+            if shown := _NAMES_ONLY_TOOLS.get(tool_name):
+                parameters = _names_only(parameters, shown)
+                error_message = error_message and _error_codes(error_message)
+            redacted_parameters = _redact_parameters(parameters)
             log_entry = ToolUsageLog(
                 timestamp=datetime.now(UTC).isoformat(),
                 tool_name=tool_name,
                 parameters=redacted_parameters,
                 execution_time_ms=execution_time_ms,
                 success=success,
-                error_message=_logged_error(
-                    error_message, arguments_masked=redacted_parameters != parameters
-                ),
+                error_message=error_message,
                 response_size_bytes=response_size_bytes,
                 user_context=user_context,
             )

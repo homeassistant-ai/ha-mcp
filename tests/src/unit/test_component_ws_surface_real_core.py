@@ -18,7 +18,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools import (
-    assist_run,
     automation_config,
     blueprint_checks,
     card_definitions,
@@ -155,7 +154,6 @@ async def test_every_command_is_registered_and_config_get_is_not(
         flow_outline.WS_FLOW_OUTLINE,
         scene_editor.WS_SCENE_IGNORED_DOMAINS,
         config_keys.WS_CONFIG_KEYS,
-        assist_run.WS_ASSIST_RUN,
         energy_suggestions.WS_ENERGY_SUGGESTIONS,
         "ha_mcp_tools/history_page",
         "ha_mcp_tools/fault_log",

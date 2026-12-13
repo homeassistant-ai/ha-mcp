@@ -8,7 +8,6 @@ the cut cannot survive as an unrecognizable fragment.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -17,7 +16,7 @@ from aiohttp import web
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.bug_report_redaction import sanitize_log_text
-from ha_mcp.utils.usage_logger import get_recent_logs, log_tool_call
+from ha_mcp.utils.usage_logger import log_tool_call
 
 from ._bug_report_core import JWT, record_startup_log, serve_supervisor
 from ._bug_report_core import write_error_log as write_error_log
@@ -320,30 +319,3 @@ class TestSecretPathRedaction:
         out = sanitize_log_text("Connecting to /happy/path via /ha")
         assert "/happy/path" in out
         assert out.count("[REDACTED_SECRET_PATH]") == 1
-
-
-@pytest.mark.parametrize(
-    ("error", "logged"),
-    [
-        pytest.param(
-            "expected str at 'a'. Got \"it's\"\nexpected int at 'b'. Got 'x'",
-            "expected str at 'a'. Got [REDACTED]\nexpected int at 'b'. Got [REDACTED]",
-            id="text",
-        ),
-        pytest.param("4711", "4711", id="text-that-reads-as-a-number"),
-        pytest.param(
-            json.dumps({"failed": ["expected str at 'a'. Got 5"], "n": 5}, indent=2),
-            json.dumps(
-                {"failed": ["expected str at 'a'. Got [REDACTED]"], "n": 5}, indent=2
-            ),
-            id="list-in-a-body",
-        ),
-    ],
-)
-def test_a_refused_value_is_masked_where_an_argument_is(
-    error: str, logged: str
-) -> None:
-    """Core's refusals repeat the value, one line for each field it refused."""
-    log_tool_call("ha_failing_tool", {"code": "1234"}, 50.0, False, error)
-
-    assert get_recent_logs(1)[0]["error_message"] == logged
