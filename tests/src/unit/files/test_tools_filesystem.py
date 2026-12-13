@@ -181,7 +181,12 @@ async def test_with_the_server_entry_only_a_file_tool_asks_for_the_tools_entry(
     finally:
         ha_config.reset_embedded_connection()
 
-    assert ENTRY_NAME in error_of(exc)["message"]
+    error = error_of(exc)
+    assert ENTRY_NAME in error["message"]
+    # The integration runs this server, so it is installed.
+    assert 'repository_id="homeassistant-ai/ha-mcp"' not in " ".join(
+        error["suggestions"]
+    )
 
 
 async def test_with_the_tools_entry_a_listing_keeps_only_the_pattern(

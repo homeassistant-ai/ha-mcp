@@ -12,7 +12,7 @@ from ..client.rest_client import HomeAssistantAPIError, HomeAssistantAuthError
 from ..error_wording import names_flow_tool_argument
 from ..errors import ErrorCode, create_error_response
 from ..redaction import redact_flow_schema, redaction_enabled
-from .component_api import COMPONENT_INSTALL_HINT
+from .component_advice import COMPONENT_INSTALL_HINT
 from .flow_target import FlowTarget
 from .helpers import APPLIED_BUT_UNVERIFIED, raise_tool_error
 

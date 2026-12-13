@@ -13,7 +13,8 @@ from ...client.rest_client import (
 from ...error_wording import registry_unknown_area
 from ...errors import ErrorCode, create_auth_error, create_error_response
 from ...utils.registry_update_lock import registry_update_lock
-from ..component_api import COMPONENT_INSTALL_HINT, ask_component
+from ..component_advice import COMPONENT_INSTALL_HINT
+from ..component_api import ask_component
 from ..component_registries import fetch_registries_via_component
 from ..component_registry_lookup import fetch_entities_for_config_entry_via_component
 from ..config_write_helpers import apply_entity_category

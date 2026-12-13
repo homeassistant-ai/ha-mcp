@@ -45,14 +45,15 @@ _SECONDS_BETWEEN_ROUNDS = 15
 NODE_ID = 2
 
 
-def pulled_image() -> str:
-    """Pull the Node image from the first registry that serves it."""
+def pulled(*images: str) -> str:
+    """Pull the first of ``images`` a registry serves, in up to
+    ``_PULL_ROUNDS`` rounds over all of them."""
     client = docker.from_env()
     failures: list[str] = []
     for round_number in range(_PULL_ROUNDS):
         if round_number:
             time.sleep(_SECONDS_BETWEEN_ROUNDS)
-        for image in _IMAGES:
+        for image in images:
             try:
                 client.images.pull(image)
             except docker.errors.DockerException as error:
@@ -60,7 +61,14 @@ def pulled_image() -> str:
                 failures.append(f"{image}: {error}")
             else:
                 return image
-    raise RuntimeError("No registry served the Node image: " + "; ".join(failures))
+    raise RuntimeError(
+        f"No registry served {' or '.join(images)}: " + "; ".join(failures)
+    )
+
+
+def pulled_image() -> str:
+    """Pull the Node image from the first registry that serves it."""
+    return pulled(*_IMAGES)
 
 
 def start_zwave_mock() -> tuple[DockerContainer, str]:
