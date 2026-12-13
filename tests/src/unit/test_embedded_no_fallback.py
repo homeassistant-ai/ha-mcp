@@ -21,9 +21,13 @@ from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.errors import ErrorCode, create_error_response
-from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
+from ha_mcp.tools.component_advice import (
+    COMPONENT_VIA_MARKETPLACE,
+    component_unusable_warning,
+)
 from ha_mcp.tools.component_api import (
     REQUIRED_CAPABILITIES,
+    get_component_caps,
     read_component_version,
     read_info,
 )
@@ -33,6 +37,7 @@ from ha_mcp.tools.entity_exposure import WS_EXPOSURE
 from ha_mcp.tools.helpers import raise_tool_error
 from ha_mcp.tools.tools_entities import EntityTools
 
+from ..e2e.utilities.component_path import component_fallback_warnings
 from ._command_faults import before_handling, dropped_on, pooled_socket
 from ._component_frames import older_component
 from ._tool_errors import rejected_call_body
@@ -96,6 +101,22 @@ async def test_an_outdated_component_is_told_to_update_unless_the_server_ships_i
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
     assert body["capability"] == "exposure"
     assert _says_to_update_or_install(body["error"]) is (server == "standalone")
+
+
+@pytest.mark.parametrize("server", ["standalone", "embedded"])
+async def test_a_tools_fallback_does_not_go_unnoticed_on_an_embedded_lane(
+    request: pytest.FixtureRequest,
+    component_core_client: HomeAssistantClient,
+    server: str,
+) -> None:
+    """The E2E check that a tool skipped its component path reads the warning
+    the server gives a read without the component's part, on either server."""
+    if server == "embedded":
+        request.getfixturevalue("embedded")
+    caps = await get_component_caps(component_core_client)
+    warning = component_unusable_warning(caps, "the entity names are unavailable")
+
+    assert component_fallback_warnings({"warnings": [warning]}) == [warning]
 
 
 @pytest.mark.usefixtures("embedded")

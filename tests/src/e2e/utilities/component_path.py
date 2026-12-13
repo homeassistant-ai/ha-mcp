@@ -15,6 +15,8 @@ from .topology import component_surface_available
 
 # component_advice.component_unasked_warning has no shared ending to match on.
 _UNASKED = "ha_mcp_tools component could not be asked"
+# component_advice.component_unusable_warning's embedded text names no Marketplace.
+_FAILED = "ha_mcp_tools component failed its command"
 
 
 def component_fallback_warnings(result: dict[str, Any]) -> list[str]:
@@ -22,7 +24,9 @@ def component_fallback_warnings(result: dict[str, Any]) -> list[str]:
     return [
         warning
         for warning in result.get("warnings", [])
-        if COMPONENT_VIA_MARKETPLACE in warning or _UNASKED in warning
+        if COMPONENT_VIA_MARKETPLACE in warning
+        or _UNASKED in warning
+        or _FAILED in warning
     ]
 
 
