@@ -112,9 +112,9 @@ async def _fetch_core_error_log(client: Any) -> tuple[str, str | None]:
     Read through the shared component window when available; without a
     component, or when that read fails in any way, from Core's public logging
     APIs, and the text opens with a bracketed notice saying so. When neither
-    served it, the text names both reasons. The second value is the component's
-    error when only Core's own read worked: both failing points at the
-    connection rather than at the component.
+    served it, the text names what each read failed with. The second value is the
+    component's error when only Core's own read worked: a missing log file or a
+    lost connection fails both, whatever state the component is in.
     """
     failure = None
     # Both broad by design: the bug-report path must stay robust whatever the
@@ -419,7 +419,7 @@ async def read_component_entries(client: Any) -> dict[str, str]:
     # A component released before it sent ``reason`` leaves it out of the file;
     # Core's rows list the same entries in the same order.
     entries = [
-        {**entry, "reason": entry.get("reason") or row.get("reason")}
+        {**entry, "reason": entry.get("reason", row.get("reason"))}
         for entry, row in zip_longest(
             entries, rows[: len(entries)], fillvalue=dict[str, Any]()
         )

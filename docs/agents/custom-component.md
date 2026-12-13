@@ -103,7 +103,7 @@ what the user reports with it. It answers in any state of the component, says
 first in `warnings` what is wrong with it and how to fix it, and fills a
 section the component does not serve from what Core serves. With
 `legacy_component_fallback` on, a log command the component refuses is named
-only in that log's section.
+only in the notice above the log Core then serves.
 
 What a write does when its bridge command may have run is that tool's own
 rule, because such a write cannot simply be repeated; the

@@ -100,7 +100,8 @@ async def test_a_log_nobody_serves_names_both_reasons(
     component_core_client: HomeAssistantClient,
     tmp_path: Path,
 ) -> None:
-    """Both failing says nothing about the component, so nothing blames it."""
+    """A missing log file fails both reads of a working component too, so
+    nothing blames it."""
     (tmp_path / "home-assistant.log").unlink()
 
     with before_handling(hass, "ha_mcp_tools/core_log_window", _fail):
@@ -157,9 +158,13 @@ async def test_a_handshake_nobody_answers_blames_no_component(
     """Silence does not show that a component is installed."""
     async with unanswered(hass, "ha_mcp_tools/info", monkeypatch):
         report = await report_issue(component_core_client)
-    no_component_paths.clear()
 
     assert "Component problem" not in report["formatted_report"]
+    assert set(no_component_paths) == {
+        "No-component path ha_mcp_tools/info",
+        "No-component path capability core_log_window",
+    }
+    no_component_paths.clear()
 
 
 async def test_a_newer_component_is_not_outdated(

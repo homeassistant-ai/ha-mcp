@@ -129,9 +129,9 @@ class TestHomeAssistantLog:
             # the value it was sent.
             pytest.param(
                 "Error handling message: expected int at 'a'. Got 'Lamp (old) moved from "
-                "attic'\nexpected int at 'b'. Got 'x' (invalid_format) "
+                "attic'\nexpected int at 'b'. Got 'x'\nexpected int at 'c'. Got 'y' (invalid_format) "
                 "Erika Mustermann from 172.30.32.2 (Mozilla/5.0)",
-                "(old) moved from attic'\nexpected int at 'b'. Got 'x' (invalid_format) [USER] from [IP] (Mozilla/5.0)",
+                "(old) moved from attic'\nexpected int at 'b'. Got 'x'\nexpected int at 'c'. Got 'y' (invalid_format) [USER] from [IP] (Mozilla/5.0)",
                 id="several-errors",
             ),
             pytest.param(

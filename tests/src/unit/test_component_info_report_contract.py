@@ -171,19 +171,43 @@ async def test_an_older_components_file_gets_the_reason_from_core(
     )
 
 
+async def test_a_reason_that_is_gone_in_the_file_is_not_reported(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core's rows are read first; an entry can recover before the file is."""
+    current = diagnostics.async_get_config_entry_diagnostics
+
+    async def recovered(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+        summary = await current(hass, entry)
+        for listed in summary["entries"]:
+            listed |= {"state": "loaded", "reason": None}
+        return summary
+
+    refuse = AsyncMock(side_effect=ConfigEntryError("port taken"))
+    with patch.object(diagnostics, "async_get_config_entry_diagnostics", recovered):
+        await set_up_tools_entry(hass)
+        with patch.object(ha_mcp_tools, "async_setup_entry", refuse):
+            assert not await set_up(hass, add_server_entry(hass))
+        report = await report_issue(core_client)
+
+    assert report_line(report, "In-process Server entry").startswith(
+        "added (entry_type=server, state=loaded)"
+    )
+
+
 async def test_a_field_the_component_adds_reaches_the_report(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """A list of the known fields would drop what the next component reports."""
-    served: dict[str, Any] = {
-        "entries": [{"entry_type": "server", "state": "loaded", "since": "noon"}],
-        "server": {"running": True, "sessions": 3},
-    }
+    current = diagnostics.async_get_config_entry_diagnostics
 
-    with patch(
-        "custom_components.ha_mcp_tools.diagnostics.async_get_config_entry_diagnostics",
-        AsyncMock(return_value=served),
-    ):
+    async def newer(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+        summary = await current(hass, entry)
+        summary["entries"][0]["since"] = "noon"
+        summary["server"]["sessions"] = 3
+        return summary
+
+    with patch.object(diagnostics, "async_get_config_entry_diagnostics", newer):
         # Core keeps the function it finds when the component is set up.
         assert await set_up(hass, add_server_entry(hass))
         report = await report_issue(core_client)

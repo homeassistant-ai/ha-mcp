@@ -143,10 +143,21 @@ _TAILNET_HOST_RE = re.compile(
 # command: ``Error handling message: <error> (<code>) <user> from <address>``,
 # where the error can span lines and quote what was sent, and ``Refusing to
 # allow <user> to subscribe``. The address is an IPv4 placeholder by now, an
-# IPv6 address or None.
-_CORE_WS_USER_RE = re.compile(
-    r"(Error handling message: [\s\S]*?\(\w+\) |Refusing to allow )"
-    r"[^\n]+(?= from (?:\[|[\da-fA-F]*:|None\b)| to subscribe )"
+# IPv6 address or None. An error's user is taken to start after the first
+# ``(word) `` of the first line that has both one and such an ending: text quoted
+# in that shape is taken for the code and the user, but a user name that contains
+# a ``(word) `` goes whole. Each line is tried once, from its start, and an
+# error's lines end where the next error begins, so a text full of beginnings
+# without an end stays linear.
+_CORE_WS_USER = r".+(?= from (?:\[|[\da-fA-F]*:|None\b)| to subscribe )"
+_CORE_WS_REFUSED_USER_RE = re.compile(
+    rf"^((?>.*?Refusing to allow )){_CORE_WS_USER}", re.MULTILINE
+)
+_CORE_WS_FAILED_USER_RE = re.compile(
+    r"^((?>.*?Error handling message: )"
+    r"(?:(?!^.*Error handling message: ).*\n)*?"
+    rf"(?>.*?\(\w+\) )){_CORE_WS_USER}",
+    re.MULTILINE,
 )
 # Microsoft Graph calendar ID in a URL path.
 _GRAPH_CALENDAR_ID_RE = re.compile(r"(/me/calendars/)[^/?#\s'\"]+", re.IGNORECASE)
@@ -227,7 +238,8 @@ def sanitize_log_text(text: str) -> str:
     text = _TAILNET_HOST_RE.sub("[TAILNET_HOST]", text)
     text = _LAN_HOST_RE.sub("[HOST]", text)
     text = _GRAPH_CALENDAR_ID_RE.sub(r"\1[CALENDAR_ID]", text)
-    text = _CORE_WS_USER_RE.sub(r"\1[USER]", text)
+    text = _CORE_WS_REFUSED_USER_RE.sub(r"\1[USER]", text)
+    text = _CORE_WS_FAILED_USER_RE.sub(r"\1[USER]", text)
     # MCP connect-URL secret path — the add-on's LAN auth. Redact by the
     # configured value (catches custom paths) and the generated
     # ``/private_<token>`` convention. Only bug-report output is scrubbed here;

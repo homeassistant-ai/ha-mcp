@@ -9,10 +9,7 @@ import pytest
 
 from ha_mcp._vendor.fastmcp import Client
 
-from ...utilities.assertions import (
-    extract_error_message,
-    parse_mcp_result,
-)
+from ...utilities.assertions import MCPAssertions
 from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
@@ -34,14 +31,9 @@ class TestReportIssueE2E:
         reports the beta master flag, verified against a real server."""
         logger.info("Calling ha_report_issue against live HA...")
 
-        result = await mcp_client.call_tool("ha_report_issue", {})
-        data = parse_mcp_result(result)
-
         # The tool always succeeds (diagnostics are best-effort); a failure here
         # is a real regression, not a degraded-environment skip.
-        assert data.get("success") is True, (
-            f"ha_report_issue failed: {extract_error_message(data)}"
-        )
+        data = await MCPAssertions(mcp_client).call_tool_success("ha_report_issue", {})
 
         # 1) The dedicated hint field is present and carries the actual
         #    refresh-your-tool-list guidance — the #1804 fix.
@@ -102,7 +94,7 @@ class TestReportIssueE2E:
         """The agent's text passes the tool schema and lands in the finished
         issue."""
         description = "E2E: script created but never registered."
-        result = await mcp_client.call_tool(
+        data = await MCPAssertions(mcp_client).call_tool_success(
             "ha_report_issue",
             {
                 "report_type": report_type,
@@ -111,8 +103,6 @@ class TestReportIssueE2E:
                 "fields": "issue_title,issue_body,issue_url",
             },
         )
-        data = parse_mcp_result(result)
-        assert data.get("success") is True, extract_error_message(data)
 
         assert data["issue_title"] == f"{prefix} E2E report title"
         assert description in data["issue_body"]
@@ -124,10 +114,10 @@ class TestReportIssueE2E:
         """A bare internal address of this instance in home-assistant.log has
         no network context for the regex rules, so only the known-identifier
         pass read from Home Assistant keeps it out of the report."""
-        urls = parse_mcp_result(
-            await mcp_client.call_tool("ha_call_service", {"ws_command": "network/url"})
+        mcp = MCPAssertions(mcp_client)
+        urls = await mcp.call_tool_success(
+            "ha_call_service", {"ws_command": "network/url"}
         )
-        assert urls.get("success") is True, extract_error_message(urls)
         internal = (urls.get("result") or {}).get("internal")
         if not internal:
             pytest.skip("Home Assistant reported no internal URL")
@@ -142,17 +132,14 @@ class TestReportIssueE2E:
             pytest.skip(f"internal host {host!r} is kept readable by design")
 
         marker = f"e2e-2905-{uuid.uuid4().hex[:8]}"
-        written = parse_mcp_result(
-            await mcp_client.call_tool(
-                "ha_call_service",
-                {
-                    "domain": "system_log",
-                    "service": "write",
-                    "data": {"message": f"{marker} lost {host}", "level": "error"},
-                },
-            )
+        await mcp.call_tool_success(
+            "ha_call_service",
+            {
+                "domain": "system_log",
+                "service": "write",
+                "data": {"message": f"{marker} lost {host}", "level": "error"},
+            },
         )
-        assert written.get("success") is True, extract_error_message(written)
 
         data = await wait_for_tool_result(
             mcp_client,
@@ -183,21 +170,18 @@ class TestReportIssueE2E:
         """The entry lines come from the component's diagnostics file, the
         component's log section from Core's system log."""
         marker = f"e2e-3355-{uuid.uuid4().hex[:8]}"
-        written = parse_mcp_result(
-            await mcp_client.call_tool(
-                "ha_call_service",
-                {
-                    "domain": "system_log",
-                    "service": "write",
-                    "data": {
-                        "message": marker,
-                        "level": "error",
-                        "logger": "custom_components.ha_mcp_tools.e2e",
-                    },
+        await MCPAssertions(mcp_client).call_tool_success(
+            "ha_call_service",
+            {
+                "domain": "system_log",
+                "service": "write",
+                "data": {
+                    "message": marker,
+                    "level": "error",
+                    "logger": "custom_components.ha_mcp_tools.e2e",
                 },
-            )
+            },
         )
-        assert written.get("success") is True, extract_error_message(written)
 
         data = await wait_for_tool_result(
             mcp_client,
