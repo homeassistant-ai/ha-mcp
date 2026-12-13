@@ -24,7 +24,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
 from .._backup_core import snapshot_manager as snapshot_manager
-from .._backup_restore_helpers import settings_handlers
+from ._backup_restore_helpers import settings_handlers
 
 Deletion = tuple[BackupManager, Path, Path, Path]
 

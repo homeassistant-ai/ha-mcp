@@ -26,7 +26,7 @@ def _assert_only_yaml_scene_degradation(data: dict) -> None:
     YAML-scene fragment with a "per-id fetch raised" one must fail, not pass on
     the strength of the acceptable half. The classification itself lives in
     ``utilities/scene_fragments.py``, pinned by
-    ``tests/src/unit/test_scene_fragment_matcher.py``.
+    ``tests/src/unit/automation/test_scene_fragment_matcher.py``.
     """
     fragments = list(data.get("warnings") or [])
     fragments += [

@@ -106,7 +106,6 @@ jobs:
         echo "✅ Full E2E test suite passed"
       env:
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Container backend with the ha_mcp_tools component ABSENT (#2292) for the
   # whole run. Pull requests cover this state in the first phase of pr.yml's
@@ -193,7 +192,6 @@ jobs:
       env:
         E2E_NO_TOOLS_ENTRY: "1"
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # In-process MCP server backend (#1527): the SAME full E2E suite, but the
   # server-under-test is the in-process MCP server (ha_mcp_tools entry) running inside
@@ -287,7 +285,6 @@ jobs:
       env:
         E2E_BACKEND: "embedded"
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Embedded backend with ONLY the server entry (#2292) for the whole run: the
   # exact topology the issue reports, which pull requests cover in the first
@@ -375,7 +372,6 @@ jobs:
         E2E_BACKEND: "embedded"
         E2E_NO_TOOLS_ENTRY: "1"
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Update-path e2e lane (#1783/#1785): mirrors pr.yml's e2e-validation-update-path
   # on master push. The one test boots the component of the released ``stable``
@@ -473,4 +469,3 @@ jobs:
       env:
         E2E_UPDATE_PATH: "1"
         HAMCP_ENV_FILE: "tests/.env.test"
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
