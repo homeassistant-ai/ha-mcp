@@ -137,14 +137,25 @@ def _run_warnings(events: list[dict[str, Any]]) -> list[str]:
     return warnings
 
 
+def _left_out(dropped: int) -> str:
+    """Where the events are that :func:`_kept_events` left out."""
+    return (
+        f"{dropped} events in the middle of the run were left out; Home "
+        "Assistant's debug record of the run has them"
+    )
+
+
 def _unanswered(lost: Exception, context: dict[str, Any]) -> NoReturn:
     """A run that was or may have been sent and did not end with an answer."""
+    hint = "Check that Home Assistant and the pipeline's conversation agent answer"
+    if dropped := context.get("events_dropped"):
+        hint += f". {_left_out(dropped)}"
     raise_unanswered(
         _RUN,
         lost,
         read=False,
         context=context,
-        hint="Check that Home Assistant and the pipeline's conversation agent answer",
+        hint=hint,
     )
 
 
@@ -246,7 +257,7 @@ class AssistPipelineTools:
                 "sent after that is missing here"
             )
         if dropped := out.get("events_dropped"):
-            warnings.append(f"{dropped} events in the middle of the run were left out")
+            warnings.append(_left_out(dropped))
         if warnings:
             out["warnings"] = warnings
         return out

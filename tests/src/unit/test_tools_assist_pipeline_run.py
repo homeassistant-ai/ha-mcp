@@ -56,6 +56,28 @@ def _types(result: dict[str, Any]) -> list[str]:
     return [event["type"] for event in result["events"]]
 
 
+def _deltas(events: list[dict[str, Any]]) -> list[Any]:
+    """What the agent streamed, as a run's events carry it."""
+    return [
+        event["data"]["chat_log_delta"]
+        for event in events
+        if event["type"] == "intent-progress"
+    ]
+
+
+async def _recorded_events(
+    tool: AssistPipelineTools, pipeline: str
+) -> list[dict[str, Any]]:
+    """The events of the pipeline's latest run, read back through the tool."""
+    debug, ids = "assist_pipeline/pipeline_debug", {"pipeline_id": pipeline}
+    runs = await tool.ha_manage_pipeline(command=f"{debug}/list", data=ids)
+    latest = runs["result"]["pipeline_runs"][-1]["pipeline_run_id"]
+    run = await tool.ha_manage_pipeline(
+        command=f"{debug}/get", data={**ids, "pipeline_run_id": latest}
+    )
+    return run["result"]["events"]
+
+
 # --- what is refused before Home Assistant is asked ---------------------------
 
 
@@ -163,7 +185,8 @@ async def test_a_long_run_returns_its_first_and_its_last_events(
     ends: str,
 ) -> None:
     """An LLM streams an event per token, after the calls it made and before the
-    answer: the events in the middle are left out and counted."""
+    answer: the events in the middle are left out and counted, and the caller
+    learns that Core's debug record of the run still has them."""
     pieces = [{"content": f"word{n} "} for n in range(MAX_COLLECTED_EVENTS + 5)]
     agent.deltas = [{"role": "assistant"}, *pieces]
     socket = await pooled_socket(core_client)
@@ -186,11 +209,7 @@ async def test_a_long_run_returns_its_first_and_its_last_events(
                 abort_transport(socket)
         result = running.result()
 
-    kept = [
-        event["data"]["chat_log_delta"]
-        for event in result["events"]
-        if event["type"] == "intent-progress"
-    ]
+    kept = _deltas(result["events"])
     # run-start, intent-start and the role, then the pieces; Core's two at the end.
     last = 2 if ends == "answered" else 0
     first = MAX_COLLECTED_EVENTS // 2 - 3
@@ -199,9 +218,11 @@ async def test_a_long_run_returns_its_first_and_its_last_events(
     assert kept[1:] == pieces[:first] + pieces[-(MAX_COLLECTED_EVENTS // 2 - last) :]
     dropped = 3 + len(pieces) + last - MAX_COLLECTED_EVENTS
     assert result["events_dropped"] == dropped
-    if ends == "answered":
-        (warning,) = result["warnings"]
-        assert str(dropped) in warning
+    told = str(
+        result["warnings"] if ends == "answered" else result["error"]["suggestions"]
+    )
+    assert f"{dropped} events" in told and "debug record" in told
+    assert _deltas(await _recorded_events(tool, agent_pipeline)) == agent.deltas
 
 
 async def test_a_run_core_refuses_to_start_returns_cores_refusal(
@@ -255,6 +276,9 @@ async def test_a_run_past_the_wait_is_cancelled_and_may_have_acted(
     assert body["status"] == "applied_but_unverified"
     assert _types(body) == ["run-start", "intent-start"]
     assert "may go on" in body["error"]["message"]
+    # No events were left out, so the record has nothing on the agent that the
+    # answer lacks.
+    assert "debug record" not in str(body["error"]["suggestions"])
 
 
 async def test_a_run_without_a_timeout_gets_the_longest_wait(
