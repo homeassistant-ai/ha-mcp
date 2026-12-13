@@ -21,11 +21,8 @@ from homeassistant.core import HomeAssistant
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import (
-    COMPONENT_INSTALL_HINT,
-    get_component_caps,
-    invalidate_caps,
-)
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
 from ha_mcp.tools.search import state as search_state
 from ha_mcp.tools.tools_search import SearchTools
 

@@ -2,7 +2,8 @@
 
 from typing import Any
 
-from ..component_api import ComponentCaps, component_unusable_warning
+from ..component_advice import component_unusable_warning
+from ..component_api import ComponentCaps
 from ..smart_search.graph import is_entity_id_shaped
 from .component import _component_body_search_types
 from .response import _merge_partial_reason, _ResolvedSearch

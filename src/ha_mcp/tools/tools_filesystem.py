@@ -30,6 +30,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
+from .component_advice import install_the_integration_step
 from .component_api import ComponentCaps, get_component_caps
 from .config_entry_flow import COMPONENT_DOMAIN as MCP_TOOLS_DOMAIN
 from .config_file_visibility import refuse_changing_hidden_definitions
@@ -177,11 +178,7 @@ def _raise_tools_entry_not_set_up() -> NoReturn:
                 + '"HA-MCP File & YAML Tools" (NOT '
                 + '"HA-MCP Server", which starts a second in-process server '
                 + "this ha-mcp server does not need)",
-                "If the HA-MCP integration is not listed there, install it "
-                + "from the default catalog: ha_manage_hacs("
-                + 'action="download", '
-                + 'repository_id="homeassistant-ai/ha-mcp"), '
-                + "then restart Home Assistant (ha_restart)",
+                *install_the_integration_step(),
                 "Then retry the operation",
             ],
         )

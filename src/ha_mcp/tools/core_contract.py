@@ -7,12 +7,11 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_unusable_warning, failed_bridge_hint
 from .component_api import (
-    COMPONENT_INSTALL_HINT,
     component_outdated,
     component_probe_auth_kind,
     component_supports,
-    component_unusable_warning,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
@@ -124,7 +123,7 @@ async def _contract_bridge(
         advice = (
             "The component serves administrators only."
             if component_probe_auth_kind(client) == "permission"
-            else COMPONENT_INSTALL_HINT
+            else failed_bridge_hint()
         )
         raise_tool_error(
             create_error_response(

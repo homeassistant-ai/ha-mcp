@@ -251,7 +251,6 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
         "Restart Home Assistant after the update",
     ],
     ErrorCode.COMPONENT_COMMAND_FAILED: [
-        "Update the ha_mcp_tools component if it is older than this server",
         "Report this issue with ha_report_issue if it persists",
     ],
 }

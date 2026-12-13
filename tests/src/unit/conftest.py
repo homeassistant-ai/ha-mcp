@@ -14,12 +14,13 @@ import concurrent.futures
 import importlib
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
 import threading
 from collections.abc import Iterator
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -443,6 +444,104 @@ def _no_component_path_with_component(
         yield
     # Settings are cached: read them again without the setting.
     reset_global_settings()
+
+
+# Advice to get the component: it is named, and the text says to get it.
+_NAMES_THE_COMPONENT = re.compile(
+    r"ha_mcp_tools|HA-MCP (?:integration|component)|custom component", re.I
+)
+_SAYS_TO_GET_IT = re.compile(
+    r"\b(?:install|update|upgrade)\b|older than this server", re.I
+)
+
+
+class _EmbeddedComponentAdvice:
+    """Records each tool error built in the embedded server that tells the
+    user to install or update the component the server ships inside."""
+
+    def __init__(self) -> None:
+        self.advised: list[str] = []
+
+    def see(self, error_response: dict[str, Any]) -> None:
+        from ha_mcp.config import is_embedded_mode
+
+        if not is_embedded_mode():
+            return
+        error = error_response.get("error")
+        if isinstance(error, dict):
+            parts = [error.get(key) for key in ("message", "details", "suggestion")]
+            parts += error.get("suggestions") or []
+        else:
+            parts = [error]
+        text = " ".join(str(part) for part in parts if part)
+        if _NAMES_THE_COMPONENT.search(text) and _SAYS_TO_GET_IT.search(text):
+            self.advised.append(text)
+
+    def check(self) -> None:
+        """Fail the test that left an error in the record."""
+        if self.advised:
+            pytest.fail(
+                "The embedded server ships inside the ha_mcp_tools component, yet "
+                f"a tool error told the user to install or update it: {self.advised}. "
+                "Say to report the failure instead (failed_component_remedies)."
+            )
+
+
+# The records of the running test; the session's watch feeds them.
+_ADVICE_RECORDS: list[_EmbeddedComponentAdvice] = []
+
+
+@pytest.fixture(scope="session")
+def _tool_errors_watched() -> Iterator[None]:
+    """Every structured tool error passes the running test's records on its
+    way to being built. The module that defines the builder and every loaded
+    module that imported it by name get the watch; a module imported later
+    takes it from the defining module."""
+    from ha_mcp.tools import helpers
+
+    real = helpers.tool_error_from_response
+
+    def watched(error_response: dict[str, Any]) -> Any:
+        for record in _ADVICE_RECORDS:
+            record.see(error_response)
+        return real(error_response)
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name, module in list(sys.modules.items()):
+            if name.split(".")[0] != "ha_mcp" or not isinstance(module, ModuleType):
+                continue
+            if vars(module).get("tool_error_from_response") is real:
+                patch.setattr(module, "tool_error_from_response", watched)
+        yield
+
+
+@pytest.fixture
+def embedded_advice_guard(
+    _tool_errors_watched: None,
+) -> Iterator[_EmbeddedComponentAdvice]:
+    """The record of the tool errors that told the user of the embedded server
+    to install or update the component; any left in it fail the test."""
+    record = _EmbeddedComponentAdvice()
+    _ADVICE_RECORDS.append(record)
+    try:
+        yield record
+    finally:
+        _ADVICE_RECORDS.remove(record)
+    record.check()
+
+
+@pytest.fixture
+def embedded_component_advice(
+    embedded_advice_guard: _EmbeddedComponentAdvice,
+) -> list[str]:
+    """The error texts in ``embedded_advice_guard``'s record. Only a test of
+    the guard builds such an error on purpose."""
+    return embedded_advice_guard.advised
+
+
+@pytest.fixture(autouse=True)
+def _no_component_advice_in_embedded(embedded_component_advice: list[str]) -> None:
+    """Watch every test for advice the embedded server cannot follow."""
 
 
 @pytest.fixture

@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from ha_mcp._vendor.fastmcp import Client
-from ha_mcp.tools.component_api import COMPONENT_VIA_MARKETPLACE
+from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 
 from ..utilities.assertions import MCPAssertions, assert_mcp_success
 from ..utilities.topology import component_surface_available

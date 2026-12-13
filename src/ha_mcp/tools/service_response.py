@@ -6,11 +6,8 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from .component_api import (
-    COMPONENT_INSTALL_HINT,
-    component_supports,
-    get_component_caps,
-)
+from .component_advice import COMPONENT_INSTALL_HINT
+from .component_api import component_supports, get_component_caps
 
 #: Emitted when a ``return_response=true`` reply is not HA's
 #: ``{"changed_states": [...], "service_response": ...}`` envelope. Without it an

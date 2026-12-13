@@ -203,6 +203,28 @@ class TestDashboardSplitRoute:
         ]
         assert _lovelace_reads(spies) == []
 
+    @pytest.mark.parametrize("server", ["standalone", "embedded"])
+    async def test_a_dashboard_search_with_disabled_entries_is_no_component_failure(
+        self,
+        request: pytest.FixtureRequest,
+        hass: HomeAssistant,
+        client: HomeAssistantClient,
+        server: str,
+    ) -> None:
+        """include_disabled widens only the registry search, which a
+        dashboard-only search does not run: a working component is not
+        reported as failing."""
+        if server == "embedded":
+            request.getfixturevalue("embedded")
+        await _lovelace(hass)
+        await _storage_dashboard(client, "kitchen-view", _KITCHEN_VIEW)
+
+        resp = await _search(client, search_types=["dashboard"], include_disabled=True)
+
+        assert resp["partial"] is False
+        assert "partial_reason" not in resp
+        assert not any("ha_mcp_tools component" in w for w in resp["warnings"])
+
 
 class TestDashboardSplitPagination:
     """The merged page is one global score sort across both legs."""
