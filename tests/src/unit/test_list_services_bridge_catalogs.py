@@ -1,30 +1,32 @@
 """ha_list_services lists WebSocket commands and LLM tools through the component.
 
 The tool runs on the server's own client against a real ``hass``: Core's
-``config`` integration registers the commands, Core's ``llm`` and ``knx``
-integrations the LLM APIs. ``core_client`` is the client without the
-component, ``component_core_client`` the same with its commands registered.
+``config`` and ``backup`` integrations register the commands, Core's ``llm``
+and ``homeassistant`` integrations and a made-up one (``_llm_api_helpers``) the
+LLM APIs. ``core_client`` is the client without the component,
+``component_core_client`` the same with its commands registered.
 """
 
 from __future__ import annotations
 
 import json
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
-from homeassistant.components.knx.llm_api import KNXLLMAPI
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.integration_ws_commands import refuse_ws_command
+from ha_mcp.config import get_global_settings
+from ha_mcp.read_only import read_only_request
+from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.tools_services import ServiceDiscoveryTools
-from ha_mcp.tools.util_helpers import raw_ws_refusal
 
-from ._knx_core import set_up_llm_apis
+from ._llm_api_helpers import set_up_core_apis, set_up_made_up_api
+from ._tool_errors import error_of
 
 
 @pytest.fixture
@@ -32,169 +34,236 @@ async def config_commands(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "config", {})
 
 
-@pytest.fixture
-async def llm_apis(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
-    await set_up_llm_apis(hass, monkeypatch)
-
-
-async def _commands(client: HomeAssistantClient, **params: Any) -> dict[str, Any]:
-    result = await ServiceDiscoveryTools(client).ha_list_services(
-        catalog="ws_commands", limit=200, **params
+async def _list(client: HomeAssistantClient, **params: Any) -> dict[str, Any]:
+    result: dict[str, Any] = await ServiceDiscoveryTools(client).ha_list_services(
+        **{"catalog": "ws_commands", "limit": 200, **params}
     )
-    return {row["command"]: row for row in result["ws_commands"]}
+    return result
 
 
 @pytest.mark.usefixtures("config_commands")
-async def test_a_command_ha_call_service_refuses_is_listed_with_its_refusal(
+@pytest.mark.parametrize("snapshots", [True, False])
+async def test_a_command_is_dispatchable_exactly_when_ha_call_service_sends_it(
+    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
+    sent: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    snapshots: bool,
 ) -> None:
-    rows = await _commands(component_core_client, domain="config")
+    """Each listed command is sent with a field no command has, so Core refuses
+    the ones that reach it and none runs."""
+    assert await async_setup_component(hass, "backup", {})
+    settings = get_global_settings()
+    monkeypatch.setattr(settings, "enable_snapshot_actions", snapshots)
+    monkeypatch.setattr(settings, "backup_read_only", False)
+    rows = (await _list(component_core_client))["services"]
+    assert len(rows) == len(hass.data["websocket_api"])
+    tools = ServiceTools(component_core_client, None)
 
-    # ha_call_service refuses registry deletes: ha_remove_* wraps them.
-    assert rows["config/area_registry/delete"]["dispatchable"] is False
-    refusal = raw_ws_refusal("config/area_registry/delete")
-    assert refusal is not None
-    assert rows["config/area_registry/delete"]["refusal"] == refusal.as_text()
-    assert rows["config/area_registry/list"]["dispatchable"] is True
-    assert "refusal" not in rows["config/area_registry/list"]
+    for command, row in rows.items():
+        sent.reset_mock()
+        with pytest.raises(ToolError) as raised:
+            await tools.ha_call_service(ws_command=command, data={"no_such_field": 1})
+        assert row["dispatchable"] is bool(sent.await_count), command
+        if not row["dispatchable"]:
+            assert row["refusal"].startswith(error_of(raised)["message"])
+
+    assert rows["backup/generate"]["dispatchable"] is snapshots
+    assert rows["backup/delete"]["dispatchable"] is False
 
 
 @pytest.mark.usefixtures("config_commands")
-async def test_a_service_invoking_command_is_refused_like_ha_call_service_refuses_it(
+@pytest.mark.parametrize(
+    ("command", "tool"),
+    [
+        ("config/area_registry/delete", "ha_remove_area_or_floor"),
+        ("config/area_registry/update", "ha_set_area_or_floor"),
+        ("config/core/update", "ha_set_zone"),
+    ],
+)
+async def test_a_refusal_names_the_commands_own_tool(
+    component_core_client: HomeAssistantClient, command: str, tool: str
+) -> None:
+    rows = (await _list(component_core_client, query=command))["services"]
+
+    assert tool in rows[command]["refusal"]
+
+
+@pytest.mark.usefixtures("config_commands")
+async def test_a_refusal_leaves_out_the_suggestions_every_error_of_its_code_has(
     component_core_client: HomeAssistantClient,
 ) -> None:
-    rows = await _commands(component_core_client, query="call_service")
+    rows = (await _list(component_core_client, query="call_service"))["services"]
 
-    assert rows["call_service"]["dispatchable"] is False
-    with pytest.raises(ToolError) as refused:
-        refuse_ws_command("call_service", {})
-    # The message alone: the generic suggestions of its error code are left out.
-    error = json.loads(str(refused.value))["error"]
-    assert rows["call_service"]["refusal"] == error["message"]
+    with pytest.raises(ToolError) as raised:
+        await ServiceTools(component_core_client, None).ha_call_service(
+            ws_command="call_service"
+        )
+    assert rows["call_service"]["refusal"] == error_of(raised)["message"]
+
+
+@pytest.mark.usefixtures("config_commands")
+async def test_read_only_mode_says_that_no_command_can_be_sent(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    with read_only_request():
+        blocked = await _list(component_core_client)
+    usual = await _list(component_core_client)
+
+    (warning,) = blocked["warnings"]
+    assert "Read Only Mode" in warning
+    assert "warnings" not in usual
+
+
+@pytest.mark.usefixtures("config_commands")
+async def test_every_catalog_answers_in_the_same_shape(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await set_up_core_apis(hass)
+
+    answers = [
+        await _list(component_core_client, catalog=catalog)
+        for catalog in ("services", "ws_commands", "llm_tools")
+    ]
+
+    assert all(isinstance(answer["services"], dict) for answer in answers)
+    assert all(answer["services"] for answer in answers)
+    assert len({frozenset(answer) for answer in answers}) == 1
 
 
 @pytest.mark.usefixtures("config_commands")
 async def test_pages_walk_every_registered_command_once(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    tools = ServiceDiscoveryTools(component_core_client)
     registered = sorted(hass.data["websocket_api"])
-    listed: list[dict[str, Any]] = []
+    listed: list[str] = []
     offset: int | None = 0
     while offset is not None:
-        page = await tools.ha_list_services(
-            catalog="ws_commands", limit=40, offset=offset
-        )
+        page = await _list(component_core_client, limit=40, offset=offset)
         assert page["total_count"] == len(registered)
-        listed.extend(page["ws_commands"])
+        assert len(page["services"]) <= 40
+        listed.extend(page["services"])
         offset = page["next_offset"]
 
-    assert [row["command"] for row in listed] == registered
-    # Every command went through ha_call_service's refusals without error.
-    assert all(isinstance(row["dispatchable"], bool) for row in listed)
-    own = next(row for row in listed if row["command"] == "ha_mcp_tools/info")
-    assert own["dispatchable"] is False
+    assert listed == registered
 
 
 @pytest.mark.usefixtures("config_commands")
 async def test_query_and_domain_leave_only_matching_commands(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    tools = ServiceDiscoveryTools(component_core_client)
-    by_query = await tools.ha_list_services(
-        catalog="ws_commands", query="AREA_REGISTRY/", limit=200
-    )
-    by_domain = await tools.ha_list_services(
-        catalog="ws_commands", domain="config", limit=200
-    )
+    by_query = await _list(component_core_client, query="AREA_REGISTRY/")
+    by_domain = await _list(component_core_client, domain="config")
 
-    matching = [name for name in hass.data["websocket_api"] if "area_registry/" in name]
+    matching = {name for name in hass.data["websocket_api"] if "area_registry/" in name}
     assert matching
-    assert sorted(row["command"] for row in by_query["ws_commands"]) == sorted(matching)
+    assert by_query["services"].keys() == matching
     assert by_query["total_count"] == len(matching)
-    assert all(row["command"].startswith("config/") for row in by_domain["ws_commands"])
+    assert all(command.startswith("config/") for command in by_domain["services"])
     assert by_domain["domains"] == ["config"]
+
+
+async def test_a_command_without_a_prefix_has_no_domain(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    result = await _list(component_core_client, query="ping")
+
+    assert result["services"].keys() == {"ping"}
+    assert result["domains"] == []
 
 
 @pytest.mark.usefixtures("config_commands")
 async def test_summary_leaves_the_schema_out_and_full_adds_it(
     component_core_client: HomeAssistantClient,
 ) -> None:
-    summary = await _commands(component_core_client, domain="config")
-    full = await _commands(component_core_client, domain="config", detail_level="full")
+    summary = await _list(component_core_client, domain="config")
+    full = await _list(component_core_client, domain="config", detail_level="full")
 
-    assert "schema" not in summary["config/area_registry/list"]
-    assert full["config/area_registry/list"]["description_complete"] is True
-    assert "type" in full["config/area_registry/list"]["schema"]["properties"]
+    assert summary["services"]["config/area_registry/list"].keys() == {
+        "command",
+        "dispatchable",
+    }
+    row = full["services"]["config/area_registry/list"]
+    assert row["description_complete"] is True
+    assert "type" in row["schema"]["properties"]
+
+
+@pytest.mark.usefixtures("config_commands")
+async def test_full_detail_warns_once_of_schemas_core_cannot_describe(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    summary = await _list(component_core_client, domain="config")
+    full = await _list(component_core_client, domain="config", detail_level="full")
+
+    # Core validates several of its registry commands with plain functions.
+    rows = full["services"].values()
+    assert sum(not row["description_complete"] for row in rows) > 1
+    assert len(full["warnings"]) == 1
+    assert not any("warnings" in row for row in rows)
+    assert "warnings" not in summary
 
 
 @pytest.mark.usefixtures("config_commands")
 async def test_service_fields_projects_the_command_records(
     component_core_client: HomeAssistantClient,
 ) -> None:
-    result = await ServiceDiscoveryTools(component_core_client).ha_list_services(
-        catalog="ws_commands", domain="config", service_fields=["command"]
+    result = await _list(
+        component_core_client, domain="config", service_fields=["command"]
     )
 
-    assert result["ws_commands"]
-    assert all(set(row) == {"command"} for row in result["ws_commands"])
+    assert result["services"]
+    assert all(row == {"command": key} for key, row in result["services"].items())
 
 
-@pytest.mark.usefixtures("llm_apis")
-async def test_llm_tools_of_one_integration_are_listed_for_discovery(
-    component_core_client: HomeAssistantClient,
+async def test_llm_tools_of_one_integration_are_listed(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    result = await ServiceDiscoveryTools(component_core_client).ha_list_services(
-        catalog="llm_tools", domain="knx", limit=200
-    )
+    await set_up_core_apis(hass)
+    await set_up_made_up_api(hass)
 
-    tools = {tool["name"]: tool for tool in result["llm_tools"]}
-    assert "create_entity" in tools
-    assert {(tool["api"], tool["integration"]) for tool in tools.values()} == {
-        ("knx", "knx")
-    }
-    assert "schema" not in tools["create_entity"]
-    assert result["domains"] == ["knx"]
+    result = await _list(component_core_client, catalog="llm_tools", domain="made_up")
+
+    assert result["services"].keys() == {"made_up.sort"}
+    tool = result["services"]["made_up.sort"]
+    assert (tool["api"], tool["name"]) == ("made_up", "sort")
+    assert "schema" not in tool
+    assert result["domains"] == ["made_up"]
 
 
-@pytest.mark.usefixtures("llm_apis")
-async def test_query_leaves_only_llm_tools_that_mention_it(
-    component_core_client: HomeAssistantClient,
+@pytest.mark.parametrize("query", ["SORT", "ARRANGE", "PANTRY"])
+async def test_query_finds_an_llm_tool_by_name_title_or_description(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, query: str
 ) -> None:
-    tools = ServiceDiscoveryTools(component_core_client)
-    every = await tools.ha_list_services(catalog="llm_tools", limit=200)
-    found = await tools.ha_list_services(
-        catalog="llm_tools", query="Describe_Channel", limit=200
-    )
+    await set_up_made_up_api(hass)
 
-    names = [tool["name"] for tool in found["llm_tools"]]
-    assert "describe_channel" in names
-    assert len(names) < every["total_count"]
-    assert all(
-        "describe_channel"
-        in f"{tool['name']} {tool['title']} {tool['description']}".lower()
-        for tool in found["llm_tools"]
-    )
+    found = await _list(component_core_client, catalog="llm_tools", query=query)
+
+    assert found["services"].keys() == {"made_up.sort"}
 
 
-@pytest.mark.usefixtures("llm_apis")
+async def test_an_llm_tool_without_an_integration_is_listed(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await set_up_made_up_api(hass)
+
+    result = await _list(component_core_client, catalog="llm_tools")
+
+    assert result["services"].keys() == {"made_up.sort", "made_up.count"}
+    assert result["domains"] == ["made_up"]
+
+
 async def test_an_llm_api_that_cannot_be_listed_is_a_warning(
-    component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    async def refuse(self: KNXLLMAPI, llm_context: llm.LLMContext) -> llm.APIInstance:
-        raise HomeAssistantError("KNX project not loaded")
+    await set_up_core_apis(hass)
+    await set_up_made_up_api(hass, error=HomeAssistantError("pantry not loaded"))
 
-    monkeypatch.setattr(KNXLLMAPI, "async_get_api_instance", refuse)
+    result = await _list(component_core_client, catalog="llm_tools")
 
-    result = await ServiceDiscoveryTools(component_core_client).ha_list_services(
-        catalog="llm_tools"
-    )
-
-    assert result["llm_tools"]
-    assert any(
-        "knx" in warning and "KNX project not loaded" in warning
-        for warning in result["warnings"]
-    )
+    assert result["services"]
+    (warning,) = result["warnings"]
+    assert "made_up" in warning
+    assert "pantry not loaded" in warning
 
 
 @pytest.mark.parametrize("catalog", ["ws_commands", "llm_tools"])
@@ -202,7 +271,7 @@ async def test_without_the_component_the_catalog_says_it_needs_the_component(
     core_client: HomeAssistantClient, catalog: str
 ) -> None:
     with pytest.raises(ToolError) as raised:
-        await ServiceDiscoveryTools(core_client).ha_list_services(catalog=catalog)
+        await _list(core_client, catalog=catalog)
 
     error = json.loads(str(raised.value))["error"]
     assert error["code"] == "COMPONENT_NOT_INSTALLED"

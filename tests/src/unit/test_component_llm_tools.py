@@ -1,8 +1,8 @@
 """The component's llm_tools bridge lists the tools of Core's LLM APIs.
 
-The APIs are the ones Core registers once its ``llm`` integration is set up and
-the one Core's ``knx`` integration registers when set up from its config entry
-(``_knx_core``). ha-mcp's own APIs are registered with
+The APIs are the ones Core registers once its ``llm`` and ``homeassistant``
+integrations are set up, and the one a made-up integration registers
+(``_llm_api_helpers``). ha-mcp's own APIs are registered with
 ``llm_api.async_register_llm_api``. The bridge is called over a real WebSocket
 connection by an admin.
 """
@@ -13,18 +13,20 @@ import dataclasses
 from typing import Any
 
 import pytest
-from homeassistant.components.knx.llm_api import KNXLLMAPI
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import llm
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import llm_api
 from custom_components.ha_mcp_tools.const import DOMAIN
 
 from ._component_core import ws_result
-from ._knx_core import set_up_llm_apis
-from ._llm_api_helpers import llm_context, registered_apis
+from ._llm_api_helpers import (
+    llm_context,
+    registered_apis,
+    set_up_core_apis,
+    set_up_made_up_api,
+)
 
 
 async def _apis(component_ws: Any) -> dict[str, dict[str, Any]]:
@@ -34,8 +36,8 @@ async def _apis(component_ws: Any) -> dict[str, dict[str, Any]]:
 
 
 @pytest.fixture
-async def core_apis(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
-    await set_up_llm_apis(hass, monkeypatch)
+async def core_apis(hass: HomeAssistant) -> None:
+    await set_up_core_apis(hass)
 
 
 @pytest.mark.usefixtures("core_apis")
@@ -44,9 +46,9 @@ async def test_each_tool_is_listed_with_the_annotations_core_gives_it(
 ) -> None:
     apis = await _apis(component_ws)
 
-    knx = next(api for api in llm.async_get_apis(hass) if api.id == "knx")
-    instance = await knx.async_get_api_instance(llm_context())
-    listed = {tool["name"]: tool for tool in apis["knx"]["tools"]}
+    api = registered_apis(hass)["homeassistant"]
+    instance = await api.async_get_api_instance(llm_context())
+    listed = {tool["name"]: tool for tool in apis["homeassistant"]["tools"]}
     assert {
         name: (tool["annotations"], tool["integration"])
         for name, tool in listed.items()
@@ -54,20 +56,37 @@ async def test_each_tool_is_listed_with_the_annotations_core_gives_it(
         tool.name: (dataclasses.asdict(tool.annotations), tool.integration)
         for tool in instance.tools
     }
-    assert listed["create_entity"]["annotations"]["read_only"] is False
-    assert {"assist", "homeassistant"} <= apis.keys()
+    assert listed["homeassistant__call_action"]["annotations"]["read_only"] is False
+    assert "assist" in apis
 
 
 @pytest.mark.usefixtures("core_apis")
-async def test_a_selector_parameter_is_described_with_the_apis_own_serializer(
+async def test_a_parameter_only_the_apis_own_serializer_knows_is_described(
     component_ws: Any,
 ) -> None:
     apis = await _apis(component_ws)
 
     tools = {tool["name"]: tool for tool in apis["homeassistant"]["tools"]}
-    # Its template parameter is cv.string, which only the API's own
-    # selector_serializer describes; Core's validator adapter leaves it undescribed.
-    assert tools["homeassistant__render_template"]["description_complete"] is True
+    # Its template parameter is cv.string, which the API's serializer describes.
+    schema = tools["homeassistant__render_template"]["schema"]
+    assert schema["properties"]["template"]["type"] == "string"
+
+
+async def test_parameters_are_rendered_as_core_renders_them_for_a_model(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Core names the type beside the choices and writes OpenAPI 3.1, where a
+    nullable value is a choice with null."""
+    await set_up_made_up_api(hass)
+
+    tool = (await _apis(component_ws))["made_up"]["tools"][0]
+
+    properties = tool["schema"]["properties"]
+    assert properties["shelves"]["items"] == {
+        "type": "string",
+        "enum": ["top", "bottom"],
+    }
+    assert properties["limit"] == {"anyOf": [{"type": "null"}, {"type": "integer"}]}
 
 
 @pytest.mark.usefixtures("core_apis")
@@ -85,45 +104,29 @@ async def test_ha_mcps_own_apis_are_not_listed(
     assert not own & (await _apis(component_ws)).keys()
 
 
-@pytest.mark.usefixtures("core_apis")
-async def test_an_api_that_fails_to_build_is_reported_without_losing_the_others(
-    component_ws: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def refuse(self: KNXLLMAPI, llm_context: llm.LLMContext) -> llm.APIInstance:
-        raise HomeAssistantError("KNX project not loaded")
-
-    monkeypatch.setattr(KNXLLMAPI, "async_get_api_instance", refuse)
-
-    apis = await _apis(component_ws)
-
-    assert apis["knx"]["error"] == "HomeAssistantError: KNX project not loaded"
-    assert "tools" not in apis["knx"]
-    assert apis["homeassistant"]["tools"]
+def _broken_serializer(node: Any) -> Any:
+    raise ValueError("no such shelf")
 
 
 @pytest.mark.usefixtures("core_apis")
-async def test_a_tool_that_cannot_be_listed_fails_only_its_api(
-    component_ws: Any, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("behaviour", "error"),
+    [
+        (
+            {"error": HomeAssistantError("pantry not loaded")},
+            "HomeAssistantError: pantry not loaded",
+        ),
+        ({"serializer": _broken_serializer}, "ValueError: no such shelf"),
+    ],
+    ids=["api_not_built", "tool_not_described"],
+)
+async def test_an_api_that_fails_is_reported_without_losing_the_others(
+    hass: HomeAssistant, component_ws: Any, behaviour: dict[str, Any], error: str
 ) -> None:
-    build = KNXLLMAPI.async_get_api_instance
-
-    async def broken_tool(
-        self: KNXLLMAPI, llm_context: llm.LLMContext
-    ) -> llm.APIInstance:
-        instance = await build(self, llm_context)
-        monkeypatch.setattr(instance.tools[0], "annotations", None)
-        return instance
-
-    monkeypatch.setattr(KNXLLMAPI, "async_get_api_instance", broken_tool)
+    await set_up_made_up_api(hass, **behaviour)
 
     apis = await _apis(component_ws)
 
-    assert apis["knx"]["error"].startswith("TypeError")
-    assert "tools" not in apis["knx"]
+    assert apis["made_up"]["error"] == error
+    assert "tools" not in apis["made_up"]
     assert apis["homeassistant"]["tools"]
-
-
-async def test_info_advertises_llm_tools(component_ws: Any) -> None:
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-
-    assert "llm_tools" in info["capabilities"]

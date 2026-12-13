@@ -1785,11 +1785,11 @@ class ServiceTools(EventCallMixin):
                     "WebSocket command that is NOT a registered service and that "
                     "no dedicated tool covers. When set, "
                     "omit domain/service and the other service params. "
-                    "Service-invoking (call_service, execute_script) and "
-                    "confirm-gated radio commands are rejected. Events sent "
-                    "before the answer come back under events; a subscription "
-                    "is closed after the answer, with a warning. render_template "
-                    "returns its rendered result instead."
+                    "ha_list_services(catalog='ws_commands') lists the commands, "
+                    "and which ones are refused here and why. Events "
+                    "sent before the answer come back under events; a subscription "
+                    "is closed after the answer, with a warning, except that "
+                    "render_template returns its rendered result."
                 ),
             ),
         ] = None,

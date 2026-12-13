@@ -14,7 +14,7 @@ import logging
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from probatio import UNSUPPORTED, to_json_schema
+from probatio import UNSUPPORTED, to_json_schema, to_openapi
 
 from .helper_collections import _INVALID_ERRORS
 
@@ -135,28 +135,21 @@ def describe_contract(hass: HomeAssistant, command: str) -> dict[str, Any]:
     return described
 
 
-def _describe(schema: Any, serializer: Any = None) -> dict[str, Any]:
-    """``serializer`` is an LLM API's own, tried before Core's adapter."""
-
-    def described(node: Any, *, strict: bool = False) -> Any:
-        if serializer is not None:
-            own = serializer(node)
-            if own is not UNSUPPORTED:
-                return own
-        return _core_serializer(node, strict=strict)
-
+def _describe(schema: Any) -> dict[str, Any]:
     result: dict[str, Any] = {}
     try:
         try:
             result["schema"] = to_json_schema(
                 schema,
                 strict=True,
-                custom_serializer=partial(described, strict=True),
+                custom_serializer=partial(_core_serializer, strict=True),
             )
             result["description_complete"] = True
         except Exception:
             _LOGGER.debug("Core contract needs lossy serialization", exc_info=True)
-            result["schema"] = to_json_schema(schema, custom_serializer=described)
+            result["schema"] = to_json_schema(
+                schema, custom_serializer=_core_serializer
+            )
             result["description_complete"] = False
     except Exception:
         _LOGGER.debug("Core contract cannot be serialized", exc_info=True)
@@ -216,7 +209,12 @@ async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
                     "description": tool.description,
                     "integration": tool.integration,
                     "annotations": dataclasses.asdict(tool.annotations),
-                    **_describe(tool.parameters, instance.custom_serializer),
+                    # The rendering Core's own LLM integrations start from.
+                    "schema": to_openapi(
+                        tool.parameters,
+                        custom_serializer=instance.custom_serializer,
+                        openapi_version="3.1.0",
+                    ),
                 }
                 for tool in instance.tools
             ]

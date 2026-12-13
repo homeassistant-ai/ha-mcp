@@ -51,26 +51,61 @@ def _do_services_list(
     services. No consumer forwards ``query`` (the server re-runs its exact filter +
     pagination over the full payload), so the component simply doesn't accept it.
     Translations are scoped to the kept domains' key prefixes.
+
+    Core's ``description_placeholders`` are filled into the translations and the
+    descriptions' own texts here, and left out, so that no reader fills them again.
     """
+    from homeassistant.helpers.llm import substitute_translation_placeholders
+
     descriptions = descriptions or {}
     translations = translations or {}
     domain_filter = params.get("domain")
 
     services: list[dict[str, Any]] = []
     kept_domains: set[str] = set()
+    # Core's placeholders by the service's translation prefix.
+    placeholders: dict[str, Mapping[str, Any]] = {}
     for domain, domain_services in descriptions.items():
         if domain_filter and domain != domain_filter:
             continue
         services_map = (
             dict(domain_services) if isinstance(domain_services, Mapping) else {}
         )
+        for service, described in services_map.items():
+            if values := described.get("description_placeholders"):
+                services_map[service] = _fill_texts(described, values)
+                placeholders[f"component.{domain}.services.{service}"] = values
         services.append({"domain": domain, "services": services_map})
         kept_domains.add(str(domain))
 
     return {
         "services": services,
-        "translations": _filter_service_translations(translations, kept_domains),
+        "translations": {
+            key: substitute_translation_placeholders(
+                text, placeholders.get(".".join(key.split(".")[:4]))
+            )
+            for key, text in _filter_service_translations(
+                translations, kept_domains
+            ).items()
+        },
     }
+
+
+def _fill_texts(
+    described: Mapping[str, Any], placeholders: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A service's, section's or field's description with its texts filled."""
+    from homeassistant.helpers.llm import substitute_translation_placeholders
+
+    filled = {k: v for k, v in described.items() if k != "description_placeholders"}
+    for key in ("name", "description"):
+        if isinstance(text := filled.get(key), str):
+            filled[key] = substitute_translation_placeholders(text, placeholders)
+    if isinstance(fields := filled.get("fields"), Mapping):
+        filled["fields"] = {
+            name: _fill_texts(field, placeholders) for name, field in fields.items()
+        }
+    return filled
 
 
 async def _services_list_prep(

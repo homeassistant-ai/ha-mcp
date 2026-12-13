@@ -117,8 +117,8 @@ the info handshake carries no capability entry:
   Store loads run in :func:`_dashboards_prep`.
 * ``ha_mcp_tools/services_list`` — the REST ``/api/services`` service catalog
   (``async_get_all_descriptions``) joined with the ``services`` backend
-  translations (``async_get_translations``), both loaded in the async prep.
-  Filtered by ``domain`` (exact) only; the server re-runs its exact query filter +
+  translations (``async_get_translations``), both loaded in the async prep, with
+  Core's ``description_placeholders`` filled in. Filtered by ``domain`` (exact) only; the server re-runs its exact query filter +
   pagination over the payload. No ``query`` coarse-filter (a per-service superset of
   the server's concatenation-based filter cannot be built cheaply, and no consumer
   forwards ``query``).

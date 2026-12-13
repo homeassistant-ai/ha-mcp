@@ -21,6 +21,7 @@ from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.util_helpers import BLOCKED_WS_WRITE_COMMANDS, raw_ws_refusal
 
 from ._command_faults import unanswered
+from ._registered_tools import all_registered_tools
 from ._tool_errors import error_body, error_of
 
 
@@ -256,6 +257,10 @@ def test_every_blocklisted_command_is_refused(command: str) -> None:
     test above checks the ws_command wiring, and the E2E suite checks ws_send's
     with config/core/update and lovelace/config/save."""
     assert raw_ws_refusal(command) is not None
+
+
+def test_every_tool_a_blocklisted_command_points_to_exists() -> None:
+    assert set(BLOCKED_WS_WRITE_COMMANDS.values()) <= all_registered_tools().keys()
 
 
 class TestServiceMode:

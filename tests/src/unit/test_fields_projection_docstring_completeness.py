@@ -187,7 +187,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
             ("tools/tools_services.py", "ha_list_services", "result"),
         ],
         "return_harvest": [
-            ("tools/tools_services.py", "_process_services"),
+            ("tools/tools_services.py", "_catalog_page"),
             ("tools/response_helpers.py", "build_pagination_metadata"),
         ],
     },

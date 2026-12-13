@@ -192,7 +192,7 @@ async def test_call_service_still_sends_whoami_and_other_supervisor_calls(
             "refused by policy",
         ),
         # The blocked-write check matches case-insensitively, like ws_command.
-        ({"type": "LOVELACE/CONFIG/SAVE", "config": {}}, "blocked from the sandbox"),
+        ({"type": "LOVELACE/CONFIG/SAVE", "config": {}}, "ha_config_set_dashboard"),
     ],
 )
 async def test_sandbox_ws_send_cannot_mint_tokens_or_bypass_wrapping_tools(

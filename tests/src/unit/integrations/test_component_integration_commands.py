@@ -81,11 +81,3 @@ async def test_without_a_domain_every_registered_command_is_listed(
     assert [row["command"] for row in result["commands"]] == sorted(
         hass.data["websocket_api"]
     )
-
-
-async def test_info_advertises_integration_commands(component_ws: Any) -> None:
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-
-    assert {"integration_commands", "integration_commands_all"} <= set(
-        info["capabilities"]
-    )
