@@ -161,7 +161,7 @@ def _without(row: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 def _get_the_component() -> str:
     # Import cycle, as _rows.
-    from .tools.component_api import COMPONENT_VIA_MARKETPLACE
+    from .tools.component_advice import COMPONENT_VIA_MARKETPLACE
 
     return (
         "If the component is missing or older than this server, install or "

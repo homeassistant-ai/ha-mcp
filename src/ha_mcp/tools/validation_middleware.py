@@ -37,13 +37,8 @@ from ..client.exceptions import HomeAssistantError
 from ..errors import create_validation_error
 from ..renamed_tools import CLIENT_TOOL_LIST_REFRESH_STEPS
 from ..utils.usage_logger import log_tool_call
-from .component_api import (
-    ask_component,
-    component_supports,
-    component_unasked_warning,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unasked_warning, component_unusable_warning
+from .component_api import ask_component, component_supports, get_component_caps
 from .helpers import extract_tool_error_message, raise_tool_error
 
 logger = logging.getLogger(__name__)

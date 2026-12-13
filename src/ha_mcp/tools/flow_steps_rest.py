@@ -22,7 +22,7 @@ from ..client.rest_client import (
     HomeAssistantAPIError,
 )
 from ..errors import ErrorCode
-from .component_api import COMPONENT_INSTALL_HINT
+from .component_advice import COMPONENT_INSTALL_HINT
 from .config_entry_flow import (
     _created_subentry_id,
     _subentry_ids,

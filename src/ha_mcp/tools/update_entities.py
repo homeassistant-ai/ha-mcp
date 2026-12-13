@@ -11,10 +11,12 @@ from typing import Any, NoReturn
 from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
 from ..client.exceptions import HomeAssistantConnectionError
+from ..config import is_embedded_mode
 from ..errors import ErrorCode, create_error_response
+from .component_advice import COMPONENT_INSTALL_HINT
 from .component_api import (
-    COMPONENT_INSTALL_HINT,
     UNKNOWN_COMMAND_CODE,
+    component_failed,
     component_serves,
     invalidate_caps,
 )
@@ -92,6 +94,13 @@ def _bridge_row(row: Any) -> dict[str, Any] | None:
     )
 
 
+def _unusable(reason: str, error: BaseException | dict[str, Any] | None = None) -> None:
+    """Raise the bridge's failure in the embedded server, which ships inside
+    the component; elsewhere the caller reads Core's rows instead."""
+    if is_embedded_mode():
+        component_failed(f"ha_mcp_tools/{_CAPABILITY}", reason, error)
+
+
 async def _bridge_rows(
     client: Any, entity_id: str | None
 ) -> list[dict[str, Any]] | None:
@@ -103,16 +112,20 @@ async def _bridge_rows(
         reply = await client.send_websocket_message(message)
     except HomeAssistantConnectionError as e:
         logger.debug("update_entities bridge gave no answer: %s", e)
+        _unusable(f"no answer: {e}", e)
         return None
     if not reply.get("success"):
         if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
             invalidate_caps(client)
+        _unusable(f"refused: {reply.get('error')}", reply)
         return None
     updates = (reply.get("result") or {}).get("updates")
     if not isinstance(updates, list):
+        _unusable("answered without an update list")
         return None
     rows = [_bridge_row(row) for row in updates]
     if None in rows:
+        _unusable("answered with a malformed row")
         return None
     if entity_id is not None and not rows:
         _raise_not_found(entity_id)

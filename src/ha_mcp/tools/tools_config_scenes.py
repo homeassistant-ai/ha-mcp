@@ -33,7 +33,7 @@ from ..utils.python_sandbox import (
 )
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_json_param
-from .component_api import COMPONENT_INSTALL_HINT
+from .component_advice import COMPONENT_INSTALL_HINT
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,

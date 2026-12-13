@@ -36,7 +36,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.config_entry_flow_errors import APPLIED_BUT_UNVERIFIED
 from ha_mcp.tools.helpers import exception_to_structured_error
 from ha_mcp.tools.integration_flow_steps import (

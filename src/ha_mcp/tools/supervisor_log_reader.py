@@ -18,11 +18,8 @@ from ..client.exceptions import (
 from ..client.journal_window import fetch_range
 from ..client.rest_client import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
-from .component_api import (
-    ask_component,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, get_component_caps
 from .helpers import exception_to_structured_error, raise_tool_error
 from .log_common import (
     DEFAULT_LOG_LIMIT,

@@ -24,6 +24,7 @@ from homeassistant.components.hassio.entity import (
 )
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntityFeature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -33,9 +34,10 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.helpers import core_error_message
 
+from ._command_faults import before_handling
 from ._hacs_marketplace import set_up_marketplace, stored
 from ._hassio_updates_core import (
     OTHER_APP,
@@ -337,6 +339,29 @@ class TestUpdateRows:
         assert (entry["features"], entry["can_install"]) == (None, None)
         assert any(COMPONENT_INSTALL_HINT in w for w in result["warnings"])
 
+    async def test_the_embedded_server_reports_a_refusing_bridge_not_a_poorer_list(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        embedded: None,
+    ) -> None:
+        """The embedded server ships inside the component: its refusal is the
+        call's error, never a list without features that says to install it."""
+        await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
+
+        def refuse(msg: dict[str, Any]) -> None:
+            raise HomeAssistantError("updates unavailable")
+
+        with (
+            before_handling(hass, "ha_mcp_tools/update_entities", refuse),
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await manage_updates(component_core_client)
+
+        body = error_body(exc_info)
+        assert body["component_path"] == "ha_mcp_tools/update_entities"
+        assert "updates unavailable" in body["error"]["message"]
+
     async def test_get_returns_the_row_list_returns(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
@@ -380,6 +405,34 @@ async def test_get_names_an_update_entity_core_does_not_have(
     error = error_of(exc_info)
     assert error["code"] == "ENTITY_NOT_FOUND"
     assert error["message"] == "Update entity not found: update.missing"
+
+
+async def test_a_skip_core_applied_succeeds_when_the_read_back_fails_in_the_embedded_server(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, embedded: None
+) -> None:
+    """Home Assistant saved the skip, so the bridge failing on the read after
+    it is a warning: an error would invite repeating the write."""
+    await set_up_updates(hass, SoftwareUpdate("update.thing"))
+    reads: list[dict[str, Any]] = []
+
+    def refuse_after_the_first(msg: dict[str, Any]) -> None:
+        reads.append(msg)
+        if len(reads) > 1:
+            raise HomeAssistantError("updates unavailable")
+
+    with before_handling(hass, "ha_mcp_tools/update_entities", refuse_after_the_first):
+        result = await manage_updates(
+            component_core_client, action="skip", entity_ids=["update.thing"]
+        )
+
+    state = hass.states.get("update.thing")
+    assert state is not None
+    assert state.attributes["skipped_version"] == "1.1.0"
+    [item] = result["results"]
+    assert item["success"] is True
+    [warning] = [w for w in result["warnings"] if "could not be read back" in w]
+    assert "updates unavailable" in warning
+    assert "{" not in warning
 
 
 async def answered(

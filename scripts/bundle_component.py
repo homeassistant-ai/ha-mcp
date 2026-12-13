@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import tomllib
+import urllib.error
 import urllib.request
 from collections.abc import Iterable
 from pathlib import Path
@@ -182,10 +186,41 @@ def refresh_dependencies(*, check: bool, inspect_image: bool, fetch: bool) -> No
         fetch_wheels(wheels)
 
 
-def fetch_wheels(wheels: dict[str, tuple[str, str]]) -> None:
+_NETWORK_FAILURES = (
+    urllib.error.URLError,
+    TimeoutError,
+    ConnectionError,
+    http.client.HTTPException,
+)
+
+
+def _download(url: str, *, attempts: int, pause: float) -> bytes:
+    """``url``'s body. A network failure is tried again, up to ``attempts``
+    times in all; the last one is raised as it is."""
+    attempt = 1
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                payload: bytes = response.read()
+                return payload
+        except _NETWORK_FAILURES as exc:
+            print(
+                f"Download {attempt}/{attempts} of {url} failed: {exc}", file=sys.stderr
+            )
+            if attempt >= attempts:
+                raise
+        attempt += 1
+        time.sleep(pause)
+
+
+def fetch_wheels(
+    wheels: dict[str, tuple[str, str]], *, attempts: int = 3, pause: float = 5.0
+) -> None:
     """Leave exactly the locked wheels in the component, each matching its hash.
 
-    Git ignores them: a release build or a test run downloads them here.
+    Git ignores them: a release build or a test run downloads them here. A
+    wheel whose download fails on the network is tried again (``attempts`` in
+    all, ``pause`` seconds apart); one that does not match its hash is not.
     """
     for relative, (url, digest) in wheels.items():
         path = BUNDLE / relative
@@ -193,8 +228,7 @@ def fetch_wheels(wheels: dict[str, tuple[str, str]]) -> None:
             with path.open("rb") as existing:
                 if hashlib.file_digest(existing, "sha256").hexdigest() == digest:
                     continue
-        with urllib.request.urlopen(url, timeout=60) as response:
-            payload = response.read()
+        payload = _download(url, attempts=attempts, pause=pause)
         if hashlib.sha256(payload).hexdigest() != digest:
             raise ValueError(f"Wheel hash mismatch: {relative}")
         path.parent.mkdir(parents=True, exist_ok=True)

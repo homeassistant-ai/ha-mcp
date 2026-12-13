@@ -21,11 +21,8 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
-from .component_api import (
-    REST_LAST_REPORTED_WARNING,
-    ask_component,
-    component_failed,
-)
+from .component_advice import REST_LAST_REPORTED_WARNING
+from .component_api import ask_component, component_failed
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
