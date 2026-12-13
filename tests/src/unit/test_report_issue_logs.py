@@ -187,18 +187,13 @@ class TestComponentLog:
 
         report = await report_issue(core_client)
 
-        for text in (
-            report["component_log"],
-            # The component's section is the last log section on both surfaces.
-            *(
-                report[surface].split("HA-MCP Component Log", 1)[1]
-                for surface in ("formatted_report", "issue_body")
-            ),
-        ):
-            assert "COMPONENT_LINE" in text
-            assert "SERVER_LINE" in text
-            assert "Setup failed for 'ha_mcp_tools'" in text
-            assert "OTHER_LINE" not in text
+        log = report["component_log"]
+        assert "COMPONENT_LINE" in log
+        assert "SERVER_LINE" in log
+        assert "Setup failed for 'ha_mcp_tools'" in log
+        assert "OTHER_LINE" not in log
+        for surface in ("formatted_report", "issue_body"):
+            assert log in report[surface].split("HA-MCP Component Log", 1)[1]
 
     async def test_debug_logging_does_not_push_the_error_out(
         self,
@@ -240,20 +235,25 @@ class TestComponentLog:
         manifest tells Core that the in-process server's tool errors and
         invalid arguments belong to the integration."""
         await set_up_core_logs(hass)
-
-        reply = await core_client.send_websocket_message(
-            {
-                "type": "logger/integration_log_level",
-                "integration": "ha_mcp_tools",
-                "level": "DEBUG",
-                "persistence": "none",
-            }
-        )
-
-        assert reply["success"], reply
         # The name FastMCP gives a logger of the server imported below the component.
         server = get_logger("custom_components.ha_mcp_tools._bundled.ha_mcp.server")
-        assert server.getEffectiveLevel() == logging.DEBUG
+        levels = []
+
+        # NOTSET switches it off again: the level is the process's, not this hass's.
+        for level in ("DEBUG", "NOTSET"):
+            reply = await core_client.send_websocket_message(
+                {
+                    "type": "logger/integration_log_level",
+                    "integration": "ha_mcp_tools",
+                    "level": level,
+                    "persistence": "none",
+                }
+            )
+            assert reply["success"], reply
+            levels.append(server.getEffectiveLevel())
+
+        assert levels[0] == logging.DEBUG
+        assert levels[1] > logging.DEBUG
 
     async def test_an_entry_keeps_everything_core_sends_for_it(
         self,

@@ -523,8 +523,8 @@ external URL is set.
 **Where the logs are.** The in-process server logs into the normal Home Assistant
 log (**Settings → System → Logs**, or `home-assistant.log`), under the
 integration's own name: **Enable debug logging** on the HA-MCP integration page
-and the integration filter on the Logs page cover the server as well as the
-component. Its working data
+and the integration filter on the Logs page cover the server's own lines as well
+as the component's. Its working data
 lives in `.ha_mcp/` under your Home Assistant config directory. Custom tools
 saved with `ha_manage_custom_tool` are kept there in `saved_tools.json`. To
 start with no saved tools, note the file shown as **Saved-tools path** in the

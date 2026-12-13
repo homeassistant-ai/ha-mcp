@@ -478,7 +478,9 @@ independent experiments. Both default to **off** and require a server restart:
   are logged. The toggle automatically enables INFO for this diagnostic logger,
   including when Home Assistant defaults to WARNING, and restores the previous
   level when the HTTP app stops. Other loggers are unchanged. Explicit Home
-  Assistant overrides for `ha_mcp.http_transport` and logging filters still apply.
+  Assistant overrides for the in-process server's logger
+  (`custom_components.ha_mcp_tools._bundled.ha_mcp.http_transport`) and logging
+  filters still apply.
 - **JSON responses instead of streaming** (`HAMCP_HTTP_JSON_RESPONSE=true`):
   asks FastMCP to return a single JSON response instead of an SSE stream.
   This affects all HTTP clients connected to that server and removes streamed

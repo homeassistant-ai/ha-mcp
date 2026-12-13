@@ -13,8 +13,7 @@ from ha_mcp.config_registry import (
 )
 from ha_mcp.config_settings import Settings
 
-# All config modules log under the ``ha_mcp.config`` logger name.
-logger = logging.getLogger("ha_mcp.config")
+logger = logging.getLogger(__name__)
 
 
 def get_backup_setting_origin(env_name: str) -> str:

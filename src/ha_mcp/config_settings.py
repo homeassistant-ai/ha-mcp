@@ -16,8 +16,7 @@ from ha_mcp._version import get_version
 from ha_mcp.config_meta import AppOption, Setting, setting_of
 from ha_mcp.runtime_config import parse_boolean_string
 
-# All config modules log under the ``ha_mcp.config`` logger name.
-logger = logging.getLogger("ha_mcp.config")
+logger = logging.getLogger(__name__)
 
 _PACKAGE_VERSION = get_version()
 
