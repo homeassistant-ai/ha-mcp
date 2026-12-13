@@ -9,6 +9,7 @@ test_tools_assist_pipeline_run.py.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -585,19 +586,69 @@ async def test_the_google_pin_reaches_core_but_no_log(
     assert not [line for line in logged if "8642975" in line]
 
 
-async def test_a_google_pin_core_refuses_stays_out_of_the_usage_log(
-    hass: HomeAssistant, hass_storage: dict[str, Any], tool: AssistPipelineTools
+@pytest.mark.parametrize(
+    ("command", "data", "shown", "refused"),
+    [
+        pytest.param(
+            "cloud/update_prefs",
+            {"google_secure_devices_pin": 8642975},
+            "8642975",
+            "google_secure_devices_pin",
+            id="number",
+        ),
+        pytest.param(
+            "cloud/update_prefs",
+            {"pin": "8642975", "nope": "unmasked"},
+            "8642975",
+            "not a valid option at 'nope'",
+            id="unknown-fields-one-line-each",
+        ),
+        pytest.param(
+            "cloud/update_prefs",
+            {"prefs": {"google_secure_devices_pin": "8642975"}},
+            "8642975",
+            "not a valid option at 'prefs'",
+            id="inside-the-refused-value",
+        ),
+        pytest.param(
+            "conversation/agent/homeassistant/debug",
+            {"sentences": "unlock Anna's door " * 40, "language": "en"},
+            "unlock Anna",
+            "expected a list at 'sentences'",
+            id="cut-by-core",
+        ),
+    ],
+)
+async def test_a_value_core_refuses_stays_out_of_the_usage_log(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    tool: AssistPipelineTools,
+    preferred: str,
+    command: str,
+    data: dict[str, Any],
+    shown: str,
+    refused: str,
 ) -> None:
-    """Core repeats a PIN sent as a number, which it does not take."""
+    """Core's refusal repeats the value, which the log masks in the arguments.
+    The agent gets it, and the logged error stays the JSON it was."""
     await log_in_to_nabu_casa(hass, hass_storage, "https://example.ui.nabu.casa")
 
-    body = await rejected_call_body(
+    body = await rejected_call_body(tool.ha_manage_pipeline(command=command, data=data))
+
+    assert shown in body["error"]["message"]
+    call = get_recent_logs(1)[0]
+    assert refused in json.loads(call["error_message"])["error"]["message"]
+    assert shown not in str(call)
+
+
+async def test_a_refused_value_without_a_secret_is_logged(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    """It is what a reader of the log needs to see the mistake."""
+    await rejected_call_body(
         tool.ha_manage_pipeline(
-            command="cloud/update_prefs", data={"google_secure_devices_pin": 8642975}
+            command="assist_pipeline/pipeline/get", data={"pipeline_id": 4711}
         )
     )
 
-    assert "8642975" in body["error"]["message"]
-    call = get_recent_logs(1)[0]
-    assert "google_secure_devices_pin" in call["error_message"]
-    assert "8642975" not in str(call)
+    assert "Got 4711" in get_recent_logs(1)[0]["error_message"]

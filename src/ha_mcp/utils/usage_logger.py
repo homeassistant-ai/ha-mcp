@@ -361,6 +361,9 @@ _JSON_CONTAINER_START = re.compile(r"\s*[\[{]")
 # string, \"code\":
 _QUOTED_MEMBER_NAME = re.compile(r"""\\*["']([A-Za-z_]\w*)\\*["']\s*:""")
 _UNPARSED_VALUE = "[text naming a sensitive key omitted]"
+# Core ends each line of a schema refusal with the value it refused, cut at 500
+# characters: "expected str at 'text'. Got ['unlock the door']".
+_REFUSED_VALUE = re.compile(r"(\. Got ).*")
 
 
 def _is_sensitive_key(key: Any) -> bool:
@@ -425,45 +428,41 @@ def _logged_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
     return logged
 
 
-def _numbers_sent_as_secrets(value: Any) -> Iterator[str]:
-    """The numbers sent under a sensitive key. Home Assistant repeats a value of
-    the wrong type in its refusal, such as a PIN sent as a number."""
+def _without_refused_values(value: Any) -> Any:
+    """``value`` with what an error repeats of the call masked: the value Core
+    refused, and under ``operation`` a row ``ha_bulk_control`` did not run."""
+    if isinstance(value, str):
+        return _REFUSED_VALUE.sub(rf"\g<1>{_REDACTED_VALUE}", value)
     if isinstance(value, dict):
-        for key, item in value.items():
-            if _is_sensitive_key(key) and isinstance(item, (int, float)):
-                yield str(item)
-            else:
-                yield from _numbers_sent_as_secrets(item)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            yield from _numbers_sent_as_secrets(item)
+        return {
+            key: _redact_parameters(item)
+            if key == "operation"
+            else _without_refused_values(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_without_refused_values(item) for item in value]
+    return value
 
 
-def _logged_error(message: str | None, parameters: dict[str, Any]) -> str | None:
-    """The error to log, without a run's speech and the numbers sent as secrets."""
-    if not (logged := _without_run_events(message)):
-        return logged
-    for number in _numbers_sent_as_secrets(parameters):
-        logged = re.sub(
-            rf"(?<![\w.]){re.escape(number)}(?!\w)", _REDACTED_VALUE, logged
-        )
-    return logged
-
-
-def _without_run_events(message: str | None) -> str | None:
-    """Of the events a pipeline run returned before it failed only the types
-    stay: the events hold the sentence and the answer to it."""
+def _logged_error(message: str | None, *, arguments_masked: bool) -> str | None:
+    """The error to log. Of the events a pipeline run returned before it failed
+    only the types stay: the events hold the sentence and the answer to it. What
+    it repeats of the call goes when the arguments held something to mask."""
     try:
         error = json.loads(message or "")
     except ValueError, RecursionError:
-        return message
-    if not isinstance(error, dict) or not isinstance(error.get("events"), list):
-        return message
-    error["events"] = [
-        event.get("type") if isinstance(event, dict) else _REDACTED_VALUE
-        for event in error["events"]
-    ]
-    return json.dumps(error, indent=2)
+        error = None
+    if not isinstance(error, dict):
+        error = message  # plain text
+    elif isinstance(error.get("events"), list):
+        error["events"] = [
+            event.get("type") if isinstance(event, dict) else _REDACTED_VALUE
+            for event in error["events"]
+        ]
+    if arguments_masked:
+        error = _without_refused_values(error)
+    return json.dumps(error, indent=2) if isinstance(error, dict) else error
 
 
 @dataclass
@@ -641,7 +640,9 @@ class UsageLogger:
                 parameters=redacted_parameters,
                 execution_time_ms=execution_time_ms,
                 success=success,
-                error_message=_logged_error(error_message, parameters),
+                error_message=_logged_error(
+                    error_message, arguments_masked=redacted_parameters != parameters
+                ),
                 response_size_bytes=response_size_bytes,
                 user_context=user_context,
             )
