@@ -38,6 +38,7 @@ from ._core_client import refused_url
 from ._gateway import Gateway
 from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
+from ._nabu_casa import log_in_to_nabu_casa
 from ._report_issue import report_issue, report_line, set_up_system_health
 
 ETH0 = ifaddr.Adapter(
@@ -74,7 +75,10 @@ async def _set_up_network(hass: HomeAssistant, *adapters: ifaddr.Adapter) -> Non
 
 class TestCollectKnownIdentifiers:
     async def test_reads_core_urls_and_adapter_addresses(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
+        self,
+        hass: HomeAssistant,
+        hass_storage: dict[str, Any],
+        core_client: HomeAssistantClient,
     ) -> None:
         await _set_up_network(hass, LOOPBACK, ETH0)
         await hass.config.async_update(
@@ -82,17 +86,13 @@ class TestCollectKnownIdentifiers:
             external_url="https://Home.Example.org",
         )
 
-        with (
-            patch.object(
-                core_client,
-                "send_websocket_message",
-                wraps=core_client.send_websocket_message,
-            ) as sent,
-            patch(
-                "homeassistant.helpers.network._get_cloud_url",
-                return_value="https://abc.ui.nabu.casa",
-            ),
-        ):
+        await log_in_to_nabu_casa(hass, hass_storage, "https://abc.ui.nabu.casa")
+
+        with patch.object(
+            core_client,
+            "send_websocket_message",
+            wraps=core_client.send_websocket_message,
+        ) as sent:
             identifiers, warning = await collect_known_identifiers(core_client)
 
         assert warning is None
