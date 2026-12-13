@@ -128,9 +128,9 @@ def _unsupported_file_suggestions(file: str, custom_path_allowed: Any) -> list[s
     elif is_filesystem_tools_enabled():
         rest = (
             "Those tools cannot change an item defined in any other YAML file: use "
-            "ha_write_file with edits for it. Outside its default directories the "
-            "user must first add the path under Custom filesystem paths in the "
-            "ha-mcp settings UI. Then run "
+            "ha_write_file with edits for it. If that refuses the path, ask the "
+            "user to add it under Custom filesystem paths in the ha-mcp settings "
+            "UI. After the write, run "
             "ha_get_system_health(include='config_check') and ha_reload_core: "
             "ha_write_file does neither for configuration files"
         )
