@@ -467,6 +467,23 @@ that tells the user to install or update the component fails the test
 report the failure (`failed_component_remedies`). A test whose subject is the
 guard itself reads `embedded_component_advice` and clears it.
 
+## What an E2E Test Is
+
+An E2E test lives under `tests/src/e2e/`. It drives the server as a user's
+client would, normally through an MCP client, against a real Home Assistant
+(a container or a HAOS VM) that the harness boots. Its world is the test
+process and what the harness starts: those machines, emulators and local
+servers. Nothing else answers, except Supervisor's real app store in the
+tests rule 6 names. It checks what only the whole system shows: wiring,
+packaging, transports, each backend's behaviour, and how real Home Assistant
+answers. A unit test on real Core is not E2E.
+
+An action that works only when Home Assistant calls an outside service (a
+Marketplace install calls GitHub) has no E2E test. A unit test on real Core
+covers it, with the service's HTTP replies given by `aioclient_mock`. The
+tool's E2E coverage is its other actions; a tool with no other action needs
+no E2E test.
+
 ## Test Design Rules
 
 Every test under `tests/` follows these. Reviewers check new and changed
@@ -506,8 +523,13 @@ tests against them.
 6. **A test supplies its own world.** No reads from the real home directory
    or `~/.ha-mcp`, no network beyond the test's own containers, no answer
    taken from the wall clock, the local timezone or another test's
-   leftovers. Another test's leftovers include the registry entry of a
-   deleted zone or name-keyed storage helper (`input_*`, `counter`,
+   leftovers. A call that Core, Supervisor or another container makes to a
+   host outside the harness breaks this rule, like a call from the test
+   itself. The one exception is a test whose subject is Supervisor's real
+   app store (`haos_only/test_canary_addons.py`,
+   `haos_only/test_manage_addon_modes.py`). Another test's leftovers
+   include the registry entry of a deleted zone or name-keyed storage
+   helper (`input_*`, `counter`,
    `timer`, `schedule`, `person`): Home Assistant keeps it for 30 days and
    restores its entity_id (if still free), name, icon, area, labels and
    disabled state when an item with the same storage id is created, and
@@ -516,9 +538,9 @@ tests against them.
    the clock takes `now` as a parameter, unless the test harness already
    controls the clock (the JSDOM harness below does).
    See **Config-dir isolation** below.
-   Installing a pinned dependency during job setup is not test network
-   access. Do not commit third-party or generated files to satisfy this
-   rule.
+   Installing a pinned dependency or pulling a pinned image, in job setup
+   or when a fixture starts a container, is not test network access. Do
+   not commit third-party or generated files to satisfy this rule.
 7. **Name the defect.** The test name, and its docstring or the
    framework's own description, say what breaks for the user, not the
    function name.
