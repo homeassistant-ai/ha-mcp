@@ -170,15 +170,24 @@ drives: a tool, a component command or a helper module.
 | Folder | Feature |
 |---|---|
 | `ci/` | Anything under `scripts/` or `.github/`: a script, a workflow, an issue template, the dev environment |
+| `apps/` | The app (add-on) tools: `ha_get_app` and `ha_manage_app`, and how they reach Supervisor |
 | `automation/` | Automations, scripts, scenes, blueprints and their traces: the config tools, `ha_manage_blueprints`, the trace tools and the component's automation and trace commands |
 | `backup/` | Backups: `src/ha_mcp/backup_*.py`, the backup tools, and the pre-write backups that other tools take |
 | `dashboard/` | Dashboards and cards: the dashboard tools, `src/ha_mcp/dashboard_screenshot/` and the component's dashboard commands |
+| `e2e_harness/` | The E2E harness: the `tests/src/e2e/` conftest modules and `utilities/`, `tests/src/haos_runtime.py`, `tests/src/doomed_run.py`, the HAOS image build in `tests/haos_image_build/`, the E2E session, its lanes and the recorder seed |
+| `embedded/` | The in-process server: its bring-up, worker, listener, teardown, credential and access switch |
+| `files/` | The File & YAML Tools entry: the file and YAML tools and the component's file and YAML services |
 | `helpers/` | Helpers: `ha_config_list_helpers`, `ha_config_set_helper`, removing a helper, storage and flow helpers |
+| `history/` | `ha_get_history` and the recorder and statistics reads behind it |
 | `integrations/` | Config entries and their flows: the integration tools, `src/ha_mcp/tools/config_entry_flow*.py` and the component's config-entry and flow commands |
+| `oauth/` | OAuth and OIDC sign-in: `ha-mcp-oauth`, `ha-mcp-oidc`, the component's OAuth views and the consent form |
 | `policy/` | Tool security policies: `src/ha_mcp/policy/` |
+| `radio/` | `ha_manage_radio`: Zigbee, Z-Wave, Matter and Thread |
 | `redaction/` | Secret redaction under `redact_secrets`: `src/ha_mcp/redaction*.py` and what each tool hides |
 | `registry/` | Entities, devices, areas, floors and labels: their tools and the component's registry, device and exposure commands |
 | `search/` | `ha_search`: smart and deep search, `src/ha_mcp/tools/smart_search/` and the component's search command. Tool search (`ha_search_tools`) is not here |
+| `server/` | The MCP server: how it is built and wired, startup and shutdown, HTTP transports and the listener. The in-process server's bring-up is in `embedded/` |
+| `tool_search/` | Tool search: `ha_search_tools`, the categorized search proxies and their catalogs |
 | `visibility/` | Hidden entities: `src/ha_mcp/visibility/` |
 | `webhook_proxy/` | The Webhook Proxy app: `homeassistant-addon-webhook-proxy*/` |
 
@@ -449,6 +458,14 @@ not use the marker to make a test of the component path pass. A test whose
 subject is the record itself (the guard's own test, or an absence the server
 remembers for a window after the component appears) asserts on
 `no_component_paths` and clears it.
+
+### No component advice in the embedded server
+
+The embedded server ships inside the component, so a tool error built there
+that tells the user to install or update the component fails the test
+(`embedded_advice_guard` in `src/unit/conftest.py`): such an error says to
+report the failure (`failed_component_remedies`). A test whose subject is the
+guard itself reads `embedded_component_advice` and clears it.
 
 ## What an E2E Test Is
 

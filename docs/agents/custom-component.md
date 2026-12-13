@@ -74,8 +74,8 @@ own error.
 
 A case that needs the component to fail, the connection to drop mid-call, or
 Core's own API to fail is not a defect when the answer says to install,
-update or repair the component. A write Core applied but reported as failed
-is one.
+update or repair the component, or in the embedded server to report it. A
+write Core applied but reported as failed is one.
 
 There is no fallback. When a component is installed, every component-backed
 route goes through it, and an outdated or failing component is that call's
@@ -83,11 +83,13 @@ error, never a reason to take another route. That includes a component Home
 Assistant holds an enabled config entry for whose commands do not answer: it
 is installed, and the call fails. On an external server the error's first
 suggestion is to try again if Home Assistant started less than 30 seconds
-ago: Core answers before it has set the component up. The route for installations without the
-component runs only when no component is installed (no enabled config entry
-and no answer to the handshake), and only on an app, Docker or standalone
-server. The embedded server is the component, so it never takes that route
-(see the
+ago: Core answers before it has set the component up. The embedded server
+ships inside the component, so its errors and warnings never tell the user to
+install or update it; a failed command there says to report the issue. The
+route for installations without the component runs only when no component is
+installed (no enabled config entry and no answer to the handshake), and only
+on an app, Docker or standalone server. The embedded server is the
+component, so it never takes that route (see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 
 The `legacy_component_fallback` setting (off by default; the embedded server

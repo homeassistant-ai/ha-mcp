@@ -16,8 +16,8 @@ from ...client.rest_client import (
 )
 from ...client.websocket_client import get_websocket_client
 from ...errors import create_validation_error
+from ..component_advice import REST_LAST_REPORTED_WARNING
 from ..component_api import (
-    REST_LAST_REPORTED_WARNING,
     component_failed,
     component_supports,
     get_component_caps,

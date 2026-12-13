@@ -10,7 +10,8 @@ from ..client.exceptions import HomeAssistantAPIError, HomeAssistantCommandNotSe
 from ..client.models import ErrorLogPage
 from ..client.rest_client import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
-from .component_api import ask_component, component_unusable_warning, get_component_caps
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, get_component_caps
 from .helpers import raise_tool_error
 from .supervisor_log_reader import component_journal_page, journal_fallback_warning
 

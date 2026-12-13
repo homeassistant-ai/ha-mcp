@@ -13,12 +13,8 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
-from .component_api import (
-    ask_component,
-    component_failed,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, component_failed, get_component_caps
 from .core_contract import command_payload, include_core_contract
 from .helpers import (
     APPLIED_BUT_UNVERIFIED,

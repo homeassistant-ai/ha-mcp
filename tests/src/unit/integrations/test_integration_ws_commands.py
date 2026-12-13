@@ -34,12 +34,12 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import core_contract, integration_ws_commands
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._command_faults import unanswered
-from .._knx_core import set_up_knx
 from .._tool_errors import error_of
+from ._knx_core import set_up_knx
 
 _DESCRIPTION_WARNING = "Some Core validators cannot be described"
 # A KNX switch as the KNX panel creates one: its name and the group address it

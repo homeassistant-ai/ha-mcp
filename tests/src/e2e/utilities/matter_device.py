@@ -25,7 +25,7 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from tests.test_constants import MATTER_SERVER_IMAGE
 
-from .zwave_mock import pulled_image
+from .zwave_mock import pulled, pulled_image
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ def start_matter_rig() -> MatterRig:
     # The light attests with matter.js's test certificates, which the server
     # trusts only with the test-net DCL enabled.
     server = (
-        DockerContainer(MATTER_SERVER_IMAGE)
+        DockerContainer(pulled(MATTER_SERVER_IMAGE))
         .with_kwargs(network_mode="host")
         .with_env("ENABLE_TEST_NET_DCL", "true")
     )

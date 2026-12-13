@@ -25,7 +25,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools import blueprint_sources, tools_blueprints
 from ha_mcp.tools.backup_on_demand import capture_on_demand
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
 from .._tool_errors import rejected_call_body

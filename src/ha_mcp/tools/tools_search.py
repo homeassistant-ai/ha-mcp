@@ -500,7 +500,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         response.setdefault("warnings", []).extend(editor_body_notes + notes)
         _describe_entry_search(response, req, caps, component_answered)
         _describe_helper_search(response, req, caps, component_answered)
-        if include_disabled and not (component_answered and req.include_disabled):
+        if (
+            registry_eligible
+            and include_disabled
+            and not (component_answered and req.include_disabled)
+        ):
             _mark_unsearched(
                 response, caps, "disabled registry entries were not searched"
             )
