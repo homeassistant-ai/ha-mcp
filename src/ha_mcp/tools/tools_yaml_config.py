@@ -12,6 +12,7 @@ Feature Flag: Set ENABLE_YAML_CONFIG_EDITING=true to enable.
 """
 
 import logging
+import posixpath
 from fnmatch import fnmatch
 from typing import Annotated, Any, Literal, NoReturn
 
@@ -113,7 +114,7 @@ def _unsupported_file_suggestions(file: str, custom_path_allowed: Any) -> list[s
     ``custom_path_allowed`` is the component's word on whether its settings UI
     would take the file as a custom path.
     """
-    if custom_path_allowed and fnmatch(file, "packages/*.yaml"):
+    if custom_path_allowed and fnmatch(posixpath.normpath(file), "packages/*.yaml"):
         return [
             (
                 "Put the key in configuration.yaml or a package file Home Assistant "

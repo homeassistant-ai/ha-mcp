@@ -119,6 +119,7 @@ async def test_a_refusal_by_the_component_carries_an_error_code(
         pytest.param("template.yaml", True, "ha_write_file", id="file tools on"),
         pytest.param("template.yaml", False, "ask the user", id="file tools off"),
         pytest.param("packages/a.yaml", True, "include this file", id="unloaded"),
+        pytest.param("./packages/a.yaml", True, "include this file", id="dot path"),
         pytest.param(".storage/a.yaml", True, "No file tool", id="never allowed"),
         pytest.param("/config/a.yaml", True, "traversal", id="absolute path"),
     ],

@@ -20,6 +20,7 @@ import asyncio
 import fnmatch
 import json
 import logging
+import posixpath
 import re
 from typing import Annotated, Any
 
@@ -307,6 +308,8 @@ async def _resolve_all_targets(
     discovered_paths: set[str] = set()
     discovered: list[str] | None = None
     if _has_glob(file):
+        # Core names its files without a leading "./", and they are compared below.
+        file = posixpath.normpath(file)
         discovered = await _find_yaml_key_files(client, file, yaml_path)
         if discovered is None:
             warnings.append(
