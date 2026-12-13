@@ -3,8 +3,8 @@
 ``homeassistant: packages: !include_dir_named <folder>`` names any folder, not
 only ``packages``. ``read_file`` and ``list_files`` honour it, so the pre-write
 backup can read what the YAML editor writes and ``ha_config_get_yaml`` can
-enumerate it (#1788); ``write_file`` and ``delete_file`` never gain package
-access. Home Assistant sets the File & YAML Tools entry up, and the tests call
+enumerate it (#1788); ``write_file`` and ``delete_file`` gain no package
+access by default. Home Assistant sets the File & YAML Tools entry up, and the tests call
 its services the way ha-mcp does.
 """
 
@@ -213,7 +213,7 @@ class TestListingAndWriting:
     async def test_a_configured_folder_can_neither_be_written_nor_deleted(
         self, hass: HomeAssistant, files: FileService
     ) -> None:
-        """``edit_yaml_config`` is the only write path to config YAML."""
+        """Without a custom path, only ``edit_yaml_config`` writes there."""
         await put(
             hass,
             {

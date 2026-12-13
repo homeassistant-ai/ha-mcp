@@ -125,8 +125,8 @@ def _seed_non_yaml_package_file(config_path: Path) -> None:
     ``custom_packages/*`` legitimately turns up a file the component refuses to
     read (its package-dir read rule requires ``.yaml``). The warn-and-continue
     path that keeps one such file from sinking the whole search needs the real
-    component to produce that refusal, and no tool can create the file:
-    ``write_file`` is never granted package access, so it is staged here, like
+    component to produce that refusal, and by default no tool can create the file:
+    ``write_file`` has no package access then, so it is staged here, like
     the legacy backups above (a post-boot host write doesn't propagate in CI).
 
     Inert at boot: HA loads a ``!include_dir_named`` folder through
@@ -148,10 +148,10 @@ def _seed_bracketed_file(config_path: Path) -> None:
     """Stage a YAML file whose name carries a bracket class, pre-boot.
 
     ``ha_config_get_yaml`` reads ``packages/`` whether or not configuration.yaml
-    binds it, but no tool can write this file: ha_config_set_yaml refuses it in
+    binds it, but by default no tool can write it: ha_config_set_yaml refuses it in
     the ``!include_dir_named`` folder (Core refuses the package name, no slug)
-    and outside a bound folder, and ``write_file`` is never granted package
-    access. Inert at boot: initial_test_state binds ``custom_packages``, so
+    and outside a bound folder, and ``write_file`` has no package access
+    then. Inert at boot: initial_test_state binds ``custom_packages``, so
     Core never loads ``packages/``.
     """
     target = config_path / E2E_BRACKETED_FILE

@@ -6,7 +6,7 @@ This test suite validates the complete lifecycle of filesystem operations includ
 - Reading configuration files (configuration.yaml, automations.yaml, etc.)
 - Reading secrets.yaml with value masking
 - Writing and deleting files in allowed directories
-- Security boundary enforcement (cannot write to config files)
+- Security boundary enforcement (by default no writes to config files)
 - Feature flag behavior (disabled by default)
 
 These tests require:

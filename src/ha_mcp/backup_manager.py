@@ -367,8 +367,8 @@ _MAX_SAME_SECOND = 100
 #
 # ``yaml_file`` is a whole-file YAML-config snapshot: same fetch as ``file``
 # (read_file), but restored via edit_yaml_config(action="replace_file") because
-# write_file rejects config files. It backs the pre-restore safety snapshot and
-# the legacy-store restore (#1579).
+# write_file rejects config files by default. It backs the pre-restore safety
+# snapshot and the legacy-store restore (#1579).
 #
 # ``blueprint_<domain>`` snapshots the blueprint's raw YAML text (#2329): core
 # stores blueprints as files, and ``blueprint/save`` takes the same YAML string
@@ -2292,7 +2292,7 @@ async def _registry_snapshot(client: Any, helper_type: str, item: dict) -> Any:
 # services, mirroring every other handler (the component runs in a
 # separate process and cannot reach the shared backup store). ``file``
 # snapshots the whole file content; ``yaml`` snapshots one config-key
-# subtree, because ``write_file`` cannot write the config files that
+# subtree, because ``write_file`` by default rejects the config files that
 # ``ha_config_set_yaml`` edits — restore must route through
 # ``edit_yaml_config``. Both store the content as ``kind: "text"``.
 
@@ -2337,9 +2337,9 @@ async def _fetch_yaml(client: Any, entity_id: str) -> Any:
 async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
     """Re-apply a captured YAML subtree via the edit_yaml_config service.
 
-    ``edit_yaml_config`` is the only write path that reaches HA config
-    files (``write_file`` rejects them), so YAML restore goes through it
-    with ``action="replace"``.
+    ``write_file`` by default rejects the config files these snapshots come
+    from, so YAML restore goes through ``edit_yaml_config`` with
+    ``action="replace"``.
 
     The operator's extra write keys (#1887) must ride along: the write that
     produced this snapshot was allowed only because of them, so omitting
@@ -2382,8 +2382,8 @@ async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
 async def _restore_yaml_file(client: Any, entity_id: str, config: Any) -> Any:
     """Re-write a whole YAML config file via edit_yaml_config(replace_file).
 
-    ``entity_id`` is the config-relative file path. ``write_file`` rejects HA
-    config files, so a whole-file restore goes through edit_yaml_config's
+    ``entity_id`` is the config-relative file path. ``write_file`` by default
+    rejects HA config files, so a whole-file restore goes through edit_yaml_config's
     ``replace_file`` action (#1579): it validates the path against the same
     allowlist and writes the content verbatim + atomically.
     """
@@ -2909,7 +2909,7 @@ def register_default_handlers(mgr: BackupManager, _client: Any) -> None:
     mgr.register(DomainHandler("file", _fetch_file_as_stored, _restore_file))
     mgr.register(DomainHandler("yaml", _fetch_yaml, _restore_yaml))
     # Whole-file YAML config: same fetch as "file" (read_file), but restored via
-    # edit_yaml_config(replace_file) since write_file rejects config files.
+    # edit_yaml_config(replace_file) since write_file by default rejects config files.
     # Backs the legacy-restore write path and its pre-restore safety snapshot.
     mgr.register(DomainHandler("yaml_file", _fetch_file_as_stored, _restore_yaml_file))
     for helper_type in _KNOWN_HELPER_TYPES:

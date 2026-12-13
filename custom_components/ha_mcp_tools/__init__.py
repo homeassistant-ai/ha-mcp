@@ -1062,9 +1062,9 @@ def _dir_in_package_dir(normalized: str, package_dirs: set[str] | None) -> bool:
 
     Unlike ``_path_in_package_dir``, this does NOT default to ``{"packages"}``
     when ``package_dirs`` is None: ``_is_path_allowed_for_dir`` is shared with
-    write_file and delete_file, which must never gain package access
-    (``edit_yaml_config`` is the only write path to config YAML). Only the
-    read-side lister passes ``package_dirs``.
+    write_file and delete_file, which must not gain package access by default
+    (only a custom path grants it). Only the read-side lister passes
+    ``package_dirs``.
     """
     if not package_dirs:
         return False
@@ -1091,7 +1091,7 @@ def _is_path_allowed_for_dir(
     ``package_dirs`` (issue #1854) widens ONLY the allow decision — every
     containment, deny-floor and symlink check below still runs — and is passed
     by the read-side lister alone; write and delete leave it None so a
-    packages folder stays non-writable through this helper.
+    packages folder is writable there only through ``extra_dirs``.
     """
     # Absolute HAOS sibling-volume path (issue #1586) — enforced against its
     # volume root rather than the config dir. Detected by a POSIX-absolute
