@@ -28,7 +28,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
-from .auto_backup import with_auto_backup
+from .auto_backup import raise_file_read_failure, with_auto_backup
 from .coercion import JSON_STRING_COERCION
 from .component_api import ComponentCaps, get_component_caps
 from .config_entry_flow import COMPONENT_DOMAIN as MCP_TOOLS_DOMAIN
@@ -702,7 +702,7 @@ class FilesystemTools:
             if isinstance(result, dict):
                 result = unwrap_service_response(result)
                 if result.get("success") is not True:
-                    raise_tool_error(result)
+                    raise_file_read_failure(result, path)
                 return result
 
             raise_tool_error(

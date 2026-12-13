@@ -213,7 +213,7 @@ may write. Such a backup is taken even of a file the file tools may read but
 not change, and it turns readable once the configuration loads again and the
 file no longer defines the item. A hidden definition in a file these calls can
 replace (by default one under `www/`, `themes/`, `custom_templates/` or
-`dashboards/`, plus any folder added in the File & YAML Tools permissions, or
+`dashboards/`, plus any path added in the File & YAML Tools permissions, or
 one a backup `restore` puts back) is therefore not concealed from an agent set
 on reading it, and one in any other file once that file no longer defines it.
 

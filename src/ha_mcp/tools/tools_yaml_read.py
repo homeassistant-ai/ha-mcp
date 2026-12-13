@@ -29,6 +29,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
+from .auto_backup import raise_file_read_failure
 from .config_file_visibility import refuse_reading_hidden_definitions
 from .helpers import (
     exception_to_structured_error,
@@ -223,7 +224,7 @@ def _evaluate_read(
 
     if not unwrapped.get("success", True):
         if not is_expanded:
-            raise_tool_error(unwrapped)
+            raise_file_read_failure(unwrapped, target)
         return None, f"{target} was not searched: {_failure_text(unwrapped)}."
 
     parse_error = unwrapped.get("parse_error")
