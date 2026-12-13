@@ -6,6 +6,7 @@ import io
 import json
 import shutil
 import subprocess
+import urllib.error
 import urllib.request
 from pathlib import Path
 from zipfile import ZipFile
@@ -160,11 +161,18 @@ def test_a_checkout_without_wheels_passes_the_inventory_check(tmp_path, monkeypa
 
 
 def _serve(monkeypatch, files):
+    """Answer each URL with its bytes. A list answers one open per item, in
+    order; an exception in it is raised for that open."""
     requested = []
 
     def urlopen(url, timeout):
         requested.append(url)
-        return contextlib.closing(io.BytesIO(files[url]))
+        answer = files[url]
+        if isinstance(answer, list):
+            answer = answer.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return contextlib.closing(io.BytesIO(answer))
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     return requested
@@ -211,10 +219,49 @@ def test_fetch_leaves_exactly_the_locked_wheels_in_the_component(tmp_path, monke
 def test_fetch_refuses_a_wheel_that_does_not_match_the_lock(tmp_path, monkeypatch):
     monkeypatch.setattr(bundle, "BUNDLE", tmp_path)
     url = "https://files.invalid/tampered"
-    _serve(monkeypatch, {url: b"tampered"})
+    requested = _serve(monkeypatch, {url: b"tampered"})
     relative = "common/tampered-1-py3-none-any.whl"
     with pytest.raises(ValueError, match="Wheel hash mismatch: " + relative):
-        bundle.fetch_wheels({relative: (url, hashlib.sha256(b"published").hexdigest())})
+        bundle.fetch_wheels(
+            {relative: (url, hashlib.sha256(b"published").hexdigest())}, pause=0
+        )
+    assert not list(tmp_path.glob("*/*.whl"))
+    # Another download would bring the same bytes: a mismatch is not retried.
+    assert requested == [url]
+
+
+def test_a_wheel_download_the_network_dropped_once_still_lands(tmp_path, monkeypatch):
+    """A CI run died on one dropped TLS connection (UNEXPECTED_EOF_WHILE_READING)."""
+    monkeypatch.setattr(bundle, "BUNDLE", tmp_path)
+    url = "https://files.invalid/wheel"
+    eof = urllib.error.URLError("[SSL: UNEXPECTED_EOF_WHILE_READING]")
+    requested = _serve(monkeypatch, {url: [eof, b"published"]})
+    relative = "common/wheel-1-py3-none-any.whl"
+
+    bundle.fetch_wheels(
+        {relative: (url, hashlib.sha256(b"published").hexdigest())}, pause=0
+    )
+
+    assert requested == [url, url]
+    assert (tmp_path / relative).read_bytes() == b"published"
+
+
+def test_a_wheel_the_network_keeps_failing_stops_the_build(tmp_path, monkeypatch):
+    monkeypatch.setattr(bundle, "BUNDLE", tmp_path)
+    url = "https://files.invalid/wheel"
+    failures = [urllib.error.URLError(f"attempt {n}") for n in (1, 2, 3)]
+    requested = _serve(monkeypatch, {url: list(failures)})
+    relative = "common/wheel-1-py3-none-any.whl"
+
+    with pytest.raises(urllib.error.URLError) as raised:
+        bundle.fetch_wheels(
+            {relative: (url, hashlib.sha256(b"published").hexdigest())},
+            attempts=3,
+            pause=0,
+        )
+
+    assert raised.value is failures[-1]
+    assert requested == [url] * 3
     assert not list(tmp_path.glob("*/*.whl"))
 
 
