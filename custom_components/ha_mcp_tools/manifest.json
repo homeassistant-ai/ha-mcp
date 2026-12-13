@@ -2,6 +2,7 @@
     "domain": "ha_mcp_tools",
     "name": "HA-MCP — Manage Home Assistant with AI",
     "after_dependencies": [
+        "assist_pipeline",
         "backup",
         "blueprint",
         "cloud",
