@@ -24,6 +24,7 @@ from homeassistant.components.hassio.entity import (
 )
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntityFeature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -36,6 +37,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.helpers import core_error_message
 
+from ._command_faults import before_handling
 from ._hacs_marketplace import set_up_marketplace, stored
 from ._hassio_updates_core import (
     OTHER_APP,
@@ -336,6 +338,29 @@ class TestUpdateRows:
         [entry] = result["updates"]
         assert (entry["features"], entry["can_install"]) == (None, None)
         assert any(COMPONENT_INSTALL_HINT in w for w in result["warnings"])
+
+    async def test_the_embedded_server_reports_a_refusing_bridge_not_a_poorer_list(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        embedded: None,
+    ) -> None:
+        """The embedded server ships inside the component: its refusal is the
+        call's error, never a list without features that says to install it."""
+        await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
+
+        def refuse(msg: dict[str, Any]) -> None:
+            raise HomeAssistantError("updates unavailable")
+
+        with (
+            before_handling(hass, "ha_mcp_tools/update_entities", refuse),
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await manage_updates(component_core_client)
+
+        body = error_body(exc_info)
+        assert body["component_path"] == "ha_mcp_tools/update_entities"
+        assert "updates unavailable" in body["error"]["message"]
 
     async def test_get_returns_the_row_list_returns(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
