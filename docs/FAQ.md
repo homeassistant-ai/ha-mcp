@@ -85,22 +85,6 @@ Only if that fails and you accept losing the stored data, `docker volume rm ha-m
 
 ---
 
-## Try Without Your Own Home Assistant
-
-Want to test before connecting to your own Home Assistant? Use our public demo:
-
-| Setting | Value |
-|---------|-------|
-| **URL** | `https://ha-mcp-demo-server.qc-h.net` |
-| **Token** | `demo` |
-| **Web UI** | Login with `mcp` / `mcp` |
-
-Set `HOMEASSISTANT_TOKEN` to `demo`, and ha-mcp uses the demo credentials automatically.
-
-The demo environment resets weekly. Your changes won't persist.
-
----
-
 ## Troubleshooting
 
 ### `ha-mcp-sse` is gone / my SSE config stopped connecting
@@ -180,7 +164,7 @@ See [#783](https://github.com/homeassistant-ai/ha-mcp/issues/783) for more detai
 
 ### macOS: "All connection attempts failed" to local Home Assistant
 
-If ha-mcp on macOS connects to the demo server but cannot reach your local Home Assistant (`192.168.x.x`, `10.x.x.x`, etc.), check the common causes below. See [#867](https://github.com/homeassistant-ai/ha-mcp/issues/867) (Local Network Privacy), [#630](https://github.com/homeassistant-ai/ha-mcp/issues/630) (env vars not reaching ha-mcp), and [#773](https://github.com/homeassistant-ai/ha-mcp/issues/773) (Python version/read-only filesystem) for related reports.
+If ha-mcp on macOS cannot reach your local Home Assistant (`192.168.x.x`, `10.x.x.x`, etc.), check the common causes below. See [#867](https://github.com/homeassistant-ai/ha-mcp/issues/867) (Local Network Privacy), [#630](https://github.com/homeassistant-ai/ha-mcp/issues/630) (env vars not reaching ha-mcp), and [#773](https://github.com/homeassistant-ai/ha-mcp/issues/773) (Python version/read-only filesystem) for related reports.
 
 **1. macOS Local Network Privacy (Sequoia 15+)**
 
@@ -580,16 +564,6 @@ Keep **Authentication mode** on `ha_auth`. Copilot CLI registers automatically a
 
 The legacy fallback is the same self-hosted authorization path used for [Google Gemini Spark](#google-gemini-spark-legacy-mode-is-verified-ha_auth-expected), which can also use it as a fallback.
 
-### Test ha-mcp without configuring a client
-
-Before you set up a client, run a quick smoke test against the public demo server. It confirms that `uvx` is installed and ha-mcp launches correctly:
-
-```bash
-MCP_HOST=127.0.0.1 HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 --from ha-mcp@latest ha-mcp-web
-```
-
-Leave the terminal open. Connect your client to http://127.0.0.1:8086/mcp and ask it to list the demo lights. Press Ctrl+C in the terminal to stop the server.
-
 ### Keep ha-mcp-web running in the background
 
 To run the ha-mcp HTTP server detached from the terminal so it survives logout:
@@ -811,7 +785,7 @@ The app remains a fully supported alternative on Home Assistant OS and Supervise
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
 | `HOMEASSISTANT_URL` | Your Home Assistant URL | - | Yes |
-| `HOMEASSISTANT_TOKEN` | Long-lived access token (or `demo` for demo env) | - | Yes |
+| `HOMEASSISTANT_TOKEN` | Long-lived access token from your Home Assistant profile | - | Yes |
 | `ENABLE_SNAPSHOT_ACTIONS` | Allow full HA snapshot actions through `ha_manage_backup`; deletion also requires `ENABLE_SNAPSHOT_DELETE`. `false` blocks listing too | `true` | No |
 | `BACKUP_READ_ONLY` | Allow backup reads and block manual create, restore, and delete through `ha_manage_backup` | `false` | No |
 | `HA_MCP_DISABLE_SETTINGS_UI` | Set to `1` to skip the localhost settings-page sidecar that stdio installs spawn by default ([details](#how-do-i-open-the-ha-mcp-settings-page)) | - | No |

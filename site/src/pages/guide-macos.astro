@@ -55,10 +55,10 @@ const withBase = (path: string) => {
       <section class="guide-step">
         <div class="step-header">
           <span class="step-number">2</span>
-          <h2 class="text-xl font-semibold text-white">Connect to the demo Home Assistant</h2>
+          <h2 class="text-xl font-semibold text-white">Connect to your Home Assistant</h2>
         </div>
         <div class="step-content">
-          <p class="text-slate-300">Open the <a href={withBase('/setup/')} class="underline">Setup Wizard</a>, select <strong>uvx (Python)</strong> or <strong>Docker</strong>, and choose your client. Use <code>https://ha-mcp-demo-server.qc-h.net</code> as the Home Assistant URL and <code>demo</code> as the token. Start the HTTP server, then use the client configuration from the wizard.</p>
+          <p class="text-slate-300">Open the <a href={withBase('/setup/')} class="underline">Setup Wizard</a>, select <strong>uvx (Python)</strong> or <strong>Docker</strong>, and choose your client. Use your Home Assistant URL and a long-lived access token from your Home Assistant profile. Start the HTTP server, then use the client configuration from the wizard.</p>
         </div>
       </section>
 
@@ -83,41 +83,8 @@ const withBase = (path: string) => {
         </div>
         <div class="step-content">
           <p class="text-slate-300 mb-4">Open Claude Desktop and ask:</p>
-          <pre class="code-block"><code>Can you see my Home Assistant?</code></pre>
-          <p class="text-slate-400 text-sm mt-3">Claude should respond with a list of entities from the demo environment (lights, sensors, switches, etc.).</p>
-        </div>
-      </section>
-
-      <!-- Step 5 -->
-      <section class="guide-step">
-        <div class="step-header">
-          <span class="step-number">5</span>
-          <h2 class="text-xl font-semibold text-white">Explore the Demo</h2>
-        </div>
-        <div class="step-content">
-          <p class="text-slate-300 mb-4">The demo environment is a real Home Assistant you can experiment with:</p>
-          <div class="bg-slate-800/50 rounded-lg p-4 mb-4">
-            <p class="text-slate-300"><strong>Web UI:</strong> <a href="https://ha-mcp-demo-server.qc-h.net" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">ha-mcp-demo-server.qc-h.net</a></p>
-            <p class="text-slate-300"><strong>Login:</strong> <code class="bg-slate-700 px-1 rounded">mcp</code> / <code class="bg-slate-700 px-1 rounded">mcp</code></p>
-            <p class="text-slate-400 text-sm mt-2">Note: Resets weekly - your changes won't persist</p>
-          </div>
-          <p class="text-slate-300 mb-2">Try asking Claude:</p>
-          <ul class="text-slate-400 space-y-1 list-disc list-inside">
-            <li>"Turn on the kitchen lights"</li>
-            <li>"What's the temperature in the living room?"</li>
-            <li>"Create an automation that turns off all lights at midnight"</li>
-          </ul>
-        </div>
-      </section>
-
-      <!-- Step 6 -->
-      <section class="guide-step">
-        <div class="step-header">
-          <span class="step-number">6</span>
-          <h2 class="text-xl font-semibold text-white">Connect Your Home Assistant</h2>
-        </div>
-        <div class="step-content">
-          <p class="text-slate-300">For uvx, stop the demo process. For <code>docker run</code>, run <code>docker stop ha-mcp</code> and <code>docker rm ha-mcp</code> to free the container name. Keep the settings volume. For Compose, update the credentials and run <code>docker compose up -d</code>. Follow the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> instructions with your own Home Assistant URL and a long-lived access token from your Home Assistant profile. Reconnect your client to the running server.</p>
+          <pre class="code-block"><code>List my Home Assistant entities without making any changes.</code></pre>
+          <p class="text-slate-400 text-sm mt-3">Claude should list entities from your Home Assistant instance.</p>
         </div>
       </section>
 
@@ -128,7 +95,7 @@ const withBase = (path: string) => {
           <h2 class="text-xl font-semibold text-white">Troubleshooting: Can't Connect to Local HA?</h2>
         </div>
         <div class="step-content">
-          <p class="text-slate-300 mb-4">If the demo server works but your local Home Assistant doesn't, check the following:</p>
+          <p class="text-slate-300 mb-4">If you cannot connect to your local Home Assistant, check the following:</p>
 
           <div class="space-y-4">
             <div>
@@ -172,10 +139,10 @@ const withBase = (path: string) => {
         </div>
       </section>
 
-      <!-- Step 7 -->
+      <!-- Step 5 -->
       <section class="guide-step">
         <div class="step-header">
-          <span class="step-number">7</span>
+          <span class="step-number">5</span>
           <h2 class="text-xl font-semibold text-white">Share Your Feedback</h2>
         </div>
         <div class="step-content">
