@@ -325,6 +325,8 @@
   .group-header:hover { background: var(--surface-hover); }
   .group-header-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
   .group-name { font-size: 0.875rem; font-weight: 500; letter-spacing: 0.01em; }
+  /* Arabic letters join: letter spacing would pull them apart. */
+  :lang(ar) .group-name, :lang(ar) .adv-section-title { letter-spacing: 0; }
   .group-count { font-size: 0.75rem; color: var(--text-secondary); }
   .group-chevron {
     transition: transform 0.2s; color: var(--text-secondary);
