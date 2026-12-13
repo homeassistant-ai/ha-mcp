@@ -221,8 +221,10 @@ def _missing(
     return [
         {"kind": kind, "value": value}
         for kind, values in found.items()
-        for value in sorted(values)
-        if isinstance(value, str) and value not in sentinels and not exists[kind](value)
+        # Only literal names can be missing; a templated item of a target list
+        # is a Template, which does not sort with them.
+        for value in sorted(v for v in values if isinstance(v, str))
+        if value not in sentinels and not exists[kind](value)
     ]
 
 
@@ -371,7 +373,10 @@ class _Steps:
         if name in self.targeted["services"]:
             found: set[str] = set()
             self.core.script_entities(found, [node])
-            self._add("services", name, found, path)
+            # Core keeps a templated item of a target list as a Template; only
+            # literal ids are put to the lookup, as for a trigger's target.
+            literal = {e for e in found if isinstance(e, str)}
+            self._add("services", name, literal, path)
 
 
 def _dicts(items: Any) -> list[dict[str, Any]]:

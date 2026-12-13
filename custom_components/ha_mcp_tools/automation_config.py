@@ -12,7 +12,7 @@ filed for it and the references Core's search integration reads; with
 validates, repairs and references the same way.
 
 A Core without one of these parts, or one that fails unexpectedly, answers
-``status: "unavailable"`` and the server takes its REST/WebSocket fallback.
+``status: "unavailable"``, which the server reports as the tool's error.
 """
 
 from __future__ import annotations
@@ -32,8 +32,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 WS_AUTOMATION_CONFIG = "ha_mcp_tools/automation_config"
-# Advertised by websocket_api's info; the server's automation tools use it and
-# fall back to Core's automation REST API and WebSocket commands.
+# Advertised by websocket_api's info; the server's automation tools require it.
 CAPABILITY = "automation_config"
 # Advertised once lookup takes ``domain: "script"``; a component without it
 # refuses the field, so the server asks it for automations only.
@@ -216,11 +215,19 @@ def _loaded(hass: HomeAssistant, core: SimpleNamespace, entity_id: str) -> bool:
     return entity is not None and not isinstance(entity, core.unavailable_entity)
 
 
+def _source(ref: Any) -> Any:
+    """A reference as Core holds it, with a templated item of a target list
+    (kept by Core as a ``Template``) given as its source text, the way the
+    frontend shows it as a "Template" chip."""
+    return ref if isinstance(ref, str) else getattr(ref, "template", ref)
+
+
 def _references(
     hass: HomeAssistant, core: SimpleNamespace, entity_id: str
 ) -> dict[str, Any]:
     found: dict[str, Any] = {
-        name: sorted(read(hass, entity_id)) for name, read in core.references.items()
+        name: sorted(_source(ref) for ref in read(hass, entity_id))
+        for name, read in core.references.items()
     }
     found["blueprint"] = core.blueprint(hass, entity_id)
     return found
@@ -289,8 +296,8 @@ async def async_automation_config(
     try:
         return await _HANDLERS[msg["action"]](hass, core, msg)
     except Exception as err:
-        # Core drift or a failure in Core: the server takes its fallback, which
-        # reaches Core's own API and so its own error.
+        # Core drift or a failure in Core: answered as unavailable, which the
+        # server reports as the tool's error.
         _LOGGER.warning(
             "%s %s failed", WS_AUTOMATION_CONFIG, msg["action"], exc_info=True
         )
