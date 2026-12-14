@@ -1151,24 +1151,24 @@ A rule in **Tool Security Policies** holds the call and shows it in the
 settings UI, which only helps while that tab is open. Every held request is
 also announced on the Home Assistant event bus as
 `ha_mcp_approval_requested`, so you can build your own notification around
-it:
+it. To use one of the examples on this page, create a new automation (or
+script), open the ⋮ menu, choose **Edit in YAML**, paste it and save:
 
 ```yaml
-automation:
-  - alias: Notify me about pending ha-mcp approvals
-    triggers:
-      - trigger: event
-        event_type: ha_mcp_approval_requested
-    actions:
-      - action: notify.mobile_app_my_phone
-        data:
-          title: "Approval needed: {{ trigger.event.data.tool_name }}"
-          message: "{{ trigger.event.data.args }}"
-          data:
-            # Opens the panel on the tab and card this request names.
-            # clickAction is Android, url is iOS; the app ignores the other.
-            clickAction: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
-            url: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
+alias: Notify me about pending ha-mcp approvals
+triggers:
+  - trigger: event
+    event_type: ha_mcp_approval_requested
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: "Approval needed: {{ trigger.event.data.tool_name }}"
+      message: "{{ trigger.event.data.args }}"
+      data:
+        # Opens the panel on the tab and card this request names.
+        # clickAction is Android, url is iOS; the app ignores the other.
+        clickAction: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
+        url: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
 ```
 
 A dashboard shortcut has no token to name, so it can ask for the pending list
@@ -1240,30 +1240,28 @@ where two separate settings are both on: developer mode, and
 Off by default. On the **Tool Security Policies** tab, set an approval PIN
 and switch on *Allow approve/deny from Home Assistant events*. A pending
 request is then decided by firing `ha_mcp_approval_response` with the token
-from the request event, a decision and the PIN:
+from the request event, a decision and the PIN. This script does that:
 
 ```yaml
-script:
-  answer_ha_mcp_request:
-    fields:
-      token:
-        description: The token from the ha_mcp_approval_requested event
-      decision:
-        description: approve or deny
-    sequence:
-      - condition: template
-        value_template: "{{ context.user_id == 'YOUR_USER_ID' }}"
-      - event: ha_mcp_approval_response
-        event_data:
-          token: "{{ token }}"
-          decision: "{{ decision }}"
-          pin: !secret ha_mcp_approval_pin
+alias: Answer ha-mcp request
+fields:
+  token:
+    description: The token from the ha_mcp_approval_requested event
+  decision:
+    description: approve or deny
+sequence:
+  - condition: template
+    value_template: "{{ context.user_id == 'YOUR_USER_ID' }}"
+  - event: ha_mcp_approval_response
+    event_data:
+      token: "{{ token }}"
+      decision: "{{ decision }}"
+      pin: "YOUR_PIN"  # the PIN set on the Tool Security Policies tab
 ```
 
-Run that script from a dashboard button or Developer Tools, passing the
-token the request event carried. Keep the PIN in `secrets.yaml`, not inline.
-The server does not care how the event was fired, which is exactly the
-limitation below.
+Run it from a dashboard button or Developer Tools, passing the token the
+request event carried. The server does not care how the event was fired,
+which is exactly the limitation below.
 
 Whatever fires the response holds the PIN, so it has to check who asked.
 Without the condition, an agent could run the script itself and approve its
@@ -1276,52 +1274,74 @@ client that signs in to Home Assistant as you.
 
 To answer from the phone without opening Home Assistant, give the
 notification Approve and Deny buttons. The first automation shows the
-request: its tool, its arguments and when it expires. The second answers it
-when you press a button. The Companion app reports the press as the user it
-is signed in as, so the trigger's `context` takes only your own presses, and
-the token in the button's action means a button answers only the request it
-came with:
+request: its tool, its arguments and when it expires.
 
 ```yaml
-automation:
-  - alias: Ask me about pending ha-mcp approvals
-    triggers:
-      - trigger: event
-        event_type: ha_mcp_approval_requested
-    actions:
-      - action: notify.mobile_app_my_phone
-        data:
-          title: "Approval needed: {{ trigger.event.data.tool_name }}"
-          message: >-
-            {{ trigger.event.data.args }}
-            {% if trigger.event.data.expires_at %}(expires {{ trigger.event.data.expires_at }}){% endif %}
-          data:
-            tag: "ha_mcp_{{ trigger.event.data.token }}"
-            actions:
-              - action: "HA_MCP_APPROVE_{{ trigger.event.data.token }}"
-                title: Approve
-              - action: "HA_MCP_DENY_{{ trigger.event.data.token }}"
-                title: Deny
-  - alias: Answer ha-mcp approvals from the notification
-    triggers:
-      - trigger: event
-        event_type: mobile_app_notification_action
-        context:
-          user_id: YOUR_USER_ID
-    conditions:
-      - condition: template
-        value_template: "{{ trigger.event.data.action.startswith('HA_MCP_') }}"
-    actions:
-      - event: ha_mcp_approval_response
-        event_data:
-          # HA_MCP_<DECISION>_<token>; the token itself may contain "_".
-          token: "{{ trigger.event.data.action.split('_', 3)[3] }}"
-          decision: "{{ trigger.event.data.action.split('_', 3)[2] | lower }}"
-          pin: !secret ha_mcp_approval_pin
+alias: Ask me about pending ha-mcp approvals
+triggers:
+  - trigger: event
+    event_type: ha_mcp_approval_requested
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: "Approval needed: {{ trigger.event.data.tool_name }}"
+      message: >-
+        {{ trigger.event.data.args }}
+        {% if trigger.event.data.expires_at %}(expires {{ trigger.event.data.expires_at }}){% endif %}
+      data:
+        tag: "ha_mcp_{{ trigger.event.data.token }}"
+        actions:
+          - action: "HA_MCP_APPROVE_{{ trigger.event.data.token }}"
+            title: Approve
+          - action: "HA_MCP_DENY_{{ trigger.event.data.token }}"
+            title: Deny
+```
+
+The second answers it when you press a button. The Companion app reports the
+press as the user it is signed in as, so the trigger's `context` takes only
+your own presses, and the token in the button's action means a button
+answers only the request it came with:
+
+```yaml
+alias: Answer ha-mcp approvals from the notification
+triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    context:
+      user_id: YOUR_USER_ID
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.action.startswith('HA_MCP_') }}"
+actions:
+  - event: ha_mcp_approval_response
+    event_data:
+      # HA_MCP_<DECISION>_<token>; the token itself may contain "_".
+      token: "{{ trigger.event.data.action.split('_', 3)[3] }}"
+      decision: "{{ trigger.event.data.action.split('_', 3)[2] | lower }}"
+      pin: "YOUR_PIN"  # the PIN set on the Tool Security Policies tab
 ```
 
 The arguments in the message are capped like the event's (see above), so a
 long one is cut short; to see it whole, open the request in the settings UI.
+
+The PIN in these is plain text, and an agent can read it from the script or
+automation's configuration and from its traces, which record the event it
+fired. With the PIN, an agent can fire `ha_mcp_approval_response` itself. To
+keep it from doing that, add rules on the **Tool Security Policies** tab
+that make those calls ask you first, set up for your own script and
+automation:
+
+- `ha_call_event` when `event_type` equals `ha_mcp_approval_response`;
+- `ha_config_get_automation` and `ha_get_automation_traces` when
+  `entity_id` is one of the automation's entity ID and its ID (the number in
+  its editor URL), since either one reaches it;
+- `ha_config_get_script` when `script_id`, and `ha_get_automation_traces`
+  when `entity_id`, is one of the script's entity ID and its ID (the part
+  after `script.`).
+
+A rule covers only the tool it names, so another tool that can fire an event
+or read a configuration is not covered by it (see the note above the rules
+on that tab).
 
 **What the PIN does and does not protect.** Home Assistant cannot tell an
 event fired by your automation from one fired by an AI agent: the agent can
