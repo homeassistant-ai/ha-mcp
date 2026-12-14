@@ -122,13 +122,6 @@ class TestAllowListIsCaseSensitive:
             ), domain
         assert evaluate("ha_call_service", {"domain": "light"}, policy) == Verdict.ALLOW
 
-    def test_negated_selector_domain_is_not_satisfied_by_a_case_variant(self):
-        policy = _allow_one(
-            "args.selector.domain", "neq", "lock", tool="ha_bulk_control"
-        )
-        args = {"selector": {"domain": "LOCK"}, "action": "unlock"}
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.REQUIRE_APPROVAL
-
     def test_exact_case_is_approved(self):
         assert (
             evaluate("ha_call_service", _publish("home/bridge"), _allow(MQTT_PUBLISH))
@@ -145,7 +138,7 @@ class TestAllowListIsCaseSensitive:
 
 class TestAllowListWildcardIsUniversal:
     LIGHTS_ONLY = Rule(
-        tool_name="ha_bulk_control",
+        tool_name="ha_call_service",
         when=[
             Predicate(
                 path="args.operations.*.entity_id",
@@ -161,17 +154,17 @@ class TestAllowListWildcardIsUniversal:
     def test_every_target_listed_is_approved(self):
         policy = _allow(self.LIGHTS_ONLY)
         args = self._ops("light.a", "light.b")
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.ALLOW
+        assert evaluate("ha_call_service", args, policy) == Verdict.ALLOW
 
     def test_one_unlisted_target_needs_approval(self):
         policy = _allow(self.LIGHTS_ONLY)
         args = self._ops("light.a", "lock.front")
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.REQUIRE_APPROVAL
+        assert evaluate("ha_call_service", args, policy) == Verdict.REQUIRE_APPROVAL
 
     def test_empty_operations_list_needs_approval(self):
         policy = _allow(self.LIGHTS_ONLY)
         args: dict[str, Any] = {"operations": []}
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.REQUIRE_APPROVAL
+        assert evaluate("ha_call_service", args, policy) == Verdict.REQUIRE_APPROVAL
 
     def test_an_operation_without_the_field_needs_approval(self):
         # The unlock carries no ``parameters``; the brightness condition never
@@ -180,7 +173,7 @@ class TestAllowListWildcardIsUniversal:
             "args.operations.*.parameters.brightness",
             "lt",
             150,
-            tool="ha_bulk_control",
+            tool="ha_call_service",
         )
         args: dict[str, Any] = {
             "operations": [
@@ -192,15 +185,15 @@ class TestAllowListWildcardIsUniversal:
                 {"entity_id": "lock.front", "action": "unlock"},
             ]
         }
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.REQUIRE_APPROVAL
+        assert evaluate("ha_call_service", args, dim) == Verdict.REQUIRE_APPROVAL
         args["operations"][1]["parameters"] = {"brightness": 120}
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.ALLOW
+        assert evaluate("ha_call_service", args, dim) == Verdict.ALLOW
 
     def test_an_operation_with_an_empty_container_needs_approval(self):
         # ``parameters: {}`` holds nothing for the condition to examine, the
         # same as leaving ``parameters`` out.
         dim = _allow_one(
-            "args.operations.*.parameters.*", "lt", 150, tool="ha_bulk_control"
+            "args.operations.*.parameters.*", "lt", 150, tool="ha_call_service"
         )
         args: dict[str, Any] = {
             "operations": [
@@ -212,14 +205,14 @@ class TestAllowListWildcardIsUniversal:
                 {"entity_id": "lock.front", "action": "unlock", "parameters": {}},
             ]
         }
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.REQUIRE_APPROVAL
+        assert evaluate("ha_call_service", args, dim) == Verdict.REQUIRE_APPROVAL
         args["operations"][1]["parameters"] = {"brightness": 120}
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.ALLOW
+        assert evaluate("ha_call_service", args, dim) == Verdict.ALLOW
 
     def test_exists_needs_the_field_on_every_operation(self):
         has_params = _allow(
             Rule(
-                tool_name="ha_bulk_control",
+                tool_name="ha_call_service",
                 when=[Predicate(path="args.operations.*.parameters", op="exists")],
             )
         )
@@ -229,9 +222,9 @@ class TestAllowListWildcardIsUniversal:
                 {"entity_id": "lock.front", "action": "unlock"},
             ]
         }
-        assert evaluate("ha_bulk_control", args, has_params) == Verdict.REQUIRE_APPROVAL
+        assert evaluate("ha_call_service", args, has_params) == Verdict.REQUIRE_APPROVAL
         args["operations"][1]["parameters"] = {}
-        assert evaluate("ha_bulk_control", args, has_params) == Verdict.ALLOW
+        assert evaluate("ha_call_service", args, has_params) == Verdict.ALLOW
 
     def test_an_argument_without_the_field_needs_approval(self):
         # A dict fan-out: ``target`` names an area and no entity, so the rule
@@ -269,7 +262,7 @@ class TestAllowListWildcardIsUniversal:
         # A missing field ends only that branch outside allow mode: the other
         # operation still triggers the gate.
         gate_bright = Rule(
-            tool_name="ha_bulk_control",
+            tool_name="ha_call_service",
             when=[
                 Predicate(
                     path="args.operations.*.parameters.brightness", op="gt", value=200
@@ -287,13 +280,13 @@ class TestAllowListWildcardIsUniversal:
             ]
         }
         assert (
-            evaluate("ha_bulk_control", args, Policy(rules=[gate_bright]))
+            evaluate("ha_call_service", args, Policy(rules=[gate_bright]))
             == Verdict.REQUIRE_APPROVAL
         )
 
     def test_require_approval_list_keeps_any_semantics(self):
         gate_locks = Rule(
-            tool_name="ha_bulk_control",
+            tool_name="ha_call_service",
             when=[
                 Predicate(
                     path="args.operations.*.entity_id", op="in", value=["lock.front"]
@@ -302,7 +295,7 @@ class TestAllowListWildcardIsUniversal:
         )
         args = self._ops("light.a", "lock.front")
         assert (
-            evaluate("ha_bulk_control", args, Policy(rules=[gate_locks]))
+            evaluate("ha_call_service", args, Policy(rules=[gate_locks]))
             == Verdict.REQUIRE_APPROVAL
         )
 
@@ -439,41 +432,46 @@ class TestAllowListDispatch:
             Policy.model_validate({"rule_effect": "Allow"})
 
 
-class TestAllowListSelectorCalls:
-    """A selector resolves its targets inside the tool, after the gate."""
+class TestAllowListScopeTargetCalls:
+    """A scope target resolves its entities inside the tool, after the gate."""
 
-    SELECTOR_CALL: ClassVar[dict] = {"selector": {"domain": "light"}, "action": "on"}
+    SCOPE_CALL: ClassVar[dict] = {
+        "domain": "light",
+        "service": "turn_on",
+        "target": {"area_id": "salon"},
+    }
 
-    def test_operations_rule_cannot_approve_a_selector_call(self):
-        # ``args.*`` reaches the selector dict too, so ``exists`` holds for
-        # it; the rule still cannot see the targets the selector resolves to.
+    def test_operations_rule_cannot_approve_a_scope_target_call(self):
+        # ``args.*`` reaches the target dict too, so ``exists`` holds for
+        # it; the rule still cannot see the entities the area expands to.
         rule = Rule(
-            tool_name="ha_bulk_control",
+            tool_name="ha_call_service",
             when=[Predicate(path="args.*", op="exists")],
         )
         assert (
-            evaluate("ha_bulk_control", self.SELECTOR_CALL, _allow(rule))
+            evaluate("ha_call_service", self.SCOPE_CALL, _allow(rule))
             == Verdict.REQUIRE_APPROVAL
         )
 
-    def test_selector_field_rule_approves_a_selector_call(self):
+    def test_a_rule_the_target_leaves_alone_approves(self):
+        # The area does not change the domain, so this rule still says
+        # exactly what it means for every entity the call can reach.
         rule = Rule(
-            tool_name="ha_bulk_control",
-            when=[Predicate(path="args.selector.domain", op="eq", value="light")],
+            tool_name="ha_call_service",
+            when=[Predicate(path="args.domain", op="eq", value="light")],
         )
         assert (
-            evaluate("ha_bulk_control", self.SELECTOR_CALL, _allow(rule))
-            == Verdict.ALLOW
+            evaluate("ha_call_service", self.SCOPE_CALL, _allow(rule)) == Verdict.ALLOW
         )
 
-    def test_a_later_selector_field_rule_still_approves(self):
+    def test_a_later_domain_rule_still_approves(self):
         operations_rule = Rule(
-            tool_name="ha_bulk_control",
+            tool_name="ha_call_service",
             when=[Predicate(path="args.*", op="exists")],
         )
-        selector_rule = Rule(
-            tool_name="ha_bulk_control",
-            when=[Predicate(path="args.selector.domain", op="eq", value="light")],
+        domain_rule = Rule(
+            tool_name="ha_call_service",
+            when=[Predicate(path="args.domain", op="eq", value="light")],
         )
-        policy = _allow(operations_rule, selector_rule)
-        assert evaluate("ha_bulk_control", self.SELECTOR_CALL, policy) == Verdict.ALLOW
+        policy = _allow(operations_rule, domain_rule)
+        assert evaluate("ha_call_service", self.SCOPE_CALL, policy) == Verdict.ALLOW

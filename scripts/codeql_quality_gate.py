@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Parse a CodeQL SARIF file, report findings, and gate on them.
 
-CodeQL's Code Quality preview (the GitHub Settings → Security → Code quality
+CodeQL's Code Quality preview (the GitHub Settings â†’ Security â†’ Code quality
 page) is only available to Team/Enterprise Cloud org plans, so it cannot be
 enabled on this repo's free org. This script provides an equivalent gate by
 running the ``<language>-code-quality.qls`` suite via the CodeQL CLI in CI
@@ -36,7 +36,7 @@ PATHS_IGNORE: tuple[str, ...] = (
     # third-party custom components it seeds.
     "tests/initial_test_state/",
     # Vendored websockets (synced by scripts/vendor_websockets.py from the
-    # pin in src/ha_mcp/_vendor/requirements.txt) — upstream's code, not
+    # pin in src/ha_mcp/_vendor/requirements.txt) â€” upstream's code, not
     # ours. Scoped to the library subtree, NOT all of _vendor/, so our own
     # _vendor/__init__.py stays gated exactly as ruff lints it.
     "src/ha_mcp/_vendor/websockets/",
@@ -44,7 +44,7 @@ PATHS_IGNORE: tuple[str, ...] = (
     "src/ha_mcp/_vendor/fastmcp/",
     "src/ha_mcp/_vendor/mcp/",
     "src/ha_mcp/_vendor/mcp_types/",
-    # Vendored skills submodule — upstream's code, shipped as package data and
+    # Vendored skills submodule â€” upstream's code, shipped as package data and
     # excluded from ruff for the same reason.
     "src/ha_mcp/resources/skills-vendor/",
 )
@@ -52,8 +52,8 @@ PATHS_IGNORE: tuple[str, ...] = (
 # Per-finding allowlist for verified false positives and intentional patterns
 # that cannot be cleared without breaking or contorting correct code. Each entry
 # is (rule_id, path_fragment, message_substring, code_substring, reason). A
-# finding is suppressed only when rule/path/message all match and — when
-# ``code_substring`` is non-empty — the flagged line's own text in the checkout
+# finding is suppressed only when rule/path/message all match and â€” when
+# ``code_substring`` is non-empty â€” the flagged line's own text in the checkout
 # contains it ("" means no statement scoping). Keep this list tight and the
 # reason current. Suppressed findings are reported (not silently dropped). Scope
 # every entry to a specific file + message signature so a genuinely new finding
@@ -240,7 +240,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
         (
             "Cross-module use: util_helpers is the leaf module that owns the single "
             "_SERVICE_TO_STATE map, imported and read by tools_service.py (ha_call_service) "
-            "and device_control.py (ha_bulk_control) as the confirmation-state hint. "
+            "and device_control.py as the confirmation-state hint. "
             "CodeQL's single-file analysis misses the cross-module import, so the "
             "declaration looks dead."
         ),
@@ -324,7 +324,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
         (
             "Intentional: the stdio exit routing must see BaseExceptions (e.g. the "
             "re-raised CancelledError from the #1544 hard-stop path) so they leave "
-            "via force_exit — reaching interpreter finalization with the SDK's "
+            "via force_exit â€” reaching interpreter finalization with the SDK's "
             "stdin reader parked is the issue #2027 SIGABRT. The exception is "
             "logged before the forced exit."
         ),
@@ -347,7 +347,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
             "clean under that typing."
         ),
     ),
-    # NOTE: same PATH-WIDE caveat as the server.py entry above — re-audit if
+    # NOTE: same PATH-WIDE caveat as the server.py entry above â€” re-audit if
     # backup_snapshot.py grows genuinely mixed-returns functions.
     (
         "py/mixed-returns",
@@ -362,7 +362,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
             "confirms this file is clean under that typing."
         ),
     ),
-    # NOTE: same PATH-WIDE caveat as the server.py entry above — re-audit if
+    # NOTE: same PATH-WIDE caveat as the server.py entry above â€” re-audit if
     # provision.py grows genuinely mixed-returns functions.
     (
         "py/mixed-returns",
@@ -380,7 +380,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
     # ---- Security-suite entries (the workflow also gates the default
     # <language>-code-scanning suites; see codeql-quality.yml header). Entries
     # whose message substring is generic ("as clear text", "hashing algorithm")
-    # are PATH-WIDE for that rule+file — a future finding of the same rule in
+    # are PATH-WIDE for that rule+file â€” a future finding of the same rule in
     # the same file would be suppressed too. Accepted for the same reason as
     # the quality entries above: the files are small and each reason names the
     # exact intended pattern. Re-audit when one of these files grows.
@@ -440,7 +440,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
         (
             "Deliberate add-on startup log: prints the connect URL and legacy-OAuth "
             "credentials to the Supervisor add-on log (admin-only) as the user's "
-            "setup instructions — the add-on-side mirror of embedded_setup.py's "
+            "setup instructions â€” the add-on-side mirror of embedded_setup.py's "
             "admin-only connect log."
         ),
     ),
@@ -475,7 +475,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
         (
             "Deliberate: _log_settings_url prints the settings-UI URL (which "
             "includes the secret path) to the server's own startup log so the "
-            "operator can find the page. Startup log only — the path is never "
+            "operator can find the page. Startup log only â€” the path is never "
             "returned to MCP clients (advertise_prefix=False) and is redacted from "
             "ha_report_issue output."
         ),
@@ -568,7 +568,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
         "DCR_SECRET_FILE.write_bytes(new_secret)",
         (
             "Warned fallback (DCR signing key, stable twin of the dev entry above "
-            "— promoted in 3.0.0): load_or_create_dcr_secret writes via "
+            "â€” promoted in 3.0.0): load_or_create_dcr_secret writes via "
             "_atomic_write_0600 first; the flagged plain write only runs when the "
             "filesystem cannot honor 0600 and it logs a warning. Persisting the "
             "key is the feature (registered client_ids must survive restarts)."
@@ -618,7 +618,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
         "",
         (
             "Not password storage: same _oauth_route_fingerprint helper as "
-            "oauth_legacy.py — a SHA256 change-detection fingerprint of "
+            "oauth_legacy.py â€” a SHA256 change-detection fingerprint of "
             "machine-generated high-entropy credentials, not a stored password hash."
         ),
     ),
@@ -780,7 +780,7 @@ def classify(
 def render(findings: list[tuple[str, int, str, str]]) -> str:
     """Render a human-readable, grouped report of the findings."""
     if not findings:
-        return "No CodeQL code-quality findings. ✅"
+        return "No CodeQL code-quality findings. âœ…"
     by_rule: dict[str, list[tuple[str, int, str, str]]] = defaultdict(list)
     for f in findings:
         by_rule[f[2]].append(f)
@@ -817,7 +817,7 @@ def main(argv: list[str]) -> int:
     if suppressed:
         lines = [f"\nSuppressed (allowlisted false positives): {len(suppressed)}"]
         for file, line, rule_id, _msg, reason in suppressed:
-            lines.append(f"  {file}:{line}  {rule_id} — {reason}")
+            lines.append(f"  {file}:{line}  {rule_id} â€” {reason}")
         report += "\n".join(lines) + "\n"
     print(report)
 

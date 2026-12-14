@@ -642,10 +642,6 @@
     "Zones": "Zonas"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Controle em Massa",
-      "description": "Gerencie operações explícitas ou uma ação estrutural em massa determinística."
-    },
     "ha_call_event": {
       "title": "Chamar Evento",
       "description": "Execute um evento personalizado no barramento de eventos do Home Assistant."

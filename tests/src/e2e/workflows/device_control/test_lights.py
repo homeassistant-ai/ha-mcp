@@ -302,7 +302,7 @@ class TestDeviceControl:
 
         logger.info(f"🚀 Executing bulk operation on {len(bulk_operations)} lights...")
         bulk_result = await mcp_client.call_tool(
-            "ha_bulk_control", {"operations": bulk_operations, "parallel": True}
+            "ha_call_service", {"operations": bulk_operations, "parallel": True}
         )
 
         # Use the standard assertion utility for bulk operations

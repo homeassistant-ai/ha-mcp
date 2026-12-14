@@ -1214,7 +1214,8 @@ single-use requests below, where each fresh call gets its own. Only a request
 that is replaced by a new one is announced again, with the new token; the
 token from the previous event is dead by then.
 
-A selector-based `ha_bulk_control` request, and a `ha_config_set_scene`
+A `ha_call_service` request whose `target` names an area, floor, device or
+label, and a `ha_config_set_scene`
 request with `capture_devices`, is announced with `single_use: true` and
 **no** `expires_at`. It is bound to the one call that created it
 and is gone once that call stops waiting, which is well before the policy's

@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 # state (skipping a multi-phase service's intermediate states and attribute-only
 # noise) and short-circuits an idempotent no-op. ``.get(service)`` is ``None`` for
 # every service without a known primary state (``set_temperature`` /
-# ``set_fan_mode`` / …) — a ``None`` hint keeps today's any-first-event
+# ``set_fan_mode`` / â€¦) â€” a ``None`` hint keeps today's any-first-event
 # confirmation. Lives here (a low-level module both consumers already import from)
 # so the two write paths share one map with no import cycle. The legacy
 # WS-subscribe verifier (``tools_service._verify_state_change``) reads it too.
@@ -49,11 +49,11 @@ def is_single_entity_target(entity_id: str | None) -> bool:
     False for two shapes a not-found/unavailable lookup miss cannot settle
     anything about:
 
-    * A comma-separated multi-target list ("light.a,light.b") — a valid
+    * A comma-separated multi-target list ("light.a,light.b") â€” a valid
       service-call payload the single-entity ``/api/states/<id>`` endpoint
       has no syntax for, so its 404 on the literal joined string proves
       nothing about the individual targets.
-    * A Home Assistant magic broadcast target — ``ENTITY_MATCH_ALL`` ("all")
+    * A Home Assistant magic broadcast target â€” ``ENTITY_MATCH_ALL`` ("all")
       or ``ENTITY_MATCH_NONE`` ("none"), both defined in
       ``homeassistant/const.py`` and neither a literal entity in the state
       machine, so a states-endpoint miss for either is expected and proves
@@ -132,7 +132,7 @@ def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
     reports the whole reply only when the key is absent. The two disagree solely for a
     NON-DICT ``service_response`` (this helper hands back the envelope, the split hands
     back the value). Consumers here read component services that always answer with a
-    dict, so the divergence is unreachable — but do not "align" one to the other
+    dict, so the divergence is unreachable â€” but do not "align" one to the other
     without checking those ~20 call sites.
     """
     sr = result.get("service_response")
@@ -147,6 +147,11 @@ def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
 # alias of `remove` until 2027.9.
 BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "lovelace/config/save": "ha_config_set_dashboard",
+    # Removes a dashboard's stored config, every view and card in it.
+    # `lovelace/config/save` was already refused here; its delete twin
+    # restores the same state into a config the backup owns, so it needs
+    # the same refusal (#2632 review).
+    "lovelace/config/delete": "ha_config_set_dashboard",
     "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
     "lovelace/dashboards/create": "ha_config_set_dashboard",
     "lovelace/dashboards/delete": "ha_config_delete_dashboard",
@@ -420,7 +425,7 @@ def project_repair_fields(issue: dict[str, Any]) -> dict[str, Any]:
     return {k: issue[k] for k in _REPAIR_PROJECTION_FIELDS if k in issue}
 
 
-# Python logging numeric-level → canonical level name.
+# Python logging numeric-level â†’ canonical level name.
 # Mirrors the values in HA's LOGSEVERITY constant (components/logger/const.py).
 _LOG_LEVEL_NAMES: dict[int, str] = {
     0: "NOTSET",
@@ -437,7 +442,7 @@ def normalize_log_level(level: Any) -> str | None:
 
     Returns None if the value can't be recognized as a log level.
     """
-    if isinstance(level, bool):  # bool is an int subclass — reject explicitly
+    if isinstance(level, bool):  # bool is an int subclass â€” reject explicitly
         return None
     if isinstance(level, int):
         return _LOG_LEVEL_NAMES.get(level, f"LEVEL_{level}")
@@ -466,7 +471,7 @@ async def get_logger_levels(
     An empty map alone cannot say whether Home Assistant has no custom levels
     or whether nobody could ask, so a caller that passes ``warnings`` gets a
     line on failure and can report UNKNOWN instead of claiming DEFAULT (#1947).
-    Programming errors are not suppressed — they surface as bugs during
+    Programming errors are not suppressed â€” they surface as bugs during
     development/CI.
     """
     try:

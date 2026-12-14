@@ -85,24 +85,6 @@ async def test_direct_dispatch_blocks_every_mode(
     assert_core_untouched(hass, calls)
 
 
-async def test_bulk_control_direct_dispatch_is_blocked(
-    hass: HomeAssistant,
-    monkeypatch: pytest.MonkeyPatch,
-    service_tools: ServiceTools,
-):
-    """The old name carries the same guard, not only the hidden catalog."""
-    calls = async_capture_events(hass, EVENT_CALL_SERVICE)
-    monkeypatch.setattr(get_global_settings(), "read_only_mode", True)
-    with pytest.raises(ToolError) as exc:
-        await service_tools.ha_bulk_control(
-            operations=[{"entity_id": "light.kitchen", "action": "off"}]
-        )
-    body = json.loads(str(exc.value))
-    assert body["error"]["code"] == "READ_ONLY_MODE"
-    assert body["tool_name"] == "ha_bulk_control"
-    assert_core_untouched(hass, calls)
-
-
 async def test_direct_dispatch_observes_live_toggle(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, service_tools: ServiceTools
 ):

@@ -611,10 +611,6 @@
     "policies.operations.clear_pin": "Odebrat PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Hromadné ovládání",
-      "description": "Spravujte explicitní operace nebo jednu deterministickou strukturální hromadnou akce."
-    },
     "ha_call_event": {
       "title": "Vyvolat událost",
       "description": "Spustit vlastní událost na sběrnici událostí Home Assistant."

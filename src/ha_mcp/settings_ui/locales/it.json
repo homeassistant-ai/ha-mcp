@@ -642,10 +642,6 @@
     "Zones": "Zone"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Controllo in blocco",
-      "description": "Gestisci operazioni esplicite o un'azione di gruppo strutturale deterministica."
-    },
     "ha_call_event": {
       "title": "Invia un evento",
       "description": "Esegue un evento personalizzato sul bus degli eventi di Home Assistant."

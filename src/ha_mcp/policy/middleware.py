@@ -23,7 +23,6 @@ from ..tool_dispatch import CALL_PROXY_META_TOOLS, is_approval_management_call
 from ..tools.helpers import raise_tool_error, safe_progress
 from .approval_queue import ApprovalQueue, PendingApproval, compute_args_hash
 from .evaluator import (
-    FOLDED_TOOLS,
     Verdict,
     evaluate,
     find_matching_rule,
@@ -61,12 +60,7 @@ async def _declared_arguments(
     if policy.rule_effect != "require_approval":
         return None  # only a require-approval list reads it
     ctx = getattr(context, "fastmcp_context", None)
-    # A rule left on a folded tool (``FOLDED_TOOLS``) is read against this call
-    # too, so its undeclared arguments have to be known here as well.
-    if ctx is None or not any(
-        rule.tool_name == name or FOLDED_TOOLS.get(rule.tool_name) == name
-        for rule in policy.rules
-    ):
+    if ctx is None or not any(rule.tool_name == name for rule in policy.rules):
         return None
     try:
         tool = await ctx.fastmcp.get_tool(name)
@@ -159,10 +153,10 @@ class PolicyMiddleware(Middleware):
         # through (under an allow list it would gate an approved call).
         name = current_tool_name(context.message.name)
         # Normalize stringified JSON containers (a client like Claude Desktop
-        # stdio can send a nested parameter, e.g. `selector`, as a JSON
+        # stdio can send a nested parameter, e.g. `target`, as a JSON
         # string rather than an object) before any evaluation/hashing below
         # — the tool's own Pydantic coercion happens only later, inside
-        # call_next, which is too late for a predicate path or the selector
+        # call_next, which is too late for a predicate path or the target
         # fail-safe to see the real structure. This only affects the local
         # copy used for gating; `context` itself is untouched, so the actual
         # tool call still receives the client's original wire shape.
@@ -171,8 +165,8 @@ class PolicyMiddleware(Middleware):
         except RecursionError:
             # Fail-closed for the same reason the corrupt-policy branch
             # above is: silently evaluating (and hashing) unnormalized args
-            # would let a rule scoped to a nested selector-inspectable field
-            # (e.g. args.selector.domain) never match, and the call would
+            # would let a rule scoped to a nested target-inspectable field
+            # (e.g. args.target.area_id) never match, and the call would
             # ALLOW. Reachable only via genuinely deep real nesting in the
             # caller's own args (a stringified container decoding into deep
             # nesting cannot reach this -- see the docstring), so this is
@@ -223,7 +217,7 @@ class PolicyMiddleware(Middleware):
     ) -> Any:
         """Wait on one approval, returning a continuation only while it is pending."""
         rule = find_matching_rule(name, args, policy, declared)
-        # A capture_devices scene call is single-use like a selector call: its
+        # A capture_devices scene call is single-use like a scope target: its
         # device entities are read inside the tool, after this gate. A
         # capture_entities call names its entities, and the states it captures
         # are as unseen by the first approval as by a remembered one.
@@ -659,7 +653,7 @@ class PolicyMiddleware(Middleware):
         sees one approval row. Sharing the row is safe; sharing the
         *decision* is not, which is what ``_claim_approval`` enforces.
 
-        Dynamic calls (selector, scene device capture) must NOT share a
+        Dynamic calls (a scope target, scene device capture) must NOT share a
         pending entry at all: two concurrent identical calls can still
         resolve to different (or overlapping) target sets by the time each
         one dispatches, so folding them onto one approval would let a single

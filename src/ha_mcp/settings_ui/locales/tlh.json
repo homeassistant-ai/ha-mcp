@@ -689,10 +689,6 @@
       "title": "nej",
       "description": "pong, mIch, Daq je lo'taHvIS Dolmey nej; automation/script/scene/helper/dashboard qoD je nej."
     },
-    "ha_bulk_control": {
-      "title": "janmey law' SeH",
-      "description": "ghom mIwmey 'ej WebSocket-Daq Dotlhmey tlha'taHvIS janmey law' SeH."
-    },
     "ha_call_event": {
       "title": "wanI' rI'",
       "description": "Home Assistant wanI' HeDaq wanI' choHlu'bogh ta'."
