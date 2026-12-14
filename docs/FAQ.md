@@ -1269,9 +1269,11 @@ Without the condition, an agent could run the script itself and approve its
 own request without ever knowing the PIN. `YOUR_USER_ID` is the ID of your
 own Home Assistant user (Settings > People > Users, with advanced mode on).
 The check only tells you and the agent apart when the server signs in as
-another user: the app (add-on) and the embedded integration do; give a
-standalone server a token of its own user, and expect no protection from a
-client that signs in to Home Assistant as you.
+another user than yours. The app (add-on) does. The embedded integration does
+when it runs on the account its setup asks you to create for it, but not on a
+token of your own pasted instead; give a standalone server a token of its own
+user too. It gives no protection when the server, or a client, signs in to
+Home Assistant as you.
 
 To answer from the phone without opening Home Assistant, give the
 notification Approve and Deny buttons. The first automation shows the
@@ -1334,12 +1336,15 @@ that make those calls ask you first, set up for your own script and
 automation:
 
 - `ha_call_event` when `event_type` equals `ha_mcp_approval_response`;
-- `ha_config_get_automation` and `ha_get_automation_traces` when
-  `entity_id` is one of the automation's entity ID and its ID (the number in
-  its editor URL), since either one reaches it;
-- `ha_config_get_script` when `script_id`, and `ha_get_automation_traces`
-  when `entity_id`, is one of the script's entity ID and its ID (the part
-  after `script.`).
+- `ha_config_get_automation` when `entity_id` is one of the automation's
+  entity ID and its ID (the number in its editor URL), since either one
+  reaches it;
+- `ha_config_get_script` when `script_id` is one of the script's entity ID
+  and its ID (the part after `script.`);
+- `ha_get_automation_traces`, as three conditions: `entity_id` is one of
+  those four, `item_id` is one of the two IDs, and `context_id` is present.
+  The tool also finds a trace by `domain` and `item_id`, or by the context
+  of its run, so a rule on `entity_id` alone leaves those open.
 
 A rule covers only the tool it names, so another tool that can fire an event
 or read a configuration is not covered by it (see the note above the rules
