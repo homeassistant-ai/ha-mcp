@@ -8,7 +8,6 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from functools import partial
 from typing import Any, NoReturn, cast
 from urllib.parse import quote
 
@@ -54,6 +53,7 @@ from .models import ErrorLogPage
 from .service_identifiers import service_rest_path
 from .supervisor_client import make_supervisor_httpx_client
 from .transport_errors import is_ssl_error, redirect_refusal
+from .websocket_log import frame_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -1802,10 +1802,10 @@ class HomeAssistantClient:
             if message.get("type") == "render_template":
                 return await self._handle_render_template(ws_client, message)
             fields = message.copy()
-            collect = partial(ws_client.send_command_collecting, listen=listen or 0)
-            send = ws_client.send_command if listen is None else collect
-            result: dict[str, Any] = await send(fields.pop("type"), **fields)
-            return result
+            command: str = fields.pop("type")
+            if listen is None:
+                return await ws_client.send_command(command, **fields)
+            return await ws_client.send_command_collecting(command, listen, **fields)
         except _NO_ANSWER_ERRORS as e:
             # One error channel for "no answer came back" (#1947): the caller
             # decides the policy. A raw close during send can carry the same
@@ -1824,7 +1824,7 @@ class HomeAssistantClient:
             # (issue #1889 took a live reproduction to attribute).
             logger.log(
                 logging.DEBUG if code in expected_error_codes else logging.ERROR,
-                f"WebSocket message failed ({message.get('type')}): {e}",
+                f"WebSocket message failed {frame_for_log(message)}: {code or error_str}",
             )
             # Preserve HA's structured error code (e.g. ``not_found``) so callers
             # can distinguish HA's authoritative verdict from a transient failure
@@ -1867,7 +1867,7 @@ class HomeAssistantClient:
         try:
             sub_id, queue = await ws_client.subscribe_command(
                 "render_template",
-                wait_timeout=template_timeout + RENDER_VERDICT_GRACE_S,
+                _wait_timeout=template_timeout + RENDER_VERDICT_GRACE_S,
                 **params,
             )
         except HomeAssistantCommandError as e:

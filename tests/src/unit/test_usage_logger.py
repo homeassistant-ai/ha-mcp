@@ -564,15 +564,6 @@ class TestParameterRedaction:
         data = {"status_code": 500, "cache_key": "abc"}
         assert await reported(data) == data
 
-    async def test_assist_sentence_redacted(self, reported: Reported) -> None:
-        """ha_manage_pipeline(action='process') carries user speech, which
-        ha_report_issue would otherwise publish verbatim."""
-        logged = await reported(
-            {"action": "process", "sentence": "unlock the front door for Alex"}
-        )
-        assert _shown(logged, "front door") == []
-        assert logged["action"] == "process"
-
     async def test_a_settings_file_is_left_out(self, reported: Reported) -> None:
         """An in-process server's export carries its secret path and signing keys
         under names the key match does not know."""

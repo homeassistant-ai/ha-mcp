@@ -1,5 +1,5 @@
 """``send_command`` and ``send_command_collecting`` against Core's
-``websocket_api``.
+``websocket_api``, plus the never-sent guards of the subscribing commands.
 
 Core's answer, rejection or silence reaches the caller as what it is, and a
 caller that goes away leaves nothing registered behind it.
@@ -95,9 +95,7 @@ async def test_collected_events_come_back_and_cores_subscription_is_released(
     async with connected_ws(core_client) as client:
         with registered() as seen:
             command = asyncio.create_task(
-                client.send_command_collecting(
-                    "subscribe_events", listen=1, event_type=EVENT
-                )
+                client.send_command_collecting("subscribe_events", 1, event_type=EVENT)
             )
             await until(lambda: subscribed(hass) == 1)
             for n in range(MAX_COLLECTED_EVENTS + 1):
@@ -120,9 +118,7 @@ async def test_a_dropped_connection_ends_the_listen_window_with_the_events_so_fa
     and the release, impossible now, is reported as unconfirmed."""
     async with connected_ws(core_client) as client:
         command = asyncio.create_task(
-            client.send_command_collecting(
-                "subscribe_events", listen=30, event_type=EVENT
-            )
+            client.send_command_collecting("subscribe_events", 30, event_type=EVENT)
         )
         await until(lambda: subscribed(hass) == 1)
         hass.bus.async_fire(EVENT, {"n": 0})
@@ -149,7 +145,7 @@ async def test_a_release_without_an_answer_is_tried_again(
         with received(hass, "unsubscribe_events") as core:
             async with unanswered(hass, "unsubscribe_events", monkeypatch):
                 out = await client.send_command_collecting(
-                    "subscribe_events", listen=0, event_type=EVENT
+                    "subscribe_events", 0, event_type=EVENT
                 )
             await until(lambda: subscribed(hass) == 0)
 
@@ -167,7 +163,7 @@ async def test_a_command_holding_no_subscription_says_so(
     core_client: HomeAssistantClient,
 ) -> None:
     async with connected_ws(core_client) as client:
-        out = await client.send_command_collecting("get_config", listen=0)
+        out = await client.send_command_collecting("get_config", 0)
 
     assert out["success"] is True
     assert (out["events"], out["held_subscription"]) == ([], False)
@@ -186,7 +182,7 @@ async def test_a_collecting_command_cancelled_in_its_send_releases_cores_subscri
             with stalled_send(client) as written:
                 command = asyncio.create_task(
                     client.send_command_collecting(
-                        "subscribe_events", listen=0, event_type=EVENT
+                        "subscribe_events", 0, event_type=EVENT
                     )
                 )
                 await written.wait()
@@ -212,7 +208,7 @@ async def test_a_collecting_command_cancelled_awaiting_its_answer_releases_at_on
             with answers_unread(client):
                 command = asyncio.create_task(
                     client.send_command_collecting(
-                        "subscribe_events", listen=0, event_type=EVENT
+                        "subscribe_events", 0, event_type=EVENT
                     )
                 )
                 await until(lambda: subscribed(hass) == 1)
@@ -238,7 +234,7 @@ async def test_a_collecting_command_left_unanswered_releases_on_a_late_answer(
         async with connected_ws(core_client) as client:
             with registered() as seen:
                 send = client.send_command_collecting(
-                    "execute_script", listen=0, sequence=HELD_SCRIPT, _wait_timeout=0.05
+                    "execute_script", 0, sequence=HELD_SCRIPT, _wait_timeout=0.05
                 )
                 if unanswered == "timed_out":
                     with pytest.raises(HomeAssistantCommandTimeout):
@@ -277,7 +273,7 @@ async def test_a_late_failure_of_an_unanswered_command_is_logged(
             with pytest.raises(HomeAssistantCommandTimeout):
                 await client.send_command_collecting(
                     "execute_script",
-                    listen=0,
+                    0,
                     sequence=[*HELD_SCRIPT, {"action": "no_such.action"}],
                     _wait_timeout=0.05,
                 )
@@ -288,6 +284,26 @@ async def test_a_late_failure_of_an_unanswered_command_is_logged(
         assert client_log(caplog, "Late answer to execute_script") == [logging.WARNING]
     finally:
         await open_gate(hass)
+
+
+async def test_a_late_refusal_is_logged_without_the_refused_value(
+    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The value can be a secret, and this line shows at the default log level."""
+    async with connected_ws(core_client) as client:
+        with answers_unread(client), pytest.raises(HomeAssistantCommandTimeout):
+            await client.send_command_collecting(
+                "subscribe_events", 0, event_type=8642975, _wait_timeout=0.05
+            )
+        assert await client.ping() is True
+
+    (late,) = [
+        record.getMessage()
+        for record in caplog.records
+        if "Late answer to subscribe_events" in record.getMessage()
+    ]
+    assert "'error_code': 'invalid_format'" in late
+    assert "8642975" not in late
 
 
 async def test_a_failed_send_raises_the_original_error_not_never_sent(
@@ -323,7 +339,33 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
     with pytest.raises(HomeAssistantCommandNotSent):
         await client.send_command("ping")
     with pytest.raises(HomeAssistantCommandNotSent):
-        await client.send_command_collecting("ping", listen=0)
+        await client.send_command_collecting("ping", 0)
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.subscribe_command("ping")
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.subscribe_events("state_changed")
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        "send_command",
+        "subscribe_command",
+        "subscribe_events",
+    ],
+)
+async def test_a_command_left_without_a_socket_is_never_sent(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch, send: str
+) -> None:
+    """The readiness check passed, but a disconnect took the socket while the
+    command waited to send: nothing went out, and nothing is left registered
+    to keep the connection out of the pool's eviction."""
+    async with connected_ws(core_client) as client:
+        with monkeypatch.context() as gone:
+            gone.setattr(client, "websocket", None)
+            with pytest.raises(HomeAssistantCommandNotSent):
+                await getattr(client, send)("ping")
+        assert not client.in_use
 
 
 async def test_an_explicit_wait_replaces_the_default(
@@ -351,17 +393,26 @@ async def test_a_command_without_a_wait_gives_up_at_the_default(
             await client.send_command("ping")
 
 
-async def test_a_command_field_named_wait_timeout_is_sent(
-    core_client: HomeAssistantClient,
+@pytest.mark.parametrize(
+    ("method", "options"),
+    [
+        ("send_command", ()),
+        ("send_command_collecting", (0,)),
+        ("subscribe_command", ()),
+    ],
+)
+@pytest.mark.parametrize("field", ["command_type", "listen", "wait_timeout", "self"])
+async def test_a_command_field_named_like_a_client_option_is_sent(
+    core_client: HomeAssistantClient, method: str, options: tuple[int, ...], field: str
 ) -> None:
     """Only the underscored control keyword is the client's; Core refuses the
     field here, which shows it arrived."""
     async with connected_ws(core_client) as client:
         with pytest.raises(HomeAssistantCommandError) as exc:
-            await client.send_command("ping", wait_timeout=99)
+            await getattr(client, method)("ping", *options, **{field: 99})
 
     assert exc.value.code == "invalid_format"
-    assert "'wait_timeout': 99" in str(exc.value)
+    assert f"'{field}': 99" in str(exc.value)
 
 
 async def test_dropping_a_failed_future_retrieves_its_exception() -> None:

@@ -35,6 +35,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
@@ -174,11 +175,51 @@ def _energy_write(args: dict[str, Any]) -> str | None:
     return f"mode={mode!r}"
 
 
-def _pipeline_write(args: dict[str, Any]) -> str | None:
-    action = args.get("action")
-    if action in ("list", "get"):
+# ha_manage_pipeline commands that only read. Everything else is blocked as a
+# write: a run or a processed sentence acts on what it matches,
+# assist_pipeline/device/capture records a satellite's audio, cloud/status and
+# cloud/webrtc/ice_servers answer with credentials, and cloud/subscription also
+# raises or clears a repair issue. Reading a chat log only restarts the minutes
+# Core keeps that conversation in memory.
+PIPELINE_READS = frozenset(
+    {
+        "assist_pipeline/pipeline/list",
+        "assist_pipeline/pipeline/get",
+        "assist_pipeline/pipeline/subscribe",
+        "assist_pipeline/language/list",
+        "assist_pipeline/pipeline_debug/list",
+        "assist_pipeline/pipeline_debug/get",
+        "assist_pipeline/device/list",
+        "assist_satellite/get_configuration",
+        "conversation/agent/list",
+        "conversation/agent/homeassistant/debug",
+        "conversation/agent/homeassistant/language_scores",
+        "conversation/sentences/list",
+        "conversation/chat_log/subscribe",
+        "conversation/chat_log/subscribe_index",
+        "stt/engine/list",
+        "tts/engine/list",
+        "tts/engine/get",
+        "tts/engine/voices",
+        "wake_word/info",
+        "timer_list/item/list",
+        "timer_list/item/subscribe",
+        "wyoming/info",
+        "cloud/alexa/entities",
+        "cloud/alexa/entities/get",
+        "cloud/google_assistant/entities",
+        "cloud/google_assistant/entities/get",
+        "cloud/tts/info",
+    }
+)
+
+
+def _command_write(args: dict[str, Any], reads: frozenset[str]) -> str | None:
+    """The write a ``command`` tool call makes; the listing (no command) reads."""
+    command = args.get("command")
+    if command is None or (isinstance(command, str) and command in reads):
         return None
-    return f"action={action!r}"
+    return f"command={command!r}"
 
 
 def _security_policy_write(args: dict[str, Any]) -> str | None:
@@ -307,11 +348,8 @@ RADIO_READS = frozenset(
 )
 
 
-def _radio_write(args: dict[str, Any]) -> str | None:
-    command = args.get("command")
-    if command is None or (isinstance(command, str) and command in RADIO_READS):
-        return None
-    return f"command={command!r}"
+#: Integration commands that only read, so one that got no answer changed nothing.
+WS_READS = RADIO_READS | PIPELINE_READS
 
 
 # Mixed read/write tools whose read surface has no pure-read duplicate
@@ -358,15 +396,16 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
         "previews (mode='set', dry_run=true)",
     ),
     "ha_manage_pipeline": ReadOnlyExemption(
-        _pipeline_write,
-        "listing and inspecting pipelines (action='list' or 'get')",
+        partial(_command_write, reads=PIPELINE_READS),
+        "listing Assist's commands (no command) and its read commands, such as "
+        "'assist_pipeline/pipeline/list'",
     ),
     "ha_manage_custom_tool": ReadOnlyExemption(
         _custom_tool_write,
         "listing saved tools (list_saved=True)",
     ),
     "ha_manage_radio": ReadOnlyExemption(
-        _radio_write,
+        partial(_command_write, reads=RADIO_READS),
         "listing the radio's commands, services and entries (no command) "
         "and its read commands, among them Z-Wave node and network status, metadata, "
         "parameter reads, statistics streams and zwave_js.ping, ZHA device, "

@@ -659,15 +659,17 @@ def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
     ``service_validation_error`` and ``not_supported`` (e.g. ``todo/item/move``
     on a list without reordering) refuse the caller's input; ``not_found`` and
     every ``<what>_not_found`` (Matter's ``node_not_found``) mark an item Core does
-    not hold (e.g. a YAML-configured helper); ``unauthorized``
-    is Core refusing the token's user, e.g. an admin-only command on a non-admin
-    token."""
+    not hold (e.g. a YAML-configured helper); ``unauthorized`` is Core refusing
+    the token's user, e.g. an admin-only command on a non-admin token. Assist
+    pipeline runs spell their codes with hyphens (``pipeline-not-found``),
+    read the same way."""
     code = result.get("error_code")
-    if code in ("service_validation_error", "not_supported") or (
-        isinstance(code, str) and code.startswith("invalid_")
+    code = code.replace("-", "_") if isinstance(code, str) else ""
+    if code in ("service_validation_error", "not_supported") or code.startswith(
+        "invalid_"
     ):
         return ErrorCode.VALIDATION_INVALID_PARAMETER
-    if code == "not_found" or (isinstance(code, str) and code.endswith("_not_found")):
+    if code == "not_found" or code.endswith("_not_found"):
         return ErrorCode.RESOURCE_NOT_FOUND
     if code == "unauthorized":
         return ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS

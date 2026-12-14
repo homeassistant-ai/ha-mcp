@@ -20,6 +20,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import re
 import time
 from collections.abc import AsyncIterator
@@ -75,6 +76,21 @@ class TestTheRoute:
             == f"ingress_session={core_route.supervisor.sessions[0]}"
         )
         assert "Authorization" not in seen.headers
+
+    async def test_debug_logging_everywhere_keeps_the_session_out_of_the_log(
+        self, core_route: Route, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """``LOG_LEVEL=DEBUG`` sets the root logger, which the vendored websockets
+        client would follow, logging its handshake headers with the session."""
+        caplog.set_level(logging.DEBUG)
+
+        result = await _collect(core_route, "hello")
+
+        assert result["messages"] == ["hello"]
+        # Core runs in this process too; its own log is Home Assistant's to configure.
+        ours = [r for r in caplog.records if not r.name.startswith("homeassistant")]
+        session = core_route.supervisor.sessions[0]
+        assert session not in "\n".join(record.getMessage() for record in ours)
 
     async def test_inside_the_app_the_component_carries_it_through_cores_ingress(
         self, bridge_route: Route

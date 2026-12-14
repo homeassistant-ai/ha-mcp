@@ -29,7 +29,7 @@ async def test_the_debug_log_names_frames_and_holds_nothing_they_carry(
 ) -> None:
     """The debug log is what users attach to issues. The approval PIN (#2502)
     still has to reach its handler, and a camera's state carries its token. A
-    field named ``error`` need not hold Core's error object."""
+    command's own field can share its name with one the log shows."""
     hass.states.async_set("camera.door", "idle", {"access_token": "c0ffee"})
     caplog.set_level(logging.DEBUG, logger=WS_LOGGER)
     seen: list[dict[str, Any]] = []
@@ -46,18 +46,33 @@ async def test_the_debug_log_names_frames_and_holds_nothing_they_carry(
         await until(lambda: bool(seen))
         reply = await client.send_command("get_states")
         with pytest.raises(HomeAssistantCommandError, match="2468"):
-            await client.send_command("get_states", error="2468")
+            await client.send_command(
+                "get_states",
+                success="2468",
+                domain="2468",
+                service="2468",
+                error={"code": "2468"},
+            )
+        with pytest.raises(HomeAssistantCommandError, match="not found"):
+            await client.send_command(
+                "call_service",
+                domain="lock",
+                service="open",
+                service_data={"code": "2468"},
+                target={"entity_id": "camera.door"},
+            )
 
     assert seen[0]["data"] == {"pin": "2468"}
     assert reply["result"][0]["attributes"]["access_token"] == "c0ffee"
     logged = "\n".join(r.getMessage() for r in caplog.records if r.name == WS_LOGGER)
     for line in (
-        "WebSocket sending: type=fire_event id=",
-        "WebSocket received: type=event id=",
-        "error=invalid_format",
+        r"sending: {'id': \d+, 'type': 'fire_event'}",
+        r"received: {'id': \d+, 'type': 'event'}",
+        r"received: {'id': \d+, 'type': 'result'}",
+        r"received: .*'error_code': 'invalid_format'",
+        r"sending: .*'type': 'call_service', 'domain': 'lock', 'service': 'open'}",
     ):
-        assert line in logged
-    assert re.search(r"received: type=result id=\d", logged)
+        assert re.search(line, logged)
     for carried in ("2468", "c0ffee", "camera.door", APPROVAL):
         assert carried not in logged
 
@@ -72,7 +87,7 @@ async def test_the_servers_own_token_stays_out_of_every_debug_log(
     async with connected_ws(core_client) as client:
         await client.send_command("ping")
 
-    assert "type=ping" in caplog.text
+    assert re.search(r"sending: {'id': \d+, 'type': 'ping'}", caplog.text)
     # The library cuts a frame it prints, so a piece of the token counts.
     assert core_client.token[:30] not in caplog.text
 

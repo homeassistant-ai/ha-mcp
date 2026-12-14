@@ -1188,7 +1188,7 @@ class DeviceControlTools:
           entity_ids are not all distinct (the component's per-entity waiter cannot
           confirm a repeated entity), an ``unknown_command`` (caps invalidated), a
           connection-ESTABLISHMENT failure, a ``HomeAssistantCommandNotSent`` (the
-          frame provably never left the process — the send_command readiness guard),
+          frame provably never left the process — a readiness guard or no socket),
           or a command-ERROR response. A command error is pre-dispatch because the
           batch's all-guards-first pass (D1 / ServiceNotFound) raises before ANY
           ``async_call`` AND the component's post-dispatch assembly is TOTAL (never
@@ -1231,8 +1231,8 @@ class DeviceControlTools:
             component_failed(WS_BULK_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         # Exception TYPE marks the send boundary: ``HomeAssistantCommandNotSent`` (the
-        # readiness guard) is pre-send → the component's failure (legacy only with
-        # ``legacy_component_fallback`` on). A
+        # readiness guard or no socket at send time) is pre-send → the component's
+        # failure (legacy only with ``legacy_component_fallback`` on). A
         # command-ERROR response (the D1 / ServiceNotFound guards raise before any
         # async_call) is the component's answer: the batch's error. A response-wait
         # TIMEOUT, a send() that raised or a post-send drop is AMBIGUOUS for the WHOLE

@@ -24,7 +24,6 @@ from pytest_homeassistant.common import async_fire_time_changed
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandError,
-    HomeAssistantConnectionError,
 )
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
@@ -91,16 +90,6 @@ async def test_cores_refusal_raises_with_its_reason(
 
     assert str(exc.value) == "subscribe_events failed: Unauthorized"
     assert exc.value.code == "unauthorized"
-
-
-async def test_subscribing_on_a_closed_socket_raises_a_connection_error(
-    core_client: HomeAssistantClient,
-) -> None:
-    async with connected_ws(core_client) as client:
-        pass
-
-    with pytest.raises(HomeAssistantConnectionError):
-        await client.subscribe_events(EVENT)
 
 
 async def test_an_unanswered_subscribe_gives_up_and_leaves_no_pending_future(
