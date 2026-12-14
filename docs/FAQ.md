@@ -1251,6 +1251,8 @@ script:
       decision:
         description: approve or deny
     sequence:
+      - condition: template
+        value_template: "{{ context.user_id == 'YOUR_USER_ID' }}"
       - event: ha_mcp_approval_response
         event_data:
           token: "{{ token }}"
@@ -1258,16 +1260,27 @@ script:
           pin: !secret ha_mcp_approval_pin
 ```
 
-Call that script from whatever answers for you (a notification action, a
-dashboard button, Developer Tools), passing the token the request event
-carried. Keep the PIN in `secrets.yaml`, not inline. The server does not
-care how the event was fired, which is exactly the limitation below.
+Run that script from a dashboard button or Developer Tools, passing the
+token the request event carried. Keep the PIN in `secrets.yaml`, not inline.
+The server does not care how the event was fired, which is exactly the
+limitation below.
 
-To approve from the phone without opening Home Assistant, give the
+Whatever fires the response holds the PIN, so it has to check who asked.
+Without the condition, an agent could run the script itself and approve its
+own request without ever knowing the PIN. `YOUR_USER_ID` is the ID of your
+own Home Assistant user (Settings > People > Users, with advanced mode on).
+The check only tells you and the agent apart when the server signs in as
+another user: the app (add-on) and the embedded integration do; give a
+standalone server a token of its own user, and expect no protection from a
+client that signs in to Home Assistant as you.
+
+To answer from the phone without opening Home Assistant, give the
 notification Approve and Deny buttons. The first automation shows the
 request: its tool, its arguments and when it expires. The second answers it
-when a button is pressed. The token goes in the button's action, so a button
-can only answer the request it came with:
+when you press a button. The Companion app reports the press as the user it
+is signed in as, so the trigger's `context` takes only your own presses, and
+the token in the button's action means a button answers only the request it
+came with:
 
 ```yaml
 automation:
@@ -1293,15 +1306,18 @@ automation:
     triggers:
       - trigger: event
         event_type: mobile_app_notification_action
+        context:
+          user_id: YOUR_USER_ID
     conditions:
       - condition: template
         value_template: "{{ trigger.event.data.action.startswith('HA_MCP_') }}"
     actions:
-      - action: script.answer_ha_mcp_request
-        data:
+      - event: ha_mcp_approval_response
+        event_data:
           # HA_MCP_<DECISION>_<token>; the token itself may contain "_".
           token: "{{ trigger.event.data.action.split('_', 3)[3] }}"
           decision: "{{ trigger.event.data.action.split('_', 3)[2] | lower }}"
+          pin: !secret ha_mcp_approval_pin
 ```
 
 The arguments in the message are capped like the event's (see above), so a
