@@ -108,7 +108,7 @@ jobs:
           fi
 
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
+        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         with:
           # Repository config is discovered normally. Loading renovate.json as
           # global config too duplicates its managers and dashboard entries.
