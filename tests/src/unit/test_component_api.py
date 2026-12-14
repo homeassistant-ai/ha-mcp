@@ -25,7 +25,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.core_config import Config
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry, MockUser
-from websockets.exceptions import ConnectionClosedError
 
 from custom_components.ha_mcp_tools import websocket_api as component_commands
 from custom_components.ha_mcp_tools import yaml_rt
@@ -44,6 +43,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.server.auth import AccessToken
 from ha_mcp._vendor.mcp.server.auth.middleware.auth_context import auth_context_var
 from ha_mcp._vendor.mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from ha_mcp._vendor.websockets.exceptions import ConnectionClosedError
 from ha_mcp.client.rest_client import (
     HomeAssistantAuthError,
     HomeAssistantClient,

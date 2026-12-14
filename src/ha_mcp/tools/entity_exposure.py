@@ -15,7 +15,6 @@ from typing import Any
 from ..client.rest_client import (
     _NO_ANSWER_ERRORS,
     HomeAssistantCommandError,
-    HomeAssistantConnectionError,
     HomeAssistantError,
 )
 from ..client.websocket_client import get_websocket_client
@@ -103,13 +102,13 @@ async def read_exposure(
     a caller needs no second ha_search to name an exposed entity. Otherwise
     reads Core's list, with no ``entity_info``, and the warning says why: no
     component answered (install it), or the legacy fallback was selected.
-    A lost connection also affects Core's list, so do not retry it there.
+    If discovery gets no answer, do not retry on the same connection.
     """
     # Strict, so a refused or failed probe is not taken for no component.
     try:
         caps = await get_component_caps(client, strict=True)
     except ComponentDiscoveryError as exc:
-        if isinstance(exc.__cause__, HomeAssistantConnectionError):
+        if isinstance(exc.__cause__, _NO_ANSWER_ERRORS):
             raise
         warning = component_unasked_warning(exc, _WITHOUT_ENTITY_INFO)
     else:
