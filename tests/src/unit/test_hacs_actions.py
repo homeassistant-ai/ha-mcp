@@ -604,6 +604,7 @@ class TestRepositorySettings:
         assert (await _row(socket, STORE_ONLY_ID))["new"] is False
         assert result["success"] is True
         assert result["data"]["repository_id"] == STORE_ONLY_ID
+        assert result["warnings"][0].startswith("The call completed")
         assert "60 seconds" in result["warnings"][0]
 
     async def test_clear_new_clears_whole_categories(
