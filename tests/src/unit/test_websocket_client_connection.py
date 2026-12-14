@@ -53,6 +53,14 @@ async def test_the_debug_log_names_frames_and_holds_nothing_they_carry(
                 service="2468",
                 error={"code": "2468"},
             )
+        with pytest.raises(HomeAssistantCommandError, match="not found"):
+            await client.send_command(
+                "call_service",
+                domain="lock",
+                service="open",
+                service_data={"code": "2468"},
+                target={"entity_id": "camera.door"},
+            )
 
     assert seen[0]["data"] == {"pin": "2468"}
     assert reply["result"][0]["attributes"]["access_token"] == "c0ffee"
@@ -62,6 +70,7 @@ async def test_the_debug_log_names_frames_and_holds_nothing_they_carry(
         r"received: {'id': \d+, 'type': 'event'}",
         r"received: {'id': \d+, 'type': 'result'}",
         r"received: .*'error_code': 'invalid_format'",
+        r"sending: .*'type': 'call_service', 'domain': 'lock', 'service': 'open'}",
     ):
         assert re.search(line, logged)
     for carried in ("2468", "c0ffee", "camera.door", APPROVAL):
