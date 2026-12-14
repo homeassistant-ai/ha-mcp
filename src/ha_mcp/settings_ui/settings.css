@@ -251,6 +251,7 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
   .readonly-notice a { color: var(--accent-text); }
+  .feature-help a { color: var(--accent-text); }
   .readonly-notice a[aria-disabled="true"] { color: var(--text-secondary); cursor: not-allowed; }
   .readonly-notice::before {
     background-color: var(--accent);
