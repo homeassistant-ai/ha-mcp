@@ -146,21 +146,12 @@ async def test_shared_conflict_repair_addresses_the_image_dependency(
     assert "reinstall the server" not in message.lower()
 
 
-@pytest.mark.parametrize(
-    ("loaded", "installed"),
-    [("2026.11.20", "2024.12.14"), ("2024.12.14", "2026.11.20")],
-)
-async def test_loaded_certifi_conflict_uses_the_on_disk_requirements(
-    hass: HomeAssistant,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    loaded: str,
-    installed: str,
+def _replace_certifi_on_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, loaded: str, installed: str
 ) -> None:
+    """Leave Core's certifi module at ``loaded`` with ``installed`` in its place on disk."""
     import certifi
 
-    await hass.async_add_executor_job(prepare_server)
-    manager, _ = await new_manager(hass)
     public = _site(tmp_path, "public")
     _write_dist(public, "certifi", installed)
     package = public / "certifi"
@@ -171,24 +162,42 @@ async def test_loaded_certifi_conflict_uses_the_on_disk_requirements(
     monkeypatch.syspath_prepend(str(public))
     monkeypatch.setattr(certifi, "__file__", str(public / "certifi/__init__.py"))
     monkeypatch.setattr(certifi, "__version__", loaded)
-    if installed == "2024.12.14":
-        _write_manifest(
-            Path(hass.config.config_dir),
-            "pinning_integration",
-            {"name": "Pinning integration", "requirements": ["certifi==2024.12.14"]},
-        )
+
+
+async def test_a_shared_package_pinned_on_disk_is_judged_by_its_installed_version(
+    hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await hass.async_add_executor_job(prepare_server)
+    manager, _ = await new_manager(hass)
+    _replace_certifi_on_disk(
+        tmp_path, monkeypatch, loaded="2026.11.20", installed="2024.12.14"
+    )
+    _write_manifest(
+        Path(hass.config.config_dir),
+        "pinning_integration",
+        {"name": "Pinning integration", "requirements": ["certifi==2024.12.14"]},
+    )
 
     with pytest.raises(EmbeddedServerError) as caught:
         await manager.async_check_dependency_conflicts()
     message = str(caught.value)
-    assert f"Core loaded certifi {loaded}, but {installed} is installed" in message
-    if installed == "2024.12.14":
-        assert "certifi>=2026.10.19" in message
-        assert "pinning_integration" in message
-        assert "official image" in message
-    else:
-        assert "Restart Home Assistant" in message
-        assert "official image" not in message
+    assert "certifi>=2026.10.19" in message
+    assert "pinning_integration" in message
+    assert "official image" in message
+
+
+async def test_a_shared_package_updated_on_disk_under_core_does_not_stop_the_server(
+    hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another integration's install moved idna under a running Core; the
+    server refused to start until a second restart."""
+    await hass.async_add_executor_job(prepare_server)
+    manager, _ = await new_manager(hass)
+    _replace_certifi_on_disk(
+        tmp_path, monkeypatch, loaded="2026.11.20", installed="2026.12.1"
+    )
+
+    await manager.async_check_dependency_conflicts()
 
 
 async def test_private_version_conflict_keeps_the_bundle_redownload_repair(
