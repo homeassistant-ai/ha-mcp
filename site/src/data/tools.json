@@ -4120,7 +4120,7 @@
         "ws_command": {
           "type": "str | None",
           "default": null,
-          "description": "Advanced escape hatch: send a raw Home Assistant WebSocket command that is NOT a registered service and that no dedicated tool covers. When set, omit domain/service and the other service params. Service-invoking (call_service, execute_script) and confirm-gated radio commands are rejected. Events sent before the answer come back under events; a subscription is closed after the answer, with a warning."
+          "description": "Advanced escape hatch: send a raw Home Assistant WebSocket command that is NOT a registered service and that no dedicated tool covers. When set, omit domain/service and the other service params. ha_list_services(catalog='ws_commands') lists the commands, and which ones are refused here and why. Events sent before the answer come back under events; a subscription is closed after the answer, with a warning, except that render_template returns its rendered result."
         }
       }
     },
@@ -4172,18 +4172,18 @@
   },
   {
     "name": "ha_list_services",
-    "title": "List Available Services",
-    "description": "List available Home Assistant services with optional pagination and detail control.\n\nDiscovers services/actions that can be called via ha_call_service.\n\nEXAMPLES:\n- Light services with full parameter details: ha_list_services(domain=\"light\", detail_level=\"full\")\n- Search: ha_list_services(query=\"temperature\")\n- Next page: ha_list_services(offset=50)",
+    "title": "List Services, Commands and LLM Tools",
+    "description": "List available Home Assistant services, WebSocket commands or LLM API tools.\n\nFor the own commands of an integration with a config entry, prefer\nha_get_integration(entry_id=..., include_ws_commands=True) with\nha_set_integration(entry_id=..., ws_command=...): it checks the entry, takes\nconfirm and can keep collecting events. catalog=\"ws_commands\" covers every\nintegration and Core itself, as ha_call_service(ws_command=...) sends them.\n\nEXAMPLES:\n- Light services with full parameter details: ha_list_services(domain=\"light\", detail_level=\"full\")\n- Search: ha_list_services(query=\"temperature\")\n- Next page: ha_list_services(offset=50)\n- KNX WebSocket commands with their schemas: ha_list_services(catalog=\"ws_commands\", domain=\"knx\", detail_level=\"full\")\n- Tools KNX provides to LLM APIs: ha_list_services(catalog=\"llm_tools\", domain=\"knx\")",
     "inputSchema": {
       "properties": {
         "domain": {
           "type": "str | None",
-          "description": "Filter by domain (e.g., 'light', 'switch', 'climate').",
+          "description": "Filter by domain (e.g., 'light', 'switch', 'climate'). For ws_commands the command's prefix before '/', for llm_tools the integration providing the tool.",
           "default": null
         },
         "query": {
           "type": "str | None",
-          "description": "Search in service names and descriptions.",
+          "description": "Search in service names and descriptions; command names for ws_commands; tool names, titles and descriptions for llm_tools.",
           "default": null
         },
         "limit": {
@@ -4193,7 +4193,7 @@
             "ge": 1,
             "le": 200
           },
-          "description": "Max services to return per page"
+          "description": "Max records to return per page"
         },
         "offset": {
           "type": "int",
@@ -4201,22 +4201,27 @@
           "constraints": {
             "ge": 0
           },
-          "description": "Number of services to skip for pagination"
+          "description": "Number of records to skip for pagination"
         },
         "detail_level": {
           "type": "Literal['summary', 'full']",
           "default": "summary",
-          "description": "'summary': name, description, domain, service, target and response when the service returns data. 'full': additionally include parameter field schemas."
+          "description": "'full' adds each record's parameters to its 'summary': fields for services, schema for ws_commands and llm_tools. service_fields lists the keys."
         },
         "service_fields": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Project each service record to only the specified keys. E.g. [\"name\", \"description\"] returns slim service records. None = full records. Unknown keys yield empty records. Available keys: name, description, domain, service, target (when present), response (when present), fields (full mode only)."
+          "description": "Project each service record to only the specified keys. E.g. [\"name\", \"description\"] returns slim service records. None = full records. Unknown keys yield empty records. Available keys: name, description, domain, service, target (when present), response (when present), fields (full mode only). ws_commands records: command, dispatchable, refusal (when refused), schema, description_complete, undescribed_fields (when present), the last three in full mode only. llm_tools records: api, name, title, description, integration, annotations, schema (full mode only)."
         },
         "fields": {
           "type": "str | list[str] | None",
           "default": null,
           "description": "Return only the specified top-level response keys to reduce response size (e.g. [\"services\"]). None = full response. Available keys: success, domains, services, total_count, count, offset, limit, has_more, next_offset, detail_level, filters_applied."
+        },
+        "catalog": {
+          "type": "Literal['services', 'ws_commands', 'llm_tools']",
+          "default": "services",
+          "description": "What to list; the records come back under services in every catalog. 'services': registered services, for ha_call_service(domain, service), keyed 'domain.service'. 'ws_commands': the WebSocket commands registered on the running instance, custom integrations' included, keyed by command; dispatchable tells whether ha_call_service(ws_command=...) sends the command, refusal says why not and names the tool to use where there is one. Its data is judged in the call. 'llm_tools': the tools integrations provide to Core's LLM APIs (ha-mcp's own excluded), keyed 'api.name', with the schema a model gets; ha_call_service cannot call them. The last two need the ha_mcp_tools component."
         }
       }
     },
@@ -4224,7 +4229,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
-      "openWorldHint": false
+      "openWorldHint": true
     },
     "tags": [
       "Service & Device Control"
