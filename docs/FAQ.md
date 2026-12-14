@@ -1328,31 +1328,14 @@ actions:
 The arguments in the message are capped like the event's (see above), so a
 long one is cut short; to see it whole, open the request in the settings UI.
 
-The PIN in these is plain text, and an agent can read it from the script or
-automation's configuration and from its traces, which record the event it
-fired. With the PIN, an agent can fire `ha_mcp_approval_response` itself. To
-keep it from doing that, add rules on the **Tool Security Policies** tab
-that make those calls ask you first, set up for your own script and
-automation. These are for the default approval mode, *Require approval for
-matching calls*. In an allow list a matching rule lets the call run without
-asking, so there leave these calls out of every rule instead:
-
-- `ha_call_event` when `event_type` equals `ha_mcp_approval_response`;
-- `ha_config_get_automation` when `entity_id` is one of the automation's
-  entity ID and its ID (the number in its editor URL), since either one
-  reaches it;
-- `ha_config_get_script` when `script_id` is one of the script's entity ID
-  and its ID (the part after `script.`);
-- `ha_get_automation_traces`, as three conditions: `entity_id` is one of
-  those four, `item_id` is one of the two IDs, and `context_id` is present.
-  The tool also finds a trace by `domain` and `item_id`, or by the context
-  of its run, so a rule on `entity_id` alone leaves those open;
-- `ha_call_service` when `ws_command` is present, since a raw WebSocket
-  command such as `trace/get` reads the same traces.
-
-A rule covers only the tool it names, so another tool that can fire an event
-or read a configuration is not covered by it (see the note above the rules
-on that tab).
+The PIN in these is plain text, so an agent with enough access can read it,
+from the script or automation, its traces or elsewhere, and then fire
+`ha_mcp_approval_response` itself: the limitation described next. To make an
+agent ask you before that, add your own rules on the **Tool Security
+Policies** tab, such as one on `ha_call_event` when `event_type` equals
+`ha_mcp_approval_response`. Which other calls to gate depends on your setup;
+a rule covers only the tool it names, and in an allow list a matching rule
+approves the call instead of holding it.
 
 **What the PIN does and does not protect.** Home Assistant cannot tell an
 event fired by your automation from one fired by an AI agent: the agent can
