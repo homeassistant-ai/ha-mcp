@@ -64,6 +64,7 @@ from ha_mcp.tools.component_api import (
     invalidate_caps,
 )
 from ha_mcp.tools.core_contract import include_core_contract
+from ha_mcp.tools.helpers import tool_error_code
 from ha_mcp.tools.tools_entities import EntityTools
 
 from ._client_spies import sent_commands
@@ -117,8 +118,9 @@ async def test_the_component_info_is_what_routing_may_use(
     assert caps.component_version == COMPONENT_VERSION
     assert caps.limits == LIMITS
     assert all(component_supports(caps, name) for name in CAPABILITIES)
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError) as refused:
         component_supports(caps, UPGRADED)
+    assert tool_error_code(refused.value) == "INTERNAL_ERROR"
 
 
 async def test_a_client_without_tls_verification_probes_on_its_own_connection(
