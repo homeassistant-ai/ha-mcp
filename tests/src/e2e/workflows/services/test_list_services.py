@@ -10,9 +10,11 @@ import logging
 import pytest
 
 from ...utilities.assertions import (
+    MCPAssertions,
     assert_mcp_success,
     parse_mcp_result,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -569,3 +571,39 @@ async def test_service_discovery_integration(mcp_client):
 
     logger.info("Successfully called discovered service")
     logger.info("Service discovery integration test passed")
+
+
+@pytest.mark.component_topology
+@pytest.mark.asyncio
+@pytest.mark.parametrize("catalog", ["ws_commands", "llm_tools"])
+async def test_the_component_catalogs_answer_through_the_installed_component(
+    mcp_client, catalog: str
+):
+    """Without the component the tool says that the catalog needs it."""
+    arguments = {"catalog": catalog}
+    async with MCPAssertions(mcp_client) as mcp:
+        if component_surface_available():
+            data = await mcp.call_tool_success("ha_list_services", arguments)
+            assert data["services"]
+            return
+        failure = await mcp.call_tool_failure("ha_list_services", arguments)
+    assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.requires_component_surface
+async def test_fields_core_registers_beside_a_further_check_are_named(mcp_client):
+    """Core registers assist_pipeline/run as an All: the fields, then a check
+    over them. Its stages are checked by plain functions."""
+    async with MCPAssertions(mcp_client) as mcp:
+        data = await mcp.call_tool_success(
+            "ha_list_services",
+            {
+                "catalog": "ws_commands",
+                "query": "assist_pipeline/run",
+                "detail_level": "full",
+            },
+        )
+    run = data["services"]["assist_pipeline/run"]
+    assert run["description_complete"] is False
+    assert {"start_stage", "end_stage"} <= set(run["undescribed_fields"])

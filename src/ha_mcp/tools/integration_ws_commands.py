@@ -30,7 +30,11 @@ from .helpers import (
     raise_tool_error,
     ws_failure_code,
 )
-from .util_helpers import redacted_values_refusal, websocket_error_message
+from .util_helpers import (
+    raw_ws_refusal,
+    redacted_values_refusal,
+    websocket_error_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -253,6 +257,48 @@ def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
                 ],
             )
         )
+
+
+# WS commands that re-enter Home Assistant's service invocation. Through
+# ha_call_service's ws_command they would bypass its service-mode guards (notably
+# the reserved ha_mcp_tools domain block), so they are rejected; the refusal
+# names the tools.
+_WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
+
+
+def refuse_ws_command(command: str, params: dict[str, Any]) -> None:
+    """Raise ha_call_service's refusal of ``command`` or of its data ``params``.
+
+    ha_list_services asks with no data to tell which commands ha_call_service
+    sends, so a refusal of the data itself only shows in the call.
+    """
+    if command.lower() in _WS_COMMAND_SERVICE_INVOKERS:
+        raise_tool_error(
+            create_validation_error(
+                f"ws_command '{command}' invokes Home Assistant services and "
+                "would bypass ha_call_service's safeguards. Use domain/service for "
+                "a service call or ha_config_set_script(run_sequence) for actions.",
+                parameter="ws_command",
+            )
+        )
+    if command.lower().startswith("ha_mcp_tools/"):
+        raise_tool_error(
+            create_validation_error(
+                "ha_call_service cannot invoke 'ha_mcp_tools/*' WebSocket "
+                "commands. Use the dedicated ha-mcp tools instead.",
+                parameter="ws_command",
+            )
+        )
+    refuse_raw_ws_data(command, params)
+    if refusal := raw_ws_refusal(command, params):
+        raise_tool_error(
+            create_validation_error(
+                refusal.message,
+                parameter=refusal.parameter,
+                suggestions=refusal.suggestions,
+            )
+        )
+    guard_snapshot_route(ws_command=command, ws_params=params)
 
 
 def refuse_gated_service(domain: str, service: str) -> None:

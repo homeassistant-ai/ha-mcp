@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -35,42 +35,64 @@ def _do_services_list(
     descriptions: Mapping[str, Any] | None = None,
     translations: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Reshape the service catalog to the REST ``/api/services`` list, ``domain``-filtered.
+    """Reshape the service catalog to the REST ``/api/services`` list.
 
     ``descriptions`` (``async_get_all_descriptions`` — ``{domain: {service:
     desc}}``) and ``translations`` (``async_get_translations`` for the ``services``
-    category) are loaded off the loop by :func:`_services_list_prep`.
+    category) are loaded off the loop by :func:`_services_list_prep`, which also
+    applies the ``domain`` filter.
 
-    ``domain`` is the only filter — an exact match, same semantics both paths.
-    There is deliberately NO ``query`` coarse-filter: the server's exact filter
-    matches against the CONCATENATION ``f"{domain}.{service} {name} {description}"``
-    (with a title-cased ``service.replace("_"," ").title()`` name fallback), and a
-    cheap per-field component pass is NOT a superset of that — it misses queries
-    spanning the ``domain.service`` / name / description boundaries and the
-    title-cased fallback, so forwarding ``query`` would silently drop matching
-    services. No consumer forwards ``query`` (the server re-runs its exact filter +
-    pagination over the full payload), so the component simply doesn't accept it.
-    Translations are scoped to the kept domains' key prefixes.
+    Core's ``description_placeholders`` are filled into the translations and the
+    descriptions' own texts here, and left out, so that no reader fills them again.
     """
+    from homeassistant.helpers.llm import substitute_translation_placeholders
+
     descriptions = descriptions or {}
     translations = translations or {}
-    domain_filter = params.get("domain")
 
     services: list[dict[str, Any]] = []
-    kept_domains: set[str] = set()
+    # Core's placeholders by the service's translation prefix.
+    placeholders: dict[str, Mapping[str, Any]] = {}
     for domain, domain_services in descriptions.items():
-        if domain_filter and domain != domain_filter:
-            continue
         services_map = (
             dict(domain_services) if isinstance(domain_services, Mapping) else {}
         )
+        for service, described in services_map.items():
+            if values := described.get("description_placeholders"):
+                services_map[service] = _fill_texts(described, values)
+                placeholders[f"component.{domain}.services.{service}"] = values
         services.append({"domain": domain, "services": services_map})
-        kept_domains.add(str(domain))
 
     return {
         "services": services,
-        "translations": _filter_service_translations(translations, kept_domains),
+        "translations": {
+            key: substitute_translation_placeholders(
+                text, placeholders.get(".".join(key.split(".")[:4]))
+            )
+            for key, text in translations.items()
+        },
     }
+
+
+def _fill_texts(
+    described: Mapping[str, Any], placeholders: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A service's, section's or field's description with its texts filled."""
+    from homeassistant.helpers.llm import substitute_translation_placeholders
+
+    filled = {k: v for k, v in described.items() if k != "description_placeholders"}
+    for key in ("name", "description"):
+        if isinstance(text := filled.get(key), str):
+            filled[key] = substitute_translation_placeholders(text, placeholders)
+    if isinstance(fields := filled.get("fields"), Mapping):
+        filled["fields"] = {
+            # Core accepts a section's field without a value.
+            name: _fill_texts(field, placeholders)
+            if isinstance(field, Mapping)
+            else field
+            for name, field in fields.items()
+        }
+    return filled
 
 
 async def _services_list_prep(
@@ -81,7 +103,7 @@ async def _services_list_prep(
     Both ``async_get_all_descriptions`` and ``async_get_translations`` await
     (translation loads touch the filesystem / integration setup), so they run in
     the prep via the seam wrappers below and :func:`_do_services_list` stays a pure
-    reshape/filter.
+    reshape.
     """
     language = (
         msg.get("language")
@@ -89,7 +111,9 @@ async def _services_list_prep(
         or "en"
     )
     descriptions = await _fetch_service_descriptions(hass)
-    translations = await _fetch_service_translations(hass, language)
+    if domain := msg.get("domain"):
+        descriptions = {d: s for d, s in descriptions.items() if d == domain}
+    translations = await _fetch_service_translations(hass, language, descriptions)
     return {"descriptions": descriptions, "translations": translations}
 
 
@@ -111,9 +135,9 @@ async def _fetch_service_descriptions(hass: HomeAssistant) -> Mapping[str, Any]:
 
 
 async def _fetch_service_translations(
-    hass: HomeAssistant, language: str
+    hass: HomeAssistant, language: str, domains: Iterable[str]
 ) -> Mapping[str, Any]:
-    """core ``async_get_translations(hass, language, "services")``; test seam.
+    """core ``async_get_translations`` of the ``services`` category; test seam.
 
     Fails soft (empty map) so a translation-load failure degrades to the untranslated
     service list rather than failing the whole command.
@@ -121,7 +145,7 @@ async def _fetch_service_translations(
     from homeassistant.helpers.translation import async_get_translations
 
     try:
-        result = await async_get_translations(hass, language, "services")
+        result = await async_get_translations(hass, language, "services", domains)
     except Exception:  # translations are additive; degrade to none on any error
         _LOGGER.warning(
             "services_list: could not load service translations; "
@@ -141,29 +165,6 @@ async def _fetch_service_translations(
         type(result).__name__,
     )
     return {}
-
-
-def _filter_service_translations(
-    translations: Mapping[str, Any], kept_domains: set[str]
-) -> dict[str, Any]:
-    """Keep only translation keys whose domain segment is in ``kept_domains``.
-
-    Backend ``services``-category keys are ``component.<domain>.services.<service>.…``
-    so the domain is the second dotted segment.
-    """
-    return {
-        key: value
-        for key, value in translations.items()
-        if _translation_key_domain(key) in kept_domains
-    }
-
-
-def _translation_key_domain(key: Any) -> str | None:
-    """The ``<domain>`` segment of a ``component.<domain>.services.…`` translation key."""
-    if not isinstance(key, str):
-        return None
-    parts = key.split(".")
-    return parts[1] if len(parts) > 1 else None
 
 
 # =============================================================================

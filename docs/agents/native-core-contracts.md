@@ -130,9 +130,7 @@ validator when validating a proposal.
 command allowlist is a bridge permission boundary, not a field/type schema.
 It looks up the running command's registered validator and never executes the
 handler during validation. Actual operations retain their native endpoints and
-permission checks. The serializer adapter reveals the live alternatives in
-Core's opaque discriminated unions; it supplies no energy types or fields.
-Unknown serializer constructs remain explicitly incomplete.
+permission checks. Unknown serializer constructs remain explicitly incomplete.
 
 `websocket_api/logbook.py` is the same pattern for logbook. The component runs
 Core's own `EventProcessor` with the REST view's flags (`timestamp=False` for

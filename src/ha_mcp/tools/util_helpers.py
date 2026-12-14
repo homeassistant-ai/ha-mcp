@@ -141,51 +141,40 @@ def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
 
 # WebSocket commands that mutate persistent state in a way that bypasses a
 # wrapping MCP tool's validation (auto-backup, config-hash optimistic locking,
-# registry invariant checks), or that have no escape-hatch-appropriate use case
-# (`config/core/update` rewrites the installation's location/timezone/currency/
-# lat-long). Both raw WebSocket surfaces enforce it through `raw_ws_refusal()`
-# below, so they stay in lockstep. Registry deletion on HA Core is `remove`
-# (not `delete`) for devices and entities; ha_remove_device / ha_remove_entity
-# emit it. Device `remove_config_entry` stays blocked: Core keeps it as a
-# deprecated alias of `remove` until 2027.9.
-BLOCKED_WS_WRITE_COMMANDS: frozenset[str] = frozenset(
-    {
-        "config/core/update",
-        "lovelace/config/save",
-        "ha_mcp_tools/dashboard_edit",
-        "lovelace/dashboards/create",
-        "lovelace/dashboards/delete",
-        "lovelace/dashboards/update",
-        # Resource writes carry the same wrapping-tool validation as the
-        # dashboard commands above -- auto-backup, the #1072 HA-config-YAML
-        # misroute rejection, the inline size cap, and the data:-URL routing
-        # guard all live in ha_config_set_dashboard_resource (#2060).
-        "lovelace/resources/create",
-        "lovelace/resources/delete",
-        "lovelace/resources/update",
-        "config/area_registry/delete",
-        "config/area_registry/disable",
-        "config/area_registry/update",
-        "config/device_registry/delete",
-        "config/device_registry/disable",
-        "config/device_registry/update",
-        "config/device_registry/remove",
-        "config/device_registry/remove_config_entry",
-        "config/entity_registry/delete",
-        "config/entity_registry/disable",
-        "config/entity_registry/update",
-        "config/entity_registry/remove",
-        "config/floor_registry/create",
-        "config/floor_registry/delete",
-        "config/floor_registry/update",
-        "config/label_registry/create",
-        "config/label_registry/delete",
-        "config/label_registry/update",
-        "config/category_registry/create",
-        "config/category_registry/delete",
-        "config/category_registry/update",
-    }
-)
+# registry invariant checks), each with that tool. Both raw WebSocket surfaces
+# enforce it through `raw_ws_refusal()` below, so they stay in lockstep.
+# Device `remove_config_entry` stays blocked: Core keeps it as a deprecated
+# alias of `remove` until 2027.9.
+BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
+    "lovelace/config/save": "ha_config_set_dashboard",
+    "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
+    "lovelace/dashboards/create": "ha_config_set_dashboard",
+    "lovelace/dashboards/delete": "ha_config_delete_dashboard",
+    "lovelace/dashboards/update": "ha_config_set_dashboard",
+    # Resource writes carry the same wrapping-tool validation as the
+    # dashboard commands above -- auto-backup, the #1072 HA-config-YAML
+    # misroute rejection, the inline size cap, and the data:-URL routing
+    # guard all live in ha_config_set_dashboard_resource (#2060).
+    "lovelace/resources/create": "ha_config_set_dashboard_resource",
+    "lovelace/resources/delete": "ha_config_delete_dashboard_resource",
+    "lovelace/resources/update": "ha_config_set_dashboard_resource",
+    "config/area_registry/delete": "ha_remove_area_or_floor",
+    "config/area_registry/update": "ha_set_area_or_floor",
+    "config/device_registry/update": "ha_set_device",
+    "config/device_registry/remove": "ha_remove_device",
+    "config/device_registry/remove_config_entry": "ha_remove_device",
+    "config/entity_registry/update": "ha_set_entity",
+    "config/entity_registry/remove": "ha_remove_entity",
+    "config/floor_registry/create": "ha_set_area_or_floor",
+    "config/floor_registry/delete": "ha_remove_area_or_floor",
+    "config/floor_registry/update": "ha_set_area_or_floor",
+    "config/label_registry/create": "ha_config_set_label",
+    "config/label_registry/delete": "ha_config_remove_label",
+    "config/label_registry/update": "ha_config_set_label",
+    "config/category_registry/create": "ha_config_set_category",
+    "config/category_registry/delete": "ha_config_remove_category",
+    "config/category_registry/update": "ha_config_set_category",
+}
 
 
 # WebSocket commands that mint, list or revoke credentials, or manage users and
@@ -328,12 +317,18 @@ def raw_ws_refusal(
     """Why a raw WebSocket surface refuses ``command``, or ``None`` to send it.
 
     One rule set for ha_call_service's ``ws_command`` (``sandbox=False``) and the
-    Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface.
+    Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface;
+    only the sandbox refuses ``config/core/update``.
     ``params`` are the message fields besides ``type``; ``supervisor/api`` is
     judged by its ``endpoint``, and fields carrying a redaction placeholder are
     refused for any command.
     """
     lowered = command.strip().lower()
+    if sandbox and lowered == "config/core/update":
+        return WsRefusal(
+            f"WebSocket command {command!r} is blocked from the sandbox.",
+            ["Use ha_call_service(ws_command='config/core/update') via call_tool."],
+        )
     if alternative := _COMPONENT_PRIVILEGED_COMMANDS.get(lowered):
         return WsRefusal(f"WebSocket command {command!r} is refused.", [alternative])
     if lowered == "call_service" and is_component_domain((params or {}).get("domain")):
@@ -341,27 +336,16 @@ def raw_ws_refusal(
             "A call_service frame for the ha_mcp_tools domain is refused.",
             [_FILE_TOOLS_ALTERNATIVE],
         )
-    if lowered in BLOCKED_WS_WRITE_COMMANDS:
+    if tool := BLOCKED_WS_WRITE_COMMANDS.get(lowered):
         if sandbox:
             return WsRefusal(
                 f"WebSocket command {command!r} is blocked from the sandbox.",
-                [
-                    (
-                        "Use the corresponding wrapping tool via call_tool (e.g. "
-                        "ha_config_set_dashboard, ha_set_area_or_floor, "
-                        "ha_set_device, ha_set_entity) so validation runs."
-                    )
-                ],
+                [f"Use {tool} via call_tool so validation runs."],
             )
         return WsRefusal(
             f"ws_command '{command}' mutates persistent state that a "
             "dedicated tool guards with backups and conflict checks.",
-            [
-                (
-                    "Use the corresponding ha-mcp tool (e.g. ha_config_set_dashboard, "
-                    "ha_set_area_or_floor, ha_remove_entity) instead."
-                )
-            ],
+            [f"Use {tool} instead."],
         )
     if is_credential_ws_command(command, params):
         return WsRefusal(
