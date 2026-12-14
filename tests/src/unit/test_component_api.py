@@ -379,6 +379,23 @@ async def test_a_failed_reconnect_after_startup_never_establishes_absence(
     assert await get_component_caps(core_client) is not None
 
 
+@pytest.mark.parametrize("mode", ["safe_mode", "recovery_mode"])
+async def test_safe_or_recovery_mode_is_not_reported_as_startup(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    """Core loads no custom integration in either mode, so a retry never helps."""
+    await _installed(hass)
+    monkeypatch.setattr(hass.config, mode, True)
+
+    body = await rejected_call_body(get_component_caps(core_client))
+
+    assert body["error"]["code"] == "COMPONENT_NOT_LOADED"
+    assert "60 seconds" not in str(body)
+
+
 @pytest.mark.usefixtures("core_registries")
 async def test_a_failed_setup_points_to_repairs_instead_of_retrying(
     hass: HomeAssistant,

@@ -40,8 +40,8 @@ from .no_component import refuse_in_embedded, taking_no_component_path
 
 logger = logging.getLogger(__name__)
 
-# The WS command every 1.1.0+ component registers; probing it does double duty
-# (existence check + capability enumeration — see module docstring).
+# The WS command every 1.1.0+ component registers; probing it both checks
+# existence and lists the capabilities.
 INFO_COMMAND = "ha_mcp_tools/info"
 
 # HA's structured error code for a command no handler is registered for. Routing
@@ -53,8 +53,8 @@ UNKNOWN_COMMAND_CODE = "unknown_command"
 SUPPORTED_SCHEMA_VERSION = 1
 
 
-# Revisit an absent installation periodically. Never cache startup, since
-# Core registers the commands on the very connection that just missed them.
+# Revisit an absent installation periodically. Never cache startup: commands
+# Core registers later answer on connections that are already open.
 _NEGATIVE_CACHE_TTL_S = 300.0
 _TRANSIENT_NEGATIVE_CACHE_TTL_S = 30.0
 _ENTRY_ERRORS = {
@@ -65,6 +65,16 @@ _ENTRY_ERRORS = {
     ErrorCode.COMPONENT_SETUP_FAILED: (
         "Home Assistant could not set up the ha_mcp_tools component.",
         "Check Settings > System > Repairs and the Home Assistant setup log.",
+    ),
+    ErrorCode.COMPONENT_NOT_LOADED: (
+        (
+            "Home Assistant is running in safe or recovery mode, which loads "
+            "no custom integrations, ha_mcp_tools included."
+        ),
+        (
+            "Restart Home Assistant normally; in recovery mode, fix the "
+            "configuration error it reports first."
+        ),
     ),
 }
 
@@ -239,6 +249,9 @@ async def _entry_error(client: Any) -> ErrorCode | None:
         return None
     if all(state in ("setup_error", "migration_error") for state in states):
         return ErrorCode.COMPONENT_SETUP_FAILED
+    config = await client.get_config()
+    if config.get("safe_mode") or config.get("recovery_mode"):
+        return ErrorCode.COMPONENT_NOT_LOADED
     return ErrorCode.COMPONENT_STARTING
 
 

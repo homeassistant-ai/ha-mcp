@@ -66,6 +66,8 @@ use its existing REST-only operations. A rejected token stops the request.
 - **Setup failed.** If all enabled entries have a setup or migration
   error, point to Home Assistant's Repairs and setup log. Core can still
   retry an entry in `setup_retry`, so keep the startup advice for it.
+- **Not loaded.** In safe or recovery mode Core loads no custom
+  integration; say so and point to a normal restart instead of a retry.
 - **Outdated.** The server requires every capability its release advertises
   (`REQUIRED_CAPABILITIES`, held equal to the component's list by a unit
   test). Only a missing required capability warrants update advice. The
