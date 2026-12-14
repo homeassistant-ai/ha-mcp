@@ -619,10 +619,6 @@
     "policies.operations.clear_pin": "移除 PIN 碼"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "批次控制",
-      "description": "管理明確的操作或一個具決定性的結構化批次動作。"
-    },
     "ha_call_event": {
       "title": "呼叫事件",
       "description": "在 Home Assistant 事件匯流排上執行自訂事件。"

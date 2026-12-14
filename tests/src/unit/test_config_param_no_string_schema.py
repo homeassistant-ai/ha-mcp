@@ -18,7 +18,7 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from ._tool_param_tables import BULK_TOOLS, DICT_TOOLS
+from ._tool_param_tables import DICT_TOOLS, OPERATIONS_TOOLS
 
 
 def _get_param_schema(
@@ -88,7 +88,7 @@ def test_param_advertises_object(module, register_fn, tool_name, param_name):
 
 @pytest.mark.parametrize(
     ("module", "register_fn", "tool_name", "param_name"),
-    BULK_TOOLS,
+    OPERATIONS_TOOLS,
 )
 def test_list_param_does_not_advertise_string(
     module, register_fn, tool_name, param_name
@@ -106,7 +106,7 @@ def test_list_param_does_not_advertise_string(
 
 @pytest.mark.parametrize(
     ("module", "register_fn", "tool_name", "param_name"),
-    BULK_TOOLS,
+    OPERATIONS_TOOLS,
 )
 def test_list_param_advertises_array(module, register_fn, tool_name, param_name):
     """List parameter schema must include type:array."""
@@ -127,9 +127,15 @@ def test_bulk_operations_schema_names_required_item_fields():
     """Models must see the bulk item contract instead of an untyped object."""
     from ha_mcp.tools.tools_service import register_service_tools
 
-    parameters = _get_tool_parameters(register_service_tools, "ha_bulk_control")
+    parameters = _get_tool_parameters(register_service_tools, "ha_call_service")
     operations = parameters["properties"]["operations"]
-    item_schema = operations["items"]
+    # ``operations`` is optional, so the array branch sits in an ``anyOf``.
+    array = next(
+        branch
+        for branch in operations.get("anyOf", [operations])
+        if branch.get("type") == "array"
+    )
+    item_schema = array["items"]
     if "$ref" in item_schema:
         item_schema = parameters["$defs"][item_schema["$ref"].rsplit("/", 1)[-1]]
 
@@ -148,7 +154,7 @@ def test_bulk_operations_schema_names_required_item_fields():
     assert item_schema["properties"]["timeout_seconds"]["minimum"] == 0
     assert "service" not in item_schema["properties"]
     assert "domain" not in item_schema["properties"]
-    assert "Use action='off', not service='turn_off'" in operations["description"]
+    assert "Each item requires exact entity_id" in operations["description"]
 
 
 @pytest.mark.parametrize("obsolete_key", ["domain", "service"])

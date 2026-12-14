@@ -152,8 +152,6 @@
     "selector.server_webhook_auth.options.none": "f14476d3a2d1cf9e"
   },
   "settings UI tool titles and descriptions": {
-    "ha_bulk_control.description": "449ffd466e68784b",
-    "ha_bulk_control.title": "190bca20de2f1453",
     "ha_call_event.description": "12e6ed8f553d1408",
     "ha_call_event.title": "a387066396d34c39",
     "ha_call_service.description": "a39f01da7a48a50c",

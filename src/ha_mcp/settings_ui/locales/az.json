@@ -650,10 +650,6 @@
     "Zones": "Zonalar"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Toplu idarə et",
-      "description": "Açıq şəkildə göstərilmiş əməliyyatları və ya nəticəsi əvvəlcədən müəyyən olan, struktura əsaslanan bir toplu əməliyyatı idarə edin."
-    },
     "ha_call_event": {
       "title": "Hadisəni çağır",
       "description": "Home Assistant hadisə şinində fərdi hadisə icra edin."

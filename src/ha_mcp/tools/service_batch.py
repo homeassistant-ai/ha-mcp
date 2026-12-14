@@ -4,9 +4,7 @@ One call that carries several entity actions: the rows are validated once, a
 batch that targets a group or aggregate together with one of its own members is
 refused before anything is dispatched, and the dispatch goes through the
 component's ``ha_mcp_tools/bulk_call_service`` frame when the component
-advertises it, else through one legacy service call per row. The row contract
-lives here too, so the merged tool and the retired ``ha_bulk_control`` read the
-same schema.
+advertises it, else through one legacy service call per row.
 """
 
 import logging
@@ -20,7 +18,6 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import HomeAssistantClient
 from ..errors import create_validation_error
 from ..utils.entity_membership import normalize_member_entity_ids
-from .bulk_selector import _NON_AGGREGATE_ROOT_DOMAINS
 from .coercion import JSON_STRING_COERCION, parse_json_param
 from .helpers import (
     exception_to_structured_error,
@@ -30,9 +27,16 @@ from .helpers import (
 
 logger = logging.getLogger(__name__)
 
+# HA's native scene platform sets its ``entity_id`` attribute to the entities
+# the scene CONFIGURES (homeassistant/components/homeassistant/scene.py:
+# ``{ATTR_ENTITY_ID: list(self.scene_config.states)}``), not entities it is
+# structurally composed of. A scene assigned to a selected area must never be
+# admitted as an expansion root here.
+_NON_AGGREGATE_ROOT_DOMAINS = frozenset({"scene"})
+
 
 class BulkControlOperation(TypedDict):
-    """One entity action in a ha_bulk_control request."""
+    """One row of a ``ha_call_service`` ``operations`` batch."""
 
     entity_id: Annotated[
         str,
@@ -137,7 +141,7 @@ def _parse_bulk_operations(operations: Any) -> list[Any]:
             # code in its `parameters`, and str(exc) would otherwise write
             # that value to persistent logs.
             logger.warning(
-                "ha_bulk_control operation %d failed schema validation: %s",
+                "operations row %d failed schema validation: %s",
                 index,
                 exc.errors(include_url=False, include_input=False),
             )
@@ -168,10 +172,9 @@ def _expand_membership_transitively(
     unknown or stateless entity simply contributes no members, mirroring
     ``_find_group_member_conflicts``'s own tolerance for a batch that
     references something ``states`` doesn't have -- this is a safety-net
-    scan over the small set of entities in one batch, not the selector
-    resolver's own graph-integrity validation (``bulk_selector._expand_entity``),
-    which is right to raise on exactly those cases when it is actually
-    resolving a dispatch set.
+    scan over the small set of entities in one batch, not graph-integrity
+    validation of a resolved dispatch set, which is right to raise on those
+    cases.
     """
     if visited is None:
         visited = set()
@@ -224,12 +227,11 @@ def _find_group_member_conflicts(
     leaf reachable only through an inner group it contains is exactly as
     unsafe as targeting the inner group and that leaf directly).
 
-    Scenes ARE checked here, unlike ``bulk_selector``'s aggregate-root
-    admission (``_NON_AGGREGATE_ROOT_DOMAINS``): the two ask different
-    questions. Selector mode asks "may I expand this entity's ``entity_id``
-    attribute to decide what to INCLUDE" -- no for a scene, since its
-    configured targets can live anywhere in the house and would wrongly
-    drag them into an area-scoped dispatch. This function asks "will
+    Scenes ARE checked here, unlike ``_NON_AGGREGATE_ROOT_DOMAINS``, which
+    keeps a scene out of an expansion root: the two ask different questions.
+    Expanding an entity's ``entity_id`` attribute asks "may I include" -- no
+    for a scene, since its configured targets can live anywhere in the house
+    and would wrongly be dragged into a scope. This function asks "will
     dispatching this row also change something else named in this same
     batch" -- yes for a scene: ``scene.turn_on`` applies the scene's stored
     states to every entity it configures, exactly the same batch-internal
@@ -273,7 +275,7 @@ async def _reject_operations_group_member_conflicts(
 
     Fails closed on its own states-fetch failure too: an unverifiable batch
     is not a verified-safe one, and this is the same infrastructure-failure
-    stance ``bulk_selector.py`` takes for the analogous selector-mode read.
+    stance the tool takes for any read it cannot verify.
     ``client.get_states()`` itself now raises ``HomeAssistantConnectionError``
     rather than swallowing a malformed response to ``[]`` (see its
     docstring in ``rest_client.py``) -- that used to be the actual fail-OPEN
@@ -460,8 +462,8 @@ async def dispatch_operations(
 
     The per-row validation, the group/aggregate fail-closed guard and the
     "every row failed, so nothing was dispatched" refusal all stay where they
-    already are, inside the batch dispatch; this is the entry the merged tool
-    shares with the retired ``ha_bulk_control``.
+    already are, inside the batch dispatch; this is the entry the merged
+    tool's ``operations`` mode uses.
     """
     parsed_operations = _parse_bulk_operations(operations)
     await _reject_operations_group_member_conflicts(

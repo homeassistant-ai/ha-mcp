@@ -878,7 +878,6 @@ The add-on provides 86+ MCP tools for controlling Home Assistant:
 - `ha_search` — Search for entities (lights, sensors, switches, climate, etc.) by name, domain, or area — AND inside automation/script/scene/helper/dashboard configurations — in one call.
 
 ### Service & Device Control
-- `ha_bulk_control` — Manage explicit operations or one deterministic structural bulk action.
 - `ha_call_event` — Execute a custom event on the Home Assistant event bus.
 - `ha_call_service` — Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 - `ha_get_operation_status` — Get the status of one or more device operations with real-time WebSocket verification.

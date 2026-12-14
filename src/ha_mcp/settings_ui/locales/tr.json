@@ -650,10 +650,6 @@
     "Zones": "Bölgeler"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Toplu Kontrol",
-      "description": "Açık işlemleri veya tek bir belirleyici yapısal toplu eylemi yönetin."
-    },
     "ha_call_event": {
       "title": "Olay Çağır",
       "description": "Home Assistant olay veriyolunda özel bir olay çalıştırın."

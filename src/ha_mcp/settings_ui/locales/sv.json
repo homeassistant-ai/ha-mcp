@@ -619,10 +619,6 @@
     "policies.operations.clear_pin": "Ta bort PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Masskontroll",
-      "description": "Hantera explicita åtgärder eller en deterministisk strukturell massåtgärd."
-    },
     "ha_call_event": {
       "title": "Anropa Händelse",
       "description": "Utför en anpassad händelse på Home Assistants händelsebuss."

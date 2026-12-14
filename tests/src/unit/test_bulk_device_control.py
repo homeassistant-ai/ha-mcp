@@ -1,5 +1,5 @@
-"""``ha_bulk_control`` operations mode: which rows run, which are skipped, and
-what each one reports.
+"""``ha_call_service`` operations mode: which rows run, which are skipped,
+and what each one reports.
 
 The tool runs on the server's own client against a real ``hass``; the lights
 are devices below Core's own ``light`` integration (``_switched_states``), so
@@ -47,10 +47,10 @@ async def _rejected_batch(
 async def _run_tool(
     client: HomeAssistantClient, operations: list[Any]
 ) -> dict[str, Any]:
-    """Call the registered ``ha_bulk_control`` as an MCP client would."""
+    """Call the registered ``ha_call_service`` as an MCP client would."""
     mcp = FastMCP("test")
     register_service_tools(mcp, client, device_tools=DeviceControlTools(client))
-    tool = await mcp.get_tool("ha_bulk_control")
+    tool = await mcp.get_tool("ha_call_service")
     result = await tool.run({"operations": operations})
     data: dict[str, Any] = result.structured_content or {}
     return data

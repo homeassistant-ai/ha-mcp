@@ -650,10 +650,6 @@
     "Zones": "Zonen"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Massensteuerung",
-      "description": "Verwalte explizite Operationen oder eine deterministische strukturelle Massenaktion."
-    },
     "ha_call_event": {
       "title": "Ereignis aufrufen",
       "description": "Sendet ein beliebiges Ereignis an den Home-Assistant-Ereignisbus."

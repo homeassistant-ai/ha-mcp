@@ -619,10 +619,6 @@
     "policies.operations.clear_pin": "Pincode verwijderen"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Bulkbediening",
-      "description": "Beheer expliciete bewerkingen of één deterministische structurele bulkactie."
-    },
     "ha_call_event": {
       "title": "Roep Gebeurtenis aan",
       "description": "Voer een aangepaste gebeurtenis uit op de Home Assistant-gebeurtenisbus."

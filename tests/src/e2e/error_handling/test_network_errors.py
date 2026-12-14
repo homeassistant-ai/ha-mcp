@@ -515,7 +515,7 @@ class TestErrorHandling:
         reports a clean no-op run.
         """
         empty_bulk_result = await self._safe_tool_call(
-            mcp_client, "ha_bulk_control", {"operations": []}
+            mcp_client, "ha_call_service", {"operations": []}
         )
 
         if isinstance(empty_bulk_result, dict) and empty_bulk_result.get("timed_out"):
@@ -547,7 +547,7 @@ class TestErrorHandling:
         """
         invalid_action_result = await self._safe_tool_call(
             mcp_client,
-            "ha_bulk_control",
+            "ha_call_service",
             {
                 "operations": [
                     {"entity_id": entity_id, "action": "invalid_action"}
@@ -614,7 +614,7 @@ class TestErrorHandling:
 
         mixed_bulk_result = await self._safe_tool_call(
             mcp_client,
-            "ha_bulk_control",
+            "ha_call_service",
             {
                 "operations": [
                     # "on" is the control-action vocabulary
@@ -957,7 +957,7 @@ async def _run_concurrent_bulk_operations(mcp_client, entities):
         try:
             result = await _safe_tool_call_standalone(
                 mcp_client,
-                "ha_bulk_control",
+                "ha_call_service",
                 {
                     "operations": [
                         {"entity_id": entity_id, "action": action}

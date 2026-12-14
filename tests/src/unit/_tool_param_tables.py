@@ -79,14 +79,14 @@ SERVICE_AND_ENTITY_TOOLS = [
 ]
 
 # ---------------------------------------------------------------------------
-# operations param on ha_bulk_control (list[dict], not dict)
+# operations param on ha_call_service (list[dict], not dict)
 # ---------------------------------------------------------------------------
 
-BULK_TOOLS = [
+OPERATIONS_TOOLS = [
     (
         "ha_mcp.tools.tools_service",
         "register_service_tools",
-        "ha_bulk_control",
+        "ha_call_service",
         "operations",
     ),
 ]

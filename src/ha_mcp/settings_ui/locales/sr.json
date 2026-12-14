@@ -619,10 +619,6 @@
     "policies.operations.clear_pin": "Уклони PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Групна контрола",
-      "description": "Управљајте експлицитним операцијама или једном детерминистичком структуралном групном радњом."
-    },
     "ha_call_event": {
       "title": "Позови догађај",
       "description": "Извршите прилагођени догађај на Home Assistant магистрали догађаја."

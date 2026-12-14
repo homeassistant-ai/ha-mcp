@@ -619,10 +619,6 @@
     "policies.operations.clear_pin": "Usuń PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Sterowanie zbiorcze",
-      "description": "Zarządzaj jawnymi operacjami lub jedną deterministyczną strukturalną akcją masową."
-    },
     "ha_call_event": {
       "title": "Wywołaj zdarzenie",
       "description": "Wykonaj niestandardowe zdarzenie na magistrali zdarzeń Home Assistant."

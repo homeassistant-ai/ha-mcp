@@ -59,6 +59,14 @@ RENAMED_TOOLS: dict[str, str] = {
     # stays distinguishable from state set for the merged tool.
     "ha_dev_manage_server": "ha_dev_manage_mcp_server",
     "ha_dev_manage_settings": "ha_dev_manage_mcp_server",
+    # #2632: folded into ha_call_service, which takes the same ``operations``
+    # rows. Not a plain rename: the retired ``selector``/``action`` mode and its
+    # ``dry_run`` are gone, and a call that sends them gets the merged tool's
+    # unknown-parameter refusal, not an adapted call. Resolving it here still
+    # matters for stored state: a policy rule, a pin or a disabled entry set on
+    # the old name must keep applying instead of silently falling back to the
+    # default (for a disable, that would re-enable a write tool).
+    "ha_bulk_control": "ha_call_service",
 }
 
 # Retired name -> the actions of the current tool that the retired one offered.

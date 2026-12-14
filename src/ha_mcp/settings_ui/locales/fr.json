@@ -650,10 +650,6 @@
     "Zones": "Zones"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Contrôle groupé",
-      "description": "Gérer des opérations explicites ou une action groupée structurelle déterministe."
-    },
     "ha_call_event": {
       "title": "Déclencher un événement",
       "description": "Envoie un événement arbitraire au bus d'événements Home Assistant."
