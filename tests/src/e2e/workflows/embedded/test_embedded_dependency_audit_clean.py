@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 from pathlib import Path
 
 import pytest
@@ -19,8 +20,6 @@ from custom_components.ha_mcp_tools import _bundled
 from custom_components.ha_mcp_tools.bundled_server import prepare_server
 
 prepare_server()
-profile = {}
-exec(PROFILE_SOURCE, profile)
 root = next(
     d for d in distributions(path=_bundled.__path__)
     if canonicalize_name(d.metadata["Name"]) == "ha-mcp"
@@ -28,8 +27,8 @@ root = next(
 violations = unsatisfied_requirements(
     "ha-mcp",
     list(_bundled.__path__),
-    profile["STANDALONE_ONLY_EXTRAS"],
-    profile["STANDALONE_ONLY_PACKAGES"],
+    {name: frozenset(extras) for name, extras in PROFILE["extras"].items()},
+    frozenset(PROFILE["packages"]),
 )
 print("AUDIT_JSON " + json.dumps({"root_version": root.version, "violations": violations}))
 """
@@ -39,9 +38,19 @@ pytestmark = pytest.mark.embedded_only
 
 def _run_audit_probe(container) -> dict:
     """Walk the installed bundle's requirements inside the live container."""
+    profile = runpy.run_path(str(_PROFILE))
+    data = json.dumps(
+        {
+            "extras": {
+                name: sorted(extras)
+                for name, extras in profile["STANDALONE_ONLY_EXTRAS"].items()
+            },
+            "packages": sorted(profile["STANDALONE_ONLY_PACKAGES"]),
+        }
+    )
     probe = (
         _WALK.read_text(encoding="utf-8")
-        + f"\nPROFILE_SOURCE = {_PROFILE.read_text(encoding='utf-8')!r}\n"
+        + f"\nimport json\nPROFILE = json.loads({data!r})\n"
         + _MAIN
     )
     result = container.get_wrapped_container().exec_run(["python3", "-c", probe])
