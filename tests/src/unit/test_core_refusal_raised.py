@@ -94,14 +94,18 @@ async def test_an_expected_refusal_is_logged_quietly(
     assert record.levelname == "DEBUG"
 
 
+# One row for each condition of ``core_error_code`` that decides a code (the
+# ``invalid_`` prefix, the ``service_validation_error``/``not_supported``
+# membership, the ``_not_found`` suffix), so a condition dropped from it fails
+# here. ``invalid_format`` and ``unknown_command`` are codes Core sent for a
+# real refusal; ``node_not_found`` is one the exception path coded
+# ``SERVICE_CALL_FAILED``; ``None`` is the only row that reaches the
+# ``code is not None`` guards.
 @pytest.mark.parametrize(
     ("code", "kwargs", "expected"),
     [
         ("invalid_format", {}, ErrorCode.VALIDATION_INVALID_PARAMETER),
-        ("invalid_info", {}, ErrorCode.VALIDATION_INVALID_PARAMETER),
-        ("invalid_start_time", {}, ErrorCode.VALIDATION_INVALID_PARAMETER),
         ("service_validation_error", {}, ErrorCode.VALIDATION_INVALID_PARAMETER),
-        ("not_supported", {}, ErrorCode.VALIDATION_INVALID_PARAMETER),
         ("timeout", {}, ErrorCode.TIMEOUT_OPERATION),
         (
             "not_found",
@@ -113,7 +117,6 @@ async def test_an_expected_refusal_is_logged_quietly(
         ),
         ("not_found", {"entity_id": "light.x"}, ErrorCode.ENTITY_NOT_FOUND),
         ("not_found", {}, ErrorCode.RESOURCE_NOT_FOUND),
-        ("config_not_found", {}, ErrorCode.RESOURCE_NOT_FOUND),
         ("node_not_found", {}, ErrorCode.RESOURCE_NOT_FOUND),
         ("unauthorized", {}, ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS),
         ("unknown_command", {}, ErrorCode.SERVICE_CALL_FAILED),
@@ -248,3 +251,35 @@ async def test_a_render_that_gets_no_verdict_times_out_without_a_lost_connection
         await core_client.run_ws_command(message)
 
     assert not isinstance(timed_out.value, HomeAssistantConnectionError)
+
+
+async def test_a_render_returns_cores_verdict_with_its_listeners(
+    core_client: HomeAssistantClient,
+) -> None:
+    """The verdict is the render's result and the listeners Core reports for
+    it, which a caller reads to know what re-renders the template."""
+    message = {"type": "render_template", "template": "{{ states('light.x') }}"}
+
+    verdict = await core_client.run_ws_command(message)
+
+    assert verdict["success"] is True
+    assert verdict["result"] == "unknown"
+    assert verdict["listeners"]["entities"] == ["light.x"]
+
+
+async def test_a_render_error_raises_as_a_refusal_coded_template_error(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Core answers a failed render with an error event, not an error code;
+    the caller still gets a refusal it can code like any other."""
+    message = {
+        "type": "render_template",
+        "template": "{{ 1 / 0 }}",
+        "report_errors": True,
+    }
+
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command(message)
+
+    assert refused.value.code == "template_error"
+    assert "division by zero" in str(refused.value)
