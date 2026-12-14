@@ -492,7 +492,9 @@ async def _wrap_with_timezone(
         # Preserve its outcome without guessing how to convert timestamps.
         ha_timezone, fetch_failed = "UTC", True
         reason = extract_structured_error_reason(exc) or str(exc)
-        warning = f"Time zone lookup failed. Using UTC for context. {reason}"
+        warning = (
+            f"The call completed, but its time zone lookup failed; using UTC. {reason}"
+        )
 
     if not convert_timestamps or warning:
         note = "Timestamp fields retain their native format; see the tool description for units."

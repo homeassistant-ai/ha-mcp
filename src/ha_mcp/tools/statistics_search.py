@@ -32,7 +32,8 @@ async def matching_statistics(
     )
     aliases = (reply or {}).get("aliases")
     warnings: list[str] = []
-    # A malformed answer counts as no component too.
+    # A malformed answer is the component's failure; only legacy fallback
+    # continues without the aliases.
     if not (
         isinstance(aliases, dict)
         and all(

@@ -276,7 +276,6 @@ _HANDLERS = {"validate": _validate, "describe": _describe, "lookup": _lookup}
 def _require(msg: dict[str, Any]) -> None:
     """Refuse a request without the field its action reads, as registry_lookup
     does, rather than answer a result the caller could take for "not found"."""
-
     action = msg["action"]
     needs = _NEEDS[action]
     if all(msg.get(field) in (None, "") for field in needs):
@@ -297,8 +296,8 @@ async def async_automation_config(
     except HomeAssistantError:
         raise
     except Exception as err:
-        # Core hides unexpected exception text behind unknown_error. Expose
-        # the same diagnostic as before, through its command error channel.
+        # Core hides unexpected exception text behind unknown_error. Report
+        # the exception's text as the command's error instead.
         _LOGGER.warning(
             "%s %s raised", WS_AUTOMATION_CONFIG, msg["action"], exc_info=True
         )
