@@ -679,7 +679,7 @@ class TestBulkSelectorFailSafe:
         ``args.operations.*.entity_id``) signals MORE caution than a
         service-scoped one, not less. Every other test in this class uses
         ``tool_name="ha_bulk_control"`` explicitly, leaving the fail-safe's
-        own ``rule.tool_name in ("ha_bulk_control", "*")`` "*" arm unexercised
+        own ``_rule_names_tool`` "*" arm unexercised
         -- a regression there (e.g. dropping the "*" case) would let a
         selector call bypass a broad operator-wide gate silently.
         """
