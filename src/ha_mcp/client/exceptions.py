@@ -8,6 +8,7 @@ from .._vendor.websockets.exceptions import (
     ConnectionClosed,
     InvalidProxyStatus,
     InvalidStatus,
+    WebSocketException,
 )
 from ..error_wording import config_resource_not_found
 
@@ -245,3 +246,17 @@ class HomeAssistantCommandTimeout(HomeAssistantError):
     wait result) catch this type directly. Replaces a bare ``Exception("Command timeout")``
     string-match pattern (#1382 Patch76 review).
     """
+
+
+# Exception classes that are evidence no answer came back from Home Assistant,
+# as opposed to Home Assistant answering with a rejection. ``OSError`` covers
+# ``ConnectionResetError``; ``WebSocketException`` covers the
+# ``ConnectionClosed`` family that ``send_command`` re-raises unwrapped;
+# ``HomeAssistantCommandTimeout`` covers a socket that is still open but has
+# stopped answering, which leaves a caller just as blind as a closed one.
+NO_ANSWER_ERRORS = (
+    HomeAssistantConnectionError,
+    HomeAssistantCommandTimeout,
+    OSError,
+    WebSocketException,
+)

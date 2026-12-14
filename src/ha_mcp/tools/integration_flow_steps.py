@@ -21,8 +21,8 @@ import json
 from typing import Any, NoReturn
 
 from .._vendor.fastmcp.exceptions import ToolError
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
-    _NO_ANSWER_ERRORS,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
@@ -140,7 +140,7 @@ class _ComponentRoute:
         submitted = params.get("user_input") or {}
         try:
             reply = await self._call(action, **params)
-        except _NO_ANSWER_ERRORS as lost:
+        except NO_ANSWER_ERRORS as lost:
             if isinstance(lost, HomeAssistantCommandNotSent) or auth_caused(lost):
                 raise
             raise_no_answer(lost, flow_id=params.get("flow_id"), submitted=submitted)

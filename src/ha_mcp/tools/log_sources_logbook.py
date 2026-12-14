@@ -65,7 +65,7 @@ def _wrapped_timeout(exc: BaseException) -> bool:
     ``HomeAssistantClient.send_websocket_message`` funnels every no-answer
     outcome — including ``HomeAssistantCommandTimeout`` — into
     ``HomeAssistantConnectionError`` and re-raises the timeout as its cause
-    (``_NO_ANSWER_ERRORS`` in ``rest_client``), so a timeout must be detected
+    (``NO_ANSWER_ERRORS`` in ``client.exceptions``), so a timeout must be detected
     through the chain. The direct ``except HomeAssistantCommandTimeout``
     branches stay for callers/mocks that raise it untranslated.
     """

@@ -9,10 +9,12 @@ for callers that have not moved yet.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from .exceptions import (
+    NO_ANSWER_ERRORS,
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
@@ -26,11 +28,93 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# How long past a render's own timeout the client waits for Core's verdict.
+RENDER_VERDICT_GRACE_S = 2.0
 
-def _no_answer_errors() -> tuple[type[BaseException], ...]:
-    from .rest_client import _NO_ANSWER_ERRORS
+RENDER_NO_VERDICT_WITHOUT_REPORT_ERRORS = (
+    "No template result from Home Assistant. With report_errors=false Home "
+    "Assistant does not report a failed render (it only writes the error to "
+    "its own log), so the template most likely failed. Retry with "
+    "report_errors=true to get the error."
+)
 
-    return _NO_ANSWER_ERRORS
+
+def _is_typed_template_error(error: str) -> bool:
+    """True for ``"UndefinedError: ..."``-style messages that name the class."""
+    name = error.partition(": ")[0]
+    return name.isidentifier() and name.endswith(("Error", "Exception"))
+
+
+def _pick_render_error(first: str, queue: asyncio.Queue[dict[str, Any]]) -> str:
+    """Choose the clearest of the ERROR events already queued after ``first``.
+
+    One failure can arrive as several events: an undefined attribute is
+    reported once bare (``'dict object' has no attribute 'split'``) and once
+    with its class (``UndefinedError: ...``). The class-named one is kept.
+    """
+    candidates = [first]
+    while True:
+        try:
+            event = queue.get_nowait().get("event") or {}
+        except asyncio.QueueEmpty, asyncio.QueueShutDown:
+            break
+        error = event.get("error")
+        if event.get("level") == "ERROR" and isinstance(error, str):
+            candidates.append(error)
+    return next((e for e in candidates if _is_typed_template_error(e)), first)
+
+
+async def _read_render_verdict(
+    queue: asyncio.Queue[dict[str, Any]],
+    template: Any,
+    wait: float,
+    report_errors: bool,
+) -> dict[str, Any]:
+    """Read ``render_template`` events up to the render's verdict."""
+    warnings: list[str] = []
+    try:
+        async with asyncio.timeout(wait):
+            while True:
+                event = (await queue.get()).get("event") or {}
+                if "result" in event:
+                    response: dict[str, Any] = {
+                        "success": True,
+                        "result": event["result"],
+                        "template": template,
+                        "listeners": event.get("listeners", {}),
+                    }
+                    break
+                error = event.get("error")
+                if not isinstance(error, str):
+                    logger.debug("render_template: unrecognised event %r", event)
+                    continue
+                if event.get("level") == "ERROR":
+                    response = {
+                        "success": False,
+                        "error": _pick_render_error(error, queue),
+                        "template": template,
+                    }
+                    break
+                if error not in warnings:
+                    warnings.append(error)
+    except TimeoutError:
+        response = {
+            "success": False,
+            "error": (
+                "Event timeout - template result not received"
+                if report_errors
+                else RENDER_NO_VERDICT_WITHOUT_REPORT_ERRORS
+            ),
+            "no_verdict": True,
+            "template": template,
+        }
+    except asyncio.QueueShutDown as e:
+        raise HomeAssistantConnectionError(
+            "WebSocket connection to Home Assistant closed while rendering the template"
+        ) from e
+    if warnings:
+        response["warnings"] = warnings
+    return response
 
 
 async def _acquire(client: HomeAssistantClient, message: dict[str, Any]) -> Any:
@@ -107,6 +191,96 @@ def _template_verdict(
     raise refusal
 
 
+async def render_verdict(ws_client: Any, message: dict[str, Any]) -> dict[str, Any]:
+    """Render a template, keeping the errors and warnings HA reports.
+
+    ``render_template`` opens a subscription. With ``report_errors`` HA sends
+    each template error or warning as an ``{"error", "level"}`` event,
+    possibly before the result frame (#2522). The first ERROR event or
+    ``{"result", "listeners"}`` event is the render's verdict; WARNING
+    events seen before it are returned in ``warnings`` whatever the
+    outcome. Without ``report_errors`` HA only logs a failed render and
+    never sends a verdict, so the wait runs out (``no_verdict``). The
+    subscription is released in every case, or HA keeps re-rendering the
+    template on every relevant state change for the life of the socket.
+
+    Core's refusal of the command and a wait that ran out come back as a
+    ``success: False`` verdict. A lost connection and a fault on this side
+    propagate as themselves, for the caller to classify.
+    """
+    template = message.get("template")
+    template_timeout = message.get("timeout", 3)
+    report_errors = message.get("report_errors", True)
+    params: dict[str, Any] = {
+        "template": template,
+        "timeout": template_timeout,
+        "report_errors": report_errors,
+    }
+    if message.get("strict"):
+        params["strict"] = True
+    if message.get("variables") is not None:
+        params["variables"] = message["variables"]
+
+    try:
+        sub_id, queue = await ws_client.subscribe_command(
+            "render_template",
+            _wait_timeout=template_timeout + RENDER_VERDICT_GRACE_S,
+            **params,
+        )
+    except HomeAssistantCommandError as e:
+        # A rejection of the command itself: the render exceeded its
+        # timeout, or the template/variables failed HA's schema.
+        return {
+            "success": False,
+            "error": str(e).removeprefix(
+                "subscribe_command('render_template') failed: "
+            ),
+            **e.refusal_fields(),
+            "template": template,
+        }
+    except TimeoutError:
+        # Template-level, not transport-level: the wait budget here is the
+        # caller's own ``timeout`` (default 3s) plus ``RENDER_VERDICT_GRACE_S``, and a
+        # template that is merely slow to render leaves the socket healthy.
+        # Deliberately NOT treated as a dead transport, unlike the 30s
+        # round-trip ``HomeAssistantCommandTimeout`` in ``send_command``.
+        return {
+            "success": False,
+            "error": "Event timeout - template result not received",
+            "no_verdict": True,
+            "template": template,
+        }
+
+    try:
+        return await _read_render_verdict(
+            queue,
+            template,
+            template_timeout + RENDER_VERDICT_GRACE_S,
+            report_errors,
+        )
+    finally:
+        await ws_client.release_subscription(sub_id)
+
+
+async def _render_envelope(ws_client: Any, message: dict[str, Any]) -> dict[str, Any]:
+    """:func:`render_verdict` for the envelope path. A lost connection goes to
+    the caller's fail-loud policy (#1947): an envelope would route a transport
+    death around it. A fault on this side is flagged ``client_error``, so the
+    tool does not present it as an error in the caller's template."""
+    try:
+        return await render_verdict(ws_client, message)
+    except NO_ANSWER_ERRORS:
+        raise
+    except Exception as e:
+        logger.exception("render_template failed on the client side")
+        return {
+            "success": False,
+            "error": str(e),
+            "client_error": True,
+            "template": message.get("template"),
+        }
+
+
 async def send_ws_command(
     client: HomeAssistantClient,
     message: dict[str, Any],
@@ -129,15 +303,13 @@ async def send_ws_command(
     is_render = message.get("type") == "render_template"
     try:
         if is_render:
-            # A subscription; see ``_handle_render_template``. A fault on this
-            # side propagates as itself.
-            verdict = await client._handle_render_template(
-                ws_client, message, raise_local=True
-            )
+            # A subscription; see ``render_verdict``. A fault on this side
+            # propagates as itself.
+            verdict = await render_verdict(ws_client, message)
         else:
             reply = await _send(ws_client, message, None)
             return reply.get("result", reply)
-    except _no_answer_errors() as e:
+    except NO_ANSWER_ERRORS as e:
         _no_answer(message, e)
     except HomeAssistantCommandError as e:
         _log_refusal(message, e, expected_error_codes)
@@ -157,10 +329,10 @@ async def send_enveloped(
     ws_client = await _acquire(client, message)
     try:
         if message.get("type") == "render_template":
-            return await client._handle_render_template(ws_client, message)
+            return await _render_envelope(ws_client, message)
         result: dict[str, Any] = await _send(ws_client, message, listen)
         return result
-    except _no_answer_errors() as e:
+    except NO_ANSWER_ERRORS as e:
         _no_answer(message, e)
     except Exception as e:  # noqa: BLE001  # an answer or local bug is an envelope
         # Home Assistant's own answer (or a proxy's), or a local bug.

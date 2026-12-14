@@ -13,8 +13,8 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
-    _NO_ANSWER_ERRORS,
     HomeAssistantCommandNotSent,
     HomeAssistantError,
 )
@@ -374,7 +374,7 @@ class EntityTools:
             )
             try:
                 result = await self._client.send_websocket_message(message)
-            except _NO_ANSWER_ERRORS as exc:
+            except NO_ANSWER_ERRORS as exc:
                 context: dict[str, Any] = {"entity_id": entity_id}
                 if not isinstance(exc, HomeAssistantCommandNotSent):
                     context["write_outcome_unknown"] = True
