@@ -13,16 +13,15 @@ WIRE_LOGGER.setLevel(logging.INFO)
 
 
 def frame_for_log(frame: Any) -> Any:
-    """The envelope of ``frame``: its id, type, the service it calls, its outcome
-    and Core's error code.
+    """The id and type of ``frame``, and the error code of Core's answer.
 
-    Any other field can hold a PIN, a token or what a user said, and an error
-    message repeats the value it refuses; which do is the integrations' to know.
+    Any other field, whatever its name, can hold a PIN, a token or what a user
+    said; only the integrations know which. Core's error message can repeat the
+    value it refused.
     """
     if not isinstance(frame, dict):
         return type(frame).__name__
-    envelope = ("id", "type", "domain", "service", "success")
-    shown = {key: frame[key] for key in envelope if key in frame}
-    if isinstance(error := frame.get("error"), dict):
+    shown = {key: frame[key] for key in ("id", "type") if key in frame}
+    if shown.get("type") == "result" and isinstance(error := frame.get("error"), dict):
         shown["error_code"] = error.get("code")
     return shown

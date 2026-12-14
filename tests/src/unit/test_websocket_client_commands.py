@@ -302,7 +302,7 @@ async def test_a_late_refusal_is_logged_without_the_refused_value(
         for record in caplog.records
         if "Late answer to subscribe_events" in record.getMessage()
     ]
-    assert "invalid_format" in late and "'success': False" in late
+    assert "'error_code': 'invalid_format'" in late
     assert "8642975" not in late
 
 
