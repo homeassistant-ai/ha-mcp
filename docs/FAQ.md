@@ -1244,15 +1244,17 @@ from the request event, a decision and the PIN:
 
 ```yaml
 script:
-  approve_ha_mcp_request:
+  answer_ha_mcp_request:
     fields:
       token:
         description: The token from the ha_mcp_approval_requested event
+      decision:
+        description: approve or deny
     sequence:
       - event: ha_mcp_approval_response
         event_data:
           token: "{{ token }}"
-          decision: approve        # or: deny
+          decision: "{{ decision }}"
           pin: !secret ha_mcp_approval_pin
 ```
 
@@ -1260,6 +1262,50 @@ Call that script from whatever answers for you (a notification action, a
 dashboard button, Developer Tools), passing the token the request event
 carried. Keep the PIN in `secrets.yaml`, not inline. The server does not
 care how the event was fired, which is exactly the limitation below.
+
+To approve from the phone without opening Home Assistant, give the
+notification Approve and Deny buttons. The first automation shows the
+request: its tool, its arguments and when it expires. The second answers it
+when a button is pressed. The token goes in the button's action, so a button
+can only answer the request it came with:
+
+```yaml
+automation:
+  - alias: Ask me about pending ha-mcp approvals
+    triggers:
+      - trigger: event
+        event_type: ha_mcp_approval_requested
+    actions:
+      - action: notify.mobile_app_my_phone
+        data:
+          title: "Approval needed: {{ trigger.event.data.tool_name }}"
+          message: >-
+            {{ trigger.event.data.args }}
+            {% if trigger.event.data.expires_at %}(expires {{ trigger.event.data.expires_at }}){% endif %}
+          data:
+            tag: "ha_mcp_{{ trigger.event.data.token }}"
+            actions:
+              - action: "HA_MCP_APPROVE_{{ trigger.event.data.token }}"
+                title: Approve
+              - action: "HA_MCP_DENY_{{ trigger.event.data.token }}"
+                title: Deny
+  - alias: Answer ha-mcp approvals from the notification
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.event.data.action.startswith('HA_MCP_') }}"
+    actions:
+      - action: script.answer_ha_mcp_request
+        data:
+          # HA_MCP_<DECISION>_<token>; the token itself may contain "_".
+          token: "{{ trigger.event.data.action.split('_', 3)[3] }}"
+          decision: "{{ trigger.event.data.action.split('_', 3)[2] | lower }}"
+```
+
+The arguments in the message are capped like the event's (see above), so a
+long one is cut short; to see it whole, open the request in the settings UI.
 
 **What the PIN does and does not protect.** Home Assistant cannot tell an
 event fired by your automation from one fired by an AI agent: the agent can
