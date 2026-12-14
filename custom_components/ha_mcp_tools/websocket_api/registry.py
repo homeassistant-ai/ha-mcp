@@ -234,7 +234,7 @@ def _conflicting_device_ids(view: _RegistryView) -> frozenset[str]:
 
 
 def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
-    if not area_id:
+    if area_id is None:
         return None
     area = _call_lookup(view, "area", "async_get_area", area_id)
     name = getattr(area, "name", None) if area is not None else None
@@ -242,11 +242,11 @@ def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
 
 
 def _floor_name_for_area(view: _RegistryView, area_id: str | None) -> str | None:
-    if not area_id:
+    if area_id is None:
         return None
     area = _call_lookup(view, "area", "async_get_area", area_id)
     floor_id = getattr(area, "floor_id", None) if area is not None else None
-    if not floor_id:
+    if floor_id is None:
         return None
     floor = _call_lookup(view, "floor", "async_get_floor", floor_id)
     name = getattr(floor, "name", None) if floor is not None else None

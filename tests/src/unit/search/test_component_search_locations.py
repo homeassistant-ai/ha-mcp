@@ -18,6 +18,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import intent
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
@@ -110,10 +111,12 @@ async def test_floor_expansion_before_state_and_pagination(
     assert result["entity_total_matches"] == 1
     assert result["entity_has_more"] is False
     assert result["area_names"] == ["Kitchen", "Study"]
-    assert "expanded" in " ".join(result["warnings"])
+    assert "matched floor(s) (Ground floor)" in " ".join(result["warnings"])
 
 
-@pytest.mark.parametrize("location", [" Cooking ", "Kitchenn"])
+@pytest.mark.parametrize(
+    "location", [" Cooking ", "Kitchenn", " KITCHENN ", "Cookingg"]
+)
 async def test_area_alias_and_close_spelling(
     component_ws: MockHAClientWebSocket, home: _Home, location: str
 ) -> None:
@@ -121,6 +124,22 @@ async def test_area_alias_and_close_spelling(
 
     assert _ids(result) == ["light.kitchen"]
     assert result["area_names"] == ["Kitchen"]
+
+
+@pytest.mark.parametrize("location", ["bedrom", "Attic Rom", "Loft Spce"])
+async def test_a_close_spelling_of_a_renamed_areas_id_name_or_alias(
+    component_ws: MockHAClientWebSocket,
+    home: _Home,
+    area_registry: ar.AreaRegistry,
+    location: str,
+) -> None:
+    area_registry.async_update(
+        home.bedroom.id, name="ATTIC ROOM", aliases={"LOFT SPACE"}
+    )
+
+    result = await _search(component_ws, location)
+
+    assert _ids(result) == ["light.bedroom"]
 
 
 async def test_an_exact_area_wins_over_a_floor_alias(
@@ -177,7 +196,7 @@ async def test_an_ambiguous_close_floor_selects_none(
     result = await _search(component_ws, "Ground flor")
 
     assert result["entities"] == []
-    assert "ambiguously matches multiple floors" in " ".join(result["warnings"])
+    assert "multiple floors: Ground floar, Ground floor." in result["warnings"][0]
 
 
 async def test_a_failed_floor_enumeration_is_reported(
@@ -192,6 +211,88 @@ async def test_a_failed_floor_enumeration_is_reported(
 
     assert result["partial"] is True
     assert "floor" in result["partial_reason"]
+
+
+async def test_an_area_and_a_floor_with_empty_ids_are_found_like_any_other(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    home: _Home,
+    entity_registry: er.EntityRegistry,
+    area_registry: ar.AreaRegistry,
+    floor_registry: fr.FloorRegistry,
+) -> None:
+    """Core gives an area or floor created without a name an empty id, and the
+    id stays when the name follows later."""
+    attic = floor_registry.async_create("")
+    garage = area_registry.async_create("", floor_id=attic.floor_id)
+    assert (garage.id, attic.floor_id) == ("", "")
+    floor_registry.async_update(attic.floor_id, name="Attic")
+    area_registry.async_update(garage.id, name="Garage")
+    _light_in(hass, entity_registry, "garage", garage.id, "on")
+
+    [light] = (await _search(component_ws, "Garage"))["entities"]
+    assert (light["area"], light["floor"]) == ("Garage", "Attic")
+
+    found = {
+        location: _ids(await _search(component_ws, location))
+        for location in ("Garage", "Attic", "Kitchen", "Kitchenn", "Ground floor")
+    }
+
+    assert found == {
+        "Garage": ["light.garage"],
+        "Attic": ["light.garage"],
+        "Kitchen": ["light.kitchen"],
+        "Kitchenn": ["light.kitchen"],
+        "Ground floor": ["light.kitchen", "light.study"],
+    }
+
+
+async def test_a_name_means_the_area_core_matches_it_with(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    home: _Home,
+    entity_registry: er.EntityRegistry,
+    area_registry: ar.AreaRegistry,
+) -> None:
+    # Renamed, so the id does not match the name.
+    street = area_registry.async_create("Office")
+    area_registry.async_update(street.id, name="Straße")
+    _light_in(hass, entity_registry, "street", street.id, "on")
+    assert [area.id for area in intent.find_areas("STRASSE", area_registry)] == [
+        street.id
+    ]
+
+    result = await _search(component_ws, "STRASSE")
+
+    assert _ids(result) == ["light.street"]
+
+
+@pytest.mark.parametrize("location", ["living_room", "LIVING_ROOM", " Living_Room "])
+async def test_an_id_in_any_case_means_that_area_alone(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    entity_registry: er.EntityRegistry,
+    area_registry: ar.AreaRegistry,
+    location: str,
+) -> None:
+    """The dining room's id is close enough for the close spellings."""
+    for name in ("Living Room", "Dining Room"):
+        area = area_registry.async_create(name)
+        _light_in(hass, entity_registry, area.id, area.id, "on")
+
+    result = await _search(component_ws, location)
+
+    assert _ids(result) == ["light.living_room"]
+
+
+@pytest.mark.parametrize("location", ["ground_floor", "GROUND_FLOOR"])
+async def test_a_floor_id_in_any_case_is_no_close_spelling(
+    component_ws: MockHAClientWebSocket, home: _Home, location: str
+) -> None:
+    result = await _search(component_ws, location)
+
+    assert _ids(result) == ["light.kitchen", "light.study"]
+    assert "close spelling" not in " ".join(result["warnings"])
 
 
 @pytest.mark.parametrize(
