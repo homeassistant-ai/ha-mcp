@@ -208,10 +208,6 @@
     "tests/src/e2e/workflows/filesystem/conftest.py::mcp_client_fs",
     "tests/src/e2e/workflows/services/test_ha_mcp_tools_refusal.py::mcp_client_for_refusal"
   ],
-  "a4b437f4c1c5": [
-    "custom_components/ha_mcp_tools/dependency_diagnostics.py::_exception_text",
-    "custom_components/ha_mcp_tools/websocket_api/bulk.py::_bulk_op_error"
-  ],
   "a7a3c8f24529": [
     "custom_components/ha_mcp_tools/oauth_legacy.py::LegacyOAuthProvider.validate_bearer",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth.py::OAuthProvider.validate_bearer"
