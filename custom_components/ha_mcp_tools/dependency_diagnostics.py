@@ -35,11 +35,17 @@ def root_import_failure(exc: BaseException) -> BaseException:
 
 
 def describe_dependency_failure(exc: BaseException) -> str:
-    """Say which import failed and how to get Core's packages back."""
+    """Say which import failed and what clears it.
+
+    On the official images every package the server shares with Core is part
+    of Core's install, so updating the image cannot help: a package moved on
+    disk under the running Core clears on restart, and an installation outside
+    the official images supplies HA-MCP's dependencies itself.
+    """
     message = str(exc).strip()
     text = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
     return (
-        f"The underlying failure is: {text}. Update Home Assistant to an official "
-        "image that supplies the required package version, then restart Home "
-        "Assistant."
+        f"The underlying failure is: {text}. Restart Home Assistant. If it still "
+        "fails, report the issue; a Home Assistant installed outside the official "
+        "images must provide this package itself."
     )

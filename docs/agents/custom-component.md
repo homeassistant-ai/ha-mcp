@@ -145,8 +145,9 @@ disk under the modules Core loaded. Those modules keep working; a submodule
 Core has not imported yet loads from the new files and can fail to import
 until the next restart (idna 3.21 loaded, 3.22 on disk: `import idna.codec`
 fails). Neither is a reason to refuse startup, so the server does not audit
-them: it fails only on an import that actually fails, and a started server
-that answers no request files the restart repair.
+them: it fails only on an import that actually fails. During startup, a
+server that answers no request for `UNANSWERED_SECONDS` files the restart
+repair; nothing probes it once it has answered.
 
 Renovate regenerates the locked dependency wheels and inventory. PR checks
 build the server wheel and private-import overlay from the checkout, including
