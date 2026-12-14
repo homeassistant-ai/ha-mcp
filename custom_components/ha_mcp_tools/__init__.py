@@ -1062,9 +1062,9 @@ def _dir_in_package_dir(normalized: str, package_dirs: set[str] | None) -> bool:
 
     Unlike ``_path_in_package_dir``, this does NOT default to ``{"packages"}``
     when ``package_dirs`` is None: ``_is_path_allowed_for_dir`` is shared with
-    write_file and delete_file, which must never gain package access
-    (``edit_yaml_config`` is the only write path to config YAML). Only the
-    read-side lister passes ``package_dirs``.
+    write_file and delete_file, which must not gain package access by default
+    (only a custom path grants it). Only the read-side lister passes
+    ``package_dirs``.
     """
     if not package_dirs:
         return False
@@ -1091,7 +1091,7 @@ def _is_path_allowed_for_dir(
     ``package_dirs`` (issue #1854) widens ONLY the allow decision — every
     containment, deny-floor and symlink check below still runs — and is passed
     by the read-side lister alone; write and delete leave it None so a
-    packages folder stays non-writable through this helper.
+    packages folder is writable there only through ``extra_dirs``.
     """
     # Absolute HAOS sibling-volume path (issue #1586) — enforced against its
     # volume root rather than the config dir. Detected by a POSIX-absolute
@@ -1463,8 +1463,7 @@ async def _classify_edit_yaml_target(
 ) -> tuple[bool, bool, dict[str, Any] | None]:
     """Validate the edit target path and classify it as package/theme.
 
-    Returns (is_package, is_theme, error). On rejection the bools are False and
-    error is the response dict; on success error is None.
+    Returns (is_package, is_theme, error); error is None unless refused.
     """
     if normalized.startswith("..") or normalized.startswith("/"):
         return (
@@ -1494,19 +1493,20 @@ async def _classify_edit_yaml_target(
     if in_default_folder and await package_file_loaded(hass, normalized):
         return True, False, None
     bound = ", ".join(f"{folder}/*.yaml" for folder in sorted(package_dirs))
+    custom_path = _normalize_extra_dir(rel_path, Path(hass.config.config_dir))
     return (
         False,
         False,
-        {
-            "success": False,
-            "error": f"File '{rel_path}' is not allowed. Only "
-            f"{', '.join(ALLOWED_YAML_CONFIG_FILES)}, themes/*.yaml and the "
-            "package files Home Assistant loads are supported: those in a "
-            "folder `homeassistant: packages: !include_dir_*named` binds "
+        file_read_error(
+            "file_unsupported",
+            f"File '{rel_path}' is not allowed. Only "
+            f"{', '.join(ALLOWED_YAML_CONFIG_FILES)}, themes/*.yaml and the package "
+            "files Home Assistant loads are supported: those in a folder "
+            "`homeassistant: packages: !include_dir_*named` binds "
             f"({bound or 'none found in configuration.yaml'}), and a file under "
-            "packages/ that is itself a package (`<name>: !include "
-            "packages/<file>`).",
-        },
+            "packages/ that is itself a package (`<name>: !include packages/<file>`).",
+            custom_path_allowed=custom_path is not None,
+        ),
     )
 
 
