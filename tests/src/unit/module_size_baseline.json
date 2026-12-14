@@ -25,7 +25,7 @@
   "src/ha_mcp/tools/tools_filesystem.py": 1008,
   "src/ha_mcp/tools/tools_integrations.py": 2429,
   "src/ha_mcp/tools/tools_registry.py": 1024,
-  "src/ha_mcp/tools/tools_service.py": 2377,
+  "src/ha_mcp/tools/tools_service.py": 2345,
   "src/ha_mcp/tools/tools_system.py": 1541,
   "tests/haos_image_build/build_image.py": 2558,
   "tests/src/e2e/error_handling/test_network_errors.py": 1139,
