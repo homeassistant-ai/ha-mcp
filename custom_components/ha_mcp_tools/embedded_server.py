@@ -28,7 +28,6 @@ import os
 import sys
 import threading
 from contextlib import suppress
-from importlib.metadata import Distribution, PackageNotFoundError
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -39,15 +38,12 @@ from . import _bundled
 from ._bundled.packaging.version import InvalidVersion, Version
 from .bundled_server import (
     BundleStorageError,
-    CoreAliasProbeError,
     LoadedVersionMismatch,
     bundled_module,
     embedded_sdk_log_level,
     prepare_server,
-    private_distribution,
     server_module,
     verify_private_modules,
-    verify_shared_distribution,
 )
 from .const import (
     DATA_SECRET_PATH,
@@ -55,7 +51,6 @@ from .const import (
     DEFAULT_ENABLE_LLM_API,
     DEFAULT_LOOPBACK_URL,
     DEFAULT_SERVER_PORT,
-    DOMAIN,
     MIN_EMBEDDED_HOME_ASSISTANT_VERSION,
     OPT_BIND_HOST,
     OPT_ENABLE_LLM_API,
@@ -64,16 +59,7 @@ from .const import (
     SERVER_CONFIG_SUBDIR,
     SERVER_KEEPALIVE_SECONDS,
 )
-from .dependency_diagnostics import (
-    DependencyViolation,
-    PinningIntegration,
-    audit_dependency_graph,
-    describe_dependency_failure,
-    find_pinning_integrations,
-    requirement_forces_conflict,
-    restart_resolves_conflict,
-    root_import_failure,
-)
+from .dependency_diagnostics import describe_dependency_failure, root_import_failure
 from .embedded_listen import (
     DirectListener,
     LoopbackProbe,
@@ -126,11 +112,10 @@ class EmbeddedServerError(Exception):
     ``kind`` classifies the failure so the caller can file the matching repair:
 
     - ``"package"``: the bundled files are damaged or incomplete (redownload).
-    - ``"dependency"``: a package shared with Home Assistant conflicts.
+    - ``"dependency"``: an import of a package Home Assistant supplies failed.
     - ``"storage"``: the bundle has nowhere to unpack on this host.
-    - ``"restart"``: a restart loads what is installed (a stale loaded module,
-      a component updated under a running Core, or a started server that
-      answers no request, #3335).
+    - ``"restart"``: a restart loads what is installed (a component updated
+      under a running Core, or a started server that answers no request, #3335).
     - ``"token"``: no usable Home Assistant credential; the message is the
       reason's translation key.
     - ``"start"``: everything else (thread crash, readiness timeout).
@@ -273,7 +258,6 @@ class EmbeddedServerManager:
         except (ImportError, OSError, ValueError) as err:
             raise EmbeddedServerError(str(err), kind="package") from err
 
-        await self.async_check_dependency_conflicts()
         self._thread_exc = None
         self._uv_server: Any = None
         self._startup_phase = "waiting for the worker thread"
@@ -348,84 +332,6 @@ class EmbeddedServerManager:
     def prepare_config_dir(self) -> None:
         """Create the server's persistent data directory (blocking)."""
         os.makedirs(self._config_dir, exist_ok=True)
-
-    async def async_check_dependency_conflicts(self) -> None:
-        """Refuse startup when the effective dependency tree violates a requirement."""
-        try:
-            await self._hass.async_add_executor_job(self._check_dependency_conflicts)
-        except CoreAliasProbeError as err:
-            raise EmbeddedServerError(str(err), kind="start") from err
-        except PackageNotFoundError as err:
-            raise EmbeddedServerError(str(err), kind="package") from err
-        except ImportError as err:
-            raise EmbeddedServerError(
-                describe_dependency_failure(err, [], []), kind="dependency"
-            ) from err
-
-    def _check_dependency_conflicts(self) -> None:
-        """Raise the repair matching the source of the unsatisfied dependencies.
-
-        Blocking (metadata + manifest reads): call from an executor job or the
-        worker thread, never from the event loop.
-        """
-        loaded_errors: dict[str, ImportError] = {}
-
-        def verify_loaded(dist: Distribution) -> None:
-            try:
-                verify_shared_distribution(dist)
-            except ImportError as err:
-                # A stale import does not invalidate on-disk requirement or pin evidence.
-                loaded_errors[str(err)] = err
-
-        violations = audit_dependency_graph(
-            private_distribution("ha-mcp").metadata["Name"],
-            private_path=list(_bundled.__path__),
-            verify_loaded=verify_loaded,
-        )
-        if violations or loaded_errors:
-            shared = [violation for violation in violations if not violation.bundled]
-            errors = tuple(loaded_errors.values())
-            detail = describe_dependency_failure(
-                None,
-                violations,
-                self._pinning_integrations(shared),
-                loaded_errors=errors,
-            )
-            if restart_resolves_conflict(violations, errors):
-                raise EmbeddedServerError(detail, kind="restart")
-            raise EmbeddedServerError(
-                detail,
-                kind="dependency" if len(shared) == len(violations) else "package",
-            )
-
-    def _pinning_integrations(
-        self, violations: list[DependencyViolation]
-    ) -> list[PinningIntegration]:
-        """Find the custom integrations forcing each violation (blocking).
-
-        The manifest scan matches by package name; the
-        :func:`requirement_forces_conflict` filter then drops integrations
-        whose requirement is compatible with what the violated specifier
-        needs — naming those would send the user to uninstall an innocent
-        integration. This component's own domain is excluded outright: its
-        packages are private, so it never pins a shared one.
-        """
-        pinners: list[PinningIntegration] = []
-        by_package: dict[str, list[DependencyViolation]] = {}
-        for violation in violations:
-            by_package.setdefault(violation.package, []).append(violation)
-        for package, package_violations in by_package.items():
-            pinners.extend(
-                pinner
-                for pinner in find_pinning_integrations(
-                    self._hass_config_dir, package, exclude_domains=(DOMAIN,)
-                )
-                if any(
-                    requirement_forces_conflict(pinner.requirement, violation)
-                    for violation in package_violations
-                )
-            )
-        return pinners
 
     # -- worker thread -----------------------------------------------------
 
@@ -510,7 +416,7 @@ class EmbeddedServerManager:
                 self._thread_exc = EmbeddedServerError(str(cause), kind="package")
             else:  # a package Home Assistant supplies, not one of ours
                 self._thread_exc = EmbeddedServerError(
-                    describe_dependency_failure(cause, [], []), kind="dependency"
+                    describe_dependency_failure(cause), kind="dependency"
                 )
         finally:
             teardown_worker_loop(loop)

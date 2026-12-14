@@ -213,8 +213,11 @@ loader.BUNDLE = Path(sys.argv[1])
 with patch.object(loader.sysconfig, "get_config_var", return_value="cpython-314-x86_64-linux-musl"), \\
      patch.object(loader.platform, "machine", return_value="x86_64"):
     loader.prepare_server()
-native = Path(str(loader.private_distribution("pydantic-monty").locate_file("")))
-pure = Path(str(loader.private_distribution("ha-mcp").locate_file("")))
+from importlib.util import find_spec
+def unpacked(name):
+    spec = find_spec(f"custom_components.ha_mcp_tools._bundled.{name}")
+    return Path(spec.submodule_search_locations[0]).parent
+native, pure = unpacked("pydantic_monty"), unpacked("ha_mcp")
 print(native, pure, sep="\\n", flush=True)
 if input() == "crash":
     os._exit(0)

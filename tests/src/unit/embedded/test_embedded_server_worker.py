@@ -74,6 +74,32 @@ async def test_a_started_server_listens_until_it_is_stopped(
     assert await refuses(mgr.port)
 
 
+async def test_a_shared_package_updated_on_disk_under_core_still_serves(
+    hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another integration's install moved idna on disk under a running Core,
+    and the server refused to start until Home Assistant restarted again."""
+    import idna
+
+    loaded = idna.__version__
+    installed = f"{loaded}.post99"
+    dist_info = tmp_path / f"idna-{installed}.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: idna\nVersion: {installed}\n"
+    )
+    (dist_info / "RECORD").write_text("idna/__init__.py,,\n")
+    (tmp_path / "idna").mkdir()
+    (tmp_path / "idna" / "__init__.py").touch()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    # Core's idna module stays loaded at its version, from the files replaced on disk.
+    monkeypatch.setattr(idna, "__file__", str(tmp_path / "idna" / "__init__.py"))
+
+    async with running_server(hass) as (mgr, _entry):
+        assert mgr.is_running
+        assert not await refuses(mgr.port)
+
+
 async def test_stopping_a_server_that_never_started_is_a_noop(
     hass: HomeAssistant,
 ) -> None:
