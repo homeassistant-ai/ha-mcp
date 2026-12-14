@@ -92,9 +92,9 @@ dependencies = [
     # what proves no install of ours ever replaces the shared copy.
     # Range (not a hard pin): the in-process server uses the copy Home
     # Assistant ships, so the range must admit every supported Core's pin
-    # (HA 2026.6 pins cryptography==48.0.0, 2026.7 pins 48.0.1).
+    # (HA 2026.6 pins cryptography==48.0.0, 2026.7 pins 48.0.1, 2027.1 pins 51.0.1).
     # Only the vendored fastmcp and mcp trees import cryptography; our own code does not.
-    "cryptography>=48.0.0,<51",
+    "cryptography>=48.0.0,<52",
     "pydantic-monty==0.0.18",
     "tzdata>=2024.1",
     "packaging>=24.0",

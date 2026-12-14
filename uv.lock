@@ -1576,7 +1576,7 @@ requires-dist = [
     { name = "anyio", specifier = ">=4.10" },
     { name = "authlib", specifier = ">=1.9.5" },
     { name = "certifi", specifier = ">=2026.10.19" },
-    { name = "cryptography", specifier = ">=48.0.0,<51" },
+    { name = "cryptography", specifier = ">=48.0.0,<52" },
     { name = "cyclopts", specifier = ">=4.0.0" },
     { name = "exceptiongroup", specifier = ">=1.2.2" },
     { name = "griffelib", specifier = ">=2.0.0" },
