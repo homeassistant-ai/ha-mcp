@@ -71,7 +71,10 @@ wheels, `bundle/server.whl` and `private-imports.zip` are ignored. The E2E
 session builds them from the checkout when it starts. A unit run does not:
 before unit tests that load the embedded server, run
 `uv run python scripts/bundle_component.py --check --archives build`, as CI
-does. It downloads the wheels and builds the two archives.
+does. It downloads the wheels and builds the two archives. Run it again after
+changing `src/ha_mcp` or `wheels.json`: a unit test that loads the bundled
+server from an older build fails at teardown and names the command
+(`tests/stale_bundle_guard.py`).
 
 Locally, `-n2` limits the number of simultaneous Home Assistant containers;
 more workers usually add memory pressure without proportional speed. CI uses

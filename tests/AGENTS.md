@@ -437,6 +437,11 @@ Core's executor. When `hass` stops, Core interrupts such a job with
 or replace what starts it, such as the server bring-up a server entry starts
 when the integration is set up (`replace_server` in `src/unit/_server_entry.py`).
 
+`tests/stale_bundle_guard.py` fails a test that loads the component's
+bundled server while the built bundle is missing or was built from another
+`src/ha_mcp` or `wheels.json`: the test would run the earlier build's code.
+The failure names the command that rebuilds it.
+
 `tests/sys_path_dedupe.py` removes repeated `sys.path` entries after
 collection. A test module that inserts a folder at the front of `sys.path`
 makes pytest put the repository root back in front for the next module, and
