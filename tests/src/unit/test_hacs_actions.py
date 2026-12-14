@@ -584,6 +584,28 @@ class TestRepositorySettings:
         assert (await _row(socket, STORE_ONLY_ID))["new"] is False
         assert (await _row(socket, CARD_ID))["new"] is True
 
+    @pytest.mark.usefixtures("core_registries", "marketplace")
+    async def test_a_saved_write_survives_timezone_discovery_during_startup(
+        self,
+        hass: HomeAssistant,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        """Marketplace can already write before the component registers info."""
+        MockConfigEntry(domain="ha_mcp_tools").add_to_hass(hass)
+        assert (await _row(socket, STORE_ONLY_ID))["new"] is True
+        command = "marketplace/repositories/clear_new"
+        with received(hass, command) as seen:
+            result = await tools.ha_manage_hacs(
+                action="clear_new", repository_id=STORE_ONLY_ID
+            )
+
+        assert len(seen[command]) == 1
+        assert (await _row(socket, STORE_ONLY_ID))["new"] is False
+        assert result["success"] is True
+        assert result["data"]["repository_id"] == STORE_ONLY_ID
+        assert "60 seconds" in result["warnings"][0]
+
     async def test_clear_new_clears_whole_categories(
         self,
         marketplace: MockConfigEntry,

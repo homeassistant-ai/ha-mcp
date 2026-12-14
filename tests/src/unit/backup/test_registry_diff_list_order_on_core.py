@@ -38,7 +38,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
 from .._backup_core import snapshot_manager as snapshot_manager
-from .._command_faults import received, taking
+from .._command_faults import received, remove_commands, taking
 from ._backup_restore_helpers import settings_handlers
 from ._registry_item_snapshots import _snapshot
 
@@ -358,6 +358,22 @@ async def test_a_device_diff_without_the_component_reports_modified_at_and_says_
     assert "only the ha_mcp_tools component can tell" in warning
     assert "Install the ha_mcp_tools component via the Marketplace" in warning
     assert "update" not in warning
+
+
+@pytest.mark.legacy_component_fallback
+async def test_a_refused_fields_read_does_not_advise_installation(
+    hass: HomeAssistant,
+    backup_manager: BackupManager,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    snapshot = await _snapshot_then_rename(hass, backup_manager)
+    remove_commands(hass, WS_REGISTRY_FIELDS)
+
+    diff = cast(DiffResponse, await backup_manager.diff_snapshot(snapshot))
+
+    (warning,) = diff["warnings"]
+    assert "reports modified_at as" in warning
+    assert "Install" not in warning
 
 
 async def test_a_device_diff_names_a_list_the_snapshot_does_not_hold(

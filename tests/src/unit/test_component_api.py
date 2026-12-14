@@ -28,6 +28,7 @@ from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry, MockUser
 from websockets.exceptions import ConnectionClosedError
 
 from custom_components.ha_mcp_tools import websocket_api as component_commands
+from custom_components.ha_mcp_tools import yaml_rt
 from custom_components.ha_mcp_tools.const import COMPONENT_VERSION
 from custom_components.ha_mcp_tools.websocket_api import system
 from custom_components.ha_mcp_tools.websocket_api.constants import (
@@ -67,7 +68,8 @@ from ha_mcp.tools.tools_entities import EntityTools
 
 from ._client_spies import sent_commands
 from ._command_faults import dropped_on, pooled_socket, received, remove_commands
-from ._component_frames import older_component
+from ._component_frames import BOTH_SETTINGS, older_component
+from ._server_entry import add_server_entry, set_up
 from ._tool_errors import rejected_call_body
 
 # A refused or malformed handshake is cached for 30 seconds, a
@@ -320,11 +322,24 @@ async def test_startup_blocks_the_core_only_listing_until_registration(
     remove_commands(hass, WS_INFO)
     await _restart_core(component_core_client)
     tools = EntityTools(component_core_client)
-    during = await rejected_call_body(tools.ha_get_entity())
+    during = await rejected_call_body(
+        get_component_caps(component_core_client, strict=True)
+    )
 
     assert during["error"]["code"] == "COMPONENT_STARTING"
     assert "60 seconds" in during["error"]["suggestion"]
     assert not re.search(r"\b(update|reload|restart)\b", str(during), re.I)
+    exposure = "homeassistant/expose_entity/list"
+    with received(hass, exposure) as seen:
+        partial = await tools.ha_get_entity()
+    assert partial["success"] and partial["partial"]
+    assert "settings" in partial
+    assert not {"count", "entity_info", "exposed_entities"} & partial.keys()
+    assert not seen[exposure]
+    (warning,) = partial["warnings"]
+    assert "exposure" in warning.lower()
+    assert warning.count("60 seconds") == 1
+
     result: dict[str, Any] = {}
     await include_core_contract(component_core_client, result, "energy/save_prefs")
     assert result["core_contract"]["status"] == "unavailable"
@@ -332,6 +347,54 @@ async def test_startup_blocks_the_core_only_listing_until_registration(
 
     component_commands.async_register_commands(hass)
     assert "warnings" not in await tools.ha_get_entity()
+
+
+@BOTH_SETTINGS
+@pytest.mark.usefixtures("core_registries")
+async def test_a_failed_reconnect_after_startup_never_establishes_absence(
+    hass: HomeAssistant, core_client: HomeAssistantClient, fallback: bool
+) -> None:
+    await _installed(hass)
+    during = await rejected_call_body(get_component_caps(core_client))
+    assert during["error"]["code"] == "COMPONENT_STARTING"
+
+    exposure = "homeassistant/expose_entity/list"
+    with (
+        patch.object(
+            component_api,
+            "get_websocket_client",
+            AsyncMock(side_effect=HomeAssistantConnectionError("link down")),
+        ),
+        received(hass, exposure) as seen,
+    ):
+        partial = await EntityTools(core_client).ha_get_entity()
+        assert partial["partial"] and "settings" in partial
+        assert "link down" in str(partial["warnings"])
+        assert not seen[exposure]
+
+        body = await rejected_call_body(get_component_caps(core_client))
+    assert body["error"]["code"] == "CONNECTION_FAILED"
+
+    component_commands.async_register_commands(hass)
+    assert await get_component_caps(core_client) is not None
+
+
+@pytest.mark.usefixtures("core_registries")
+async def test_a_failed_setup_points_to_repairs_instead_of_retrying(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = add_server_entry(hass)
+    monkeypatch.setattr(yaml_rt, "BUNDLE_ERROR", ImportError("damaged bundle"))
+    assert not await set_up(hass, entry)
+
+    body = await rejected_call_body(get_component_caps(core_client))
+    assert body["error"]["code"] == "COMPONENT_SETUP_FAILED"
+    assert "Repairs" in body["error"]["message"]
+    assert "60 seconds" not in str(body)
+    problem = await component_api.component_problem(core_client, None)
+    assert problem == body["error"]["message"]
 
 
 @pytest.mark.parametrize("disabled", [False, True], ids=["no entry", "disabled"])
@@ -529,6 +592,9 @@ async def test_a_handshake_home_assistant_answered_badly_is_the_components_failu
     else:
         assert body["error"]["code"] == "INTERNAL_ERROR"
         assert "ha_report_issue" in str(body)
+        result: dict[str, Any] = {}
+        await include_core_contract(client, result, "energy/save_prefs")
+        assert "ha_report_issue" in str(result["warnings"])
     assert not re.search(r"\b(update|reload|restart)\b", str(body), re.I)
     _at(freezer, probed, FAILURE_WINDOW_S + 1)
     assert component_supports(await get_component_caps(client), "search")

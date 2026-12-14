@@ -50,6 +50,25 @@ async def _refusal(
     return payload
 
 
+# Core can leave a heartbeat timer on the socket it closed after refusing auth.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_name_search_reports_a_rejected_token(
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = HomeAssistantClient(
+        base_url=core_client.base_url, token="not-a-token", verify_ssl=False
+    )
+    try:
+        body = await _refusal(
+            client, tmp_path, monkeypatch, query="bed", registry_type="area"
+        )
+        assert body["error"]["code"] == "AUTH_INVALID_TOKEN"
+    finally:
+        await client.close()
+
+
 async def test_name_search_pages_every_match_of_a_type(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

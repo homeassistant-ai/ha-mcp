@@ -12,7 +12,7 @@ from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
 from ..client.exceptions import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
-from .component_advice import COMPONENT_INSTALL_HINT
+from .component_advice import install_hint_if_absent
 from .component_api import ask_component, component_failed
 from .helpers import get_entity_state_or_none, raise_tool_error
 from .update_categories import categorize_update
@@ -24,7 +24,7 @@ _NO_FEATURES_WARNING = (
     "Each row carries Home Assistant's supported_features number; decoding it "
     "into feature names (which updates can be installed, backed up or "
     "installed at a chosen version) needs the HA-MCP component, so features "
-    f"and can_install are None. {COMPONENT_INSTALL_HINT}"
+    "and can_install are None."
 )
 _NO_CATEGORIES_WARNING = (
     "Home Assistant's entity registry could not be read, so the integration "
@@ -144,7 +144,7 @@ async def _core_rows(
         if state is None:
             _raise_not_found(entity_id)
         states = [state]
-    warnings = [_NO_FEATURES_WARNING]
+    warnings = [_NO_FEATURES_WARNING + install_hint_if_absent(client)]
     platforms = await _update_platforms(client)
     if platforms is None:
         warnings.append(_NO_CATEGORIES_WARNING)

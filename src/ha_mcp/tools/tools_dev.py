@@ -41,7 +41,7 @@ from .dev_settings_files import (
 )
 from .helpers import (
     exception_to_structured_error,
-    extract_tool_error_message,
+    extract_structured_error_reason,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
@@ -1705,7 +1705,7 @@ class DevTools:
                 }
         except Exception as exc:  # noqa: BLE001
             # Keep the diagnostic useful even while the entry is starting.
-            reason = extract_tool_error_message(str(exc))
+            reason = extract_structured_error_reason(exc) or str(exc)
             warnings.append(f"Could not inspect component server entry: {reason}")
         result: dict[str, Any] = {"success": True, "data": data}
         if warnings:

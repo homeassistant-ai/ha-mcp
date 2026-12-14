@@ -53,7 +53,7 @@ async def _component_command(
         component_supports,
         get_component_caps,
     )
-    from ..tools.helpers import extract_tool_error_message
+    from ..tools.helpers import extract_structured_error_reason
 
     client = server.client
     try:
@@ -63,7 +63,7 @@ async def _component_command(
     except ComponentDiscoveryError as exc:
         raise HomeAssistantError(str(exc)) from exc
     except ToolError as exc:
-        raise _Unavailable(extract_tool_error_message(exc)) from exc
+        raise _Unavailable(extract_structured_error_reason(exc) or str(exc)) from exc
     ws = await get_websocket_client(
         url=client.base_url,
         token=client.token,

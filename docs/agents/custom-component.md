@@ -60,7 +60,12 @@ use its existing REST-only operations. A rejected token stops the request.
   enabled entry. Tell the user to try again within 60 seconds if Home
   Assistant recently restarted. Include that note in a degraded read's
   warning too. Probe again on the next call and keep the no-component route
-  closed throughout startup.
+  closed throughout startup. A failed reconnect still cannot establish
+  absence. Keep registry settings already read, but omit exposure data
+  until Core registers the commands.
+- **Setup failed.** If all enabled entries have a setup or migration
+  error, point to Home Assistant's Repairs and setup log. Core can still
+  retry an entry in `setup_retry`, so keep the startup advice for it.
 - **Outdated.** The server requires every capability its release advertises
   (`REQUIRED_CAPABILITIES`, held equal to the component's list by a unit
   test). Only a missing required capability warrants update advice. The
@@ -74,9 +79,10 @@ use its existing REST-only operations. A rejected token stops the request.
   failure. Never suggest installing, updating or repairing a current
   component in either deployment.
 
-A step after a write Core already saved (a post-write lookup or a recorder
-wait) reports its error as a warning. A retry would repeat the write. A
-step that only explains another error may fail with its own error.
+A step after a write Core already saved (a post-write lookup, optional
+time zone metadata or a recorder wait) reports its error as a warning.
+A retry would repeat the write. A step that only explains another error
+may fail with its own error.
 
 The `legacy_component_fallback` setting is off by default. It lets external
 server users keep the old behaviour by choice or while they cannot update

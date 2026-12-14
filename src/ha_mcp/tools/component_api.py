@@ -57,8 +57,16 @@ SUPPORTED_SCHEMA_VERSION = 1
 # Core registers the commands on the very connection that just missed them.
 _NEGATIVE_CACHE_TTL_S = 300.0
 _TRANSIENT_NEGATIVE_CACHE_TTL_S = 30.0
-_STARTING = "Home Assistant is still starting the ha_mcp_tools component."
-_RETRY = "If Home Assistant recently restarted, try again within 60 seconds."
+_ENTRY_ERRORS = {
+    ErrorCode.COMPONENT_STARTING: (
+        "Home Assistant is still starting the ha_mcp_tools component.",
+        "If Home Assistant recently restarted, try again within 60 seconds.",
+    ),
+    ErrorCode.COMPONENT_SETUP_FAILED: (
+        "Home Assistant could not set up the ha_mcp_tools component.",
+        "Check Settings > System > Repairs and the Home Assistant setup log.",
+    ),
+}
 
 
 def monotonic() -> float:
@@ -103,7 +111,7 @@ class _Probe:
     problem: str | None = None
     refusal: dict[str, Any] | None = None
     auth: str | None = None
-    starting: bool = False
+    entry_error: ErrorCode | None = None
     transport_error: Exception | None = None
 
 
@@ -144,7 +152,9 @@ def _per_user(client: Any) -> Any:
 def _cached(client: Any) -> _Probe | None:
     """A Core restart can change the installed version under a running server."""
     probe = _PROBES.get(client)
-    if probe is None:
+    # An enabled entry rules out a first REST-only connection. Recheck
+    # registration on every call, even on the same socket.
+    if probe is None or probe.entry_error:
         return None
     if probe.expires is not None and monotonic() >= probe.expires:
         return None
@@ -158,6 +168,12 @@ def _cached(client: Any) -> _Probe | None:
     if current is probe.connection and current is not None and current.is_connected:
         return probe
     return None
+
+
+def component_absent(client: Any) -> bool:
+    """Whether discovery on this connection confirmed there is no component."""
+    probe = _cached(_per_user(client))
+    return probe is not None and probe.connection is not None and probe.caps is None
 
 
 def _auth_rejection_kind(exc: Exception) -> str | None:
@@ -207,18 +223,23 @@ def _parse_caps(response: Any) -> ComponentCaps | None:
     )
 
 
-async def _entry_set_up(client: Any) -> bool:
-    """Whether Core holds an enabled ``ha_mcp_tools`` config entry: the
-    component is installed, whether or not its commands answer. A Core
-    without the config-entries API (404) has none; any other failure of the
-    read raises, since it shows neither."""
+async def _entry_error(client: Any) -> ErrorCode | None:
+    """An enabled ``ha_mcp_tools`` config entry rules out absence.
+
+    A Core without the config-entries API (404) has none. Any other failure
+    of the read raises, since it shows neither."""
     try:
         entries = await client.list_config_entries(domain="ha_mcp_tools")
     except HomeAssistantAPIError as exc:
         if exc.status_code != 404:
             raise
-        return False
-    return any(not entry.get("disabled_by") for entry in entries)
+        return None
+    states = [entry.get("state") for entry in entries if not entry.get("disabled_by")]
+    if not states:
+        return None
+    if all(state in ("setup_error", "migration_error") for state in states):
+        return ErrorCode.COMPONENT_SETUP_FAILED
+    return ErrorCode.COMPONENT_STARTING
 
 
 async def _discover(client: Any, *, strict: bool) -> _Probe:
@@ -241,9 +262,9 @@ async def _discover(client: Any, *, strict: bool) -> _Probe:
     except HomeAssistantCommandError as exc:
         if not is_unknown_command(exc):
             raise
-        if not await _entry_set_up(client):
-            return _Probe(connection=ws, expires=monotonic() + _NEGATIVE_CACHE_TTL_S)
-        return _Probe(starting=True)
+        if problem := await _entry_error(client):
+            return _Probe(entry_error=problem)
+        return _Probe(connection=ws, expires=monotonic() + _NEGATIVE_CACHE_TTL_S)
     caps = _parse_caps(response)
     if caps is None:
         return _Probe(
@@ -286,7 +307,7 @@ async def _probe(client: Any, *, strict: bool = False) -> _Probe:
             except Exception as exc:  # noqa: BLE001 - preserve discovery failures
                 cause = exc
                 probe = _failed_probe(exc)
-            if probe.expires is not None or probe.caps is not None:
+            if probe.expires is not None or probe.caps or probe.entry_error:
                 _PROBES[client] = probe
             elif probe.transport_error is None:
                 _PROBES.pop(client, None)
@@ -387,12 +408,19 @@ def component_failed(
         _raise_refusal(what, error, context)
     if isinstance(error, Exception):
         exception_to_structured_error(error, context=context)
+    raise_malformed_reply(what, reason, context=context)
+
+
+def raise_malformed_reply(
+    what: str, reason: str, *, context: dict[str, Any] | None = None
+) -> NoReturn:
+    """A reply that cannot safely be used or retried on another route."""
     raise_tool_error(
         create_error_response(
             ErrorCode.INTERNAL_ERROR,
             f"{what}: {reason}",
             suggestions=failed_component_remedies(),
-            context=context,
+            context=context or {"component_path": what},
         )
     )
 
@@ -414,12 +442,13 @@ async def get_component_caps(
 ) -> ComponentCaps | None:
     """Return negotiated capabilities or the established no-component route."""
     probe = await _probe(client, strict=strict)
-    if probe.starting:
+    if probe.entry_error:
+        message, suggestion = _ENTRY_ERRORS[probe.entry_error]
         raise_tool_error(
             create_error_response(
-                ErrorCode.COMPONENT_STARTING,
-                f"{_STARTING} {_RETRY}",
-                suggestions=[_RETRY],
+                probe.entry_error,
+                f"{message} {suggestion}",
+                suggestions=[suggestion],
                 context={"component_path": INFO_COMMAND},
             )
         )
@@ -431,6 +460,13 @@ async def get_component_caps(
         message = probe.problem or "Home Assistant rejected the access token"
         raise HomeAssistantCommandNotSent(message) from HomeAssistantAuthError(message)
     if probe.transport_error is not None:
+        # A failed reconnect leaves the last observation in place. Even
+        # legacy fallback must wait for an enabled entry to register.
+        previous = _PROBES.get(_per_user(client))
+        if previous and previous.entry_error:
+            exception_to_structured_error(
+                probe.transport_error, context={"component_path": INFO_COMMAND}
+            )
         component_failed(
             INFO_COMMAND, str(probe.transport_error), probe.transport_error
         )
@@ -585,8 +621,8 @@ async def component_problem(client: Any, read_error: str | None) -> str | None:
             "The ha_mcp_tools component refused this server's token. "
             f"{NON_ADMIN_TOKEN_WARNING}"
         )
-    if probe.starting:
-        return f"{_STARTING} {_RETRY}"
+    if probe.entry_error:
+        return " ".join(_ENTRY_ERRORS[probe.entry_error])
     if probe.problem and probe.transport_error is None and not probe.auth:
         return f"ha_mcp_tools component discovery: {probe.problem}"
     caps = probe.caps

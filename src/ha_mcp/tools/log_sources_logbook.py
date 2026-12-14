@@ -43,6 +43,7 @@ from .component_api import (
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
+    raise_malformed_reply,
 )
 from .helpers import exception_to_structured_error, raise_tool_error
 from .log_common import _coerce_limit
@@ -349,8 +350,7 @@ class LogbookLogSourceMixin:
             return None
         result = response.get("result")
         if not isinstance(result, dict) or not isinstance(result.get("entries"), list):
-            component_failed(LOGBOOK_EVENTS_COMMAND, "invalid page")
-            return None
+            raise_malformed_reply(LOGBOOK_EVENTS_COMMAND, "invalid page")
         return result
 
     async def _fetch_logbook_websocket(self, command: dict[str, Any]) -> list[Any]:

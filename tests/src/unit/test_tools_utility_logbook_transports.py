@@ -19,6 +19,7 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
+from custom_components.ha_mcp_tools.websocket_api import logbook as component_logbook
 from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -85,6 +86,28 @@ async def test_component_rows_are_cores_own_and_skip_the_rest_view(
     kitchen = by_entity(result)["light.kitchen"]
     assert kitchen["name"] == "Kitchen Light"
     assert dt_util.parse_datetime(kitchen["when"]) is not None
+
+
+@pytest.mark.legacy_component_fallback
+@pytest.mark.usefixtures("logbook")
+async def test_a_malformed_first_page_never_loads_the_whole_window(
+    component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read_page = component_logbook.read_logbook_page
+
+    def without_entries(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        page = read_page(*args, **kwargs)
+        del page["entries"]
+        return page
+
+    monkeypatch.setattr(component_logbook, "read_logbook_page", without_entries)
+    tools = LogTools(component_core_client)
+    with rest_reads(component_core_client) as rest:
+        body = await rejected_call_body(tools.get_logs(**call_kwargs(source="logbook")))
+
+    assert body["error"]["code"] == "INTERNAL_ERROR"
+    assert "ha_report_issue" in str(body)
+    rest.assert_not_awaited()
 
 
 @pytest.mark.parametrize("order", ["oldest", "newest"])

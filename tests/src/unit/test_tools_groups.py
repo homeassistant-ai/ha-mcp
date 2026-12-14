@@ -166,6 +166,7 @@ class TestListGroups:
         result, _ = await _list_after_a_repeated_report(hass, core_client)
 
         assert any("last_reported" in w for w in result["warnings"])
+        assert "Install" in str(result["warnings"])
 
     async def test_list_through_an_outdated_component_says_to_update_it(
         self,
@@ -190,6 +191,7 @@ class TestListGroups:
 
         assert [g["entity_id"] for g in result["groups"]] == ["group.g"]
         assert any("last_reported" in w for w in result["warnings"])
+        assert "Install" not in str(result["warnings"])
 
     async def test_list_without_an_answer_is_a_tool_error(
         self,

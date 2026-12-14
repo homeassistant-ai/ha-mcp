@@ -6,7 +6,7 @@ install or update it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..config import is_embedded_mode
 from ..errors import DEFAULT_SUGGESTIONS, ErrorCode
@@ -22,13 +22,21 @@ COMPONENT_INSTALL_HINT = (
 )
 
 
-# Said where a state's last_reported comes from REST rather than the component.
-REST_LAST_REPORTED_WARNING = (
-    "last_reported comes from Home Assistant's REST API, which can keep an "
-    "older time while an entity reports an unchanged state "
-    "(home-assistant/core#181392); the ha_mcp_tools component serves the live "
-    f"value. {COMPONENT_INSTALL_HINT}"
-)
+def install_hint_if_absent(client: Any) -> str:
+    """Append installation advice only on a confirmed no-component route."""
+    from .component_api import component_absent
+
+    return f" {COMPONENT_INSTALL_HINT}" if component_absent(client) else ""
+
+
+def rest_last_reported_warning(client: Any) -> str:
+    """Explain REST's timestamp limitation even when discovery succeeded."""
+    return (
+        "last_reported comes from Home Assistant's REST API, which can keep an "
+        "older time while an entity reports an unchanged state "
+        "(home-assistant/core#181392); the ha_mcp_tools component serves the live "
+        f"value.{install_hint_if_absent(client)}"
+    )
 
 
 def failed_component_remedies() -> list[str]:

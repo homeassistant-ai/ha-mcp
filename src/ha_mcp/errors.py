@@ -92,6 +92,7 @@ class ErrorCode(StrEnum):
     COMPONENT_COMMAND_FAILED = "COMPONENT_COMMAND_FAILED"
     # Core has the entry but has not registered the commands yet.
     COMPONENT_STARTING = "COMPONENT_STARTING"
+    COMPONENT_SETUP_FAILED = "COMPONENT_SETUP_FAILED"
     # The component answers but lacks a capability the tool needs.
     COMPONENT_OUTDATED = "COMPONENT_OUTDATED"
 

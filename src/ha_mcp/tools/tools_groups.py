@@ -21,7 +21,7 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
-from .component_advice import REST_LAST_REPORTED_WARNING
+from .component_advice import rest_last_reported_warning
 from .component_api import ask_component, component_failed
 from .helpers import (
     core_error_message,
@@ -210,7 +210,7 @@ class GroupTools:
                 ),
                 "message": f"Found {total_count} group(s)",
                 **(
-                    {"warnings": [REST_LAST_REPORTED_WARNING]}
+                    {"warnings": [rest_last_reported_warning(self._client)]}
                     if groups and not live
                     else {}
                 ),

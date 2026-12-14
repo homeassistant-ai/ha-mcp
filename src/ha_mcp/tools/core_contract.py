@@ -16,7 +16,11 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
-from .helpers import extract_tool_error_message, ha_error_code_field, raise_tool_error
+from .helpers import (
+    extract_structured_error_reason,
+    ha_error_code_field,
+    raise_tool_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +34,7 @@ async def include_core_contract(
     except ToolError as exc:
         contract = {
             "status": "unavailable",
-            "reason": extract_tool_error_message(exc),
+            "reason": extract_structured_error_reason(exc) or str(exc),
         }
     warnings = contract.pop("warnings", [])
     if contract.get("status") == "unavailable":

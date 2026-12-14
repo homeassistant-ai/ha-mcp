@@ -368,6 +368,22 @@ class TestUpdateRows:
         assert "Marketplace" not in str(body)
         assert "service parameters" not in str(body)
 
+    @pytest.mark.legacy_component_fallback
+    async def test_a_refused_update_list_with_fallback_omits_install_advice(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
+
+        def refuse(msg: dict[str, Any]) -> None:
+            raise HomeAssistantError("updates unavailable")
+
+        with before_handling(hass, "ha_mcp_tools/update_entities", refuse):
+            result = await manage_updates(component_core_client)
+
+        assert result["updates"][0]["features"] is None
+        assert "supported_features" in str(result["warnings"])
+        assert COMPONENT_INSTALL_HINT not in str(result["warnings"])
+
     async def test_get_returns_the_row_list_returns(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
