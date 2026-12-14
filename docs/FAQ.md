@@ -1244,6 +1244,7 @@ from the request event, a decision and the PIN. This script does that:
 
 ```yaml
 alias: Answer ha-mcp request
+mode: parallel
 fields:
   token:
     description: The token from the ha_mcp_approval_requested event
@@ -1278,6 +1279,7 @@ request: its tool, its arguments and when it expires.
 
 ```yaml
 alias: Ask me about pending ha-mcp approvals
+mode: parallel
 triggers:
   - trigger: event
     event_type: ha_mcp_approval_requested
@@ -1304,14 +1306,14 @@ answers only the request it came with:
 
 ```yaml
 alias: Answer ha-mcp approvals from the notification
+mode: parallel
 triggers:
   - trigger: event
     event_type: mobile_app_notification_action
     context:
       user_id: YOUR_USER_ID
 conditions:
-  - condition: template
-    value_template: "{{ trigger.event.data.action.startswith('HA_MCP_') }}"
+  - "{{ trigger.event.data.action.startswith('HA_MCP_') }}"
 actions:
   - event: ha_mcp_approval_response
     event_data:
