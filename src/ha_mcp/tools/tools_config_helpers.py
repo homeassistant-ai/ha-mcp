@@ -325,11 +325,10 @@ class HelperConfigTools:
             return None
         if not _component_covers(result, helper_type):
             # The component did not authoritatively enumerate this type (person
-            # and tag, whose <type>/list adds more than the stored items; or an
-            # older component sent no covered_types). Don't trust a partial/empty list: storage
-            # types fall back to the legacy path silently; a flow type raises,
-            # naming the failed loader read when the component reports one, else
-            # the component-required error, rather than emptying out.
+            # and tag, whose <type>/list adds more than the stored items). Don't
+            # trust a partial/empty list: storage types fall back to the legacy
+            # path silently; a flow type raises, naming the failed loader read
+            # when the component reports one, rather than emptying out.
             if is_flow:
                 raise_if_helper_flows_degraded(result, [helper_type])
                 component_failed(

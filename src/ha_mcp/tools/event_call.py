@@ -330,10 +330,10 @@ class EventCallMixin:
     ) -> dict[str, Any] | None:
         """Fire through the component bridge when it advertises call_event.
 
-        A command that the component does not know is safe to fall back from:
-        it was refused before dispatch. Other component errors are surfaced,
-        except a connection loss after the send, which returns ``partial``
-        because the event may already have fired.
+        A command the component does not know drops the cached capabilities
+        and is the call's error, as are other component errors, except a
+        connection loss after the send, which returns ``partial`` because the
+        event may already have fired.
         """
         try:
             caps = await get_component_caps(self._client)
