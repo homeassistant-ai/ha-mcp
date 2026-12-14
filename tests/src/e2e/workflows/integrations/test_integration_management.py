@@ -13,6 +13,7 @@ from ...utilities.assertions import (
     safe_call_tool,
 )
 from ...utilities.cleanup import CleanupSteps
+from ...utilities.entry_options import stored_options
 from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
@@ -206,18 +207,13 @@ class TestIntegrationManagement:
             assert update_data["step"]["type"] == "create_entry", update_data
             assert update_data.get("entry_id") == entry_id
 
-            # Verify the option persisted. include_flow="options" reads it from
-            # the options form where no custom component serves the stored value.
-            verify_data = await wait_for_tool_result(
-                mcp_client,
-                tool_name="ha_get_integration",
-                arguments={"entry_id": entry_id, "include_flow": "options"},
-                predicate=lambda d: (
-                    d.get("entry", {}).get("options", {}).get("hide_members") is True
-                ),
-                description="updated option is readable back",
-            )
-            assert verify_data["entry"]["options"]["hide_members"] is True
+            # Verify the option persisted.
+            async with MCPAssertions(mcp_client) as mcp:
+                options = await stored_options(mcp, entry_id)
+                assert options["hide_members"] is True
+                verify_data = await mcp.call_tool_success(
+                    "ha_get_integration", {"entry_id": entry_id}
+                )
             # The entry read carries the manifest and its flows; related on request.
             assert verify_data["manifest"]["domain"] == "group"
             assert verify_data["flows_in_progress"] == []
@@ -412,16 +408,8 @@ class TestIntegrationManagement:
                         },
                     },
                 )
-                await wait_for_tool_result(
-                    mcp_client,
-                    tool_name="ha_get_integration",
-                    arguments={"entry_id": entry_id, "include_flow": "options"},
-                    predicate=lambda d: (
-                        d.get("entry", {}).get("options", {}).get("ignore_non_numeric")
-                        is True
-                    ),
-                    description="baseline option is set before the partial patch",
-                )
+                baseline = await stored_options(mcp, entry_id)
+                assert baseline["ignore_non_numeric"] is True
 
                 # The patch under test: name ONLY 'type'. Every other field in
                 # the step is left out, which is what used to reset them.
@@ -431,16 +419,7 @@ class TestIntegrationManagement:
                 )
                 assert update_data["step"]["type"] == "create_entry", update_data
 
-                verify_data = await wait_for_tool_result(
-                    mcp_client,
-                    tool_name="ha_get_integration",
-                    arguments={"entry_id": entry_id, "include_flow": "options"},
-                    predicate=lambda d: (
-                        d.get("entry", {}).get("options", {}).get("type") == "min"
-                    ),
-                    description="the patched field took effect",
-                )
-                options = verify_data["entry"]["options"]
+                options = await stored_options(mcp, entry_id)
 
                 # The regression assert: pre-#2254 this was False, silently
                 # reset from the static schema default because the key was
@@ -474,7 +453,11 @@ class TestIntegrationManagement:
         list_result = await mcp_client.call_tool("ha_get_integration", {})
         data = assert_mcp_success(list_result, "List integrations")
         no_options_entry = next(
-            (e for e in data.get("entries", []) if not e.get("supports_options")),
+            (
+                e
+                for e in data.get("entries", [])
+                if not e.get("supports_options") and e.get("config_flow_loaded", True)
+            ),
             None,
         )
         if no_options_entry is None:

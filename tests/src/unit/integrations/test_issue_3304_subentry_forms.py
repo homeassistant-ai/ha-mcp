@@ -39,11 +39,9 @@ from pytest_homeassistant.common import (
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
-from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._flow_step_core import (
     assert_is_cores_step,
-    core_formatted_step,
     core_view_of_open_flow,
 )
 
@@ -178,24 +176,6 @@ def _subentry_id(entry: ConfigEntry, subentry_type: str) -> str:
     )
 
 
-async def _cores_reconfigure_form(
-    hass: HomeAssistant, entry: ConfigEntry, subentry_type: str
-) -> dict[str, Any]:
-    manager = hass.config_entries.subentries
-    step = await manager.async_init(
-        (entry.entry_id, subentry_type),
-        context={
-            "source": "reconfigure",
-            "subentry_id": _subentry_id(entry, subentry_type),
-        },
-    )
-    formatted = await core_formatted_step(
-        hass, step, _DOMAIN, subentry_type=subentry_type
-    )
-    manager.async_abort(step["flow_id"])
-    return formatted
-
-
 def _holds_the_reported_shape(step: dict[str, Any]) -> bool:
     """A section whose ``schema`` is a field list and an object selector
     with a ``fields`` mapping: what the tools crashed on."""
@@ -207,27 +187,6 @@ def _holds_the_reported_shape(step: dict[str, Any]) -> bool:
         if "object" in (f.get("selector") or {})
     ]
     return bool(inner) and any(isinstance(o.get("fields"), dict) for o in objects)
-
-
-@pytest.mark.parametrize("subentry_type", list(_FORMS))
-async def test_reading_a_subentrys_reconfigure_form_returns_it_whole(
-    hass: HomeAssistant,
-    flow_step_client: HomeAssistantClient,
-    server_entry: MockConfigEntry,
-    subentry_type: str,
-) -> None:
-    """ha_get_integration's preview of the form, as reported in #3304."""
-    core = await _cores_reconfigure_form(hass, server_entry, subentry_type)
-    assert _holds_the_reported_shape(core)
-
-    read = await IntegrationTools(flow_step_client).ha_get_integration(
-        entry_id=server_entry.entry_id,
-        include_flow="subentry",
-        subentry_type=subentry_type,
-        subentry_id=_subentry_id(server_entry, subentry_type),
-    )
-
-    assert_is_cores_step(read["flow_preview"], core, same_flow=False)
 
 
 @pytest.mark.parametrize("subentry_type", list(_FORMS))

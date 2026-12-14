@@ -26,6 +26,7 @@ from custom_components.ha_mcp_tools import (
     config_keys,
     config_references,
     core_contract,
+    core_tool,
     energy_suggestions,
     entity_restore,
     flow_outline,
@@ -67,6 +68,7 @@ _GATED_COMMANDS: dict[str, dict[str, Any]] = {
     c.WS_REGISTRIES: {"registries": []},
     c.WS_REGISTRY_FIELDS: {"registry": "area", "item_id": "x"},
     c.WS_CALL_EVENT: {"event_type": "probe_event"},
+    core_tool.WS_INTEGRATION_SEARCH: {"search": {"query": "hue"}},
 }
 
 

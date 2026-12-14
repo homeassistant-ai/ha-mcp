@@ -15,7 +15,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import HANDLERS, ConfigEntryState, ConfigFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
@@ -83,14 +83,25 @@ async def _entries(ws: MockHAClientWebSocket, **params: Any) -> Any:
 
 
 # --- config_entries ---------------------------------------------------------
-async def test_a_config_entry_row_is_cores_row_plus_three_fields(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+@pytest.mark.parametrize(
+    "loaded", [True, False], ids=["flow_loaded", "flow_not_loaded"]
+)
+async def test_a_config_entry_row_is_cores_row_plus_its_own_fields(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, loaded: bool
 ) -> None:
     """Every field Core's ``config_entries/get`` sends, unchanged, plus the
-    ``unique_id`` Core withholds, ``options`` and the subentry identities."""
+    ``unique_id`` Core withholds, ``options`` and the subentry identities, and
+    ``config_flow_loaded: false`` while Core has not loaded the config flow
+    that its ``supports_options``, ``supports_reconfigure`` and
+    ``supported_subentry_types`` ask."""
     entry = _mosquitto(hass)
 
-    (row,) = await _entries(component_ws, domain="mqtt")
+    with patch.dict(HANDLERS):
+        if loaded:
+            HANDLERS["mqtt"] = ConfigFlow
+        else:
+            HANDLERS.pop("mqtt", None)
+        (row,) = await _entries(component_ws, domain="mqtt")
 
     assert row == {
         **json.loads(json_bytes(entry.as_json_fragment)),
@@ -104,6 +115,7 @@ async def test_a_config_entry_row_is_cores_row_plus_three_fields(
                 "unique_id": "u1",
             }
         ],
+        **({} if loaded else {"config_flow_loaded": False}),
     }
 
 

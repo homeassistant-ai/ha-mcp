@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from homeassistant.config_entries import HANDLERS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import json_bytes
 
@@ -27,7 +28,8 @@ def _do_config_entries(
     """Return config entries as Core's ``config_entries/get`` rows, extended.
 
     Each row is Core's ``ConfigEntry.as_json_fragment`` plus ``unique_id``,
-    ``options`` and ``subentries`` (see :func:`_config_entry_row`). Filtered by
+    ``options``, ``subentries`` and ``config_flow_loaded`` (see
+    :func:`_config_entry_row`). Filtered by
     ``domain`` and by the ids Core's own ``type_filter`` match kept
     (``type_matched_ids``, from :func:`_config_entries_prep`) when given, or the
     single entry by ``entry_id``
@@ -73,14 +75,11 @@ def _do_config_entries(
             entries = [
                 e for e in entries if getattr(e, "entry_id", None) in type_matched_ids
             ]
-    result: dict[str, Any] = {
-        "entries": [
-            _config_entry_row(
-                e, secret_values, params.get("include_subentry_data", False)
-            )
-            for e in entries
-        ]
-    }
+    rows = [
+        _config_entry_row(e, secret_values, params.get("include_subentry_data", False))
+        for e in entries
+    ]
+    result: dict[str, Any] = {"entries": rows}
     if secret_scrub_degraded:
         result["secret_scrub_degraded"] = True
     return result
@@ -101,7 +100,10 @@ async def _config_entries_prep(
     read with ``type_filter`` also resolves the ids Core's type match keeps.
     """
     values, degraded = await hass.async_add_executor_job(_load_secret_scrub, hass)
-    extra: dict[str, Any] = {"secret_values": values, "secret_scrub_degraded": degraded}
+    extra: dict[str, Any] = {
+        "secret_values": values,
+        "secret_scrub_degraded": degraded,
+    }
     type_filter = msg.get("type_filter")
     if type_filter and msg.get("entry_id") is None:
         extra["type_matched_ids"] = await _entry_ids_matching_type(
@@ -156,7 +158,15 @@ def _config_entry_row(
     reaches the caller unchanged; a ``supports_*`` property that raises fails
     Core's own ``config_entries/get`` the same way. Core withholds ``unique_id``
     from every config-entry endpoint.
+
+    ``config_flow_loaded: false`` marks an entry whose integration's config flow
+    Core has not loaded: Core's ``supports_options``, ``supports_reconfigure``
+    and ``supported_subentry_types`` ask that flow and are ``false`` or empty
+    until then. It is not loaded here, since Core skips the integration's
+    dependencies when it later starts a flow that is already loaded.
     """
+    # Core keeps a row it built before the integration's config flow was loaded.
+    entry.clear_state_cache()
     # An ``orjson.Fragment`` exposes no bytes; serializing it yields them.
     row: dict[str, Any] = json.loads(json_bytes(entry.as_json_fragment))
     raw_options = getattr(entry, "options", None)
@@ -166,6 +176,8 @@ def _config_entry_row(
     row["subentries"] = _config_subentries(
         entry, secret_values if include_subentry_data else None
     )
+    if row["domain"] not in HANDLERS:
+        row["config_flow_loaded"] = False
     return row
 
 

@@ -11,15 +11,13 @@ surfaces stop returning operator secrets verbatim:
    entry are never touched, and option names are never guessed at. The only
    name-based match is the operator's own ``redact_app_option_keys`` list;
    listed options and PEM private-key values are treated as password fields.
-2. **Integration options** (``ha_get_integration``): only an options flow's
-   form marks the password fields, and a read opens that flow only for
-   ``include_flow="options"`` (#2987). A read without it replaces every option
-   value of an entry that has an options flow with the sentinel. With it,
-   the fields the form marks as secret (Core's ``secret`` flag or a password
-   text selector) are replaced the same way, in the options and in the
-   previewed form's values. Stored
-   option values are checked against the flow's first form only, so a
-   password field that only a later form declares is not detected in them.
+2. **Integration options**: only an options flow's form marks the password
+   fields, and ``ha_get_integration`` opens no flow (#2987), so it replaces
+   every option value with the sentinel unless Core says that the entry has no
+   options flow.
+   ``ha_set_integration`` opens the form; the values it shows in fields Core
+   marks as secret (its ``secret`` flag or a password text selector) are
+   replaced the same way.
 3. **Credentials in Home Assistant's own configs** (#3293, #3298): a webhook
    trigger's ``webhook_id`` and the automatic-backup settings'
    ``create_backup.password``, in the structured content of any tool
@@ -579,55 +577,6 @@ def _redact_flow_schema_in_place(data_schema: list[Any]) -> None:
                 value = field[key]
                 harvest_secret_strings(value)
                 field[key] = sentinel_replacement(value)
-
-
-def redact_options_by_flow_schema(options: Any, data_schema: Any) -> Any:
-    """Copy of ``options`` with password-flow-field values sentinel-replaced.
-
-    For the component-served path, whose raw persisted options are populated
-    independently of the flow probe: once the flow schema is in hand, the
-    fields it marks as passwords are redacted here. Harvests replaced string
-    values into the known-secrets set first.
-    """
-    if not isinstance(options, dict) or not isinstance(data_schema, list):
-        return options
-    # Local import: config_entry_flow_form imports tool helpers; keep this
-    # module importable from config-adjacent contexts without dragging the
-    # tools package in at module import time.
-    from .tools.config_entry_flow_form import iter_schema_fields
-
-    out = dict(options)
-    _redact_nested_sections(out, data_schema)
-    for field in iter_schema_fields(data_schema):
-        if not is_password_flow_field(field):
-            continue
-        name = field.get("name")
-        if not isinstance(name, str) or name not in out:
-            continue
-        value = out[name]
-        if is_sentinel(value):
-            continue
-        harvest_secret_strings(value)
-        out[name] = sentinel_replacement(value)
-    return out
-
-
-def _redact_nested_sections(out: dict[str, Any], data_schema: list[Any]) -> None:
-    """Redact the password fields inside each named section's nested dict.
-
-    Stored options keep a section's fields nested under the section name. The
-    ``iter_schema_fields`` pass in :func:`redact_options_by_flow_schema` yields
-    section fields too, but matches their names only against top-level keys, so
-    it never reaches the nested dict.
-    """
-    for field in data_schema:
-        if not isinstance(field, dict):
-            continue
-        nested = field.get("schema")
-        if isinstance(nested, list):
-            name = field.get("name")
-            if isinstance(name, str) and isinstance(out.get(name), dict):
-                out[name] = redact_options_by_flow_schema(out[name], nested)
 
 
 # ---------------------------------------------------------------------------

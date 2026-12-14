@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from ..utilities.entry_options import stored_options
 from ._support import public_scenario
 
 pytestmark = pytest.mark.asyncio
@@ -44,11 +45,9 @@ async def test_template_options_edit_changes_output_and_preserves_unit_and_name(
         )
         assert initial["data"]["attributes"]["unit_of_measurement"] == "W"
         assert initial["data"]["attributes"]["friendly_name"] == name
-        original = await case.mcp.call_tool_success(
-            "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
-        )
-        assert original["entry"]["options"]["state"] == "{{ 2 + 3 }}"
-        assert original["entry"]["options"]["unit_of_measurement"] == "W"
+        original = await stored_options(case.mcp, entry_id)
+        assert original["state"] == "{{ 2 + 3 }}"
+        assert original["unit_of_measurement"] == "W"
 
         await case.mcp.call_tool_success(
             "ha_config_set_helper",
@@ -64,11 +63,9 @@ async def test_template_options_edit_changes_output_and_preserves_unit_and_name(
         )
         assert changed["data"]["attributes"]["unit_of_measurement"] == "W"
         assert changed["data"]["attributes"]["friendly_name"] == name
-        persisted = await case.mcp.call_tool_success(
-            "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
-        )
-        assert persisted["entry"]["options"]["state"] == "{{ 3 + 4 }}"
-        assert persisted["entry"]["options"]["unit_of_measurement"] == "W"
+        persisted = await stored_options(case.mcp, entry_id)
+        assert persisted["state"] == "{{ 3 + 4 }}"
+        assert persisted["unit_of_measurement"] == "W"
 
 
 async def test_script_snapshot_restores_saved_behavior_after_explicit_reload(

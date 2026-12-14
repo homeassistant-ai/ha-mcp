@@ -1,15 +1,13 @@
-"""Integrations whose options flows Core runs, for the redaction tests.
+"""An integration whose options flow Core runs, for the redaction tests.
 
 ``FORM``'s options flow shows the stored options on a form that marks its
 secrets in every way Core serializes one: a password text selector (also
-with ``multiple`` and inside a section), and a ``probatio.Secret`` key. The
-other domains' options flows open on a menu, on a form without fields, or
-fail.
+with ``multiple`` and inside a section), and a ``probatio.Secret`` key.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -38,9 +36,6 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from .._mock_flow_integration import answer_translations, options_only_config_flow
 
 FORM = "redact_form"
-MENU = "redact_menu"
-EMPTY = "redact_empty"
-BROKEN = "redact_broken"
 
 PIN_DEFAULT = "pin-DEFAULT99"
 
@@ -97,68 +92,27 @@ class _FormOptions(OptionsFlow):
         )
 
 
-class _MenuOptions(OptionsFlow):
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["details"])
-
-
-class _EmptyOptions(OptionsFlow):
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        return self.async_show_form(step_id="init")
-
-
-class _BrokenOptions(OptionsFlow):
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        raise ConnectionError("the device did not answer")
-
-
 @pytest.fixture
-def redaction_flows(
+async def redaction_core(
     hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[None]:
-    """The four integrations and their flows; Core reads their manifests."""
+) -> AsyncIterator[None]:
+    """The integration and its flow, Core's config API, log levels and flow
+    strings."""
     monkeypatch.chdir(tmp_path)
-    flows = {
-        FORM: _FormOptions,
-        MENU: _MenuOptions,
-        EMPTY: _EmptyOptions,
-        BROKEN: _BrokenOptions,
-    }
-    for domain in flows:
-        mock_integration(
-            hass, MockModule(domain, async_setup_entry=AsyncMock(return_value=None))
-        )
-        mock_platform(hass, f"{domain}.config_flow", None)
-    with (
-        mock_config_flow(FORM, options_only_config_flow(_FormOptions)),
-        mock_config_flow(MENU, options_only_config_flow(_MenuOptions)),
-        mock_config_flow(EMPTY, options_only_config_flow(_EmptyOptions)),
-        mock_config_flow(BROKEN, options_only_config_flow(_BrokenOptions)),
-    ):
-        yield
-
-
-@pytest.fixture
-async def redaction_core(hass: HomeAssistant, redaction_flows: None) -> None:
-    """Core's config API, log levels and flow strings."""
+    mock_integration(
+        hass, MockModule(FORM, async_setup_entry=AsyncMock(return_value=None))
+    )
+    mock_platform(hass, f"{FORM}.config_flow", None)
     assert await async_setup_component(hass, "config", {})
     assert await async_setup_component(hass, "logger", {})
     answer_translations(hass)
+    with mock_config_flow(FORM, options_only_config_flow(_FormOptions)):
+        yield
 
 
-def add_entry(
-    hass: HomeAssistant, domain: str = FORM, options: dict[str, Any] | None = None
-) -> MockConfigEntry:
-    """An entry of ``domain`` storing ``options`` (default ``STORED``)."""
-    entry = MockConfigEntry(
-        domain=domain, title="Hub", options=STORED if options is None else options
-    )
+def add_entry(hass: HomeAssistant) -> MockConfigEntry:
+    """A ``FORM`` entry storing ``STORED``."""
+    entry = MockConfigEntry(domain=FORM, title="Hub", options=STORED)
     entry.add_to_hass(hass)
     return entry
 

@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, NamedTuple
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 import voluptuous as vol
@@ -36,18 +36,23 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.diagnostics_helpers import fetch_integration_diagnostics
 from ha_mcp.tools.tools_integrations import (
     IntegrationTools,
     fetch_entry_options_with_status,
 )
 
-from .._mock_flow_integration import mock_flow_integration, options_only_config_flow
+from .._mock_flow_integration import (
+    mock_flow_integration,
+    open_flow_ids,
+    options_only_config_flow,
+)
 from .._tool_errors import rejected_call_body
 
 DUMPED = "dumped_entry"
 PROBED = "probed_options"
+_INTROSPECT_LOG = "ha_mcp.tools.config_entry_flow_introspect"
 
 
 class Dumped(NamedTuple):
@@ -249,6 +254,37 @@ async def test_a_non_string_data_path_is_refused_as_an_invalid_parameter(
     assert "diagnostics_data_path" in body["error"]["message"]
 
 
+# --- the list's search ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("query", "exact_match", "found"),
+    [
+        ("kitchen", True, ["Kitchen Bridge"]),
+        ("  KITCHEN ", True, ["Kitchen Bridge"]),
+        ("searched_dom", True, ["Garage", "Kitchen Bridge"]),
+        ("kitchen brigde", True, []),
+        ("kitchen brigde", False, ["Kitchen Bridge"]),
+        ("nothing like it", False, []),
+    ],
+    ids=["title", "case_and_blanks", "domain", "typo_exact", "typo_fuzzy", "no_match"],
+)
+async def test_a_query_finds_entries_by_domain_or_title(
+    hass: HomeAssistant,
+    tools: IntegrationTools,
+    query: str,
+    exact_match: bool,
+    found: list[str],
+) -> None:
+    for title in ("Kitchen Bridge", "Garage"):
+        MockConfigEntry(domain="searched_domain", title=title).add_to_hass(hass)
+
+    result = await tools.ha_get_integration(query=query, exact_match=exact_match)
+
+    assert sorted(entry["title"] for entry in result["entries"]) == found
+    assert result["total_count"] == len(found)
+
+
 # --- the options-flow probe ---------------------------------------------------------
 
 
@@ -419,3 +455,54 @@ async def test_an_options_flow_core_cannot_start_is_an_unread_probe(
 
     assert read == ({}, False)
     abort.assert_not_awaited()
+
+
+class _AbortsAtOnce(OptionsFlow):
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_abort(reason="not_supported")
+
+
+async def test_the_probe_closes_a_flow_core_already_closed_quietly(
+    core_client: HomeAssistantClient,
+    probe_entry: ProbeEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A flow that aborts at once is gone: Core answers its abort with 404."""
+    entry = probe_entry(_AbortsAtOnce, {})
+
+    with (
+        caplog.at_level("DEBUG", logger=_INTROSPECT_LOG),
+        patch.object(
+            core_client, "abort_options_flow", wraps=core_client.abort_options_flow
+        ) as abort,
+    ):
+        read = await fetch_entry_options_with_status(core_client, entry.entry_id)
+
+    assert read == ({}, False)
+    abort.assert_awaited_once()
+    assert [
+        r.levelname
+        for r in caplog.records
+        if r.name == _INTROSPECT_LOG and "abort" in r.getMessage()
+    ] == ["DEBUG"]
+
+
+async def test_the_probe_keeps_its_read_when_the_abort_gets_no_answer(
+    hass: HomeAssistant, core_client: HomeAssistantClient, probe_entry: ProbeEntry
+) -> None:
+    entry = probe_entry(
+        _form_flow(vol.Schema({vol.Required("host"): str})), {"host": "h"}
+    )
+
+    with patch.object(
+        core_client,
+        "abort_options_flow",
+        AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
+    ) as lost:
+        read = await fetch_entry_options_with_status(core_client, entry.entry_id)
+
+    (flow_id,) = open_flow_ids(hass)
+    lost.assert_awaited_once_with(flow_id)
+    assert read == ({"host": "h"}, True)

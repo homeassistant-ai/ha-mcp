@@ -4,15 +4,15 @@ Boots a fresh in-process ha-mcp server with ``REDACT_SECRETS=true`` against
 the testcontainer HA (function-scoped — the session-scoped ``mcp_client``
 boots without the flag) and verifies the deployable contract:
 
-- reads keep working with the flag on: a plain read opens no options flow, so
-  it withholds every option value of an entry that has one, and
-  ``include_flow="options"`` returns options with no password markers
+- reads keep working with the flag on: a read opens no options flow, so it
+  withholds every option value of an entry that has one; the form
+  ``ha_set_integration`` opens shows the fields without a password marker
   unredacted (no false redaction);
 - a config-entry flow write carrying a redaction sentinel is rejected with
   a structured validation error — with the flag ON and with it OFF (the
   round-trip guard is deliberately unconditional).
 
-- a stored integration secret stays out of the options form reads: Core's
+- a stored integration secret stays out of the options form: Core's
   own ``mjpeg`` options form marks its password secret, so a change in how
   Core serializes that marker fails here (#3002).
 
@@ -97,17 +97,18 @@ async def test_list_read_works_and_leaves_flowless_options_alone(redacting_mcp):
     entries = body.get("entries") or []
     assert entries, body
     for entry in entries:
-        if not entry.get("supports_options"):
+        # An entry whose config flow is not loaded is withheld too.
+        if not entry.get("supports_options") and entry.get("config_flow_loaded", True):
             _assert_no_false_redaction(entry.get("options"))
 
 
 @pytest.mark.asyncio
-async def test_options_are_withheld_until_the_options_form_is_asked_for(
+async def test_options_are_withheld_and_the_options_form_shows_them(
     redacting_mcp,
 ):
-    """A plain read opens no options flow (#2987), so it cannot tell the
-    password fields apart and returns no option value; include_flow="options"
-    previews the form and returns options with no password markers as stored."""
+    """A read cannot tell the password fields apart and returns no option
+    value; the options form its warning points to shows the fields without a
+    password marker as stored."""
     client, _server = redacting_mcp
     created = parse_mcp_result(
         await client.call_tool(
@@ -138,12 +139,17 @@ async def test_options_are_withheld_until_the_options_form_is_asked_for(
             # Without the component nothing was read.
             assert any("ha_mcp_tools" in w for w in warnings), plain
 
-        described = parse_mcp_result(
-            await client.call_tool(
-                "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
+        assert any("ha_set_integration" in w for w in warnings), plain
+
+        async with MCPAssertions(client) as mcp:
+            form = await mcp.call_tool_success(
+                "ha_set_integration", {"entry_id": entry_id}
             )
-        )
-        assert described["entry"]["options"]["after_time"] == "08:00:00", described
+            await mcp.call_tool_success(
+                "ha_set_integration",
+                {"entry_id": entry_id, "flow_id": form["flow_id"], "abort": True},
+            )
+        assert "08:00:00" in json.dumps(form["step"]), form
     finally:
         await safe_call_tool(
             client,
@@ -199,16 +205,9 @@ async def test_stored_integration_secret_stays_out_of_options_form_reads(
             # The form read above recognised the field; start from nothing again.
             clear_known_secret_values()
             described = await mcp.call_tool_success(
-                "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
+                "ha_get_integration", {"entry_id": entry_id}
             )
             assert password not in json.dumps(described), described
-            preview = described["flow_preview"]
-            shown = next(
-                f
-                for f in preview.get("fields", preview.get("data_schema"))
-                if f["name"] == "password"
-            )
-            assert shown["default"] == REDACTED_SET, shown
         finally:
             if flow_id:
                 target = {"entry_id": entry_id} if entry_id else {"domain": "mjpeg"}

@@ -68,7 +68,6 @@ async def _fetch_raw_diagnostics(
     client: Any,
     endpoint: str,
     timeout_seconds: float,
-    device_id: str | None,
     result: dict[str, Any],
 ) -> None:
     """Fetch diagnostics from HA, populating result['data'] or result['error']."""
@@ -76,46 +75,18 @@ async def _fetch_raw_diagnostics(
         result["data"] = await client._request("GET", endpoint, timeout=timeout_seconds)
     except HomeAssistantAdminRequiredError as e:
         result["error"] = f"{e}. {NON_ADMIN_TOKEN_WARNING}"
-    except HomeAssistantAuthError as e:
-        logger.warning("Diagnostics fetch auth error: %s", e)
+    except (
+        HomeAssistantAuthError,
+        HomeAssistantAPIError,
+        HomeAssistantConnectionError,
+    ) as e:
+        logger.warning("Diagnostics fetch failed: %s", e)
+        timed_out = isinstance(e, HomeAssistantConnectionError) and e.timed_out
         result["error"] = (
-            "Authentication failed for diagnostics endpoint (HTTP 401): the "
-            "configured access token is invalid or expired, or belongs to a "
-            "non-admin user. Use a long-lived access token from an "
-            "administrator's profile."
+            f"Diagnostics fetch timed out after {timeout_seconds:.1f}s"
+            if timed_out
+            else str(e)
         )
-    except HomeAssistantAPIError as e:
-        status = getattr(e, "status_code", None)
-        if status == 404:
-            scope = "device" if device_id else "config entry"
-            result["error"] = (
-                f"Diagnostics not available for this {scope}: integration may "
-                "not implement the diagnostics platform, or the id is invalid. "
-                "Verify via ha_get_integration()."
-            )
-            logger.debug("Diagnostics not available (404): %s", e)
-        elif status == 403:
-            result["error"] = (
-                "Diagnostics endpoint refused the request (HTTP 403): a reverse "
-                "proxy blocked it, or Home Assistant's http.ban has banned this "
-                "host's IP."
-            )
-            logger.warning("Diagnostics fetch refused (403): %s", e)
-        else:
-            result["error"] = (
-                f"Diagnostics fetch failed (HTTP {status or '<status>'}): {e}"
-            )
-            logger.warning("Diagnostics fetch API error: %s", e)
-    except HomeAssistantConnectionError as e:
-        if e.timed_out:
-            result["error"] = (
-                f"Diagnostics fetch timed out after {timeout_seconds:.1f}s "
-                "(ZHA dumps on large networks can exceed this; the integration "
-                "may be too slow to return diagnostics on this network)"
-            )
-        else:
-            result["error"] = f"Diagnostics fetch connection failed: {e}"
-        logger.warning("Diagnostics fetch connection error: %s", e)
     except Exception as e:  # noqa: BLE001  # pragma: no cover - defensive last-resort guard
         logger.warning(
             "Diagnostics fetch unexpected error: %s: %s", type(e).__name__, e
@@ -138,9 +109,7 @@ async def fetch_integration_diagnostics(
     """Get the integration diagnostics dump from HA's diagnostics REST endpoint.
 
     Hits ``GET /api/diagnostics/config_entry/{entry_id}`` (or the device-scoped
-    variant when ``device_id`` is set). Requires a valid admin-scope token —
-    401 surfaces as an invalid, expired or non-admin token, 403 as a
-    reverse-proxy block or an http.ban IP ban. Same
+    variant when ``device_id`` is set). Requires a valid admin-scope token. Same
     artifact users grab via Settings → Devices & Services → [integration] → ⋯
     → Download diagnostics.
 
@@ -206,7 +175,7 @@ async def fetch_integration_diagnostics(
     if device_id:
         endpoint += f"/device/{client.path_segment(device_id)}"
 
-    await _fetch_raw_diagnostics(client, endpoint, timeout_seconds, device_id, result)
+    await _fetch_raw_diagnostics(client, endpoint, timeout_seconds, result)
 
     if "data" in result and result["data"] is None and "error" not in result:
         # Empty response body — distinct from an explicit error or a

@@ -12,7 +12,12 @@ import logging
 
 import pytest
 
-from ...utilities.assertions import assert_mcp_success, safe_call_tool
+from ...utilities.assertions import (
+    MCPAssertions,
+    assert_mcp_success,
+    safe_call_tool,
+)
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +63,8 @@ async def test_flow_helper_fields_carry_ha_own_help_text(mcp_client):
 @pytest.mark.asyncio
 @pytest.mark.config
 async def test_the_catalogs_list_what_home_assistant_can_create(mcp_client):
-    """The helper types and integrations Home Assistant can set up, each with
-    the categories Core gives it, filtered by a category."""
+    """The helper types with the categories Core gives them, and Core's own
+    search for an integration, which the component runs."""
     helpers = assert_mcp_success(
         await mcp_client.call_tool(
             "ha_config_list_helpers",
@@ -67,17 +72,19 @@ async def test_the_catalogs_list_what_home_assistant_can_create(mcp_client):
         ),
         "helper catalog",
     )
-    integrations = assert_mcp_success(
-        await mcp_client.call_tool(
-            "ha_get_integration", {"catalog": True, "query": "met", "limit": 5}
-        ),
-        "integration catalog",
-    )
+    search = {"catalog": True, "query": "met"}
+    async with MCPAssertions(mcp_client) as mcp:
+        if component_surface_available():
+            integrations = await mcp.call_tool_success("ha_get_integration", search)
+            assert integrations["result"], integrations
+        else:
+            await mcp.call_tool_failure(
+                "ha_get_integration", search, expected_error="ha_mcp_tools"
+            )
 
     # The unit tests cover the rows; this checks the tools answer over MCP.
     rows = {row["helper_type"]: row for row in helpers["catalog"]}
     assert "helpers.calculate_value" in rows["derivative"]["categories"], rows
-    assert integrations["catalog"], integrations
 
 
 @pytest.mark.asyncio
