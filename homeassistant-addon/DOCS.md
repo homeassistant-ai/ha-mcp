@@ -775,7 +775,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_set_area_or_floor` — Create, update or reorder Home Assistant areas or floors.
 
 ### Assist
-- `ha_manage_pipeline` — Manage Home Assistant Assist pipelines.
+- `ha_manage_pipeline` — Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.
 
 ### Automations
 - `ha_config_get_automation` — Get a Home Assistant automation's configuration.

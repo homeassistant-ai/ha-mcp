@@ -364,108 +364,44 @@
   },
   {
     "name": "ha_manage_pipeline",
-    "title": "Manage Assist Pipeline",
-    "description": "Manage Home Assistant Assist pipelines.\n\nUse action='list' to discover pipeline IDs, action='get' to inspect one\npipeline, action='create' or action='update' to write pipeline settings,\naction='set_preferred' to choose the preferred pipeline, and\naction='process' to run a sentence through Assist.\n\naction='process' sends the sentence straight to Assist's conversation\nagent, so a matched intent executes: it turns on the light rather than\nreporting that it would. Its result carries response_type\n('action_done', 'query_answer' or 'error') and, on an error, error_code\nsuch as 'no_intent_match' — Assist declining a sentence is an answer,\nnot a tool failure, so inspect those fields rather than expecting a\nraised error. Use ha_call_service to act on an entity directly; use\nthis to test what Assist itself understands. When the built-in agent\nanswers, a matching conversation trigger runs its automation: that\nagent checks its sentence triggers before it matches intents, so this\nis not limited to intents. Even with pipeline_id, the sentence goes\nto the agent directly. So with an agent other than the built-in one, neither\nsentence triggers nor prefer_local_intents apply — a full pipeline run\nis what adds those for other agents.\n\nEXAMPLES:\n- Get the preferred pipeline: ha_manage_pipeline(action=\"get\", pipeline_id=\"preferred\")\n- Create by cloning a pipeline: ha_manage_pipeline(action=\"create\", base_pipeline_id=\"preferred\", name=\"Local Assist\", conversation_engine=\"conversation.local_llm\")\n- Update the agent and clear the TTS voice: ha_manage_pipeline(action=\"update\", pipeline_id=\"preferred\", conversation_engine=\"conversation.local_llm\", tts_voice=\"\")\n- Run a sentence through one pipeline's agent: ha_manage_pipeline(action=\"process\", sentence=\"turn on the kitchen light\", pipeline_id=\"preferred\")\n- Continue a conversation: ha_manage_pipeline(action=\"process\", sentence=\"and the hallway?\", conversation_id=\"<id from the previous response>\")\n\nNon-nullable fields such as name, language, conversation_language, and\nconversation_engine must be omitted or non-empty.",
+    "title": "Manage Assist",
+    "description": "Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.\n\nNot for exposing entities to voice assistants (ha_get_entity,\nha_set_entity), and not for acting on an entity directly\n(ha_call_service).\n\nUse it to read and change pipelines, list what their fields accept\n(agents, engines, voices, wake words), read the debug record of past\nruns, configure satellites and the voice assistants of Home Assistant\nCloud, run a sentence through a pipeline ('assist_pipeline/run',\ncollected until the run ends) or straight to an agent\n('conversation/process'), test what the built-in agent matches\n('conversation/agent/homeassistant/debug'), and read and change timers.\nCore validates each call against the command's schema and answers with\nits own result and error text. The listing needs the ha_mcp_tools\ncomponent.\n\nCaveats: assist_pipeline/run and conversation/process execute what the\nsentence matches. The tool sends no audio. The cloud commands also\ncover remote access, webhooks and the cloud account, not only voice. A\npipeline delete returns the pipeline as stored (deleted_pipeline;\npipeline_before_delete on an error).\n\nExamples:\n- ha_manage_pipeline(integration=\"tts\")\n- ha_manage_pipeline(command=\"assist_pipeline/pipeline/list\")\n- ha_manage_pipeline(command=\"assist_pipeline/run\", data={\"start_stage\": \"intent\", \"end_stage\": \"intent\", \"input\": {\"text\": \"turn on the kitchen light\"}, \"pipeline\": \"<id>\"})\n- ha_manage_pipeline(command=\"conversation/process\", data={\"text\": \"what time is it\", \"device_id\": \"<satellite device>\"})\n- ha_manage_pipeline(command=\"timer_list.create_timer\", data={\"entity_id\": \"timer_list.kitchen\", \"duration\": \"00:05:00\"})",
     "inputSchema": {
       "properties": {
-        "action": {
-          "type": "PipelineAction",
-          "description": "Pipeline operation: list, get, create, update, set_preferred, or process."
-        },
-        "pipeline_id": {
+        "command": {
           "type": "str | None",
-          "description": "Assist pipeline ID. Required for get, update, and set_preferred. Optional for process, where it selects the conversation agent and language that pipeline is configured with.",
+          "description": "An Assist integration's WebSocket command (a slash, e.g. 'tts/engine/voices') or service (a dot, e.g. 'timer_list.create_timer'; ha_list_services lists them). Omit to list the commands.",
           "default": null
         },
-        "sentence": {
-          "type": "str | None",
-          "description": "Natural-language command to run through Assist. Required when action='process'.",
+        "integration": {
+          "type": "_Integration | None",
+          "description": "Without a command: list this integration's commands with their request schemas. Omit to list only the names, of every integration.",
           "default": null
         },
-        "conversation_id": {
-          "type": "str | None",
-          "description": "For process only, the conversation to continue. Returned in the response so follow-up sentences keep their context.",
+        "data": {
+          "type": "dict[str, Any] | None",
+          "description": "The command's fields as its schema in the listing names them, or a service's service data. A command's data may not hold 'id', 'type' or keys starting with '_'.",
           "default": null
         },
-        "agent_id": {
-          "type": "str | None",
-          "description": "For process only, the conversation agent entity ID to answer, e.g. 'conversation.home_assistant'. Overrides the agent taken from pipeline_id; omit both for the default agent.",
-          "default": null
+        "listen": {
+          "type": "float",
+          "description": "Seconds to keep collecting a subscription's events after its answer, e.g. for 'timer_list/item/subscribe'. Events sent before the answer are always returned.",
+          "default": 0,
+          "constraints": {
+            "ge": 0,
+            "le": 600
+          }
         },
-        "name": {
-          "type": "str | None",
-          "description": "Pipeline display name. Required when action='create'.",
-          "default": null
-        },
-        "conversation_engine": {
-          "type": "str | None",
-          "description": "Conversation agent entity ID or engine ID. Required when action='create'.",
-          "default": null
-        },
-        "base_pipeline_id": {
-          "type": "str | None",
-          "description": "Pipeline ID to clone when creating. Omit to clone the preferred pipeline. Ignored for non-create actions.",
-          "default": null
-        },
-        "conversation_language": {
-          "type": "str | None",
-          "description": "Conversation language, usually '*'.",
-          "default": null
-        },
-        "language": {
-          "type": "str | None",
-          "description": "Pipeline language, e.g. 'en'. For process, the language to recognise the sentence in.",
-          "default": null
-        },
-        "stt_engine": {
-          "type": "str | None",
-          "description": "Speech-to-text engine. Pass empty string to clear.",
-          "default": null
-        },
-        "stt_language": {
-          "type": "str | None",
-          "description": "Speech-to-text language. Pass empty string to clear.",
-          "default": null
-        },
-        "tts_engine": {
-          "type": "str | None",
-          "description": "Text-to-speech engine. Pass empty string to clear.",
-          "default": null
-        },
-        "tts_language": {
-          "type": "str | None",
-          "description": "Text-to-speech language. Pass empty string to clear.",
-          "default": null
-        },
-        "tts_voice": {
-          "type": "str | None",
-          "description": "Text-to-speech voice. Pass empty string to clear.",
-          "default": null
-        },
-        "wake_word_entity": {
-          "type": "str | None",
-          "description": "Wake-word entity ID. Pass empty string to clear.",
-          "default": null
-        },
-        "wake_word_id": {
-          "type": "str | None",
-          "description": "Wake-word ID. Pass empty string to clear.",
-          "default": null
-        },
-        "prefer_local_intents": {
-          "type": "bool | None",
-          "description": "Whether Home Assistant local intents should be preferred before the conversation engine.",
-          "default": null
-        },
-        "make_preferred": {
-          "type": "bool",
-          "description": "For create/update only, also set the resulting pipeline as preferred. Ignored for other actions.",
-          "default": false
+        "timeout": {
+          "type": "float | None",
+          "description": "Seconds to wait for the answer (default 30); for 'assist_pipeline/run', for the run to end (default 600), after which Core is asked to cancel it.",
+          "default": null,
+          "constraints": {
+            "ge": 1,
+            "le": 600
+          }
         }
-      },
-      "required": [
-        "action"
-      ]
+      }
     },
     "annotations": {
       "readOnlyHint": false,
