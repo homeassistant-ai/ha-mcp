@@ -1,6 +1,5 @@
-"""``send_command``, ``send_command_collecting`` and ``send_command_with_event``
-against Core's ``websocket_api``, plus the never-sent guards of the subscribing
-commands.
+"""``send_command`` and ``send_command_collecting`` against Core's
+``websocket_api``, plus the never-sent guards of the subscribing commands.
 
 Core's answer, rejection or silence reaches the caller as what it is, and a
 caller that goes away leaves nothing registered behind it.
@@ -62,35 +61,6 @@ async def test_a_rejected_command_raises_with_cores_message_and_code(
     assert exc.value.code == "unknown_command"
 
 
-async def test_a_rejected_command_with_event_raises_with_cores_message(
-    core_client: HomeAssistantClient,
-) -> None:
-    async with connected_ws(core_client) as client:
-        with pytest.raises(HomeAssistantCommandError) as exc:
-            await client.send_command_with_event("no_such/command")
-
-    assert str(exc.value) == "Command failed: Unknown command."
-    assert exc.value.code == "unknown_command"
-
-
-async def test_an_event_before_the_result_is_paired_as_the_event(
-    core_client: HomeAssistantClient,
-) -> None:
-    """``render_template`` reports a template warning before its result (#2522).
-
-    Taken for the result, it made the command read as failed with an empty
-    error, and the warning was lost.
-    """
-    async with connected_ws(core_client) as client:
-        result, event = await client.send_command_with_event(
-            "render_template", template="{{ no_such_var }}", report_errors=True
-        )
-
-    assert (result["type"], result["success"]) == ("result", True)
-    assert event["event"]["level"] == "WARNING"
-    assert "no_such_var" in event["event"]["error"]
-
-
 async def test_a_cancelled_command_leaves_no_pending_future(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -115,26 +85,6 @@ async def test_a_cancelled_command_leaves_no_pending_future(
             assert await seen.alive() == []
     finally:
         await open_gate(hass)
-
-
-async def test_a_command_with_event_cancelled_in_its_send_leaves_nothing(
-    core_client: HomeAssistantClient,
-) -> None:
-    """Both the result and the event registration go with the caller."""
-    async with connected_ws(core_client) as client:
-        with registered() as seen, answers_unread(client):
-            with stalled_send(client) as written:
-                command = asyncio.create_task(
-                    client.send_command_with_event("subscribe_events", event_type=EVENT)
-                )
-                await written.wait()
-                assert await seen.alive() == ["pending", "event"]
-                command.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    _ = await command
-            del command
-
-            assert await seen.alive() == []
 
 
 async def test_collected_events_come_back_and_cores_subscription_is_released(
@@ -356,31 +306,6 @@ async def test_a_late_refusal_is_logged_without_the_refused_value(
     assert "8642975" not in late
 
 
-async def test_a_command_with_event_cancelled_awaiting_its_event_leaves_nothing(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """Once the caller is gone no event will ever claim the registration."""
-    async with connected_ws(core_client) as client:
-        with registered() as seen:
-            command = asyncio.create_task(
-                client.send_command_with_event("subscribe_events", event_type=EVENT)
-            )
-            await until(lambda: subscribed(hass) == 1)
-            # Answered in order: the command has its result and waits for
-            # the event.
-            assert await client.ping() is True
-            result = seen.pending[0]()
-            assert result is not None and result.done()
-            del result
-
-            command.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                _ = await command
-            del command
-
-            assert await seen.alive() == []
-
-
 async def test_a_failed_send_raises_the_original_error_not_never_sent(
     core_client: HomeAssistantClient,
 ) -> None:
@@ -418,8 +343,6 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
     with pytest.raises(HomeAssistantCommandNotSent):
         await client.subscribe_command("ping")
     with pytest.raises(HomeAssistantCommandNotSent):
-        await client.send_command_with_event("ping")
-    with pytest.raises(HomeAssistantCommandNotSent):
         await client.subscribe_events("state_changed")
 
 
@@ -429,7 +352,6 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
         "send_command",
         "subscribe_command",
         "subscribe_events",
-        "send_command_with_event",
     ],
 )
 async def test_a_command_left_without_a_socket_is_never_sent(
@@ -493,9 +415,8 @@ async def test_a_command_field_named_like_a_client_option_is_sent(
     assert f"'{field}': 99" in str(exc.value)
 
 
-@pytest.mark.parametrize("kind", ["pending_request", "event_response"])
-async def test_dropping_a_failed_future_retrieves_its_exception(kind: str) -> None:
-    """A connection drop fails every registered future; dropped unread, each
+async def test_dropping_a_failed_future_retrieves_its_exception() -> None:
+    """A connection drop fails every registered future; dropped unread, it
     logs an ERROR "Future exception was never retrieved" at collection."""
     loop = asyncio.get_running_loop()
     previous_handler = loop.get_exception_handler()
@@ -503,15 +424,15 @@ async def test_dropping_a_failed_future_retrieves_its_exception(kind: str) -> No
     loop.set_exception_handler(lambda _loop, context: reported.append(context))
     try:
         state = WebSocketConnectionState()
-        failed = getattr(state, f"register_{kind}")(7)
+        failed = state.register_pending_request(7)
         failed.set_exception(HomeAssistantConnectionError("connection went away"))
         del failed
-        getattr(state, f"cancel_{kind}")(7)
+        state.cancel_pending_request(7)
         gc.collect()
     finally:
         loop.set_exception_handler(previous_handler)
 
-    assert getattr(state, f"resolve_{kind}")(7) is None
+    assert state.resolve_pending_request(7) is None
     assert not [c for c in reported if "never retrieved" in str(c.get("message"))]
 
 
@@ -520,10 +441,7 @@ async def test_dropping_an_already_cancelled_future_does_not_raise() -> None:
     future's exception there would raise out of it."""
     state = WebSocketConnectionState()
     state.register_pending_request(7).cancel()
-    state.register_event_response(11).cancel()
 
     state.cancel_pending_request(7)
-    state.cancel_event_response(11)
 
     assert state.resolve_pending_request(7) is None
-    assert state.resolve_event_response(11) is None

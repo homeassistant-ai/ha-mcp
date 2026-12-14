@@ -196,6 +196,7 @@ class TestRefresh:
         assert MAIN in caplog.text
         assert markers()
 
+    @pytest.mark.usefixtures("embedded")
     async def test_embedded_server_refreshes_its_component_too(
         self, hass: HomeAssistant, store: Store, monkeypatch: pytest.MonkeyPatch
     ) -> None:

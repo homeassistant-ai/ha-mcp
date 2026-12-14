@@ -14,6 +14,7 @@ import errno
 import logging
 import os
 import socket
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -131,6 +132,26 @@ async def test_the_worker_sees_its_config_dir_and_no_secret_in_the_environment(
         assert "HOMEASSISTANT_URL" not in os.environ
         assert "HOMEASSISTANT_TOKEN" not in os.environ
         assert token not in os.environ.values()
+
+
+async def test_the_servers_settings_warnings_carry_the_integrations_name(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The integration's debug switch and log filter go by that name."""
+    settings = Path(hass.config.path(SERVER_CONFIG_SUBDIR))
+    await hass.async_add_executor_job(settings.mkdir)
+    broken = [settings / "feature_flags.json", settings / "backup_settings.json"]
+    for file in broken:
+        file.write_text("not json")
+
+    async with running_server(hass):
+        pass
+
+    for file in broken:
+        loggers = {r.name for r in caplog.records if str(file) in r.getMessage()}
+        assert loggers
+        for name in loggers:
+            assert name.startswith("custom_components.ha_mcp_tools.")
 
 
 async def test_the_worker_is_handed_the_connection_in_memory(

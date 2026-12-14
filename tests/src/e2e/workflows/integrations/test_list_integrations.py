@@ -684,8 +684,9 @@ class TestGetIntegrationDiagnostics:
     async def test_include_diagnostics_returns_subdict_with_entry_id(self, mcp_client):
         """include_diagnostics=True attaches a `diagnostics` sub-dict that always
         carries `config_entry_id`. Whether it also carries `data` (helper happy
-        path) or `error` (404 from integrations without a diagnostics platform —
-        typical in CI's bare HA container) depends on the loaded integrations.
+        path) or `error` (a 404, for instance from an integration without a
+        diagnostics platform — typical in CI's bare HA container) depends on
+        the loaded integrations.
         """
         logger.info("Locating a config entry to probe diagnostics on...")
         list_result = await mcp_client.call_tool("ha_get_integration", {})

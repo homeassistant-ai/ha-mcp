@@ -33,7 +33,6 @@ ELSEWHERE = {
     "tests/initial_test_state/themes",
     "tests/initial_test_state/www",
     "tests/js",
-    "tests/lab-setup",
     "tests/renovate",
     "tests/src",
     "tests/src/manual_stdio",  # frozen, see FROZEN_STDIO_TESTS

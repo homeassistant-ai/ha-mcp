@@ -16,16 +16,11 @@ from ha_mcp._version import get_version
 from ha_mcp.config_meta import AppOption, Setting, setting_of
 from ha_mcp.runtime_config import parse_boolean_string
 
-# All config modules log under the ``ha_mcp.config`` logger name.
-logger = logging.getLogger("ha_mcp.config")
+logger = logging.getLogger(__name__)
 
 _PACKAGE_VERSION = get_version()
 
 project_root = Path(__file__).parent.parent.parent
-
-# Demo environment token - use HOMEASSISTANT_TOKEN="demo" to connect to the public demo
-# Demo server: https://ha-mcp-demo-server.qc-h.net (login: mcp/mcp, resets weekly)
-DEMO_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIxOTE5ZTZlMTVkYjI0Mzk2YTQ4YjFiZTI1MDM1YmU2YSIsImlhdCI6MTc1NzI4OTc5NiwiZXhwIjoyMDcyNjQ5Nzk2fQ.Yp9SSAjm2gvl9Xcu96FFxS8SapHxWAVzaI0E3cD9xac"
 
 # OAuth mode sentinel values — when these are present, HA credentials come from OAuth tokens
 OAUTH_MODE_URL = "http://oauth-mode"
@@ -909,15 +904,17 @@ class Settings(BaseSettings):
     @field_validator("homeassistant_token")
     @classmethod
     def validate_homeassistant_token(cls, v: str) -> str:
-        """Ensure token is not empty. Use 'demo' for public demo environment."""
+        """Require a token for the configured Home Assistant instance."""
         # Allow OAuth mode placeholder
         if v == OAUTH_MODE_TOKEN:
             return v
         if not v or v == "your_long_lived_access_token_here":
             raise ValueError("Home Assistant token must be provided")
-        # Replace "demo" with actual demo token for easy onboarding
         if v.lower() == "demo":
-            return DEMO_TOKEN
+            raise ValueError(
+                "The public demo token is no longer supported. "
+                "Set HOMEASSISTANT_URL and HOMEASSISTANT_TOKEN for your own instance."
+            )
         return v
 
     @field_validator("log_level")

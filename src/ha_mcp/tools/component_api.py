@@ -19,9 +19,9 @@ single cached ``ha_mcp_tools/info`` probe per client:
   other failed ``info`` that Home Assistant answered is an installed
   component that fails: the tool's error.
 
-``read_info`` reads ``info`` fresh for callers that show a field which can
-change while the client lives (the bug report's component version and webhook
-auth mode); routing and gating keep using the snapshot.
+``ha_report_issue`` is the one tool that answers with an outdated or failing
+component even without ``legacy_component_fallback``; ``component_problem``
+tells it what to say about it.
 
 This mirrors the caller-token cache in ``tools_filesystem.py``: weak-keyed by
 client so multi-client / OAuth setups each negotiate independently and the
@@ -41,6 +41,7 @@ from typing import Any, NoReturn
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
+    NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAdminRequiredError,
     HomeAssistantAPIError,
     HomeAssistantAuthError,
@@ -70,8 +71,6 @@ logger = logging.getLogger(__name__)
 # The WS command every 1.1.0+ component registers; probing it does double duty
 # (existence check + capability enumeration — see module docstring).
 INFO_COMMAND = "ha_mcp_tools/info"
-# The ``result`` of an ``info`` call, as ``read_info`` returns it.
-InfoResult = dict[str, Any]
 
 # HA's structured error code for a command no handler is registered for. Routing
 # keys off this (via the ``code`` attribute threaded onto
@@ -876,61 +875,40 @@ def invalidate_caps(client: Any) -> None:
     _TRANSIENT_NEGATIVE_TS.pop(client, None)
 
 
-async def read_info(client: Any) -> InfoResult | None:
-    """The ``result`` of a fresh ``ha_mcp_tools/info`` call (#2584).
+async def component_problem(client: Any, read_error: str | None) -> str | None:
+    """What is wrong with the installed component and, outside the embedded
+    server, how to fix it.
 
-    For callers that show a field which can change while the client lives:
-    the bug report's component version and webhook auth mode. Routing and
-    gating keep the ``get_component_caps`` snapshot, which holds until its
-    WebSocket connection is replaced, while an options change alters the mode
-    without one. Only a component whose ``info`` the snapshot accepted is asked. The
-    call goes to ``send_command`` on the pooled WebSocket directly, as the
-    probe does, bypassing ``send_websocket_message``'s ERROR log (a report
-    quotes its log sections); an ``unknown_command`` drops the snapshot so the
-    next caller re-probes. None in that case and on any failure.
+    For ``ha_report_issue``, which answers whatever state the component is in.
+    ``read_error`` is how the component failed the report's own read. None for
+    a component that works, and when nothing shows that one is installed (none
+    answered, or Home Assistant was not reached). ``legacy_component_fallback``
+    silences neither an outdated component nor a failed handshake; a log
+    command the component refuses takes the no-component route then and is
+    named only in the log's own notice.
     """
-    if await _probe_component_caps(client) is None:
-        return None
-    try:
-        ws = await get_websocket_client(
-            url=client.base_url,
-            token=client.token,
-            verify_ssl=getattr(client, "verify_ssl", None),
-        )
-        response = await ws.send_command(INFO_COMMAND)
-    except Exception as e:  # noqa: BLE001
-        if is_unknown_command(e):
-            invalidate_caps(client)
-        logger.info("Fresh %s read failed: %s (%s)", INFO_COMMAND, e, type(e).__name__)
-        return None
-    result = response.get("result") if isinstance(response, dict) else None
-    return result if isinstance(result, dict) else None
-
-
-async def read_component_version(client: Any, info: InfoResult | None) -> str | None:
-    """The component version for a report: from ``info``, else the snapshot's.
-
-    ``info`` is a ``read_info`` result. When that read failed, the snapshot
-    still shows the component is installed. After an ``unknown_command``,
-    ``read_info`` has dropped the snapshot, so the re-probe normally finds no
-    ``info`` either and the result is None. ``""`` when the component reports no
-    version; None only when there is no usable ``info``.
-    """
-    if info is not None:
-        return str(info.get("component_version") or "")
     caps = await _probe_component_caps(client)
-    return caps.component_version if caps is not None else None
-
-
-def webhook_auth(info: InfoResult | None) -> str | None:
-    """The server entry's webhook auth mode from a ``read_info`` result.
-
-    Python None, not the ``"none"`` mode: without ``info``, or when its
-    ``webhook_auth`` is missing (an older component) or not a string. The
-    component sends None without a running in-process server.
-    """
-    auth = info.get("webhook_auth") if info else None
-    return auth if isinstance(auth, str) else None
+    if component_probe_auth_kind(client) == "permission":
+        return (
+            "The ha_mcp_tools component refused this server's token. "
+            f"{NON_ADMIN_TOKEN_WARNING}"
+        )
+    failure = _PROBE_FAILURES.get(_per_user(client))
+    if failure is not None and failure.answered:
+        # The message ends with the fix already.
+        problem, fix = f"is failing: {failure.message}", ""
+    elif caps is not None and not caps.capabilities >= REQUIRED_CAPABILITIES:
+        problem = f"{caps.component_version} is outdated for this server."
+        fix = f"Update it {COMPONENT_VIA_MARKETPLACE}"
+    elif caps is not None and read_error:
+        problem = f"is failing: {read_error.rstrip('.')}."
+        fix = failed_handshake_fix()
+    else:
+        return None
+    warning = f"The ha_mcp_tools component {problem}"
+    if is_embedded_mode():
+        return warning
+    return " ".join(filter(None, [warning, fix, _RESTARTED]))
 
 
 async def component_serves(client: Any, capability: str) -> bool:

@@ -21,9 +21,7 @@ on a state, so the close lands while the request is pending.
 from __future__ import annotations
 
 import asyncio
-import gc
 import logging
-import weakref
 from typing import Any
 
 import pytest
@@ -230,83 +228,18 @@ async def test_a_reader_error_fails_the_waiting_command_with_its_text(
         await open_gate(hass)
 
 
-async def test_command_with_event_drop_retrieves_event_future_exception(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """A drop during the result phase must not leak event_future's exception.
-
-    reset_connection fails BOTH futures registered by send_command_with_event;
-    only result_future is awaited on that path, so the client must retrieve
-    event_future's exception itself or asyncio logs an ERROR-level "Future
-    exception was never retrieved" when the future is garbage-collected. The
-    test holds only a weak reference, so the future is collected here and its
-    finaliser reports to the loop's exception handler.
-    """
-    loop = asyncio.get_running_loop()
-    previous_handler = loop.get_exception_handler()
-    reported: list[dict[str, Any]] = []
-    loop.set_exception_handler(lambda _loop, context: reported.append(context))
-    close_gate(hass)
-    event_futures: list[weakref.ref[asyncio.Future[dict[str, Any]]]] = []
-
-    async def drop_during_the_result_phase() -> None:
-        # Its own frame, so nothing of the failed call outlives it here.
-        async with connected_ws(core_client) as client:
-            register = client.register_event_response
-
-            def recording(message_id: int) -> asyncio.Future[dict[str, Any]]:
-                future = register(message_id)
-                event_futures.append(weakref.ref(future))
-                return future
-
-            with pytest.MonkeyPatch.context() as patcher:
-                patcher.setattr(client, "register_event_response", recording)
-                command = asyncio.create_task(
-                    client.send_command_with_event(
-                        "execute_script", sequence=HELD_SCRIPT
-                    )
-                )
-                assert await client.ping() is True
-                abort_transport(client)
-                async with asyncio.timeout(5):
-                    with pytest.raises(HomeAssistantConnectionError):
-                        _ = await command
-
-    try:
-        await drop_during_the_result_phase()
-        # In debug mode the loop keeps the handle that resumed this task, and
-        # through it the failed call; one more step lets it go.
-        await asyncio.sleep(0)
-        gc.collect()
-
-        (event_future,) = event_futures
-        assert event_future() is None, "the event future was never collected"
-        assert not [
-            context
-            for context in reported
-            if "never retrieved" in str(context.get("message"))
-        ], "event_future's exception was never retrieved"
-    finally:
-        loop.set_exception_handler(previous_handler)
-        await open_gate(hass)
-
-
 async def test_reset_connection_fails_pending_futures_with_exception() -> None:
     """State-level contract: pending futures get an exception, not a cancel."""
     state = WebSocketConnectionState()
     request_future = state.register_pending_request(1)
-    event_future = state.register_event_response(2)
 
     state.mark_disconnected("received close code 1009 (frame exceeds limit)")
 
-    # reset_connection sets the exception synchronously, so the futures are
+    # reset_connection sets the exception synchronously, so the future is
     # already done: result() re-raises the stored exception directly.
     assert not request_future.cancelled()
     with pytest.raises(HomeAssistantConnectionError, match="1009"):
         request_future.result()
-    assert not event_future.cancelled()
-    with pytest.raises(HomeAssistantConnectionError):
-        event_future.result()
 
 
 async def test_reset_connection_without_reason_still_raises_connection_error() -> None:

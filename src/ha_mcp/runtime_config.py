@@ -33,7 +33,7 @@ READ_ONLY_ENV = "READ_ONLY_MODE"
 
 _TRUE_STRINGS = frozenset({"1", "on", "t", "true", "y", "yes"})
 _FALSE_STRINGS = frozenset({"0", "off", "f", "false", "n", "no"})
-_LOGGER = logging.getLogger("ha_mcp.config")
+_LOGGER = logging.getLogger(__name__)
 _RESET_LOCK = threading.Lock()
 _RESET_SETTINGS: Callable[[], None] | None = None
 

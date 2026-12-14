@@ -44,6 +44,26 @@ def _clean_env(monkeypatch, tmp_path):
     get_data_dir.cache_clear()
 
 
+def test_embedded_ignores_inherited_demo_credentials(monkeypatch):
+    monkeypatch.setenv("HA_MCP_EMBEDDED", "1")
+    monkeypatch.setenv("HOMEASSISTANT_TOKEN", "demo")
+    monkeypatch.setenv("HOMEASSISTANT_URL", "invalid")
+    early = config.get_global_settings()
+    config.set_embedded_connection("http://127.0.0.1:8123/", "tok-local")
+    config.reset_global_settings()
+    for settings in (early, config.get_global_settings()):
+        assert settings.homeassistant_url == "http://127.0.0.1:8123"
+        assert settings.homeassistant_token == "tok-local"
+
+
+def test_embedded_validates_active_credentials():
+    with pytest.raises(ValueError, match="public demo"):
+        config.set_embedded_connection("http://127.0.0.1:8123", "demo")
+    with pytest.raises(ValueError, match="URL must start"):
+        config.set_embedded_connection("invalid", "tok-local")
+    assert not config.is_embedded_mode()
+
+
 def _a_backup_env_name() -> str:
     return config.BACKUP_OVERRIDE_FIELDS[0][1]
 

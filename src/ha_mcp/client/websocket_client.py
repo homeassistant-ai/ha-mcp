@@ -377,8 +377,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         """Handle an incoming event message."""
         if message_id is not None:
             # Continuous subscriptions take priority: a single ``marketplace/subscribe``
-            # can deliver many events sharing one id and the one-shot
-            # ``_event_responses`` future would only catch the first.
+            # can deliver many events sharing one id.
             # Events delivered to a subscription queue do NOT also
             # fan out to ``add_event_handler`` listeners below — the
             # ``return`` here is intentional; subscribe-via-queue and
@@ -393,12 +392,6 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                     # drop the event quietly rather than logging an
                     # error for an expected lifecycle race.
                     pass
-                return
-
-            render_future = self._state.resolve_event_response(message_id)
-            if render_future:
-                if not render_future.cancelled():
-                    render_future.set_result(data)
                 return
 
         event_type = data.get("event", {}).get("event_type")
@@ -464,16 +457,6 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
     def cancel_pending_response(self, message_id: int) -> None:
         """Cancel and drop a pending response future."""
         self._state.cancel_pending_request(message_id)
-
-    def register_event_response(
-        self, message_id: int
-    ) -> asyncio.Future[dict[str, Any]]:
-        """Register a future for a follow-up event."""
-        return self._state.register_event_response(message_id)
-
-    def cancel_event_response(self, message_id: int) -> None:
-        """Cancel and drop a stored event future."""
-        self._state.cancel_event_response(message_id)
 
     async def send_command(self, command_type: str, /, **kwargs: Any) -> dict[str, Any]:
         """Send command and wait for response.
@@ -543,82 +526,6 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             # failure, #2291).
             self.cancel_pending_response(message_id)
             raise
-
-    async def send_command_with_event(
-        self,
-        command_type: str,
-        wait_timeout: float = 10.0,
-        **kwargs: Any,
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Send a command that returns a result followed by an event response.
-
-        Some HA WebSocket commands (e.g. system_health/info) reply with an
-        immediate result message and then deliver the actual data in a
-        subsequent event message sharing the same message ID.
-
-        Args:
-            command_type: Type of command to send.
-            wait_timeout: Seconds to wait for each response phase.
-            **kwargs: Additional fields merged into the outgoing message.
-
-        Returns:
-            A (result_response, event_response) tuple.
-        """
-        if not self._state.is_ready:
-            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
-
-        message_id = self.get_next_message_id()
-        message = {"id": message_id, "type": command_type, **kwargs}
-
-        result_future = self.register_pending_response(message_id)
-        event_future = self.register_event_response(message_id)
-
-        try:
-            await self.send_json_message(message)
-        except Exception:
-            self.cancel_pending_response(message_id)
-            self.cancel_event_response(message_id)
-            raise
-        except BaseException:
-            # Cancellation mid-send: skips the clause above and would leave BOTH
-            # registrations behind — drop them before propagating.
-            self.cancel_pending_response(message_id)
-            self.cancel_event_response(message_id)
-            raise
-
-        try:
-            result_response = await asyncio.wait_for(
-                result_future, timeout=wait_timeout
-            )
-        except BaseException:
-            self.cancel_pending_response(message_id)
-            self.cancel_event_response(message_id)
-            # A connection drop fails BOTH futures via reset_connection;
-            # only result_future gets awaited on this path, so retrieve
-            # event_future's exception too or asyncio logs an ERROR-level
-            # "Future exception was never retrieved" when it is GC'd.
-            if event_future.done() and not event_future.cancelled():
-                event_future.exception()
-            raise
-
-        if not result_response.get("success"):
-            self.cancel_event_response(message_id)
-            raise HomeAssistantCommandError.from_ws_error(
-                result_response.get("error", {}), "Command failed"
-            )
-
-        try:
-            event_response = await asyncio.wait_for(event_future, timeout=wait_timeout)
-        except BaseException:
-            # A cancelled caller leaves the event registration in
-            # _event_responses until an event with this id arrives, which
-            # nothing sends once the caller is gone. The cleanup is
-            # exception-type-independent and the original exception re-raises
-            # unchanged.
-            self.cancel_event_response(message_id)
-            raise
-
-        return result_response, event_response
 
     async def subscribe_events(self, event_type: str | None = None) -> int:
         """Subscribe to Home Assistant events.

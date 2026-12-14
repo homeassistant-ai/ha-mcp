@@ -9,6 +9,7 @@ module holds the settings singleton and the embedded-mode connection.
 # isort: off
 import threading
 
+from ha_mcp._version import is_embedded
 from ha_mcp.runtime_config import register_settings_reset
 
 from ha_mcp.config_backup import (
@@ -155,6 +156,10 @@ def set_embedded_connection(
     routing the read through the component, and grants nothing an external
     server could not already reach.
     """
+    # Validate both before changing the live connection. Assignment to an
+    # existing Settings instance bypasses Pydantic's field validators.
+    url = Settings.validate_homeassistant_url(url)
+    token = Settings.validate_homeassistant_token(token)
     _EMBEDDED_CONNECTION["url"] = url
     _EMBEDDED_CONNECTION["token"] = token
     if verify_ssl is None:
@@ -274,7 +279,15 @@ def get_global_settings() -> Settings:
     global _settings
     with _SETTINGS_LOCK:
         if _settings is None:
-            settings = get_settings()
+            if is_embedded() or is_embedded_mode():
+                # Core may import us before registering its connection. Use the
+                # usual unset defaults instead of validating inherited credentials.
+                settings = Settings(
+                    HOMEASSISTANT_URL=OAUTH_MODE_URL,
+                    HOMEASSISTANT_TOKEN=OAUTH_MODE_TOKEN,
+                )
+            else:
+                settings = get_settings()
             _apply_feature_flag_overrides(settings)
             _apply_backup_overrides(settings)
             _apply_advanced_overrides(settings)

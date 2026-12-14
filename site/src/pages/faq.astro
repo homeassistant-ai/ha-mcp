@@ -28,7 +28,6 @@ const withBase = (path: string) => {
       <ul class="space-y-2 text-sm">
         <li><a href="#general-questions" class="text-blue-400 hover:underline">General Questions</a></li>
         <li class="ml-4"><a href="#tool-settings-page" class="text-blue-400 hover:underline">The Settings Page (Tools, Backups &amp; More)</a></li>
-        <li><a href="#demo" class="text-blue-400 hover:underline">Try Without Your Own Home Assistant</a></li>
         <li><a href="#troubleshooting" class="text-blue-400 hover:underline">Troubleshooting</a></li>
         <li class="ml-4"><a href="#sse-removed" class="text-blue-400 hover:underline">ha-mcp-sse Removed (SSE configs)</a></li>
         <li class="ml-4"><a href="#macos-connection" class="text-blue-400 hover:underline">macOS Connection Issues</a></li>
@@ -48,7 +47,6 @@ const withBase = (path: string) => {
         <li class="ml-4"><a href="#claude-ai-hosted-requirements" class="text-blue-400 hover:underline">Claude.ai Hosted Connector Requirements</a></li>
         <li class="ml-4"><a href="#google-spark-oauth" class="text-blue-400 hover:underline">Google Gemini Spark OAuth</a></li>
         <li class="ml-4"><a href="#copilot-cli-oauth-legacy" class="text-blue-400 hover:underline">Copilot CLI: Remote OAuth Requires Legacy Mode</a></li>
-        <li class="ml-4"><a href="#quick-test" class="text-blue-400 hover:underline">Test ha-mcp Without Configuring a Client</a></li>
         <li class="ml-4"><a href="#uvx-background" class="text-blue-400 hover:underline">Keep ha-mcp-web Running in the Background</a></li>
         <li class="ml-4"><a href="#docker-port" class="text-blue-400 hover:underline">Docker: Changing the Port</a></li>
         <li><a href="#custom-component" class="text-blue-400 hover:underline">Custom Component (ha_mcp_tools)</a></li>
@@ -160,30 +158,6 @@ volumes:
       </div>
     </section>
 
-    <!-- Try Without Your Own HA -->
-    <section class="mb-12" id="demo">
-      <h2 class="text-2xl font-semibold text-white mb-6">Try Without Your Own Home Assistant</h2>
-      <p class="text-slate-300 mb-4">Want to test before connecting to your own Home Assistant? Use our public demo:</p>
-
-      <div class="bg-slate-800/50 rounded-xl p-6 border border-slate-700">
-        <div class="space-y-3">
-          <div class="flex justify-between items-center">
-            <span class="text-slate-400">URL</span>
-            <code class="bg-slate-900 px-2 py-1 rounded text-brand">https://ha-mcp-demo-server.qc-h.net</code>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-slate-400">Token</span>
-            <code class="bg-slate-900 px-2 py-1 rounded text-brand">demo</code>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-slate-400">Web UI</span>
-            <span class="text-slate-300">Login with <code class="bg-slate-900 px-1 rounded">mcp</code> / <code class="bg-slate-900 px-1 rounded">mcp</code></span>
-          </div>
-        </div>
-        <p class="text-slate-500 text-sm mt-4">Choose Docker or uvx (Python) in the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> and enter the demo URL and token above. The demo environment resets weekly. Your changes won't persist.</p>
-      </div>
-    </section>
-
     <!-- Troubleshooting -->
     <section class="mb-12" id="troubleshooting">
       <h2 class="text-2xl font-semibold text-white mb-6">Troubleshooting</h2>
@@ -213,7 +187,7 @@ uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth</code></pre>
 
         <div class="faq-item" id="macos-connection">
           <h3 class="text-lg font-medium text-white mb-2">macOS: "All connection attempts failed" to local Home Assistant</h3>
-          <p class="text-slate-300 mb-4">If ha-mcp connects to the demo server but fails to reach your local Home Assistant (<code class="bg-slate-800 px-1 rounded">192.168.x.x</code>, <code class="bg-slate-800 px-1 rounded">10.x.x.x</code>, etc.) on macOS, check the following. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/867" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#867</a> (Local Network Privacy), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/630" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#630</a> (env vars), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/773" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#773</a> (Python version) for related reports.</p>
+          <p class="text-slate-300 mb-4">If ha-mcp fails to reach your local Home Assistant (<code class="bg-slate-800 px-1 rounded">192.168.x.x</code>, <code class="bg-slate-800 px-1 rounded">10.x.x.x</code>, etc.) on macOS, check the following. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/867" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#867</a> (Local Network Privacy), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/630" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#630</a> (env vars), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/773" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#773</a> (Python version) for related reports.</p>
 
           <h4 class="font-medium text-white mt-4 mb-2">1. macOS Local Network Privacy (Sequoia 15+)</h4>
           <p class="text-slate-300 mb-3">macOS Sequoia silently blocks subprocess connections to local network IPs. Claude Desktop spawns <code class="bg-slate-800 px-1 rounded">uvx</code> as a child process, and macOS may block its outbound LAN connections without showing a permission dialog.</p>
@@ -480,7 +454,7 @@ uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web</code></pre>
           <h3 class="text-lg font-medium text-white mb-2">Claude Desktop stays busy after an HTTP tool call</h3>
           <p class="text-slate-300 mb-3">For HTTP connections (including a local stdio-to-HTTP bridge), <strong>Settings &rarr; Advanced &rarr; Diagnostics</strong> offers two independent experiments. Both default to <strong>off</strong> and require a server restart:</p>
           <ul class="text-slate-300 space-y-3 list-disc list-inside mb-3">
-            <li><strong>HTTP transport diagnostics</strong> (<code class="bg-slate-800 px-1 rounded">HAMCP_HTTP_TRANSPORT_DIAGNOSTICS=true</code>): logs request/response byte counts, elapsed time, body completion, observed disconnects and exception types at INFO level. Each request gets a server-generated trace identifier. No bodies, credentials, secret paths or client request IDs are logged. The toggle automatically enables INFO for this diagnostic logger, including when Home Assistant defaults to WARNING, and restores the previous level when the HTTP app stops. Other loggers are unchanged. Explicit Home Assistant overrides for <code class="bg-slate-800 px-1 rounded">ha_mcp.http_transport</code> and logging filters still apply.</li>
+            <li><strong>HTTP transport diagnostics</strong> (<code class="bg-slate-800 px-1 rounded">HAMCP_HTTP_TRANSPORT_DIAGNOSTICS=true</code>): logs request/response byte counts, elapsed time, body completion, observed disconnects and exception types at INFO level. Each request gets a server-generated trace identifier. No bodies, credentials, secret paths or client request IDs are logged. The toggle automatically enables INFO for this diagnostic logger, including when Home Assistant defaults to WARNING, and restores the previous level when the HTTP app stops. Other loggers are unchanged. Explicit Home Assistant overrides for the in-process server's logger (<code class="bg-slate-800 px-1 rounded">custom_components.ha_mcp_tools._bundled.ha_mcp.http_transport</code>) and logging filters still apply.</li>
             <li><strong>JSON responses instead of streaming</strong> (<code class="bg-slate-800 px-1 rounded">HAMCP_HTTP_JSON_RESPONSE=true</code>): asks FastMCP to return a single JSON response instead of an SSE stream. This affects all HTTP clients connected to that server and removes streamed progress notifications from those responses. Tool results are unchanged.</li>
           </ul>
           <p class="text-slate-400 text-sm">Diagnostics can help distinguish an incomplete upload from an incomplete response. <code class="bg-slate-800 px-1 rounded">response_complete=True</code> means the ASGI server accepted the final body event; it does <strong>not</strong> prove the client received or processed the result. These options are experiments, not a confirmed fix for Claude Desktop hangs. They do not affect a direct stdio server or require a custom component update. Turn them off and restart to restore the previous HTTP behavior, including any existing FastMCP JSON-response configuration.</p>
@@ -566,13 +540,6 @@ uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web</code></pre>
           <p class="text-slate-300 mb-3">Copilot CLI's remote MCP setup requires an OAuth <strong>Client ID</strong> — its <code class="bg-slate-800 px-1 rounded">/mcp add</code> form won't accept a blank field — and it gets one via dynamic client registration, which the component serves in <code class="bg-slate-800 px-1 rounded">ha_auth</code> mode.</p>
           <p class="text-slate-300 mb-3">Keep <strong>Authentication mode</strong> on <code class="bg-slate-800 px-1 rounded">ha_auth</code> — Copilot CLI registers automatically and signs in with your Home Assistant account. If registration fails: set <strong>Authentication mode</strong> to <code class="bg-slate-800 px-1 rounded">legacy</code>, restart Home Assistant when the repair prompts you, and copy the generated <strong>Client ID</strong> and <strong>Client Secret</strong> from the entry's <strong>Configure</strong> screen into Copilot CLI's required fields.</p>
           <p class="text-slate-400 text-sm">The legacy fallback is the same self-hosted authorization path used for <a href="#google-spark-oauth" class="text-blue-400 hover:underline">Google Gemini Spark</a>, which can also use it as a fallback.</p>
-        </div>
-
-        <div class="faq-item" id="quick-test">
-          <h3 class="text-lg font-medium text-white mb-2">Test ha-mcp without configuring a client</h3>
-          <p class="text-slate-300 mb-3">Before setting up a client, you can run a quick smoke test against the public demo server to confirm <code class="bg-slate-800 px-1 rounded">uvx</code> is installed and ha-mcp launches correctly:</p>
-          <pre class="code-block"><code>MCP_HOST=127.0.0.1 HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 --from ha-mcp@latest ha-mcp-web</code></pre>
-          <p class="text-slate-400 text-sm mt-3">Leave the terminal open. Connect your client to http://127.0.0.1:8086/mcp and ask it to list the demo lights. Press Ctrl+C in the terminal to stop the server.</p>
         </div>
 
         <div class="faq-item" id="uvx-background">
@@ -699,7 +666,7 @@ nohup uvx --python 3.14 --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2"><code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_TOKEN</code></td>
-                  <td class="py-2">Long-lived access token (or <code class="bg-slate-800 px-1 rounded">demo</code>)</td>
+                  <td class="py-2">Long-lived access token from your Home Assistant profile</td>
                   <td class="py-2 text-amber-400">Yes</td>
                 </tr>
                 <tr>

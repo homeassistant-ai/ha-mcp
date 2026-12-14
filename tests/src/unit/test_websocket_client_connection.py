@@ -1,36 +1,37 @@
-"""The client's own connection: what it logs of received frames, and a
+"""The client's own connection: what it logs of its frames, and a
 connect that is cancelled before Core has let it in."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 
 from ha_mcp._vendor.websockets.protocol import State
+from ha_mcp.client.exceptions import HomeAssistantCommandError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
-from ._websocket_client_core import held_auth
+from ._websocket_client_core import WS_LOGGER, held_auth
 from ._ws_transport import connected_ws, until
 
 APPROVAL = "ha_mcp_approval_response"
 
 
-async def test_what_a_frame_holds_reaches_the_handler_but_not_the_debug_log(
+async def test_the_debug_log_names_frames_and_holds_nothing_they_carry(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """With debug logging on to diagnose something else, the user's approval PIN
-    (#2502) or words would land in Home Assistant's log in clear text. The root
-    logger is the one ``LOG_LEVEL=DEBUG`` sets: the vendored websockets client
-    would follow it and log the token and a preview of every raw frame."""
-    caplog.set_level(logging.DEBUG)
-    data = {"pin": "2468", "nested": {"intent_input": "unlock the side door"}}
+    """The debug log is what users attach to issues. The approval PIN (#2502)
+    still has to reach its handler, and a camera's state carries its token. A
+    field named ``error`` need not hold Core's error object."""
+    hass.states.async_set("camera.door", "idle", {"access_token": "c0ffee"})
+    caplog.set_level(logging.DEBUG, logger=WS_LOGGER)
     seen: list[dict[str, Any]] = []
 
     async def handler(event: dict[str, Any]) -> None:
@@ -38,17 +39,42 @@ async def test_what_a_frame_holds_reaches_the_handler_but_not_the_debug_log(
 
     async with connected_ws(core_client) as client:
         client.add_event_handler(APPROVAL, handler)
-        subscription = await client.subscribe_events(APPROVAL)
-        hass.bus.async_fire(APPROVAL, data)
+        await client.subscribe_events(APPROVAL)
+        await client.send_command(
+            "fire_event", event_type=APPROVAL, event_data={"pin": "2468"}
+        )
         await until(lambda: bool(seen))
+        reply = await client.send_command("get_states")
+        with pytest.raises(HomeAssistantCommandError, match="2468"):
+            await client.send_command("get_states", error="2468")
 
-    assert seen[0]["data"] == data
-    # Core runs in this process too; its own log is Home Assistant's to configure.
-    ours = [r for r in caplog.records if not r.name.startswith("homeassistant")]
-    text = "\n".join(record.getMessage() for record in ours)
-    assert f"'id': {subscription}, 'type': 'event'" in text
-    for secret in (core_client.token, "2468", "side door"):
-        assert secret not in text
+    assert seen[0]["data"] == {"pin": "2468"}
+    assert reply["result"][0]["attributes"]["access_token"] == "c0ffee"
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name == WS_LOGGER)
+    for line in (
+        r"sending: {'id': \d+, 'type': 'fire_event'}",
+        r"received: {'id': \d+, 'type': 'event'}",
+        r"received: {'id': \d+, 'type': 'result', 'success': True}",
+        r"received: .*'error_code': 'invalid_format'",
+    ):
+        assert re.search(line, logged)
+    for carried in ("2468", "c0ffee", "camera.door", APPROVAL):
+        assert carried not in logged
+
+
+async def test_the_servers_own_token_stays_out_of_every_debug_log(
+    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Debug logging for everything reaches the WebSocket library too, whose
+    lines print the handshake's headers and the login as sent."""
+    caplog.set_level(logging.DEBUG)
+
+    async with connected_ws(core_client) as client:
+        await client.send_command("ping")
+
+    assert "sending: {'id': 1, 'type': 'ping'}" in caplog.text
+    # The library cuts a frame it prints, so a piece of the token counts.
+    assert core_client.token[:30] not in caplog.text
 
 
 async def test_a_connect_cancelled_during_login_closes_socket_and_reader(

@@ -24,7 +24,7 @@
           "admin_password": "该账户的密码"
         },
         "data_description": {
-          "remote_access": "允许 MCP 客户端通过 Home Assistant webhook 进行连接，这在 Home Assistant 可访问的任何地方（包括 Nabu Casa）均可工作。Home Assistant 登录：诸如 claude.ai 等客户端使用 Home Assistant 管理员账户登录。旧版 OAuth：用于粘贴到需要它的客户端中的客户端 ID 和密钥。秘密 URL：webhook 链接本身就是唯一的凭据——任何拥有它的人都可以使用所有工具。",
+          "remote_access": "允许 MCP 客户端通过 Home Assistant Webhook 连接，该功能在任何可访问 Home Assistant 的地方（包括 Nabu Casa）均可使用。Home Assistant 登录：诸如 claude.ai 等客户端使用 Home Assistant 管理员账户登录。旧版 OAuth：用于粘贴到需要它的客户端中的客户端 ID 和密钥。密钥 URL：Webhook 链接本身就是唯一的凭据——任何拥有它的人都可以使用所有工具。当连接到局域网 IP 地址时，Claude Code 要求为 Home Assistant 登录（ha_auth）使用 HTTPS。如果您的 Webhook URL 以 http:// 开头且您处于受信任的局域网中，请选择“密钥 URL”。如果您希望使用 Home Assistant 登录，请使用 HTTPS Webhook URL。",
           "bind_host": "谁可以直接连接到服务器自身的端口。仅此机器是安全的默认设置。本地网络允许您网络上的其他设备使用“配置”屏幕上显示的机密直接访问 URL 进行连接。",
           "admin_token": "管理员账户的长期访问令牌。您自己的令牌也可以：打开您的个人资料（侧边栏底部的您的名字），选择“安全性”选项卡，并在“长期访问令牌”下选择“创建令牌”。如果您的令牌发生泄漏，它也可以从您的家庭网络之外工作，并且 Home Assistant 会以您的名义记录服务器的更改。更安全的方式是：创建一个专为 HA-MCP 制作的账户，并开启“仅本地访问”（参见下方的字段）。",
           "admin_username": "仅适用于您专门为 HA-MCP 创建的账户，位于“设置”→“人员”→“添加人员”，并启用“允许登录”、“仅本地访问”和“管理员”。切勿在此处输入您自己的登录信息：若要使用您自己的账户，请在上方粘贴其令牌。HA-MCP 会创建此账户的令牌（名为 HA-MCP Server），因此无需以其身份登录，且密码不会被保存。其令牌仅在运行服务器的本地网络中有效，并且 Home Assistant 会以此账户名义记录服务器的更改。",
@@ -101,7 +101,7 @@
         "data_description": {
           "server_port": "此服务器监听的端口。ha-mcp app (add-on) 使用 9583，因此默认设置为 9584 以允许两者并存——如果您不运行该 app (add-on)，任何空闲端口均可。",
           "bind_host": "谁可以直接连接到 MCP 服务器端口。“本地网络”使其可以从您的本地网络访问，并将秘密路径作为凭据，就像 app (add-on) 一样。“仅此机器”仅允许来自 Home Assistant 机器本身的连接——无论哪种方式，webhook URL 和侧边栏面板都可以正常工作。",
-          "webhook_auth": "MCP 客户端如何在 webhook URL 处证明其身份。对于秘密 URL，链接本身就是唯一的凭据——OAuth 仍然对使用它的客户端运行，并且返回到允许的回调 URL（见下文）的登录会自动批准：无需登录，也无需客户端 ID 或密钥。对于 Home Assistant 登录，诸如 claude.ai 等客户端使用 Home Assistant 管理员账户（OAuth）登录。对于旧版 OAuth，此集成运行自己的登录服务并颁发客户端 ID 和密钥，以粘贴到需要它们的客户端中——可能需要重启 Home Assistant 才能完全启用或禁用它。",
+          "webhook_auth": "MCP 客户端在 Webhook URL 处进行身份验证的方式。对于密钥 URL，链接本身即是唯一凭据——OAuth 仍可用于支持它的客户端，并且重定向至允许的回调 URL（见下方）的登录会自动批准：无需登录，也无需客户端 ID 或密钥。对于 Home Assistant 登录，诸如 claude.ai 等客户端使用 Home Assistant 管理员账户登录（OAuth）。对于旧版 OAuth，本集成会运行自己的登录服务，并签发客户端 ID 和密钥以粘贴至需要的客户端中——可能需要重启 Home Assistant 才能完全启用或禁用它。当连接到局域网 IP 地址时，Claude Code 要求为 Home Assistant 登录（ha_auth）使用 HTTPS。如果您的 Webhook URL 以 http:// 开头且您处于受信任的局域网中，请选择“密钥 Webhook URL”。如果您希望使用 Home Assistant 登录，请使用 HTTPS Webhook URL。",
           "oauth_client_id_override": "替换自动生成的旧版 OAuth Client ID。留空则保留当前值。仅在身份验证模式设为旧版 OAuth 时使用。",
           "oauth_client_secret_override": "替换自动生成的旧版 OAuth Client Secret。留空则保留当前值。仅在身份验证模式设为旧版 OAuth 时使用。",
           "oauth_regenerate": "一次性操作：为旧版 OAuth 模式生成新的 Client ID 和 Secret。它只有在修复提示所要求的 Home Assistant 重启之后才会生效——在您重启之前，原有的 Client ID 和 Secret 仍然有效，新的尚未启用。同时会清空上面两个覆盖字段。",

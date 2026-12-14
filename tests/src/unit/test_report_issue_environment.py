@@ -13,27 +13,29 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
+from homeassistant.core_config import async_process_ha_core_config
+from homeassistant.exceptions import ConfigEntryError
+from homeassistant.loader import IntegrationNotFound
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools.const import COMPONENT_VERSION, DOMAIN
+from custom_components import ha_mcp_tools
+from custom_components.ha_mcp_tools.const import DOMAIN
 from ha_mcp import __version__
 from ha_mcp._vendor import websockets as vendored_websockets
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.client.websocket_client import get_websocket_client
 from ha_mcp.config import get_global_settings
 from ha_mcp.tools import server_version, tools_bug_report
 from ha_mcp.tools.bug_report_config import collect_config_toggles
-from ha_mcp.tools.component_api import INFO_COMMAND, get_component_caps
-from ha_mcp.tools.tools_filesystem import CALLER_TOKEN_BOOTSTRAP_SERVICE
 from ha_mcp.utils.data_paths import get_data_dir
 
-from ._client_spies import sent_commands
+from ._bug_report_core import url_body
+from ._command_faults import registry_lookup_failing
 from ._core_setup import set_up_tools_entry
-from ._haos_build_core import root_info
-from ._report_issue import report_issue, report_line
+from ._report_issue import report_issue, report_line, set_up_system_health
 from ._server_entry import add_server_entry, replace_server
 from ._server_entry import set_up as set_up_entry
 from ._tools_addons_core import Supervisor
@@ -49,14 +51,15 @@ async def test_a_healthy_install_is_described_from_core_and_the_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Container install without a Supervisor: the lines come from Core's
-    config and states and from the running server, and no Supervisor is
-    asked (that would log two ERROR lines per report)."""
+    config, states and System information and from the running server, and no
+    Supervisor is asked (that would log two ERROR lines per report)."""
     monkeypatch.setattr(server_version, "get_version", lambda: __version__)
     await hass.config.async_update(
         location_name="Test Home", time_zone="America/New_York"
     )
     for number in range(3):
         hass.states.async_set(f"light.light_{number}", "on")
+    await set_up_system_health(hass)
 
     report = await report_issue(core_client)
 
@@ -64,8 +67,9 @@ async def test_a_healthy_install_is_described_from_core_and_the_process(
     assert report_line(report, "Home Assistant Version") == HA_VERSION
     assert report_line(report, "Connection Status") == "Connected"
     assert report_line(report, "Entity Count") == str(len(hass.states.async_all()))
-    assert report_line(report, "Location Name") == "Test Home"
-    assert report_line(report, "Time Zone") == "America/New_York"
+    # The report is public; the home's name and whereabouts diagnose nothing.
+    for personal in ("Test Home", "America/New_York"):
+        assert personal not in str(report)
     assert report_line(report, "ha-mcp Version") == __version__
     assert report_line(report, "Supervisor").startswith("none")
     assert not [
@@ -108,16 +112,29 @@ async def test_unreachable_home_assistant_keeps_every_failed_probe_visible(
             "get_states",
             AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
         ),
+        patch.object(
+            core_client,
+            "send_websocket_message",
+            AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
+        ),
     ):
         report = await report_issue(core_client)
 
     assert report["success"] is True
     assert report_line(report, "Connection Status").startswith("Connection Error")
     assert report_line(report, "Home Assistant Version") == "Unknown"
-    assert report_line(report, "Entity Count") == "0"
-    assert report_line(report, "Custom Component") == (
-        "not detected (not installed, or probe failed)"
-    )
+    assert report_line(report, "Entity Count") == "Unknown"
+    for label, command in (
+        ("Custom Component", "manifest/get"),
+        ("File & YAML Tools entry", "config_entries/get"),
+        ("In-process Server entry", "config_entries/get"),
+        ("Component repairs", "config_entries/get"),
+    ):
+        assert report_line(report, label) == (
+            f"unknown ({command}: HomeAssistantConnectionError)"
+        )
+    for label in ("Home Assistant Install", "Supervisor"):
+        assert report_line(report, label).startswith("unknown (system_health/info")
     assert "could not be verified" in report_line(report, "ha-mcp Version")
     assert report_line(report, "Tool Policy") == "unreadable (invalid JSON)"
 
@@ -136,7 +153,7 @@ async def test_unanswered_state_read_keeps_the_rest_of_the_install(
 
     assert report_line(report, "Connection Status") == "Connected"
     assert report_line(report, "Home Assistant Version") == HA_VERSION
-    assert report_line(report, "Entity Count") == "0"
+    assert report_line(report, "Entity Count") == "Unknown"
 
 
 async def test_report_works_when_the_policy_package_cannot_load(
@@ -192,16 +209,15 @@ async def _tools_absent_server_added(hass: HomeAssistant) -> None:
 
 async def _tools_set_up_server_not_added(hass: HomeAssistant) -> None:
     await set_up_tools_entry(hass)
-    # The pre-#1853 tools-entry title an unloaded legacy entry may carry.
+    # An unloaded legacy entry without an entry_type marker counts as a tools
+    # entry, not a server entry.
     MockConfigEntry(domain=DOMAIN, title="HA MCP Tools").add_to_hass(hass)
 
 
-async def _old_tools_renamed_entry(hass: HomeAssistant) -> None:
-    await set_up_tools_entry(hass)
-    # A component before 0.5.0 registers its services but not the bootstrap.
-    hass.services.async_remove(DOMAIN, CALLER_TOKEN_BOOTSTRAP_SERVICE)
-    [entry] = hass.config_entries.async_entries(DOMAIN)
+async def _renamed_server_entry(hass: HomeAssistant) -> None:
+    entry = add_server_entry(hass)
     hass.config_entries.async_update_entry(entry, title="My Renamed Entry")
+    assert await set_up_entry(hass, entry)
 
 
 @pytest.mark.parametrize(
@@ -209,23 +225,23 @@ async def _old_tools_renamed_entry(hass: HomeAssistant) -> None:
     [
         pytest.param(
             _tools_absent_server_added,
-            "not set up — no ha_mcp_tools services registered",
-            "added (loaded)",
+            "not added",
+            "added (entry_type=server, state=loaded)",
             id="tools-entry-never-added",
         ),
         pytest.param(
             _tools_set_up_server_not_added,
-            "set up (ha_mcp_tools services registered)",
+            "added (entry_type=tools, state=loaded); "
+            "added (entry_type=tools, state=not_loaded)",
             "not added",
             id="server-entry-not-added",
         ),
-        # A renamed entry cannot be classified by title: it is listed, not
-        # wrongly reported as "not added".
+        # The user can rename an entry; only the component knows its type.
         pytest.param(
-            _old_tools_renamed_entry,
-            "set up, but the component is pre-0.5.0",
-            'not identified — unrecognized ha_mcp_tools entries: "My Renamed Entry" (loaded)',
-            id="old-component-renamed-entry",
+            _renamed_server_entry,
+            "not added",
+            "added (entry_type=server, state=loaded)",
+            id="renamed-server-entry",
         ),
     ],
 )
@@ -241,101 +257,176 @@ async def test_both_component_entries_are_named_next_to_each_other(
     or an add-on install that also added the server entry, must each be
     readable from the report next to Installation Method."""
     assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, "diagnostics", {})
     replace_server(monkeypatch)
     await set_up(hass)
 
     report = await report_issue(core_client)
 
-    assert report_line(report, "File & YAML Tools entry").startswith(tools_line)
-    assert report_line(report, "In-process Server entry") == server_line
-    assert f"- **In-process Server entry:** {server_line}\n" in report["issue_body"]
+    assert report_line(report, "File & YAML Tools entry") == tools_line
+    assert report_line(report, "In-process Server entry").startswith(server_line)
+    assert report_line(report, "Component repairs") == "none"
+    assert f"- **In-process Server entry:** {server_line}" in report["issue_body"]
 
 
-async def test_failed_entry_probes_read_unknown(
-    core_client: HomeAssistantClient,
+async def _failed_server_entry(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without ``config`` Core rejects ``config_entries/get``; the services
-    read gets no answer. Neither may break the report."""
-    with patch.object(
-        core_client,
-        "get_services",
-        AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
+    """A server entry Core failed to set up, with a reason naming the
+    instance's own internal URL host."""
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, "network", {})
+    await async_process_ha_core_config(
+        hass, {"internal_url": "http://nas.example:8123"}
+    )
+    refuse = AsyncMock(side_effect=ConfigEntryError("no answer from nas.example:8123"))
+    monkeypatch.setattr(ha_mcp_tools, "async_setup_entry", refuse)
+    assert not await set_up_entry(hass, add_server_entry(hass))
+
+
+async def test_a_failure_reason_loses_this_instances_own_host(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core's reason for a failed setup is what a maintainer asks for first.
+    It often echoes the URL it could not reach, and the issue body is public,
+    so the instance's own host is redacted from it."""
+    assert await async_setup_component(hass, "diagnostics", {})
+    await _failed_server_entry(hass, monkeypatch)
+
+    report = await report_issue(core_client)
+
+    assert report_line(report, "In-process Server entry").startswith(
+        "added (entry_type=server, state=setup_error, "
+        "reason=no answer from [HA_HOST]:8123)"
+    )
+
+
+async def test_without_entries_the_server_entry_is_not_added(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """The common install: Core runs ``config``, the component has no entry."""
+    assert await async_setup_component(hass, "config", {})
+
+    report = await report_issue(core_client)
+
+    assert report_line(report, "In-process Server entry") == "not added"
+    assert report_line(report, "Component repairs") == "none"
+
+
+async def test_an_unserved_diagnostics_download_lists_cores_rows(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the download the entry types are unknown: Core's rows are
+    listed unclassified, with their state and reason. Core's raw reason loses
+    the instance's own host there too."""
+    await _failed_server_entry(hass, monkeypatch)
+
+    report = await report_issue(core_client)
+
+    line = report_line(report, "File & YAML Tools entry")
+    assert "title=HA-MCP Server" in line
+    assert "state=setup_error" in line
+    assert "reason=no answer from [HA_HOST]:8123" in line
+    assert "entries above" in report_line(report, "In-process Server entry")
+    assert report_line(report, "Component repairs") == "unknown (diagnostics: HTTP 404)"
+
+
+async def test_unserved_entry_rows_leave_the_link_to_the_users_text(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """The link is cut to fit, and the user's description is what gives way to
+    a long environment block. Here both entries are disabled, so Core serves
+    no file for them."""
+    assert await async_setup_component(hass, "config", {})
+    for title in ("HA-MCP Server", "HA MCP Tools"):
+        entry = MockConfigEntry(
+            domain=DOMAIN, title=title, disabled_by=ConfigEntryDisabler.USER
+        )
+        entry.add_to_hass(hass)
+    description = "The light does not turn on. " * 40
+
+    report = await report_issue(core_client, description=description)
+
+    line = report_line(report, "File & YAML Tools entry")
+    assert "title=HA-MCP Server" in line
+    assert "title=HA MCP Tools" in line
+    assert "disabled_by=user" in line
+    assert description.strip() in url_body(report["issue_url"])
+
+
+async def test_a_component_core_does_not_find_is_reported_in_cores_words(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core gives the same answer for a missing folder and a broken manifest, so
+    "not installed" would be wrong for the second. Any other refusal is no
+    version either."""
+    missing = IntegrationNotFound(DOMAIN)
+    with patch(
+        "homeassistant.components.websocket_api.commands.async_get_integration",
+        AsyncMock(side_effect=missing),
     ):
         report = await report_issue(core_client)
 
-    assert report["success"] is True
-    assert report_line(report, "File & YAML Tools entry") == "unknown (probe failed)"
-    assert report_line(report, "In-process Server entry") == "unknown (probe failed)"
+    assert report_line(report, "Custom Component") == "Integration not found"
 
+    with registry_lookup_failing(hass, "manifest/get"):
+        report = await report_issue(core_client)
 
-async def test_component_version_and_entry_line_share_one_info_read(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A second ``info`` read could answer for a component updated in
-    between, and the version and webhook mode would then disagree."""
-    assert await async_setup_component(hass, "config", {})
-    replace_server(monkeypatch)
-    assert await set_up_entry(hass, add_server_entry(hass))
-    await get_component_caps(component_core_client)
-    socket = await get_websocket_client(
-        url=component_core_client.base_url,
-        token=component_core_client.token,
-        verify_ssl=False,
+    assert report_line(report, "Custom Component") == (
+        "unknown (manifest/get: home_assistant_error)"
     )
 
-    with sent_commands(socket) as send:
-        report = await report_issue(component_core_client)
 
-    sent = [call.args[0] for call in send.call_args_list if call.args]
-    assert sent.count(INFO_COMMAND) == 1
-    assert report_line(report, "Custom Component") == COMPONENT_VERSION
-    assert report_line(report, "In-process Server entry") == "added (loaded)"
-
-
-@pytest.fixture
-def supervised(
-    core_supervisor: Supervisor, monkeypatch: pytest.MonkeyPatch
-) -> Supervisor:
-    """An embedded server on HAOS: Core loaded ``hassio``, and the Core
-    container carries ``SUPERVISOR_TOKEN``."""
-    monkeypatch.setenv("HA_MCP_EMBEDDED", "1")
-    monkeypatch.setenv("SUPERVISOR_TOKEN", "core-supervisor-token")
-    return core_supervisor
-
-
-async def test_supervised_install_reports_the_supervisor_release(
-    supervised: Supervisor, core_client: HomeAssistantClient
+async def test_entries_core_does_not_serve_read_unknown(
+    core_client: HomeAssistantClient,
 ) -> None:
-    """App tool failures depend on the Supervisor release (#2270, #2278).
-    The embedded server must not read as the add-on or as plain Docker: the
-    Core container carries both ``SUPERVISOR_TOKEN`` and ``/.dockerenv``."""
-    supervised.answer("GET", "/info", root_info("running"))
-
+    """Without ``config`` Core rejects ``config_entries/get``: "not added"
+    would be a claim nobody checked."""
     report = await report_issue(core_client)
 
-    assert ("GET", "/info") in supervised.requests
-    assert (
-        "- **Supervisor:** 2026.06.1 (host OS: Home Assistant OS 17.0)\n"
-        in (report["issue_body"])
-    )
-    assert report_line(report, "Installation Method") == "embedded"
+    assert report["success"] is True
+    for label in (
+        "File & YAML Tools entry",
+        "In-process Server entry",
+        "Component repairs",
+    ):
+        assert report_line(report, label).startswith("unknown")
 
 
-async def test_slow_supervisor_does_not_hold_up_the_report(
-    supervised: Supervisor,
+async def test_supervised_install_reports_cores_supervisor_block(
+    hass: HomeAssistant,
+    core_supervisor: Supervisor,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#2279 was a report that hung for 15 minutes; a probe that gets no
-    answer says why instead."""
-    supervised.hang("GET", "/info")
-    monkeypatch.setattr(tools_bug_report, "SUPERVISOR_PROBE_TIMEOUT", 0.05)
+    """App tool failures depend on the Supervisor release (#2270, #2278), and
+    a degraded one explains them: the line carries what Core's System
+    information shows for it, without asking Supervisor. The embedded server
+    must not read as the add-on or as plain Docker: the Core container carries
+    both ``SUPERVISOR_TOKEN`` and ``/.dockerenv``."""
+    await set_up_system_health(hass)
+    monkeypatch.setenv("HA_MCP_EMBEDDED", "1")
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "core-supervisor-token")
 
     report = await report_issue(core_client)
 
-    assert report_line(report, "Supervisor") == "probe failed (TimeoutError)"
+    line = report_line(report, "Supervisor")
+    for fact in (
+        "host_os=Home Assistant OS 16.3",
+        "supervisor_version=supervisor-2026.11.0",
+        "healthy=true",
+        "supported=true",
+    ):
+        assert fact in line
+    for personal in ("nameservers", "installed_addons"):
+        assert personal not in line
+    assert f"- **Supervisor:** {line}\n" in report["issue_body"]
+    assert ("GET", "/info") not in core_supervisor.requests
+    assert report_line(report, "Installation Method") == "embedded"
 
 
 async def test_http_report_skips_parent_process_detection(

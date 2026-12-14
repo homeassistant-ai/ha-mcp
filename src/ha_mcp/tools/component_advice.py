@@ -78,15 +78,16 @@ def install_the_integration_step() -> list[str]:
 def component_unusable_warning(caps: ComponentCaps | None, without: str) -> str:
     """Why a read came without the component's part, and how to get it.
 
-    ``caps`` is None when no component answered (install it); otherwise the
-    component is outdated or failed its command, and ``legacy_component_fallback``
-    sent the read on without it (update it), or, in the embedded server, which
-    ships inside the component, it failed (report it).
+    ``caps`` is None when no component answered (enable or install it);
+    otherwise the component is outdated or failed its command, and
+    ``legacy_component_fallback`` sent the read on without it (update it), or,
+    in the embedded server, which ships inside the component, it failed
+    (report it).
     """
     if caps is None:
         return (
-            f"No ha_mcp_tools component answered, so {without}. "
-            f"Install it {COMPONENT_VIA_MARKETPLACE}"
+            f"No ha_mcp_tools component answered, so {without}. If it is "
+            f"installed, enable its entry; if not, install it {COMPONENT_VIA_MARKETPLACE}"
         )
     if is_embedded_mode():
         remedies = " ".join(failed_component_remedies())

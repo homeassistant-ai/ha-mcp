@@ -510,16 +510,21 @@ new version, **restart Home Assistant** for the update to take effect.
 working MCP session. Without one, open the **HA-MCP integration**
 page, open the **⋮** menu of either entry and choose **Download
 diagnostics** (the item appears only while the entry is loaded), then attach the
-file to your issue. It lists each entry's state, whether the server is running,
-the last startup error, and the webhook auth mode. It also reports the server
+file to your issue. It lists each entry's state and Home Assistant's reason for it
+(such as a setup error), whether the server is running, the last startup error, and
+the webhook auth mode. It also reports the server
 version the component expects and the distribution version read from the installed
 server wheel. An unreadable or missing wheel reports no installed version.
 The file leaves out secrets such as the webhook ID,
 the access token or OAuth credentials, and replaces any that appear in the
-startup error with `**REDACTED**`. It only reports whether an external URL is set.
+startup error or an entry's reason with `**REDACTED**`. It only reports whether an
+external URL is set.
 
 **Where the logs are.** The in-process server logs into the normal Home Assistant
-log (**Settings → System → Logs**, or `home-assistant.log`). Its working data
+log (**Settings → System → Logs**, or `home-assistant.log`), under the
+integration's own name: **Enable debug logging** on the HA-MCP integration page
+and the integration filter on the Logs page cover the server's own lines as well
+as the component's. Its working data
 lives in `.ha_mcp/` under your Home Assistant config directory. Custom tools
 saved with `ha_manage_custom_tool` are kept there in `saved_tools.json`. To
 start with no saved tools, note the file shown as **Saved-tools path** in the

@@ -111,14 +111,14 @@ This tool gives the AI a sandboxed Python interpreter (`pydantic-monty`) as an e
 
 **Sandbox actions are auditable.** Every state-changing sandbox call (`POST /api/...`, every `ws_send`) logs a structured `sandbox.api_post` / `sandbox.ws_send` line at DEBUG level. Blocked attempts (e.g. a refused `POST /api/states/...` or a refused `config/core/update`) log a `sandbox.api_post.blocked` / `sandbox.ws_send.blocked` line at INFO level, so they show in default operator logs.
 
-For a full forensic trail of allowed calls, raise the `ha_mcp.tools.tools_code` logger to DEBUG. This uses HA's [`logger:` integration](https://www.home-assistant.io/integrations/logger/) and goes in **`configuration.yaml`** (not the app options):
+For a full forensic trail of allowed calls, log at DEBUG. In the app and on a standalone server, set `LOG_LEVEL` (**Settings → Advanced → Diagnostics → Log level**) to DEBUG and restart the server; a standalone server in OAuth or OIDC mode reads only the environment variable. The in-process server logs through Home Assistant: raise the logger of its `tools_code` module with HA's [`logger:` integration](https://www.home-assistant.io/integrations/logger/) in **`configuration.yaml`**:
 
 ```yaml
 # configuration.yaml
 logger:
   default: warning
   logs:
-    ha_mcp.tools.tools_code: debug
+    custom_components.ha_mcp_tools._bundled.ha_mcp.tools.tools_code: debug
 ```
 
 Reload the `Logger` integration (or restart HA) to apply.
