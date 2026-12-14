@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from starlette.requests import Request
 from starlette.types import Message
@@ -87,12 +88,19 @@ async def test_the_editor_shows_the_list_in_force(
     assert body["allowlist"] == [CALLBACK]
 
 
-async def test_a_component_without_the_commands_explains_why(
-    core_client: HomeAssistantClient,
+async def test_the_editor_waits_for_registration_without_advising_an_update(
+    hass: HomeAssistant, core_client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
+    assert await async_setup_component(hass, "config", {})
     _, body = await _call(core_client, "get_oauth_callbacks")
     assert body["available"] is False
-    assert "Update" in body["reason"]
+    assert "60 seconds" in body["reason"]
+    assert "Update" not in body["reason"]
+
+    status, saved = await _call(core_client, "save_oauth_callbacks", {"reset": True})
+    assert status == 409
+    assert saved["error"]["message"] == body["reason"]
+    assert entry.options[OPT_OAUTH_REDIRECT_ALLOWLIST] == [CALLBACK]
 
 
 async def test_a_save_sends_the_list_to_the_component(

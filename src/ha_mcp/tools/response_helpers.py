@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
@@ -356,7 +357,12 @@ async def require_ha_timezone(
     keeps its own code, so a rejected token is not reported as a lost
     connection.
     """
-    ha_timezone, error = await _ha_timezone_or_error(client)
+    try:
+        ha_timezone, error = await _ha_timezone_or_error(client)
+    except HomeAssistantCommandNotSent as exc:
+        # Discovery can reject the token before the REST lookup. Keep the
+        # caller's time-zone context without sending that token again.
+        ha_timezone, error = "UTC", exc
     if error is not None:
         refusal = exception_to_structured_error(
             error, suggestions=[workaround], raise_error=False

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..client.rest_client import HomeAssistantConnectionError
 from .component_advice import component_unusable_warning
 from .component_api import ask_component, component_failed, get_component_caps
 
@@ -28,14 +27,9 @@ async def matching_statistics(
     terms = query.lower().split()
     if not terms:
         return rows, []
-    try:
-        reply = await ask_component(
-            client, "entity_aliases", entity_ids=[row["statistic_id"] for row in rows]
-        )
-    except HomeAssistantConnectionError as exc:
-        # The component's failure; no component only under the fallback setting.
-        component_failed("ha_mcp_tools/entity_aliases", repr(exc), exc)
-        reply = None
+    reply = await ask_component(
+        client, "entity_aliases", entity_ids=[row["statistic_id"] for row in rows]
+    )
     aliases = (reply or {}).get("aliases")
     warnings: list[str] = []
     # A malformed answer counts as no component too.

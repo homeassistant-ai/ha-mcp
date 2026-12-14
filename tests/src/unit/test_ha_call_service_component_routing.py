@@ -35,7 +35,7 @@ from ha_mcp.client.websocket_client import (
     websocket_manager,
 )
 from ha_mcp.tools import tools_service
-from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
+from ha_mcp.tools.component_api import INFO_COMMAND, get_component_caps, invalidate_caps
 from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.ws_waiters import wait_for_state_change
@@ -337,14 +337,14 @@ async def test_without_the_component_the_call_is_one_rest_post(
 
 
 @BOTH_SETTINGS
-async def test_a_downgraded_component_is_dropped_and_told_to_update(
+async def test_a_missing_advertised_command_invalidates_the_probe(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     devices: Devices,
     monkeypatch: pytest.MonkeyPatch,
     fallback: bool,
 ) -> None:
-    """The component lost the command: update it, or with the setting on, the
+    """Core refuses the command, or with the setting on, the
     call (which never ran) is posted once."""
     assert await get_component_caps(component_core_client) is not None
     monkeypatch.delitem(hass.data["websocket_api"], CALL_SERVICE)
@@ -361,7 +361,7 @@ async def test_a_downgraded_component_is_dropped_and_told_to_update(
         post.assert_awaited_once()
         assert len(devices.calls) == 1
     else:
-        assert resp["error"]["code"] == "COMPONENT_OUTDATED"
+        assert resp["ha_error_code"] == "unknown_command"
         post.assert_not_awaited()
         assert devices.calls == []
 
@@ -406,7 +406,7 @@ async def test_a_socket_that_cannot_connect_fails_or_sends_one_rest_post(
     ):
         resp = await _outcome(component_core_client)
 
-    _never_ran_once(resp, post, devices, fallback=fallback)
+    _never_ran_once(resp, post, devices, fallback=fallback, path=INFO_COMMAND)
 
 
 @BOTH_SETTINGS
@@ -442,7 +442,12 @@ async def _outcome(client: HomeAssistantClient) -> dict[str, Any]:
 
 
 def _never_ran_once(
-    resp: dict[str, Any], post: AsyncMock, devices: Devices, *, fallback: bool
+    resp: dict[str, Any],
+    post: AsyncMock,
+    devices: Devices,
+    *,
+    fallback: bool,
+    path: str = CALL_SERVICE,
 ) -> None:
     """A call the component never received: the component's error, or with the
     setting on exactly one REST landing."""
@@ -451,7 +456,7 @@ def _never_ran_once(
         post.assert_awaited_once()
         assert len(devices.calls) == 1
     else:
-        assert resp["component_path"] == CALL_SERVICE
+        assert resp["component_path"] == path
         post.assert_not_awaited()
         assert devices.calls == []
 

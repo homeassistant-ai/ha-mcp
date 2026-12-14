@@ -33,6 +33,7 @@ from ._logbook_test_support import _recorder as _recorder
 from ._logbook_test_support import kitchen_device as kitchen_device
 from ._logbook_test_support import logbook as logbook
 from ._logbook_test_support import logbook_error, rest_reads, sent_types
+from ._tool_errors import rejected_call_body
 
 # Core closes a socket whose token it refused; the client's close reply then
 # re-arms aiohttp's heartbeat timer on that closed server socket.
@@ -123,14 +124,13 @@ async def test_component_receives_the_entity_and_device_filters(
 
 @pytest.mark.usefixtures("logbook")
 @pytest.mark.parametrize("search", [None, "Kitchen Light"])
-async def test_component_that_lost_the_command_falls_back_to_rest(
+async def test_a_refused_advertised_logbook_read_is_not_repeated_over_rest(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     sent: AsyncMock,
     search: str | None,
 ) -> None:
-    """An older component answers ``unknown_command``: the read still succeeds
-    through Core's REST view."""
+    """An unknown command does not show that a required capability is missing."""
     tools = LogTools(component_core_client)
     await tools.get_logs(**call_kwargs(source="logbook"))
     assert COMPONENT_COMMAND in sent_types(sent)
@@ -138,12 +138,13 @@ async def test_component_that_lost_the_command_falls_back_to_rest(
     del hass.data[websocket_api.DOMAIN][COMPONENT_COMMAND]
     sent.reset_mock()
     with rest_reads(component_core_client) as rest:
-        result = await tools.get_logs(**call_kwargs(source="logbook", search=search))
+        body = await rejected_call_body(
+            tools.get_logs(**call_kwargs(source="logbook", search=search))
+        )
 
     assert COMPONENT_COMMAND in sent_types(sent)
-    rest.assert_awaited_once()
-    assert component_fallback_warnings(result)
-    assert by_entity(result)["light.kitchen"]["name"] == "Kitchen Light"
+    assert body["ha_error_code"] == "unknown_command"
+    rest.assert_not_awaited()
 
 
 async def test_component_rejection_is_authoritative(

@@ -289,13 +289,13 @@ async def shape_all_helpers_response(
         raise_if_helper_flows_degraded(result, uncovered_flow)
         raise_tool_error(
             create_error_response(
-                ErrorCode.COMPONENT_NOT_INSTALLED,
-                "The ha_mcp_tools component response did not cover flow "
+                ErrorCode.INTERNAL_ERROR,
+                "The helpers_list response did not cover flow "
                 f"helper type(s): {', '.join(uncovered_flow)} — cannot "
                 "return a complete all-types listing.",
                 context={"helper_type": "all", "uncovered": uncovered_flow},
                 suggestions=[
-                    "Update the ha_mcp_tools custom component",
+                    "Report the incomplete response with ha_report_issue",
                     "List helper types individually instead of 'all'",
                 ],
             )

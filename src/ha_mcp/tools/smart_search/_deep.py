@@ -1427,7 +1427,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     "Home Assistant serializes these per-id config reads, so "
                     "the ceiling is its throughput, and on a large instance "
                     "the budget needed can exceed what a caller will wait "
-                    "for. Install or update the HA-MCP integration; when its "
+                    "for. Install the HA-MCP integration. When its "
                     "in-process search routing is available, it reads the loaded "
                     "config without these per-id fetches."
                 )

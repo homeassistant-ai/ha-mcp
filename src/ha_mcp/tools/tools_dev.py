@@ -41,6 +41,7 @@ from .dev_settings_files import (
 )
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
@@ -1703,11 +1704,9 @@ class DevTools:
                     ),
                 }
         except Exception as exc:  # noqa: BLE001
-            # Best-effort probe: a failure here (including the ToolError the
-            # entry discovery raises on a config_entries/get failure) must
-            # degrade the info report to a warning, mirroring the HA-version
-            # probe above — not hard-fail the whole diagnostic.
-            warnings.append(f"Could not inspect component server entry: {exc}")
+            # Keep the diagnostic useful even while the entry is starting.
+            reason = extract_tool_error_message(str(exc))
+            warnings.append(f"Could not inspect component server entry: {reason}")
         result: dict[str, Any] = {"success": True, "data": data}
         if warnings:
             result["warnings"] = warnings

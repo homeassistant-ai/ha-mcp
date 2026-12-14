@@ -200,15 +200,19 @@ async def test_a_refused_settings_write_changes_nothing(
 # --- The version the bootstrap reports --------------------------------------
 
 
+@pytest.mark.parametrize("override", [None, "1.2.4.dev7"])
 async def test_the_bootstrap_reports_the_manifest_version(
-    hass: HomeAssistant, tools_entry: FileService
+    hass: HomeAssistant, tools_entry: FileService, override: str | None
 ) -> None:
     token = await bootstrap_token(hass)
-    await set_component_version(hass, "1.2.4")
+    if override:
+        await set_component_version(hass, override)
+    version = (await async_get_integration(hass, DOMAIN)).manifest["version"]
+    assert version
 
     reply = await raw_call(hass, SERVICE_GET_CALLER_TOKEN, {})
 
-    assert reply == {"success": True, "token": token, "version": "1.2.4"}
+    assert reply == {"success": True, "token": token, "version": version}
 
 
 async def test_a_manifest_without_a_version_is_unreadable_and_leaks_no_token(
@@ -366,8 +370,12 @@ async def test_the_component_reason_is_surfaced_verbatim(
 
 @pytest.mark.parametrize(
     "version",
-    [MIN_COMPONENT_VERSION, f"{int(MIN_COMPONENT_VERSION.split('.')[0]) + 1}.0.0"],
-    ids=["minimum", "above"],
+    [
+        MIN_COMPONENT_VERSION,
+        f"{int(MIN_COMPONENT_VERSION.split('.')[0]) + 1}.0.0",
+        f"{MIN_COMPONENT_VERSION}.dev4040",
+    ],
+    ids=["minimum", "above", "development build of the required release"],
 )
 async def test_a_component_at_or_above_the_minimum_is_accepted(
     hass: HomeAssistant,
@@ -383,15 +391,26 @@ async def test_a_component_at_or_above_the_minimum_is_accepted(
     assert result["service_response"]["success"] is True
 
 
-@pytest.mark.parametrize("version", ["1.x.0", "1.2.3-beta"])
+async def test_an_earlier_dev_release_does_not_pass_the_file_tools_floor(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tools_entry: FileService,
+) -> None:
+    await set_component_version(hass, "1.2.3.dev999999")
+    with pytest.raises(ToolError, match="too old"):
+        await call_mcp_tools_service(core_client, SERVICE_LIST_FILES, {"path": "www"})
+
+
+@pytest.mark.parametrize(
+    "version", ["1.x.0", "1.2.3-beta", "9.5.0.dev", "9.5.0.dev1.extra"]
+)
 async def test_a_malformed_version_is_refused_without_an_update_prompt(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     tools_entry: FileService,
     version: str,
 ) -> None:
-    """``1.x.0`` must not pass as ``(1, 0, 0)``; and updating cannot fix a
-    manifest whose version is wrong, so the advice is to reinstall."""
+    """Malformed versions must not pass the gate or be diagnosed as outdated."""
     await set_component_version(hass, version)
 
     with pytest.raises(ToolError) as exc_info:
@@ -400,7 +419,9 @@ async def test_a_malformed_version_is_refused_without_an_update_prompt(
     msg = str(exc_info.value)
     assert "malformed version" in msg
     assert version in msg
-    assert "Reinstall" in msg
+    assert "ha_report_issue" in msg
+    assert "INTERNAL_ERROR" in msg
+    assert "Reinstall" not in msg
     assert "too old" not in msg
 
 

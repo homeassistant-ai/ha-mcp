@@ -11,7 +11,7 @@ gives no answer at all is the one client replacement allowed
 from __future__ import annotations
 
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.components.automation.trace import AutomationTrace
@@ -24,8 +24,10 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools import trace_lookup
+from ha_mcp.tools import component_api, trace_lookup
 from ha_mcp.tools.trace_lookup import resolve_context_trace
+
+from .._command_faults import remove_commands
 
 COMPONENT_LOOKUP = {
     "type": trace_lookup.TRACE_CONTEXT_COMMAND,
@@ -34,14 +36,6 @@ COMPONENT_LOOKUP = {
     "item_id": "uid_1",
 }
 CORE_LOOKUP = {"type": "trace/contexts", "domain": "automation", "item_id": "uid_1"}
-
-
-@pytest.fixture
-def invalidated(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    """A spy on the capability invalidation; the real one still runs."""
-    spy = MagicMock(wraps=trace_lookup.invalidate_caps)
-    monkeypatch.setattr(trace_lookup, "invalidate_caps", spy)
-    return spy
 
 
 async def _store_run(hass: HomeAssistant) -> str:
@@ -83,15 +77,14 @@ async def test_a_component_that_gives_no_answer_still_tries_core(
 async def test_an_unknown_component_command_falls_back_and_drops_the_capability(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
-    invalidated: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A capability that routes to a command Core refuses is dropped, and Core's
     own store still answers the lookup. The component advertises the lookup;
     the server sends a command Core never registered."""
     run_id = await _store_run(hass)
-    retired = "ha_mcp_tools/trace_context_retired"
-    monkeypatch.setattr(trace_lookup, "TRACE_CONTEXT_COMMAND", retired)
+    before = await component_api.get_component_caps(component_core_client)
+    remove_commands(hass, trace_lookup.TRACE_CONTEXT_COMMAND)
     monkeypatch.setattr(
         component_core_client,
         "send_websocket_message",
@@ -105,10 +98,10 @@ async def test_an_unknown_component_command_falls_back_and_drops_the_capability(
     assert match.run_id == run_id
     assert match.warning and "only a run's own context" in match.warning
     assert _sent(component_core_client) == [
-        {**COMPONENT_LOOKUP, "type": retired},
+        COMPONENT_LOOKUP,
         CORE_LOOKUP,
     ]
-    invalidated.assert_called_once_with(component_core_client)
+    assert await component_api.get_component_caps(component_core_client) is not before
 
 
 async def test_home_assistant_without_a_trace_store_reports_core_s_answer(

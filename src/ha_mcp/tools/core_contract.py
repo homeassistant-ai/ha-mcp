@@ -7,16 +7,16 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning, failed_bridge_hint
+from .component_advice import component_unusable_warning, failed_component_remedies
 from .component_api import (
-    component_outdated,
+    component_failed,
     component_probe_auth_kind,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
 )
-from .helpers import ha_error_code_field, raise_tool_error
+from .helpers import extract_tool_error_message, ha_error_code_field, raise_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -27,18 +27,11 @@ async def include_core_contract(
     """Attach optional discovery without discarding an otherwise successful read."""
     try:
         contract = dict(await core_contract(client, command))
-    except ToolError:
-        logger.warning("Optional Core schema discovery failed", exc_info=True)
+    except ToolError as exc:
         contract = {
             "status": "unavailable",
-            "reason": "Core schema discovery failed; the read result is preserved.",
+            "reason": extract_tool_error_message(exc),
         }
-        contract["warnings"] = [
-            component_unusable_warning(
-                await get_component_caps(client),
-                "the requested Core schema could not be described",
-            )
-        ]
     warnings = contract.pop("warnings", [])
     if contract.get("status") == "unavailable":
         warnings.append(contract["reason"])
@@ -121,19 +114,20 @@ async def _contract_bridge(
             "unavailable",
         ):
             return result
-        raise ValueError(f"malformed ha_mcp_tools/{capability} response")
+        component_failed(f"ha_mcp_tools/{capability}", "malformed response")
+        return unavailable
     except ToolError:
         raise
     except Exception as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-            component_outdated(f"ha_mcp_tools/{capability}")
+            component_failed(f"ha_mcp_tools/{capability}", str(exc), exc)
             return unavailable
         logger.warning("%s failed", feature, exc_info=True)
         advice = (
             "The component serves administrators only."
             if component_probe_auth_kind(client) == "permission"
-            else failed_bridge_hint()
+            else " ".join(failed_component_remedies())
         )
         raise_tool_error(
             create_error_response(

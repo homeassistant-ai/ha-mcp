@@ -109,10 +109,7 @@ async def _config_keys_from_core(
     except ToolError as failed:
         # The hint explains a rejection; the component's own error is a note
         # on it and never replaces it.
-        return None, (
-            f"The ha_mcp_tools component failed "
-            f"({extract_tool_error_message(failed)}), so {without}."
-        )
+        return None, f"{extract_tool_error_message(failed)} ({without})."
     if served:
         return None, (
             f"The ha_mcp_tools component gave no keys, so {without}; Home "

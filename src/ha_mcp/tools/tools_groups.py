@@ -153,19 +153,14 @@ class GroupTools:
         try:
             # The component's snapshot carries the live last_reported; Core's
             # REST states can hold an older one (home-assistant/core#181392).
-            try:
-                snapshot = await ask_component(
-                    self._client,
-                    "system_snapshot",
-                    include_issues=False,
-                    include_config_entries=False,
-                    include_entities=False,
-                    include_states=True,
-                )
-            except HomeAssistantConnectionError as exc:
-                # A lost reply is the component's failure, like a refusal.
-                component_failed("ha_mcp_tools/system_snapshot", repr(exc), exc)
-                snapshot = None
+            snapshot = await ask_component(
+                self._client,
+                "system_snapshot",
+                include_issues=False,
+                include_config_entries=False,
+                include_entities=False,
+                include_states=True,
+            )
             states = snapshot.get("states") if snapshot else None
             if snapshot is not None and not isinstance(states, list):
                 component_failed(

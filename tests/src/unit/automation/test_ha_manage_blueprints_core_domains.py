@@ -19,15 +19,13 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.core import HomeAssistant
 
-from ha_mcp.client.rest_client import (
-    HomeAssistantClient,
-    HomeAssistantConnectionError,
-)
-from ha_mcp.tools import blueprint_sources, tools_blueprints
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools import blueprint_sources
 from ha_mcp.tools.backup_on_demand import capture_on_demand
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
+from .._command_faults import dropped_on, pooled_socket
 from .._tool_errors import rejected_call_body
 from ._blueprint_actions_core import (
     INVERTED,
@@ -228,16 +226,11 @@ async def test_an_explicit_backup_of_a_refused_domain_is_refused_as_such(
 async def test_a_lost_domain_answer_leaves_the_domain_unchecked(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await set_up_core(hass, {f"automation/{PATH}": MOTION})
-
-    async def lost(*_args: Any, **_kwargs: Any) -> None:
-        raise HomeAssistantConnectionError("no reply")
-
-    monkeypatch.setattr(tools_blueprints, "ask_component", lost)
-
-    result = await _blueprints(component_core_client, "list", domain="automations")
+    socket = await pooled_socket(component_core_client)
+    with dropped_on(hass, "ha_mcp_tools/blueprint_domains", socket):
+        result = await _blueprints(component_core_client, "list", domain="automations")
 
     assert result["data"]["count"] == 0
     assert COMPONENT_INSTALL_HINT in result["warnings"][0]

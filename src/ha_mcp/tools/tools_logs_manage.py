@@ -249,17 +249,13 @@ class LogsManageTools:
         The component waits on the recorder itself. Core's own API shows only
         the queue length, and a job leaves the queue when it starts.
         """
-        try:
-            status = await ask_component(
-                self._client,
-                "recorder_status",
-                entity_ids=[],
-                wait=RECORDER_DRAIN_SECONDS,
-                _wait_timeout=RECORDER_DRAIN_SECONDS + _REPLY_MARGIN_SECONDS,
-            )
-        except HomeAssistantConnectionError as exc:
-            component_failed("ha_mcp_tools/recorder_status", repr(exc), exc)
-            status = None
+        status = await ask_component(
+            self._client,
+            "recorder_status",
+            entity_ids=[],
+            wait=RECORDER_DRAIN_SECONDS,
+            _wait_timeout=RECORDER_DRAIN_SECONDS + _REPLY_MARGIN_SECONDS,
+        )
         # A reply without the bridge's fields counts as no component.
         if status is not None and status.keys() >= _SETTLED_FIELDS:
             settled: bool = status["settled"]

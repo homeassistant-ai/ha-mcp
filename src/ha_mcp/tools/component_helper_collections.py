@@ -114,7 +114,7 @@ async def read_helper_item(
     result = await _read(client, WS_HELPER_ITEM, helper_type=helper_type, **target)
     if result is None or result.get("success") is True or _not_found(result):
         return result
-    component_failed(WS_HELPER_ITEM, f"refused: {result.get('error')}")
+    component_failed(WS_HELPER_ITEM, "invalid helper item reply", result)
     return None
 
 
@@ -146,7 +146,7 @@ async def read_stored_helper_item(
     if result.get("success") is True:
         return result
     if not _not_found(result):
-        component_failed(WS_HELPER_ITEM, f"refused: {result.get('error')}")
+        component_failed(WS_HELPER_ITEM, "invalid helper item reply", result)
         return None
     if not helper_id.startswith(f"{helper_type}."):
         raise_not_stored(helper_type, helper_id, name)
@@ -193,7 +193,7 @@ def _write_outcome(
         return result
     error = result.get("error") or {}
     if error.get("code") == "unavailable":
-        component_failed(WS_HELPER_WRITE, f"unavailable: {error}")
+        component_failed(WS_HELPER_WRITE, "collection unavailable", result)
         return None
     code = (
         ErrorCode.CONFIG_NOT_FOUND
