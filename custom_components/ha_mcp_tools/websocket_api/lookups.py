@@ -27,6 +27,7 @@ from .registry import (
     _effective_device_area_id,
     _entity_partial_dict,
     _enum_value,
+    _label_names,
     _plainify,
     _reg_entity,
     _RegistryView,
@@ -305,15 +306,15 @@ def _entries_for_device(view: _RegistryView, device_id: str) -> list[Any]:
 # ha_mcp_tools/entity_enrich
 # =============================================================================
 def _do_entity_enrich(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """Return the area/floor/labels/aliases join and the composed name for each id.
+    """Return what ``ha_get_entity`` adds to the registry row of each id.
 
-    ``{entities: {id: {area, floor, labels, aliases, full_name}}}`` — each id runs
-    through the SAME :func:`_registry_enrichment` join the search path uses
-    (device-inherited area/labels, resolved NAMES), so ``ha_get_entity`` adds the
-    resolved-name fields the raw registry entry lacks without the caller fanning
-    out its own area/floor/label registry reads. ``full_name`` is the name Home
+    ``{entities: {id: {area, floor, labels, aliases, full_name,
+    has_entity_name}}}``. Area, floor and aliases come from the join search uses
+    (:func:`_registry_enrichment`); ``labels`` names the entry's own labels, not
+    its device's, so it matches the ids in the row. ``full_name`` is the name Home
     Assistant shows, composed by Core as for search and the overview
-    (:func:`_composed_entity_name`). Pure O(id) in-memory registry lookups; a
+    (:func:`_composed_entity_name`). ``has_entity_name`` is the entry's, which Core
+    leaves out of the row it sends. Pure O(id) in-memory registry lookups; a
     registry-only (stateless) entity is enriched too (the join keys off the
     registry, not the state machine). An id with no registry entry yields empty /
     ``None`` fields rather than being dropped, so the caller can pair the result
@@ -324,12 +325,14 @@ def _do_entity_enrich(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     entities: dict[str, Any] = {}
     for entity_id in entity_ids:
         join = _registry_enrichment(view, entity_id)
+        entry = _reg_entity(view, entity_id)
         entities[entity_id] = {
             "area": join["area"],
             "floor": join["floor"],
-            "labels": join["labels"],
+            "labels": _label_names(view, entry.labels) if entry else [],
             "aliases": join["aliases"],
-            "full_name": _composed_entity_name(view, _reg_entity(view, entity_id)),
+            "full_name": _composed_entity_name(view, entry),
+            "has_entity_name": entry.has_entity_name if entry else None,
         }
     return {"entities": entities}
 
@@ -365,8 +368,8 @@ def _do_exposure(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     assistants appear, and an entity with none is omitted from the map — so the
     server's existing exposure shaping consumes it unchanged. ``entity_info`` is
     the additive half: each relevant id enriched by :func:`_exposure_enrichment`
-    (area/floor/labels from :func:`_registry_enrichment`, plus full_name, domain
-    and the live friendly_name/state), closing the "one call gives a bare
+    (area/floor from :func:`_registry_enrichment`, plus own label names, full_name,
+    domain and the live friendly_name/state), closing the "one call gives a bare
     ``{id: {assistant: bool}}`` map with no names/areas" gap.
 
     Modes:
@@ -447,23 +450,24 @@ def _exposure_enrichment(
 ) -> dict[str, Any]:
     """area/floor/labels/full_name + domain for an id, plus live-state fields.
 
-    Runs the id through :func:`_registry_enrichment` for area/floor/labels
-    (device-inherited names). ``full_name`` is the name Home Assistant shows,
-    composed by Core (:func:`_composed_entity_name`; ``None`` without a registry
-    entry or a name). ``domain`` comes from the id itself (no state needed).
+    Runs the id through :func:`_registry_enrichment` for area and floor;
+    ``labels`` names the entry's own labels. ``full_name`` is the name Home
+    Assistant shows, composed by Core (:func:`_composed_entity_name`; ``None``
+    without a registry entry or a name). ``domain`` comes from the id itself (no state needed).
     ``friendly_name`` and ``state`` are LIVE-STATE fields: included only
     when ``hass.states.get(id)`` exists, omitted otherwise (guardrail 3 — a
     disabled / legacy-only entity has no state, so those keys are simply absent
     rather than crashing the join).
     """
     join = _registry_enrichment(view, entity_id)
+    entry = _reg_entity(view, entity_id)
     domain = entity_id.split(".", maxsplit=1)[0] if "." in entity_id else ""
     info: dict[str, Any] = {
         "domain": domain,
         "area": join["area"],
         "floor": join["floor"],
-        "labels": join["labels"],
-        "full_name": _composed_entity_name(view, _reg_entity(view, entity_id)),
+        "labels": _label_names(view, entry.labels) if entry else [],
+        "full_name": _composed_entity_name(view, entry),
     }
     state = _state_get(hass, entity_id)
     if state is not None:

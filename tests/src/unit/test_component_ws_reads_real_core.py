@@ -542,10 +542,11 @@ async def test_enrich_resolves_the_names_of_an_entitys_own_placement(
         "labels": ["Favorites"],
         "aliases": ["reading light"],
         "full_name": _full_name(hass, "light.lamp"),
+        "has_entity_name": False,
     }
 
 
-async def test_enrich_inherits_area_and_labels_from_the_device(
+async def test_enrich_inherits_the_area_but_not_the_labels_of_the_device(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
     enriched = (await _enrich(component_ws, "switch.plug"))["switch.plug"]
@@ -553,8 +554,9 @@ async def test_enrich_inherits_area_and_labels_from_the_device(
     assert enriched == {
         "area": "Garage",
         "floor": "Downstairs",
-        "labels": ["Auto"],
+        "labels": [],
         "full_name": _full_name(hass, "switch.plug"),
+        "has_entity_name": False,
     }
 
 
@@ -568,6 +570,7 @@ async def test_enrich_keeps_an_unknown_id_with_empty_fields(
         "labels": [],
         "aliases": [],
         "full_name": _full_name(hass, "light.ghost"),
+        "has_entity_name": None,
     }
 
 
@@ -580,14 +583,14 @@ async def test_enrich_of_no_ids_is_empty(
 async def test_enrich_and_search_name_an_entity_alike(
     component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
-    """Both read the same registry join, so they cannot drift apart."""
+    """Search has no ``has_entity_name``; every other field is the same."""
     enriched = (await _enrich(component_ws, "light.lamp"))["light.lamp"]
     search = await ws_result(
         component_ws, WS_SEARCH, query="light.lamp", search_types=["entity"]
     )
 
     (hit,) = search["entities"]
-    shared = enriched.keys() - {"full_name"}
+    shared = enriched.keys() - {"full_name", "has_entity_name"}
     assert {key: hit[key] for key in shared} == {key: enriched[key] for key in shared}
     # Both carry the name Core composes: search as name, enrich as full_name.
     assert hit["name"] == enriched["full_name"]

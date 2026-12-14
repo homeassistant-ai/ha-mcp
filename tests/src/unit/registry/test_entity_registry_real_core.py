@@ -308,6 +308,7 @@ async def test_get_entity_serves_cores_full_entry(
             "floor",
             "label_names",
             "full_name",
+            "has_entity_name",
         }
         assert entry["aliases"] == ["Desk"]
 

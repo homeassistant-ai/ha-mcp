@@ -107,7 +107,9 @@ WS_ENTITY_ENRICH = "ha_mcp_tools/entity_enrich"
 _MAX_BULK_REMOVE = 100
 
 # What ha_get_entity's rows lack without the component's entity_enrich.
-_WITHOUT_ENRICHMENT = "the entries come without area, floor, label_names and full_name"
+_WITHOUT_ENRICHMENT = (
+    "the entries come without area, floor, label_names, full_name and has_entity_name"
+)
 
 _CLEAR_DEVICE_NAME_HINT = (
     "new_device_name cannot clear the device name; use ha_set_device(name='') "
@@ -120,9 +122,8 @@ async def fetch_entity_enrichment_via_component(
 ) -> dict[str, dict[str, Any]] | None:
     """The component's ``ha_mcp_tools/entity_enrich`` map for the ids.
 
-    Returns ``{id: {area, floor, labels, aliases, full_name}}``: resolved
-    area/floor/label NAMES the raw registry entry lacks (it carries
-    ``area_id`` / label *ids*) and the name Home Assistant shows. ``None``
+    Returns ``{id: {area, floor, labels, aliases, full_name,
+    has_entity_name}}``, what the row Core sends lacks. ``None``
     when no component answers: the rows then stay as Core serves them. An
     outdated or failing component is the tool's error (``component_failed``),
     or ``None`` too with ``legacy_component_fallback`` on. The ids go in
@@ -158,11 +159,11 @@ async def fetch_entity_enrichment_via_component(
 def _merge_entity_enrichment(
     record: dict[str, Any], enrichment: dict[str, Any] | None
 ) -> None:
-    """Attach the component's resolved names without overwriting a base key.
+    """Attach what the component adds without overwriting a base key.
 
-    Adds ``area`` / ``floor`` / ``label_names`` (device-inherited NAMES; the base
-    record carries ``area_id`` and label ids) and ``full_name``, the name Home
-    Assistant shows. ``aliases`` is not re-added:
+    Adds ``area`` / ``floor`` / ``label_names`` (NAMES; the base record carries
+    ``area_id`` and label ids), ``full_name``, the name Home Assistant shows, and
+    ``has_entity_name``. ``aliases`` is not re-added:
     the base record carries the same set (the component sorts it) and is
     authoritative. A ``None`` / empty enrichment is a no-op.
     """
@@ -172,6 +173,7 @@ def _merge_entity_enrichment(
     record["floor"] = enrichment.get("floor")
     record["label_names"] = enrichment.get("labels") or []
     record["full_name"] = enrichment["full_name"]
+    record["has_entity_name"] = enrichment["has_entity_name"]
 
 
 def _single_entity_target(kw: dict[str, Any]) -> str:
@@ -1456,7 +1458,7 @@ class EntityTools:
                 description=(
                     "Without entity_id and unique_id: list only the entities "
                     "exposed to this voice assistant, an ID Home Assistant knows "
-                    "(today 'conversation', 'cloud.alexa', 'cloud.google_assistant'). "
+                    "(e.g. 'conversation'). "
                     "Adds `assistant` and its `expose_new_entities` flag; leaves "
                     "out `summary`."
                 ),
@@ -1467,14 +1469,8 @@ class EntityTools:
         """Get entity registry entries, or without an entity the registry settings and exposed entities.
 
         Returns each entry as Home Assistant's entity registry serves it
-        (`config/entity_registry/get` / `get_entries`): area_id, name override,
-        original_name, icon, disabled_by/hidden_by, aliases (a null alias is the
-        entity's own name), labels, categories, device_class, capabilities,
-        entity_category, per-domain options, platform, device_id,
-        config_entry_id, unique_id and `next_name_part`. An entity with a
-        device_id and no name of its own (`name: ""`, or `name: null` with no
-        `original_name`) is the main entity of its device (the dialog's "Main
-        entity of the device" switch). Plus the enrichment keys below.
+        (`config/entity_registry/get` / `get_entries`), with every field it has (a
+        null alias is the entity's own name), plus the enrichment keys below.
 
         RESOLVER MODE:
         Pass unique_id to resolve it to its entity_id(s). Since the registry's
@@ -1493,10 +1489,11 @@ class EntityTools:
         fields are missing and whether to install or update the component):
         `full_name` (the name Home Assistant shows, composed from the parent
         device, device and entity names; null when it has none),
-        `area` (assigned area NAME, device-inherited when the entity has none),
-        `floor`, and `label_names`. This tool's base `labels` carries the label ids;
-        ha_search result_fields and the exposure listing's `entity_info`
-        instead emit the resolved names under `labels`.
+        `has_entity_name` (Home Assistant's flag on the entry), `area` (the area's
+        name; the device's area when the entity has none of its own), `floor`, and
+        `label_names`, the names of the label ids in `labels`. The exposure
+        listing's `entity_info` gives these names under `labels`; ha_search's
+        `labels` also hold the names of the device's labels.
 
         VOICE ASSISTANT EXPOSURE:
         An entity with a registry entry keeps its exposure in the entry's

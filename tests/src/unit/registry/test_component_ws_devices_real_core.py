@@ -26,7 +26,6 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 from custom_components.ha_mcp_tools.websocket_api.constants import (
     WS_DEVICE_GET,
     WS_DEVICE_LIST,
-    WS_ENTITY_ENRICH,
 )
 
 from .._component_core import ws_result
@@ -238,51 +237,6 @@ async def test_a_device_held_twice_is_not_returned_by_id(
     assert any("conflicting device identity" in r.message for r in caplog.records)
 
 
-async def test_a_device_held_twice_gives_its_entities_no_area(
-    hass: HomeAssistant,
-    component_ws: MockHAClientWebSocket,
-    device_registry: dr.DeviceRegistry,
-    entity_registry: er.EntityRegistry,
-    config_entry: MockConfigEntry,
-    areas: dict[str, str],
-) -> None:
-    device = _device(device_registry, config_entry, "dup", area_id=areas["office"])
-    entity_registry.async_get_or_create(
-        "sensor",
-        "test",
-        "ambiguous",
-        suggested_object_id="ambiguous",
-        device_id=device.id,
-    )
-
-    with _conflict(device_registry, device, areas["garage"]):
-        result = await ws_result(
-            component_ws, WS_ENTITY_ENRICH, entity_ids=["sensor.ambiguous"]
-        )
-
-    assert result["entities"]["sensor.ambiguous"]["area"] is None
-
-
-async def test_a_parent_held_twice_gives_its_child_no_area(
-    component_ws: MockHAClientWebSocket,
-    device_registry: dr.DeviceRegistry,
-    config_entry: MockConfigEntry,
-    areas: dict[str, str],
-) -> None:
-    parent = _device(device_registry, config_entry, "parent", area_id=areas["office"])
-    child = device_registry.async_get_or_create_child(
-        config_entry_id=config_entry.entry_id,
-        identifiers={("test", "child")},
-        parent_device_id=parent.id,
-    )
-
-    with _conflict(device_registry, parent, areas["garage"]):
-        result = await _get(component_ws, child.id)
-
-    assert result["device"]["id"] == child.id
-    assert result["effective_area_id"] is None
-
-
 async def test_a_childs_empty_area_is_not_replaced_by_its_parents(
     component_ws: MockHAClientWebSocket,
     device_registry: dr.DeviceRegistry,
@@ -290,7 +244,7 @@ async def test_a_childs_empty_area_is_not_replaced_by_its_parents(
     area_registry: ar.AreaRegistry,
     areas: dict[str, str],
 ) -> None:
-    """An empty direct area is invalid placement, not "no area of its own"."""
+    """An area with an empty name has the id "", which is an area of its own."""
     parent = _device(device_registry, config_entry, "parent", area_id=areas["office"])
     child = device_registry.async_get_or_create_child(
         config_entry_id=config_entry.entry_id,
@@ -303,7 +257,7 @@ async def test_a_childs_empty_area_is_not_replaced_by_its_parents(
 
     result = await _get(component_ws, child.id)
 
-    assert result["effective_area_id"] is None
+    assert result["effective_area_id"] == ""
 
 
 async def test_device_entities_are_sent_only_when_asked_for(

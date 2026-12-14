@@ -105,8 +105,8 @@ async def test_search_reports_failed_device_collection(
     floor_registry: fr.FloorRegistry,
     area_filter: str | None,
 ) -> None:
-    """The light's area comes only from its device, so a device collection
-    that cannot be enumerated loses the area match and says so."""
+    """Core looks the light's device up by id, so the area match survives a
+    device collection that cannot be enumerated, and the search says it is partial."""
     floor = floor_registry.async_create("Ground floor")
     kitchen = area_registry.async_create("Kitchen", floor_id=floor.floor_id)
     config_entry = MockConfigEntry(domain="test")
@@ -128,7 +128,7 @@ async def test_search_reports_failed_device_collection(
     ):
         result = await _search(component_ws, area_filter)
 
-    assert result["entity_total_matches"] == (0 if area_filter else 1)
+    assert result["entity_total_matches"] == 1
     assert result["partial"] is True
     assert "device" in result["partial_reason"]
     diagnostic = "location" if area_filter else "entity"

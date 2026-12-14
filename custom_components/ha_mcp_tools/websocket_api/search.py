@@ -599,10 +599,11 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
     """Join one entity_id with the entity/device/area/floor/label registries.
 
     The shared registry read behind BOTH the search record (:func:`_entity_record`)
-    and the ``entity_enrich`` / ``exposure`` commands, so the area/floor/label-name
-    resolution lives in exactly one place. Resolves the entity's aliases plus its
-    area / floor / label NAMES (device-inherited when the entity itself carries
-    none), keyed off the entity registry — no ``State`` object required, so a
+    and the ``entity_enrich`` / ``exposure`` commands, which take all but
+    ``labels`` from it: they name the entity's own labels only. Resolves the
+    entity's aliases, its area / floor NAMES (device-inherited when the entity
+    itself carries none) and the NAMES of its own and its device's labels, keyed
+    off the entity registry — no ``State`` object required, so a
     registry-only (stateless) entity is enriched too. Returns the public
     enrichment fields (``area`` / ``floor`` / ``labels`` / ``aliases``) alongside
     the internal ``_area_id`` / ``_hidden`` / ``_dev_texts`` the scorer consumes.

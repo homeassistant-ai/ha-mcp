@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import websocket_api
@@ -24,7 +25,9 @@ from ha_mcp.tools.tools_entities import WS_ENTITY_ENRICH, EntityTools
 from .._component_frames import older_component
 from .._tool_errors import rejected_call_body
 
-_WITHOUT_ENRICHMENT = "the entries come without area, floor, label_names and full_name"
+_WITHOUT_ENRICHMENT = (
+    "the entries come without area, floor, label_names, full_name and has_entity_name"
+)
 _WITHOUT_ENTITY_INFO = "the listing comes without entity_info (names and areas)"
 
 
@@ -85,6 +88,39 @@ async def test_a_row_carries_the_name_home_assistant_shows(
         assert entry["full_name"] == "Power strip Power"
         assert entry["label_names"] == []
         assert warnings is None
+
+
+async def test_a_row_says_whether_the_integration_names_the_entity_itself(
+    hass: HomeAssistant, tools: EntityTools, power: str
+) -> None:
+    """Core keeps the flag on the entry and leaves it out of the row it sends."""
+    plain = er.async_get(hass).async_get_or_create("sensor", "demo", "plain").entity_id
+
+    for entry, _ in await _rows(tools, power):
+        assert entry["has_entity_name"] is True
+    row = (await tools.ha_get_entity(entity_id=plain))["entity_entry"]
+    assert row["has_entity_name"] is False
+
+
+async def test_the_label_names_are_those_of_the_entitys_own_labels(
+    hass: HomeAssistant, tools: EntityTools, power: str
+) -> None:
+    """A device's label is no label of its entities: writing it back with
+    ha_set_entity would put it on the entity."""
+    labels = lr.async_get(hass)
+    own, device_label = labels.async_create("Own"), labels.async_create("Device")
+    entry = er.async_get(hass).async_update_entity(power, labels={own.label_id})
+    assert entry.device_id is not None
+    dr.async_get(hass).async_update_device(
+        entry.device_id, labels={device_label.label_id}
+    )
+    core_exposed.async_expose_entity(hass, "conversation", power, True)
+
+    for row, _ in await _rows(tools, power):
+        assert row["labels"] == [own.label_id]
+        assert row["label_names"] == ["Own"]
+    listing = await tools.ha_get_entity()
+    assert listing["entity_info"][power]["labels"] == ["Own"]
 
 
 async def test_without_a_component_the_rows_say_to_install_it(

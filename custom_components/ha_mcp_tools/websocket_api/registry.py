@@ -33,7 +33,7 @@ class _RegistryView:
     floor: Any = None
     label: Any = None
     device: Any = None
-    # Core's naming helper needs it; a view built without one names nothing.
+    # Core's naming and area helpers need it; a view built without one has neither.
     hass: HomeAssistant | None = None
     _access_failures: set[str] = dataclass_field(
         default_factory=set, init=False, repr=False, compare=False
@@ -275,34 +275,10 @@ def _invalid_device_area_ids(view: _RegistryView) -> frozenset[str]:
 
 
 def _effective_device_area_id(view: _RegistryView, device: Any) -> str | None:
-    """Return Core's direct-or-parent effective device area."""
-    devices_by_id = _unambiguous_device_entries(view)
-    device_row = _device_dict_repr(device)
-    if device_row is None:
+    """The device's area as Core resolves it, a child device's parent included."""
+    if view.hass is None:
         return None
-    device_id = device_row.get("id")
-    if not isinstance(device_id, str) or not device_id:
-        return None
-    device = devices_by_id.get(device_id)
-    if device is None:
-        # Conflicting identities never contribute semantic placement.
-        return None
-    device_row = _device_dict_repr(device)
-    if device_row is None:
-        return None
-    direct_area = device_row.get("area_id")
-    if direct_area is not None:
-        return direct_area if isinstance(direct_area, str) and direct_area else None
-    parent_id = device_row.get("parent_device_id")
-    if not isinstance(parent_id, str) or not parent_id:
-        return None
-    parent = devices_by_id.get(parent_id)
-    parent_row = _device_dict_repr(parent) if parent is not None else None
-    if parent_row is None or parent_row.get("parent_device_id") is not None:
-        # Core requires a main-device parent. This also bounds malformed cycles.
-        return None
-    parent_area = parent_row.get("area_id")
-    return parent_area if isinstance(parent_area, str) and parent_area else None
+    return dr.async_get_effective_area_id(view.hass, device)
 
 
 def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
@@ -568,16 +544,10 @@ def _all_label_entries(view: _RegistryView) -> list[Any]:
 
 
 def _effective_area_for_entry(view: _RegistryView, entry: Any) -> str | None:
-    """Resolve entity direct area, then its device's direct-or-parent effective area."""
-    area_id = getattr(entry, "area_id", None)
-    if area_id is not None:
-        return area_id if isinstance(area_id, str) and area_id else None
-    device_id = getattr(entry, "device_id", None)
-    if isinstance(device_id, str) and device_id:
-        dev = _unambiguous_device_entries(view).get(device_id)
-        dev_area = _effective_device_area_id(view, dev) if dev is not None else None
-        return dev_area if isinstance(dev_area, str) and dev_area else None
-    return None
+    """The entity's area as Core resolves it: its own, else its device's."""
+    if view.hass is None:
+        return None
+    return er.async_get_effective_area_id(view.hass, entry)
 
 
 def _effective_labels_for_entry(view: _RegistryView, entry: Any) -> set[str]:

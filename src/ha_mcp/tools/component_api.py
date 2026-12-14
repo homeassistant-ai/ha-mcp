@@ -778,6 +778,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "entity_composed_name",
         "entity_enrich",
         "entity_enrich_full_name",
+        "entity_enrich_has_entity_name",
         "entity_entry",
         "entity_lookup",
         "entity_lookup_loaded",

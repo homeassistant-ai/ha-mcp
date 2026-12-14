@@ -174,6 +174,10 @@ CAPABILITIES: list[str] = [
     # A flag on entity_enrich: each entity carries ``full_name``, the name Core
     # composes, as the overview's ``full_name``.
     "entity_enrich_full_name",
+    # A flag on entity_enrich: each entity carries ``has_entity_name``, which
+    # Core leaves out of its WebSocket rows, and ``labels`` names the entity's
+    # own labels only.
+    "entity_enrich_has_entity_name",
     "exposure",
     # A flag on exposure: each ``entity_info`` row carries ``full_name``, the
     # name Core composes, as entity_enrich does.
