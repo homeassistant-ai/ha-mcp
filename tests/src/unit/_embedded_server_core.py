@@ -64,7 +64,8 @@ def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     The worker writes two variables into ``os.environ``, registers an embedded
     connection and, on a cold start, replaces the ``ha_mcp`` modules in
-    ``sys.modules``: all of it is undone here.
+    ``sys.modules``: all of it is undone here. The pre-start checks run
+    unstubbed: a stub here hid the shared-package regression test.
     """
     # Readiness is polled every 0.5s by default: a test pays it on every start.
     shorten(monkeypatch, ready_poll=0.05)

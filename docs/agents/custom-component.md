@@ -141,10 +141,12 @@ image versions when updating shared dependencies.
 Shared packages are Core's own runtime: Core's constraints hold the ones it
 pins exactly, and the `uv pip install --upgrade` Core runs for any
 integration's unsatisfied requirement can move the others (idna, certifi) on
-disk under the modules Core loaded. Neither is a
-reason to refuse startup, so the server does not audit them: it fails only on
-an import that actually fails, and a started server that answers no request
-files the restart repair.
+disk under the modules Core loaded. Those modules keep working; a submodule
+Core has not imported yet loads from the new files and can fail to import
+until the next restart (idna 3.21 loaded, 3.22 on disk: `import idna.codec`
+fails). Neither is a reason to refuse startup, so the server does not audit
+them: it fails only on an import that actually fails, and a started server
+that answers no request files the restart repair.
 
 Renovate regenerates the locked dependency wheels and inventory. PR checks
 build the server wheel and private-import overlay from the checkout, including

@@ -81,8 +81,9 @@ async def test_a_shared_package_updated_on_disk_under_core_still_serves(
     the server must still start, without asking for another restart."""
     import idna
 
-    loaded = idna.__version__
-    installed = f"{loaded}.post99"
+    # The reported versions; Core's idna module keeps the one it loaded.
+    loaded, installed = "3.21", "3.22"
+    monkeypatch.setattr(idna, "__version__", loaded, raising=False)
     dist_info = tmp_path / f"idna-{installed}.dist-info"
     dist_info.mkdir()
     (dist_info / "METADATA").write_text(
@@ -92,7 +93,6 @@ async def test_a_shared_package_updated_on_disk_under_core_still_serves(
     (tmp_path / "idna").mkdir()
     (tmp_path / "idna" / "__init__.py").touch()
     monkeypatch.syspath_prepend(str(tmp_path))
-    # Core's idna module stays loaded at its version, from the files replaced on disk.
     monkeypatch.setattr(idna, "__file__", str(tmp_path / "idna" / "__init__.py"))
 
     async with running_server(hass) as (mgr, _entry):
