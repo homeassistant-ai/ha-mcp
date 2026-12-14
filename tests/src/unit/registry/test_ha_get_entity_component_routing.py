@@ -3,9 +3,10 @@
 The registry record comes from Core's ``config/entity_registry/get`` (one id)
 or ``get_entries`` (a list). When the component advertises ``entity_enrich``
 (with ``device_registry_child_semantics``), one ``ha_mcp_tools/entity_enrich``
-frame adds the area, floor and label NAMES beside the ids the record already
-carries. Without it the record comes back as Core stores it, with no
-enrichment keys and a warning to install or update the component.
+frame adds what Core's record lacks: the area, floor and label NAMES beside the
+ids it carries, the composed name and ``has_entity_name``. Without it the record
+comes back as Core sends it, with no enrichment keys and a warning to install or
+update the component.
 Registries are Core's own.
 """
 

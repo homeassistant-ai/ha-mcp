@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 
 from .constants import FLOW_HELPER_DOMAINS, HELPERS_LIST_COLLECTION_DOMAINS
@@ -19,7 +20,6 @@ from .registry import (
     _composed_entity_name,
     _current_friendly_name,
     _device_dict_repr,
-    _effective_device_area_id,
     _entities_by_config_entry,
     _enum_value,
     _iso,
@@ -406,7 +406,7 @@ def _overview_device_registry(view: _RegistryView) -> list[dict[str, Any]]:
         out.append(
             {
                 "id": dev_id,
-                "area_id": _effective_device_area_id(view, dev),
+                "area_id": dr.async_get_effective_area_id(view.hass, dev),
                 "labels": sorted(str(x) for x in (dev_row.get("labels") or [])),
                 "name": dev_row.get("name"),
                 "name_by_user": dev_row.get("name_by_user"),

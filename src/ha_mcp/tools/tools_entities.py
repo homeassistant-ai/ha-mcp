@@ -96,9 +96,7 @@ from .tool_hints import read_only_hints, write_hints
 
 logger = logging.getLogger(__name__)
 
-# The ha_mcp_tools/entity_enrich WS command: resolved area/floor/label NAMES,
-# aliases and the composed name per entity_id, byte-shaped like the component's
-# registry join. Named once so the routing helper and its tests stay in lockstep.
+# Named once so the routing helper and its tests stay in lockstep.
 WS_ENTITY_ENRICH = "ha_mcp_tools/entity_enrich"
 
 
@@ -123,7 +121,7 @@ async def fetch_entity_enrichment_via_component(
     """The component's ``ha_mcp_tools/entity_enrich`` map for the ids.
 
     Returns ``{id: {area, floor, labels, aliases, full_name,
-    has_entity_name}}``, what the row Core sends lacks. ``None``
+    has_entity_name}}``. ``None``
     when no component answers: the rows then stay as Core serves them. An
     outdated or failing component is the tool's error (``component_failed``),
     or ``None`` too with ``legacy_component_fallback`` on. The ids go in
@@ -163,9 +161,8 @@ def _merge_entity_enrichment(
 
     Adds ``area`` / ``floor`` / ``label_names`` (NAMES; the base record carries
     ``area_id`` and label ids), ``full_name``, the name Home Assistant shows, and
-    ``has_entity_name``. ``aliases`` is not re-added:
-    the base record carries the same set (the component sorts it) and is
-    authoritative. A ``None`` / empty enrichment is a no-op.
+    ``has_entity_name``. ``aliases`` is not added: the base record has them, with
+    the null that stands for the entity's own name. A ``None`` / empty enrichment is a no-op.
     """
     if not enrichment:
         return
@@ -1468,9 +1465,9 @@ class EntityTools:
     ) -> dict[str, Any]:
         """Get entity registry entries, or without an entity the registry settings and exposed entities.
 
-        Returns each entry as Home Assistant's entity registry serves it
-        (`config/entity_registry/get` / `get_entries`), with every field it has (a
-        null alias is the entity's own name), plus the enrichment keys below.
+        Returns each entry as Home Assistant's `config/entity_registry/get` /
+        `get_entries` sends it (a null alias is the entity's own name), plus the
+        enrichment keys below.
 
         RESOLVER MODE:
         Pass unique_id to resolve it to its entity_id(s). Since the registry's
@@ -1484,13 +1481,12 @@ class EntityTools:
         helper's current config (template body, group members, etc.) without
         scanning a domain list.
 
-        Resolved-name enrichment on an entity_id or unique_id lookup, served by the
+        Enrichment on an entity_id or unique_id lookup, served by the
         ha_mcp_tools component (absent without it, and a warning says which
         fields are missing and whether to install or update the component):
-        `full_name` (the name Home Assistant shows, composed from the parent
-        device, device and entity names; null when it has none),
-        `has_entity_name` (Home Assistant's flag on the entry), `area` (the area's
-        name; the device's area when the entity has none of its own), `floor`, and
+        `full_name` (the name Home Assistant shows; null when it has none),
+        `has_entity_name` (Home Assistant's flag on the entry), `area` (the name of
+        the area Home Assistant places the entity in), `floor`, and
         `label_names`, the names of the label ids in `labels`. The exposure
         listing's `entity_info` gives these names under `labels`; ha_search's
         `labels` also hold the names of the device's labels.

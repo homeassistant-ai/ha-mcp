@@ -26,42 +26,38 @@ _LOGGER = logging.getLogger(__package__)
 # =============================================================================
 @dataclass
 class _RegistryView:
-    """Bundle of the five HA registries (any may be ``None`` if unavailable) and ``hass``."""
+    """``hass`` and the five HA registries (any may be ``None`` if unavailable)."""
 
+    hass: HomeAssistant
     entity: Any = None
     area: Any = None
     floor: Any = None
     label: Any = None
     device: Any = None
-    # Core's naming and area helpers need it; a view built without one has neither.
-    hass: HomeAssistant | None = None
     _access_failures: set[str] = dataclass_field(
         default_factory=set, init=False, repr=False, compare=False
     )
 
-    # One request-local, conflict-filtered semantic snapshot plus the identities
-    # removed from it. Visibility filtering consumes the former and its warning
-    # projection consumes the latter, so both paths observe the same evidence.
+    # One request-local snapshot of the devices without conflicting ids, plus the
+    # ids removed from it. Device rows and device labels come from the snapshot,
+    # areas from Core.
     _device_entries_by_id_cache: dict[str, Any] | None = dataclass_field(
         default=None, init=False, repr=False, compare=False
     )
     _device_conflicting_ids_cache: frozenset[str] | None = dataclass_field(
         default=None, init=False, repr=False, compare=False
     )
-    _device_invalid_area_ids_cache: frozenset[str] | None = dataclass_field(
-        default=None, init=False, repr=False, compare=False
-    )
 
 
 def _resolve_registries(hass: HomeAssistant) -> _RegistryView:
-    """Snapshot the five registries. Test seam — monkeypatched in unit tests."""
+    """Snapshot the five registries."""
     return _RegistryView(
+        hass=hass,
         entity=_safe(er.async_get, hass),
         area=_safe(ar.async_get, hass),
         floor=_safe(fr.async_get, hass),
         label=_safe(lr.async_get, hass),
         device=_safe(dr.async_get, hass),
-        hass=hass,
     )
 
 
@@ -192,7 +188,6 @@ def _unambiguous_device_entries(view: _RegistryView) -> dict[str, Any]:
     if reg is None:
         view._device_entries_by_id_cache = {}
         view._device_conflicting_ids_cache = frozenset()
-        view._device_invalid_area_ids_cache = frozenset()
         return view._device_entries_by_id_cache
     candidates = _device_collection_values(
         view, getattr(reg, "devices", None), collection_name="devices"
@@ -236,49 +231,6 @@ def _conflicting_device_ids(view: _RegistryView) -> frozenset[str]:
     """Return device identities excluded from this request as conflicting."""
     _unambiguous_device_entries(view)
     return view._device_conflicting_ids_cache or frozenset()
-
-
-def _invalid_device_area_ids(view: _RegistryView) -> frozenset[str]:
-    """Return device ids whose area evidence is malformed or has invalid ancestry."""
-    devices_by_id = _unambiguous_device_entries(view)
-    if view._device_invalid_area_ids_cache is not None:
-        return view._device_invalid_area_ids_cache
-    invalid: set[str] = set()
-    for device_id, device in devices_by_id.items():
-        row = _device_dict_repr(device)
-        if row is None:
-            invalid.add(device_id)
-            continue
-        direct_area = row.get("area_id")
-        if direct_area is not None:
-            if not isinstance(direct_area, str) or not direct_area:
-                invalid.add(device_id)
-            continue
-        parent_id = row.get("parent_device_id")
-        if parent_id is None:
-            continue
-        if not isinstance(parent_id, str) or not parent_id:
-            invalid.add(device_id)
-            continue
-        parent = devices_by_id.get(parent_id)
-        parent_row = _device_dict_repr(parent) if parent is not None else None
-        if parent_row is None or parent_row.get("parent_device_id") is not None:
-            invalid.add(device_id)
-            continue
-        parent_area = parent_row.get("area_id")
-        if parent_area is not None and (
-            not isinstance(parent_area, str) or not parent_area
-        ):
-            invalid.add(device_id)
-    view._device_invalid_area_ids_cache = frozenset(invalid)
-    return view._device_invalid_area_ids_cache
-
-
-def _effective_device_area_id(view: _RegistryView, device: Any) -> str | None:
-    """The device's area as Core resolves it, a child device's parent included."""
-    if view.hass is None:
-        return None
-    return dr.async_get_effective_area_id(view.hass, device)
 
 
 def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
@@ -385,7 +337,7 @@ def _composed_entity_name(view: _RegistryView, reg: Any) -> str | None:
     name from before 2026.11 did not start with its device name (Core keeps
     that one as ``compat_name``). ``None`` without a registry entry.
     """
-    if reg is None or view.hass is None:
+    if reg is None:
         return None
     return er.async_get_full_entity_name(view.hass, reg) or None
 
@@ -541,13 +493,6 @@ def _all_label_entries(view: _RegistryView) -> list[Any]:
         except Exception:  # pragma: no cover - defensive  # noqa: BLE001
             return []
     return _mapping_values(getattr(reg, "labels", None))
-
-
-def _effective_area_for_entry(view: _RegistryView, entry: Any) -> str | None:
-    """The entity's area as Core resolves it: its own, else its device's."""
-    if view.hass is None:
-        return None
-    return er.async_get_effective_area_id(view.hass, entry)
 
 
 def _effective_labels_for_entry(view: _RegistryView, entry: Any) -> set[str]:

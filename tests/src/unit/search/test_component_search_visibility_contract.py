@@ -403,15 +403,10 @@ async def test_the_component_accepts_exactly_the_visibility_keys_the_server_send
     )
 
 
-def test_the_device_registry_warnings_core_cannot_produce_are_the_servers() -> None:
-    """Core never holds the conflicting or invalid device rows these two warn
-    about, so no search can compare them. The component cannot import the
-    server and keeps its own copy of each."""
+def test_the_device_registry_warning_core_cannot_produce_is_the_servers() -> None:
+    """Core never holds the conflicting device rows it warns about, so no search
+    can compare it. The component cannot import the server and keeps its own copy."""
     assert (
         component_visibility.DEVICE_REGISTRY_CONFLICT_WARNING
         == resolver.DEVICE_REGISTRY_CONFLICT_WARNING
-    )
-    assert (
-        component_visibility.DEVICE_REGISTRY_INVALID_AREA_WARNING
-        == resolver.DEVICE_REGISTRY_INVALID_AREA_WARNING
     )

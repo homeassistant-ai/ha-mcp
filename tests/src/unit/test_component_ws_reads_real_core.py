@@ -583,7 +583,7 @@ async def test_enrich_of_no_ids_is_empty(
 async def test_enrich_and_search_name_an_entity_alike(
     component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
-    """Search has no ``has_entity_name``; every other field is the same."""
+    """For an entity without a device, whose labels search adds."""
     enriched = (await _enrich(component_ws, "light.lamp"))["light.lamp"]
     search = await ws_result(
         component_ws, WS_SEARCH, query="light.lamp", search_types=["entity"]

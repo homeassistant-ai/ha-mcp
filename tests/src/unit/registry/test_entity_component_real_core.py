@@ -105,8 +105,7 @@ async def test_a_row_says_whether_the_integration_names_the_entity_itself(
 async def test_the_label_names_are_those_of_the_entitys_own_labels(
     hass: HomeAssistant, tools: EntityTools, power: str
 ) -> None:
-    """A device's label is no label of its entities: writing it back with
-    ha_set_entity would put it on the entity."""
+    """``label_names`` names the ids in ``labels``, without the device's labels."""
     labels = lr.async_get(hass)
     own, device_label = labels.async_create("Own"), labels.async_create("Device")
     entry = er.async_get(hass).async_update_entity(power, labels={own.label_id})

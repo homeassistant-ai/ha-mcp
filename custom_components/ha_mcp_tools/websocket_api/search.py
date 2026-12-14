@@ -37,7 +37,6 @@ from .registry import (
     _area_name,
     _composed_entity_name,
     _device_dict_repr,
-    _effective_area_for_entry,
     _floor_name_for_area,
     _iter_states,
     _label_names,
@@ -598,19 +597,16 @@ def _get_match_type_tier(
 def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
     """Join one entity_id with the entity/device/area/floor/label registries.
 
-    The shared registry read behind BOTH the search record (:func:`_entity_record`)
-    and the ``entity_enrich`` / ``exposure`` commands, which take all but
-    ``labels`` from it: they name the entity's own labels only. Resolves the
-    entity's aliases, its area / floor NAMES (device-inherited when the entity
-    itself carries none) and the NAMES of its own and its device's labels, keyed
-    off the entity registry — no ``State`` object required, so a
+    The registry read behind the search record (:func:`_entity_record`). Resolves
+    the entity's aliases, its area / floor NAMES and the NAMES of its own and its
+    device's labels, keyed off the entity registry — no ``State`` object required, so a
     registry-only (stateless) entity is enriched too. Returns the public
     enrichment fields (``area`` / ``floor`` / ``labels`` / ``aliases``) alongside
     the internal ``_area_id`` / ``_hidden`` / ``_dev_texts`` the scorer consumes.
     """
     reg = _reg_entity(view, entity_id)
-    aliases = er.async_get_entity_aliases(view.hass, reg) if reg and view.hass else []
-    area_id = _effective_area_for_entry(view, reg) if reg else None
+    aliases = er.async_get_entity_aliases(view.hass, reg) if reg else []
+    area_id = er.async_get_effective_area_id(view.hass, reg) if reg else None
     device_id = getattr(reg, "device_id", None) if reg else None
     labels = set(getattr(reg, "labels", None) or []) if reg else set()
     hidden = bool(getattr(reg, "hidden_by", None)) if reg else False

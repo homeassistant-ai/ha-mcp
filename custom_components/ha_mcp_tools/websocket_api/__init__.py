@@ -74,17 +74,15 @@ the info handshake carries no capability entry:
   equivalent of ``config/device_registry/list`` served through the component
   seam, so ``ha_get_device`` list mode need not mix a legacy WS read with the
   component path.
-* ``ha_mcp_tools/entity_enrich`` — area, floor, aliases, own label names, the
-  name Core composes and ``has_entity_name`` for a set of entity_ids
-  (``{entities: {id: {area, floor, labels, aliases, full_name,
-  has_entity_name}}}``). Area, floor and aliases come from the registry join the
-  search path uses; ``full_name`` is the composed name
-  the overview serves as ``full_name`` (search's ``name`` falls back to
-  friendly_name where it is None). Lets ``ha_get_entity`` add the
+* ``ha_mcp_tools/entity_enrich`` — the names behind an entity's ids and its
+  ``has_entity_name``, for a set of entity_ids (``{entities: {id: {area, floor,
+  labels, aliases, full_name, has_entity_name}}}``). ``full_name`` is the
+  composed name the overview serves as ``full_name`` (search's ``name`` falls
+  back to friendly_name where it is None). Lets ``ha_get_entity`` add the
   resolved-name enrichment fields the raw registry entry lacks (it carries
   ``area_id`` / label *ids*, not resolved names) without the caller fanning out
   its own area/floor/label registry reads. Registry-only entities (no state) are
-  enriched too — the join keys off the registry, not the state machine.
+  enriched too — the names come from the registry, not the state machine.
 * ``ha_mcp_tools/entity_aliases`` — Core's own names for a set of entity_ids
   (``er.async_get_entity_aliases``), which the statistics listing's query
   matches.
@@ -93,7 +91,7 @@ the info handshake carries no capability entry:
   {id: {assistant: True}}}`` — the same entries as ``homeassistant/expose_entity/
   list``); single-entity mode reads core's module-level
   ``async_get_entity_settings``. Both add a sibling ``entity_info`` map naming
-  each id: area/floor from the same registry join, own label names, the composed
+  each id: area/floor/own label names as in entity_enrich, the composed
   ``full_name``, ``domain``, and the live friendly_name/state, so the server no
   longer needs a second search + manual correlation to name an exposed entity.
   Three parity guardrails hold: only ``should_expose``-true assistants are
