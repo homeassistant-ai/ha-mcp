@@ -659,8 +659,7 @@ COMPONENT_ENTRY_SUGGESTIONS: tuple[str, ...] = (
     + "“HA-MCP — Manage Home Assistant with AI” (listed as “HA-MCP Custom Component” "
     + "on older installs). Choose Configure for options; use the entry's menu for "
     + "enable/disable, delete and debug logging.",
-    "Server settings and updates: with developer mode on, "
-    + "ha_dev_manage_settings / ha_dev_manage_server.",
+    "Server settings and restart: with developer mode on, ha_dev_manage_mcp_server.",
 )
 
 

@@ -1,11 +1,11 @@
-"""``ha_dev_manage_settings`` list_tools / set_tool: the web UI's Tools tab.
+"""``ha_dev_manage_mcp_server`` list_tools / set_tool: the web UI's Tools tab.
 
 The dev tools run on the real server (``_tools_dev_core.served``), so the tool
 names they accept and list come from the server's own registry, and what they
 save lands in the per-test data dir.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
@@ -33,7 +33,7 @@ class TestToolState:
     async def test_disabling_a_tool_is_saved_for_the_next_start(
         self, served: DevTools
     ) -> None:
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_write_file", state="disabled"
         )
         assert result["data"]["state"] == "disabled"
@@ -41,7 +41,7 @@ class TestToolState:
         assert tool_config()["tools"]["ha_write_file"] == "disabled"
 
     async def test_state_and_llm_api_are_saved_together(self, served: DevTools) -> None:
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_search", state="pinned", llm_api=True
         )
         config = tool_config()
@@ -54,7 +54,7 @@ class TestToolState:
         """A stale catalog names the tool the way it was called before; the
         alias middleware runs a call on that name, so the same name arriving
         as data has to reach the same tool."""
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_manage_addon", state="disabled"
         )
         assert result["data"]["tool"] == "ha_manage_app"
@@ -67,7 +67,7 @@ class TestToolState:
         dev = DevTools(core_client, server=serve(monkeypatch, core_client))
         saved = tool_config()
         with pytest.raises(ToolError, match="unset the env var"):
-            await dev.ha_dev_manage_settings(
+            await dev.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_history", state="pinned"
             )
         assert tool_config() == saved
@@ -77,7 +77,7 @@ class TestToolState:
     ) -> None:
         """Strict best-practices mode is on by default."""
         with pytest.raises(ToolError, match="strict best-practices"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_skill_guide", state="disabled"
             )
 
@@ -85,7 +85,7 @@ class TestToolState:
         """The web UI locks its row, and startup would silently re-enable it:
         a saved disable would be a misleading success."""
         with pytest.raises(ToolError, match="mandatory"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_search", state="disabled"
             )
         assert tool_config() == {}
@@ -93,7 +93,7 @@ class TestToolState:
     async def test_llm_api_exposure_says_it_needs_the_embedded_server(
         self, served: DevTools
     ) -> None:
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_search", llm_api=False
         )
         assert result["data"]["llm_api"] is False
@@ -102,16 +102,28 @@ class TestToolState:
 
     async def test_the_tool_is_required(self, served: DevTools) -> None:
         with pytest.raises(ToolError, match="'tool' is required"):
-            await served.ha_dev_manage_settings(action="set_tool", state="disabled")
+            await served.ha_dev_manage_mcp_server(action="set_tool", state="disabled")
 
     async def test_something_to_change_is_required(self, served: DevTools) -> None:
         with pytest.raises(ToolError, match="at least one"):
-            await served.ha_dev_manage_settings(action="set_tool", tool="ha_search")
+            await served.ha_dev_manage_mcp_server(action="set_tool", tool="ha_search")
+
+    async def test_a_state_given_as_value_changes_nothing(
+        self, served: DevTools
+    ) -> None:
+        """It used to save only the exposure and report success."""
+        with pytest.raises(ToolError, match="'value' does not apply"):
+            await served.ha_dev_manage_mcp_server(
+                action="set_tool", tool="ha_search", llm_api=True, value="disabled"
+            )
+        assert tool_config() == {}
 
     async def test_a_wildcard_is_not_a_tool(self, served: DevTools) -> None:
         """Gating '*' would gate every tool, the developer recovery actions too."""
         with pytest.raises(ToolError, match="wildcard"):
-            await served.ha_dev_manage_settings(action="set_tool", tool="*", gated=True)
+            await served.ha_dev_manage_mcp_server(
+                action="set_tool", tool="*", gated=True
+            )
 
     async def test_a_misspelt_tool_is_refused_before_anything_is_saved(
         self, served: DevTools
@@ -119,15 +131,25 @@ class TestToolState:
         """A typo'd gate used to save a rule for no tool and report success
         while the intended tool stayed ungated (Codex #1993 round 3)."""
         with pytest.raises(ToolError, match="Unknown tool"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_call_servce", state="disabled"
             )
         assert tool_config() == {}
 
+    async def test_a_misspelt_tool_is_refused_beside_an_unusable_tool_config(
+        self, served: DevTools
+    ) -> None:
+        """The names come from the registry, not through that file."""
+        (get_data_dir() / "tool_config.json").write_text('{"tools": []}')
+        with pytest.raises(ToolError, match="Unknown tool"):
+            await served.ha_dev_manage_mcp_server(
+                action="set_tool", tool="ha_call_servce", state="disabled"
+            )
+
     async def test_a_tool_behind_an_off_feature_flag_can_still_be_set(
         self, served: DevTools
     ) -> None:
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_write_file", state="pinned"
         )
         assert result["data"]["state"] == "pinned"
@@ -140,7 +162,7 @@ class TestSecurityGate:
     async def test_gating_adds_a_bare_rule_and_says_policies_are_off(
         self, served: DevTools
     ) -> None:
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
         assert result["data"]["gated"] is True
@@ -151,20 +173,20 @@ class TestSecurityGate:
         assert any("enable_tool_security_policies" in w for w in result["warnings"])
 
     async def test_ungating_removes_the_rule(self, served: DevTools) -> None:
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=False
         )
         assert result["data"]["policy_rules_changed"] is True
         assert policy_rules() == []
 
     async def test_gating_twice_adds_one_rule(self, served: DevTools) -> None:
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
         assert result["data"]["policy_rules_changed"] is False
@@ -179,12 +201,12 @@ class TestSecurityGate:
             when=[Predicate(path="args.domain", op="eq", value="lock")],
         )
         _store_policy(conditional)
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
         assert sorted(bool(r.when) for r in policy_rules()) == [False, True]
 
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=False
         )
         assert [r.when for r in policy_rules()] == [conditional.when]
@@ -195,7 +217,7 @@ class TestSecurityGate:
         """The first matching rule wins, as in the web UI: a gate after '*'
         would take the wildcard's remember window."""
         _store_policy(Rule(tool_name="*", remember_minutes=60))
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
         assert [r.tool_name for r in policy_rules()] == ["ha_call_service", "*"]
@@ -207,7 +229,7 @@ class TestSecurityGate:
         removing it are real changes even though '*' gates it anyway."""
         _store_policy(Rule(tool_name="*", remember_minutes=60))
         for gated in (True, False):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_call_service", gated=gated
             )
         assert [r.tool_name for r in policy_rules()] == ["*"]
@@ -215,7 +237,7 @@ class TestSecurityGate:
     async def test_a_refused_state_change_saves_no_gate(self, served: DevTools) -> None:
         """Every field is checked before anything is written."""
         with pytest.raises(ToolError, match="strict best-practices"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool",
                 tool="ha_get_skill_guide",
                 state="disabled",
@@ -231,7 +253,7 @@ class TestSecurityGate:
 
         monkeypatch.setattr(persistence, "save_policy", disk_full)
         with pytest.raises(ToolError, match="already saved"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_history", state="pinned", gated=True
             )
         assert tool_config()["tools"]["ha_get_history"] == "pinned"
@@ -246,14 +268,14 @@ class TestSecurityGateUnderAllowList:
         _store_policy(Rule(tool_name="ha_get_state"), rule_effect="allow")
 
     async def test_gating_removes_the_approval(self, served: DevTools) -> None:
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_get_state", gated=True
         )
         assert result["data"]["policy_rules_changed"] is True
         assert policy_rules() == []
 
     async def test_ungating_adds_an_approval(self, served: DevTools) -> None:
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_search", gated=False
         )
         assert sorted(r.tool_name for r in policy_rules()) == [
@@ -270,64 +292,57 @@ class TestSecurityGateUnderAllowList:
         with pytest.raises(
             ToolError, match="unconditional '\\*' rule in this allow list approves"
         ):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_state", gated=True
             )
         assert [r.tool_name for r in policy_rules()] == ["ha_get_state", "*"]
 
     async def test_list_shows_unapproved_tools_as_gated(self, served: DevTools) -> None:
-        rows = await _listed(served)
-        assert rows["ha_get_state"]["gated"] is False
-        assert rows["ha_call_service"]["gated"] is True
+        gated = (await _listed(served))["gated"]
+        assert gated["ha_get_state"] is False
+        assert gated["ha_call_service"] is True
 
     async def test_list_shows_nothing_gated_under_an_approve_everything_rule(
         self, served: DevTools
     ) -> None:
         _store_policy(Rule(tool_name="*"), rule_effect="allow")
-        rows = await _listed(served)
-        assert rows["ha_call_service"]["gated"] is False
+        assert not any((await _listed(served))["gated"].values())
 
 
-async def _listed(dev_tools: DevTools) -> dict[str, dict[str, object]]:
-    result = await dev_tools.ha_dev_manage_settings(action="list_tools")
-    return {row["name"]: row for row in result["data"]["tools"]}
+async def _listed(dev_tools: DevTools) -> dict[str, Any]:
+    data: dict[str, Any] = (
+        await dev_tools.ha_dev_manage_mcp_server(action="list_tools")
+    )["data"]
+    return data
 
 
 class TestListTools:
     @pytest.mark.usefixtures("_policy_access_on")
     async def test_list_shows_state_and_gate(self, served: DevTools) -> None:
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", state="disabled", gated=True
         )
-        result = await served.ha_dev_manage_settings(action="list_tools")
-        rows = {row["name"]: row for row in result["data"]["tools"]}
-        assert rows["ha_call_service"]["state"] == "disabled"
-        assert rows["ha_call_service"]["gated"] is True
-        assert rows["ha_search"]["gated"] is False
-        assert result["data"]["policies_enabled"] is False
+        listed = await _listed(served)
+        assert listed["states"]["ha_call_service"] == "disabled"
+        assert listed["gated"]["ha_call_service"] is True
+        assert listed["gated"]["ha_search"] is False
+        assert listed["policies_enabled"] is False
+        assert "ha_search" in listed["mandatory_tools"]
 
-    async def test_list_marks_the_locked_rows(self, served: DevTools) -> None:
-        rows = await _listed(served)
-        assert rows["ha_search"]["mandatory"] is True
-        assert rows["ha_get_skill_guide"]["bps_locked"] is True
-
-    async def test_list_warns_when_the_policy_file_is_corrupt(
+    async def test_a_corrupt_policy_file_hides_the_gates_with_a_warning(
         self, served: DevTools
     ) -> None:
         """It must not read as a clean policy with nothing gated."""
         (get_data_dir() / "tool_policy.json").write_text("{not json")
-        result = await served.ha_dev_manage_settings(action="list_tools")
-        rows = {row["name"]: row for row in result["data"]["tools"]}
-        assert rows["ha_search"]["gated"] is False
+        result = await served.ha_dev_manage_mcp_server(action="list_tools")
+        assert result["data"]["gated"] is None
         assert any("tool_policy.json is invalid" in w for w in result["warnings"])
 
-    async def test_list_marks_tools_behind_an_off_feature_flag(
+    async def test_list_names_the_setting_a_missing_tool_waits_for(
         self, served: DevTools
     ) -> None:
-        rows = await _listed(served)
-        assert rows["ha_search"]["available"] is True
-        assert rows["ha_search"]["disabled_by"] is None
-        assert rows["ha_write_file"]["available"] is False
+        rows = {row["name"]: row for row in (await _listed(served))["tools"]}
+        assert rows["ha_search"].get("disabled_by") is None
         assert rows["ha_write_file"]["disabled_by"] == "enable_filesystem_tools"
 
     @pytest.mark.parametrize("policies", [True, False])
@@ -339,7 +354,7 @@ class TestListTools:
     ) -> None:
         """The gate is wired at startup only, whatever the saved flag says now."""
         server = serve(monkeypatch, core_client, policies=policies)
-        result = await DevTools(core_client, server=server).ha_dev_manage_settings(
+        result = await DevTools(core_client, server=server).ha_dev_manage_mcp_server(
             action="list_tools"
         )
         assert result["data"]["policies_live"] is policies

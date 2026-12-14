@@ -59,7 +59,7 @@ def _coerce_llm_overrides(raw_llm_api: dict[str, Any]) -> dict[str, bool]:
 def _padded_pins(tool_states: dict[str, str]) -> dict[str, str]:
     """Overlay the default-pinned tools onto a states map.
 
-    ``_get_tools`` pads its response with these and the JS posts the padded
+    ``tools_payload`` pads its response with these and the JS posts the padded
     map back verbatim, so ``_save_tools`` must compare with the same padding
     or every first save looks like a states change (#1745).
     """
@@ -142,9 +142,10 @@ def _env_pinned_conflicts(
     ]
 
 
-async def _get_tools(
-    server: HomeAssistantSmartMCPServer | None, _: Request
-) -> JSONResponse:
+async def tools_payload(
+    server: HomeAssistantSmartMCPServer | None,
+) -> dict[str, Any]:
+    """The Tools tab's answer, which the developer tool returns as well."""
     if server is not None:
         tools = await _get_tool_metadata(server)
     else:
@@ -200,26 +201,24 @@ async def _get_tools(
         for t in tools
     }
 
-    return JSONResponse(
-        {
-            "tools": tools,
-            "states": states,
-            "env_pinned": pinned,
-            **_ignored_disable_diagnostics(config),
-            "read_only_exempt": sorted(READ_ONLY_EXEMPT_TOOLS),
-            "llm_api": llm_effective,
-            "llm_api_overrides": llm_overrides,
-            # LLM API exposure is registered by the ha_mcp_tools custom
-            # component (in-process/embedded server). On the add-on,
-            # Docker, or standalone server nothing consumes it, so the UI
-            # hides the per-tool "LLM API" toggle rather than showing a
-            # no-op control.
-            "llm_api_available": is_embedded(),
-            # BPS-dependent tools whose rows the UI must lock enabled
-            # while strict best-practices mode is on (#1886).
-            "bps_locked_tools": _bps_locked_tools(),
-        }
-    )
+    return {
+        "tools": tools,
+        "states": states,
+        "env_pinned": pinned,
+        **_ignored_disable_diagnostics(config),
+        "read_only_exempt": sorted(READ_ONLY_EXEMPT_TOOLS),
+        "llm_api": llm_effective,
+        "llm_api_overrides": llm_overrides,
+        # LLM API exposure is registered by the ha_mcp_tools custom
+        # component (in-process/embedded server). On the add-on,
+        # Docker, or standalone server nothing consumes it, so the UI
+        # hides the per-tool "LLM API" toggle rather than showing a
+        # no-op control.
+        "llm_api_available": is_embedded(),
+        # BPS-dependent tools whose rows the UI must lock enabled
+        # while strict best-practices mode is on (#1886).
+        "bps_locked_tools": _bps_locked_tools(),
+    }
 
 
 async def _save_tools(
@@ -352,7 +351,7 @@ async def _save_tools(
         # (visibility is wired at server build); the LLM-API exposure half
         # applies live (stamped per tools/list). Only demand a restart when
         # the half that needs one actually changed. Compare with the SAME
-        # default-pinned padding _get_tools applies to its response — the JS
+        # default-pinned padding tools_payload applies to its response — the JS
         # posts that padded map back verbatim, so an unpadded compare would
         # flag every first save as a states change (live-found on #1745).
         states_changed = _padded_pins(config.get("tools", {})) != _padded_pins(states)
@@ -405,8 +404,8 @@ async def _save_tools(
 def build_tools_handlers(server: HomeAssistantSmartMCPServer | None) -> dict[str, Any]:
     """Construct the tool enable/disable/pin + LLM-API route handlers."""
 
-    async def get_tools(request: Request) -> JSONResponse:
-        return await _get_tools(server, request)
+    async def get_tools(_: Request) -> JSONResponse:
+        return JSONResponse(await tools_payload(server))
 
     async def save_tools(request: Request) -> JSONResponse:
         return await _save_tools(server, request)

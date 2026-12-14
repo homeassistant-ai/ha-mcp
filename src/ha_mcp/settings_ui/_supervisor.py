@@ -114,8 +114,7 @@ async def _supervisor_fetch_current_options(
         # class failure (we never sent body — there is no schema for
         # the GET to validate). 502 with CONNECTION_FAILED is right.
         return {}, _SupervisorOptionsError.transport(
-            f"Supervisor returned {resp.status_code} for "
-            f"/addons/self/info: {resp.text[:300]}"
+            f"Supervisor returned {resp.status_code} for /addons/self/info: {resp.text}"
         )
     try:
         body = resp.json()
@@ -175,10 +174,7 @@ async def _supervisor_merge_and_post_options(
         )
     if resp.status_code >= 400:
         return False, _SupervisorOptionsError.validation(
-            (
-                f"Supervisor rejected options update ({resp.status_code}): "
-                f"{resp.text[:400]}"
-            ),
+            f"Supervisor rejected options update ({resp.status_code}): {resp.text}",
             resp.status_code,
         )
     return True, None
@@ -240,7 +236,7 @@ def _schedule_supervisor_self_restart(
                 logger.error(
                     "Background self-restart returned %d: %s",
                     resp.status_code,
-                    resp.text[:500],
+                    resp.text,
                 )
         except httpx.ReadError, httpx.RemoteProtocolError:
             # Supervisor killed us mid-call — expected; no action needed.

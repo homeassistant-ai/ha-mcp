@@ -23,7 +23,7 @@ LOCAL_ONLY_TOOLS = frozenset({"ha_search_tools"})
 # each nested HA dispatch instead acquires an outer-call slot normally.
 OUTER_QUEUE_ORCHESTRATORS = frozenset({"ha_manage_custom_tool"})
 
-_APPROVAL_MANAGEMENT_TOOL = "ha_dev_manage_server"
+_APPROVAL_MANAGEMENT_TOOL = "ha_dev_manage_mcp_server"
 _APPROVAL_MANAGEMENT_ACTIONS = frozenset({"list_pending", "approve", "deny"})
 
 
@@ -32,7 +32,7 @@ def is_approval_management_call(name: str, args: dict[str, Any]) -> bool:
 
     Gating or queueing these actions can deadlock approval by making the action
     that decides a pending request wait behind that same blocked workload.
-    Update and restart actions remain subject to normal middleware behavior.
+    The tool's other actions remain subject to normal middleware behavior.
     """
     return (
         name == _APPROVAL_MANAGEMENT_TOOL

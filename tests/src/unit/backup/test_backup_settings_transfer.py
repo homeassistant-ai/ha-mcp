@@ -164,7 +164,7 @@ async def test_developer_tools_cannot_change_the_human_backup_controls(
     change: dict[str, Any],
 ) -> None:
     with pytest.raises(ToolError, match="human-only"):
-        await DevTools(core_client).ha_dev_manage_settings(
+        await DevTools(core_client).ha_dev_manage_mcp_server(
             action="set_backup_config", backup=change
         )
 

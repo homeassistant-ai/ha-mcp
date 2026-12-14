@@ -88,7 +88,7 @@ LLM_API_DEFAULT_OFF_TOOLS: frozenset[str] = frozenset(
 )
 
 # Developer-mode tools are hidden by default via this name prefix (covers
-# ha_dev_manage_settings / ha_dev_manage_server and any future ha_dev_*).
+# ha_dev_manage_mcp_server and any future ha_dev_*).
 LLM_API_DEV_TOOL_PREFIX = "ha_dev_"
 
 # The beta gate is tag-based so future beta tools default to hidden without

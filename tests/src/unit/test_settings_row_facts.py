@@ -189,5 +189,5 @@ async def test_dev_tool_lists_an_off_value_beside_the_range_not_as_its_minimum(
 ) -> None:
     """With the off value stored in ``min``, an agent reading the dev tool
     takes ports 1 to 1023 as valid."""
-    result = await DevTools(core_client).ha_dev_manage_settings(action="list")
-    _assert_off_value_beside_range(result["data"]["settings"])
+    result = await DevTools(core_client).ha_dev_manage_mcp_server(action="list")
+    _assert_off_value_beside_range(result["data"]["advanced"]["fields"])

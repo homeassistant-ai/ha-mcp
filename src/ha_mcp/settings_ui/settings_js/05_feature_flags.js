@@ -622,7 +622,7 @@ async function saveFeatureFlag(fieldName, value) {
     // success. Both are ambiguous in exactly the way a rejected fetch is.
     //
     // File mode stays unambiguous - every failure path in
-    // _write_feature_flag_overrides_file returns before or from the atomic
+    // write_settings_overrides returns before or from the atomic
     // write - and a supervisor validation refusal keeps its real status
     // code, so it lands as `false` and still reverts.
     if (data?.error?.code === 'CONNECTION_FAILED') return null;

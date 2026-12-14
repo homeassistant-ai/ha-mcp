@@ -1284,8 +1284,8 @@ class IntegrationTools:
           ha_config_set_helper(helper_type="config_subentry").
         - Removing an entry: use ha_remove_helpers_integrations.
         - ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA
-          UI, or (server settings, developer mode on) ha_dev_manage_settings /
-          ha_dev_manage_server.
+          UI, or (server settings, developer mode on) with
+          ha_dev_manage_mcp_server.
 
         Use ha_get_integration() to find entry IDs; its supports_options and
         supports_reconfigure say which flows an entry has, and
@@ -1532,8 +1532,8 @@ class IntegrationTools:
         - YAML-configured helpers — they have no storage backend. Edit the
           YAML file and reload the relevant integration.
         - ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA
-          UI, or (server settings, developer mode on) ha_dev_manage_settings /
-          ha_dev_manage_server.
+          UI, or (server settings, developer mode on) with
+          ha_dev_manage_mcp_server.
 
         ROUTING:
         - SIMPLE helper_type (input_button, input_boolean, input_select,

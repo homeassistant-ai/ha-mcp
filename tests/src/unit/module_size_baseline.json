@@ -20,7 +20,7 @@
   "src/ha_mcp/tools/tools_config_dashboards.py": 3704,
   "src/ha_mcp/tools/tools_config_scenes.py": 1285,
   "src/ha_mcp/tools/tools_config_scripts.py": 1124,
-  "src/ha_mcp/tools/tools_dev.py": 1893,
+  "src/ha_mcp/tools/tools_dev.py": 1254,
   "src/ha_mcp/tools/tools_entities.py": 1857,
   "src/ha_mcp/tools/tools_filesystem.py": 1008,
   "src/ha_mcp/tools/tools_integrations.py": 2429,

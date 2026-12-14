@@ -54,12 +54,15 @@ _RUNNING: set[asyncio.Future[dict[str, Any]]] = set()
 
 
 class TransferFailed(Exception):
-    """A refused or failed transfer, with its panel code and HTTP status."""
+    """A refused or failed transfer, with its panel code and HTTP status.
 
-    def __init__(self, code: str, status: int) -> None:
+    ``detail`` says why a request to the Supervisor failed, if that was why."""
+
+    def __init__(self, code: str, status: int, detail: str = "") -> None:
         super().__init__(code)
         self.code = code
         self.status = status
+        self.detail = detail
 
 
 def _error(code: str, status: int) -> JSONResponse:
@@ -166,7 +169,7 @@ async def _app_options(
         logger.warning(
             "Settings transfer could not read the app options (%s)", err.kind
         )
-        raise TransferFailed(code, 500)
+        raise TransferFailed(code, 500, err.message)
     return options
 
 
@@ -367,7 +370,7 @@ async def _apply_app_options(
             "Settings import could not update the app options (%s)",
             err.kind if err else "unknown",
         )
-        raise TransferFailed("restore_failed", 500)
+        raise TransferFailed("restore_failed", 500, err.message if err else "")
     return True
 
 
@@ -500,7 +503,9 @@ async def _import_transaction(
                 logger.exception("Settings import failed")
                 failure = TransferFailed("restore_failed", 500)
             if not await _undo(server, changes, tools, written):
-                failure = TransferFailed("rollback_incomplete", failure.status)
+                failure = TransferFailed(
+                    "rollback_incomplete", failure.status, failure.detail
+                )
             raise failure from err
     reset_global_settings()
     changed = {d.key for c in changes for d in c.documents}

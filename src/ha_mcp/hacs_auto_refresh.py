@@ -220,9 +220,9 @@ async def _opted_in(settings: Any, marker: dict[str, Any] | None) -> bool:
     )
     if explicit or marker is None:
         return False
-    from .settings_ui._handlers_advanced import _write_advanced_overrides_file
+    from .settings_ui._handlers_server import write_settings_overrides
 
-    if await _write_advanced_overrides_file({SETTING: True}) is not None:
+    if await write_settings_overrides({SETTING: True}) is not None:
         logger.warning("Could not save %s=true; it stays on for this run", SETTING)
     setattr(settings, SETTING, True)
     logger.info(

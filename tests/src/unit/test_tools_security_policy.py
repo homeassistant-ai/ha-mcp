@@ -454,7 +454,7 @@ class TestCrossSurfaceInterop:
     async def test_dev_write_is_visible_to_the_new_tool(self):
         from ha_mcp.tools.tools_dev import DevTools
 
-        await DevTools(MagicMock()).ha_dev_manage_settings(
+        await DevTools(MagicMock()).ha_dev_manage_mcp_server(
             action="set_policy",
             policy={
                 "wait_seconds": 30,
@@ -477,7 +477,7 @@ class TestCrossSurfaceInterop:
             action="set",
             policy={"rules": [{"tool_name": "ha_call_service"}], "version": 0},
         )
-        got = await DevTools(MagicMock()).ha_dev_manage_settings(action="get_policy")
+        got = await DevTools(MagicMock()).ha_dev_manage_mcp_server(action="get_policy")
         assert got["data"]["policy"]["rules"][0]["tool_name"] == "ha_call_service"
 
     async def test_concurrent_writes_serialize_without_corruption(self):
@@ -489,7 +489,7 @@ class TestCrossSurfaceInterop:
         dev = DevTools(MagicMock())
         new = SecurityPolicyTools(MagicMock(), None)
         results = await asyncio.gather(
-            dev.ha_dev_manage_settings(
+            dev.ha_dev_manage_mcp_server(
                 action="set_policy", policy={"rules": [{"tool_name": "ha_restart"}]}
             ),
             new.ha_manage_security_policy(

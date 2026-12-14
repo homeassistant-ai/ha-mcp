@@ -1231,7 +1231,7 @@ component requires an administrator's token, so it is not affected.
 
 Approving happens in the Tool Security Policies tab by default. Answering
 from an automation is possible too, behind a switch and a PIN; see the next
-question. (`ha_dev_manage_server` can also decide a pending request, but only
+question. (`ha_dev_manage_mcp_server` can also decide a pending request, but only
 where two separate settings are both on: developer mode, and
 `dev_tools_security_policy_access`. That is a testing tool and it says so.)
 

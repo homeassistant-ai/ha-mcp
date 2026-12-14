@@ -40,7 +40,7 @@ from ._registered_tools import all_registered_tools
 _EXCLUSIVE_KEYWORDS = tuple(exclusive for exclusive, *_ in llm_api.EXCLUSIVE_BOUNDS)
 
 # Registered only while dev mode is on; the walk must reach them too.
-_DEV_TOOLS = ("ha_dev_manage_server", "ha_dev_manage_settings")
+_DEV_TOOLS = ("ha_dev_manage_mcp_server",)
 
 
 @pytest.fixture

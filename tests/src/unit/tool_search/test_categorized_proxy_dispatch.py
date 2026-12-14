@@ -639,7 +639,7 @@ class TestRebuildCategoryCache:
     ("name", "admitted"),
     [
         ("ha_manage_backup", True),
-        ("ha_dev_manage_server", True),
+        ("ha_dev_manage_mcp_server", True),
         ("ha_config_set_automation", False),
         ("ha_manager", False),
     ],
