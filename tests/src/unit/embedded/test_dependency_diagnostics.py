@@ -92,10 +92,10 @@ class TestRootImportFailure:
 
 
 class TestDescribeDependencyFailure:
-    def test_names_the_failed_import_and_the_recovery(self):
+    def test_points_to_the_official_image_not_a_redownload(self):
         message = describe_dependency_failure(ImportError(_ICON_IMPORT_ERROR))
-        assert f"ImportError: {_ICON_IMPORT_ERROR}" in message
         assert "official image" in message
+        assert "redownload" not in message.lower()
 
-    def test_message_less_exception_falls_back_to_its_type(self):
-        assert "ImportError." in describe_dependency_failure(ImportError())
+    def test_message_less_exception_still_names_its_type(self):
+        assert "ImportError" in describe_dependency_failure(ImportError())

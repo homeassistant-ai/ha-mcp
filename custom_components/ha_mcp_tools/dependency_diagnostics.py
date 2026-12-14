@@ -1,11 +1,12 @@
 """Name the real import error behind an embedded-server start failure (issue #2239).
 
-The server's own dependencies are private to the bundle; what it shares with
-Core (packages Core pins exactly, plus the boundaries the bundle names) is
-Core's own runtime. When an import still fails inside the server, the outermost
-message can be a library's fallback hint ("FastMCP server support is not
-installed") that names the one thing that is not wrong, so the repair shows the
-deepest ``ImportError`` instead.
+The server's own dependencies are private to the bundle. What it shares with
+Core is Core's own runtime: the packages Core pins exactly, the boundaries
+``scripts/bundle_component.py`` lists, and what those load from Core's
+site-packages (idna, under httpx). When an import still fails inside the
+server, the outermost message can be a library's fallback hint ("FastMCP server
+support is not installed") that names the one thing that is not wrong, so the
+repair shows the deepest ``ImportError`` instead.
 """
 
 from __future__ import annotations

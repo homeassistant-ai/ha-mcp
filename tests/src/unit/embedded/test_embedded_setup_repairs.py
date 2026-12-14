@@ -7,6 +7,7 @@ registration (this component's own collaborators) are replaced.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -222,6 +223,30 @@ asyncio.run(check())
         assert issue is not None
         assert issue.is_fixable is False
         assert issue.translation_placeholders == {"detail": "No module named 'jsonref'"}
+
+    async def test_a_failed_home_assistant_import_is_not_answered_with_a_redownload(
+        self, hass: HomeAssistant, collaborators: _Collaborators
+    ) -> None:
+        """A package Home Assistant supplies failed to import; redownloading
+        HA-MCP cannot bring it back."""
+        entry = add_server_entry(hass)
+        detail = "The underlying failure is: ModuleNotFoundError: pydantic_core."
+        collaborators.start.side_effect = esetup.EmbeddedServerError(
+            detail, kind="dependency"
+        )
+
+        await esetup.async_bring_up_server(hass, entry)
+
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PACKAGE_FAILED)
+        assert issue and issue.translation_key and issue.translation_placeholders
+        catalog = json.loads(
+            Path(esetup.__file__).with_name("strings.json").read_text(encoding="utf-8")
+        )
+        text = catalog["issues"][issue.translation_key]["description"].format(
+            **issue.translation_placeholders
+        )
+        assert detail in text
+        assert "redownload" not in text.lower()
 
     async def test_start_failure_files_start_issue(
         self, hass: HomeAssistant, collaborators: _Collaborators

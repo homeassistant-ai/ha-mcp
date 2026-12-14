@@ -256,7 +256,7 @@ class ImportHook(importlib.abc.MetaPathFinder):
 
 @pytest.fixture
 def import_hook(
-    embedded_server_env: list[str], monkeypatch: pytest.MonkeyPatch
+    embedded_server_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[ImportHook]:
     """An ``ImportHook`` in front of every other import finder."""
     # Model a fresh Core process for the worker imports selected by this fixture.

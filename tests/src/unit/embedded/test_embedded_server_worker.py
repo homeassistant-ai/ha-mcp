@@ -77,8 +77,8 @@ async def test_a_started_server_listens_until_it_is_stopped(
 async def test_a_shared_package_updated_on_disk_under_core_still_serves(
     hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Another integration's install moved idna on disk under a running Core,
-    and the server refused to start until Home Assistant restarted again."""
+    """Another integration's install moved idna on disk under a running Core:
+    the server must still start, without asking for another restart."""
     import idna
 
     loaded = idna.__version__

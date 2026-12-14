@@ -34,7 +34,9 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "custom_components/ha_mcp_tools/bundle"
 IMAGE_PINS = ROOT / "scripts/component-image-pins.json"
-EMBEDDED_PROFILE = runpy.run_path(str(BUNDLE.parent / "bundle_requirements.py"))
+EMBEDDED_PROFILE = runpy.run_path(
+    str(Path(__file__).with_name("bundle_requirements.py"))
+)
 # Kept by the boundary probes in tests/src/unit/test_component_shared_boundaries.py.
 SHARED_BOUNDARIES = {"typing-extensions", "certifi", "pydantic-core"}
 
