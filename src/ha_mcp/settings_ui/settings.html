@@ -470,9 +470,15 @@
         <div class="feature-help" data-i18n-html="policies.global.event_decisions.help">
           Off by default. While on, an <code>ha_mcp_approval_response</code>
           event carrying a pending request's token, a decision and the PIN
-          below decides that request — so your own notification automation
-          can approve it from a phone. Needs a PIN before it can be switched
-          on.
+          below decides that request — so your own automation can approve it
+          from a phone. Every held request is announced as
+          <code>ha_mcp_approval_requested</code> with its tool, arguments,
+          expiry and token, so that automation can send a Companion app
+          notification with Approve and Deny buttons; the FAQ has a
+          ready-made example. Needs a PIN before it can be switched on.
+        </div>
+        <div class="feature-help">
+          <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/FAQ.md#approving-or-denying-from-a-notification-instead-of-the-settings-tab" target="_blank" rel="noopener noreferrer" data-i18n="policies.global.event_decisions.faq_link">Notification recipe in the FAQ</a>
         </div>
       </div>
       <div class="feature-control">
