@@ -1,9 +1,10 @@
-"""Refresh the component's private server wheel and locked Linux runtime.
+"""Refresh the component's private server wheel, locked Linux runtime and linkedom.
 
 Run from a checkout with the skills submodule initialized. The source wheel
 uses the same build backend and package data as the standalone distribution.
-Third-party wheel filenames and digests come exclusively from uv.lock. Git
-holds none of the wheels or archives: a release ships them in its ZIP.
+Third-party wheel filenames and digests come exclusively from uv.lock, and
+linkedom's release and integrity from ``bundle/linkedom.json``. Git holds none
+of the wheels, archives or ``linkedom.js``: a release ships them in its ZIP.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ IMAGE_PINS = ROOT / "scripts/component-image-pins.json"
 EMBEDDED_PROFILE = runpy.run_path(
     str(Path(__file__).with_name("bundle_requirements.py"))
 )
+LINKEDOM = runpy.run_path(str(ROOT / "custom_components/ha_mcp_tools/linkedom.py"))
+NPM_LINKEDOM = "https://registry.npmjs.org/linkedom"
 # Kept by the boundary probes in tests/src/unit/test_component_shared_boundaries.py.
 SHARED_BOUNDARIES = {"typing-extensions", "certifi", "pydantic-core"}
 
@@ -240,6 +243,52 @@ def fetch_wheels(
             old.unlink()
 
 
+def refresh_linkedom(
+    *, check: bool, fetch: bool, attempts: int = 3, pause: float = 5.0
+) -> None:
+    """Keep ``bundle/linkedom.json``'s integrity the registry's for its pinned
+    version, and with ``fetch`` that release in ``bundle/linkedom.js``.
+
+    A refresh reads the integrity from the npm registry, so a version bump
+    needs only this script. ``check`` writes no pin: one whose integrity is
+    not its version's fails when ``fetch`` downloads the release.
+    ``linkedom.js`` starts with the release it was made from and is
+    downloaded again only when the pin names another.
+    """
+    pin_file = BUNDLE / "linkedom.json"
+    pin = json.loads(pin_file.read_text(encoding="utf-8"))
+    version = pin.get("version")
+    if not isinstance(version, str) or not isinstance(pin.get("integrity"), str):
+        raise SystemExit("bundle/linkedom.json needs a version and an integrity")
+    if not check:
+        metadata = json.loads(
+            _download(f"{NPM_LINKEDOM}/{version}", attempts=attempts, pause=pause)
+        )
+        pin = {"version": version, "integrity": metadata["dist"]["integrity"]}
+        pin_file.write_text(
+            json.dumps(pin, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+    if not fetch:
+        return
+    script = BUNDLE / "linkedom.js"
+    if script.is_file():
+        with script.open(encoding="utf-8") as existing:
+            if existing.readline() == LINKEDOM["header"](version, pin["integrity"]):
+                return
+    tarball = _download(
+        f"{NPM_LINKEDOM}/-/linkedom-{version}.tgz", attempts=attempts, pause=pause
+    )
+    try:
+        dom = LINKEDOM["dom_script"](tarball, version, pin["integrity"])
+    except ValueError as exc:
+        if check:
+            raise SystemExit(
+                f"Stale bundle/linkedom.json ({exc}); regenerate the component bundle"
+            ) from exc
+        raise
+    script.write_text(dom, encoding="utf-8", newline="\n")
+
+
 def server_source() -> str:
     """Git's tree id of ``src/ha_mcp`` as checked out, uncommitted changes included.
 
@@ -308,7 +357,14 @@ def write_release_zip(target: Path) -> None:
     """
     component = BUNDLE.parent
     inventory = json.loads((BUNDLE / "wheels.json").read_text(encoding="utf-8"))
-    expected = {"wheels.json", "server.whl", "private-imports.zip", *inventory}
+    expected = {
+        "wheels.json",
+        "server.whl",
+        "private-imports.zip",
+        "linkedom.json",
+        "linkedom.js",
+        *inventory,
+    }
     found = {
         path.relative_to(BUNDLE).as_posix()
         for path in BUNDLE.rglob("*")
@@ -343,7 +399,7 @@ def main() -> None:
     parser.add_argument(
         "--wheels",
         action="store_true",
-        help="Download the inventory's wheels into the component",
+        help="Download the inventory's wheels and linkedom into the component",
     )
     parser.add_argument(
         "--inspect-image",
@@ -363,11 +419,11 @@ def main() -> None:
     )
     args = parser.parse_args()
     # Building the archives reads the wheels, so it fetches them too.
+    fetch = args.wheels or bool(args.archives)
     refresh_dependencies(
-        check=args.check,
-        inspect_image=args.inspect_image,
-        fetch=args.wheels or bool(args.archives),
+        check=args.check, inspect_image=args.inspect_image, fetch=fetch
     )
+    refresh_linkedom(check=args.check, fetch=fetch)
     if args.archives:
         build_archives(verify=args.archives == "verify")
     if args.zip:

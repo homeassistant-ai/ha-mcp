@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import time
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -105,3 +106,54 @@ async def async_ensure_runtime(hass: Any) -> bool:
             exc_info=True,
         )
         return False
+
+
+class JsRuntime:
+    """One QuickJS function and its context, used only on the thread that
+    created them (the dashboard page and each describe sandbox)."""
+
+    def __init__(self, name: str, source: str) -> None:
+        import quickjs
+
+        self.engine = quickjs.Function(name, source, own_executor=True)
+
+    def close(self) -> None:
+        """Dispose native objects on their creating thread."""
+        self.engine._threadpool.submit(self._dispose).result()
+        self.engine._threadpool.shutdown(wait=True)
+
+    def _dispose(self) -> None:
+        del self.engine._f
+        del self.engine._context
+
+    def _js(self, *args: Any) -> Any:
+        # run_gc=False skips Context.gc() (gc.collect() and JS_RunGC() under the GIL) (#2744).
+        return self.engine(*args, run_gc=False)
+
+    def _context_call(self, method: str, *args: Any) -> Any:
+        # The tested quickjs-ng wrapper dispatches Function calls, but its context methods
+        # run on the caller. Use the SAME executor that created its runtime.
+        target = self.engine._context if method == "module" else self.engine
+        return self.engine._threadpool.submit(getattr(target, method), *args).result()
+
+    def _settle_step(self) -> None:
+        """Called before each step of ``_settle``; a subclass may bound it."""
+
+    def _settle(
+        self, seconds: float, jobs: int, timer_rounds: int | None = None
+    ) -> None:
+        """Run the queued promises, then the timers (the source's ``pump`` op),
+        until none are left, ``seconds`` pass, ``jobs`` promises ran or the
+        timers were run ``timer_rounds`` times."""
+        deadline = time.monotonic() + seconds
+        ran = rounds = 0
+        while ran < jobs and time.monotonic() < deadline:
+            self._settle_step()
+            if self._context_call("execute_pending_job"):
+                ran += 1
+                continue
+            if timer_rounds is not None and rounds >= timer_rounds:
+                return
+            if not self._js("pump", None).get("value"):
+                return
+            rounds += 1

@@ -106,4 +106,5 @@ node_modules/
 custom_components/ha_mcp_tools/bundle/*/
 custom_components/ha_mcp_tools/bundle/server.whl
 custom_components/ha_mcp_tools/bundle/private-imports.zip
+custom_components/ha_mcp_tools/bundle/linkedom.js
 /ha_mcp_tools.zip

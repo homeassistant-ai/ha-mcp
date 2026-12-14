@@ -243,12 +243,13 @@ class TestMirrorSyncShape:
         git("clone", "-q", f"file://{remote}", str(clone))
         git("commit", "-q", "--allow-empty", "-m", "previous", cwd=clone)
         git("push", "-q", "origin", "main", cwd=clone)
-        # As git holds it: the wheels and the two archives are built, not committed.
+        # As git holds it: the wheels, linkedom.js and the two archives are built,
+        # not committed.
         shutil.copytree(
             _COMPONENT,
             src / "custom_components" / "ha_mcp_tools",
             ignore=shutil.ignore_patterns(
-                "*.whl", "private-imports.zip", "__pycache__"
+                "*.whl", "private-imports.zip", "linkedom.js", "__pycache__"
             ),
         )
         for name in ("hacs.json", "LICENSE"):
@@ -313,7 +314,7 @@ class TestMirrorSyncShape:
         for ref in ("main", "v99.0.0-dev.7"):
             assert git(
                 "ls-tree", "-r", "--name-only", ref, "--", bundle, cwd=remote
-            ) == (f"{bundle}/wheels.json")
+            ) == (f"{bundle}/linkedom.json\n{bundle}/wheels.json")
         stamped = git(
             "show", "v99.0.0-dev.7:custom_components/ha_mcp_tools/const.py", cwd=remote
         )

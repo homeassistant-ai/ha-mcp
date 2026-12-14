@@ -160,6 +160,17 @@ The scheduled compatibility workflow boots the released and master components
 on both the stable and beta images and checks every preinstalled distribution
 against its version before Core loaded the integration.
 
+The dashboard card checks run on linkedom, an npm package the bundle carries
+too. `bundle/linkedom.json` pins its version and the registry's integrity
+hash. Whenever the script fetches the wheels, it also downloads that release,
+checks it against the hash and writes `bundle/linkedom.js`, which git ignores
+and the release ZIP ships. The component only reads that file and never
+downloads linkedom; without it (a checkout whose bundle was not built), card
+checks are unavailable and say so. A version bump changes only the pinned
+version: the script without `--check` takes that release's integrity from the
+registry, and with `--check` it fails a pin whose integrity is not its
+version's.
+
 The `hacs.json` minimum is the oldest Core that HA-MCP installs and runs on, not
 a supported or tested version. Support follows the
 [repository's Home Assistant version policy](../../AGENTS.md#testing-and-verification):
