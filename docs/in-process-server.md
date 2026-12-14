@@ -506,6 +506,16 @@ Marketplace, then restart Home Assistant.
 integration code at startup. After the Marketplace or a manual copy delivers a
 new version, **restart Home Assistant** for the update to take effect.
 
+**Claude Code cannot sign in with `ha_auth` over `http://`.** Claude Code
+sends the sign-in's token request only over HTTPS, or over plain HTTP to
+`localhost` or `127.0.0.1`, so a plain `http://` webhook URL on a LAN IP or
+hostname fails after you log in. To keep Home Assistant sign-in on a LAN
+without HTTPS, forward a local port to Home Assistant on the machine running
+Claude Code, for example `socat TCP-LISTEN:8123,bind=127.0.0.1,reuseaddr,fork
+TCP:<ha-ip>:8123` (macOS: `brew install socat`) or an `ssh -L` tunnel, and
+connect to `http://127.0.0.1:8123/api/webhook/<id>`. Keep the forward running:
+token refreshes use it too. Otherwise choose **Secret webhook URL**.
+
 **Reporting a problem without a working connection.** `ha_report_issue` needs a
 working MCP session. Without one, open the **HA-MCP integration**
 page, open the **⋮** menu of either entry and choose **Download
