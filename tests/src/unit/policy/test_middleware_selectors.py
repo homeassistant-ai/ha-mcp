@@ -45,6 +45,24 @@ async def test_remembered_approval_never_bypasses_dynamic_bulk_selector() -> Non
     call_next.assert_not_awaited()
 
 
+TARGET_ARGS = {"domain": "lock", "service": "unlock", "target": {"area_id": "entry"}}
+
+
+async def test_remembered_approval_never_bypasses_a_scope_target() -> None:
+    """An area's entities can change between calls like a selector's."""
+    policy = Policy(rules=[Rule(tool_name="ha_call_service", remember_minutes=5)])
+    queue = ApprovalQueue()
+    queue.remember("ha_call_service", compute_args_hash(TARGET_ARGS), minutes=5)
+    call_next = AsyncMock()
+
+    with pytest.raises(ToolError):
+        await gate(policy, queue).on_call_tool(
+            tool_call("ha_call_service", TARGET_ARGS), call_next
+        )
+
+    call_next.assert_not_awaited()
+
+
 async def test_remembered_approval_never_covers_a_scene_device_capture() -> None:
     """A device's entities can change between calls just like a selector's."""
     scenes = Policy(rules=[Rule(tool_name="ha_config_set_scene", remember_minutes=5)])

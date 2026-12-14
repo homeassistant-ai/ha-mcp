@@ -23,6 +23,7 @@ from ..tool_dispatch import CALL_PROXY_META_TOOLS, is_approval_management_call
 from ..tools.helpers import raise_tool_error, safe_progress
 from .approval_queue import ApprovalQueue, PendingApproval, compute_args_hash
 from .evaluator import (
+    FOLDED_TOOLS,
     Verdict,
     evaluate,
     find_matching_rule,
@@ -60,7 +61,12 @@ async def _declared_arguments(
     if policy.rule_effect != "require_approval":
         return None  # only a require-approval list reads it
     ctx = getattr(context, "fastmcp_context", None)
-    if ctx is None or not any(rule.tool_name == name for rule in policy.rules):
+    # A rule left on a folded tool (``FOLDED_TOOLS``) is read against this call
+    # too, so its undeclared arguments have to be known here as well.
+    if ctx is None or not any(
+        rule.tool_name == name or FOLDED_TOOLS.get(rule.tool_name) == name
+        for rule in policy.rules
+    ):
         return None
     try:
         tool = await ctx.fastmcp.get_tool(name)

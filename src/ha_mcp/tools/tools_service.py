@@ -1952,6 +1952,10 @@ class ServiceTools(EventCallMixin):
         specific area/floor, or add ``exclude_entity_ids``) and retry. Set
         ``dry_run`` to preview the resolved set without changing state.
         """
+        # The same guard ha_call_service carries, which now runs these writes
+        # too: the catalog hides this tool in Read Only Mode, but a direct
+        # dispatch must never reach Core's services either.
+        require_write_access("ha_bulk_control")
         if operations is None and selector is None:
             raise_tool_error(
                 create_validation_error(
