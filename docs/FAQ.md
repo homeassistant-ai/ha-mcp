@@ -1333,7 +1333,9 @@ automation's configuration and from its traces, which record the event it
 fired. With the PIN, an agent can fire `ha_mcp_approval_response` itself. To
 keep it from doing that, add rules on the **Tool Security Policies** tab
 that make those calls ask you first, set up for your own script and
-automation:
+automation. These are for the default approval mode, *Require approval for
+matching calls*. In an allow list a matching rule lets the call run without
+asking, so there leave these calls out of every rule instead:
 
 - `ha_call_event` when `event_type` equals `ha_mcp_approval_response`;
 - `ha_config_get_automation` when `entity_id` is one of the automation's
@@ -1344,7 +1346,9 @@ automation:
 - `ha_get_automation_traces`, as three conditions: `entity_id` is one of
   those four, `item_id` is one of the two IDs, and `context_id` is present.
   The tool also finds a trace by `domain` and `item_id`, or by the context
-  of its run, so a rule on `entity_id` alone leaves those open.
+  of its run, so a rule on `entity_id` alone leaves those open;
+- `ha_call_service` when `ws_command` is present, since a raw WebSocket
+  command such as `trace/get` reads the same traces.
 
 A rule covers only the tool it names, so another tool that can fire an event
 or read a configuration is not covered by it (see the note above the rules
