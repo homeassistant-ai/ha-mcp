@@ -783,8 +783,6 @@ REQUIRED_CAPABILITIES = frozenset(
         "entity_lookup",
         "entity_lookup_loaded",
         "entity_restore",
-        "exposure",
-        "exposure_full_name",
         "fault_log",
         "flow_outline",
         "flow_step",

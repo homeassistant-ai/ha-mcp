@@ -1,7 +1,7 @@
 """ha_get_entity over the ha_mcp_tools component, on a real ``hass``.
 
-The component's ``entity_enrich`` and ``exposure`` commands answer here from
-the same ``hass`` as Core's own registry commands.
+The component's ``entity_enrich`` command answers here from the same ``hass``
+as Core's own registry and exposure commands.
 """
 
 from typing import Any
@@ -19,8 +19,8 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.ha_mcp_tools import websocket_api
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
-from ha_mcp.tools.entity_exposure import WS_EXPOSURE
-from ha_mcp.tools.tools_entities import WS_ENTITY_ENRICH, EntityTools
+from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
+from ha_mcp.tools.tools_entities import EntityTools
 
 from .._component_frames import older_component
 from .._tool_errors import rejected_call_body
@@ -145,6 +145,21 @@ async def test_a_call_that_finds_no_row_gets_no_warning(
     assert "warnings" not in result
 
 
+async def test_a_listing_of_nothing_does_not_ask_the_component(
+    monkeypatch: pytest.MonkeyPatch, tools: EntityTools
+) -> None:
+    def unreadable(*_: Any) -> None:
+        raise HomeAssistantError("Info unreadable")
+
+    monkeypatch.setattr(websocket_api, "do_info", unreadable)
+
+    result = await tools.ha_get_entity()
+
+    assert (result["exposed_entities"], result["count"]) == ({}, 0)
+    assert "entity_info" not in result
+    assert "warnings" not in result
+
+
 async def test_a_component_too_old_for_the_enrichment_is_refused(
     monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str
 ) -> None:
@@ -159,16 +174,23 @@ async def test_a_component_too_old_for_the_enrichment_is_refused(
 async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_failed(
     hass: HomeAssistant, tools: EntityTools, power: str
 ) -> None:
+    core_exposed.async_expose_entity(hass, "conversation", power, True)
     # Core answers unknown_command for a command nothing registers.
     hass.data[core_websocket_api.DOMAIN].pop(WS_ENTITY_ENRICH)
 
-    result = await tools.ha_get_entity(entity_id=power)
+    row = await tools.ha_get_entity(entity_id=power)
+    listing = await tools.ha_get_entity()
 
-    assert "area" not in result["entity_entry"]
-    assert result["warnings"] == [
-        f"The ha_mcp_tools component is outdated or failed its command, so "
-        f"{_WITHOUT_ENRICHMENT}. Update it " + COMPONENT_VIA_MARKETPLACE
-    ]
+    assert "area" not in row["entity_entry"]
+    assert "entity_info" not in listing
+    for result, without in (
+        (row, _WITHOUT_ENRICHMENT),
+        (listing, _WITHOUT_ENTITY_INFO),
+    ):
+        assert result["warnings"] == [
+            f"The ha_mcp_tools component is outdated or failed its command, so "
+            f"{without}. Update it " + COMPONENT_VIA_MARKETPLACE
+        ]
 
 
 async def test_a_unique_id_shared_by_two_platforms_enriches_both_rows(
@@ -190,21 +212,6 @@ async def test_a_unique_id_shared_by_two_platforms_enriches_both_rows(
     }
     assert full_names == {power: "Power strip Power", other: "Draw"}
     assert "warnings" not in result
-
-
-@pytest.mark.legacy_component_fallback
-async def test_an_advertised_exposure_command_core_does_not_know_says_the_read_failed(
-    hass: HomeAssistant, tools: EntityTools
-) -> None:
-    hass.data[core_websocket_api.DOMAIN].pop(WS_EXPOSURE)
-
-    result = await tools.ha_get_entity()
-
-    assert "entity_info" not in result
-    assert result["warnings"] == [
-        f"The ha_mcp_tools component is outdated or failed its command, so "
-        f"{_WITHOUT_ENTITY_INFO}. Update it " + COMPONENT_VIA_MARKETPLACE
-    ]
 
 
 async def test_a_component_that_refuses_the_caller_is_not_called_missing(
@@ -230,17 +237,6 @@ async def test_a_component_that_refuses_the_caller_is_not_called_missing(
     assert warning.endswith(f"), so {_WITHOUT_ENRICHMENT}.")
 
 
-async def test_a_listing_the_component_serves_names_its_entities_without_warning(
-    hass: HomeAssistant, tools: EntityTools, power: str
-) -> None:
-    core_exposed.async_expose_entity(hass, "conversation", power, True)
-
-    result = await tools.ha_get_entity()
-
-    assert set(result["entity_info"]) == {power}
-    assert "warnings" not in result
-
-
 async def test_without_a_component_the_listing_says_to_install_it(
     hass: HomeAssistant, core_client: HomeAssistantClient, power: str
 ) -> None:
@@ -257,20 +253,15 @@ async def test_without_a_component_the_listing_says_to_install_it(
     ]
 
 
-async def test_a_component_too_old_for_the_listing_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools
-) -> None:
-    older_component(monkeypatch, "exposure")
-
-    body = await rejected_call_body(tools.ha_get_entity())
-
-    assert body["error"]["code"] == "COMPONENT_OUTDATED"
-
-
 @pytest.mark.legacy_component_fallback
 async def test_a_listing_whose_component_probe_fails_says_it_could_not_ask(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    tools: EntityTools,
+    power: str,
 ) -> None:
+    core_exposed.async_expose_entity(hass, "conversation", power, True)
+
     def unreadable(*_: Any) -> None:
         raise HomeAssistantError("Info unreadable")
 

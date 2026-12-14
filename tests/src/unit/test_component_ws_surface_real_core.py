@@ -59,7 +59,6 @@ _GATED_COMMANDS: dict[str, dict[str, Any]] = {
     c.WS_DEVICE_LIST: {},
     c.WS_ENTITY_ENRICH: {"entity_ids": []},
     c.WS_ENTITY_ALIASES: {"entity_ids": []},
-    c.WS_EXPOSURE: {},
     c.WS_CONFIG_ENTRIES: {},
     c.WS_REGISTRY_LOOKUP: {"entity_ids": ["light.x"]},
     c.WS_SYSTEM_SNAPSHOT: {},
@@ -198,10 +197,8 @@ async def test_an_admin_gets_a_result_from_every_command(
     command: str,
     params: dict[str, Any],
 ) -> None:
-    # Every install has Core's homeassistant integration, whose exposed-entities
-    # store the exposure read uses, and its config integration, whose registry
-    # commands the registry_fields read names the fields of.
-    assert await async_setup_component(hass, "homeassistant", {})
+    # Every install has Core's config integration, whose registry commands the
+    # registry_fields read names the fields of.
     assert await async_setup_component(hass, "config", {})
     result = await ws_result(component_ws, command, **params)
 

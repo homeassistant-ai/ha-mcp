@@ -69,7 +69,6 @@ __all__ = [
     "WS_ENTITY_ALIASES",
     "WS_ENTITY_ENRICH",
     "WS_ENTITY_LOOKUP",
-    "WS_EXPOSURE",
     "WS_HELPERS_LIST",
     "WS_INFO",
     "WS_LOGBOOK_EVENTS",
@@ -102,7 +101,6 @@ WS_DEVICE_GET = f"{WS_API_PREFIX}/device_get"
 WS_DEVICE_LIST = f"{WS_API_PREFIX}/device_list"
 WS_ENTITY_ENRICH = f"{WS_API_PREFIX}/entity_enrich"
 WS_ENTITY_ALIASES = f"{WS_API_PREFIX}/entity_aliases"
-WS_EXPOSURE = f"{WS_API_PREFIX}/exposure"
 WS_CONFIG_ENTRIES = f"{WS_API_PREFIX}/config_entries"
 WS_REGISTRY_LOOKUP = f"{WS_API_PREFIX}/registry_lookup"
 WS_SYSTEM_SNAPSHOT = f"{WS_API_PREFIX}/system_snapshot"
@@ -174,13 +172,9 @@ CAPABILITIES: list[str] = [
     # A flag on entity_enrich: each entity carries ``full_name``, the name Core
     # composes, as the overview's ``full_name``.
     "entity_enrich_full_name",
-    # A flag on entity_enrich: each entity carries ``has_entity_name``, and
-    # ``labels`` names its own labels only.
+    # A flag on entity_enrich: each entity carries ``has_entity_name`` and its
+    # state's ``friendly_name``, and ``labels`` names its own labels only.
     "entity_enrich_has_entity_name",
-    "exposure",
-    # A flag on exposure: each ``entity_info`` row carries ``full_name``, the
-    # name Core composes, as entity_enrich does.
-    "exposure_full_name",
     "config_entries",
     # A flag on config_entries: gates its opt-in ``include_subentry_data``, the
     # scrubbed subentry ``data`` the server's config_subentry backups capture.

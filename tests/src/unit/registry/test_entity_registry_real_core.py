@@ -338,7 +338,8 @@ async def test_unique_id_reads_the_list_then_the_entry(
     assert entry["entity_id"] == unique_ids["other"]
     assert entry["unique_id"] == "abc123"
     assert entry["platform"] == "hue"
-    assert sent_types(sent) == [
+    core_reads = [t for t in sent_types(sent) if not t.startswith("ha_mcp_tools/")]
+    assert core_reads == [
         "config/entity_registry/list",
         "config/entity_registry/get_entries",
     ]

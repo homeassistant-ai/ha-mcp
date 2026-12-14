@@ -24,7 +24,6 @@ from .constants import (
     WS_ENTITY_ALIASES,
     WS_ENTITY_ENRICH,
     WS_ENTITY_LOOKUP,
-    WS_EXPOSURE,
     WS_HELPERS_LIST,
     WS_INFO,
     WS_LOGBOOK_EVENTS,
@@ -202,13 +201,6 @@ def _entity_aliases_schema() -> dict[Any, Any]:
     return {
         vol.Required("type"): WS_ENTITY_ALIASES,
         vol.Required("entity_ids"): [str],
-    }
-
-
-def _exposure_schema() -> dict[Any, Any]:
-    return {
-        vol.Required("type"): WS_EXPOSURE,
-        vol.Optional("entity_id"): vol.Any(str, None),
     }
 
 

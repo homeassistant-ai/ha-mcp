@@ -76,30 +76,16 @@ the info handshake carries no capability entry:
   component path.
 * ``ha_mcp_tools/entity_enrich`` — the names behind an entity's ids and its
   ``has_entity_name``, for a set of entity_ids (``{entities: {id: {area, floor,
-  labels, aliases, full_name, has_entity_name}}}``). ``full_name`` is the
+  labels, full_name, has_entity_name, friendly_name}}}``). ``full_name`` is the
   composed name the overview serves as ``full_name`` (search's ``name`` falls
   back to friendly_name where it is None). Lets ``ha_get_entity`` add the
   resolved-name enrichment fields the raw registry entry lacks (it carries
   ``area_id`` / label *ids*, not resolved names) without the caller fanning out
   its own area/floor/label registry reads. Registry-only entities (no state) are
-  enriched too — the names come from the registry, not the state machine.
+  enriched too; only ``friendly_name`` comes from the state.
 * ``ha_mcp_tools/entity_aliases`` — Core's own names for a set of entity_ids
   (``er.async_get_entity_aliases``), which the statistics listing's query
   matches.
-* ``ha_mcp_tools/exposure`` — voice-assistant exposure with names/areas attached.
-  List mode mirrors core's ``ws_list_exposed_entities`` (``{exposed_entities:
-  {id: {assistant: True}}}`` — the same entries as ``homeassistant/expose_entity/
-  list``); single-entity mode reads core's module-level
-  ``async_get_entity_settings``. Both add a sibling ``entity_info`` map naming
-  each id: area/floor/own label names as in entity_enrich, the composed
-  ``full_name``, ``domain``, and the live friendly_name/state, so the server no
-  longer needs a second search + manual correlation to name an exposed entity.
-  Three parity guardrails hold: only ``should_expose``-true assistants are
-  reported (the raw helper is not pre-filtered like the legacy shape);
-  core's ``HomeAssistantError("Unknown entity")`` on a junk id degrades to the
-  not-exposed default (the legacy path never raises on junk); and a missing
-  ``hass.states.get(id)`` omits the live-state fields (friendly_name/state) rather
-  than crashing.
 * ``ha_mcp_tools/dashboards`` — Lovelace dashboards read in-process, four modes.
   ``list`` returns each dashboard's ``LovelaceConfig.config`` as Core's
   ``lovelace/dashboards/list`` sends it, with an additive per-row ``mode`` so the
@@ -429,7 +415,6 @@ from .lookups import (
     _do_entity_aliases,
     _do_entity_enrich,
     _do_entity_lookup,
-    _do_exposure,
     _do_registry_lookup,
     do_device_get,
 )
@@ -449,7 +434,6 @@ from .schemas import (
     _entity_aliases_schema,
     _entity_enrich_schema,
     _entity_lookup_schema,
-    _exposure_schema,
     _helpers_list_schema,
     _info_schema,
     _logbook_events_schema,
@@ -546,7 +530,6 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         (_device_list_schema(), _do_device_list, None),
         (_entity_enrich_schema(), _do_entity_enrich, None),
         (_entity_aliases_schema(), _do_entity_aliases, None),
-        (_exposure_schema(), _do_exposure, None),
         (_config_entries_schema(), _do_config_entries, _config_entries_prep),
         (_registry_lookup_schema(), _do_registry_lookup, None),
         (_system_snapshot_schema(), _do_system_snapshot, None),

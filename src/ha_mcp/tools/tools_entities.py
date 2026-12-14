@@ -15,11 +15,9 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
     _NO_ANSWER_ERRORS,
-    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantError,
 )
-from ..client.websocket_client import get_websocket_client
 from ..errors import (
     ErrorCode,
     create_entity_not_found_error,
@@ -28,15 +26,6 @@ from ..errors import (
 from ..utils.registry_update_lock import registry_update_locks
 from .auto_backup import back_up_entities, with_auto_backup
 from .coercion import JSON_STRING_COERCION
-from .component_advice import component_unasked_warning, component_unusable_warning
-from .component_api import (
-    ComponentDiscoveryError,
-    component_failed,
-    component_supports,
-    get_component_caps,
-    invalidate_caps,
-    is_unknown_command,
-)
 from .config_helpers.registry import (
     registry_refusal_hints,
     validate_registry_write_ids,
@@ -62,9 +51,9 @@ from .entity_param_parsing import (
     _parse_string_list_field,
 )
 from .entity_registry_reads import (
-    GET_ENTRIES_CHUNK_SIZE,
     NotInRegistry,
     _extract_ws_error,
+    read_enrichment,
     resolve_by_unique_id,
 )
 from .entity_registry_wide import (
@@ -96,10 +85,6 @@ from .tool_hints import read_only_hints, write_hints
 
 logger = logging.getLogger(__name__)
 
-# Named once so the routing helper and its tests stay in lockstep.
-WS_ENTITY_ENRICH = "ha_mcp_tools/entity_enrich"
-
-
 # Max entity IDs accepted by the bulk-removal path of ha_remove_entity. Mirrors
 # the cap the other bulk tools use (ha_get_state's _get_bulk_entity_states).
 _MAX_BULK_REMOVE = 100
@@ -115,45 +100,6 @@ _CLEAR_DEVICE_NAME_HINT = (
 )
 
 
-async def fetch_entity_enrichment_via_component(
-    client: Any, entity_ids: list[str]
-) -> dict[str, dict[str, Any]] | None:
-    """The component's ``ha_mcp_tools/entity_enrich`` map for the ids.
-
-    Returns ``{id: {area, floor, labels, aliases, full_name,
-    has_entity_name}}``. ``None``
-    when no component answers: the rows then stay as Core serves them. An
-    outdated or failing component is the tool's error (``component_failed``),
-    or ``None`` too with ``legacy_component_fallback`` on. The ids go in
-    ``GET_ENTRIES_CHUNK_SIZE`` chunks, so no frame passes the WebSocket cap.
-    """
-    caps = await get_component_caps(client)
-    if not component_supports(caps, "entity_enrich"):
-        return None
-    merged: dict[str, dict[str, Any]] = {}
-    try:
-        ws = await get_websocket_client(
-            url=client.base_url,
-            token=client.token,
-            verify_ssl=getattr(client, "verify_ssl", None),
-        )
-        for i in range(0, len(entity_ids), GET_ENTRIES_CHUNK_SIZE):
-            chunk = entity_ids[i : i + GET_ENTRIES_CHUNK_SIZE]
-            raw = await ws.send_command(WS_ENTITY_ENRICH, entity_ids=chunk)
-            result = raw.get("result")
-            entities = result.get("entities") if isinstance(result, dict) else None
-            if not isinstance(entities, dict):
-                component_failed(WS_ENTITY_ENRICH, "malformed result")
-                return None
-            merged.update(entities)
-    except (HomeAssistantCommandError, *_NO_ANSWER_ERRORS) as exc:
-        if is_unknown_command(exc):
-            invalidate_caps(client)
-        component_failed(WS_ENTITY_ENRICH, f"not answered: {exc!r}", exc)
-        return None
-    return merged
-
-
 def _merge_entity_enrichment(
     record: dict[str, Any], enrichment: dict[str, Any] | None
 ) -> None:
@@ -161,8 +107,7 @@ def _merge_entity_enrichment(
 
     Adds ``area`` / ``floor`` / ``label_names`` (NAMES; the base record carries
     ``area_id`` and label ids), ``full_name``, the name Home Assistant shows, and
-    ``has_entity_name``. ``aliases`` is not added: the base record has them, with
-    the null that stands for the entity's own name. A ``None`` / empty enrichment is a no-op.
+    ``has_entity_name``. A ``None`` / empty enrichment is a no-op.
     """
     if not enrichment:
         return
@@ -1466,35 +1411,26 @@ class EntityTools:
         """Get entity registry entries, or without an entity the registry settings and exposed entities.
 
         Returns each entry as Home Assistant's `config/entity_registry/get` /
-        `get_entries` sends it (a null alias is the entity's own name), plus the
-        enrichment keys below.
+        `get_entries` sends it, plus the enrichment keys below.
 
         RESOLVER MODE:
-        Pass unique_id to resolve it to its entity_id(s). Since the registry's
-        unique key is (domain, platform, unique_id), the same unique_id can match
-        multiple platforms — all matches are returned in entity_entries with a
-        `matches` count. Narrow with domain/platform.
+        Pass unique_id to resolve it to its entity_id(s). It can match several
+        entities — all are returned in entity_entries with a `matches` count.
+        Narrow with domain/platform.
 
-        When config_entry_id is non-null — e.g. for UI-created template / group /
-        utility_meter / derivative helpers — pass it to
-        ``ha_get_integration(entry_id=..., include_options=True)`` to read the
-        helper's current config (template body, group members, etc.) without
-        scanning a domain list.
+        When config_entry_id is non-null, pass it to
+        ``ha_get_integration(entry_id=..., include_options=True)`` to read that
+        entry's config, e.g. a helper's.
 
         Enrichment on an entity_id or unique_id lookup, served by the
-        ha_mcp_tools component (absent without it, and a warning says which
-        fields are missing and whether to install or update the component):
-        `full_name` (the name Home Assistant shows; null when it has none),
-        `has_entity_name` (Home Assistant's flag on the entry), `area` (the name of
-        the area Home Assistant places the entity in), `floor`, and
-        `label_names`, the names of the label ids in `labels`. The exposure
-        listing's `entity_info` gives these names under `labels`; ha_search's
-        `labels` also hold the names of the device's labels.
+        ha_mcp_tools component: `full_name` (the name Home Assistant shows; null
+        when it has none), `has_entity_name`, `area` (the name of the area Home
+        Assistant places the entity in), `floor`, and `label_names`, the names of
+        the label ids in `labels`.
 
         VOICE ASSISTANT EXPOSURE:
-        An entity with a registry entry keeps its exposure in the entry's
-        `options` (`options.<assistant>.should_expose`; absent while nothing is
-        stored); ha_set_entity(expose_to=...) sets it. An entity without a
+        An entry's stored exposure is in its `options`, per assistant;
+        ha_set_entity(expose_to=...) sets it. An entity without a
         registry entry that has a state, or is stored as exposed, returns
         `entity_entry: null` with `exposed_to` (the assistants Home Assistant has
         stored as exposed) and
@@ -1502,28 +1438,19 @@ class EntityTools:
         `unregistered_entities`.
 
         WITHOUT entity_id AND unique_id: returns the registry-wide state:
-        `settings` (Home Assistant's `config/entity_registry/settings/get`:
-        `entity_id_parts`, the name parts new entity IDs are built from, null
-        for Home Assistant's default) and `exposed_entities`, the entities
-        exposed to at least one voice assistant as Home Assistant's
-        `expose_entity/list` map, with `count` and a per-assistant `summary`
-        (an assistant with no exposed entity is left out). An entity missing
-        from that map is not stored as exposed: either it is stored as not
-        exposed, or nothing is stored yet and Home Assistant applies its own
-        default when an assistant first asks (it depends on the assistant's
-        expose-new-entities flag and on the entity). When the ha_mcp_tools component
-        answers, `entity_info` names each listed entity: full_name (as above), domain,
-        area, floor and labels (plus friendly_name and state when it has a state).
-        Without it there is no `entity_info`, and a warning says to install it.
+        `settings` (Home Assistant's `config/entity_registry/settings/get`) and
+        `exposed_entities` (its `homeassistant/expose_entity/list`), with `count`
+        and a per-assistant `summary`. The map holds stored exposure: an entity
+        missing from it may have nothing stored yet. `entity_info` gives each
+        listed entity the enrichment above, the label names under `labels`, and
+        its state's `friendly_name`, which can differ from `full_name` and is the
+        only name of an entity without a registry entry.
 
         RELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()
         for current state/attributes; ha_search() to find entities.
 
         EXAMPLES:
-        - Single entity: ha_get_entity("sensor.temperature")
-        - Multiple entities: ha_get_entity(["light.living_room", "switch.porch"])
         - Resolve a unique_id: ha_get_entity(unique_id="00:11:22:33", domain="sensor")
-        - Entities exposed to Alexa: ha_get_entity(exposed_to="cloud.alexa")
         - Registry settings and all exposed entities: ha_get_entity()
         """
         try:
@@ -1670,21 +1597,12 @@ class EntityTools:
         Returns a warning whenever the entries come without them: no component
         answered (install it), its command failed, or it could not be asked.
         """
-        found_ids = [e["entity_id"] for e in entity_entries]
-        if not found_ids:
-            return None
-        # Read before the fetch: an unknown_command there drops the cached caps.
-        # Strict, so a refused or failed probe is not taken for no component.
-        try:
-            caps = await get_component_caps(self._client, strict=True)
-        except ComponentDiscoveryError as exc:
-            return component_unasked_warning(exc, _WITHOUT_ENRICHMENT)
-        enriched = await fetch_entity_enrichment_via_component(self._client, found_ids)
-        if enriched is None:
-            return component_unusable_warning(caps, _WITHOUT_ENRICHMENT)
+        enriched, warning = await read_enrichment(
+            self._client, [e["entity_id"] for e in entity_entries], _WITHOUT_ENRICHMENT
+        )
         for entry in entity_entries:
             _merge_entity_enrichment(entry, enriched.get(entry["entity_id"]))
-        return None
+        return warning
 
     async def _bulk_remove_entities(self, entity_ids: list[str]) -> dict[str, Any]:
         """Validate the id list, back up each entity (auto-backup on), then
