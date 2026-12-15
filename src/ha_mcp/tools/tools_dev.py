@@ -749,7 +749,6 @@ class DevTools:
                     ],
                 )
             )
-        settings = await saved_settings(self._server)
         # Serialize the tool_config + policy read-modify-write against the web
         # save handlers and other set_tool calls via the shared asyncio lock
         # (held on the loop while the file I/O runs in the worker thread);
@@ -758,6 +757,8 @@ class DevTools:
         from ..utils.config_write_lock import get_config_write_lock, run_with_file_lock
 
         async with get_config_write_lock():
+            # Read under the lock: a save this one waited for may turn strict mode on.
+            settings = await saved_settings(self._server)
             return await asyncio.to_thread(
                 run_with_file_lock,
                 self._write_tool_all,

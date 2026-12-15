@@ -18,6 +18,7 @@ from ha_mcp.policy import persistence
 from ha_mcp.policy.model import Policy, Predicate, Rule
 from ha_mcp.policy.persistence import save_policy
 from ha_mcp.tools.tools_dev import DevTools
+from ha_mcp.utils.config_write_lock import get_config_write_lock
 from ha_mcp.utils.data_paths import get_data_dir
 
 from ._dev_tool_env import _isolated_env as _isolated_env
@@ -81,6 +82,28 @@ class TestToolState:
         self, served: DevTools
     ) -> None:
         """Strict best-practices mode is on by default."""
+        with pytest.raises(ToolError, match="strict best-practices"):
+            await served.ha_dev_manage_mcp_server(
+                action="set_tool", tool="ha_get_skill_guide", state="disabled"
+            )
+
+    async def test_strict_mode_saved_while_the_disable_waits_counts(
+        self, served: DevTools, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def save_strict_mode(on: bool) -> None:
+            (get_data_dir() / "feature_flags.json").write_text(
+                json.dumps({"enable_strict_mandatory_bps": on})
+            )
+
+        save_strict_mode(False)
+        lock = get_config_write_lock()
+        acquire = lock.acquire
+
+        async def wait_for_the_other_save() -> bool:
+            save_strict_mode(True)
+            return await acquire()
+
+        monkeypatch.setattr(lock, "acquire", wait_for_the_other_save)
         with pytest.raises(ToolError, match="strict best-practices"):
             await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_skill_guide", state="disabled"

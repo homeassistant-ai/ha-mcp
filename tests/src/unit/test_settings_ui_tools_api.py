@@ -22,6 +22,7 @@ from ha_mcp.config import (
 )
 from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
 from ha_mcp.settings_ui import FEATURE_GATED_TOOLS, dump_tool_metadata_cache
+from ha_mcp.utils.config_write_lock import get_config_write_lock
 
 from ._settings_http_cases import TOOLS, _tools
 from ._settings_ui_app import app_server, settings_http, with_env
@@ -299,6 +300,23 @@ class TestStrictModeKeepsTheSkillGuide:
         (tmp_path / "feature_flags.json").write_text(
             json.dumps({"enable_strict_mandatory_bps": True})
         )
+
+        response = await _save({"states": {"ha_get_skill_guide": "disabled"}})
+
+        assert response.status_code == 409
+
+    async def test_strict_mode_saved_while_the_disable_waits_counts(
+        self, strict: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        strict(False)
+        lock = get_config_write_lock()
+        acquire = lock.acquire
+
+        async def wait_for_the_other_save() -> bool:
+            strict(True)
+            return await acquire()
+
+        monkeypatch.setattr(lock, "acquire", wait_for_the_other_save)
 
         response = await _save({"states": {"ha_get_skill_guide": "disabled"}})
 

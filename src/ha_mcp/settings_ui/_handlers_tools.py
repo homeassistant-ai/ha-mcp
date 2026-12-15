@@ -310,14 +310,13 @@ async def _save_tools(
         )
     llm_api_overrides = _coerce_llm_overrides(raw_llm_api)
 
-    # Asks the Supervisor in the app, so before the lock.
-    bps_locked = _bps_locked_tools(await _saved_settings_or_none(server))
-
     # Serialize the load-modify-save against the developer tool (set_tool
     # runs its RMW in a worker thread, in parallel with this loop) AND
     # against other processes (the stdio sidecar runs this same handler in
     # its own process) so neither loses the other's update.
     async with config_write_guard():
+        # Read under the lock: a save this one waited for may turn strict mode on.
+        bps_locked = _bps_locked_tools(await _saved_settings_or_none(server))
         config = _persistence.load_tool_config()
 
         # BPS-dependency guard (#1886): reject disabling a BPS-locked tool
