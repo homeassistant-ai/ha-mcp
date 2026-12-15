@@ -5,7 +5,6 @@ describe sandboxes for the dashboard's own card files (#3407).
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any
 
@@ -164,21 +163,21 @@ def test_a_new_dashboard_card_takes_an_extra_modules_sandbox(
 
 
 class _SlowBoard:
-    """``time`` for the page's job loop: the first job after the editors start
-    loading takes ``seconds`` (the clock editor's time zone list on a slow
-    board)."""
+    """``time`` for the page's job loop, moved only by the test: the first job
+    after the editors start loading takes ``seconds`` (the clock editor's time
+    zone list on a slow board)."""
 
     def __init__(self, seconds: float) -> None:
         self._seconds = seconds
-        self._late = 0.0
+        self._now = 0.0
         self.loading = False
 
     def monotonic(self) -> float:
-        return time.monotonic() + self._late
+        return self._now
 
     def job_ran(self) -> None:
         if self.loading:
-            self._late += self._seconds
+            self._now += self._seconds
             self.loading = False
 
 

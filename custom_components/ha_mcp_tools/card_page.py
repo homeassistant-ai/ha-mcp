@@ -465,15 +465,18 @@ class CardPage(JsRuntime):
         self._run("dashboard", {"config": config, "states": states or {}})
         deadline = clock() + seconds
         # A card or editor reads the dashboard's own settings (button-card's
-        # templates): one that hung is run again once they change.
-        context = {k: v for k, v in config.items() if k != "views"}
+        # templates), and an editor the states: one that hung is run again
+        # once they change.
+        settings = {k: v for k, v in config.items() if k != "views"}
+        context = json.dumps(settings, sort_keys=True, default=str)
+        seen = (context, context + json.dumps(states or {}, sort_keys=True))
         unresponsive: set[str] = set()
         editorless: set[str] = set()
 
         def check_card(card: dict[str, Any], type_only: bool) -> CardCheck:
             if clock() >= deadline:
                 return CardCheck("unchecked")
-            return self._check_card(card, type_only, context, unresponsive, editorless)
+            return self._check_card(card, type_only, seen, unresponsive, editorless)
 
         results = [check_card(card, type_only) for card, type_only in cards]
         # A module that finished during the save may have defined a card found
@@ -490,12 +493,15 @@ class CardPage(JsRuntime):
         self,
         card: dict[str, Any],
         type_only: bool,
-        context: dict[str, Any],
+        seen: tuple[str, str],
         unresponsive: set[str],
         editorless: set[str],
     ) -> CardCheck:
+        """``seen``: what the card, and what its editor, reads besides its
+        config (``check``), for the configs that did not answer."""
         card_type = str(card.get("type"))
-        key = json.dumps([type_only, card, context], sort_keys=True, default=str)
+        asked = json.dumps([type_only, card], sort_keys=True, default=str)
+        key = asked + seen[0]
         if card_type in unresponsive or key in self._hung:
             return CardCheck("unanswered")
         try:
@@ -508,7 +514,7 @@ class CardPage(JsRuntime):
         editor, unchecked = (
             (None, None)
             if type_only
-            else self._edit(card, key, editorless, error is not None)
+            else self._edit(card, asked + seen[1], editorless, error is not None)
         )
         return CardCheck("checked", error, editor, unchecked)
 

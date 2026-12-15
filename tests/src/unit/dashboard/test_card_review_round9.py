@@ -468,3 +468,35 @@ def test_a_chain_of_modules_that_finish_during_the_save_is_followed(
             "Custom element doesn't exist: unknown-card."
         )
     ]
+
+
+def test_a_hung_editor_is_asked_again_once_a_state_changes(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An editor reads Home Assistant's states: one that hung on an entity's
+    state is asked again once that state is another."""
+    monkeypatch.setattr(card_page, "EDITOR_SECONDS", 0.2)
+    path = _resource(
+        tmp_path,
+        "state.js",
+        _with_editor(
+            "state-card",
+            "setConfig(c) { while (this.hass.states[c.entity].state === 'on') {} }",
+        ),
+    )
+    page_cards.refresh([path])
+    config = _views({"type": "custom:state-card", "entity": "light.bed"})
+
+    def light(state: str) -> dict[str, Any]:
+        return {"light.bed": {"entity_id": "light.bed", "state": state}}
+
+    hung = definitions.validate(config, page_cards, states=light("on"))
+    again = definitions.validate(config, page_cards, states=light("on"))
+    off = definitions.validate(config, page_cards, states=light("off"))
+
+    assert hung == [f"views[0].cards[0] (custom:state-card): {_UNANSWERED_EDITOR}"]
+    assert again == hung
+    assert off == []
