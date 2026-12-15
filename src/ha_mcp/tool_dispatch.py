@@ -24,7 +24,9 @@ LOCAL_ONLY_TOOLS = frozenset({"ha_search_tools"})
 OUTER_QUEUE_ORCHESTRATORS = frozenset({"ha_manage_custom_tool"})
 
 _APPROVAL_MANAGEMENT_TOOL = "ha_dev_manage_mcp_server"
-_APPROVAL_MANAGEMENT_ACTIONS = frozenset({"list_pending", "approve", "deny"})
+# A tuple, not a set: a client can send a list as ``action``, and only the
+# tool's schema, which runs later, refuses it.
+_APPROVAL_MANAGEMENT_ACTIONS = ("list_pending", "approve", "deny")
 
 
 def is_approval_management_call(name: str, args: dict[str, Any]) -> bool:

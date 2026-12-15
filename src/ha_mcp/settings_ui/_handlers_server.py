@@ -28,11 +28,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .._version import get_version, is_embedded, is_running_in_addon
-from ..config import get_global_settings, reset_global_settings
+from ..config import load_settings, reset_global_settings
 from ..errors import ErrorCode, create_error_response
 from . import _persistence, _supervisor
+from ._tools_meta import BPS_MANDATORY_TOOLS, effective_mandatory_tools
 
 if TYPE_CHECKING:
+    from ..config import Settings
     from ..server import HomeAssistantSmartMCPServer
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,7 @@ _PROCESS_STARTED_AT: float = time.time()
 
 def _reject_child_flags_without_parent(
     raw_flags: dict[str, Any],
+    merged: Settings,
     parent_field: str,
     child_fields: Container[str],
     message: Callable[[list[str]], str],
@@ -60,11 +63,11 @@ def _reject_child_flags_without_parent(
     parent stays off after the merge.
 
     A child flag is only valid when ``parent_field`` is truthy AFTER the
-    merge. The post-merge parent is derived from the payload (if present),
-    else the live ``Settings`` value — the same value the runtime gate
-    will see. A child turned truthy against an
-    off parent would be forced back off at runtime, so reject it now
-    rather than let the user learn the save was a no-op at next startup.
+    merge. ``merged`` is the payload over the saved settings: what the
+    runtime gate will see after the restart every save asks for. A child
+    turned truthy against an off parent would be forced back off at
+    runtime, so reject it now rather than let the user learn the save was
+    a no-op at next startup.
     Turning the parent off alone is NOT rejected: children absent from the
     payload keep their persisted value and the runtime gate handles them.
 
@@ -73,13 +76,7 @@ def _reject_child_flags_without_parent(
     when there is nothing to reject.
     """
     rejected = [k for k in raw_flags if k in child_fields and bool(raw_flags[k])]
-    effective_parent = bool(
-        raw_flags.get(
-            parent_field,
-            getattr(get_global_settings(), parent_field),
-        )
-    )
-    if rejected and not effective_parent:
+    if rejected and not getattr(merged, parent_field):
         return JSONResponse(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
@@ -93,7 +90,7 @@ def _reject_child_flags_without_parent(
 
 
 def _reject_strict_bps_without_skill_tool(
-    raw_flags: dict[str, Any],
+    raw_flags: dict[str, Any], merged: Settings
 ) -> JSONResponse | None:
     """Strict-BPS ⇒ skill-guide dependency (#1886).
 
@@ -116,14 +113,8 @@ def _reject_strict_bps_without_skill_tool(
         and "enable_strict_mandatory_bps" not in raw_flags
     ):
         return None
-    live = get_global_settings()
-    parent_on = bool(raw_flags.get("enable_mandatory_bps", live.enable_mandatory_bps))
-    strict_on = bool(
-        raw_flags.get("enable_strict_mandatory_bps", live.enable_strict_mandatory_bps)
-    )
-    if not (parent_on and strict_on):
+    if not effective_mandatory_tools(merged) >= BPS_MANDATORY_TOOLS:
         return None
-    from ._tools_meta import BPS_MANDATORY_TOOLS
 
     # load_tool_config (user-set file state), NOT effective_tool_config
     # (env-merged): a DISABLED_TOOLS env pin can't be lifted from the
@@ -396,7 +387,7 @@ async def _settings_info(
 async def feature_flags_payload(
     server: HomeAssistantSmartMCPServer | None,
 ) -> dict[str, Any]:
-    """Return live feature-flag values + per-field origin + editable flag.
+    """Return the saved feature-flag values + per-field origin + editable flag.
 
     The settings page's answer, which the developer tool returns as well.
     """
@@ -407,7 +398,7 @@ async def feature_flags_payload(
         offered_feature_flags,
     )
 
-    settings = get_global_settings()
+    settings = load_settings()
     # Read-consistency with the add-on Configuration tab: surface the
     # latest SAVED value for any flag present in live_options — not just
     # origin=="addon" rows. Only origin=="env" stays pinned, and
@@ -439,6 +430,20 @@ async def feature_flags_payload(
         # "unset env var" is misleading where HA Supervisor owns the env.
         "is_addon": is_running_in_addon(),
     }
+
+
+async def saved_settings(server: HomeAssistantSmartMCPServer | None) -> Settings:
+    """The settings with every feature flag as saved, which the next start reads.
+
+    In the app a saved option reaches the running settings only then, and in
+    stdio mode the settings page is a process of its own, so neither process has
+    the other's saves in its running settings. Where the Supervisor does not
+    answer, the app's options are the ones this process started with.
+    """
+    flags = (await feature_flags_payload(server))["flags"]
+    return load_settings().model_copy(
+        update={name: row["value"] for name, row in flags.items()}
+    )
 
 
 def _coerce_flag_value(
@@ -779,10 +784,13 @@ async def apply_feature_flags(
     if err is not None:
         return err
 
+    merged = (await saved_settings(server)).model_copy(update=new_overrides)
+
     # Master beta-gate + strict-mandatory-BPS parent/child gates. Applied
     # in BOTH standalone and addon mode. See _reject_child_flags_without_parent.
     beta_rejection = _reject_child_flags_without_parent(
         raw_flags,
+        merged,
         "enable_beta_features",
         _BETA_SUB,
         lambda rejected: (
@@ -804,6 +812,7 @@ async def apply_feature_flags(
 
     strict_rejection = _reject_child_flags_without_parent(
         raw_flags,
+        merged,
         "enable_mandatory_bps",
         ("enable_strict_mandatory_bps",),
         lambda _rejected: (
@@ -825,7 +834,7 @@ async def apply_feature_flags(
     if strict_rejection is not None:
         return strict_rejection
 
-    bps_tool_rejection = _reject_strict_bps_without_skill_tool(raw_flags)
+    bps_tool_rejection = _reject_strict_bps_without_skill_tool(raw_flags, merged)
     if bps_tool_rejection is not None:
         return bps_tool_rejection
 

@@ -30,7 +30,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from .._version import is_embedded, is_running_in_addon
-from ..config import get_global_settings, reset_global_settings
+from ..config import Settings, get_global_settings, reset_global_settings
 from ..errors import ErrorCode, create_error_response
 from ..policy.editing import PolicyCaller, get_policy, set_policy
 from ..policy.handlers import pending_rows
@@ -42,19 +42,23 @@ from ..settings_ui._handlers_advanced import (
 from ..settings_ui._handlers_server import (
     apply_feature_flags,
     feature_flags_payload,
+    saved_settings,
     write_settings_overrides,
 )
 from ..settings_ui._handlers_tools import tools_payload
 from ..settings_ui._tools_meta import (
-    BPS_MANDATORY_TOOLS,
+    MANDATORY_TOOLS,
     _get_tool_metadata,
-    effective_mandatory_tools,
 )
 from .coercion import JSON_STRING_COERCION
 from .component_api import component_problem, get_component_caps
 from .component_server_entry import component_server_entry
 from .dev_backup import apply_dev_backup_config, dev_backup_config_fields
-from .dev_parameters import SET_TOOL_CHANGES, refuse_unusable_input
+from .dev_parameters import (
+    SET_TOOL_CHANGES,
+    refuse_unusable_input,
+    validate_state_change,
+)
 from .dev_settings_files import (
     export_settings_file,
     import_settings_file,
@@ -578,18 +582,18 @@ class DevTools:
         _guard_security_policy_setting(setting)
         data = (await self._list_settings())["data"]
         flags = data["features"]["flags"]
-        if setting in flags:
-            return flags[setting], True
-        for row in data["advanced"]["fields"]:
-            if row["field"] == setting:
-                return row, False
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Unknown setting: {setting!r}",
-                suggestions=["Call ha_dev_manage_mcp_server('list') for valid names"],
+        rows = {r["field"]: r for r in data["advanced"]["fields"]} | flags
+        if setting not in rows:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    f"Unknown setting: {setting!r}",
+                    suggestions=[
+                        "Call ha_dev_manage_mcp_server('list') for valid names"
+                    ],
+                )
             )
-        )
+        return rows[setting], setting in flags
 
     async def _set_setting(
         self, setting: str, value: bool | int | float | str
@@ -599,8 +603,9 @@ class DevTools:
         if isinstance(value, str) and row["type"] != "str":
             # Some MCP clients send every value as a string.
             # Lower case, so Python's "True" reads as a boolean too.
+            parse = {"int": int, "float": float}.get(row["type"], json.loads)
             with contextlib.suppress(ValueError):
-                value = json.loads(value.lower())
+                value = parse(value.lower())
         apply = apply_feature_flags if is_feature else apply_advanced_settings
         return settings_page_answer(await apply(self._server, {setting: value}))
 
@@ -653,12 +658,12 @@ class DevTools:
             "data": {
                 **page,
                 "mandatory_tools": sorted(
-                    effective_mandatory_tools(get_global_settings())
+                    MANDATORY_TOOLS.union(page["bps_locked_tools"])
                 ),
                 "gated": None,
-                # enabled: the saved flag. live: whether the gating
-                # middleware/queue are actually wired (only at startup). They
-                # diverge after toggling the flag until a restart.
+                # enabled: the flag in the running settings, as get_policy
+                # reports it. live: whether the gating middleware/queue are
+                # actually wired (only at startup).
                 "policies_enabled": get_global_settings().enable_tool_security_policies,
                 "policies_live": getattr(self._server, "approval_queue", None)
                 is not None,
@@ -744,6 +749,7 @@ class DevTools:
                     ],
                 )
             )
+        settings = await saved_settings(self._server)
         # Serialize the tool_config + policy read-modify-write against the web
         # save handlers and other set_tool calls via the shared asyncio lock
         # (held on the loop while the file I/O runs in the worker thread);
@@ -753,11 +759,22 @@ class DevTools:
 
         async with get_config_write_lock():
             return await asyncio.to_thread(
-                run_with_file_lock, self._write_tool_all, tool, state, llm_api, gated
+                run_with_file_lock,
+                self._write_tool_all,
+                tool,
+                state,
+                llm_api,
+                gated,
+                settings,
             )
 
     def _write_tool_all(
-        self, tool: str, state: str | None, llm_api: bool | None, gated: bool | None
+        self,
+        tool: str,
+        state: str | None,
+        llm_api: bool | None,
+        gated: bool | None,
+        settings: Settings,
     ) -> dict[str, Any]:
         """Preflight-validate every requested change, then write them.
 
@@ -774,8 +791,8 @@ class DevTools:
             save_tool_config,
         )
 
-        persist_state = state is not None and self._validate_state_change(
-            tool, state, get_global_settings(), env_pinned_tools()
+        persist_state = state is not None and validate_state_change(
+            tool, state, settings, env_pinned_tools()
         )
         gate = None if gated is None else self._preflight_gate(tool, gated)
 
@@ -916,51 +933,6 @@ class DevTools:
                 "won't enforce until policies are enabled and the server restarts."
             )
         return warnings
-
-    @staticmethod
-    def _validate_state_change(
-        tool: str, state: str, settings: Any, env_pinned: dict[str, str]
-    ) -> bool:
-        """Validate a state change; return whether it should be persisted.
-
-        Rejects env-pinned flips and disabling a mandatory
-        tool (base MANDATORY_TOOLS always, plus the BPS-locked set while
-        strict best-practices mode is on) — the web Tools tab locks those
-        rows, so the headless path must refuse rather than persist a disable
-        that apply_tool_visibility silently reverts at startup. Env-pinned
-        no-op re-sends return False (nothing to persist); anything else that
-        passes returns True.
-        """
-        if tool in env_pinned:
-            if env_pinned[tool] != state:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"{tool!r} is pinned by DISABLED_TOOLS / PINNED_TOOLS "
-                        f"to {env_pinned[tool]!r}; unset the env var to change it.",
-                    )
-                )
-            return False
-        if state == "disabled" and tool in effective_mandatory_tools(settings):
-            if tool in BPS_MANDATORY_TOOLS:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"Refusing to disable {tool!r} while strict "
-                        "best-practices mode (enable_strict_mandatory_bps) is on.",
-                        suggestions=[
-                            "Turn off strict best-practices mode first, then retry."
-                        ],
-                    )
-                )
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{tool!r} is a mandatory tool and is always kept enabled; "
-                    "it cannot be disabled.",
-                )
-            )
-        return True
 
     @staticmethod
     def _apply_gate_to_policy(policy: Any, tool: str, gated: bool) -> tuple[Any, bool]:

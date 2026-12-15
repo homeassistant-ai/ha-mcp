@@ -15,7 +15,11 @@ import httpx
 import pytest
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import FEATURE_FLAG_FIELDS, reset_global_settings
+from ha_mcp.config import (
+    FEATURE_FLAG_FIELDS,
+    get_global_settings,
+    reset_global_settings,
+)
 from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
 from ha_mcp.settings_ui import FEATURE_GATED_TOOLS, dump_tool_metadata_cache
 
@@ -285,6 +289,21 @@ class TestStrictModeKeepsTheSkillGuide:
         assert response.status_code == 409
         assert "ha_get_skill_guide" in response.text
 
+    async def test_strict_mode_saved_by_another_process_counts(
+        self, strict: Any, tmp_path: Path
+    ) -> None:
+        """In stdio mode the developer tool saves in the server's process and
+        the page runs in its own, with settings of its own."""
+        strict(False)
+        get_global_settings()
+        (tmp_path / "feature_flags.json").write_text(
+            json.dumps({"enable_strict_mandatory_bps": True})
+        )
+
+        response = await _save({"states": {"ha_get_skill_guide": "disabled"}})
+
+        assert response.status_code == 409
+
     async def test_disabling_the_skill_guide_without_strict_mode_saves(
         self, strict: Any, tmp_path: Path
     ) -> None:
@@ -334,6 +353,25 @@ class TestStrictModeKeepsTheSkillGuide:
 
         assert response.status_code == 409
         assert "ha_get_skill_guide" in response.text
+
+    @pytest.mark.usefixtures("skill_guide_disabled")
+    @pytest.mark.parametrize(
+        ("strict_on", "parent_on", "change"),
+        [
+            (True, True, {"enable_mandatory_bps": False}),
+            (True, True, {"enable_strict_mandatory_bps": False}),
+            (False, False, {"enable_mandatory_bps": True}),
+        ],
+    )
+    async def test_a_save_that_leaves_strict_mode_off_needs_no_skill_guide(
+        self, strict: Any, strict_on: bool, parent_on: bool, change: dict[str, bool]
+    ) -> None:
+        strict(strict_on, enable_mandatory_bps=parent_on)
+
+        async with settings_http() as http:
+            response = await http.post("/api/settings/features", json={"flags": change})
+
+        assert response.json()["success"] is True
 
     async def test_turning_strict_mode_on_with_the_tool_enabled_saves(
         self, strict: Any

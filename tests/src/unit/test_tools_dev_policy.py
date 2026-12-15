@@ -193,6 +193,16 @@ class TestApprovals:
         with pytest.raises(ToolError, match="No active approval queue"):
             await served.ha_dev_manage_mcp_server(action="approve", token="x")
 
+    async def test_an_action_that_is_no_text_is_refused_by_the_tool(
+        self, gating_server: HomeAssistantSmartMCPServer
+    ) -> None:
+        """The policy check reads ``action`` before the tool validates it."""
+        async with Client(gating_server.mcp) as session:
+            with pytest.raises(ToolError, match=r"(?s)action.*Input should be"):
+                await session.call_tool(
+                    "ha_dev_manage_mcp_server", {"action": ["approve"]}
+                )
+
     async def test_the_registered_tools_decide_on_the_servers_own_queue(
         self,
         gating_server: HomeAssistantSmartMCPServer,

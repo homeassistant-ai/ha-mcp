@@ -20,16 +20,19 @@ from ..llm_exposure import LLM_API_CONFIG_KEY
 from ..transforms import DEFAULT_PINNED_TOOLS
 from ..utils.config_write_lock import config_write_guard
 from . import _persistence
+from ._handlers_server import saved_settings
 from ._tools_meta import (
     _VALID_STATES,
     BPS_MANDATORY_TOOLS,
     _get_tool_metadata,
+    effective_mandatory_tools,
     gate_is_beta,
     ignored_disabled_tools,
     tool_config_warnings,
 )
 
 if TYPE_CHECKING:
+    from ..config import Settings
     from ..server import HomeAssistantSmartMCPServer
 
 logger = logging.getLogger(__name__)
@@ -69,32 +72,33 @@ def _padded_pins(tool_states: dict[str, str]) -> dict[str, str]:
     return padded
 
 
-def _bps_locked_tools() -> list[str]:
-    """BPS-dependent tools currently locked enabled (#1886).
+async def _saved_settings_or_none(
+    server: HomeAssistantSmartMCPServer | None,
+) -> Settings | None:
+    """The settings as saved, or ``None`` when they cannot be read."""
+    try:
+        return await saved_settings(server)
+    except Exception:
+        logger.exception("Failed to read the saved settings for the Tools tab")
+        return None
+
+
+def _bps_locked_tools(settings: Settings | None) -> list[str]:
+    """BPS-dependent tools locked enabled under ``settings`` (#1886).
 
     ``ha_get_skill_guide`` may only be disabled while strict
     best-practices mode is off — the strict gate publishes its
     acknowledgment key exclusively through that tool, so disabling it in
     strict mode would lock out every gated write. Regular (non-strict)
     mandatory BPS attaches skill content server-side and does not need
-    the tool. A settings load failure locks rather than unlocks: a
+    the tool. Unreadable settings lock rather than unlock: a
     wrongly locked row costs an explanatory note, while a wrongly
     unlocked one lets a save through that ``apply_tool_visibility``
     would strip at startup anyway.
     """
-    from ..config import get_global_settings
-
-    try:
-        settings = get_global_settings()
-        if not (settings.enable_mandatory_bps and settings.enable_strict_mandatory_bps):
-            return []
-    except Exception:
-        logger.exception(
-            "settings lookup failed while computing BPS-locked tools; "
-            "locking %s conservatively",
-            ", ".join(sorted(BPS_MANDATORY_TOOLS)),
-        )
-    return sorted(BPS_MANDATORY_TOOLS)
+    if settings is None:
+        return sorted(BPS_MANDATORY_TOOLS)
+    return sorted(BPS_MANDATORY_TOOLS & effective_mandatory_tools(settings))
 
 
 def _stub_gate_is_beta(tool: dict[str, Any]) -> bool:
@@ -115,19 +119,16 @@ def _stub_gate_is_beta(tool: dict[str, Any]) -> bool:
     return bool(declared)
 
 
-def _ignored_disable_diagnostics(config: dict[str, Any]) -> dict[str, Any]:
+def _ignored_disable_diagnostics(
+    config: dict[str, Any], settings: Settings | None
+) -> dict[str, Any]:
     """Allow the Tools page to retain its conservative BPS lock on lookup errors."""
-    from ..config import get_global_settings
-
-    try:
-        settings = get_global_settings()
-        return {
-            "ignored_disabled_tools": ignored_disabled_tools(config, settings),
-            "tool_config_warnings": tool_config_warnings(config, settings),
-        }
-    except Exception:
-        logger.exception("Failed to read settings for mandatory-disable diagnostics")
+    if settings is None:
         return {"ignored_disabled_tools": None, "tool_config_warnings": None}
+    return {
+        "ignored_disabled_tools": ignored_disabled_tools(config, settings),
+        "tool_config_warnings": tool_config_warnings(config, settings),
+    }
 
 
 def _env_pinned_conflicts(
@@ -201,11 +202,12 @@ async def tools_payload(
         for t in tools
     }
 
+    settings = await _saved_settings_or_none(server)
     return {
         "tools": tools,
         "states": states,
         "env_pinned": pinned,
-        **_ignored_disable_diagnostics(config),
+        **_ignored_disable_diagnostics(config, settings),
         "read_only_exempt": sorted(READ_ONLY_EXEMPT_TOOLS),
         "llm_api": llm_effective,
         "llm_api_overrides": llm_overrides,
@@ -217,7 +219,7 @@ async def tools_payload(
         "llm_api_available": is_embedded(),
         # BPS-dependent tools whose rows the UI must lock enabled
         # while strict best-practices mode is on (#1886).
-        "bps_locked_tools": _bps_locked_tools(),
+        "bps_locked_tools": _bps_locked_tools(settings),
     }
 
 
@@ -308,6 +310,9 @@ async def _save_tools(
         )
     llm_api_overrides = _coerce_llm_overrides(raw_llm_api)
 
+    # Asks the Supervisor in the app, so before the lock.
+    bps_locked = _bps_locked_tools(await _saved_settings_or_none(server))
+
     # Serialize the load-modify-save against the developer tool (set_tool
     # runs its RMW in a worker thread, in parallel with this loop) AND
     # against other processes (the stdio sidecar runs this same handler in
@@ -324,7 +329,7 @@ async def _save_tools(
         prior_states = config.get("tools", {})
         bps_conflicts = sorted(
             name
-            for name in _bps_locked_tools()
+            for name in bps_locked
             if states.get(name) == "disabled" and prior_states.get(name) != "disabled"
         )
         if bps_conflicts:

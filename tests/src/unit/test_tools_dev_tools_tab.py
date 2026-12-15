@@ -5,12 +5,15 @@ names they accept and list come from the server's own registry, and what they
 save lands in the per-test data dir.
 """
 
+import json
+from contextlib import nullcontext
 from typing import Any, Literal
 
 import pytest
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.policy import persistence
 from ha_mcp.policy.model import Policy, Predicate, Rule
 from ha_mcp.policy.persistence import save_policy
@@ -19,8 +22,10 @@ from ha_mcp.utils.data_paths import get_data_dir
 
 from ._dev_tool_env import _isolated_env as _isolated_env
 from ._dev_tool_env import _policy_access_on as _policy_access_on
-from ._tools_dev_core import policy_rules, serve, tool_config
+from ._settings_ui_app import settings_http
+from ._tools_dev_core import Supervisor, policy_rules, serve, tool_config
 from ._tools_dev_core import served as served
+from ._tools_dev_core import supervisor as supervisor
 
 
 def _store_policy(
@@ -80,6 +85,67 @@ class TestToolState:
             await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_skill_guide", state="disabled"
             )
+
+    async def test_what_another_process_saved_is_shown_but_waits_for_the_restart(
+        self, served: DevTools
+    ) -> None:
+        """In stdio mode the settings page is a process of its own. Reading
+        what it saved must not switch a mode on in the middle of a session."""
+        running = get_global_settings()
+        (get_data_dir() / "feature_flags.json").write_text(
+            json.dumps({"read_only_mode": True, "fuzzy_threshold": 61})
+        )
+        listed = (await served.ha_dev_manage_mcp_server(action="list"))["data"]
+        await served.ha_dev_manage_mcp_server(action="list_tools")
+        await served.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha_write_file", state="disabled"
+        )
+        assert listed["features"]["flags"]["read_only_mode"]["value"] is True
+        advanced = {r["field"]: r["value"] for r in listed["advanced"]["fields"]}
+        assert advanced["fuzzy_threshold"] == 61
+        assert get_global_settings() is running
+        assert running.read_only_mode is False
+
+    @pytest.mark.parametrize("running", [True, False])
+    async def test_in_the_app_the_saved_strict_mode_decides(
+        self,
+        core_client: HomeAssistantClient,
+        supervisor: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        running: bool,
+    ) -> None:
+        """Both take effect at the next start, the disable and strict mode."""
+        server = serve(monkeypatch, core_client)
+        dev = DevTools(core_client, server=server)
+        strict = "enable_strict_mandatory_bps"
+        monkeypatch.setenv(strict.upper(), str(running).lower())
+        reset_global_settings()
+        supervisor.options = {"enable_mandatory_bps": True, strict: running}
+        await dev.ha_dev_manage_mcp_server(
+            action="set", setting=strict, value=not running
+        )
+        listed = (await dev.ha_dev_manage_mcp_server(action="list_tools"))["data"]
+        assert listed["bps_locked_tools"] == ([] if running else ["ha_get_skill_guide"])
+        assert ("ha_get_skill_guide" in listed["mandatory_tools"]) is not running
+
+        async with settings_http(server) as http:
+            page = await http.post(
+                "/api/settings/tools",
+                json={"states": {"ha_get_skill_guide": "disabled"}},
+            )
+        assert page.status_code == (200 if running else 409)
+
+        (get_data_dir() / "tool_config.json").unlink(missing_ok=True)
+        with (
+            nullcontext()
+            if running
+            else pytest.raises(ToolError, match="strict best-practices")
+        ):
+            await dev.ha_dev_manage_mcp_server(
+                action="set_tool", tool="ha_get_skill_guide", state="disabled"
+            )
+        saved = tool_config().get("tools", {}).get("ha_get_skill_guide")
+        assert saved == ("disabled" if running else None)
 
     async def test_a_mandatory_tool_cannot_be_disabled(self, served: DevTools) -> None:
         """The web UI locks its row, and startup would silently re-enable it:

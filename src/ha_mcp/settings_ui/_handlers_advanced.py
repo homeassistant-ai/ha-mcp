@@ -20,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .._version import is_running_in_addon
-from ..config import get_global_settings, reset_global_settings
+from ..config import load_settings, reset_global_settings
 from ..errors import ErrorCode, create_error_response
 from . import _supervisor
 from ._handlers_server import write_settings_overrides
@@ -145,8 +145,8 @@ async def advanced_settings_payload(
 
     from ..config import ADVANCED_SETTINGS_FIELDS, _read_feature_flag_override_file
 
-    settings = get_global_settings()
-    # Read the override file ONCE for this GET — origin lookup is called per
+    settings = load_settings()
+    # Read the override file ONCE for the origins — their lookup is called per
     # field, and re-reading the file 17+ times would produce duplicate
     # WARNINGs on a corrupt file (one per field).
     overrides = _read_feature_flag_override_file()

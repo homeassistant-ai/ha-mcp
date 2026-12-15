@@ -157,6 +157,9 @@ class TestSettingsMatrix:
             ("log_level", "VERBOSE", "one of"),
             ("debug", 3.14, "expects bool"),
             ("mcp_server_name", "a\x00b", "null byte"),
+            ("fuzzy_threshold", "many", "expects int"),
+            ("individual_config_timeout", "nan", "between"),
+            ("individual_config_timeout", "inf", "between"),
         ],
     )
     async def test_set_refuses_a_value_the_setting_cannot_hold(
@@ -203,6 +206,22 @@ class TestSettingsMatrix:
         )
         assert stored_overrides() == {"enable_code_mode": False}
 
+    @pytest.mark.parametrize(
+        ("setting", "value", "stored"),
+        [
+            ("fuzzy_threshold", "061", 61),
+            ("code_mode_max_duration", "+2.", 2.0),
+            ("mcp_server_name", "42", "42"),
+        ],
+    )
+    async def test_set_reads_a_number_sent_as_text_by_the_settings_type(
+        self, dev_tools: DevTools, setting: str, value: str, stored: float | str
+    ) -> None:
+        await dev_tools.ha_dev_manage_mcp_server(
+            action="set", setting=setting, value=value
+        )
+        assert stored_overrides() == {setting: stored}
+
     async def test_a_pinned_beta_flag_names_its_env_var_not_the_beta_master(
         self, dev_tools: DevTools, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -228,6 +247,25 @@ class TestSettingsMatrix:
             action="set", setting="enable_filesystem_tools", value=True
         )
         assert result["data"]["applied"] == {"enable_filesystem_tools": True}
+
+    async def test_a_parent_saved_by_another_process_counts(
+        self, dev_tools: DevTools
+    ) -> None:
+        """In stdio mode the settings page is a process of its own: what it
+        saves is in the file, not in this process's cached settings."""
+        get_global_settings()
+        write_overrides({"enable_beta_features": True})
+        await dev_tools.ha_dev_manage_mcp_server(
+            action="set", setting="enable_code_mode", value=True
+        )
+        get_global_settings()
+        saved = {"enable_beta_features": False, "enable_code_mode": False}
+        write_overrides(saved)
+        with pytest.raises(ToolError, match="enable_beta_features"):
+            await dev_tools.ha_dev_manage_mcp_server(
+                action="set", setting="enable_code_mode", value=True
+            )
+        assert stored_overrides() == saved
 
     async def test_an_empty_text_is_a_value(self, dev_tools: DevTools) -> None:
         await dev_tools.ha_dev_manage_mcp_server(
@@ -372,6 +410,37 @@ class TestAddonSettings:
         assert result["data"]["mode"] == "addon"
         assert supervisor.saved == [{"enable_tool_search": True, "log_level": "info"}]
         assert not override_path().exists()
+
+    @pytest.mark.parametrize(
+        ("parent", "child"),
+        [
+            ("enable_mandatory_bps", "enable_strict_mandatory_bps"),
+            ("enable_beta_features", "enable_code_mode"),
+        ],
+    )
+    async def test_a_setting_saves_under_a_parent_saved_since_the_start(
+        self,
+        served: DevTools,
+        supervisor: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        parent: str,
+        child: str,
+    ) -> None:
+        """The app reads its options at the start, so the running settings
+        still hold the old parent."""
+        for name in (parent, child):
+            monkeypatch.setenv(name.upper(), "false")
+        reset_global_settings()
+        supervisor.options = {parent: False, child: False}
+        with pytest.raises(ToolError, match=parent):
+            await served.ha_dev_manage_mcp_server(
+                action="set", setting=child, value=True
+            )
+        for name in (parent, child):
+            await served.ha_dev_manage_mcp_server(
+                action="set", setting=name, value=True
+            )
+        assert supervisor.options == {parent: True, child: True}
 
     async def test_set_reports_the_supervisors_refusal(
         self, served: DevTools, supervisor: Supervisor
