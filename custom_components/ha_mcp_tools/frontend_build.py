@@ -20,6 +20,10 @@ from .error_wording import missing_reference
 # A module factory takes (module, exports, require), trailing ones omitted when unused.
 _MODULE_ID = r"\d+(?:e\d+)?"
 _MOD_RE = re.compile(r"[{,](" + _MODULE_ID + r")\([\w$]+(?:,[\w$]+){0,2}\)\{")
+# The app runtime's chunk file name, ``u=e=>(({id:"name"}[e]||e)+"."+{id:"hash"}[e]+".js")``.
+_CHUNK_MAP_RE = re.compile(
+    r'\.u=([\w$]+)=>\(\(\{([^}]*)\}\[\1\]\|\|\1\)\+"\."\+\{([^}]*)\}\[\1\]\+"\.js"\)'
+)
 # Entrypoints end their registry with the module cache and require function.
 _ENTRYPOINT_END_RE = re.compile(r"\},[\w$]+=\{\};function [\w$]+\(")
 # ``m=a(80140)``, or ``_=(a(47551),a(20541))`` where the last id is the binding.
@@ -63,9 +67,30 @@ req.d = function (e, getters, values) {
   for (var v in values || {}) Object.defineProperty(e, v, { enumerable: true, value: values[v] });
 };
 req.r = function () {};
-req.n = function (m) { return function () { return m; }; };
+// webpack's getter of a CommonJS module's default export.
+req.n = function (m) {
+  var getter = m && m.__esModule ? function () { return m['default']; } : function () { return m; };
+  req.d(getter, { a: getter });
+  return getter;
+};
+req.nmd = function (m) { m.paths = []; m.children = m.children || []; return m; };
 req.o = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
 req.g = globalThis;
+// webpack's namespace object for an imported JSON or CommonJS module.
+req.t = function (value, mode) {
+  if (mode & 1) value = req(value);
+  if (mode & 8) return value;
+  if (value && typeof value === 'object' && ((mode & 4) && value.__esModule ||
+      (mode & 16) && typeof value.then === 'function')) return value;
+  var ns = {}, getters = {};
+  if ((mode & 2) && value && typeof value === 'object')
+    Object.keys(value).forEach(function (k) { getters[k] = function () { return value[k]; }; });
+  getters['default'] = function () { return value; };
+  req.d(ns, getters);
+  return ns;
+};
+// A chunk is read when one of its modules is required: nothing to fetch first.
+req.e = function () { return Promise.resolve(); };
 // An async module (frontend 20261028+ tile editor forms) only awaits a
 // dependency that is a promise; handing back the loaded ones runs it in sync.
 req.a = function (module, body) {
@@ -146,7 +171,7 @@ function engine(op, p) {
       load(String(p.id));
       var module = { exports: {} };
       var lazyReq = function (id) { return lazy(String(id)); };
-      ['d', 'r', 'n', 'o', 'g', 'a'].forEach(function (k) { lazyReq[k] = req[k]; });
+      ['d', 'r', 'n', 'o', 'g', 'a', 't', 'e', 'nmd'].forEach(function (k) { lazyReq[k] = req[k]; });
       REG[String(p.id)](module, module.exports, lazyReq);
       MODS[String(p.id)] = module.exports;
       return { value: Object.keys(module.exports) };
@@ -186,17 +211,6 @@ function engine(op, p) {
         return out;
       }
       return { value: fields(STRUCTS[p.key], 0) };
-    }
-    if (op === 'validate') {
-      return { value: p.cards.map(function (c) {
-        var s = STRUCTS[c.key];
-        if (!s) return [];
-        var r = s.validate(c.config);
-        if (!r[0]) return [];
-        return r[0].failures().slice(0, 5).map(function (f) {
-          return { path: f.path, type: f.type, message: f.message };
-        });
-      }) };
     }
     return { error: 'unknown op' };
   } catch (e) {
@@ -362,8 +376,7 @@ class FrontendBuild:
         ).result()
 
     def _index(self) -> None:
-        files = sorted(self._dir.glob("*.js"), key=lambda p: p.stat().st_size)
-        for path in files:
+        for path in sorted(self._app_files(), key=lambda p: p.stat().st_size):
             text = path.read_text(encoding="utf-8")
             starts = [
                 (m.start(), _module_id(m.group(1))) for m in _MOD_RE.finditer(text)
@@ -371,6 +384,26 @@ class FrontendBuild:
             for _, module_id in starts:
                 self._module_file.setdefault(module_id, path)
             self._index_file(text, starts)
+
+    def _app_files(self) -> list[Path]:
+        """The app entry and the chunks its runtime loads.
+
+        Each entry point (app, onboarding, ...) and its chunks carry their own
+        copy of a shared module under the same id, and loading a file loads all
+        of its modules. Dashboards run under the app entry, whose runtime names
+        its chunk files (webpack's ``__webpack_require__.u``)."""
+        app = next(self._dir.glob("app.*.js"), None)
+        if app is None:
+            return []
+        chunk_map = _CHUNK_MAP_RE.search(app.read_text(encoding="utf-8"))
+        if chunk_map is None:
+            raise ValueError("the app entry's chunk map changed shape")
+        names = dict(re.findall(r'(\d+):"([^"]+)"', chunk_map.group(2)))
+        chunks = (
+            self._dir / f"{names.get(chunk, chunk)}.{digest}.js"
+            for chunk, digest in re.findall(r'(\d+):"([0-9a-f]+)"', chunk_map.group(3))
+        )
+        return [app, *(path for path in chunks if path.is_file())]
 
     def _index_file(self, text: str, starts: list[tuple[int, str]]) -> None:
         """Collect what a subclass needs from a build file while it is indexed.

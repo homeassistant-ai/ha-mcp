@@ -67,6 +67,9 @@ async def test_a_refused_command_is_the_components_error(
         body = await rejected_call_body(_listing(component_core_client))
 
     assert "exposure unavailable" in body["error"]["message"]
+    assert body["ha_error_code"]
+    assert not _says_to_update_or_install(body["error"])
+    assert "If Home Assistant started" not in str(body)
     assert body["component_path"] == WS_EXPOSURE
 
 
@@ -164,7 +167,10 @@ async def test_the_setting_sends_a_failing_or_outdated_component_to_core(
     assert result["exposed_entities"] == {}
     assert "entity_info" not in result
     (warning,) = result["warnings"]
-    assert f"Update it {COMPONENT_VIA_MARKETPLACE}" in warning
+    assert (f"Update it {COMPONENT_VIA_MARKETPLACE}" in warning) is (
+        component == "outdated"
+    )
+    assert "failed" not in warning
 
 
 @pytest.mark.legacy_component_fallback
@@ -266,5 +272,7 @@ async def test_a_failing_contract_bridge_in_the_embedded_server_says_to_report_i
         )
 
     assert "exposure unavailable" in body["error"]["message"]
+    assert body["ha_error_code"]
+    assert "If Home Assistant started" not in str(body)
     assert "ha_report_issue" in body["error"]["message"]
     assert not _says_to_update_or_install(body["error"])

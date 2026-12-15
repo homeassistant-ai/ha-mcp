@@ -130,10 +130,10 @@ async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_fai
     result = await tools.ha_get_entity(entity_id=power)
 
     assert "area" not in result["entity_entry"]
-    assert result["warnings"] == [
-        f"The ha_mcp_tools component is outdated or failed its command, so "
-        f"{_WITHOUT_ENRICHMENT}. Update it " + COMPONENT_VIA_MARKETPLACE
-    ]
+    [warning] = result["warnings"]
+    assert _WITHOUT_ENRICHMENT in warning
+    assert "Update" not in warning
+    assert "outdated" not in warning
 
 
 async def test_a_unique_id_shared_by_two_platforms_enriches_both_rows(
@@ -166,10 +166,10 @@ async def test_an_advertised_exposure_command_core_does_not_know_says_the_read_f
     result = await tools.ha_get_entity()
 
     assert "entity_info" not in result
-    assert result["warnings"] == [
-        f"The ha_mcp_tools component is outdated or failed its command, so "
-        f"{_WITHOUT_ENTITY_INFO}. Update it " + COMPONENT_VIA_MARKETPLACE
-    ]
+    [warning] = result["warnings"]
+    assert _WITHOUT_ENTITY_INFO in warning
+    assert "Update" not in warning
+    assert "outdated" not in warning
 
 
 async def test_a_component_that_refuses_the_caller_is_not_called_missing(

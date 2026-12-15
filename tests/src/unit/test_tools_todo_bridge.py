@@ -421,7 +421,8 @@ class TestBridge:
         body = error_body(excinfo)
         assert body["error"]["code"] == "AUTH_INVALID_TOKEN"
         assert "write_outcome_unknown" not in str(body)
-        assert [call.args[0]["type"] for call in sent.await_args_list] == [BRIDGE]
+        # The new connection rejected the token during discovery.
+        sent.assert_not_awaited()
         assert services() == []
 
     async def test_a_removal_still_on_the_list_read_back_is_a_warning(

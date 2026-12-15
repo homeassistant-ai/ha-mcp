@@ -44,6 +44,12 @@ async def pooled_socket(client: HomeAssistantClient) -> HomeAssistantWebSocketCl
     )
 
 
+def remove_commands(hass: HomeAssistant, *commands: str) -> None:
+    """Core is up, but the component has not registered ``commands`` yet."""
+    for command in commands:
+        del hass.data[websocket_api.DOMAIN][command]
+
+
 def _handler(hass: HomeAssistant, command: str) -> tuple[Any, Any]:
     core_handler, schema = hass.data[websocket_api.DOMAIN][command]
     return core_handler, schema

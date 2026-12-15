@@ -29,7 +29,7 @@ const FEATURE_META = {
   },
   legacy_component_fallback: {
     label: "Legacy component fallback",
-    help: "When the ha_mcp_tools component is installed but outdated or fails a command, fall back to the routes for installations without the component instead of returning an error. Off by default: update the component instead. Has no effect on the in-Home-Assistant server.",
+    help: "Use the limited features available without ha_mcp_tools if a required capability is missing or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.",
   },
   enable_mandatory_bps: {
     label: "Attach best-practice skills on writes",

@@ -15,7 +15,7 @@ from zipfile import ZipFile
 import pytest
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.const import __version__ as HA_VERSION
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers.http import current_request
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
@@ -118,6 +118,22 @@ class TestInfo:
         result = await DevTools(core_client).ha_dev_manage_mcp_server(action="info")
         assert result["success"] is True
         assert any("HA version" in w for w in result["warnings"])
+
+    async def test_info_shows_the_startup_note_once_as_plain_text(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """The optional entry read must not put a JSON error in the warning."""
+        hass.set_state(CoreState.starting)
+        assert await async_setup_component(hass, "config", {})
+        add_server_entry(hass)
+
+        result = await DevTools(core_client).ha_dev_manage_mcp_server(action="info")
+
+        assert result["success"] is True
+        [warning] = result["warnings"]
+        assert "starting" in warning
+        assert warning.count("60 seconds") == 1
+        assert "{" not in warning
 
     async def test_info_warns_when_the_component_fails_to_name_the_entry(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient

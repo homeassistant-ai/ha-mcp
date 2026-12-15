@@ -22,18 +22,22 @@ from typing import Any
 
 from ..client.rest_client import (
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
     component_failed,
-    component_outdated,
     component_supports,
     get_component_caps,
     invalidate_caps,
 )
-from .helpers import exception_to_structured_error, raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    ha_error_code_field,
+    raise_tool_error,
+)
 
 WS_TODO_ITEM = "ha_mcp_tools/todo_item"
 CAPABILITY = "todo_item"
@@ -72,14 +76,14 @@ async def todo_item(
     if not result.get("success"):
         if result.get("error_code") == "unknown_command":
             invalidate_caps(client)
-            component_outdated(WS_TODO_ITEM)
+            component_failed(WS_TODO_ITEM, "unknown command", result)
             return None
-        raise HomeAssistantError(f"{WS_TODO_ITEM} failed: {result.get('error')}")
+        raise HomeAssistantCommandError.from_reply(result)
     reply = result.get("result")
     if not isinstance(reply, dict):
         raise HomeAssistantError(f"{WS_TODO_ITEM} answered without a reply: {result}")
     if (reply.get("error") or {}).get("code") == "unsupported":
-        component_failed(WS_TODO_ITEM, f"unsupported: {reply['error']}")
+        component_failed(WS_TODO_ITEM, "unsupported action", reply)
         return None
     return reply
 
@@ -102,7 +106,11 @@ async def todo_call(
                 ErrorCode.SERVICE_CALL_FAILED,
                 f"{WS_TODO_ITEM} {action} did not return its outcome, so "
                 f"whether it was applied is unknown: {e}",
-                context={"entity_id": entity_id, "write_outcome_unknown": True},
+                context={
+                    "entity_id": entity_id,
+                    "write_outcome_unknown": True,
+                    **ha_error_code_field(getattr(e, "code", None)),
+                },
                 suggestions=["Check with ha_get_todo() before retrying"],
             )
         )

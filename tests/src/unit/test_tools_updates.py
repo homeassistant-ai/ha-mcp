@@ -339,14 +339,17 @@ class TestUpdateRows:
         assert (entry["features"], entry["can_install"]) == (None, None)
         assert any(COMPONENT_INSTALL_HINT in w for w in result["warnings"])
 
-    async def test_the_embedded_server_reports_a_refusing_bridge_not_a_poorer_list(
+    @pytest.mark.parametrize("server", ["embedded", "standalone"])
+    async def test_a_refused_update_list_keeps_the_reason_and_never_suggests_installing(
         self,
         hass: HomeAssistant,
         component_core_client: HomeAssistantClient,
-        embedded: None,
+        server: str,
+        request: pytest.FixtureRequest,
     ) -> None:
-        """The embedded server ships inside the component: its refusal is the
-        call's error, never a list without features that says to install it."""
+        """An advertised bridge refused the request. A poorer list hides why."""
+        if server == "embedded":
+            request.getfixturevalue("embedded")
         await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
 
         def refuse(msg: dict[str, Any]) -> None:
@@ -361,6 +364,25 @@ class TestUpdateRows:
         body = error_body(exc_info)
         assert body["component_path"] == "ha_mcp_tools/update_entities"
         assert "updates unavailable" in body["error"]["message"]
+        assert body["ha_error_code"] == "home_assistant_error"
+        assert "Marketplace" not in str(body)
+        assert "service parameters" not in str(body)
+
+    @pytest.mark.legacy_component_fallback
+    async def test_a_refused_update_list_with_fallback_omits_install_advice(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
+
+        def refuse(msg: dict[str, Any]) -> None:
+            raise HomeAssistantError("updates unavailable")
+
+        with before_handling(hass, "ha_mcp_tools/update_entities", refuse):
+            result = await manage_updates(component_core_client)
+
+        assert result["updates"][0]["features"] is None
+        assert "supported_features" in str(result["warnings"])
+        assert COMPONENT_INSTALL_HINT not in str(result["warnings"])
 
     async def test_get_returns_the_row_list_returns(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
@@ -407,11 +429,17 @@ async def test_get_names_an_update_entity_core_does_not_have(
     assert error["message"] == "Update entity not found: update.missing"
 
 
-async def test_a_skip_core_applied_succeeds_when_the_read_back_fails_in_the_embedded_server(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, embedded: None
+@pytest.mark.parametrize("server", ["embedded", "standalone"])
+async def test_a_skip_core_applied_succeeds_when_the_read_back_fails(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    server: str,
+    request: pytest.FixtureRequest,
 ) -> None:
     """Home Assistant saved the skip, so the bridge failing on the read after
     it is a warning: an error would invite repeating the write."""
+    if server == "embedded":
+        request.getfixturevalue("embedded")
     await set_up_updates(hass, SoftwareUpdate("update.thing"))
     reads: list[dict[str, Any]] = []
 
@@ -432,6 +460,8 @@ async def test_a_skip_core_applied_succeeds_when_the_read_back_fails_in_the_embe
     assert item["success"] is True
     [warning] = [w for w in result["warnings"] if "could not be read back" in w]
     assert "updates unavailable" in warning
+    assert "home_assistant_error" in warning
+    assert "service parameters" not in warning
     assert "{" not in warning
 
 

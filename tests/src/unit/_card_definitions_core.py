@@ -8,7 +8,6 @@ the frontend is written by a test.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import threading
@@ -21,14 +20,14 @@ from unittest.mock import AsyncMock
 import hass_frontend
 import homeassistant
 import pytest
-from aiohttp import web
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.typing import ClientSessionGenerator, WebSocketGenerator
+from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.ha_mcp_tools import card_definitions as cd
 from custom_components.ha_mcp_tools import custom_cards as cc
 from custom_components.ha_mcp_tools import dashboard_cards_ws as dcw
+from custom_components.ha_mcp_tools import page_scripts
 from ha_mcp.tools import dashboard_card_describe as describe_mod
 
 from ._component_core import ws_result
@@ -40,6 +39,7 @@ __all__ = [
     "card_description",
     "card_file",
     "card_name",
+    "card_source",
     "constrained_core",
     "counted_full_collections",
     "cc",
@@ -50,12 +50,17 @@ __all__ = [
     "describe_mod",
     "fresh_card_state",
     "frontend_strings",
+    "frontend_text",
+    "page_scripts",
+    "not_in_the_editor",
+    "page_cards",
     "real_definitions",
-    "stalled_card_download",
+    "real_dom",
+    "stalled_card_refresh",
 ]
 
-# What the sandbox needs of linkedom to run a card file. The real DOM is
-# fetched through the production cold-cache path in E2E, never vendored.
+# What the describe sandbox needs of linkedom to run a card file. The tests
+# that need the real DOM take the bundled one (``real_dom``).
 MINIMAL_DOM = """
 globalThis.__linkedom = {
   HTMLElement: class HTMLElement {},
@@ -76,6 +81,28 @@ def frontend_strings() -> dict[str, str]:
     )
     strings: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
     return strings
+
+
+def frontend_text(text_key: str, **values: str) -> str:
+    """The installed frontend's English text for ``text_key``, its ``{name}``
+    placeholders filled, ICU's doubled quotes made single."""
+    translations = hass_frontend.where() / "static" / "translations"
+    [path] = (
+        p
+        for p in translations.glob("en-*.json")
+        if re.fullmatch(r"en-[0-9a-f]+\.json", p.name)
+    )
+    strings = json.loads(path.read_text(encoding="utf-8"))
+    text: str = strings[text_key].replace("''", "'")
+    for name, value in values.items():
+        text = text.replace("{" + name + "}", value)
+    return text
+
+
+def not_in_the_editor(key: str) -> str:
+    """What the frontend's card editor says of a key it does not take."""
+    heading = frontend_text("ui.errors.config.visual_editor_not_supported")
+    return f"{heading}: " + frontend_text("ui.errors.config.key_not_expected", key=key)
 
 
 def card_name(card_type: str) -> str:
@@ -110,20 +137,14 @@ def card_file(path: Path, tag: str, set_config: str = "") -> Path:
     return path
 
 
-def card_file_with_editor(
-    path: Path, tag: str, set_config: str = "", editor_set_config: str = ""
-) -> Path:
-    """A custom card's resource file whose ``getConfigElement`` returns an editor
-    (``editor_set_config`` runs in its ``setConfig``); see ``card_file``."""
-    path.write_text(
-        "class Card extends HTMLElement {\n"
-        f"  setConfig(c) {{ {set_config} }}\n"
-        f"  static getConfigElement() {{ return {{ setConfig(c) {{ {editor_set_config} }} }}; }}\n"
-        "}\n"
-        f"customElements.define({tag!r}, Card);\n",
-        encoding="utf-8",
+def card_source(tag: str, *members: str) -> str:
+    """A custom card element ``tag`` whose class body is ``members``."""
+    name = tag.replace("-", "_")
+    body = "\n".join(members)
+    return (
+        f"class {name} extends HTMLElement {{\n{body}\n}}\n"
+        f"customElements.define({tag!r}, {name});\n"
     )
-    return path
 
 
 def assert_described_without_a_form(described: dict[str, Any] | None) -> None:
@@ -132,6 +153,32 @@ def assert_described_without_a_form(described: dict[str, Any] | None) -> None:
     assert described["fields"] is None
     assert "field_coverage" not in described
     assert "note" not in described
+
+
+def real_dom() -> str:
+    """core-js and linkedom as the component runs them: the bundle's scripts."""
+    missing = [
+        page_scripts.bundled(s).name
+        for s in page_scripts.SCRIPTS
+        if not page_scripts.bundled(s).is_file()
+    ]
+    if missing:
+        pytest.fail(
+            f"The component bundle has no {', '.join(missing)}; build it with "
+            "`uv run --locked python scripts/bundle_component.py --check --archives build`"
+        )
+    return page_scripts.read_bundled()
+
+
+@pytest.fixture
+def page_cards() -> Iterator[cc.CustomCards]:
+    """The cards a saved dashboard is checked on: the real DOM and the frontend's
+    card creation, no resources yet. Leaving closes the page."""
+    custom = cc.CustomCards(real_dom())
+    try:
+        yield custom
+    finally:
+        custom.close()
 
 
 @pytest.fixture
@@ -146,7 +193,7 @@ def custom_cards() -> Iterator[cc.CustomCards]:
 
 @pytest.fixture
 def fresh_card_state() -> Iterator[None]:
-    """Each test starts and ends without cached cards or failed downloads."""
+    """Each test starts and ends without cached cards or a failed refresh."""
     cd.reset_card_definitions_state()
     cc.reset_custom_cards_state()
     try:
@@ -239,27 +286,29 @@ def constrained_core(
         yield
 
 
+class _HeldRead:
+    """The bundled page scripts, read once ``released`` is set."""
+
+    def __init__(self) -> None:
+        self._read = page_scripts.read_bundled
+        self.released = threading.Event()
+
+    def __call__(self) -> str:
+        self.released.wait()
+        return self._read()
+
+
 @pytest.fixture
-async def stalled_card_download(
+async def stalled_card_refresh(
     hass: HomeAssistant,
     hass_ws_client: WebSocketGenerator,
-    aiohttp_client: ClientSessionGenerator,
-    socket_enabled: None,
     monkeypatch: pytest.MonkeyPatch,
     fresh_card_state: None,
 ) -> AsyncIterator[None]:
-    """A dashboard resource names a custom card, and the DOM library it needs is
-    still downloading: the refresh of custom cards is running and not finishing."""
-    release = asyncio.Event()
-
-    async def linkedom(request: web.Request) -> web.Response:
-        await release.wait()
-        raise web.HTTPServiceUnavailable
-
-    app = web.Application()
-    app.router.add_get("/linkedom.tgz", linkedom)
-    server = await aiohttp_client(app)
-    monkeypatch.setattr(cc, "LINKEDOM_URL", str(server.make_url("/linkedom.tgz")))
+    """A dashboard resource names a custom card, and the refresh of custom cards
+    is running and not finishing: it is still reading the bundled page scripts."""
+    held = _HeldRead()
+    monkeypatch.setattr(page_scripts, "read_bundled", held)
     assert await async_setup_component(hass, "lovelace", {})
     ws = await hass_ws_client(hass)
     await ws_result(
@@ -268,7 +317,7 @@ async def stalled_card_download(
     try:
         yield
     finally:
-        release.set()
+        held.released.set()
         await hass.async_block_till_done(wait_background_tasks=True)
 
 
@@ -282,20 +331,10 @@ async def installed_custom_card(
     fresh_card_state: None,
 ) -> AsyncIterator[InstallCustomCard]:
     """``install(tag, set_config="")``: a custom card file under ``www`` that a
-    dashboard resource names, with the DOM library already in the component's
-    cache. Leaving unloads every card the component loaded."""
+    dashboard resource names. Leaving unloads every card the component loaded."""
     assert await async_setup_component(hass, "lovelace", {})
     ws = await hass_ws_client(hass)
     www = Path(hass.config.path("www"))
-    cache = Path(
-        hass.config.path(
-            ".storage", "ha_mcp_tools", f"linkedom-{cc.LINKEDOM_VERSION}.js"
-        )
-    )
-
-    def write_dom() -> None:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(MINIMAL_DOM, encoding="utf-8")
 
     async def install(tag: str, set_config: str = "") -> None:
         def write() -> None:
@@ -307,7 +346,6 @@ async def installed_custom_card(
             ws, "lovelace/resources/create", res_type="js", url=f"/local/{tag}.js"
         )
 
-    await hass.async_add_executor_job(write_dom)
     try:
         yield install
     finally:
