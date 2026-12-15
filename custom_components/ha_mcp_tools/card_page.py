@@ -316,6 +316,8 @@ class CardPage(JsRuntime):
         self._hung: set[str] = set()
         self._editor_hung: set[str] = set()
         self._loading_until: float | None = None
+        # Each module resource's evaluation record (``JsRuntime._module``).
+        self._evaluated: dict[Path, int] = {}
         try:
             self.headings: EditorHeadings = self._prepare(dom, resources)
         except BaseException:
@@ -372,26 +374,32 @@ class CardPage(JsRuntime):
             raise ValueError("the frontend's card editor did not load")
         self._context_call("set_time_limit", CALL_SECONDS)
         self._loading_until = time.monotonic() + RESOURCES_SECONDS
-        evaluated: dict[Path, int] = {}
         try:
             for path, module in resources:
-                self._load(path, module, evaluated)
+                self._load(path, module)
         finally:
             self._loading_until = None
             self._context_call("set_time_limit", CALL_SECONDS)
         # Once every resource ran: a module may wait for another's elements.
-        for path, number in evaluated.items():
-            if path in self.skipped:
-                continue
-            state, error = self._module_outcome(number)
-            if state == "rejected":
-                self.skipped[path] = "resource could not run in the dashboard page"
-                _LOGGER.debug("Dashboard resource %s failed: %s", path, error)
-            elif state == "pending":
-                self.skipped[path] = _UNFINISHED
+        self._read_module_outcomes()
         return headings
 
-    def _load(self, path: Path, module: bool, evaluated: dict[Path, int]) -> None:
+    def _read_module_outcomes(self) -> None:
+        """Name the modules still pending or rejected. Read again after each
+        check: a module may wait for what a card's ``setConfig`` does."""
+        for path, number in self._evaluated.items():
+            if self.skipped.get(path, _UNFINISHED) != _UNFINISHED:
+                continue
+            state, error = self._module_outcome(number)
+            if state == "fulfilled":
+                self.skipped.pop(path, None)
+            elif state == "pending":
+                self.skipped[path] = _UNFINISHED
+            else:
+                self.skipped[path] = "resource could not run in the dashboard page"
+                _LOGGER.debug("Dashboard resource %s failed: %s", path, error)
+
+    def _load(self, path: Path, module: bool) -> None:
         try:
             self._limit_loading()
         except TimeoutError:
@@ -404,7 +412,7 @@ class CardPage(JsRuntime):
                 self.skipped[path] = "source size limit"
                 return
             if module:
-                evaluated[path] = self._module(source.decode("utf-8"))
+                self._evaluated[path] = self._module(source.decode("utf-8"))
             else:
                 self._run("eval", source.decode("utf-8"))
             self._settle_page()
@@ -468,6 +476,7 @@ class CardPage(JsRuntime):
                 else self._edit(card, key, editorless, error is not None)
             )
             results.append(CardCheck("checked", error, editor, unchecked))
+        self._read_module_outcomes()
         return results
 
     def _create(self, card: dict[str, Any]) -> ErrorCard | None:

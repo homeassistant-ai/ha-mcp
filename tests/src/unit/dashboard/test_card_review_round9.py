@@ -381,3 +381,29 @@ def test_a_save_that_stopped_waiting_builds_no_page(
     )
 
     assert built == []
+
+
+def test_a_module_that_finishes_after_a_card_ran_is_loaded(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A module that waits for what its card's ``setConfig`` does finishes
+    during the save; an unknown card is then called missing again."""
+    path = _resource(
+        tmp_path,
+        "late.js",
+        "var release; var ready = new Promise(function (r) { release = r; });\n"
+        + card_source("late-card", "setConfig(c) { release(); }")
+        + "await ready;\n",
+    )
+    page_cards.refresh([path], {path})
+    config = _views({"type": "custom:late-card"}, {"type": "custom:unknown-card"})
+
+    definitions.validate(config, page_cards)
+    warnings = definitions.validate(config, page_cards)
+
+    assert warnings == [
+        (
+            "views[0].cards[1] (custom:unknown-card): "
+            "Custom element doesn't exist: unknown-card."
+        )
+    ]
