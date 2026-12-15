@@ -36,12 +36,10 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools.websocket_api import (
-    visibility as component_visibility,
-)
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_api import invalidate_caps
-from ha_mcp.visibility import resolver
+from ha_mcp.visibility import enforcement, resolver
 from ha_mcp.visibility.model import VisibilityConfig, VisibilityWire
 from ha_mcp.visibility.persistence import save_visibility_config
 
@@ -71,6 +69,8 @@ class _Scenario:
     config: VisibilityConfig
     # device id -> (area_id, labels)
     devices: dict[str, tuple[str | None, tuple[str, ...]]] = field(default_factory=dict)
+    # child device id -> its parent's, both in ``devices``
+    parents: dict[str, str] = field(default_factory=dict)
     states_only: tuple[str, ...] = ()
     include_hidden: bool = True
     # Entities exposed to Assist; every other entity is explicitly not exposed.
@@ -78,6 +78,8 @@ class _Scenario:
     # False: Core has no Assist exposure (``homeassistant`` not set up), so the
     # Assist dimension is skipped and both filters warn.
     assist_available: bool = True
+    # The dimension that degrades could hide more than the rest of the filter.
+    enforce_refuses: bool = False
 
 
 _SCENARIOS = [
@@ -117,13 +119,28 @@ _SCENARIOS = [
         config=_cfg(exclude_areas=["garage"]),
     ),
     _Scenario(
+        id="exclude_area_of_a_child_devices_parent",
+        ents=(
+            _Ent("light.vismark_viachild", device_id="child"),
+            _Ent("light.vismark_keep", device_id="placed"),
+        ),
+        devices={
+            "parent": ("garage", ()),
+            "child": (None, ()),
+            "placed": ("office", ()),
+        },
+        parents={"child": "parent", "placed": "parent"},
+        config=_cfg(exclude_areas=["garage"]),
+    ),
+    _Scenario(
         id="exclude_label_direct_and_device_inherited",
         ents=(
             _Ent("light.vismark_direct", labels=("hide",)),
+            _Ent("light.vismark_ownondev", labels=("hide",), device_id="d2"),
             _Ent("light.vismark_viadev", device_id="d1"),
             _Ent("light.vismark_keep", labels=("show",)),
         ),
-        devices={"d1": (None, ("hide",))},
+        devices={"d1": (None, ("hide",)), "d2": (None, ())},
         config=_cfg(exclude_labels=["hide"]),
     ),
     _Scenario(
@@ -235,6 +252,7 @@ _SCENARIOS = [
     ),
     _Scenario(
         id="empty_registry_allowlist_warns",
+        enforce_refuses=True,
         ents=(),
         states_only=("light.vismark_g1", "light.vismark_g2"),
         exposed=frozenset({"light.vismark_g1"}),
@@ -242,12 +260,14 @@ _SCENARIOS = [
     ),
     _Scenario(
         id="assist_unavailable_warns",
+        enforce_refuses=True,
         ents=(_Ent("light.vismark_a"), _Ent("light.vismark_b")),
         config=_cfg(respect_assist_exposure=True),
         assist_available=False,
     ),
     _Scenario(
         id="explicit_allow_survives_empty_registry_area_degradation",
+        enforce_refuses=True,
         ents=(),
         states_only=("light.vismark_keep", "light.vismark_drop"),
         config=_cfg(
@@ -293,10 +313,23 @@ async def _core(
     devices = dr.async_get(hass)
     device_ids: dict[str, str] = {}
     for did, (area, device_labels) in scenario.devices.items():
-        device = devices.async_get_or_create(
-            config_entry_id=entry.entry_id, identifiers={("test", did)}
-        )
-        devices.async_update_device(device.id, area_id=area, labels=set(device_labels))
+        device: dr.AnyDeviceEntry
+        if did in scenario.parents:
+            device = devices.async_get_or_create_child(
+                config_entry_id=entry.entry_id,
+                identifiers={("test", did)},
+                parent_device_id=device_ids[scenario.parents[did]],
+            )
+            devices.async_update_child_device(
+                device.id, area_id=area, labels=set(device_labels)
+            )
+        else:
+            device = devices.async_get_or_create(
+                config_entry_id=entry.entry_id, identifiers={("test", did)}
+            )
+            devices.async_update_device(
+                device.id, area_id=area, labels=set(device_labels)
+            )
         device_ids[did] = device.id
     entities = er.async_get(hass)
     for ent in scenario.ents:
@@ -386,13 +419,94 @@ async def test_the_component_and_the_server_hide_the_same_entities(
     assert _visibility_warnings(component) == _visibility_warnings(server)
 
 
+@pytest.mark.parametrize("scenario", _SCENARIOS, ids=[s.id for s in _SCENARIOS])
+async def test_the_component_names_the_hidden_set_the_server_would(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    scenario: _Scenario,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The set the enforcement and the bulk selector use, for the whole house."""
+    save_visibility_config(tmp_path, scenario.config)
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    client = component_core_client
+    await _core(hass, client, scenario)
+    registry = await client.send_websocket_message(
+        {"type": "config/entity_registry/list"}
+    )
+    states = await client.get_states()
+
+    with monkeypatch.context() as not_installed:
+        not_installed.delitem(hass.data["websocket_api"], "ha_mcp_tools/info")
+        hidden, warnings = await resolver.load_hidden_set(registry, states, client)
+    invalidate_caps(client)
+    with sent_messages(client) as sent:
+        answer = await resolver.load_hidden_set(registry, states, client)
+
+    assert (answer[0], sorted(answer[1])) == (hidden, sorted(warnings))
+    (message,) = (call.args[0] for call in sent.await_args_list)
+    assert message["type"] == "ha_mcp_tools/hidden_entities"
+
+
+async def _strict(client: HomeAssistantClient) -> set[str] | None:
+    """The hidden set enforce mode works with; ``None`` when it refuses."""
+    enforcement.reset_hidden_set_cache()
+    try:
+        await enforcement.active_identifier_aliases(client, "ha_get_state")
+    except ToolError:
+        return None
+    matcher = await enforcement.active_hidden_matcher(client)
+    return set(matcher.hidden) if matcher else set()
+
+
+@pytest.mark.parametrize("scenario", _SCENARIOS, ids=[s.id for s in _SCENARIOS])
+async def test_enforce_mode_refuses_a_filter_the_component_cannot_apply(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    scenario: _Scenario,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Working with the smaller set would show what the filter should hide."""
+    save_visibility_config(
+        tmp_path, scenario.config.model_copy(update={"enforce": True})
+    )
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    client = component_core_client
+    await _core(hass, client, scenario)
+
+    with monkeypatch.context() as not_installed:
+        not_installed.delitem(hass.data["websocket_api"], "ha_mcp_tools/info")
+        server = await _strict(client)
+    invalidate_caps(client)
+
+    assert await _strict(client) == server
+    assert (server is None) == scenario.enforce_refuses
+
+
+async def test_a_filter_that_is_switched_off_hides_nothing(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The component is not told that the filter is off."""
+    config = VisibilityConfig(enabled=False, deny_entity_ids=["light.vismark_drop"])
+    save_visibility_config(tmp_path, config)
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    hass.states.async_set("light.vismark_drop", "on")
+
+    assert await resolver.load_hidden_set({}, [], component_core_client) == (set(), [])
+
+
 async def test_the_component_accepts_exactly_the_visibility_keys_the_server_sends(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     """The component refuses an unknown ``visibility`` key, so its schema must
     hold every key the server sends and no key the server cannot send:
-    ``to_wire`` emits the hide dimensions, and the server adds the optional
-    precedence flag per the component's capability."""
+    ``to_wire`` emits the required ones, and a search in enforce mode adds the
+    optional ``enforce``."""
     _, schema = hass.data["websocket_api"]["ha_mcp_tools/search"]
     visibility = next(v for k, v in schema.schema.items() if str(k) == "visibility")
     accepted = {str(key) for key in visibility.schema}
@@ -400,18 +514,4 @@ async def test_the_component_accepts_exactly_the_visibility_keys_the_server_send
     assert set(VisibilityConfig().to_wire()) == set(VisibilityWire.__required_keys__)
     assert accepted == set(VisibilityWire.__required_keys__) | set(
         VisibilityWire.__optional_keys__
-    )
-
-
-def test_the_device_registry_warnings_core_cannot_produce_are_the_servers() -> None:
-    """Core never holds the conflicting or invalid device rows these two warn
-    about, so no search can compare them. The component cannot import the
-    server and keeps its own copy of each."""
-    assert (
-        component_visibility.DEVICE_REGISTRY_CONFLICT_WARNING
-        == resolver.DEVICE_REGISTRY_CONFLICT_WARNING
-    )
-    assert (
-        component_visibility.DEVICE_REGISTRY_INVALID_AREA_WARNING
-        == resolver.DEVICE_REGISTRY_INVALID_AREA_WARNING
     )

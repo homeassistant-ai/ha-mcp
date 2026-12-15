@@ -83,6 +83,25 @@ async def test_floor_and_device_area_inheritance_resolve_exactly(
     ]
 
 
+async def test_a_floor_includes_its_area_created_without_a_name(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    salon: str,
+    area_registry: ar.AreaRegistry,
+    floor_registry: fr.FloorRegistry,
+) -> None:
+    """Core gives such an area an empty id, and keeps it when it is named."""
+    ground = floor_registry.async_create("Ground").floor_id
+    attic = area_registry.async_create("", floor_id=ground).id
+    assert attic == ""
+    area_registry.async_update(attic, name="Attic")
+    add_entity(hass, "light.attic", area_id=attic)
+
+    result = await resolve(core_client, {"domain": "light", "floor_ids": [ground]})
+
+    assert [row["entity_id"] for row in result.operations] == ["light.attic"]
+
+
 async def test_child_device_inherits_parent_area_for_action_selection(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,

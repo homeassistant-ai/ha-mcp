@@ -17,6 +17,7 @@ from .. import (
     core_contract,
     energy_suggestions,
     entity_restore,
+    entity_settings,
     flow_outline,
     flow_step,
     helper_collections,
@@ -69,8 +70,8 @@ __all__ = [
     "WS_ENTITY_ALIASES",
     "WS_ENTITY_ENRICH",
     "WS_ENTITY_LOOKUP",
-    "WS_EXPOSURE",
     "WS_HELPERS_LIST",
+    "WS_HIDDEN_ENTITIES",
     "WS_INFO",
     "WS_LOGBOOK_EVENTS",
     "WS_OAUTH_CALLBACKS",
@@ -94,6 +95,7 @@ __all__ = [
 WS_API_PREFIX = "ha_mcp_tools"
 WS_INFO = f"{WS_API_PREFIX}/info"
 WS_SEARCH = f"{WS_API_PREFIX}/search"
+WS_HIDDEN_ENTITIES = f"{WS_API_PREFIX}/hidden_entities"
 WS_OVERVIEW = f"{WS_API_PREFIX}/overview"
 WS_HELPERS_LIST = f"{WS_API_PREFIX}/helpers_list"
 WS_STATES = f"{WS_API_PREFIX}/states"
@@ -102,7 +104,6 @@ WS_DEVICE_GET = f"{WS_API_PREFIX}/device_get"
 WS_DEVICE_LIST = f"{WS_API_PREFIX}/device_list"
 WS_ENTITY_ENRICH = f"{WS_API_PREFIX}/entity_enrich"
 WS_ENTITY_ALIASES = f"{WS_API_PREFIX}/entity_aliases"
-WS_EXPOSURE = f"{WS_API_PREFIX}/exposure"
 WS_CONFIG_ENTRIES = f"{WS_API_PREFIX}/config_entries"
 WS_REGISTRY_LOOKUP = f"{WS_API_PREFIX}/registry_lookup"
 WS_SYSTEM_SNAPSHOT = f"{WS_API_PREFIX}/system_snapshot"
@@ -166,18 +167,19 @@ CAPABILITIES: list[str] = [
     # A semantic flag shared by every device-registry-backed read. Components
     # predating this flag enumerate only Core's main ``devices`` collection and
     # cannot provide authoritative Core 2026.9 child-device/effective-area data.
-    # A newer server therefore falls back to Core's native registry endpoints
-    # unless this flag accompanies the individual command capability.
+    # The server therefore needs this flag beside the command's own capability.
     "device_registry_child_semantics",
     "entity_enrich",
     "entity_aliases",
     # A flag on entity_enrich: each entity carries ``full_name``, the name Core
     # composes, as the overview's ``full_name``.
     "entity_enrich_full_name",
-    "exposure",
-    # A flag on exposure: each ``entity_info`` row carries ``full_name``, the
-    # name Core composes, as entity_enrich does.
-    "exposure_full_name",
+    # A flag on entity_enrich: each entity carries ``has_entity_name`` and its
+    # state's ``friendly_name``, and ``labels`` names its own labels only.
+    "entity_enrich_has_entity_name",
+    # A flag on entity_enrich, device_get, device_list and overview: each entity
+    # and device comes with ``effective_area_id``, the area Core places it in.
+    "effective_area_ids",
     "config_entries",
     # A flag on config_entries: gates its opt-in ``include_subentry_data``, the
     # scrubbed subentry ``data`` the server's config_subentry backups capture.
@@ -230,6 +232,9 @@ CAPABILITIES: list[str] = [
     # ``enforce`` wire key and then omits the config records that reference a
     # hidden entity. The server sends an enforcing search here only with it.
     "search_visibility_enforce",
+    # The entities a visibility wire hides, for the reads the server filters
+    # itself.
+    "hidden_entities",
     "server_entry",
     # The event WRITE capability. The server gates its ``ha_call_event``
     # component route on this; without it the tool uses Core's WebSocket
@@ -251,6 +256,7 @@ CAPABILITIES: list[str] = [
     "oauth_callbacks",
     *helper_collections.CAPABILITIES,
     *entity_restore.CAPABILITIES,
+    *entity_settings.CAPABILITIES,
     core_contract.CAPABILITY,
     core_contract.INTEGRATION_CAPABILITY,
     core_contract.ALL_COMMANDS_CAPABILITY,

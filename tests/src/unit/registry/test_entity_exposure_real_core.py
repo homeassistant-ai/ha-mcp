@@ -96,14 +96,12 @@ async def test_an_entity_without_registry_entry_reads_cores_store(
     lamp: str,
 ) -> None:
     hass.states.async_set("light.loose", "on")
-    hass.states.async_set("light.quiet", "off")
     async_expose_entity(hass, "conversation", "light.loose", True)
     async_expose_entity(hass, "conversation", "light.gone", True)
     tools = EntityTools(core_client)
 
     loose = await tools.ha_get_entity(entity_id="light.loose")
     mixed = await tools.ha_get_entity(entity_id="Light.Loose")
-    quiet = await tools.ha_get_entity(entity_id="light.quiet")
     gone = await tools.ha_get_entity(entity_id="light.gone")
     bulk = await tools.ha_get_entity(entity_id=[lamp, "light.loose"])
     with pytest.raises(ToolError) as exc_info:
@@ -113,21 +111,28 @@ async def test_an_entity_without_registry_entry_reads_cores_store(
     assert loose["entity_entry"] is None
     assert loose["exposed_to"] == {"conversation": True}
     assert mixed["exposed_to"] == {"conversation": True}
-    assert quiet["exposed_to"] == {}
-    assert quiet["is_exposed_anywhere"] is False
     assert gone["exposed_to"] == {"conversation": True}
     assert bulk["count"] == 1
     assert [e["entity_id"] for e in bulk["entity_entries"]] == [lamp]
-    assert bulk["unregistered_entities"] == [
-        {
-            "entity_id": "light.loose",
-            "entity_entry": None,
-            "exposed_to": {"conversation": True},
-            "is_exposed_anywhere": True,
-        }
-    ]
+    [row] = bulk["unregistered_entities"]
+    assert row == {key: loose[key] for key in loose.keys() - {"success"}}
+    assert row["entity_id"] == "light.loose"
+    assert row["is_exposed_anywhere"] is True
     assert "errors" not in bulk
     assert error_of(exc_info)["code"] == "ENTITY_NOT_FOUND"
+
+
+@pytest.mark.parametrize("core_client", ["core"], indirect=True)
+async def test_without_a_component_a_state_nothing_is_stored_for_reads_as_not_exposed(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core's exposure list cannot tell "never set" from "not exposed"."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    hass.states.async_set("light.quiet", "off")
+
+    quiet = await EntityTools(core_client).ha_get_entity(entity_id="light.quiet")
+
+    assert (quiet["exposed_to"], quiet["is_exposed_anywhere"]) == ({}, False)
 
 
 async def test_expose_new_entities_writes_cores_flag(

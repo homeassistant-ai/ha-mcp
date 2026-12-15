@@ -184,7 +184,7 @@ drives: a tool, a component command or a helper module.
 | `policy/` | Tool security policies: `src/ha_mcp/policy/` |
 | `radio/` | `ha_manage_radio`: Zigbee, Z-Wave, Matter and Thread |
 | `redaction/` | Secret redaction under `redact_secrets`: `src/ha_mcp/redaction*.py` and what each tool hides |
-| `registry/` | Entities, devices, areas, floors and labels: their tools and the component's registry, device and exposure commands |
+| `registry/` | Entities, devices, areas, floors and labels: their tools and the component's registry and device commands |
 | `search/` | `ha_search`: smart and deep search, `src/ha_mcp/tools/smart_search/` and the component's search command. Tool search (`ha_search_tools`) is not here |
 | `server/` | The MCP server: how it is built and wired, startup and shutdown, HTTP transports and the listener. The in-process server's bring-up is in `embedded/` |
 | `tool_search/` | Tool search: `ha_search_tools`, the categorized search proxies and their catalogs |

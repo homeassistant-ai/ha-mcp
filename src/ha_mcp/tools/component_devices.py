@@ -5,8 +5,9 @@ device registry and filter for one entry (``ha_get_device`` single lookup,
 ``ha_remove_device``'s body and the ``@with_auto_backup`` capture read). When
 the component advertises the ``device_get`` / ``device_list`` capabilities,
 that whole-registry dump becomes a single in-process read: ``device_get`` returns one ``DeviceEntry.dict_repr`` by
-id, ``device_list`` returns them all — each byte-identical to a
-``config/device_registry/list`` element by construction (see
+id, ``device_list`` returns them all — each a ``config/device_registry/list``
+element, with the area Core places the device in as ``effective_area_id``:
+beside the device in ``device_get``, in the row in ``device_list`` (see
 ``custom_components/ha_mcp_tools/websocket_api/lookups.py``). Consumers keep their own
 transforms over that raw shape.
 
@@ -22,19 +23,15 @@ returns its payload (with ``device`` possibly ``None`` for "no such device").
 ``include_entities`` the component returns the device's
 ``config/entity_registry/list``-shaped rows as a SIBLING ``entities`` key, so a
 single-device lookup no longer dumps the whole entity registry to list one
-device's entities. The join is additive within schema_version 1, so the server
-tolerates its absence rather than depending on a version bump. An older
-``device_get`` that predates the param never round-trips the entities half — the
-extra field is rejected by the command's ``PREVENT_EXTRA`` base schema, surfacing
-as an error that maps to the ``None`` miss — and a response that carries the
-device but no ``entities`` key means the same. Each caller decides what that
-miss means: ``ha_get_device`` falls back to the legacy registries, the scene
-capture refuses.
+device's entities. ``None`` is the miss when no component answers. Each caller
+decides what that miss means: ``ha_get_device`` reads the full device list
+(:func:`device_list_reply`) and the entity registry, the scene capture refuses.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from ..client.rest_client import (
@@ -50,6 +47,7 @@ from .component_api import (
     is_unknown_command,
 )
 from .component_registries import core_registry_list_reply
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +62,8 @@ async def fetch_device_via_component(
 
     Returns the component's ``{"device": <raw dict> | None}`` payload (the raw
     ``DeviceEntry.dict_repr`` for the id, byte-identical to a
-    ``config/device_registry/list`` element) or ``None`` when the component lacks
+    ``config/device_registry/list`` element), with the ``effective_area_id`` of a
+    found device as a sibling key, or ``None`` when the component lacks
     the ``device_get`` capability, was downgraded (``unknown_command`` →
     invalidate the cached caps), or errored (logged). A component that answers
     with ``{"device": None}`` is authoritative — the device does not exist — so
@@ -127,12 +126,11 @@ async def fetch_device_via_component(
 async def fetch_device_list_via_component(client: Any) -> dict[str, Any] | None:
     """One ``ha_mcp_tools/device_list`` read; ``None`` ⇒ use the legacy path.
 
-    Returns the component's ``{"devices": [<raw dict>, ...]}`` payload (each a raw
-    ``DeviceEntry.dict_repr``, the in-process equivalent of
-    ``config/device_registry/list``) or ``None`` on capability miss, downgrade
-    (``unknown_command`` → invalidate caps), command error/timeout, or a
-    connection-establishment failure (all logged) — same error-taxonomy and silent
-    fallback as :func:`fetch_device_via_component`.
+    Returns the component's ``{"devices": [<row>, ...]}`` payload (each a
+    ``config/device_registry/list`` row plus ``effective_area_id``) or ``None`` on
+    capability miss, downgrade (``unknown_command`` → invalidate caps), command
+    error/timeout, or a connection-establishment failure (all logged) — same
+    error-taxonomy and silent fallback as :func:`fetch_device_via_component`.
 
     Each fallback named here runs when no component answers or with
     ``legacy_component_fallback`` on; by default an outdated or failing component is
@@ -169,13 +167,45 @@ async def fetch_device_list_via_component(client: Any) -> dict[str, Any] | None:
 
 
 async def device_list_reply(client: Any) -> dict[str, Any]:
-    """The device registry as a ``config/device_registry/list`` reply, the
-    component asked first; without its answer Core's command is sent.
-
-    Not for rows the visibility resolver or the bulk selector judges: those
-    read :func:`~ha_mcp.visibility.resolver.core_device_list_reply`.
-    """
+    """The device registry as a ``config/device_registry/list`` reply, each row
+    with Core's ``effective_area_id``; the component is asked first."""
     via_component = await fetch_device_list_via_component(client)
     if via_component is not None:
         return {"success": True, "result": via_component["devices"]}
-    return await core_registry_list_reply(client, "device")
+    return await _core_device_list_reply(client)
+
+
+@no_component_only
+async def _core_device_list_reply(client: Any) -> dict[str, Any]:
+    """Core's own list, which leaves the effective area out: the device's own
+    area, for a child device without one its parent's."""
+    reply = await core_registry_list_reply(client, "device")
+    if not reply.get("success"):
+        return reply
+    rows = reply["result"]
+    own = {row["id"]: row["area_id"] for row in rows}
+    return {
+        **reply,
+        "result": [
+            {
+                **row,
+                "effective_area_id": row["area_id"]
+                if row["area_id"] is not None
+                else own.get(row.get("parent_device_id")),
+            }
+            for row in rows
+        ],
+    }
+
+
+def device_areas(rows: Iterable[Mapping[str, Any]]) -> dict[str, str | None]:
+    """``{device id: effective_area_id}`` of :func:`device_list_reply`'s rows."""
+    return {row["id"]: row["effective_area_id"] for row in rows}
+
+
+def entity_area(
+    entry: Mapping[str, Any], areas: Mapping[str, str | None]
+) -> str | None:
+    """The area of an entity-registry row: its own, else its device's."""
+    own: str | None = entry.get("area_id")
+    return own if own is not None else areas.get(entry.get("device_id") or "")

@@ -28,6 +28,7 @@ from custom_components.ha_mcp_tools import (
     core_contract,
     energy_suggestions,
     entity_restore,
+    entity_settings,
     flow_outline,
     flow_step,
     helper_collections,
@@ -59,7 +60,6 @@ _GATED_COMMANDS: dict[str, dict[str, Any]] = {
     c.WS_DEVICE_LIST: {},
     c.WS_ENTITY_ENRICH: {"entity_ids": []},
     c.WS_ENTITY_ALIASES: {"entity_ids": []},
-    c.WS_EXPOSURE: {},
     c.WS_CONFIG_ENTRIES: {},
     c.WS_REGISTRY_LOOKUP: {"entity_ids": ["light.x"]},
     c.WS_SYSTEM_SNAPSHOT: {},
@@ -67,6 +67,9 @@ _GATED_COMMANDS: dict[str, dict[str, Any]] = {
     c.WS_REGISTRIES: {"registries": []},
     c.WS_REGISTRY_FIELDS: {"registry": "area", "item_id": "x"},
     c.WS_CALL_EVENT: {"event_type": "probe_event"},
+    c.WS_HIDDEN_ENTITIES: {"visibility": {}},
+    entity_settings.WS_EXPOSURE_SETTINGS: {},
+    entity_settings.WS_SENSOR_OPTION_CHECK: {"entity_id": "sensor.x", "options": {}},
 }
 
 
@@ -198,11 +201,11 @@ async def test_an_admin_gets_a_result_from_every_command(
     command: str,
     params: dict[str, Any],
 ) -> None:
-    # Every install has Core's homeassistant integration, whose exposed-entities
-    # store the exposure read uses, and its config integration, whose registry
-    # commands the registry_fields read names the fields of.
-    assert await async_setup_component(hass, "homeassistant", {})
+    # Every install has Core's config integration, whose registry commands the
+    # registry_fields read names the fields of.
     assert await async_setup_component(hass, "config", {})
+    # exposure_settings reads the store of Core's homeassistant integration.
+    assert await async_setup_component(hass, "homeassistant", {})
     result = await ws_result(component_ws, command, **params)
 
     assert isinstance(result, dict)

@@ -484,6 +484,8 @@ async def test_every_entity_with_the_unique_id_is_returned(
     [
         ({"platform": "zha"}, ["sensor.a"]),
         ({"domain": "binary_sensor"}, ["binary_sensor.b"]),
+        ({"platform": ""}, []),
+        ({"domain": ""}, []),
     ],
 )
 async def test_platform_or_domain_narrows_the_matches(

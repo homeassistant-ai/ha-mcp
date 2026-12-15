@@ -15,16 +15,9 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
-from ..utils.device_registry_semantics import (
-    EFFECTIVE_AREA_MARKER,
-    annotate_device_rows_with_effective_area,
-)
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
-from .component_devices import (
-    fetch_device_list_via_component,
-    fetch_device_via_component,
-)
+from .component_devices import device_list_reply, fetch_device_via_component
 from .config_helpers.registry import registry_refusal_hints, validate_registry_write_ids
 from .device_enrichment import (
     enrich_matter_diagnostics,
@@ -131,6 +124,7 @@ _SUMMARY_FIELDS = frozenset(
         "manufacturer",
         "model",
         "area_id",
+        "effective_area_id",
         "disabled_by",
         "parent_device_id",
         "via_device_id",
@@ -155,15 +149,10 @@ def _get_device_info(
     integration_type = (
         "zigbee2mqtt" if is_z2m else domains.get(device["config_entry_id"])
     )
-    if summary:
-        row = {k: v for k, v in device.items() if k in _SUMMARY_FIELDS}
-    else:
-        row = {k: v for k, v in device.items() if k != EFFECTIVE_AREA_MARKER}
     device_info: dict[str, Any] = {
-        **row,
-        "effective_area_id": device.get(EFFECTIVE_AREA_MARKER, device.get("area_id")),
-        "integration_type": integration_type,
+        k: v for k, v in device.items() if not summary or k in _SUMMARY_FIELDS
     }
+    device_info["integration_type"] = integration_type
 
     if ieee_address:
         device_info["ieee_address"] = ieee_address
@@ -236,32 +225,12 @@ async def _strict_entity_rows(client: Any) -> list[dict[str, Any]]:
     return list(entity_result.get("result", []))
 
 
-async def _legacy_device_rows(client: Any) -> list[dict[str, Any]]:
-    """Full device registry via the legacy ``config/device_registry/list``.
-
-    A failed read raises with :func:`ws_failure_code`'s code, preserving the
-    prior fatal-on-device-registry-failure contract.
-    """
-    list_result = await client.send_websocket_message(
-        {"type": "config/device_registry/list"}
-    )
-    if not list_result.get("success"):
-        raise_core_refusal("Failed to access device registry", list_result)
-    return list(list_result.get("result", []))
-
-
-async def _fetch_device_rows(client: Any) -> list[dict[str, Any]]:
-    """Full device registry — component ``device_list`` or legacy list.
-
-    Routes through ``ha_mcp_tools/device_list`` when the component serves it (the
-    raw ``DeviceEntry`` shape, byte-identical to ``config/device_registry/list``),
-    else the legacy WS list. Used for LIST mode, where the whole registry is the
-    intended payload.
-    """
-    result = await fetch_device_list_via_component(client)
-    if result is not None:
-        return annotate_device_rows_with_effective_area(list(result.get("devices", [])))
-    return annotate_device_rows_with_effective_area(await _legacy_device_rows(client))
+async def _device_rows(client: Any) -> list[dict[str, Any]]:
+    """The whole device registry; a failed read raises Core's refusal."""
+    reply = await device_list_reply(client)
+    if not reply.get("success"):
+        raise_core_refusal("Failed to access device registry", reply)
+    return list(reply["result"])
 
 
 # HA core replies with this error code (ERR_NOT_FOUND) from
@@ -337,34 +306,21 @@ async def _single_device_and_entities(
 
     When the component serves ``device_get`` and the device exists, returns
     ``[device]`` plus its entity map — both from ONE ``device_get(include_entities)``
-    frame, so neither the device NOR the entity registry is dumped. Falls back to
-    the legacy full device + entity registries (so a not-found error can still
-    list valid ids and the device's entities are still listed) when the device
-    is absent (component said ``None``), the component can't serve device_get, or
-    the component served the device but not the additive entities half (no
-    ``entities`` key — an older device_get predating ``include_entities``): the
-    join's absence degrades to legacy rather than reporting a device with zero
-    entities.
+    frame, so neither the device NOR the entity registry is dumped. A device the
+    component does not find is the not-found error, which lists valid ids.
+    Without an answer from the component, both come from the full registries.
     """
     result = await fetch_device_via_component(client, device_id, include_entities=True)
     if result is not None:
-        device = result.get("device")
-        entities = result.get("entities")
-        if isinstance(device, dict) and isinstance(entities, list):
-            device = dict(device)
-            if "effective_area_id" in result:
-                device[EFFECTIVE_AREA_MARKER] = result.get("effective_area_id")
-            _, device_to_entities = _build_entity_maps(entities, need_full=True)
-            return [device], device_to_entities
-        # Either an authoritative not-found (device is None) — fall through so the
-        # error carries available_device_ids — or a component that served
-        # device_get without the entities half. Both take the legacy device AND
-        # entity registries.
-    # Device registry first, then entity registry — the legacy wire order,
-    # which the #1297 error-contract test pins with an ordered mock.
-    all_devices = annotate_device_rows_with_effective_area(
-        await _legacy_device_rows(client)
-    )
+        device = result["device"]
+        if device is None:
+            await _raise_device_not_found(client, device_id, await _device_rows(client))
+        device = {**device, "effective_area_id": result["effective_area_id"]}
+        _, device_to_entities = _build_entity_maps(result["entities"], need_full=True)
+        return [device], device_to_entities
+    # Device registry first, then entity registry: the #1297 error-contract
+    # test pins the order.
+    all_devices = await _device_rows(client)
     all_entities = await _fetch_entity_rows(client)
     _, device_to_entities = _build_entity_maps(all_entities, need_full=True)
     return all_devices, device_to_entities
@@ -417,7 +373,7 @@ async def _lookup_device_for_remove(client: Any, device_id: str) -> dict[str, An
         device = result.get("device")
         if isinstance(device, dict):
             return device
-    all_rows = await _legacy_device_rows(client)
+    all_rows = await _device_rows(client)
     device = next((d for d in all_rows if d.get("id") == device_id), None)
     if device is None:
         await _raise_device_not_found(client, device_id, all_rows)
@@ -485,8 +441,7 @@ def _filter_devices(
     """Filter devices for list mode and optionally attach entity lists."""
     matched: list[dict[str, Any]] = []
     for device in all_devices:
-        effective_area = device.get(EFFECTIVE_AREA_MARKER, device.get("area_id"))
-        if area_id and effective_area != area_id:
+        if area_id and device["effective_area_id"] != area_id:
             continue
         device_man = (device.get("manufacturer") or "").lower()
         if manufacturer_lower and manufacturer_lower not in device_man:
@@ -802,8 +757,8 @@ class RegistryTools:
             if device_id:
                 # Single-device lookup: the device AND its entities come from one
                 # component device_get(include_entities) frame — no device- or
-                # entity-registry dump — or the legacy registries when the
-                # component can't serve it.
+                # entity-registry dump — or the full registries when no
+                # component answers.
                 all_devices, device_to_entities = await _single_device_and_entities(
                     self._client, device_id
                 )
@@ -823,7 +778,7 @@ class RegistryTools:
             need_full = detail_level == "full"
             all_entities = await _fetch_entity_rows(self._client) if need_full else []
             _, device_to_entities = _build_entity_maps(all_entities, need_full)
-            all_devices = await _fetch_device_rows(self._client)
+            all_devices = await _device_rows(self._client)
             return _list_devices_result(
                 all_devices,
                 await _entry_domains(self._client),

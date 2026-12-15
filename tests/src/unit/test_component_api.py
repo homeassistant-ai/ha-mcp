@@ -20,6 +20,9 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 from freezegun.api import TickingDateTimeFactory
 from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.components.homeassistant.exposed_entities import (
+    async_expose_entity,
+)
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.core_config import Config
@@ -317,11 +320,12 @@ async def test_a_failed_reprobe_does_not_reuse_caps_across_a_restart(
 
 
 @pytest.mark.usefixtures("core_registries")
-async def test_startup_blocks_the_core_only_listing_until_registration(
+async def test_the_listing_lacks_only_the_names_while_the_component_starts(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     """A live config entry is not an absent integration, even on a strict read."""
     await _installed(hass)
+    async_expose_entity(hass, "conversation", "light.lamp", True)
     remove_commands(hass, WS_INFO)
     await _restart_core(component_core_client)
     tools = EntityTools(component_core_client)
@@ -332,15 +336,13 @@ async def test_startup_blocks_the_core_only_listing_until_registration(
     assert during["error"]["code"] == "COMPONENT_STARTING"
     assert "60 seconds" in during["error"]["suggestion"]
     assert not re.search(r"\b(update|reload|restart)\b", str(during), re.I)
-    exposure = "homeassistant/expose_entity/list"
-    with received(hass, exposure) as seen:
-        partial = await tools.ha_get_entity()
+    partial = await tools.ha_get_entity()
     assert partial["success"] and partial["partial"]
     assert "settings" in partial
-    assert not {"count", "entity_info", "exposed_entities"} & partial.keys()
-    assert not seen[exposure]
+    assert partial["exposed_entities"] == {"light.lamp": {"conversation": True}}
+    assert "entity_info" not in partial
     (warning,) = partial["warnings"]
-    assert "exposure" in warning.lower()
+    assert "entity_info" in warning
     assert warning.count("60 seconds") == 1
 
     result: dict[str, Any] = {}
@@ -349,7 +351,7 @@ async def test_startup_blocks_the_core_only_listing_until_registration(
     assert result["warnings"] == [during["error"]["message"]]
 
     component_commands.async_register_commands(hass)
-    assert "warnings" not in await tools.ha_get_entity()
+    assert not {"partial", "warnings"} & (await tools.ha_get_entity()).keys()
 
 
 @BOTH_SETTINGS
@@ -358,22 +360,18 @@ async def test_a_failed_reconnect_after_startup_never_establishes_absence(
     hass: HomeAssistant, core_client: HomeAssistantClient, fallback: bool
 ) -> None:
     await _installed(hass)
+    async_expose_entity(hass, "conversation", "light.lamp", True)
     during = await rejected_call_body(get_component_caps(core_client))
     assert during["error"]["code"] == "COMPONENT_STARTING"
 
-    exposure = "homeassistant/expose_entity/list"
-    with (
-        patch.object(
-            component_api,
-            "get_websocket_client",
-            AsyncMock(side_effect=HomeAssistantConnectionError("link down")),
-        ),
-        received(hass, exposure) as seen,
+    with patch.object(
+        component_api,
+        "get_websocket_client",
+        AsyncMock(side_effect=HomeAssistantConnectionError("link down")),
     ):
         partial = await EntityTools(core_client).ha_get_entity()
         assert partial["partial"] and "settings" in partial
         assert "link down" in str(partial["warnings"])
-        assert not seen[exposure]
 
         body = await rejected_call_body(get_component_caps(core_client))
     assert body["error"]["code"] == "CONNECTION_FAILED"
