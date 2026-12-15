@@ -286,7 +286,10 @@ def refresh_linkedom(
                 f"Stale bundle/linkedom.json ({exc}); regenerate the component bundle"
             ) from exc
         raise
-    script.write_text(dom, encoding="utf-8", newline="\n")
+    # Only a whole file takes the final name: the check above reads its header.
+    partial = script.with_name(script.name + ".tmp")
+    partial.write_text(dom, encoding="utf-8", newline="\n")
+    partial.replace(script)
 
 
 def server_source() -> str:

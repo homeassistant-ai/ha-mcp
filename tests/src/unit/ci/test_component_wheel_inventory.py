@@ -395,6 +395,29 @@ def test_a_linkedom_tarball_that_does_not_match_its_integrity_is_refused(
     assert requested.count(f"{bundle.NPM_LINKEDOM}/-/linkedom-9.9.9.tgz") == 1
 
 
+def test_a_linkedom_write_cut_short_leaves_no_bundle_to_reuse(tmp_path, monkeypatch):
+    """The check reads only the bundle's header line: a partial file left by a
+    failed write (a full disk) would pass it on the next build."""
+    monkeypatch.setattr(bundle, "BUNDLE", tmp_path)
+    tarball = _linkedom_tarball(_WORKER)
+    _pin(tmp_path, "9.9.9", _integrity(tarball))
+    _serve(monkeypatch, _registry("9.9.9", tarball, _integrity(tarball)))
+    write_text = Path.write_text
+
+    def cut_short(self, data, *args, **kwargs):
+        if self.name not in ("linkedom.js", "linkedom.js.tmp"):
+            return write_text(self, data, *args, **kwargs)
+        write_text(self, data[:200], *args, **kwargs)
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", cut_short)
+
+    with pytest.raises(OSError, match="No space left"):
+        bundle.refresh_linkedom(check=False, fetch=True, pause=0)
+
+    assert not (tmp_path / "linkedom.js").exists()
+
+
 def test_the_check_fails_a_pin_whose_integrity_is_not_its_versions(
     tmp_path, monkeypatch
 ):

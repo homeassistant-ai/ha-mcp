@@ -34,7 +34,10 @@ def test_inconclusive_notices_cannot_displace_schema_findings(
     warnings = definitions.validate({"views": [{"cards": cards}]}, broken_card)
     assert sum("'colour'" in warning for warning in warnings) == 19
     assert any("Unknown type encountered: tyle" in warning for warning in warnings)
-    assert warnings[-1] == "...and 1 more card diagnostic"
+    # The inconclusive notice is coverage, like the cards not checked: it
+    # follows the findings and takes none of their places.
+    assert not any(warning.startswith("...and ") for warning in warnings)
+    assert "inconclusive (TypeError: missing panel)" in warnings[-1]
 
 
 def test_identical_inconclusive_notices_are_grouped_without_losing_the_error(

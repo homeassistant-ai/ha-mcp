@@ -14,6 +14,7 @@ A save warns about the error card the frontend would show.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -39,6 +40,11 @@ CALL_SECONDS = 5
 # A card's visual editor answers within this, so editors that never return
 # cannot use up the time a save gives all its cards.
 EDITOR_SECONDS = 0.5
+# All of a dashboard's resource files load within this, so slow or looping
+# ones cannot hold the page (and the saves waiting for it) for longer.
+RESOURCES_SECONDS = 10.0
+_OUT_OF_TIME = "the dashboard page ran out of time to load it"
+_DID_NOT_ANSWER = "it did not answer in the dashboard page"
 _SETTLE_JOBS = 50_000
 _SETTLE_SECONDS = 10.0
 # A timer that schedules itself again (a card's polling loop) would otherwise
@@ -53,10 +59,34 @@ _PAGE_JS = (
     + _ENGINE_JS
     + r"""
 var __root = null, __create = null, __classOf = null, __errors = [];
-var __hass = null, __editor = null;
+var __hass = null, __editor = null, __thrown = [];
 var __preloaded = {}, __typed = null;
 function __customTag(type) {
   return typeof type === 'string' && type.indexOf('custom:') === 0 ? type.slice(7) : null;
+}
+// What a card's or editor's setConfig and getConfigElement threw: the
+// frontend's editor shows only the message, and the error's name tells a
+// browser API the page lacks from a rejected config.
+function __watch(c) {
+  if (typeof c !== 'function') return;
+  var p = c.prototype;
+  if (p && typeof p.setConfig === 'function' && !p.setConfig.__watched) {
+    var set = p.setConfig;
+    p.setConfig = function () {
+      try { return set.apply(this, arguments); } catch (e) { __thrown.push(e); throw e; }
+    };
+    p.setConfig.__watched = true;
+  }
+  if (typeof c.getConfigElement === 'function' && !c.getConfigElement.__watched) {
+    var get = c.getConfigElement;
+    c.getConfigElement = function () {
+      var out;
+      try { out = get.apply(this, arguments); } catch (e) { __thrown.push(e); throw e; }
+      if (out && typeof out.then === 'function') out.then(null, function (e) { __thrown.push(e); });
+      return out;
+    };
+    c.getConfigElement.__watched = true;
+  }
 }
 function __errorCard(el, thrown, defined) {
   return { message: el._config ? String(el._config.message) : '',
@@ -67,6 +97,8 @@ function page(op, p) {
     if (op === 'eval') { (0, eval)(p); return {}; }
     if (op === 'boot') {
       __bootDom();
+      var define = customElements.define;
+      customElements.define = function (n, c, o) { __watch(c); return define(n, c, o); };
       // QuickJS has no Intl: the frontend installs its own polyfills onto it.
       if (typeof Intl === 'undefined') globalThis.Intl = {};
       // The frontend's modules read its own static files (locale data).
@@ -177,16 +209,23 @@ function page(op, p) {
     if (op === 'typed') return { value: __typed };
     if (op === 'edit') {
       // The card's visual editor, as the dashboard editor opens it.
+      __thrown = [];
       __editor = document.createElement('hui-card-element-editor');
       __editor.hass = __hass;
+      // As the edit dialog passes it: the dashboard's config.
+      __editor.lovelace = __root.lovelace.config;
       __editor.value = p;
       return {};
     }
     if (op === 'edited') {
-      // An editor that did not load is no verdict on the config.
       var e = __editor;
-      return { value: e && e._configElement ? { warnings: e._warnings || [],
-        errors: e._errors || [] } : null };
+      if (!e || e._loading) return { value: { pending: true, loaded: false } };
+      var shown = (e._warnings || []).concat(e._errors || []).map(String);
+      var cause = __thrown.filter(function (t) {
+        return t && shown.indexOf(String(t.message)) >= 0; })[0];
+      return { value: { loaded: !!e._configElement,
+        warnings: e._warnings || [], errors: e._errors || [],
+        exception: cause && cause.name ? [String(cause.name), String(cause.message)] : null } };
     }
     return { error: 'unknown op' };
   } catch (e) {
@@ -221,6 +260,9 @@ class EditorAnswer:
 
     warnings: list[str]
     errors: list[str]
+    # The name and message of the error behind them, when the editor's
+    # setConfig or getConfigElement threw one.
+    exception: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -234,8 +276,8 @@ class CardCheck:
     state: Literal["checked", "unchecked", "unanswered"]
     error: ErrorCard | None = None
     editor: EditorAnswer | None = None
-    # False when the card's visual editor did not answer within its limit.
-    editor_answered: bool = True
+    # Why the card's visual editor was not checked, when it was not.
+    editor_unchecked: str | None = None
 
 
 class CardToCheck(NamedTuple):
@@ -268,8 +310,10 @@ class CardPage(JsRuntime):
         self._static = build._dir.parent / "static"
         self.skipped: dict[Path, str] = {}
         self.types = types | {_PROBE_TYPE}
-        self._unresponsive: set[str] = set()
-        self._editorless: set[str] = set()
+        # Configs a card or its editor did not answer for: not run again.
+        self._hung: set[str] = set()
+        self._editor_hung: set[str] = set()
+        self._loading_until: float | None = None
         try:
             self.headings: EditorHeadings = self._prepare(dom, resources)
         except BaseException:
@@ -325,11 +369,21 @@ class CardPage(JsRuntime):
         if not self._run("probe", _PROBE_TYPE):
             raise ValueError("the frontend's card editor did not load")
         self._context_call("set_time_limit", CALL_SECONDS)
-        for path, module in resources:
-            self._load(path, module)
+        self._loading_until = time.monotonic() + RESOURCES_SECONDS
+        try:
+            for path, module in resources:
+                self._load(path, module)
+        finally:
+            self._loading_until = None
+            self._context_call("set_time_limit", CALL_SECONDS)
         return headings
 
     def _load(self, path: Path, module: bool) -> None:
+        try:
+            self._limit_loading()
+        except TimeoutError:
+            self.skipped[path] = _OUT_OF_TIME
+            return
         try:
             with path.open("rb") as stream:
                 source = stream.read(MAX_SOURCE_BYTES + 1)
@@ -337,12 +391,22 @@ class CardPage(JsRuntime):
                 self.skipped[path] = "source size limit"
                 return
             if module:
-                self._context_call("module", source.decode("utf-8"))
+                self._module(source.decode("utf-8"))
             else:
                 self._run("eval", source.decode("utf-8"))
             self._settle_page()
+            if module and (error := self._module_error()):
+                raise ValueError(error)
         except Exception:
-            self.skipped[path] = "resource could not run in the dashboard page"
+            out_of_time = (
+                self._loading_until is not None
+                and time.monotonic() >= self._loading_until
+            )
+            self.skipped[path] = (
+                _OUT_OF_TIME
+                if out_of_time
+                else "resource could not run in the dashboard page"
+            )
             _LOGGER.debug("Dashboard resource %s did not load", path, exc_info=True)
 
     def check(
@@ -359,35 +423,36 @@ class CardPage(JsRuntime):
         (``getCardElementClass``, or for a ``custom:`` type its element).
 
         A card is ``unchecked`` once ``seconds`` have passed by ``clock``, and
-        ``unanswered`` when the page's call for it, or for an earlier card of
-        its type, failed."""
+        ``unanswered`` when the page's call for it failed: in this save, for
+        an earlier card of its type; in an earlier save, for the same config."""
         self._run("dashboard", config)
         deadline = clock() + seconds
         results: list[CardCheck] = []
+        unresponsive: set[str] = set()
+        editorless: set[str] = set()
         for card, type_only in cards:
             card_type = str(card.get("type"))
+            key = json.dumps([type_only, card], sort_keys=True, default=str)
             if clock() >= deadline:
                 results.append(CardCheck("unchecked"))
                 continue
-            if card_type in self._unresponsive:
+            if card_type in unresponsive or key in self._hung:
                 results.append(CardCheck("unanswered"))
                 continue
             try:
                 error = self._look_up(card_type) if type_only else self._create(card)
             except Exception:
                 _LOGGER.debug("Card %s did not answer", card_type, exc_info=True)
-                self._unresponsive.add(card_type)
+                unresponsive.add(card_type)
+                self._hung.add(key)
                 results.append(CardCheck("unanswered"))
                 continue
-            editor = None if type_only else self._edit(card)
-            results.append(
-                CardCheck(
-                    "checked",
-                    error,
-                    editor,
-                    editor_answered=card_type not in self._editorless,
-                )
+            editor, unchecked = (
+                (None, None)
+                if type_only
+                else self._edit(card, key, editorless, error is not None)
             )
+            results.append(CardCheck("checked", error, editor, unchecked))
         return results
 
     def _create(self, card: dict[str, Any]) -> ErrorCard | None:
@@ -401,13 +466,18 @@ class CardPage(JsRuntime):
             raise TimeoutError(f"the frontend did not look up card type {card_type}")
         return _error_card(typed["error"])
 
-    def _edit(self, card: dict[str, Any]) -> EditorAnswer | None:
-        """The visual editor's answer, within a shorter limit: an editor that
-        does not answer in time is not asked again, and the card's own verdict
-        stands."""
+    def _edit(
+        self, card: dict[str, Any], key: str, editorless: set[str], failed: bool
+    ) -> tuple[EditorAnswer | None, str | None]:
+        """The visual editor's answer, within a shorter limit, or why it was
+        not checked. An editor that does not answer in time is not asked again
+        for its type in this save (``editorless``) or for this config
+        (``key``); the card's own verdict stands. When the card ``failed``
+        (an error card), an editor that never built its element (one for a
+        type the frontend lacks) adds nothing to that verdict."""
         card_type = str(card.get("type"))
-        if card_type in self._editorless:
-            return None
+        if card_type in editorless or key in self._editor_hung:
+            return None, _DID_NOT_ANSWER
         self._context_call("set_time_limit", EDITOR_SECONDS)
         try:
             self._run("edit", card)
@@ -415,15 +485,26 @@ class CardPage(JsRuntime):
             edited = self._run("edited", None)
         except Exception:
             _LOGGER.debug("Card editor %s did not answer", card_type, exc_info=True)
-            self._editorless.add(card_type)
-            return None
+            editorless.add(card_type)
+            self._editor_hung.add(key)
+            return None, _DID_NOT_ANSWER
         finally:
             self._context_call("set_time_limit", CALL_SECONDS)
-        if edited is None:
-            return None
+        if failed and not edited["loaded"]:
+            return None, None
+        if edited.get("pending"):
+            # Its editor is still loading: no verdict on the config.
+            return None, _DID_NOT_ANSWER
+        if not edited["loaded"] and edited["errors"]:
+            # What the frontend's editor shows when it could not build the
+            # card's editor: a fact about the editor, not the config.
+            return None, f"it did not load ({'; '.join(map(str, edited['errors']))})"
+        exception = edited["exception"]
         return EditorAnswer(
-            [str(w) for w in edited["warnings"]], [str(e) for e in edited["errors"]]
-        )
+            [str(w) for w in edited["warnings"]],
+            [str(e) for e in edited["errors"]],
+            (str(exception[0]), str(exception[1])) if exception else None,
+        ), None
 
     def _static_file(self, url: str) -> str | None:
         path = url.split("://", 1)[-1]
@@ -450,6 +531,18 @@ class CardPage(JsRuntime):
             if not self._context_call("execute_pending_job"):
                 return
             jobs += 1
+
+    def _limit_loading(self) -> None:
+        """While resources load, each call runs within the time they have left."""
+        if self._loading_until is None:
+            return
+        remaining = self._loading_until - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("the dashboard page's resources ran out of time")
+        self._context_call("set_time_limit", min(CALL_SECONDS, remaining))
+
+    def _settle_step(self) -> None:
+        self._limit_loading()
 
     def _settle_page(self) -> None:
         self._settle(_SETTLE_SECONDS, _SETTLE_JOBS, _SETTLE_TIMER_ROUNDS)

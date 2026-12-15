@@ -62,8 +62,9 @@ def test_all_quickjs_context_operations_use_the_creating_thread(
         "globalThis.modeOK = this === "
         + ("undefined;" if module else "globalThis;")
         + ("void import.meta; export " if module else "")
-        + "class Card extends HTMLElement {setConfig(c) {if (!modeOK) throw new Error('wrong mode');}}"
-        + "customElements.define('a-card', Card);"
+        + "class Card extends HTMLElement {setConfig(c) {}}"
+        # Evaluated the other way, the card is never defined.
+        + "if (modeOK) customElements.define('a-card', Card);"
     )
     card = tmp_path / "card.js"
     card.write_text(source)

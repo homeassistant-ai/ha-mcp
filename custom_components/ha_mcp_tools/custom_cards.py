@@ -222,13 +222,16 @@ class CardBundle(JsRuntime):
                 raise ValueError(error)
         self._limit_preparation()
         if module:
-            self._context_call("module", source)
+            self._module(source)
         elif error := self._js("eval", source).get("error"):
             raise ValueError(error)
         # Lazy editors load here.
         self._settle(_SETTLE_SECONDS, _SETTLE_JOBS)
         self._limit_preparation()
         listed = self._js("cards", None)["value"]
+        # A module that failed before defining any card did not load.
+        if module and not listed["tags"] and (error := self._module_error()):
+            raise ValueError(error)
         self.tags: list[str] = listed["tags"]
         self.cards: list[dict[str, Any]] = listed["cards"]
         self._context_call("set_time_limit", _CALL_SECONDS)

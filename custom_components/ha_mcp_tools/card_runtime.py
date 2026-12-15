@@ -133,8 +133,29 @@ class JsRuntime:
     def _context_call(self, method: str, *args: Any) -> Any:
         # The tested quickjs-ng wrapper dispatches Function calls, but its context methods
         # run on the caller. Use the SAME executor that created its runtime.
-        target = self.engine._context if method == "module" else self.engine
-        return self.engine._threadpool.submit(getattr(target, method), *args).result()
+        return self.engine._threadpool.submit(
+            getattr(self.engine, method), *args
+        ).result()
+
+    def _module(self, source: str) -> None:
+        """Evaluate an ES module. Its evaluation promise stays a JS value on
+        the runtime's thread; ``_module_error`` reads, once its jobs ran,
+        whether it rejected."""
+        self.engine._threadpool.submit(self._start_module, source).result()
+
+    def _start_module(self, source: str) -> None:
+        context = self.engine._context
+        context.set("__module", context.module(source))
+        context.eval(
+            "__moduleError = null; __module.then(null, function (e) {"
+            " __moduleError = String(e); }); __module = undefined;"
+        )
+
+    def _module_error(self) -> str | None:
+        error = self.engine._threadpool.submit(
+            self.engine._context.eval, "__moduleError"
+        ).result()
+        return None if error is None else str(error)
 
     def _settle_step(self) -> None:
         """Called before each step of ``_settle``; a subclass may bound it."""

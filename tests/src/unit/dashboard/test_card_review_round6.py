@@ -125,9 +125,9 @@ def test_editor_failure_does_not_hide_card_verdict(
     broken_editor_card: str,
 ) -> None:
     """The dashboard creates the card without its editor, so a broken editor
-    changes nothing about the card's own verdict. An editor that throws shows
-    no form, which is no verdict; one that never returns is named, since its
-    warnings were not read."""
+    changes nothing about the card's own verdict. An editor that throws or
+    never returns is named, since its warnings were not read; one that throws
+    with the frontend's own text for it."""
     cards = [
         {"type": f"custom:{broken_editor_card}"},
         {"type": f"custom:{broken_editor_card}", "entity": "light.test"},
@@ -137,7 +137,14 @@ def test_editor_failure_does_not_hide_card_verdict(
 
     verdict = f"views[0].cards[0] (custom:{broken_editor_card}): needs an entity"
     if request.node.callspec.params["broken_editor_card"] == "throws":
-        assert warnings == [verdict]
+        # The card that failed shows its error card: its editor adds nothing.
+        assert warnings == [
+            verdict,
+            (
+                f"views[0].cards[1] (custom:{broken_editor_card}): the card's visual "
+                "editor was not checked: it did not load (editor unavailable)"
+            ),
+        ]
     else:
         assert warnings == [
             verdict,

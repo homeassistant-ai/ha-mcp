@@ -337,9 +337,9 @@ class CardDefinitions(FrontendBuild):
                     _unavailable("the dashboard page could not run them")
                 )
             else:
-                # Inconclusive inspection advice must not displace card findings.
-                warnings = [*report.found, *report.notices()]
-                not_checked = report.not_checked()
+                warnings = report.found
+                # Inconclusive checks and unanswered editors are coverage too.
+                not_checked = [*report.notices(), *report.not_checked()]
         if len(warnings) > _MAX_WARNINGS:
             more = len(warnings) - _MAX_WARNINGS
             noun = "diagnostic" if more == 1 else "diagnostics"
@@ -436,19 +436,27 @@ class _PageReport:
             self._inconclusive.add((card_type, error.exception, error.message), path)
         else:
             self.found.append(f"{where}: {error.message}")
-        if result.editor is not None:
+        editor = result.editor
+        if editor is not None and editor.exception is not None:
+            name, message = editor.exception
+            if name in _INCONCLUSIVE_ERRORS:
+                # The editor needs what the page lacks; its messages are no
+                # verdict on the config.
+                self._inconclusive.add((card_type, name, message), path)
+                editor = None
+        if editor is not None:
             headings = self._page.headings
             self.found.extend(
-                f"{where}: {headings['error']}: {m}" for m in result.editor.errors
+                f"{where}: {headings['error']}: {m}" for m in editor.errors
             )
             self.found.extend(
-                f"{where}: {headings['warning']}: {m}" for m in result.editor.warnings
+                f"{where}: {headings['warning']}: {m}" for m in editor.warnings
             )
-        if not result.editor_answered:
-            self._editorless.add(card_type, path)
+        if result.editor_unchecked is not None:
+            self._editorless.add((card_type, result.editor_unchecked), path)
 
     def notices(self) -> list[str]:
-        """Inconclusive checks and visual editors that did not answer."""
+        """Inconclusive checks and visual editors that were not checked."""
         inconclusive, editorless = self._inconclusive, self._editorless
         notices = [
             f"{inconclusive.where(key, key[0])}: configuration check inconclusive "
@@ -457,9 +465,9 @@ class _PageReport:
             for key in inconclusive.first
         ]
         notices.extend(
-            f"{editorless.where(card_type, card_type)}: the card's visual editor "
-            "was not checked: it did not answer in the dashboard page"
-            for card_type in editorless.first
+            f"{editorless.where(key, key[0])}: the card's visual editor "
+            f"was not checked: {key[1]}"
+            for key in editorless.first
         )
         return notices
 
