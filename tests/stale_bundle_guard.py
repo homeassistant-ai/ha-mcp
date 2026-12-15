@@ -141,7 +141,7 @@ def pytest_runtest_teardown(
         pytest.fail(
             f"The test used the component's built bundle, and {BUNDLE} "
             f"{problem}, so it ran other code than this checkout's. "
-            f"Rebuild it: {_REBUILD}",
+            f"Rebuild it from the repository root: {_REBUILD}",
             pytrace=False,
         )
     return result
