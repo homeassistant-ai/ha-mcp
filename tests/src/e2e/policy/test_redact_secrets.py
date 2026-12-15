@@ -38,6 +38,7 @@ from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.utils.data_paths import get_data_dir
 
 from ..utilities.assertions import MCPAssertions, parse_mcp_result, safe_call_tool
+from ..utilities.topology import component_surface_available
 
 
 async def _build_redacting_server(container_info, monkeypatch, tmp_path):
@@ -103,6 +104,7 @@ async def test_list_read_works_and_leaves_flowless_options_alone(redacting_mcp):
 
 
 @pytest.mark.asyncio
+@pytest.mark.component_topology
 async def test_options_are_withheld_and_the_options_form_shows_them(
     redacting_mcp,
 ):
@@ -131,7 +133,7 @@ async def test_options_are_withheld_and_the_options_form_shows_them(
         )
         assert plain.get("success") is True, plain
         warnings = plain.get("warnings") or []
-        if "options" in plain["entry"]:
+        if component_surface_available():
             # The component served the options; every value is withheld.
             assert all(is_sentinel(v) for v in plain["entry"]["options"].values())
             assert any("redact_secrets" in w for w in warnings), plain

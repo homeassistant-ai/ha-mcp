@@ -43,6 +43,7 @@ async def _config_strings(
 @pytest.mark.asyncio
 @pytest.mark.integrations
 class TestIntegrationSetupSchema:
+    @pytest.mark.component_topology
     async def test_group_setup_menu_then_the_light_form(self, mcp_client, ha_client):
         """A menu-first setup flow lists its branches; menu_choice with the
         flow_id opens one, one step per call."""
@@ -77,6 +78,7 @@ class TestIntegrationSetupSchema:
         if component_surface_available():
             assert fields["all"]["description"] == expected_all
 
+    @pytest.mark.component_topology
     async def test_single_instance_setup_flow_returns_cores_abort_text(
         self, mcp_client, ha_client
     ):
@@ -153,6 +155,7 @@ class TestIntegrationSetupSchema:
         if not formatted:
             assert failed["core_error"]["status_code"] == 404, failed
 
+    @pytest.mark.component_topology
     @pytest.mark.slow
     @pytest.mark.flaky(reruns=2, reruns_delay=10)
     async def test_a_subentry_flow_gives_cores_abort_and_the_reconfigure_form(

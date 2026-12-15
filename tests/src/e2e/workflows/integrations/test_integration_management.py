@@ -253,6 +253,7 @@ class TestIntegrationManagement:
                 {"target": entry_id, "confirm": True},
             )
 
+    @pytest.mark.component_topology
     async def test_a_rejected_setup_form_says_why_in_cores_words(
         self, mcp_client, ha_client
     ):
@@ -298,6 +299,7 @@ class TestIntegrationManagement:
         # Only an open flow can be aborted.
         assert aborted and aborted.get("success") is True, aborted
 
+    @pytest.mark.component_topology
     async def test_a_setup_step_carries_cores_texts(self, mcp_client, ha_client):
         """group's config flow opens on a menu: the step comes back with the
         description and option labels the HA dialog shows, read here from
@@ -509,6 +511,7 @@ class TestIntegrationManagement:
     RECONFIGURE_PATH_A = "/config/www/filesize_e2e_a.txt"
     RECONFIGURE_PATH_B = "/config/www/filesize_e2e_b.txt"
 
+    @pytest.mark.component_topology
     async def test_reconfigure_without_config_opens_the_flow_and_submits_nothing(
         self, mcp_client, ha_client
     ):

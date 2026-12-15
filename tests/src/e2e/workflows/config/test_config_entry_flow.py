@@ -438,6 +438,7 @@ class TestConfigEntryFlow:
                 {"target": entry_id, "confirm": True},
             )
 
+    @pytest.mark.component_topology
     async def test_get_entity_config_entry_id_and_options_optimal_path(
         self, mcp_client
     ):
@@ -488,7 +489,9 @@ class TestConfigEntryFlow:
                     "ha_get_integration",
                     {"entry_id": entry_id, "include_options": True},
                 )
-                if "options" not in gi_data["entry"]:
+                if component_surface_available():
+                    assert "options" in gi_data["entry"], gi_data
+                else:
                     assert "ha_mcp_tools" in gi_data["warnings"][0], gi_data
                 options = await stored_options(mcp, entry_id)
             assert body_marker in str(options), (

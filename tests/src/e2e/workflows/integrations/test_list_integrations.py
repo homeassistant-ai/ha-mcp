@@ -19,6 +19,7 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -403,6 +404,7 @@ class TestIntegrationFiltering:
         assert data["total_count"] == len(expected)
         assert {e["entry_id"] for e in data["entries"]} == expected
 
+    @pytest.mark.component_topology
     async def test_include_options_flag(self, mcp_client, ha_client):
         """
         Test: include_options=True returns ACTUAL option values (not {}).
@@ -438,7 +440,7 @@ class TestIntegrationFiltering:
             _assert_options_or_unread_warning(data)
 
             [tod_entry] = [e for e in data["entries"] if e["entry_id"] == entry_id]
-            if "options" in tod_entry:
+            if component_surface_available():
                 assert tod_entry["options"].get("after_time") == "08:00:00", (
                     "The read returned no options for an entry that "
                     f"has them (regression of #1245): {tod_entry}"
@@ -450,6 +452,7 @@ class TestIntegrationFiltering:
             f"include_options test passed: {data['total_count']} entries with options"
         )
 
+    @pytest.mark.component_topology
     async def test_specific_entry_includes_options(self, mcp_client):
         """
         Test: Getting a specific entry by entry_id returns full data including options.
@@ -493,6 +496,7 @@ class TestIntegrationFiltering:
         assert entry.get("options") == target_entry.get("options"), (
             "Options from specific entry should match list endpoint"
         )
+        assert ("options" in target_entry) is component_surface_available()
         if "options" not in target_entry:
             assert any("ha_mcp_tools" in w for w in data.get("warnings", [])), data
 

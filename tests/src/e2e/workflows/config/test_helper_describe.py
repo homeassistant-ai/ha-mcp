@@ -46,6 +46,7 @@ def _suggested(field: dict):
 
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_flow_helper_fields_carry_ha_own_help_text(mcp_client):
     """An agent learns what a template sensor's state field means from HA
     itself; without the component the step says what it lacks."""
@@ -53,15 +54,16 @@ async def test_flow_helper_fields_carry_ha_own_help_text(mcp_client):
 
     state = _step_fields(data["step"])["state"]
     assert state["required"] is True
-    if "fields" in data["step"]:
+    if component_surface_available():
         assert state.get("description"), state
         assert state.get("label"), state
-    else:  # a lane without the component
+    else:
         assert any("ha_mcp_tools" in w for w in data["warnings"]), data
 
 
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_the_catalogs_list_what_home_assistant_can_create(mcp_client):
     """The helper types with the categories Core gives them, and Core's own
     search for an integration, which the component runs."""
@@ -159,13 +161,14 @@ async def test_existing_storage_helper_reports_current_values(
 
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_a_multi_form_helper_shows_what_follows_its_first_form(mcp_client):
     """Core's step says a form follows; with the component the later form is
     read from Core's own declaration of the flow."""
     data = await _describe(mcp_client, helper_type="generic_thermostat")
 
     assert data["step"]["last_step"] is False, data
-    if "later_forms" in data:
+    if component_surface_available():
         (presets,) = data["later_forms"]
         assert presets["step_id"] == "presets", data
 
