@@ -139,17 +139,17 @@ async def test_an_entry_carries_the_level_core_reports(
     tools: IntegrationTools,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _entry(hass)
-    hass.config.components.add("mqtt")
-    caplog.set_level(logging.DEBUG, logger="homeassistant.components.mqtt")
+    _entry(hass, domain="shopping_list")
+    assert await async_setup_component(hass, "shopping_list", {})
+    caplog.set_level(logging.WARNING, logger="homeassistant.components.shopping_list")
 
     one = await tools.ha_get_integration(entry_id="cfg1")
     (row,) = (await tools.ha_get_integration())["entries"]
 
     core = await client.send_websocket_message({"type": "logger/log_info"})
-    (level,) = [r["level"] for r in core["result"] if r["domain"] == "mqtt"]
+    (level,) = [r["level"] for r in core["result"] if r["domain"] == "shopping_list"]
     assert one["log_level_raw"] == row["log_level_raw"] == level
-    assert one["log_level"] == row["log_level"] == "DEBUG"
+    assert one["log_level"] == row["log_level"] == "WARNING"
 
 
 @pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
@@ -159,8 +159,8 @@ async def test_a_level_core_cannot_report_is_a_warning(
     """Without ``logger`` Core refuses ``logger/log_info``; a missing level
     then says nothing about the integration, and a warning says so."""
     assert await async_setup_component(hass, "config", {})
-    _entry(hass)
-    hass.config.components.add("mqtt")
+    _entry(hass, domain="shopping_list")
+    assert await async_setup_component(hass, "shopping_list", {})
     tools = IntegrationTools(component_core_client)
 
     resp = await tools.ha_get_integration(**({"entry_id": "cfg1"} if single else {}))
