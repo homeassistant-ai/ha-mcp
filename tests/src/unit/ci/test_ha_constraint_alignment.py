@@ -42,19 +42,34 @@ class TestParseRequirementLines:
 
 
 class TestCheckAlignment:
-    def test_exact_ha_pin_admitted_by_matching_pin_passes(self):
+    def test_exact_ha_pin_admitted_by_floor_passes(self):
         violations = checker.check_alignment(
-            [Requirement("httpx[socks]==0.28.1")],
-            checker.parse_requirement_lines("httpx==0.28.1"),
-        )
-        assert violations == []
-
-    def test_exact_ha_pin_admitted_by_range_passes(self):
-        violations = checker.check_alignment(
-            [Requirement("cryptography>=48.0.0,<51")],
+            [Requirement("cryptography>=48.0.0")],
             checker.parse_requirement_lines("cryptography==48.0.1"),
         )
         assert violations == []
+
+    @pytest.mark.parametrize(
+        ("ours", "capped"),
+        [
+            # The #3418 shape: Core moved to cryptography 51 and the ceiling
+            # stopped ha-mcp from following it.
+            ("cryptography>=48.0.0,<51", "<51"),
+            ("cryptography==48.0.1", "==48.0.1"),
+            ("cryptography~=48.0", "~=48.0"),
+        ],
+    )
+    def test_ceiling_or_pin_on_a_package_ha_pins_blocks_the_next_core_update(
+        self, ours: str, capped: str
+    ):
+        """A Core update that moves its pin past ours cannot be locked."""
+        violations = checker.check_alignment(
+            [Requirement(ours)],
+            checker.parse_requirement_lines("cryptography==48.0.1"),
+        )
+        assert len(violations) == 1
+        assert capped in violations[0]
+        assert "Keep the floor" in violations[0]
 
     def test_exact_ha_pin_excluded_by_our_pin_fails(self):
         violations = checker.check_alignment(
