@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from ...utilities.assertions import MCPAssertions, safe_call_tool
-from ...utilities.forecast_solar import create_forecast_solar_entry
+from ...utilities.forecast_solar import forecast_solar_entry
 from ...utilities.topology import component_surface_available
 
 
@@ -156,18 +156,13 @@ class TestIntegrationSetupSchema:
             assert failed["core_error"]["status_code"] == 404, failed
 
     @pytest.mark.component_topology
-    @pytest.mark.slow
-    @pytest.mark.flaky(reruns=2, reruns_delay=10)
     async def test_a_subentry_flow_gives_cores_abort_and_the_reconfigure_form(
         self, mcp_client, ha_client
     ):
         """Forecast.Solar: a second plane needs an API key, so Core aborts that
         subentry flow, and the call fails with Core's abort; the existing
         plane's reconfigure flow opens with a form."""
-        flow_done = await create_forecast_solar_entry(ha_client)
-        assert flow_done.get("type") == "create_entry", flow_done
-        entry_id = flow_done["result"]["entry_id"]
-        try:
+        async with forecast_solar_entry(ha_client) as entry_id:
             strings = await _config_strings(
                 ha_client, "forecast_solar", category="config_subentries"
             )
@@ -196,12 +191,6 @@ class TestIntegrationSetupSchema:
                     "ha_config_set_helper",
                     {**existing, "flow_id": opened["flow_id"], "abort": True},
                 )
-        finally:
-            await safe_call_tool(
-                mcp_client,
-                "ha_remove_helpers_integrations",
-                {"target": entry_id, "confirm": True},
-            )
 
         assert reason in str(refused), refused
         if component_surface_available():
