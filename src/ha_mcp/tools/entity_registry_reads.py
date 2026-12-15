@@ -18,7 +18,9 @@ from .component_api import (
     component_failed,
     get_component_caps,
 )
+from .component_config_reads import fetch_entity_lookup_via_component
 from .helpers import ha_error_code_field, raise_core_refusal, raise_tool_error
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +157,30 @@ async def read_enrichment(
     return enriched, None
 
 
+@no_component_only
+async def _scan_for_unique_id(
+    client: Any, unique_id: str, domain: str | None, platform: str | None
+) -> list[str]:
+    """The ids with the unique_id, from Core's whole entity registry."""
+    list_resp = await client.send_websocket_message(
+        {"type": "config/entity_registry/list"}
+    )
+    if not list_resp.get("success"):
+        raise_core_refusal(
+            "Failed to list entity registry",
+            list_resp,
+            {"unique_id": unique_id},
+            ["Check Home Assistant connection and retry"],
+        )
+    return [
+        entry.get("entity_id") or ""
+        for entry in list_resp.get("result") or []
+        if entry.get("unique_id") == unique_id
+        and (domain is None or (entry.get("entity_id") or "").split(".")[0] == domain)
+        and (platform is None or entry.get("platform") == platform)
+    ]
+
+
 async def resolve_by_unique_id(
     client: Any,
     unique_id: str,
@@ -167,24 +193,14 @@ async def resolve_by_unique_id(
     with a ``matches`` count so callers can disambiguate. ``domain`` /
     ``platform`` narrow the match set when provided.
     """
-    list_resp = await client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
+    rows = await fetch_entity_lookup_via_component(
+        client, unique_id, domain=domain, platform=platform
     )
-    if not list_resp.get("success"):
-        raise_core_refusal(
-            "Failed to list entity registry",
-            list_resp,
-            {"unique_id": unique_id},
-            ["Check Home Assistant connection and retry"],
-        )
-
-    matches = [
-        entry.get("entity_id") or ""
-        for entry in list_resp.get("result") or []
-        if entry.get("unique_id") == unique_id
-        and (domain is None or (entry.get("entity_id") or "").split(".")[0] == domain)
-        and (platform is None or entry.get("platform") == platform)
-    ]
+    matches = (
+        await _scan_for_unique_id(client, unique_id, domain, platform)
+        if rows is None
+        else [row["entity_id"] for row in rows]
+    )
 
     if not matches:
         filters = {"unique_id": unique_id}
@@ -211,7 +227,7 @@ async def resolve_by_unique_id(
             )
         )
 
-    # The list rows lack the extended fields (e.g. aliases, capabilities).
+    # The matches lack the extended fields (e.g. aliases, capabilities).
     raw_map, errors, _ = await get_entries_raw(client, matches)
     if errors:
         raise_tool_error(

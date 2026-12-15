@@ -1,7 +1,7 @@
 """The visibility resolver over Core's own registry, device and state replies.
 
 ``hidden_entity_ids`` turns what Core answers the server's client
-(``config/entity_registry/list``, ``config/device_registry/list``, the states)
+(``config/entity_registry/list``, the device rows, the states)
 into the set the filter hides; ``load_hidden_set`` adds Core's Assist
 exposure. Entities, devices, areas and labels are Core's, created through its
 registries; exposure goes through Core's ``homeassistant`` integration.
@@ -29,6 +29,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.tools.component_devices import device_list_reply
 from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.persistence import save_visibility_config
@@ -130,9 +131,7 @@ class Core:
         )
 
     async def devices(self) -> Any:
-        return await self.client.send_websocket_message(
-            {"type": "config/device_registry/list"}
-        )
+        return await device_list_reply(self.client)
 
     async def states(self) -> list[dict[str, Any]]:
         states: list[dict[str, Any]] = await self.client.get_states()
@@ -562,7 +561,6 @@ async def assist(core: Core, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             await core.registry(),
             await core.states(),
             core.client,
-            await core.devices(),
         )
         return hidden
 

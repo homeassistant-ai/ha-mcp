@@ -304,6 +304,7 @@ async def test_get_entity_serves_cores_full_entry(
         # Every field of Core's entry, value for value; enrichment is additive.
         assert entry.items() >= core["result"].items()
         assert entry.keys() - core["result"].keys() <= {
+            "effective_area_id",
             "area",
             "floor",
             "label_names",
@@ -326,8 +327,8 @@ def unique_ids(hass: HomeAssistant, core_client: HomeAssistantClient) -> dict[st
     }
 
 
-async def test_unique_id_reads_the_list_then_the_entry(
-    core_client: HomeAssistantClient, sent: AsyncMock, unique_ids: dict[str, str]
+async def test_unique_id_returns_cores_full_entry(
+    core_client: HomeAssistantClient, unique_ids: dict[str, str]
 ) -> None:
     result = await EntityTools(core_client).ha_get_entity(unique_id="abc123")
 
@@ -338,13 +339,8 @@ async def test_unique_id_reads_the_list_then_the_entry(
     assert entry["entity_id"] == unique_ids["other"]
     assert entry["unique_id"] == "abc123"
     assert entry["platform"] == "hue"
-    core_reads = [t for t in sent_types(sent) if not t.startswith("ha_mcp_tools/")]
-    assert core_reads == [
-        "config/entity_registry/list",
-        "config/entity_registry/get_entries",
-    ]
-    assert sent.call_args_list[0].args[0] == {"type": "config/entity_registry/list"}
-    assert sent.call_args_list[1].args[0]["entity_ids"] == [unique_ids["other"]]
+    # A field only the extended entry has.
+    assert "aliases" in entry
 
 
 async def test_unique_id_on_two_platforms_returns_both(

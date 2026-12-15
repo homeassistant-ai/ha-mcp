@@ -2,8 +2,8 @@
 
 ``ha_remove_device`` reads one device, then removes it, and its auto-backup
 capture reads the same device before a write. Both reads route through the
-component's ``device_get`` when it answers and fall back to Core's device list
-otherwise. The devices, the registries, the removal and every refusal are
+component's ``device_get`` when it answers and fall back to the device list
+otherwise, the component's or Core's own. The devices, the registries, the removal and every refusal are
 Core's: the tests only watch which read was sent, and where a route needs an
 answer Core does not give (no component, an unknown command), they remove that
 command from Core and let Core answer the rest.
@@ -39,6 +39,7 @@ from ._removable_device import removable_device
 
 DEVICE_LIST = "config/device_registry/list"
 DEVICE_GET = "ha_mcp_tools/device_get"
+COMPONENT_DEVICE_LIST = "ha_mcp_tools/device_list"
 COMPONENT_INFO = "ha_mcp_tools/info"
 
 
@@ -154,41 +155,36 @@ async def test_body_unknown_command_invalidates_and_falls_back(
     component_core_client: HomeAssistantClient,
     socket: HomeAssistantWebSocketClient,
 ) -> None:
-    """unknown_command on device_get → invalidate caps + legacy list."""
+    """unknown_command on device_get → invalidate caps + the component's list."""
     dev = await _set_up_orphan(hass)
     hass.data[websocket_api.DOMAIN].pop(DEVICE_GET)
 
-    with sent_messages(component_core_client) as legacy:
+    with sent_commands(socket) as component:
         resp = await tools.ha_remove_device(device_id=dev.id)
 
     assert resp["success"] is True
-    assert _bridge_types(legacy).count(DEVICE_LIST) == 1
+    assert _command_types(component).count(COMPONENT_DEVICE_LIST) == 1
     # The dropped caps are probed again by the next call.
     with sent_commands(socket) as component, pytest.raises(ToolError):
         await tools.ha_remove_device(device_id="ghost")
     assert COMPONENT_INFO in _command_types(component)
 
 
-async def test_body_not_found_falls_back_to_list_for_valid_ids(
+async def test_body_not_found_reads_the_list_for_valid_ids(
     hass: HomeAssistant,
     tools: RegistryTools,
-    component_core_client: HomeAssistantClient,
     socket: HomeAssistantWebSocketClient,
 ) -> None:
-    """A component-reported missing device falls back to the LEGACY list so the
-    not-found error can list valid ids (device_get authoritatively said None)."""
+    """A device the component does not have makes the tool read the whole list, so
+    the not-found error can list valid ids."""
     other = _device(hass, "hue", "other")
 
-    with (
-        sent_messages(component_core_client) as legacy,
-        sent_commands(socket) as component,
-    ):
+    with sent_commands(socket) as component:
         error = await rejected_call_body(tools.ha_remove_device(device_id="ghost"))
 
     assert DEVICE_GET in _command_types(component)
     assert error["error"]["message"] == "Device not found: ghost"
-    # The legacy device list served the not-found error's valid ids.
-    assert _bridge_types(legacy).count(DEVICE_LIST) == 1
+    assert _command_types(component).count(COMPONENT_DEVICE_LIST) == 1
     assert error["available_device_ids"] == [other.id]
 
 

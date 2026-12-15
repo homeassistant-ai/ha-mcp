@@ -10,11 +10,7 @@ from typing import Any
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...utils.fuzzy_search import apply_hidden_penalty
-from ...visibility.resolver import (
-    core_device_list_reply,
-    device_registry_needed_for_visibility,
-    load_hidden_set,
-)
+from ...visibility.resolver import load_hidden_set
 from ..response_helpers import public_fields
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
@@ -320,34 +316,25 @@ class EntityModesMixin(EntityEnrichmentMixin):
 
         Fetches states + the entity registry in parallel. Registry-list failure is
         tolerated (we just lose the hidden filter); states-fetch failure is fatal —
-        auth/connection errors must propagate. The device registry is gated: it
-        only feeds the visibility area/label dimensions, so a default/area-free
-        config skips the fetch entirely.
+        auth/connection errors must propagate.
         """
-        need_device = await device_registry_needed_for_visibility()
-        fetch_coros: list[Any] = [
+        states_result: Any
+        registry_result: Any
+        states_result, registry_result = await asyncio.gather(
             self._client.get_states(),
             self._client.send_websocket_message(
                 {"type": "config/entity_registry/list"}
             ),
-        ]
-        if need_device:
-            fetch_coros.append(core_device_list_reply(self._client))
-        gather_results = await asyncio.gather(*fetch_coros, return_exceptions=True)
-        states_result: Any = gather_results[0]
-        registry_result: Any = gather_results[1]
-        device_result: Any = gather_results[2] if need_device else None
+            return_exceptions=True,
+        )
         if isinstance(states_result, BaseException):
             raise states_result
 
         hidden_ids = _build_hidden_ids(registry_result)
-        # Opt-in visibility filter: hard exclude, fails open (empty set on any
-        # error). Do NOT wrap in try/except or the failure mode inverts. states +
-        # client widen the allowlist to states-only entities and drive the opt-in
-        # Assist-exposure fetch; the device registry lets the area/label
-        # dimensions match a device-bound entity by its device.
+        # Opt-in visibility filter: hard exclude. A config that cannot be loaded
+        # hides nothing; a failing component raises. Do NOT wrap in try/except.
         visibility_hidden, visibility_warnings = await load_hidden_set(
-            registry_result, states_result, self._client, device_result
+            registry_result, states_result, self._client
         )
         return states_result, hidden_ids, visibility_hidden, visibility_warnings
 

@@ -38,16 +38,6 @@ class _RegistryView:
         default_factory=set, init=False, repr=False, compare=False
     )
 
-    # One request-local snapshot of the devices without conflicting ids, plus the
-    # ids removed from it. Device rows and device labels come from the snapshot,
-    # areas from Core.
-    _device_entries_by_id_cache: dict[str, Any] | None = dataclass_field(
-        default=None, init=False, repr=False, compare=False
-    )
-    _device_conflicting_ids_cache: frozenset[str] | None = dataclass_field(
-        default=None, init=False, repr=False, compare=False
-    )
-
 
 def _resolve_registries(hass: HomeAssistant) -> _RegistryView:
     """Snapshot the five registries."""
@@ -69,24 +59,15 @@ def _safe(fn: Any, hass: HomeAssistant) -> Any:
 
 
 def _substrate_unavailable(name: str) -> Exception:
-    """Build a ``HomeAssistantError`` for a drifted / unavailable core substrate.
+    """The error for a Core registry, service catalog or state machine that
+    could not be read.
 
-    A core registry / service / state accessor that RAISED comes back as
-    ``None`` (registries, via ``_safe``) or a non-``Mapping``
-    (services / descriptions) from the guarded readers. For the reads whose WHOLE
-    answer is that substrate — ``entity_lookup``, ``registries``,
-    ``reference_data``, ``services_list`` — returning a well-formed EMPTY would let
-    the server trust an authoritative-negative it should instead fall back to legacy
-    for (mistaking core DRIFT for "no such entry" / "empty catalog"). Raising routes
-    the server's command-error path to its legacy WS/REST read, mirroring
-    :func:`_registries_missing_category_scopes`. A genuinely-EMPTY-but-present
-    substrate (a real empty registry) is NOT drift and
-    keeps returning its empty result — the guards below key off unavailability
-    (``None`` / non-``Mapping``), never off an empty-but-valid collection.
+    For the commands whose whole answer is that read: an empty answer would
+    pass for "Home Assistant has none", so the command fails instead. One that
+    is there but empty answers empty.
     """
     err: Exception = HomeAssistantError(
-        f"ha_mcp_tools: the {name} is unavailable (core drift); the server should "
-        "fall back to its legacy read"
+        f"ha_mcp_tools: the {name} of Home Assistant could not be read"
     )
     return err
 
@@ -109,7 +90,7 @@ def _plainify(value: Any) -> Any:
 
 
 # =============================================================================
-# Registry accessors (all getattr-guarded against core drift)
+# Registry accessors
 # =============================================================================
 def _iter_states(hass: HomeAssistant) -> list[Any]:
     states = getattr(hass, "states", None)
@@ -153,84 +134,25 @@ def _reg_entity_id(view: _RegistryView, platform: str, unique_id: str) -> str | 
         return None
 
 
-def _device_collection_values(
-    view: _RegistryView, collection: Any, *, collection_name: str
-) -> list[Any]:
-    """Enumerate a Core device collection by iteration.
+def _all_device_entries(view: _RegistryView) -> list[Any]:
+    """Every main and child device, the rows of ``config/device_registry/list``.
 
     Iterating avoids the deprecated mapping API on ``registry.devices``.
     """
-    if collection is None:
+    if view.device is None:
         return []
-    try:
-        return list(collection)
-    except Exception:  # pragma: no cover - defensive
-        view._access_failures.add("device")
-        _LOGGER.warning(
-            "failed to enumerate device registry collection %s",
-            collection_name,
-            exc_info=True,
-        )
-        return []
+    return [*view.device.devices, *view.device.child_devices]
 
 
-def _unambiguous_device_entries(view: _RegistryView) -> dict[str, Any]:
-    """Return one request-local map of unambiguous main and child devices.
+def _device_entry(view: _RegistryView, device_id: str | None) -> Any:
+    """Core's main or child device with ``device_id``, ``None`` without one.
 
-    Core stores child devices in a separate collection. Duplicate ids cannot
-    occur in a valid Core registry; if a drifted/corrupt view supplies
-    conflicting entries, remove that identity rather than choosing one
-    arbitrarily.
+    An id Core split into one device per config entry has no device of its own,
+    as in :func:`_all_device_entries`.
     """
-    if view._device_entries_by_id_cache is not None:
-        return view._device_entries_by_id_cache
-    reg = view.device
-    if reg is None:
-        view._device_entries_by_id_cache = {}
-        view._device_conflicting_ids_cache = frozenset()
-        return view._device_entries_by_id_cache
-    candidates = _device_collection_values(
-        view, getattr(reg, "devices", None), collection_name="devices"
-    )
-    candidates.extend(
-        _device_collection_values(
-            view, getattr(reg, "child_devices", None), collection_name="child_devices"
-        )
-    )
-
-    by_id: dict[str, Any] = {}
-    conflicts: set[str] = set()
-    for entry in candidates:
-        device_id = getattr(entry, "id", None)
-        if not isinstance(device_id, str) or not device_id or device_id in conflicts:
-            continue
-        if device_id not in by_id:
-            by_id[device_id] = entry
-            continue
-        prior = _device_dict_repr(by_id[device_id])
-        current = _device_dict_repr(entry)
-        if prior != current or prior is None:
-            conflicts.add(device_id)
-            del by_id[device_id]
-            _LOGGER.warning(
-                "device registry contained conflicting device identity %r; "
-                "excluding it from this request",
-                device_id,
-            )
-    view._device_entries_by_id_cache = by_id
-    view._device_conflicting_ids_cache = frozenset(conflicts)
-    return view._device_entries_by_id_cache
-
-
-def _all_device_entries(view: _RegistryView) -> list[Any]:
-    """Return every unambiguous main and child device entry once."""
-    return list(_unambiguous_device_entries(view).values())
-
-
-def _conflicting_device_ids(view: _RegistryView) -> frozenset[str]:
-    """Return device identities excluded from this request as conflicting."""
-    _unambiguous_device_entries(view)
-    return view._device_conflicting_ids_cache or frozenset()
+    if view.device is None or not device_id:
+        return None
+    return view.device.async_get(device_id, include_composite_devices=False)
 
 
 def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
@@ -497,12 +419,5 @@ def _all_label_entries(view: _RegistryView) -> list[Any]:
 
 def _effective_labels_for_entry(view: _RegistryView, entry: Any) -> set[str]:
     """An entity's labels plus its device's labels (device labels apply to entities)."""
-    labels = set(getattr(entry, "labels", None) or [])
-    device_id = getattr(entry, "device_id", None)
-    if isinstance(device_id, str) and device_id:
-        dev = _unambiguous_device_entries(view).get(device_id)
-        if dev is not None:
-            dev_row = _device_dict_repr(dev)
-            if dev_row is not None:
-                labels |= set(dev_row.get("labels") or [])
-    return labels
+    device = _device_entry(view, entry.device_id)
+    return entry.labels | device.labels if device else set(entry.labels)

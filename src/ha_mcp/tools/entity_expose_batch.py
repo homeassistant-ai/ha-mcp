@@ -181,7 +181,7 @@ async def expose_targets(
         if entry is not None:
             targets[eid] = entry["entity_id"]
         elif eid in known:
-            targets[eid] = known[eid][0]
+            targets[eid] = known[eid].store_id
         else:
             failed.append({"entity_id": eid, **errors[eid]})
     return targets, failed

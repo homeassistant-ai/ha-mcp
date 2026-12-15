@@ -16,10 +16,10 @@ from .registry import (
     _all_area_entries,
     _all_floor_entries,
     _all_label_entries,
+    _device_entry,
     _resolve_registries,
     _safe,
     _substrate_unavailable,
-    _unambiguous_device_entries,
 )
 
 
@@ -53,10 +53,10 @@ def _do_registries(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any
     view = _resolve_registries(hass)
     result: dict[str, Any] = {}
     # A requested registry whose accessor drifted (raised → ``None`` via
-    # ``_safe``) RAISES → server command-error fallback to the legacy WS list,
-    # rather than serving a well-formed empty list the capture pipeline would read
-    # as "this entity does not exist" and silently skip. A present-but-empty
-    # registry serves its empty list (correct).
+    # ``_safe``) RAISES, so the server sees a failed command rather than a
+    # well-formed empty list the capture pipeline would read as "this entity does
+    # not exist" and silently skip. A present-but-empty registry serves its empty
+    # list (correct).
     if "area" in requested:
         if view.area is None:
             raise _substrate_unavailable("area registry")
@@ -165,7 +165,7 @@ def _registry_entry(hass: HomeAssistant, kind: str, item_id: str, scope: Any) ->
     if registry is None:
         raise _substrate_unavailable(f"{kind} registry")
     if kind == "device":
-        return _unambiguous_device_entries(view).get(item_id)
+        return _device_entry(view, item_id)
     getter = "async_get" if kind == "entity" else f"async_get_{kind}"
     return getattr(registry, getter)(item_id)
 
@@ -204,8 +204,7 @@ def _category_rows(hass: HomeAssistant, scopes: list[str]) -> dict[str, Any]:
 
     A drifted category registry (``None`` — ``cr.async_get`` raised) RAISES
     rather than serving ``{scope: []}`` for every scope, so the
-    server falls back to the legacy ``config/category_registry/list`` instead of
-    trusting an empty map.
+    server sees a failed command instead of trusting an empty map.
     """
     registry = _category_registry(hass)
     if registry is None:

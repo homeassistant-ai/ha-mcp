@@ -11,6 +11,7 @@ from homeassistant.components import websocket_api as core_websocket_api
 from homeassistant.components.homeassistant import exposed_entities as core_exposed
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
@@ -22,13 +23,17 @@ from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
 from ha_mcp.tools.tools_entities import EntityTools
 
-from .._component_frames import older_component
+from .._component_frames import observed, older_component
 from .._tool_errors import rejected_call_body
 
 _WITHOUT_ENRICHMENT = (
-    "the entries come without area, floor, label_names, full_name and has_entity_name"
+    "the entries come without effective_area_id, area, floor, label_names, "
+    "full_name and has_entity_name"
 )
 _WITHOUT_ENTITY_INFO = "the listing comes without entity_info (names and areas)"
+_WITHOUT_COMPONENT = (
+    "the listing comes without assistants and entity_info (names and areas)"
+)
 
 
 pytestmark = pytest.mark.usefixtures("core_registries")
@@ -145,7 +150,7 @@ async def test_a_call_that_finds_no_row_gets_no_warning(
     assert "warnings" not in result
 
 
-async def test_a_listing_of_nothing_does_not_ask_the_component(
+async def test_an_assistants_empty_listing_does_not_ask_the_component(
     monkeypatch: pytest.MonkeyPatch, tools: EntityTools
 ) -> None:
     def unreadable(*_: Any) -> None:
@@ -153,17 +158,27 @@ async def test_a_listing_of_nothing_does_not_ask_the_component(
 
     monkeypatch.setattr(websocket_api, "do_info", unreadable)
 
-    result = await tools.ha_get_entity()
+    result = await tools.ha_get_entity(exposed_to="cloud.alexa")
 
     assert (result["exposed_entities"], result["count"]) == ({}, 0)
     assert "entity_info" not in result
     assert "warnings" not in result
 
 
-async def test_a_component_too_old_for_the_enrichment_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "entity_enrich",
+        "effective_area_ids",
+        "exposure_settings",
+        "hidden_entities",
+        "sensor_option_check",
+    ],
+)
+async def test_a_component_too_old_for_the_entity_tools_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str, missing: str
 ) -> None:
-    older_component(monkeypatch, "entity_enrich")
+    older_component(monkeypatch, missing)
 
     body = await rejected_call_body(tools.ha_get_entity(entity_id=power))
 
@@ -180,12 +195,14 @@ async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_fai
 
     row = await tools.ha_get_entity(entity_id=power)
     listing = await tools.ha_get_entity()
+    filtered = await tools.ha_get_entity(exposed_to="conversation")
 
     assert "area" not in row["entity_entry"]
     assert "entity_info" not in listing
     for result, without in (
         (row, _WITHOUT_ENRICHMENT),
         (listing, _WITHOUT_ENTITY_INFO),
+        (filtered, _WITHOUT_ENTITY_INFO),
     ):
         [warning] = result["warnings"]
         assert without in warning
@@ -237,17 +254,19 @@ async def test_a_component_that_refuses_the_caller_is_not_called_missing(
     assert warning.endswith(f"), so {_WITHOUT_ENRICHMENT}.")
 
 
+@pytest.mark.parametrize("exposed", [True, False], ids=["exposed", "nothing-exposed"])
 async def test_without_a_component_the_listing_says_to_install_it(
-    hass: HomeAssistant, core_client: HomeAssistantClient, power: str
+    hass: HomeAssistant, core_client: HomeAssistantClient, power: str, exposed: bool
 ) -> None:
-    core_exposed.async_expose_entity(hass, "conversation", power, True)
+    core_exposed.async_expose_entity(hass, "conversation", power, exposed)
 
     result = await EntityTools(core_client).ha_get_entity()
 
-    assert set(result["exposed_entities"]) == {power}
+    assert set(result["exposed_entities"]) == ({power} if exposed else set())
     assert "entity_info" not in result
+    assert "assistants" not in result
     assert result["warnings"] == [
-        f"No ha_mcp_tools component answered, so {_WITHOUT_ENTITY_INFO}. "
+        f"No ha_mcp_tools component answered, so {_WITHOUT_COMPONENT}. "
         "If it is installed, enable its entry; if not, install it "
         + COMPONENT_VIA_MARKETPLACE
     ]
@@ -272,4 +291,48 @@ async def test_a_listing_whose_component_probe_fails_says_it_could_not_ask(
     assert "entity_info" not in result
     [warning] = result["warnings"]
     assert warning.startswith("The ha_mcp_tools component could not be asked (")
-    assert warning.endswith(f"), so {_WITHOUT_ENTITY_INFO}.")
+    assert warning.endswith(f"), so {_WITHOUT_COMPONENT}.")
+
+
+async def test_a_listing_says_which_assistants_get_new_entities(
+    hass: HomeAssistant, tools: EntityTools
+) -> None:
+    """Every assistant Core knows, the ones with nothing exposed included."""
+    store = hass.data[core_exposed.DATA_EXPOSED_ENTITIES]
+    store.async_set_expose_new_entities("cloud.alexa", True)
+
+    listing = await tools.ha_get_entity()
+
+    assert listing["assistants"] == {
+        assistant: {
+            "expose_new_entities": store.async_get_expose_new_entities(assistant)
+        }
+        for assistant in core_exposed.KNOWN_ASSISTANTS
+    }
+    assert listing["assistants"]["cloud.alexa"] == {"expose_new_entities": True}
+
+
+async def test_a_row_names_the_area_by_the_id_of_the_same_area(
+    hass: HomeAssistant, tools: EntityTools, power: str
+) -> None:
+    """``area_id`` is the entity's own; ``area`` names where its device sits."""
+    area = ar.async_get(hass).async_create("Workshop")
+    entry = er.async_get(hass).async_get(power)
+    assert entry is not None and entry.device_id is not None
+    dr.async_get(hass).async_update_device(entry.device_id, area_id=area.id)
+
+    for row, _ in await _rows(tools, power):
+        assert row["area_id"] is None
+        assert (row["effective_area_id"], row["area"]) == (area.id, "Workshop")
+
+
+async def test_a_unique_id_is_looked_up_without_reading_the_whole_registry(
+    hass: HomeAssistant, tools: EntityTools, power: str
+) -> None:
+    er.async_get(hass).async_get_or_create("sensor", "other", "power")
+
+    with observed(hass, "config/entity_registry/list") as whole_reads:
+        result = await tools.ha_get_entity(unique_id="power", platform="demo")
+
+    assert [row["entity_id"] for row in result["entity_entries"]] == [power]
+    assert whole_reads == []

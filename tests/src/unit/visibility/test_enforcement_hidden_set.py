@@ -36,7 +36,12 @@ from ha_mcp.visibility.resolver import (
     load_hidden_set,
 )
 
-from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing
+from .._command_faults import (
+    dropped_on,
+    pooled_socket,
+    registry_lookup_failing,
+    remove_commands,
+)
 from .._component_frames import frames, pooled
 from .._deep_search_core import automation, load_automations
 from .._search_routing import SEARCH, routes
@@ -153,6 +158,29 @@ class TestCacheAndFallback:
 
         states.assert_awaited()
         assert error_code(exc) == "ENTITY_NOT_FOUND"
+
+    @pytest.mark.parametrize("command", ["hidden_entities", "device_list"])
+    async def test_a_failing_component_is_not_answered_from_the_old_set(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        mw: _ChainedEnforcement,
+        set_config: Callable[..., VisibilityConfig],
+        no_cache_lifetime: None,
+        command: str,
+    ) -> None:
+        """The failure can last, so an entity hidden meanwhile would stay readable."""
+        enforce_hiding(set_config, "sensor.hidden")
+        await _overview(mw)
+        remove_commands(hass, f"ha_mcp_tools/{command}")
+
+        with pytest.raises(ToolError) as exc:
+            await mw.on_call_tool(
+                make_context("ha_get_state", {"entity_id": "sensor.other"}),
+                unreached_call_next,
+            )
+
+        assert command in str(exc.value)
 
     async def test_fail_closed_with_no_data(
         self,
@@ -274,6 +302,27 @@ class TestDeviceRegistry:
         with registry_lookup_failing(hass, command), pytest.raises(ToolError) as exc:
             await mw.on_call_tool(
                 make_context("ha_get_state", {"entity_id": "light.any"}),
+                unreached_call_next,
+            )
+
+        assert error_code(exc) == "ENTITY_VISIBILITY_ENFORCED"
+
+    async def test_refused_entity_list_fails_closed_with_a_component_too(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        mw: _ChainedEnforcement,
+        set_config: Callable[..., VisibilityConfig],
+    ) -> None:
+        """Only that list tells a hidden automation's own id."""
+        enforce_hiding(set_config, "automation.hidden")
+
+        with (
+            registry_lookup_failing(hass, "config/entity_registry/list"),
+            pytest.raises(ToolError) as exc,
+        ):
+            await mw.on_call_tool(
+                make_context("ha_config_get_automation", {"identifier": "1700"}),
                 unreached_call_next,
             )
 

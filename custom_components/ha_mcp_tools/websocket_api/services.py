@@ -121,8 +121,7 @@ async def _fetch_service_descriptions(hass: HomeAssistant) -> Mapping[str, Any]:
     """core ``async_get_all_descriptions(hass)``; function-local import test seam.
 
     A non-``Mapping`` return is core drift, NOT an empty catalog: RAISE
-    ``HomeAssistantError`` (→ server command-error fallback to the legacy REST
-    ``/api/services`` read) rather than serving a well-formed empty catalog the
+    ``HomeAssistantError`` rather than serving a well-formed empty catalog the
     server would trust as authoritative. A raising ``async_get_all_descriptions``
     already propagates the same way.
     """
@@ -181,10 +180,8 @@ def _do_reference_data(hass: HomeAssistant, params: dict[str, Any]) -> dict[str,
 
     A drifted service registry (``hass.services.async_services()`` raised / renamed
     → non-``Mapping``) or state machine (``hass.states.async_all`` absent / renamed)
-    RAISES ``HomeAssistantError`` (→ server command-error fallback to the legacy
-    REST ``get_services()`` / ``get_states()`` pair) rather than returning empty
-    catalogs — which would make EVERY reference emit a false "not found" warning,
-    where the legacy failure mode is skip-validation. A genuinely-empty (but
+    RAISES ``HomeAssistantError`` rather than returning empty catalogs, which would
+    make EVERY reference emit a false "not found" warning. A genuinely-empty (but
     present) substrate still returns its empty result.
 
     ``include_targets`` adds ``device_ids`` / ``area_ids`` / ``floor_ids`` /

@@ -1,16 +1,12 @@
 """Which whole registry a read takes from the component, and which from Core.
 
-A read of the area, floor, label or category registry asks the component
-first: with a component that serves the registry, Core's own list command for
-it is not sent. The device registry is read the same way for the names a
-search adds to its results (``result_fields``). A read whose rows go to the
-visibility resolver or the bulk selector takes Core's own list:
-``core_device_list_reply`` says why.
+A read of the area, floor, label, category or device registry asks the
+component first: with a component that serves the registry, Core's own list
+command for it is not sent.
 
 Each test runs a tool, a search or a helper a tool calls on the server's own
-client against a real ``hass`` with the component. The routing tests read on
-Core's side which commands arrived; the others hold a device in two copies
-that disagree.
+client against a real ``hass`` with the component and reads on Core's side
+which commands arrived.
 """
 
 from __future__ import annotations
@@ -19,7 +15,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -34,7 +29,6 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.bulk_selector import (
-    BulkSelectorInfrastructureError,
     BulkSelectorResolution,
     resolve_bulk_selector,
 )
@@ -44,7 +38,6 @@ from ha_mcp.tools.config_write_helpers import apply_entity_category
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_categories import CategoryTools
 from ha_mcp.tools.tools_search import SearchTools
-from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
 
 from .._command_faults import received
@@ -93,14 +86,6 @@ def unfiltered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _visibility(tmp_path, monkeypatch, VisibilityConfig(enabled=False))
 
 
-@pytest.fixture
-def by_area(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A visibility rule on an area, which the device registry is read for."""
-    _visibility(
-        tmp_path, monkeypatch, VisibilityConfig(enabled=True, exclude_areas=["garage"])
-    )
-
-
 @contextmanager
 def _reads(hass: HomeAssistant) -> Iterator[dict[str, list[Any]]]:
     """The registry list reads Core receives meanwhile, its own and the component's."""
@@ -138,7 +123,7 @@ async def _select_ground_lights(client: HomeAssistantClient) -> BulkSelectorReso
     )
 
 
-async def test_a_bulk_selector_reads_areas_and_floors_from_the_component(
+async def test_a_bulk_selector_reads_the_registries_from_the_component(
     hass: HomeAssistant, client: HomeAssistantClient, unfiltered: None
 ) -> None:
     with _reads(hass) as seen:
@@ -146,19 +131,19 @@ async def test_a_bulk_selector_reads_areas_and_floors_from_the_component(
 
     assert resolution.resolved_entity_ids == ("light.lamp",)
     assert resolution.selected_area_ids == ("kitchen",)
-    assert not (seen[_AREAS] or seen[_FLOORS])
-    assert _asked(seen) == ["area", "floor"]
+    assert _core_lists(seen) == []
+    assert _asked(seen) == ["area", "device", "floor"]
 
 
-async def test_an_area_search_reads_areas_and_floors_from_the_component(
+async def test_an_area_search_reads_the_registries_from_the_component(
     hass: HomeAssistant, client: HomeAssistantClient, unfiltered: None
 ) -> None:
     with _reads(hass) as seen:
         found = await SmartSearchTools(client=client).get_entities_by_area("Ground")
 
     assert list(found["areas"]) == ["kitchen"]
-    assert not (seen[_AREAS] or seen[_FLOORS])
-    assert _asked(seen) == ["area", "floor"]
+    assert _core_lists(seen) == []
+    assert _asked(seen) == ["area", "device", "floor"]
 
 
 @pytest.fixture
@@ -175,7 +160,7 @@ async def without_overview(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_the_overview_of_a_component_without_its_overview_command_reads_areas_from_it(
+async def test_the_overview_of_a_component_without_its_overview_command_reads_the_registries_from_it(
     hass: HomeAssistant,
     client: HomeAssistantClient,
     unfiltered: None,
@@ -188,8 +173,8 @@ async def test_the_overview_of_a_component_without_its_overview_command_reads_ar
 
     assert overview["success"] is True
     assert overview["area_analysis"] == {"kitchen": {"count": 1}}
-    assert not seen[_AREAS]
-    assert _asked(seen) == ["area"]
+    assert _core_lists(seen) == []
+    assert _asked(seen) == ["area", "device"]
 
 
 @pytest.fixture
@@ -223,87 +208,6 @@ async def test_a_search_for_names_reads_the_registries_from_the_component(
     )
     assert _core_lists(seen) == []
     assert _asked(seen) == ["area", "device", "floor", "label"]
-
-
-@pytest.fixture
-def held_twice(
-    client: HomeAssistantClient, device_registry: dr.DeviceRegistry
-) -> Iterator[None]:
-    """The registry hands out the lamp's device twice, the copies disagreeing
-    on its area: Core's own entry before and after it left the Kitchen."""
-    (before,) = device_registry.devices
-    after = device_registry.async_update_device(before.id, area_id=None)
-    with patch.object(
-        dr.ActiveDeviceRegistryItems, "values", return_value=[before, after]
-    ):
-        yield
-
-
-async def test_a_bulk_selector_refuses_a_device_held_twice(
-    client: HomeAssistantClient, unfiltered: None, held_twice: None
-) -> None:
-    with pytest.raises(
-        BulkSelectorInfrastructureError, match="conflicting device identity"
-    ):
-        await _select_ground_lights(client)
-
-
-async def test_an_area_search_reports_a_device_held_twice(
-    client: HomeAssistantClient, by_area: None, held_twice: None
-) -> None:
-    found = await SmartSearchTools(client=client).get_entities_by_area("Kitchen")
-
-    assert found["warnings"] == [resolver.DEVICE_REGISTRY_CONFLICT_WARNING]
-
-
-async def test_a_fuzzy_search_reports_a_device_held_twice(
-    client: HomeAssistantClient, by_area: None, held_twice: None
-) -> None:
-    found = await SmartSearchTools(client=client).smart_entity_search("lamp")
-
-    assert found["warnings"] == [resolver.DEVICE_REGISTRY_CONFLICT_WARNING]
-
-
-@pytest.mark.legacy_component_fallback
-async def test_the_overview_reports_a_device_held_twice(
-    client: HomeAssistantClient,
-    by_area: None,
-    without_overview: None,
-    held_twice: None,
-) -> None:
-    tools = SearchTools(client, SmartSearchTools(client=client))
-
-    overview = await tools.ha_get_overview()
-
-    assert overview["warnings"] == [resolver.DEVICE_REGISTRY_CONFLICT_WARNING]
-
-
-@pytest.mark.legacy_component_fallback
-async def test_an_exact_search_reports_a_device_held_twice(
-    client: HomeAssistantClient,
-    by_area: None,
-    without_search: None,
-    held_twice: None,
-) -> None:
-    tools = SearchTools(client, SmartSearchTools(client=client))
-
-    found = await tools.ha_search(query="lamp", exact_match=True)
-
-    assert resolver.DEVICE_REGISTRY_CONFLICT_WARNING in found["warnings"]
-
-
-@pytest.mark.legacy_component_fallback
-async def test_a_domain_listing_reports_a_device_held_twice(
-    client: HomeAssistantClient,
-    by_area: None,
-    without_search: None,
-    held_twice: None,
-) -> None:
-    tools = SearchTools(client, SmartSearchTools(client=client))
-
-    found = await tools.ha_search(domain_filter="light")
-
-    assert resolver.DEVICE_REGISTRY_CONFLICT_WARNING in found["warnings"]
 
 
 @pytest.fixture

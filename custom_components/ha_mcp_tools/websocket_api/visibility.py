@@ -9,7 +9,6 @@ from homeassistant.helpers import entity_registry as er
 
 from .registry import (
     _all_entity_entries,
-    _conflicting_device_ids,
     _effective_labels_for_entry,
     _enum_value,
     _RegistryView,
@@ -37,11 +36,6 @@ _ALLOWLIST_REGISTRY_EMPTY_WARNING = (
     "entity registry returned no entries; those allow dimensions are skipped for "
     "this request (an allow_entity_ids list, if set, still applies) so the filter "
     "does not blank every entity."
-)
-DEVICE_REGISTRY_CONFLICT_WARNING = (
-    "Entity visibility filter is enabled with an area/label dimension but the "
-    "device registry contained conflicting identities; ambiguous device-derived "
-    "placement and labels were excluded."
 )
 
 
@@ -222,18 +216,17 @@ def _visibility_warnings(
 
     Companion to :func:`_visibility_hidden_set`: the hidden-set function silently
     fails open on a degraded dimension (an unknown ``exclude_category``, an
-    area/label dimension against conflicting device identities, an area/label
-    allowlist against an empty registry, or a requested-but-unavailable Assist
-    dimension), so this returns the operator-facing warnings the server's
-    ``load_hidden_set`` would emit for the same config. The ha_search consumer
+    area/label allowlist against an empty registry, or a requested-but-unavailable
+    Assist dimension), so this returns the operator-facing warnings the server's
+    ``hidden_entity_ids`` would emit for the same config. The ha_search consumer
     merges them into the response so the component fast path is no longer silent
     about incomplete filtering. Byte-identical to ``visibility.resolver``'s warning
     text (pinned by the cross-seam contract test). Kept a standalone pure function
     so each degraded dimension is unit-testable.
 
-    The resolver's registry-unavailable and invalid-area warnings have no analog
-    here: the component reads HA's live in-process registry, which is never the
-    failed-WS payload the server can receive, and takes each area from Core.
+    The resolver's registry-unavailable warning has no analog here: the component
+    reads HA's live in-process registry, which is never the failed-WS payload the
+    server can receive.
     """
     warnings: list[str] = []
 
@@ -241,15 +234,6 @@ def _visibility_warnings(
     unknown = exclude_categories - _KNOWN_ENTITY_CATEGORIES
     if unknown:
         warnings.append(_unknown_categories_warning(unknown))
-
-    area_or_label_dimension_active = bool(
-        visibility.get("exclude_areas")
-        or visibility.get("exclude_labels")
-        or visibility.get("allow_areas")
-        or visibility.get("allow_labels")
-    )
-    if area_or_label_dimension_active and _conflicting_device_ids(view):
-        warnings.append(DEVICE_REGISTRY_CONFLICT_WARNING)
 
     if inventory is None:
         inventory = _visibility_inventory(view, states, visibility)

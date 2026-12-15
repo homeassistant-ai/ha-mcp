@@ -37,13 +37,13 @@ from .registry import (
     _area_name,
     _composed_entity_name,
     _device_dict_repr,
+    _device_entry,
     _floor_name_for_area,
     _iter_states,
     _label_names,
     _reg_entity,
     _RegistryView,
     _resolve_registries,
-    _unambiguous_device_entries,
 )
 from .search_bodies import EDITOR_FILES, editor_bodies
 from .search_config import _search_helpers, search_config_surface
@@ -109,11 +109,11 @@ def do_search(  # noqa: PLR0915
     view = _resolve_registries(hass)
     diagnostics: dict[str, int] = {}
     partial_reasons: list[str] = []
-    # Visibility degradation warnings (unknown category / conflicting device /
+    # Visibility degradation warnings (unknown category /
     # empty-registry allowlist / Assist unavailable), collected in the entity block
     # below when a visibility filter is applied. Surfaced additively so the fast
     # path isn't silent about incomplete filtering (parity with the server's
-    # load_hidden_set warnings).
+    # hidden_entity_ids warnings).
     visibility_warnings: list[str] = []
     hidden: set[str] = set()
     # The wire's ``enforce`` (search_visibility_enforce): also omit the config
@@ -124,7 +124,7 @@ def do_search(  # noqa: PLR0915
         and visibility
         and (enforce or SEARCH_TYPE_ENTITY in search_types)
     ):
-        hidden, known, visibility_warnings = _search_hidden(hass, view, visibility)
+        hidden, known, visibility_warnings, _ = _search_hidden(hass, view, visibility)
     omit = (
         _hidden_reference_test(view, _iter_states(hass), hidden, known)
         if enforce and hidden
@@ -308,9 +308,10 @@ def do_search(  # noqa: PLR0915
 
 def _search_hidden(
     hass: HomeAssistant, view: _RegistryView, visibility: Mapping[str, Any]
-) -> tuple[set[str], set[str], list[str]]:
+) -> tuple[set[str], set[str], list[str], bool]:
     """The entity_ids the ``visibility`` wire hides, every entity_id Home
-    Assistant knows, and the wire's degradation warnings."""
+    Assistant knows, the wire's warnings, and whether a dimension it asks for
+    could not be applied."""
     states_list = _iter_states(hass)
     inventory = _visibility_inventory(view, states_list, visibility)
     assist_applies = (
@@ -337,7 +338,24 @@ def _search_hidden(
         assist_available=assist_available,
         inventory=inventory,
     )
-    return hidden, inventory.state_ids | set(inventory.registry_by_id), warnings
+    return (
+        hidden,
+        inventory.state_ids | set(inventory.registry_by_id),
+        warnings,
+        inventory.allowlist.degraded or not assist_available,
+    )
+
+
+def do_hidden_entities(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
+    """The entities the ``visibility`` wire hides, for the server's own filter.
+
+    ``{entity_ids: [...], warnings: [...], degraded: bool}``; ``degraded`` says a
+    dimension the wire asks for could not be applied, which the warnings name.
+    """
+    hidden, _known, warnings, degraded = _search_hidden(
+        hass, _resolve_registries(hass), params["visibility"]
+    )
+    return {"entity_ids": sorted(hidden), "warnings": warnings, "degraded": degraded}
 
 
 def _degradation_warnings(
@@ -611,11 +629,7 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
     labels = set(getattr(reg, "labels", None) or []) if reg else set()
     hidden = bool(getattr(reg, "hidden_by", None)) if reg else False
 
-    dev = (
-        _unambiguous_device_entries(view).get(device_id)
-        if isinstance(device_id, str) and device_id
-        else None
-    )
+    dev = _device_entry(view, device_id)
     dev_texts: list[str] = []
     if dev is not None:
         dev_row = _device_dict_repr(dev) or {}

@@ -11,26 +11,25 @@ from homeassistant.components.blueprint.const import DOMAIN as BLUEPRINT_DOMAIN
 from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity_component import DATA_INSTANCES
 
 from .registry import (
     _all_device_entries,
     _all_entity_entries,
-    _area_name,
-    _composed_entity_name,
     _device_dict_repr,
+    _device_entry,
     _entity_partial_dict,
     _enum_value,
-    _floor_name_for_area,
-    _label_names,
     _plainify,
     _reg_entity,
     _RegistryView,
     _resolve_registries,
     _substrate_unavailable,
-    _unambiguous_device_entries,
 )
 
 # All ws_* modules log through the websocket_api logger, so one logger
@@ -192,8 +191,7 @@ _BlueprintLoader.add_multi_constructor("!", _drop_blueprint_tag)
 def do_device_get(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     """Return one device registry entry by id, optionally with its entities.
 
-    ``{device: <DeviceEntry.dict_repr> | None}`` — a request-local snapshot over
-    Core's supported main and child collections rejects conflicting identities,
+    ``{device: <DeviceEntry.dict_repr> | None}`` — a main or child device by id,
     and the emitted body is core's ``DeviceEntry.dict_repr`` returned UNMODIFIED —
     exactly the shape
     ``config/device_registry/list`` serializes (it sends
@@ -212,24 +210,17 @@ def do_device_get(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]
     to match what ``config/entity_registry/list`` returns (it lists disabled entities
     too). The DeviceEntry dict itself stays exactly the raw shape — the join is a
     sibling, so consumers keep their own transforms. The ``entities`` key is present
-    only when requested. A child-device result may also carry a sibling
-    ``effective_area_id``, the area Core places it in; that transport-only field
-    is absent from the raw ``device`` mapping.
+    only when requested. A found device comes with a sibling
+    ``effective_area_id``, the area Core places it in: a child device without its
+    own area sits in its parent's.
     """
     device_id = params.get("device_id")
     include_entities = params.get("include_entities", False)
     view = _resolve_registries(hass)
-    entry = _unambiguous_device_entries(view).get(device_id) if device_id else None
+    entry = _device_entry(view, device_id)
     entry_row = _device_dict_repr(entry) if entry is not None else None
     result: dict[str, Any] = {"device": entry_row}
-    if (
-        entry is not None
-        and isinstance(entry_row, dict)
-        and isinstance(entry_row.get("parent_device_id"), str)
-    ):
-        # Additive internal transport metadata. The raw child ``dict_repr`` stays
-        # byte-identical to Core while the server can report Core's effective
-        # placement as effective_area_id without a whole-registry read.
+    if entry_row is not None:
         result["effective_area_id"] = dr.async_get_effective_area_id(hass, entry)
     if include_entities:
         result["entities"] = _device_entities(view, device_id) if device_id else []
@@ -237,20 +228,25 @@ def do_device_get(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]
 
 
 def _do_device_list(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """Return every device registry entry as ``{devices: [dict_repr, ...]}``.
+    """Return every device registry entry as ``{devices: [row, ...]}``.
 
-    The in-process equivalent of ``config/device_registry/list``: each element is
-    core's ``DeviceEntry.dict_repr`` returned VERBATIM (same byte-parity rationale
-    as :func:`do_device_get`), so the server's existing device transforms consume
-    it unchanged. An entry whose ``dict_repr`` is unavailable is skipped rather
-    than emitted as a partial record.
+    The in-process equivalent of ``config/device_registry/list``: each row is
+    core's ``DeviceEntry.dict_repr`` (same byte-parity rationale as
+    :func:`do_device_get`) plus ``effective_area_id``, the area Core places the
+    device in. An entry whose ``dict_repr`` is unavailable is skipped rather than
+    emitted as a partial record.
     """
     view = _resolve_registries(hass)
     out: list[dict[str, Any]] = []
     for dev in _all_device_entries(view):
         repr_dict = _device_dict_repr(dev)
         if repr_dict is not None:
-            out.append(repr_dict)
+            out.append(
+                {
+                    **repr_dict,
+                    "effective_area_id": dr.async_get_effective_area_id(hass, dev),
+                }
+            )
         else:
             _LOGGER.warning(
                 "device_list: skipping device %r with unavailable dict_repr",
@@ -301,10 +297,12 @@ def _entries_for_device(view: _RegistryView, device_id: str) -> list[Any]:
 # ha_mcp_tools/entity_enrich
 # =============================================================================
 def _do_entity_enrich(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """Return the names and ``has_entity_name`` of each id.
+    """Return the names, the effective area and ``has_entity_name`` of each id.
 
-    ``{entities: {id: {area, floor, labels, full_name, has_entity_name,
-    friendly_name}}}``.
+    ``{entities: {id: {effective_area_id, area, floor, labels, full_name,
+    has_entity_name, friendly_name}}}``.
+    ``effective_area_id`` is the area Core places the entity in: its own, its
+    device's or the device's parent's; ``area`` and ``floor`` name it.
     ``labels`` names the entry's own labels, not its device's, so it matches the
     label ids in the entry's row. ``has_entity_name`` is the entry's, which Core
     leaves out of the row it sends. ``friendly_name`` is the state's attribute,
@@ -313,24 +311,44 @@ def _do_entity_enrich(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     ``None`` registry fields, so the caller can pair the result back to its
     request by key.
     """
-    entity_ids = params.get("entity_ids") or []
-    view = _resolve_registries(hass)
-    entities: dict[str, Any] = {}
-    for entity_id in entity_ids:
-        entry = _reg_entity(view, entity_id)
-        area_id = er.async_get_effective_area_id(hass, entry) if entry else None
-        state = hass.states.get(entity_id)
-        entities[entity_id] = {
-            "area": _area_name(view, area_id),
-            "floor": _floor_name_for_area(view, area_id),
-            "labels": _label_names(view, entry.labels) if entry else [],
-            "full_name": _composed_entity_name(view, entry),
-            "has_entity_name": entry.has_entity_name if entry else None,
-            "friendly_name": state.attributes.get(ATTR_FRIENDLY_NAME)
-            if state
-            else None,
+    return {
+        "entities": {
+            entity_id: _enriched(hass, entity_id) for entity_id in params["entity_ids"]
         }
-    return {"entities": entities}
+    }
+
+
+def _enriched(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    state = hass.states.get(entity_id)
+    fields: dict[str, Any] = {
+        "effective_area_id": None,
+        "area": None,
+        "floor": None,
+        "labels": [],
+        "full_name": None,
+        "has_entity_name": None,
+        "friendly_name": state.attributes.get(ATTR_FRIENDLY_NAME) if state else None,
+    }
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None:
+        return fields
+    area_id = er.async_get_effective_area_id(hass, entry)
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    floors = fr.async_get(hass)
+    floor = floors.async_get_floor(area.floor_id) if area and area.floor_id else None
+    labels = lr.async_get(hass)
+    return fields | {
+        "effective_area_id": area_id,
+        "area": area.name if area else None,
+        "floor": floor.name if floor else None,
+        "labels": [
+            label.name
+            for label_id in sorted(entry.labels)
+            if (label := labels.async_get_label(label_id))
+        ],
+        "full_name": er.async_get_full_entity_name(hass, entry) or None,
+        "has_entity_name": entry.has_entity_name,
+    }
 
 
 # =============================================================================
@@ -410,8 +428,7 @@ def _registry_lookup_missing_target() -> Exception:
     Raised so a request with no usable target — neither ``entity_ids`` nor
     ``config_entry_id``, OR only an empty-string / empty-list one — fails instead of
     returning ``{entities: [], missing: []}``, a shape indistinguishable from a
-    genuine "nothing matched" result, letting the server's command-error fallback
-    fire for the degenerate case. (This is a deliberate divergence from
+    genuine "nothing matched" result. (This is a deliberate divergence from
     ``config_entries``, whose empty-string ``entry_id`` is an authoritative empty
     result mirroring ``async_get_entry("")`` — a different, intentional semantic.)
     """
@@ -441,9 +458,8 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     their wire strings. In-process, so the read is authoritative immediately (no
     registry-write settle retry).
 
-    A drifted entity registry (``er.async_get`` raised / renamed → ``None``) RAISES
-    ``HomeAssistantError`` (→ server command-error fallback to the legacy scan)
-    rather than returning ``{matches: []}`` — a well-formed empty the server can't
+    An entity registry that could not be read RAISES ``HomeAssistantError`` rather
+    than returning ``{matches: []}`` — a well-formed empty the server can't
     tell from a genuine "no entry with that unique_id". A present-but-empty registry
     still returns ``{matches: []}`` (correct: no match).
     """

@@ -394,7 +394,7 @@ def _overview_entity_registry(view: _RegistryView) -> list[dict[str, Any]]:
 
 
 def _overview_device_registry(view: _RegistryView) -> list[dict[str, Any]]:
-    """Device registry as a bare list (id + area + labels + name/manufacturer/model)."""
+    """Device registry as a bare list (id, effective area, labels, names, model)."""
     out: list[dict[str, Any]] = []
     for dev in _all_device_entries(view):
         dev_row = _device_dict_repr(dev)
@@ -406,7 +406,7 @@ def _overview_device_registry(view: _RegistryView) -> list[dict[str, Any]]:
         out.append(
             {
                 "id": dev_id,
-                "area_id": dr.async_get_effective_area_id(view.hass, dev),
+                "effective_area_id": dr.async_get_effective_area_id(view.hass, dev),
                 "labels": sorted(str(x) for x in (dev_row.get("labels") or [])),
                 "name": dev_row.get("name"),
                 "name_by_user": dev_row.get("name_by_user"),

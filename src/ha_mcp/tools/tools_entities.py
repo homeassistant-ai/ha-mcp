@@ -41,6 +41,7 @@ from .entity_expose_batch import (
     reject_unknown_assistants,
 )
 from .entity_exposure import (
+    STATE_ONLY,
     get_entries_or_unregistered,
     unregistered_lookup,
     unregistered_row,
@@ -70,7 +71,7 @@ from .entity_update_fields import (
     build_state_tag_fields,
     ensure_use_device_name_allowed,
     reject_name_with_use_device_name,
-    reject_unconvertible_unit,
+    reject_unusable_options,
 )
 from .helpers import (
     WHITESPACE_CLEARS_NOTE,
@@ -93,7 +94,8 @@ _MAX_BULK_REMOVE = 100
 
 # What ha_get_entity's rows lack without the component's entity_enrich.
 _WITHOUT_ENRICHMENT = (
-    "the entries come without area, floor, label_names, full_name and has_entity_name"
+    "the entries come without effective_area_id, area, floor, label_names, "
+    "full_name and has_entity_name"
 )
 
 _CLEAR_DEVICE_NAME_HINT = (
@@ -107,12 +109,12 @@ def _merge_entity_enrichment(
 ) -> None:
     """Attach what the component adds without overwriting a base key.
 
-    Adds ``area`` / ``floor`` / ``label_names`` (NAMES; the base record carries
-    ``area_id`` and label ids), ``full_name``, the name Home Assistant shows, and
-    ``has_entity_name``. A ``None`` / empty enrichment is a no-op.
+    The base record carries the entity's own ``area_id`` and its label ids;
+    ``area`` / ``floor`` / ``label_names`` are names. No enrichment is a no-op.
     """
     if not enrichment:
         return
+    record["effective_area_id"] = enrichment["effective_area_id"]
     record["area"] = enrichment.get("area")
     record["floor"] = enrichment.get("floor")
     record["label_names"] = enrichment.get("labels") or []
@@ -559,7 +561,7 @@ class EntityTools:
             known = await unregistered_lookup(self._client, [entity_id])
             if entity_id not in known:
                 raise_tool_error(create_entity_not_found_error(entity_id))
-            return known[entity_id][0], None
+            return known[entity_id].store_id, None
         return entry["entity_id"], entry
 
     async def _apply_expose_to(
@@ -813,7 +815,7 @@ class EntityTools:
             # Save original entity_id before potential rename
             original_entity_id = entity_id
 
-            unit_warning = await reject_unconvertible_unit(
+            option_warnings = await reject_unusable_options(
                 self._client, entity_id, parsed_options, self._fetch_entity
             )
             # Issue #2159: validate cross-registry references immediately before
@@ -887,7 +889,7 @@ class EntityTools:
             new_entity_id,
             exposure_result,
             device_rename_result,
-            [w for w in (unit_warning, device_name_warning, exposure_warning) if w],
+            [*option_warnings, *filter(None, (device_name_warning, exposure_warning))],
             core_result,
         )
         if not include_entity_entry:
@@ -1002,10 +1004,10 @@ class EntityTools:
             Field(
                 description=(
                     "Per-domain entity registry options (e.g. sensor 'display_precision', "
-                    "weather 'forecast_type'). Pass a dict mapping domain to a sub-dict, "
-                    'e.g. {"sensor": {"display_precision": 2}}. A sensor '
-                    "'unit_of_measurement' must be one Home Assistant lists for "
-                    "the integration's device class; others are refused with it. "
+                    "weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, "
+                    'e.g. {"sensor": {"display_precision": 2}}. A sensor, number or '
+                    "weather unit must be one Home Assistant offers for the entity; "
+                    "others are refused with the units it offers. "
                     "For 'Show As' use device_class; for "
                     "voice-assistant exposure use expose_to, not "
                     "options.<assistant>.should_expose."
@@ -1404,7 +1406,7 @@ class EntityTools:
                     "exposed to this voice assistant, an ID Home Assistant knows "
                     "(e.g. 'conversation'). "
                     "Adds `assistant` and its `expose_new_entities` flag; leaves "
-                    "out `summary`."
+                    "out `summary` and `assistants`."
                 ),
                 default=None,
             ),
@@ -1418,7 +1420,6 @@ class EntityTools:
         RESOLVER MODE:
         Pass unique_id to resolve it to its entity_id(s). It can match several
         entities — all are returned in entity_entries with a `matches` count.
-        Narrow with domain/platform.
 
         When config_entry_id is non-null, pass it to
         ``ha_get_integration(entry_id=..., include_options=True)`` to read that
@@ -1426,27 +1427,27 @@ class EntityTools:
 
         Enrichment on an entity_id or unique_id lookup, served by the
         ha_mcp_tools component: `full_name` (the name Home Assistant shows; null
-        when it has none), `has_entity_name`, `area` (the name of the area Home
-        Assistant places the entity in), `floor`, and `label_names`, the names of
-        the label ids in `labels`.
+        when it has none), `has_entity_name`, `effective_area_id` (the area Home
+        Assistant places the entity in, by its device if it has none itself) with
+        its name in `area` and its floor's in `floor`, and `label_names`, the names
+        of the entity's own `labels` (ha_search's `labels` adds its device's).
 
         VOICE ASSISTANT EXPOSURE:
         An entry's stored exposure is in its `options`, per assistant;
-        ha_set_entity(expose_to=...) sets it. An entity without a
-        registry entry that has a state, or is stored as exposed, returns
-        `entity_entry: null` with `exposed_to` (the assistants Home Assistant has
-        stored as exposed) and
-        `is_exposed_anywhere`; a list call returns such entities under
-        `unregistered_entities`.
+        ha_set_entity(expose_to=...) sets it. An entity without a registry entry
+        that Home Assistant stores exposure for returns `entity_entry: null` with
+        that in `options`, `exposed_to` (the assistants stored as exposed) and
+        `is_exposed_anywhere`, in a list call under `unregistered_entities`.
 
         WITHOUT entity_id AND unique_id: returns the registry-wide state:
         `settings` (Home Assistant's `config/entity_registry/settings/get`) and
         `exposed_entities` (its `homeassistant/expose_entity/list`), with `count`
-        and a per-assistant `summary`. The map holds stored exposure: an entity
-        missing from it may have nothing stored yet. `entity_info` gives each
-        listed entity the enrichment above, the label names under `labels`, and
-        its state's `friendly_name`, which can differ from `full_name` and is the
-        only name of an entity without a registry entry.
+        and a per-assistant `summary`. The map holds only what is stored as exposed:
+        an entity missing from it is stored as not exposed, or has nothing stored.
+        The component adds `assistants`, each assistant's `expose_new_entities`, and
+        `entity_info`: for each listed entity the enrichment above, the label names
+        under `labels`, and its state's `friendly_name`, which can differ from
+        `full_name` and is the only name of an entity without a registry entry.
 
         RELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()
         for current state/attributes; ha_search() to find entities.
@@ -1524,19 +1525,17 @@ class EntityTools:
         try:
             result = await self._fetch_entity(eid)
         except NotInRegistry:
-            # Without a registry entry, an entity has exposure settings only
-            # once Core stored some, in its separate exposed-entities store;
-            # Core knows it by its state, or while an assistant has it stored
-            # as exposed.
             try:
                 known = await unregistered_lookup(self._client, [eid])
             except HomeAssistantError as exc:
                 exception_to_structured_error(
                     exc, context={"entity_id": eid, "registry_entry": None}
                 )
-            if eid not in known:
-                raise_tool_error(create_entity_not_found_error(eid))
-            return {"success": True, **unregistered_row(eid, known[eid][1])}
+            if (row := unregistered_row(eid, known)) is None:
+                raise_tool_error(
+                    create_entity_not_found_error(eid, STATE_ONLY if known else None)
+                )
+            return {"success": True, **row}
         warning = await self._enrich_entries([result])
         response: dict[str, Any] = {
             "success": True,
@@ -1570,8 +1569,8 @@ class EntityTools:
             raw = raw_map.get(eid)
             if raw is not None:
                 entity_entries.append(raw)
-            elif eid in known:
-                unregistered_entities.append(unregistered_row(eid, known[eid][1]))
+            elif row := unregistered_row(eid, known):
+                unregistered_entities.append(row)
             else:
                 errors.append({"entity_id": eid, **error_map[eid]})
 

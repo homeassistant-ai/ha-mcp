@@ -175,6 +175,7 @@ class TestRegistryWideRead:
         assert result["exposed_entities"] == {"light.kitchen": {"conversation": True}}
         assert result["entity_info"] == {
             "light.kitchen": {
+                "effective_area_id": None,
                 "area": None,
                 "floor": None,
                 "labels": [],

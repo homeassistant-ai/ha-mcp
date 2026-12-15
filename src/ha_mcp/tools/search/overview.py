@@ -426,12 +426,9 @@ class OverviewMixin(SearchToolsBase):
         all-or-nothing per the ``ha_search`` precedent, gated solely on the
         ``overview`` capability. Unlike ``ha_search``, an active
         entity-visibility filter does NOT force the legacy path here:
-        ``get_system_overview`` calls ``load_hidden_set`` unconditionally and
-        ``_build_overview_slices`` hands it the same registry + states envelope
-        the legacy fetch produces, so the filter is applied server-side over the
-        component's slices and the output stays byte-identical to legacy
-        (``load_hidden_set`` reaches any extra data it needs — e.g. the
-        Assist-exposure dimension — through the ``client`` it is already passed).
+        ``get_system_overview`` calls ``load_hidden_set`` unconditionally, which
+        asks the component for the hidden set, and drops those entities from the
+        component's slices, so the output stays byte-identical to legacy.
         The server-side-only fields (``tool_discovery``, ``settings_url``,
         ``read_only_mode``, ``ha_mcp_update``, ``mcp_client``) and the
         ``fields=`` projection are applied by ``ha_get_overview`` after this,

@@ -400,7 +400,7 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
     assert result["device_registry"] == [
         {
             "id": home["device"],
-            "area_id": home["office"],
+            "effective_area_id": home["office"],
             "labels": [],
             "name": "Lamp Device",
             "name_by_user": None,
@@ -428,6 +428,28 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
     repair = next(r for r in result["repairs"] if r["issue_id"] == "active_issue")
     assert (repair["severity"], repair["ignored"]) == ("warning", False)
     assert result["slice_errors"] == []
+
+
+async def test_the_overview_places_a_child_device_in_its_parents_area(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    component_ws: MockHAClientWebSocket,
+    home: dict[str, Any],
+) -> None:
+    """The overview would otherwise count its entities in no area."""
+    parent = device_registry.async_get(home["device"])
+    assert parent is not None
+    child = device_registry.async_get_or_create_child(
+        config_entry_id=parent.config_entry_id,
+        identifiers={("test", "child")},
+        name="Outlet",
+        parent_device_id=parent.id,
+    )
+
+    rows = (await ws_result(component_ws, WS_OVERVIEW))["device_registry"]
+
+    areas = {row["id"]: row["effective_area_id"] for row in rows}
+    assert areas[child.id] == home["office"]
 
 
 async def test_overview_leaves_out_the_sections_turned_off(
@@ -533,6 +555,7 @@ async def test_enrich_resolves_the_names_of_an_entitys_own_placement(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
     assert (await _enrich(component_ws, "light.lamp"))["light.lamp"] == {
+        "effective_area_id": "office",
         "area": "Office",
         "floor": "Upstairs",
         "labels": ["Favorites"],
@@ -549,6 +572,7 @@ async def test_enrich_inherits_the_area_but_not_the_labels_of_the_device(
     hass.states.async_set("switch.plug", "on")
 
     assert (await _enrich(component_ws, "switch.plug"))["switch.plug"] == {
+        "effective_area_id": "garage",
         "area": "Garage",
         "floor": "Downstairs",
         "labels": [],
@@ -563,6 +587,7 @@ async def test_enrich_keeps_an_unknown_id_with_empty_fields(
 ) -> None:
     """The caller keys the result back to its request."""
     assert (await _enrich(component_ws, "light.ghost"))["light.ghost"] == {
+        "effective_area_id": None,
         "area": None,
         "floor": None,
         "labels": [],
@@ -588,7 +613,7 @@ async def test_enrich_and_search_name_an_entity_alike(
     )
 
     (hit,) = search["entities"]
-    shared = enriched.keys() - {"full_name", "has_entity_name"}
+    shared = enriched.keys() - {"effective_area_id", "full_name", "has_entity_name"}
     assert {key: hit[key] for key in shared} == {key: enriched[key] for key in shared}
     # Both carry the name Core composes: search as name, enrich as full_name.
     assert hit["name"] == enriched["full_name"]
