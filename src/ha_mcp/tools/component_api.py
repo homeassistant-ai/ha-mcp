@@ -233,8 +233,8 @@ def _parse_caps(response: Any) -> ComponentCaps | None:
     )
 
 
-async def _entry_error(client: Any) -> ErrorCode | None:
-    """An enabled ``ha_mcp_tools`` config entry rules out absence.
+async def _enabled_states(client: Any) -> list[Any]:
+    """The states of the enabled ``ha_mcp_tools`` config entries.
 
     A Core without the config-entries API (404) has none. Any other failure
     of the read raises, since it shows neither."""
@@ -243,8 +243,13 @@ async def _entry_error(client: Any) -> ErrorCode | None:
     except HomeAssistantAPIError as exc:
         if exc.status_code != 404:
             raise
-        return None
-    states = [entry.get("state") for entry in entries if not entry.get("disabled_by")]
+        return []
+    return [entry.get("state") for entry in entries if not entry.get("disabled_by")]
+
+
+async def _entry_error(client: Any) -> ErrorCode | None:
+    """An enabled ``ha_mcp_tools`` config entry rules out absence."""
+    states = await _enabled_states(client)
     if not states:
         return None
     if all(state in ("setup_error", "migration_error") for state in states):
@@ -253,8 +258,13 @@ async def _entry_error(client: Any) -> ErrorCode | None:
     if config.get("safe_mode") or config.get("recovery_mode"):
         return ErrorCode.COMPONENT_NOT_LOADED
     # Core finished starting without reaching an entry: the integration itself
-    # failed (an import or a dependency), and Core does not retry that.
-    if config.get("state") == "RUNNING" and set(states) == {"not_loaded"}:
+    # failed (an import or a dependency), and Core does not retry that. Setup
+    # can finish between the two reads above, so the entries are read again.
+    if (
+        config.get("state") == "RUNNING"
+        and set(states) == {"not_loaded"}
+        and set(await _enabled_states(client)) == {"not_loaded"}
+    ):
         return ErrorCode.COMPONENT_SETUP_FAILED
     return ErrorCode.COMPONENT_STARTING
 
@@ -271,7 +281,13 @@ async def _discover(client: Any, *, strict: bool) -> _Probe:
         # Keep the existing REST-only route for clients without a WebSocket.
         # A command lost on an open socket, a refused token or a reconnect
         # after a successful handshake must never turn into a first REST call.
-        if strict or client in _PROBES or _auth_rejection_kind(exc):
+        # The embedded server has no such route and reports the failure.
+        if (
+            strict
+            or client in _PROBES
+            or is_embedded_mode()
+            or _auth_rejection_kind(exc)
+        ):
             raise
         return _Probe()
     try:

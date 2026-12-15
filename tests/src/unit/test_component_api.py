@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 from freezegun.api import TickingDateTimeFactory
 from homeassistant.auth.const import GROUP_ID_ADMIN
-from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.core_config import Config
 from homeassistant.setup import async_setup_component
@@ -412,6 +412,50 @@ async def test_an_entry_core_never_reached_is_a_failed_setup(
     assert body["error"]["code"] == "COMPONENT_SETUP_FAILED"
     assert "Repairs" in body["error"]["message"]
     assert "60 seconds" not in str(body)
+
+
+async def test_setup_finishing_between_the_reads_is_not_a_failed_setup(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The entry loads after it was read and before Core's state is."""
+    assert await async_setup_component(hass, "config", {})
+    entry = MockConfigEntry(domain="ha_mcp_tools")
+    entry.add_to_hass(hass)
+    core_config = Config.as_dict
+
+    with patch.object(
+        core_client, "list_config_entries", wraps=core_client.list_config_entries
+    ) as reads:
+
+        def loaded_by_now(config: Config) -> dict[str, Any]:
+            if reads.await_count:
+                entry.mock_state(hass, ConfigEntryState.LOADED)
+            return core_config(config)
+
+        monkeypatch.setattr(Config, "as_dict", loaded_by_now)
+        body = await rejected_call_body(get_component_caps(core_client))
+
+    assert reads.await_count == 2
+    assert body["error"]["code"] == "COMPONENT_STARTING"
+
+
+@pytest.mark.usefixtures("embedded")
+async def test_the_embedded_server_reports_a_refused_first_connection(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Nothing was sent, so the answer is not that Core lacks the command."""
+    with patch.object(
+        component_api,
+        "get_websocket_client",
+        AsyncMock(side_effect=HomeAssistantConnectionError("Connection refused")),
+    ):
+        body = await rejected_call_body(get_component_caps(core_client))
+
+    assert body["error"]["code"] == "CONNECTION_FAILED"
+    assert "Connection refused" in str(body)
+    assert "does not know it" not in str(body)
 
 
 @pytest.mark.usefixtures("core_registries")
