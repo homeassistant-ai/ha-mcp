@@ -323,7 +323,8 @@ class CardPage(JsRuntime):
         self.types = types | {_PROBE_TYPE}
         # Configs a card or its editor did not answer for: not run again.
         self._hung: set[str] = set()
-        self._editor_hung: set[str] = set()
+        # For an editor, with the states it last hung on: it reads them.
+        self._editor_hung: dict[str, str] = {}
         self._loading_until: float | None = None
         # Each module resource's evaluation record (``JsRuntime._module``).
         self._evaluated: dict[Path, int] = {}
@@ -469,7 +470,7 @@ class CardPage(JsRuntime):
         # once they change.
         settings = {k: v for k, v in config.items() if k != "views"}
         context = json.dumps(settings, sort_keys=True, default=str)
-        seen = (context, context + json.dumps(states or {}, sort_keys=True))
+        seen = (context, json.dumps(states or {}, sort_keys=True))
         unresponsive: set[str] = set()
         editorless: set[str] = set()
 
@@ -497,8 +498,8 @@ class CardPage(JsRuntime):
         unresponsive: set[str],
         editorless: set[str],
     ) -> CardCheck:
-        """``seen``: what the card, and what its editor, reads besides its
-        config (``check``), for the configs that did not answer."""
+        """``seen``: the dashboard's settings and the states (``check``), for
+        the configs that did not answer."""
         card_type = str(card.get("type"))
         asked = json.dumps([type_only, card], sort_keys=True, default=str)
         key = asked + seen[0]
@@ -514,7 +515,7 @@ class CardPage(JsRuntime):
         editor, unchecked = (
             (None, None)
             if type_only
-            else self._edit(card, asked + seen[1], editorless, error is not None)
+            else self._edit(card, (key, seen[1]), editorless, error is not None)
         )
         return CardCheck("checked", error, editor, unchecked)
 
@@ -530,16 +531,22 @@ class CardPage(JsRuntime):
         return _error_card(typed["error"])
 
     def _edit(
-        self, card: dict[str, Any], key: str, editorless: set[str], failed: bool
+        self,
+        card: dict[str, Any],
+        asked: tuple[str, str],
+        editorless: set[str],
+        failed: bool,
     ) -> tuple[EditorAnswer | None, str | None]:
         """The visual editor's answer, within a shorter limit, or why it was
         not checked. An editor that does not answer in time is not asked again
-        for its type in this save (``editorless``) or for this config
-        (``key``); the card's own verdict stands. When the card ``failed``
-        (an error card), an editor that never built its element (one for a
-        type the frontend lacks) adds nothing to that verdict."""
+        for its type in this save (``editorless``), or for this config while
+        the states are the ones it last hung on (``asked``: the config's key
+        and the states); the card's own verdict stands. When the card
+        ``failed`` (an error card), an editor that never built its element
+        (one for a type the frontend lacks) adds nothing to that verdict."""
         card_type = str(card.get("type"))
-        if card_type in editorless or key in self._editor_hung:
+        key, states = asked
+        if card_type in editorless or self._editor_hung.get(key) == states:
             return None, _DID_NOT_ANSWER
         self._context_call("set_time_limit", EDITOR_SECONDS)
         try:
@@ -549,10 +556,11 @@ class CardPage(JsRuntime):
         except Exception:
             _LOGGER.debug("Card editor %s did not answer", card_type, exc_info=True)
             editorless.add(card_type)
-            self._editor_hung.add(key)
+            self._editor_hung[key] = states
             return None, _DID_NOT_ANSWER
         finally:
             self._context_call("set_time_limit", CALL_SECONDS)
+        self._editor_hung.pop(key, None)
         if failed and not edited["loaded"]:
             return None, None
         if edited.get("pending"):

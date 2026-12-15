@@ -500,3 +500,37 @@ def test_a_hung_editor_is_asked_again_once_a_state_changes(
     assert hung == [f"views[0].cards[0] (custom:state-card): {_UNANSWERED_EDITOR}"]
     assert again == hung
     assert off == []
+
+
+def test_only_the_last_states_a_hung_editor_was_asked_on_are_kept(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An editor that never answers is asked once for each change of the
+    states, and the page keeps one set of states for it, not every set it was
+    ever asked on: going back to earlier states asks it again."""
+    monkeypatch.setattr(card_page, "EDITOR_SECONDS", 0.2)
+    path = _resource(
+        tmp_path,
+        "counted.js",
+        "globalThis.asked = 0;\n"
+        + _with_editor("hung-card", "setConfig(c) { asked++; while (true) {} }")
+        + card_source(
+            "count-card", "setConfig(c) { throw new Error('asked ' + asked); }"
+        ),
+    )
+    page_cards.refresh([path])
+    config = _views({"type": "custom:hung-card"}, {"type": "custom:count-card"})
+
+    def asked(state: str) -> str:
+        states = {"light.bed": {"entity_id": "light.bed", "state": state}}
+        return definitions.validate(config, page_cards, states=states)[0]
+
+    counts = [asked(state) for state in ("on", "on", "off", "on")]
+
+    assert counts == [
+        f"views[0].cards[1] (custom:count-card): asked {times}"
+        for times in (1, 1, 2, 3)
+    ]
