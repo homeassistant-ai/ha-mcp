@@ -87,8 +87,9 @@ A retry would repeat the write. A step that only explains another error
 may fail with its own error.
 
 A case that needs the component to fail, the connection to drop mid-call, or
-Core's own API to fail is not a defect; a write Core applied but reported as
-failed is one. Neither is an outdated component that still serves a call.
+Core's own API to fail is not a defect when the answer reports that failure.
+An outdated component that still serves a call is not one either. A write
+Core applied but reported as failed is.
 
 The `legacy_component_fallback` setting is off by default. It lets external
 server users keep the old behaviour by choice or while they cannot update
