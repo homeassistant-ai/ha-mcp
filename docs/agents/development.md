@@ -74,7 +74,9 @@ session builds them from the checkout when it starts. A unit run does not:
 before unit tests that load the embedded server or check dashboard cards, run
 `uv run python scripts/bundle_component.py --check --archives build`, as CI
 does. It downloads the wheels, core-js and linkedom and builds the two
-archives.
+archives. Run it again after changing `src/ha_mcp` or `wheels.json`: a unit
+test that uses the bundled server from an older build fails at teardown and
+names the command (`tests/stale_bundle_guard.py`).
 
 Locally, `-n2` limits the number of simultaneous Home Assistant containers;
 more workers usually add memory pressure without proportional speed. CI uses
