@@ -1025,13 +1025,11 @@ class DevTools:
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"Could not read HA version: {exc}")
         try:
-            # strict: an unreachable component is a warning, not "no entry".
+            # strict: the warning names why the component could not be reached.
             await get_component_caps(self._client, strict=True)
             entry_id = await component_server_entry(self._client)
             if entry_id is None:
                 data["component_server_entry"] = None
-                if problem := await component_problem(self._client, None):
-                    warnings.append(problem)
             else:
                 data["component_server_entry"] = {
                     "entry_id": entry_id,
@@ -1048,7 +1046,11 @@ class DevTools:
                 }
         except Exception as exc:  # noqa: BLE001
             # Keep the diagnostic useful even while the entry is starting.
-            reason = extract_structured_error_reason(exc) or str(exc)
+            reason = (
+                extract_structured_error_reason(exc)
+                or await component_problem(self._client, None)
+                or str(exc)
+            )
             warnings.append(f"Could not inspect component server entry: {reason}")
         result: dict[str, Any] = {"success": True, "data": data}
         if warnings:

@@ -13,13 +13,13 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools.const import DOMAIN
-from ha_mcp.client.rest_client import (
-    HomeAssistantClient,
-    HomeAssistantConnectionError,
-)
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_api import ComponentDiscoveryError
 from ha_mcp.tools.component_server_entry import component_server_entry
 
 from ._command_faults import unanswered
+from ._component_frames import BOTH_SETTINGS
 from ._server_entry import add_server_entry
 
 
@@ -51,14 +51,16 @@ async def test_without_the_component_there_is_no_server_entry(
     assert await component_server_entry(core_client) is None
 
 
+@BOTH_SETTINGS
 async def test_a_component_that_does_not_answer_is_not_read_as_no_entry(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
 ) -> None:
     """``None`` would tell the owner to reinstall a running component."""
     add_server_entry(hass)
 
     async with unanswered(hass, "ha_mcp_tools/server_entry", monkeypatch):
-        with pytest.raises(HomeAssistantConnectionError):
+        with pytest.raises((ToolError, ComponentDiscoveryError)):
             await component_server_entry(component_core_client)

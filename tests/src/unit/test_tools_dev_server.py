@@ -30,7 +30,7 @@ from ha_mcp.tools import component_api, tools_dev
 from ha_mcp.tools.tools_dev import DevTools
 
 from ._command_faults import registry_lookup_failing
-from ._component_frames import older_component
+from ._component_frames import BOTH_SETTINGS, older_component
 from ._dev_tool_env import _isolated_env as _isolated_env
 from ._server_entry import add_server_entry, replace_server, set_up
 from ._tools_addons_core import outwait, timers
@@ -135,8 +135,12 @@ class TestInfo:
         assert warning.count("60 seconds") == 1
         assert "{" not in warning
 
+    @BOTH_SETTINGS
     async def test_info_warns_when_the_component_fails_to_name_the_entry(
-        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        fallback: bool,
     ) -> None:
         """A warning with the reason as text, and the rest of the report."""
         with registry_lookup_failing(hass, "ha_mcp_tools/server_entry"):
@@ -144,6 +148,7 @@ class TestInfo:
                 action="info"
             )
         (warning,) = [w for w in result["warnings"] if "component server entry" in w]
+        assert ("this server's log" if fallback else "registry unavailable") in warning
         assert "{" not in warning
         assert "component_server_entry" not in result["data"]
         assert result["data"]["ha_version"] == HA_VERSION
@@ -165,7 +170,19 @@ class TestInfo:
             action="info"
         )
         assert "component_server_entry" not in result["data"]
-        assert any("component server entry" in w for w in result["warnings"])
+        assert any("upgrade refused" in w for w in result["warnings"])
+
+    async def test_info_names_a_token_without_admin_rights(
+        self,
+        component_core_client: HomeAssistantClient,
+        read_only_client: HomeAssistantClient,
+    ) -> None:
+        """Core's own refusal says only ``Unauthorized``."""
+        result = await DevTools(read_only_client).ha_dev_manage_mcp_server(
+            action="info"
+        )
+        assert "component_server_entry" not in result["data"]
+        assert any("administrator" in w for w in result["warnings"])
 
     @pytest.mark.legacy_component_fallback
     async def test_info_names_an_outdated_component_under_the_fallback_setting(
@@ -174,14 +191,13 @@ class TestInfo:
         component_core_client: HomeAssistantClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The setting keeps the read from raising, so ``info`` has to say why
-        it knows of no entry."""
+        """The setting does not turn an entry nobody read into no entry."""
         older_component(monkeypatch, "server_entry")
         add_server_entry(hass)
         result = await DevTools(component_core_client).ha_dev_manage_mcp_server(
             action="info"
         )
-        assert result["data"]["component_server_entry"] is None
+        assert "component_server_entry" not in result["data"]
         assert any("outdated" in w for w in result["warnings"])
 
 
