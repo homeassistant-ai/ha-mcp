@@ -463,9 +463,10 @@ class CardPage(JsRuntime):
             return self._check_card(card, type_only, context, unresponsive, editorless)
 
         results = [check_card(card, type_only) for card, type_only in cards]
-        if self._read_module_outcomes():
-            # A module that finished during the save may have defined a card
-            # found undefined before it: the frontend creates it again then.
+        # A module that finished during the save may have defined a card found
+        # undefined before it: the frontend creates it again then. That card
+        # may let another module finish, so this repeats until none does.
+        while self._read_module_outcomes():
             for index, (card, type_only) in enumerate(cards):
                 error = results[index].error
                 if error is not None and error.defined is False:

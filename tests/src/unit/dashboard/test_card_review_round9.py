@@ -431,3 +431,40 @@ def test_a_card_defined_once_another_card_ran_is_not_called_missing(
     )
 
     assert warnings == []
+
+
+def test_a_chain_of_modules_that_finish_during_the_save_is_followed(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A card checked again lets another module finish: that one is not named,
+    and a card no module defines is called missing."""
+    first = _resource(
+        tmp_path,
+        "first.js",
+        "var release; var ready = new Promise(function (r) { release = r; });\n"
+        + card_source("trigger-card", "setConfig(c) { release(); }")
+        + "await ready;\n"
+        + card_source("bridge-card", "setConfig(c) { globalThis.bridged(); }"),
+    )
+    second = _resource(
+        tmp_path,
+        "second.js",
+        "await new Promise(function (r) { globalThis.bridged = r; });\n",
+    )
+    page_cards.refresh([first, second], {first, second})
+
+    warnings = definitions.validate(
+        _views(
+            {"type": "custom:bridge-card"},
+            {"type": "custom:trigger-card"},
+            {"type": "custom:unknown-card"},
+        ),
+        page_cards,
+    )
+
+    assert warnings == [
+        (
+            "views[0].cards[2] (custom:unknown-card): "
+            "Custom element doesn't exist: unknown-card."
+        )
+    ]
