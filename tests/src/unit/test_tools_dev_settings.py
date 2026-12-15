@@ -351,10 +351,7 @@ class TestUnreadableOverrideFile:
     ) -> None:
         write_overrides({"log_level": "DEBUG"})
         reset_global_settings()
-        monkeypatch.setattr(
-            "ha_mcp.settings_ui._persistence._atomic_write_json",
-            Mock(side_effect=OSError("disk full")),
-        )
+        monkeypatch.setattr(os, "replace", Mock(side_effect=OSError("disk full")))
         with pytest.raises(ToolError, match="disk full"):
             await dev_tools.ha_dev_manage_mcp_server(
                 action="reset", setting="log_level"
