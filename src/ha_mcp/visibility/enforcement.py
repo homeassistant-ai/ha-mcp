@@ -761,6 +761,8 @@ async def _refresh_hidden_set(client: Any) -> HiddenMatcher:
         client.send_websocket_message({"type": "config_entries/get"}),
     ]
     fetched = await asyncio.gather(*coros, return_exceptions=True)
+    # In this order: with Home Assistant down, the component fails too, and the
+    # failed states read is what lets the caller keep its last good set.
     for item in fetched:
         if isinstance(item, ToolError):
             raise item

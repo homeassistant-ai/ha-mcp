@@ -15,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -43,6 +44,7 @@ from .._command_faults import (
     remove_commands,
 )
 from .._component_frames import frames, pooled
+from .._core_client import refused_url
 from .._deep_search_core import automation, load_automations
 from .._search_routing import SEARCH, routes
 from ._chained_enforcement import (
@@ -181,6 +183,41 @@ class TestCacheAndFallback:
             )
 
         assert command in str(exc.value)
+
+    @pytest.mark.parametrize("component", [True, False])
+    async def test_last_known_good_used_while_home_assistant_is_down(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        mw: _ChainedEnforcement,
+        set_config: Callable[..., VisibilityConfig],
+        no_cache_lifetime: None,
+        component: bool,
+    ) -> None:
+        """The component's command fails with everything else during an outage."""
+        if not component:
+            commands = hass.data[websocket_api.DOMAIN]
+            remove_commands(
+                hass, *[c for c in commands if c.startswith("ha_mcp_tools/")]
+            )
+        enforce_hiding(set_config, "sensor.hidden")
+        await _overview(mw)
+        component_core_client.base_url = refused_url()
+
+        with (
+            patch.object(
+                component_core_client,
+                "get_states",
+                AsyncMock(side_effect=HomeAssistantConnectionError("ha down")),
+            ),
+            pytest.raises(ToolError) as exc,
+        ):
+            await mw.on_call_tool(
+                make_context("ha_get_state", {"entity_id": "sensor.hidden"}),
+                unreached_call_next,
+            )
+
+        assert error_code(exc) == "ENTITY_NOT_FOUND"
 
     async def test_fail_closed_with_no_data(
         self,

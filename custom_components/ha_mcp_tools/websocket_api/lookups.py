@@ -478,9 +478,9 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
             continue
         entity_id = getattr(entry, "entity_id", "") or ""
         ent_domain = entity_id.split(".")[0] if "." in entity_id else ""
-        if domain and ent_domain != domain:
+        if domain is not None and ent_domain != domain:
             continue
-        if platform and getattr(entry, "platform", None) != platform:
+        if platform is not None and getattr(entry, "platform", None) != platform:
             continue
         component = components.get(ent_domain)
         matches.append(
