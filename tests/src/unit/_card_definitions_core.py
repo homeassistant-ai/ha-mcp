@@ -27,7 +27,7 @@ from pytest_homeassistant.typing import WebSocketGenerator
 from custom_components.ha_mcp_tools import card_definitions as cd
 from custom_components.ha_mcp_tools import custom_cards as cc
 from custom_components.ha_mcp_tools import dashboard_cards_ws as dcw
-from custom_components.ha_mcp_tools import linkedom
+from custom_components.ha_mcp_tools import page_scripts
 from ha_mcp.tools import dashboard_card_describe as describe_mod
 
 from ._component_core import ws_result
@@ -51,7 +51,7 @@ __all__ = [
     "fresh_card_state",
     "frontend_strings",
     "frontend_text",
-    "linkedom",
+    "page_scripts",
     "not_in_the_editor",
     "page_cards",
     "real_definitions",
@@ -156,13 +156,18 @@ def assert_described_without_a_form(described: dict[str, Any] | None) -> None:
 
 
 def real_dom() -> str:
-    """linkedom as the component runs it: the bundle's ``linkedom.js``."""
-    if not linkedom.BUNDLED.is_file():
+    """core-js and linkedom as the component runs them: the bundle's scripts."""
+    missing = [
+        page_scripts.bundled(s).name
+        for s in page_scripts.SCRIPTS
+        if not page_scripts.bundled(s).is_file()
+    ]
+    if missing:
         pytest.fail(
-            "The component bundle has no linkedom.js; build it with "
+            f"The component bundle has no {', '.join(missing)}; build it with "
             "`uv run --locked python scripts/bundle_component.py --check --archives build`"
         )
-    return linkedom.BUNDLED.read_text(encoding="utf-8")
+    return page_scripts.read_bundled()
 
 
 @pytest.fixture
@@ -282,15 +287,15 @@ def constrained_core(
 
 
 class _HeldRead:
-    """The bundled linkedom, read once ``released`` is set."""
+    """The bundled page scripts, read once ``released`` is set."""
 
-    def __init__(self, path: Path) -> None:
-        self._path = path
+    def __init__(self) -> None:
+        self._read = page_scripts.read_bundled
         self.released = threading.Event()
 
-    def read_text(self, encoding: str) -> str:
+    def __call__(self) -> str:
         self.released.wait()
-        return self._path.read_text(encoding=encoding)
+        return self._read()
 
 
 @pytest.fixture
@@ -301,9 +306,9 @@ async def stalled_card_refresh(
     fresh_card_state: None,
 ) -> AsyncIterator[None]:
     """A dashboard resource names a custom card, and the refresh of custom cards
-    is running and not finishing: it is still reading the bundled linkedom."""
-    held = _HeldRead(linkedom.BUNDLED)
-    monkeypatch.setattr(linkedom, "BUNDLED", held)
+    is running and not finishing: it is still reading the bundled page scripts."""
+    held = _HeldRead()
+    monkeypatch.setattr(page_scripts, "read_bundled", held)
     assert await async_setup_component(hass, "lovelace", {})
     ws = await hass_ws_client(hass)
     await ws_result(

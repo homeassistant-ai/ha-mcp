@@ -301,8 +301,9 @@ step ahead of those validators without preserving that invariant.
 ## Bundle publication
 
 Nothing built is committed: git holds the component's source,
-`bundle/wheels.json` and `bundle/linkedom.json`, and ignores the dependency
-wheels, `bundle/linkedom.js` and the two source-derived archives. Each stable
+`bundle/wheels.json`, `bundle/core-js.json` and `bundle/linkedom.json`, and
+ignores the dependency wheels, `bundle/core-js.js`, `bundle/linkedom.js` and
+the two source-derived archives. Each stable
 and development release builds a version-stamped `ha_mcp_tools.zip` (the
 component with that bundle) and attaches it before the release is published,
 because a published release is immutable. `hacs.json` names the ZIP

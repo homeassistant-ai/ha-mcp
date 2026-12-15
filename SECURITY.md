@@ -48,10 +48,12 @@ files under the installed frontend's `static/` directory to the frontend's own
 modules, which load before any card file runs; from the first card file on,
 every call into the page runs under a time limit, under which QuickJS refuses
 that callable. The sandboxes cap memory, file size and each card's run time to
-contain a broken card, not an adversarial one. The DOM library they run on
-(linkedom) ships in the component's bundle: the bundle build downloads the
-release `bundle/linkedom.json` pins from the npm registry and checks it
-against the integrity hash pinned there. The component never downloads it.
+contain a broken card, not an adversarial one. The scripts they run before
+any card, core-js (browser APIs QuickJS lacks, such as `URL`) and the DOM
+library linkedom, ship in the component's bundle: the bundle build downloads
+the release each `bundle/<name>.json` pins from the npm registry and checks
+it against the integrity hash pinned there. The component never downloads
+them.
 
 Inspection starts on the first relevant request, never at HA startup. QuickJS
 is an optional, exact-version dependency installed through HA's requirements

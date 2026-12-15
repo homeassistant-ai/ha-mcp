@@ -66,13 +66,15 @@ uv run hamcp-test-env
 uv run hamcp-test-env --no-interactive
 ```
 
-Git holds none of the component's bundle but `wheels.json` and
-`linkedom.json`: the dependency wheels, `bundle/linkedom.js`,
-`bundle/server.whl` and `private-imports.zip` are ignored. The E2E
+Git holds none of the component's bundle but `wheels.json`, `core-js.json`
+and `linkedom.json`: the dependency wheels, `bundle/core-js.js`,
+`bundle/linkedom.js`, `bundle/server.whl` and `private-imports.zip` are
+ignored. The E2E
 session builds them from the checkout when it starts. A unit run does not:
 before unit tests that load the embedded server or check dashboard cards, run
 `uv run python scripts/bundle_component.py --check --archives build`, as CI
-does. It downloads the wheels and linkedom and builds the two archives.
+does. It downloads the wheels, core-js and linkedom and builds the two
+archives.
 
 Locally, `-n2` limits the number of simultaneous Home Assistant containers;
 more workers usually add memory pressure without proportional speed. CI uses

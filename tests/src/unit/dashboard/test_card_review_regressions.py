@@ -42,7 +42,7 @@ from .._card_definitions_core import (
     constrained_core,
     describe_mod,
     frontend_text,
-    linkedom,
+    page_scripts,
 )
 from .._card_definitions_core import card_index as card_index
 from .._card_definitions_core import custom_cards as custom_cards
@@ -132,19 +132,19 @@ def test_a_resource_skipped_for_memory_is_named_in_the_coverage(
     }
 
 
-async def test_a_bundle_without_linkedom_does_not_turn_a_custom_card_into_an_unknown_one(
+async def test_a_bundle_without_its_page_scripts_does_not_turn_a_custom_card_into_an_unknown_one(
     hass: HomeAssistant,
     card_index: CardIndex,
     hass_ws_client: WebSocketGenerator,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A component whose bundle was built without linkedom (a checkout that
+    """A component whose bundle was built without its page scripts (a checkout that
     never ran the bundle script) checks no card, and the save says so, and
     why, instead of calling an installed custom card unknown."""
     assert await async_setup_component(hass, "lovelace", {})
     ws = await hass_ws_client(hass)
-    monkeypatch.setattr(linkedom, "BUNDLED", tmp_path / "bundle" / "linkedom.js")
+    monkeypatch.setattr(page_scripts, "BUNDLE", tmp_path / "bundle")
     await ws_result(
         ws, "lovelace/resources/create", res_type="js", url="/local/installed.js"
     )
@@ -153,7 +153,7 @@ async def test_a_bundle_without_linkedom_does_not_turn_a_custom_card_into_an_unk
 
     assert "custom:installed" not in notice
     assert "not checked" in notice
-    assert "unavailable (the component bundle lacks linkedom" in notice
+    assert "unavailable (the component bundle lacks its page scripts" in notice
 
 
 @pytest.mark.usefixtures("fresh_card_state")

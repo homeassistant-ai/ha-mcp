@@ -4,14 +4,15 @@ A custom card ships as a JavaScript file registered as a dashboard resource
 (``/local/...`` from ``www``, where the Marketplace puts cards under
 ``/local/community/``, and ``/hacsfiles/...``, the path Home Assistant keeps
 serving ``www/community`` on for YAML resources). For ``describe``, each
-file runs in its own QuickJS sandbox on top of linkedom, a DOM written for
-non-browser runtimes: no network, no filesystem. The card lists itself in
+file runs in its own QuickJS sandbox on top of core-js, for the browser APIs
+QuickJS lacks, and linkedom, a DOM written for non-browser runtimes: no
+network, no filesystem. The card lists itself in
 ``window.customCards`` and its editor's form lists its fields. A saved
 dashboard's cards are checked on one page that also holds the frontend's own
 card creation (``card_page``).
 
-linkedom ships in the component's bundle (``linkedom``). A checkout whose
-bundle was not built lacks it, and then cards are not checked.
+core-js and linkedom ship in the component's bundle (``page_scripts``). A
+checkout whose bundle was not built lacks them, and then cards are not checked.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
-from . import linkedom
+from . import page_scripts
 from .card_runtime import JsRuntime
 
 if TYPE_CHECKING:
@@ -571,14 +572,12 @@ def custom_load_status(custom: CustomCards | None) -> dict[str, Any]:
 
 
 async def _async_dom(hass: HomeAssistant) -> str | None:
-    """The bundled linkedom, read off the event loop; ``None`` when the
-    bundle lacks it."""
+    """The bundled core-js and linkedom, read off the event loop; ``None``
+    when the bundle lacks them."""
     try:
-        dom: str = await hass.async_add_executor_job(
-            linkedom.BUNDLED.read_text, "utf-8"
-        )
+        dom: str = await hass.async_add_executor_job(page_scripts.read_bundled)
     except OSError:
-        _LOGGER.debug("The component bundle has no linkedom", exc_info=True)
+        _LOGGER.debug("The component bundle lacks a page script", exc_info=True)
         return None
     return dom
 
@@ -656,7 +655,8 @@ async def async_refresh_custom_cards(hass: HomeAssistant) -> CustomCards | None:
                 dom = await _async_dom(hass)
                 if dom is None:
                     _resource_error = (
-                        "the component bundle lacks linkedom (bundle/linkedom.js)"
+                        "the component bundle lacks its page scripts "
+                        "(bundle/core-js.js, bundle/linkedom.js)"
                     )
                     return _custom
                 _custom = CustomCards(dom)

@@ -1,4 +1,4 @@
-"""Regression checks for inspecting Core and selecting component wheels and linkedom."""
+"""Regression checks for inspecting Core and selecting component wheels and page scripts."""
 
 import base64
 import contextlib
@@ -283,6 +283,8 @@ def test_the_release_zip_is_the_tracked_component_with_its_built_bundle(
         "wheels.json",
         "server.whl",
         "private-imports.zip",
+        "core-js.json",
+        "core-js.js",
         "linkedom.json",
         "linkedom.js",
         *inventory,
@@ -308,6 +310,8 @@ def test_the_release_zip_refuses_a_bundle_that_differs_from_its_inventory(
     assert not (tmp_path / "ha_mcp_tools.zip").exists()
 
 
+_LINKEDOM = bundle.PAGE_SCRIPTS["LINKEDOM"]
+_CORE_JS = bundle.PAGE_SCRIPTS["CORE_JS"]
 # A linkedom ``worker.js``: an ES module whose exports the bundle makes globals.
 _WORKER = (
     "export const shared = 1;\n"
@@ -316,12 +320,12 @@ _WORKER = (
 )
 
 
-def _linkedom_tarball(worker: str) -> bytes:
-    """An npm tarball of linkedom whose ``package/worker.js`` is ``worker``."""
+def _linkedom_tarball(worker: str, member: str = "package/worker.js") -> bytes:
+    """An npm tarball whose ``member`` (linkedom's ``worker.js``) is ``worker``."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         data = worker.encode()
-        info = tarfile.TarInfo("package/worker.js")
+        info = tarfile.TarInfo(member)
         info.size = len(data)
         archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
@@ -345,8 +349,8 @@ def _registry(version: str, tarball: bytes, integrity: str) -> dict[str, bytes]:
         "dist": {"integrity": integrity},
     }
     return {
-        f"{bundle.NPM_LINKEDOM}/{version}": json.dumps(metadata).encode(),
-        f"{bundle.NPM_LINKEDOM}/-/linkedom-{version}.tgz": tarball,
+        f"{bundle.NPM_REGISTRY}/linkedom/{version}": json.dumps(metadata).encode(),
+        f"{bundle.NPM_REGISTRY}/linkedom/-/linkedom-{version}.tgz": tarball,
     }
 
 
@@ -360,7 +364,7 @@ def test_a_refresh_pins_the_registry_integrity_and_bundles_that_linkedom(
     pin = _pin(tmp_path, "9.9.9", "sha512-of-the-previous-release")
     requested = _serve(monkeypatch, _registry("9.9.9", tarball, _integrity(tarball)))
 
-    bundle.refresh_linkedom(check=False, fetch=True, pause=0)
+    bundle.refresh_page_script(_LINKEDOM, check=False, fetch=True, pause=0)
 
     assert json.loads(pin.read_text()) == {
         "version": "9.9.9",
@@ -374,8 +378,34 @@ def test_a_refresh_pins_the_registry_integrity_and_bundles_that_linkedom(
     )
     assert len(requested) == 2
     # The bundled release is the pinned one: it is not downloaded again.
-    bundle.refresh_linkedom(check=False, fetch=True, pause=0)
+    bundle.refresh_page_script(_LINKEDOM, check=False, fetch=True, pause=0)
     assert len(requested) == 3
+
+
+def test_core_js_is_bundled_as_published(tmp_path, monkeypatch):
+    """core-js's build is already a plain script: it ships as is, under the
+    release it was made from."""
+    monkeypatch.setattr(bundle, "BUNDLE", tmp_path)
+    minified = "!function(){globalThis.URL=function(){};}();"
+    tarball = _linkedom_tarball(minified, "package/minified.js")
+    (tmp_path / "core-js.json").write_text(
+        json.dumps({"version": "9.9.9", "integrity": "sha512-of-the-previous"})
+    )
+    _serve(
+        monkeypatch,
+        {
+            f"{bundle.NPM_REGISTRY}/core-js-bundle/9.9.9": json.dumps(
+                {"dist": {"integrity": _integrity(tarball)}}
+            ).encode(),
+            f"{bundle.NPM_REGISTRY}/core-js-bundle/-/core-js-bundle-9.9.9.tgz": tarball,
+        },
+    )
+
+    bundle.refresh_page_script(_CORE_JS, check=False, fetch=True, pause=0)
+
+    assert (tmp_path / "core-js.js").read_text() == (
+        f"// core-js-bundle 9.9.9 {_integrity(tarball)}\n{minified}"
+    )
 
 
 def test_a_linkedom_tarball_that_does_not_match_its_integrity_is_refused(
@@ -388,11 +418,11 @@ def test_a_linkedom_tarball_that_does_not_match_its_integrity_is_refused(
     requested = _serve(monkeypatch, _registry("9.9.9", tampered, _integrity(published)))
 
     with pytest.raises(ValueError, match="does not match its pinned integrity"):
-        bundle.refresh_linkedom(check=False, fetch=True, pause=0)
+        bundle.refresh_page_script(_LINKEDOM, check=False, fetch=True, pause=0)
 
     assert not (tmp_path / "linkedom.js").exists()
     # Another download would bring the same bytes: a mismatch is not retried.
-    assert requested.count(f"{bundle.NPM_LINKEDOM}/-/linkedom-9.9.9.tgz") == 1
+    assert requested.count(f"{bundle.NPM_REGISTRY}/linkedom/-/linkedom-9.9.9.tgz") == 1
 
 
 def test_a_linkedom_write_cut_short_leaves_no_bundle_to_reuse(tmp_path, monkeypatch):
@@ -413,7 +443,7 @@ def test_a_linkedom_write_cut_short_leaves_no_bundle_to_reuse(tmp_path, monkeypa
     monkeypatch.setattr(Path, "write_text", cut_short)
 
     with pytest.raises(OSError, match="No space left"):
-        bundle.refresh_linkedom(check=False, fetch=True, pause=0)
+        bundle.refresh_page_script(_LINKEDOM, check=False, fetch=True, pause=0)
 
     assert not (tmp_path / "linkedom.js").exists()
 
@@ -426,7 +456,7 @@ def test_the_check_fails_a_pin_whose_integrity_is_not_its_versions(
     monkeypatch.setattr(bundle, "BUNDLE", tmp_path)
     previous = _linkedom_tarball(_WORKER)
     (tmp_path / "linkedom.js").write_text(
-        bundle.LINKEDOM["dom_script"](previous, "9.9.8", _integrity(previous))
+        bundle.PAGE_SCRIPTS["build"](_LINKEDOM, previous, "9.9.8", _integrity(previous))
     )
     pin = _pin(tmp_path, "9.9.9", _integrity(previous))
     pinned = pin.read_text()
@@ -434,6 +464,6 @@ def test_the_check_fails_a_pin_whose_integrity_is_not_its_versions(
     _serve(monkeypatch, _registry("9.9.9", released, _integrity(released)))
 
     with pytest.raises(SystemExit, match=r"Stale bundle/linkedom\.json"):
-        bundle.refresh_linkedom(check=True, fetch=True, pause=0)
+        bundle.refresh_page_script(_LINKEDOM, check=True, fetch=True, pause=0)
 
     assert pin.read_text() == pinned

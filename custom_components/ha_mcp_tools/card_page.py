@@ -7,8 +7,9 @@ message. A card may also read the dashboard it is on: button-card finds its
 ``button_card_templates`` on the frontend's ``hui-root``, which holds the
 dashboard. This page loads those frontend modules from the installed build
 (``frontend_build``) and the dashboard's resource files into one QuickJS
-context over linkedom, puts a ``hui-root`` holding the saved dashboard where
-the frontend has it, and creates each card with the frontend's own function.
+context over core-js and linkedom (``page_scripts``), puts a ``hui-root``
+holding the saved dashboard where the frontend has it, and creates each card
+with the frontend's own function.
 A save warns about the error card the frontend would show.
 """
 

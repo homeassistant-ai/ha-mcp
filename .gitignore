@@ -108,4 +108,6 @@ custom_components/ha_mcp_tools/bundle/server.whl
 custom_components/ha_mcp_tools/bundle/private-imports.zip
 custom_components/ha_mcp_tools/bundle/linkedom.js
 custom_components/ha_mcp_tools/bundle/linkedom.js.tmp
+custom_components/ha_mcp_tools/bundle/core-js.js
+custom_components/ha_mcp_tools/bundle/core-js.js.tmp
 /ha_mcp_tools.zip

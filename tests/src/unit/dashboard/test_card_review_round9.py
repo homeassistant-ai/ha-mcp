@@ -14,7 +14,7 @@ import pytest
 
 from custom_components.ha_mcp_tools import card_page
 
-from .._card_definitions_core import card_source, cc, cd, frontend_text
+from .._card_definitions_core import card_source, cc, cd
 from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
@@ -22,7 +22,6 @@ from .._card_definitions_core import page_cards as page_cards
 
 pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
-_EDITOR_ERROR = frontend_text("ui.errors.config.configuration_error")
 _UNANSWERED_EDITOR = (
     "the card's visual editor was not checked: it did not answer in the dashboard page"
 )
@@ -259,3 +258,13 @@ def test_a_corrected_config_is_checked_again(
 
     assert hung, hung
     assert corrected == ([answered] if answered else []), corrected
+
+
+def test_a_card_that_uses_the_browsers_url_is_checked(
+    page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """The frontend's iframe card parses its URL with the browser's ``URL``,
+    which QuickJS lacks; the bundled core-js provides it."""
+    config = _views({"type": "iframe", "url": "https://example.com"})
+
+    assert definitions.validate(config, page_cards) == []
