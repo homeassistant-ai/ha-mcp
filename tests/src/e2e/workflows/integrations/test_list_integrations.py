@@ -445,6 +445,8 @@ class TestIntegrationFiltering:
                     "The read returned no options for an entry that "
                     f"has them (regression of #1245): {tod_entry}"
                 )
+            else:
+                assert "options" not in tod_entry, tod_entry
         finally:
             await ha_client.delete_config_entry(entry_id)
 
@@ -496,8 +498,10 @@ class TestIntegrationFiltering:
         assert entry.get("options") == target_entry.get("options"), (
             "Options from specific entry should match list endpoint"
         )
-        assert ("options" in target_entry) is component_surface_available()
-        if "options" not in target_entry:
+        if component_surface_available():
+            assert "options" in target_entry, target_entry
+        else:
+            assert "options" not in target_entry, target_entry
             assert any("ha_mcp_tools" in w for w in data.get("warnings", [])), data
 
         logger.info(f"Specific entry test passed: domain={entry.get('domain')}")

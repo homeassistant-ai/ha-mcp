@@ -556,16 +556,13 @@ async def test_get_reports_the_entities_core_says_it_uses(mcp_client) -> None:
             await _remove(mcp_client, config_id)
 
 
+@pytest.mark.component_topology
 async def test_get_lists_what_the_automation_uses_with_or_without_the_component(
     mcp_client,
 ) -> None:
     """Without the component's bridge the read cannot list the references, so
     it carries Core's broader Related set (search/related) under its own key
-    and says so; with the bridge the references stand alone (#2967).
-
-    Which one answers follows the live component rather than the lane: a HAOS
-    test enables the baked server entry mid-session and leaves it enabled.
-    """
+    and says so; with the bridge the references stand alone (#2967)."""
     tag = _tag()
     config_id = f"e2e_related_{tag}"
     config = _config(
@@ -592,7 +589,7 @@ async def test_get_lists_what_the_automation_uses_with_or_without_the_component(
                 predicate=_lists_the_light,
                 description="automation read lists the light it targets",
             )
-            if got["references"] is not None:
+            if component_surface_available():
                 assert "related" not in got, got
             else:
                 assert "light.bed_light" in got["related"]["entity"], got

@@ -171,6 +171,8 @@ async def test_a_multi_form_helper_shows_what_follows_its_first_form(mcp_client)
     if component_surface_available():
         (presets,) = data["later_forms"]
         assert presets["step_id"] == "presets", data
+    else:
+        assert "later_forms" not in data, data
 
 
 @pytest.mark.asyncio

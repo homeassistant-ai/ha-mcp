@@ -490,10 +490,10 @@ class TestConfigEntryFlow:
                     {"entry_id": entry_id, "include_options": True},
                 )
                 if component_surface_available():
-                    assert "options" in gi_data["entry"], gi_data
+                    options = gi_data["entry"]["options"]
                 else:
                     assert "ha_mcp_tools" in gi_data["warnings"][0], gi_data
-                options = await stored_options(mcp, entry_id)
+                    options = await stored_options(mcp, entry_id)
             assert body_marker in str(options), (
                 "the entry read should surface the template body for a "
                 "UI-created template helper"
