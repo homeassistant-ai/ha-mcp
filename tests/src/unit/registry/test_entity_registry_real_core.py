@@ -138,7 +138,8 @@ async def test_auto_on_an_invalid_id_is_cores_refusal(
     assert sent_types(sent) == ["config/entity_registry/get_automatic_entity_ids"]
 
 
-@pytest.mark.parametrize("own_area", [True, False])
+# Core gives an area created without a name an empty id.
+@pytest.mark.parametrize("own_area", ["Kitchen", "", None])
 @pytest.mark.parametrize(
     ("original_name", "name", "expected_name"),
     [("Dawn", "Mine", ""), (None, "Mine", None), ("Dawn", None, "")],
@@ -149,14 +150,14 @@ async def test_main_entity_writes_what_the_dialog_writes(
     original_name: str | None,
     name: str | None,
     expected_name: str | None,
-    own_area: bool,
+    own_area: str | None,
 ) -> None:
-    kitchen = ar.async_get(hass).async_create("Kitchen")
+    area_id = None
+    if own_area is not None:
+        area_id = ar.async_get(hass).async_create(own_area).id
     registry = er.async_get(hass)
     entry = device_entity(hass, original_name)
-    registry.async_update_entity(
-        entry.entity_id, name=name, area_id=kitchen.id if own_area else None
-    )
+    registry.async_update_entity(entry.entity_id, name=name, area_id=area_id)
 
     result = await EntityTools(core_client).ha_set_entity(
         entity_id=entry.entity_id, use_device_name=True
@@ -166,7 +167,7 @@ async def test_main_entity_writes_what_the_dialog_writes(
     assert written is not None
     assert (written.name, written.area_id) == (expected_name, None)
     assert result["updates"] == ["main entity of the device"] + (
-        ["area cleared: follows the device's area"] if own_area else []
+        ["area cleared: follows the device's area"] if own_area is not None else []
     )
 
 

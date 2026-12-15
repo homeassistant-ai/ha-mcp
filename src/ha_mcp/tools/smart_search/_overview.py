@@ -279,8 +279,8 @@ class SystemOverviewMixin(_SearchBase):
         """Pre-populate per-area stats so areas with no entities still appear."""
         area_stats: dict[str, dict[str, Any]] = {}
         for area in area_registry:
-            area_id = area.get("area_id", "")
-            if area_id:
+            area_id = area.get("area_id")
+            if area_id is not None:
                 area_stats[area_id] = {
                     "name": area.get("name", area_id),
                     "count": 0,
@@ -297,7 +297,7 @@ class SystemOverviewMixin(_SearchBase):
     ) -> None:
         """Increment per-area + per-area-domain counts for one entity."""
         area_id = entity_area_map.get(entity_id)
-        if area_id and area_id in area_stats:
+        if area_id is not None and area_id in area_stats:
             area_stats[area_id]["count"] += 1
             domains = area_stats[area_id]["domains"]
             domains[domain] = domains.get(domain, 0) + 1

@@ -419,19 +419,10 @@ def _overview_device_registry(view: _RegistryView) -> list[dict[str, Any]]:
 
 def _overview_area_registry(view: _RegistryView) -> list[dict[str, Any]]:
     """Area registry as a bare list (area_id + name + floor_id)."""
-    out: list[dict[str, Any]] = []
-    for area in _all_area_entries(view):
-        area_id = getattr(area, "id", None) or getattr(area, "area_id", None)
-        if not area_id:
-            continue
-        out.append(
-            {
-                "area_id": area_id,
-                "name": getattr(area, "name", None),
-                "floor_id": getattr(area, "floor_id", None),
-            }
-        )
-    return out
+    return [
+        {"area_id": area.id, "name": area.name, "floor_id": area.floor_id}
+        for area in _all_area_entries(view)
+    ]
 
 
 def _overview_config(hass: HomeAssistant) -> dict[str, Any]:

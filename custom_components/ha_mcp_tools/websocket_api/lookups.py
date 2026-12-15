@@ -333,9 +333,11 @@ def _enriched(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
     if entry is None:
         return fields
     area_id = er.async_get_effective_area_id(hass, entry)
-    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
-    floors = fr.async_get(hass)
-    floor = floors.async_get_floor(area.floor_id) if area and area.floor_id else None
+    # An area or floor created without a name has an empty id, and keeps it.
+    area = None if area_id is None else ar.async_get(hass).async_get_area(area_id)
+    floor = None
+    if area and area.floor_id is not None:
+        floor = fr.async_get(hass).async_get_floor(area.floor_id)
     labels = lr.async_get(hass)
     return fields | {
         "effective_area_id": area_id,

@@ -294,7 +294,7 @@ def main_entity_fields(entry: dict[str, Any]) -> dict[str, Any]:
     if is_main_entity(entry):
         return {"name": entry.get("name")}
     fields: dict[str, Any] = {"name": "" if entry.get("original_name") else None}
-    if entry.get("area_id"):
+    if entry.get("area_id") is not None:
         fields["area_id"] = None
     return fields
 

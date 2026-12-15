@@ -504,8 +504,13 @@ def _select_area_ids(
     floor_ids: list[str],
 ) -> set[str]:
     """Validate exact topology IDs and expand floors to their areas."""
-    areas = {str(row["area_id"]): row for row in area_rows if row.get("area_id")}
-    floors = {str(row["floor_id"]) for row in floor_rows if row.get("floor_id")}
+    # An area or floor created without a name has an empty id.
+    areas = {
+        str(row["area_id"]): row for row in area_rows if row.get("area_id") is not None
+    }
+    floors = {
+        str(row["floor_id"]) for row in floor_rows if row.get("floor_id") is not None
+    }
     unknown_areas = sorted(set(area_ids) - set(areas))
     unknown_floors = sorted(set(floor_ids) - floors)
     if unknown_areas or unknown_floors:

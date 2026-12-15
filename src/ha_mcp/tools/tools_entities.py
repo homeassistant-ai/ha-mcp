@@ -1005,9 +1005,10 @@ class EntityTools:
                 description=(
                     "Per-domain entity registry options (e.g. sensor 'display_precision', "
                     "weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, "
-                    'e.g. {"sensor": {"display_precision": 2}}. A sensor, number or '
-                    "weather unit must be one Home Assistant offers for the entity; "
-                    "others are refused with the units it offers. "
+                    'e.g. {"sensor": {"display_precision": 2}}. A sensor or '
+                    "number 'unit_of_measurement' and a weather unit must be one Home "
+                    "Assistant offers for the entity; others are refused with the units it "
+                    "offers. "
                     "For 'Show As' use device_class; for "
                     "voice-assistant exposure use expose_to, not "
                     "options.<assistant>.should_expose."

@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -324,6 +325,25 @@ async def test_a_row_names_the_area_by_the_id_of_the_same_area(
     for row, _ in await _rows(tools, power):
         assert row["area_id"] is None
         assert (row["effective_area_id"], row["area"]) == (area.id, "Workshop")
+
+
+async def test_an_area_and_floor_created_without_a_name_are_named_once_they_have_one(
+    hass: HomeAssistant, tools: EntityTools, power: str
+) -> None:
+    """Core gives both an empty id and keeps it, so the entity read as placed nowhere."""
+    areas, floors = ar.async_get(hass), fr.async_get(hass)
+    floor_id = floors.async_create("").floor_id
+    area_id = areas.async_create("", floor_id=floor_id).id
+    assert (area_id, floor_id) == ("", "")
+    areas.async_update(area_id, name="Attic")
+    floors.async_update(floor_id, name="Upper")
+    entry = er.async_get(hass).async_get(power)
+    assert entry is not None and entry.device_id is not None
+    dr.async_get(hass).async_update_device(entry.device_id, area_id=area_id)
+
+    for row, _ in await _rows(tools, power):
+        assert row["effective_area_id"] == ""
+        assert (row["area"], row["floor"]) == ("Attic", "Upper")
 
 
 async def test_a_unique_id_is_looked_up_without_reading_the_whole_registry(
