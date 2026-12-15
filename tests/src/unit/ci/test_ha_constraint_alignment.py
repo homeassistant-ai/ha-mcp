@@ -2,8 +2,8 @@
 
 The script is the mechanical link between ha-mcp's direct dependencies and
 HA core's ``package_constraints.txt``: where HA pins exactly we must admit
-the pin, and where HA is loose we must not pin exactly (the forced in-place
-replacement that tears packages). These tests pin the two rules offline; the
+the pin with a floor only, and where HA is loose we must not pin exactly (the
+forced in-place replacement that tears packages). These tests pin the two rules offline; the
 Fast Checks CI lane runs the script against the live constraints of the HA
 version the e2e lanes test.
 """

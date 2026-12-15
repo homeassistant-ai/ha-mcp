@@ -136,7 +136,9 @@ The component bundles the server and distributions absent from the official
 Home Assistant images. Its manifest has no Python requirements. Libraries
 present in the image stay at Core's versions, including when another
 integration has already imported them. Keep the server compatible with the
-image versions when updating shared dependencies.
+image versions when updating shared dependencies. A dependency Core pins
+exactly gets a floor only in `pyproject.toml`: `uv.lock` follows Core's pin,
+and Fast Checks fail a ceiling or a pin of our own on it.
 
 Shared packages are Core's own runtime: Core's constraints hold the ones it
 pins exactly, and the `uv pip install --upgrade` Core runs for any
