@@ -21,7 +21,7 @@ import pytest
 from freezegun.api import TickingDateTimeFactory
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.config_entries import ConfigEntryDisabler
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.core_config import Config
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry, MockUser
@@ -101,9 +101,10 @@ async def _restart_core(client: HomeAssistantClient) -> None:
 
 
 async def _installed(hass: HomeAssistant, **entry: Any) -> None:
-    """Core holds the component's config entry, as on an installation of it."""
+    """Core holds the component's config entry and has not finished starting."""
     assert await async_setup_component(hass, "config", {})
     MockConfigEntry(domain="ha_mcp_tools", **entry).add_to_hass(hass)
+    hass.set_state(CoreState.starting)
 
 
 async def test_the_component_info_is_what_routing_may_use(
@@ -395,6 +396,21 @@ async def test_safe_or_recovery_mode_is_not_reported_as_startup(
     body = await rejected_call_body(get_component_caps(core_client))
 
     assert body["error"]["code"] == "COMPONENT_NOT_LOADED"
+    assert "60 seconds" not in str(body)
+
+
+async def test_an_entry_core_never_reached_is_a_failed_setup(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core finished starting and left the entry not loaded, as it does when
+    the integration fails to import: no retry sets it up."""
+    await _installed(hass)
+    hass.set_state(CoreState.running)
+
+    body = await rejected_call_body(get_component_caps(core_client))
+
+    assert body["error"]["code"] == "COMPONENT_SETUP_FAILED"
+    assert "Repairs" in body["error"]["message"]
     assert "60 seconds" not in str(body)
 
 

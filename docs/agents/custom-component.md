@@ -64,8 +64,11 @@ use its existing REST-only operations. A rejected token stops the request.
   absence. Keep registry settings already read, but omit exposure data
   until Core registers the commands.
 - **Setup failed.** If all enabled entries have a setup or migration
-  error, point to Home Assistant's Repairs and setup log. Core can still
-  retry an entry in `setup_retry`, so keep the startup advice for it.
+  error, point to Home Assistant's Repairs and setup log. Do the same when
+  Core's `state` is `RUNNING` and every enabled entry is still `not_loaded`:
+  the integration failed before Core reached its entries (an import or a
+  dependency). Core can still retry an entry in `setup_retry`, so keep the
+  startup advice for it.
 - **Not loaded.** In safe or recovery mode Core loads no custom
   integration; say so and point to a normal restart instead of a retry.
 - **Outdated.** The server requires every capability its release advertises

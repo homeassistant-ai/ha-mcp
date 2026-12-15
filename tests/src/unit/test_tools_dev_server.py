@@ -16,7 +16,7 @@ import pytest
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.const import __version__ as HA_VERSION
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers.http import current_request
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
@@ -162,6 +162,7 @@ class TestInfo:
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
         """The optional entry read must not put a JSON error in the warning."""
+        hass.set_state(CoreState.starting)
         assert await async_setup_component(hass, "config", {})
         add_server_entry(hass)
 

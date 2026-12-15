@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from homeassistant.components.marketplace.const import DOMAIN as MARKETPLACE
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry, MockUser
 from pytest_homeassistant.test_util.aiohttp import (
     AiohttpClientMocker,
@@ -593,6 +593,7 @@ class TestRepositorySettings:
     ) -> None:
         """Marketplace can already write before the component registers info."""
         MockConfigEntry(domain="ha_mcp_tools").add_to_hass(hass)
+        hass.set_state(CoreState.starting)
         assert (await _row(socket, STORE_ONLY_ID))["new"] is True
         command = "marketplace/repositories/clear_new"
         with received(hass, command) as seen:

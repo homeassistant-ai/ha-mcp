@@ -252,6 +252,10 @@ async def _entry_error(client: Any) -> ErrorCode | None:
     config = await client.get_config()
     if config.get("safe_mode") or config.get("recovery_mode"):
         return ErrorCode.COMPONENT_NOT_LOADED
+    # Core finished starting without reaching an entry: the integration itself
+    # failed (an import or a dependency), and Core does not retry that.
+    if config.get("state") == "RUNNING" and set(states) == {"not_loaded"}:
+        return ErrorCode.COMPONENT_SETUP_FAILED
     return ErrorCode.COMPONENT_STARTING
 
 

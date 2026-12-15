@@ -8,7 +8,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from starlette.requests import Request
@@ -93,6 +93,7 @@ async def test_the_editor_waits_for_registration_without_advising_an_update(
     hass: HomeAssistant, core_client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
     assert await async_setup_component(hass, "config", {})
+    hass.set_state(CoreState.starting)
     _, body = await _call(core_client, "get_oauth_callbacks")
     assert body["available"] is False
     assert body["reason"].count("60 seconds") == 1

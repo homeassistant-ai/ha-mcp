@@ -18,7 +18,7 @@ from unittest.mock import patch
 import anyio
 import pytest
 from homeassistant import config_entries, data_entry_flow
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -81,6 +81,7 @@ async def test_startup_does_not_open_any_options_flows(
     fallback: bool,
 ) -> None:
     """Even the legacy setting waits for commands before inspecting entries."""
+    hass.set_state(CoreState.starting)
     with patch.object(
         core_client, "start_options_flow", wraps=core_client.start_options_flow
     ) as opened:
