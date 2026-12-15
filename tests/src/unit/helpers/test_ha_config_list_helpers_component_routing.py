@@ -177,6 +177,7 @@ async def test_a_renamed_helper_keeps_its_storage_id_and_shows_its_current_name(
     assert record["name"] == renamed.new_name
 
 
+@pytest.mark.legacy_component_fallback
 async def test_the_component_and_the_legacy_list_return_the_same_envelope(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -195,6 +196,7 @@ async def test_the_component_and_the_legacy_list_return_the_same_envelope(
     assert "warnings" not in legacy
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_component_without_the_command_falls_back_silently(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -221,6 +223,7 @@ async def test_a_component_without_the_command_falls_back_silently(
     invalidate.assert_called_once_with(client)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_failing_component_command_falls_back_with_a_warning(
     hass: HomeAssistant,
     core: None,
@@ -245,6 +248,7 @@ async def test_a_failing_component_command_falls_back_with_a_warning(
     assert record["original_name"] == renamed.old_name
 
 
+@pytest.mark.legacy_component_fallback
 async def test_an_unreachable_component_socket_falls_back_with_a_warning(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -278,7 +282,7 @@ async def test_an_unreachable_component_socket_falls_back_with_a_warning(
 async def test_a_dead_socket_is_a_structured_connection_error(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """The component read and its legacy fallback both get no answer."""
+    """A dead socket is a Home Assistant connection error, with the helper type."""
     await _renamed_boolean(hass, client)
     assert await component_api.get_component_caps(client) is not None
 
@@ -300,6 +304,7 @@ async def test_a_dead_socket_is_a_structured_connection_error(
     assert body["helper_type"] == "input_boolean"
 
 
+@pytest.mark.legacy_component_fallback
 async def test_a_timed_out_component_command_falls_back_with_a_warning(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -315,6 +320,7 @@ async def test_a_timed_out_component_command_falls_back_with_a_warning(
     assert _legacy_warning(resp)
 
 
+@pytest.mark.legacy_component_fallback
 async def test_the_person_fallback_flattens_storage_and_yaml_persons(
     hass: HomeAssistant,
     core: None,
@@ -481,7 +487,7 @@ async def test_a_flow_type_whose_component_command_fails_is_an_error(
     with sent_commands(socket) as sent:
         body = await _rejected(core_client, helper_type="template")
 
-    assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert body["ha_error_code"] == "home_assistant_error"
     assert "template/list" not in sent_types(sent)
 
 
@@ -496,7 +502,7 @@ async def test_a_flow_type_on_a_component_without_the_command_is_an_error(
     with sent_commands(socket) as sent:
         body = await _rejected(client, helper_type="template")
 
-    assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert body["ha_error_code"] == "unknown_command"
     assert "template/list" not in sent_types(sent)
 
 
@@ -510,7 +516,7 @@ async def test_a_flow_type_whose_component_command_times_out_is_an_error(
         with sent_commands(socket) as sent:
             body = await _rejected(client, helper_type="template")
 
-    assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert body["error"]["code"] == "TIMEOUT_OPERATION"
     assert "template/list" not in sent_types(sent)
 
 
@@ -673,5 +679,5 @@ async def test_all_types_whose_component_command_fails_is_an_error(
     with sent_commands(socket) as sent:
         body = await _rejected(core_client, helper_type="all")
 
-    assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert body["ha_error_code"] == "home_assistant_error"
     assert not [t for t in sent_types(sent) if t.endswith("/list")]

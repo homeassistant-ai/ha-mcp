@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -27,17 +26,14 @@ from pytest_homeassistant.common import async_capture_events
 from custom_components.ha_mcp_tools.websocket_api import async_register_commands
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.client.websocket_client import (
-    HomeAssistantWebSocketClient,
-    websocket_manager,
-)
+from ha_mcp.client.websocket_client import websocket_manager
 from ha_mcp.tools import event_call
 from ha_mcp.tools.component_api import component_probe_auth_kind
 from ha_mcp.tools.tools_service import ServiceTools
 
 from ._client_spies import sent_messages
 from ._command_faults import dropped_on, pooled_socket
-from ._receipt_faults import revoke
+from ._receipt_faults import revoke, wait_for_socket_close
 from ._tool_errors import error_of
 
 # Core refuses a longer event type (its MAX_LENGTH_EVENT_EVENT_TYPE).
@@ -51,17 +47,6 @@ def _wildcards(hass: HomeAssistant) -> int:
 def _listen(hass: HomeAssistant, event_type: str, times: int) -> None:
     for _ in range(times):
         hass.bus.async_listen(event_type, callback(lambda event: None))
-
-
-async def _closed(socket: HomeAssistantWebSocketClient) -> None:
-    """Return once the client has seen Core close ``socket``. Waits on wall
-    time: the close follows I/O with Core."""
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        if not socket.is_connected:
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("the socket is still open")
 
 
 @pytest.fixture
@@ -391,7 +376,7 @@ async def test_a_token_revoked_mid_session_is_not_retried_over_rest(
     await tools.ha_call_event("warm_up")
     socket = await pooled_socket(core_client)
     revoke(hass, core_client.token)
-    await _closed(socket)
+    await wait_for_socket_close(socket)
     fired = async_capture_events(hass, "my_event")
 
     with sent_messages(core_client) as sent, pytest.raises(ToolError) as exc_info:
@@ -399,7 +384,9 @@ async def test_a_token_revoked_mid_session_is_not_retried_over_rest(
 
     assert "Check the Home Assistant token" in error_of(exc_info)["suggestions"]
     assert fired == []
-    assert sent.await_count == 1
+    # Both deployments re-probe after the connection closes. Discovery
+    # stops the event before any attempt to fire it with the refused token.
+    sent.assert_not_awaited()
     rest_fires.assert_not_awaited()
 
 

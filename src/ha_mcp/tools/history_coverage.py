@@ -88,14 +88,10 @@ async def _recorder_status(
     and with ``legacy_component_fallback`` on it counts as no component, like
     a reply without the bridge's fields.
     """
-    try:
-        params = {"statistic_ids": statistic_ids} if statistic_ids else {}
-        status = await ask_component(
-            client, "recorder_status", entity_ids=entity_ids, **params
-        )
-    except HomeAssistantConnectionError as exc:
-        component_failed("ha_mcp_tools/recorder_status", repr(exc), exc)
-        status = None
+    params = {"statistic_ids": statistic_ids} if statistic_ids else {}
+    status = await ask_component(
+        client, "recorder_status", entity_ids=entity_ids, **params
+    )
     if (
         status is not None
         and _usable(status, entity_ids)

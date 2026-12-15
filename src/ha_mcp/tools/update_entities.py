@@ -11,15 +11,9 @@ from typing import Any, NoReturn
 from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
 from ..client.exceptions import HomeAssistantConnectionError
-from ..config import is_embedded_mode
 from ..errors import ErrorCode, create_error_response
-from .component_advice import COMPONENT_INSTALL_HINT
-from .component_api import (
-    UNKNOWN_COMMAND_CODE,
-    component_failed,
-    component_serves,
-    invalidate_caps,
-)
+from .component_advice import install_hint_if_absent
+from .component_api import ask_component, component_failed
 from .helpers import get_entity_state_or_none, raise_tool_error
 from .update_categories import categorize_update
 
@@ -30,7 +24,7 @@ _NO_FEATURES_WARNING = (
     "Each row carries Home Assistant's supported_features number; decoding it "
     "into feature names (which updates can be installed, backed up or "
     "installed at a chosen version) needs the HA-MCP component, so features "
-    f"and can_install are None. {COMPONENT_INSTALL_HINT}"
+    "and can_install are None."
 )
 _NO_CATEGORIES_WARNING = (
     "Home Assistant's entity registry could not be read, so the integration "
@@ -94,38 +88,23 @@ def _bridge_row(row: Any) -> dict[str, Any] | None:
     )
 
 
-def _unusable(reason: str, error: BaseException | dict[str, Any] | None = None) -> None:
-    """Raise the bridge's failure in the embedded server, which ships inside
-    the component; elsewhere the caller reads Core's rows instead."""
-    if is_embedded_mode():
-        component_failed(f"ha_mcp_tools/{_CAPABILITY}", reason, error)
-
-
 async def _bridge_rows(
     client: Any, entity_id: str | None
 ) -> list[dict[str, Any]] | None:
-    """The bridge's rows; None when it did not answer usably."""
-    message: dict[str, Any] = {"type": f"ha_mcp_tools/{_CAPABILITY}"}
-    if entity_id is not None:
-        message["entity_id"] = entity_id
-    try:
-        reply = await client.send_websocket_message(message)
-    except HomeAssistantConnectionError as e:
-        logger.debug("update_entities bridge gave no answer: %s", e)
-        _unusable(f"no answer: {e}", e)
+    """Read advertised rows or leave the listing to the no-component route."""
+    params = {"entity_id": entity_id} if entity_id is not None else {}
+    reply = await ask_component(client, _CAPABILITY, **params)
+    if reply is None:
         return None
-    if not reply.get("success"):
-        if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
-            invalidate_caps(client)
-        _unusable(f"refused: {reply.get('error')}", reply)
-        return None
-    updates = (reply.get("result") or {}).get("updates")
+    updates = reply.get("updates")
     if not isinstance(updates, list):
-        _unusable("answered without an update list")
+        component_failed(
+            f"ha_mcp_tools/{_CAPABILITY}", "answered without an update list"
+        )
         return None
     rows = [_bridge_row(row) for row in updates]
     if None in rows:
-        _unusable("answered with a malformed row")
+        component_failed(f"ha_mcp_tools/{_CAPABILITY}", "answered with a malformed row")
         return None
     if entity_id is not None and not rows:
         _raise_not_found(entity_id)
@@ -165,7 +144,7 @@ async def _core_rows(
         if state is None:
             _raise_not_found(entity_id)
         states = [state]
-    warnings = [_NO_FEATURES_WARNING]
+    warnings = [_NO_FEATURES_WARNING + install_hint_if_absent(client)]
     platforms = await _update_platforms(client)
     if platforms is None:
         warnings.append(_NO_CATEGORIES_WARNING)
@@ -193,10 +172,9 @@ async def read_update_rows(
     ``can_install`` (None without the component). An ``entity_id`` that names
     no update entity raises ENTITY_NOT_FOUND.
     """
-    if await component_serves(client, _CAPABILITY):
-        rows = await _bridge_rows(client, entity_id)
-        if rows is not None:
-            return rows, []
+    rows = await _bridge_rows(client, entity_id)
+    if rows is not None:
+        return rows, []
     return await _core_rows(client, entity_id)
 
 

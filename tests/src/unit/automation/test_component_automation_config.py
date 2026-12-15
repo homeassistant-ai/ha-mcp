@@ -244,15 +244,21 @@ async def test_core_without_a_validator_is_unavailable(
     assert not _bridge_failed(caplog)
 
 
-async def test_unexpected_core_failure_is_unavailable_not_an_error(
+async def test_unexpected_core_failure_reaches_the_caller_as_a_command_error(
     component_ws: MockHAClientWebSocket, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A failure Core cannot be made to raise here.
     parts = automation_config.core_parts()
     parts.validate = AsyncMock(side_effect=RuntimeError("blueprint store not loaded"))
     monkeypatch.setattr(automation_config, "core_parts", lambda: parts)
-    got = await _command(component_ws, action="validate", config={})
-    assert got == {"status": "unavailable", "error": "blueprint store not loaded"}
+    reply = await ws_call(
+        component_ws,
+        automation_config.WS_AUTOMATION_CONFIG,
+        action="validate",
+        config={},
+    )
+    assert reply["success"] is False
+    assert reply["error"]["message"] == "blueprint store not loaded"
 
 
 # --- describe -------------------------------------------------------------------

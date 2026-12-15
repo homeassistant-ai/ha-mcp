@@ -570,7 +570,7 @@ class Settings(BaseSettings):
 
     # Legacy component fallback: an installed ha_mcp_tools component that is
     # outdated or fails a command makes the tool take its route for installs
-    # without the component (with the install-or-update notice) instead of
+    # without the component (with a notice of the limitation) instead of
     # failing. Off by default. The embedded server is the component: it does
     # not offer the setting and ignores it (``component_api._fallback_allowed``).
     legacy_component_fallback: Annotated[

@@ -21,7 +21,7 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
-from .component_advice import REST_LAST_REPORTED_WARNING
+from .component_advice import rest_last_reported_warning
 from .component_api import ask_component, component_failed
 from .helpers import (
     core_error_message,
@@ -153,19 +153,14 @@ class GroupTools:
         try:
             # The component's snapshot carries the live last_reported; Core's
             # REST states can hold an older one (home-assistant/core#181392).
-            try:
-                snapshot = await ask_component(
-                    self._client,
-                    "system_snapshot",
-                    include_issues=False,
-                    include_config_entries=False,
-                    include_entities=False,
-                    include_states=True,
-                )
-            except HomeAssistantConnectionError as exc:
-                # A lost reply is the component's failure, like a refusal.
-                component_failed("ha_mcp_tools/system_snapshot", repr(exc), exc)
-                snapshot = None
+            snapshot = await ask_component(
+                self._client,
+                "system_snapshot",
+                include_issues=False,
+                include_config_entries=False,
+                include_entities=False,
+                include_states=True,
+            )
             states = snapshot.get("states") if snapshot else None
             if snapshot is not None and not isinstance(states, list):
                 component_failed(
@@ -215,7 +210,7 @@ class GroupTools:
                 ),
                 "message": f"Found {total_count} group(s)",
                 **(
-                    {"warnings": [REST_LAST_REPORTED_WARNING]}
+                    {"warnings": [rest_last_reported_warning(self._client)]}
                     if groups and not live
                     else {}
                 ),

@@ -251,14 +251,14 @@ async def test_a_batch_the_component_cannot_take_never_reaches_it(
 
 
 @BOTH_SETTINGS
-async def test_a_downgraded_component_is_dropped_and_told_to_update(
+async def test_a_missing_advertised_command_invalidates_the_probe(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     devices: Devices,
     monkeypatch: pytest.MonkeyPatch,
     fallback: bool,
 ) -> None:
-    """The component lost the command: update it, or with the setting on, each
+    """Core refuses the command, or with the setting on, each
     op (none ran) is posted once."""
     assert await get_component_caps(component_core_client) is not None
     monkeypatch.delitem(hass.data["websocket_api"], BULK)
@@ -268,7 +268,7 @@ async def test_a_downgraded_component_is_dropped_and_told_to_update(
             component_core_client,
             devices,
             fallback=fallback,
-            error="COMPONENT_OUTDATED",
+            error="SERVICE_CALL_FAILED",
         )
 
     drop.assert_called_once_with(component_core_client)

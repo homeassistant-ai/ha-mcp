@@ -150,6 +150,7 @@ async def test_exhausted_budget_names_the_unscanned_configs_and_their_setting(
     assert int(counted.group(1)) == total - INDIVIDUAL_FETCH_BATCH_SIZE
     _assert_states_incompleteness(reason)
     assert budget_setting in reason
+    assert "If the HA-MCP integration is missing" in reason
 
 
 @pytest.mark.usefixtures("config_views")

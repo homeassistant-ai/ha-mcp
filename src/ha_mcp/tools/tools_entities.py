@@ -1490,7 +1490,7 @@ class EntityTools:
 
         Resolved-name enrichment on an entity_id or unique_id lookup, served by the
         ha_mcp_tools component (absent without it, and a warning says which
-        fields are missing and whether to install or update the component):
+        fields are missing and when to install the component):
         `full_name` (the name Home Assistant shows, composed from the parent
         device, device and entity names; null when it has none),
         `area` (assigned area NAME, device-inherited when the entity has none),

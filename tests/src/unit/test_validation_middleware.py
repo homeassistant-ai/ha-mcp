@@ -612,7 +612,7 @@ async def test_a_component_whose_keys_command_fails_keeps_the_rejection(
     _assert_keys_unread(
         await _trace_rejection(component_core_client, domain),
         domain,
-        "component failed",
+        "ha_mcp_tools/config_keys: Unknown error",
     )
 
 
@@ -629,7 +629,7 @@ async def test_a_component_that_stops_answering_says_so(
     ):
         body = await _trace_rejection(component_core_client, "script")
 
-    _assert_keys_unread(body, "script", "component could not be asked")
+    _assert_keys_unread(body, "script", "Command timeout")
 
 
 @pytest.mark.asyncio

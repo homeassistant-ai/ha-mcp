@@ -38,10 +38,12 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
+    raise_malformed_reply,
 )
 from .helpers import exception_to_structured_error, raise_tool_error
 from .log_common import _coerce_limit
@@ -314,10 +316,7 @@ class LogbookLogSourceMixin:
     ) -> dict[str, Any] | None:
         """Read one page through the component, or ``None`` to fall back.
 
-        ``None`` means the component is absent, too old to page every read, or
-        downgraded (``unknown_command`` drops the cached capability). Core's
-        own rejections, a lost connection, a timeout and an oversized reply all
-        surface: a failed page is never repeated as a whole-window read.
+        A failed page must never be repeated as a whole-window read.
         """
         caps = await get_component_caps(self._client)
         if not (
@@ -338,39 +337,20 @@ class LogbookLogSourceMixin:
         except HomeAssistantCommandError as exc:
             if not is_unknown_command(exc):
                 raise
-            # Older component without the command: stop routing to it.
             invalidate_caps(self._client)
+            component_failed(LOGBOOK_EVENTS_COMMAND, str(exc), exc)
             return None
-
-        return self._component_reply(response)
-
-    def _component_reply(self, response: Any) -> dict[str, Any] | None:
-        if isinstance(response, dict) and response.get("success"):
-            return self._component_page(response.get("result"))
-
-        self._raise_logbook_rejection(response, LOGBOOK_EVENTS_COMMAND)
-        if not (
-            isinstance(response, dict)
-            and response.get("error_code") == "unknown_command"
-        ):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.CONNECTION_FAILED, "No reply to the paged Logbook read."
-                )
-            )
-        # Older component without the command: stop routing to it.
-        invalidate_caps(self._client)
-        return None
-
-    @staticmethod
-    def _component_page(result: Any) -> dict[str, Any]:
+        if response.get("error_code") == "unknown_command":
+            invalidate_caps(self._client)
+            component_failed(LOGBOOK_EVENTS_COMMAND, "unknown command", response)
+            return None
+        if not response.get("success"):
+            self._raise_logbook_rejection(response, LOGBOOK_EVENTS_COMMAND)
+            component_failed(LOGBOOK_EVENTS_COMMAND, "read refused", response)
+            return None
+        result = response.get("result")
         if not isinstance(result, dict) or not isinstance(result.get("entries"), list):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    "The Logbook component returned an invalid page.",
-                )
-            )
+            raise_malformed_reply(LOGBOOK_EVENTS_COMMAND, "invalid page")
         return result
 
     async def _fetch_logbook_websocket(self, command: dict[str, Any]) -> list[Any]:
@@ -563,7 +543,7 @@ class LogbookLogSourceMixin:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "HA-MCP limits native Logbook reads to 24 hours. Install or update the ha_mcp_tools component for longer windows.",
+                    "HA-MCP limits native Logbook reads to 24 hours. Install the ha_mcp_tools component for longer windows.",
                     suggestions=[
                         "Read a longer span in 24-hour steps by moving end_time back"
                     ],

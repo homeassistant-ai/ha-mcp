@@ -51,15 +51,16 @@ When HA MCP Tools advertises the `dashboard_edit` capability, storage dashboard
 edits use Home Assistant's own Lovelace API in-process. Structured patches combine
 loading, hash comparison, editing, saving, and readback in one WebSocket command.
 Python still runs in HA-MCP's existing sandbox; its final comparison, save,
-and readback use the same native command. Without the component, or when it
-does not advertise `dashboard_edit`, edits take the WebSocket path, including
-structured patches.
-No File & YAML services permission is needed for this capability. A failed or
-malformed capability probe stops the config edit before saving; it does not
-prove that the component is absent. Failed discovery is cached for 30 seconds;
-the next call after that window probes again. Retry after discovery recovers.
-A confirmed missing `info` command or an unsupported component schema is cached
-for five minutes and allows legacy routing during that window.
+and readback use the same native command. This capability works without
+the File & YAML Tools entry.
+
+An external server without the component uses Core's WebSocket path for
+edits, including structured patches. A failed or malformed capability probe
+stops the edit before saving. A missing required capability calls for an
+update. If Core has the entry but has yet to register the commands after a
+restart, try again within 60 seconds. See
+[component compatibility](agents/custom-component.md#compatibility) for
+discovery and the optional legacy behaviour.
 
 The native command compares the loaded configuration and begins Core's save
 without yielding between them. It preserves Core's cache invalidation and update

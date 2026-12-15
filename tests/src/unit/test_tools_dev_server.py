@@ -16,7 +16,7 @@ import pytest
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.const import __version__ as HA_VERSION
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers.http import current_request
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
@@ -31,6 +31,7 @@ from ha_mcp.client.rest_client import (
 from ha_mcp.tools import tools_dev
 from ha_mcp.tools.tools_dev import DevTools
 
+from ._component_frames import older_component
 from ._core_setup import with_config_component
 from ._dev_tool_env import _isolated_env as _isolated_env
 from ._server_entry import add_server_entry, replace_server, set_up
@@ -51,9 +52,12 @@ async def client(
 
 
 @pytest.fixture
-async def entries(hass: HomeAssistant) -> tuple[str, str]:
+async def entries(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, str]:
     """(services entry id, server entry id); ``config`` serves their flows."""
     assert await async_setup_component(hass, "config", {})
+    older_component(monkeypatch, "server_entry")
     services = MockConfigEntry(domain=DOMAIN, data={}, options={})
     services.add_to_hass(hass)
     return services.entry_id, add_server_entry(hass).entry_id
@@ -115,13 +119,15 @@ class TestInfo:
     async def test_info_reports_the_server_entry_and_closes_every_probe_flow(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
+        component_core_client: HomeAssistantClient,
         entries: tuple[str, str],
     ) -> None:
         """The services entry's informational form and the server entry's
         options form are both opened to tell them apart; neither may be
         left open, or every info call leaks a flow."""
-        result = await DevTools(core_client).ha_dev_manage_server(action="info")
+        result = await DevTools(component_core_client).ha_dev_manage_server(
+            action="info"
+        )
         entry = result["data"]["component_server_entry"]
         assert entry["entry_id"] == entries[1]
         assert hass.config_entries.options.async_progress() == []
@@ -152,6 +158,22 @@ class TestInfo:
         assert result["success"] is True
         assert any("HA version" in w for w in result["warnings"])
 
+    async def test_info_shows_the_startup_note_once_as_plain_text(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """The optional entry read must not put a JSON error in the warning."""
+        hass.set_state(CoreState.starting)
+        assert await async_setup_component(hass, "config", {})
+        add_server_entry(hass)
+
+        result = await DevTools(core_client).ha_dev_manage_server(action="info")
+
+        assert result["success"] is True
+        [warning] = result["warnings"]
+        assert "starting" in warning
+        assert warning.count("60 seconds") == 1
+        assert "{" not in warning
+
     async def test_info_warns_when_the_entry_cannot_be_looked_up(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
@@ -166,7 +188,7 @@ class TestInfo:
     async def test_an_entry_whose_flow_will_not_open_is_skipped(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
+        component_core_client: HomeAssistantClient,
         entries: tuple[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -184,7 +206,9 @@ class TestInfo:
         monkeypatch.setattr(
             config_entries.OptionsFlowManager, "async_create_flow", refuse_services
         )
-        result = await DevTools(core_client).ha_dev_manage_server(action="info")
+        result = await DevTools(component_core_client).ha_dev_manage_server(
+            action="info"
+        )
         assert result["data"]["component_server_entry"]["entry_id"] == server_id
 
 

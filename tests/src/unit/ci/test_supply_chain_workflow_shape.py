@@ -416,6 +416,9 @@ def test_the_dev_release_tags_the_component_stamped_for_its_build() -> None:
     build = next(
         s["run"] for s in built if "stamp_component_version.py" in s.get("run", "")
     )
+    # The installed ZIP and the release tag must identify the same dev build.
+    for snapshot in (build, stamp):
+        assert '--version "$VERSION" --pin "$VERSION"' in snapshot
     assert build.index("stamp_component_version.py") < build.index(asset)
     assert asset in create[create.index("gh release create") :]
 

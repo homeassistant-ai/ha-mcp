@@ -11,7 +11,7 @@ filed for it and the references Core's search integration reads; with
 ``domain: "script"`` it reads the same three for a script, whose entities Core
 validates, repairs and references the same way.
 
-A Core without one of these parts, or one that fails unexpectedly, answers
+A Core without one of these parts answers
 ``status: "unavailable"``, which the server reports as the tool's error.
 """
 
@@ -22,6 +22,7 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.validation_errors import validation_errors_as_dicts
 
 from .helper_collections import _INVALID_ERRORS
@@ -82,7 +83,6 @@ def core_parts() -> SimpleNamespace:
     """
     from homeassistant.components import automation
     from homeassistant.components.automation import config, const
-    from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import condition, trigger
     from homeassistant.helpers import entity_registry as er
     from homeassistant.helpers import issue_registry as ir
@@ -276,8 +276,6 @@ _HANDLERS = {"validate": _validate, "describe": _describe, "lookup": _lookup}
 def _require(msg: dict[str, Any]) -> None:
     """Refuse a request without the field its action reads, as registry_lookup
     does, rather than answer a result the caller could take for "not found"."""
-    from homeassistant.exceptions import HomeAssistantError
-
     action = msg["action"]
     needs = _NEEDS[action]
     if all(msg.get(field) in (None, "") for field in needs):
@@ -295,13 +293,15 @@ async def async_automation_config(
     core = _script_parts() if msg.get("domain") == "script" else core_parts()
     try:
         return await _HANDLERS[msg["action"]](hass, core, msg)
+    except HomeAssistantError:
+        raise
     except Exception as err:
-        # Core drift or a failure in Core: answered as unavailable, which the
-        # server reports as the tool's error.
+        # Core hides unexpected exception text behind unknown_error. Report
+        # the exception's text as the command's error instead.
         _LOGGER.warning(
-            "%s %s failed", WS_AUTOMATION_CONFIG, msg["action"], exc_info=True
+            "%s %s raised", WS_AUTOMATION_CONFIG, msg["action"], exc_info=True
         )
-        return _unavailable(str(err) or type(err).__name__)
+        raise HomeAssistantError(str(err) or type(err).__name__) from err
 
 
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:

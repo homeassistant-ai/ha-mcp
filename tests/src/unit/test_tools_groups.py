@@ -32,6 +32,7 @@ from ._backup_core import backup_settings as backup_settings
 from ._backup_core import handler_for, manage_backup, place_snapshot
 from ._backup_core import snapshot_manager as snapshot_manager
 from ._client_spies import sent_messages
+from ._command_faults import dropped_on, pooled_socket
 from ._component_frames import older_component
 from ._tool_errors import error_of
 
@@ -165,6 +166,7 @@ class TestListGroups:
         result, _ = await _list_after_a_repeated_report(hass, core_client)
 
         assert any("last_reported" in w for w in result["warnings"])
+        assert "Install" in str(result["warnings"])
 
     async def test_list_through_an_outdated_component_says_to_update_it(
         self,
@@ -182,14 +184,14 @@ class TestListGroups:
     async def test_list_falls_back_to_rest_when_the_snapshot_reply_is_lost(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
-        with patch(
-            "ha_mcp.tools.tools_groups.ask_component",
-            AsyncMock(side_effect=HomeAssistantConnectionError("lost")),
-        ):
-            result, _ = await _list_after_a_repeated_report(hass, component_core_client)
+        hass.states.async_set("group.g", "on", {"entity_id": ["light.a"]})
+        socket = await pooled_socket(component_core_client)
+        with dropped_on(hass, "ha_mcp_tools/system_snapshot", socket):
+            result = await GroupTools(component_core_client).ha_config_list_groups()
 
         assert [g["entity_id"] for g in result["groups"]] == ["group.g"]
         assert any("last_reported" in w for w in result["warnings"])
+        assert "Install" not in str(result["warnings"])
 
     async def test_list_without_an_answer_is_a_tool_error(
         self,

@@ -2,7 +2,6 @@
 
 from typing import Any
 
-from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..history_summary import summarize_states
 from .coercion import parse_string_list_param
@@ -125,19 +124,15 @@ async def history_pages(
     until: float | None,
 ) -> tuple[dict[str, Any], list[str]]:
     options = {"summary_until": until} if until is not None else {}
-    try:
-        answer = await ask_component(
-            client,
-            "history_page",
-            query=query,
-            limit=limit,
-            offset=offset,
-            order=order,
-            **options,
-        )
-    except HomeAssistantConnectionError as exc:
-        component_failed("ha_mcp_tools/history_page", repr(exc), exc)
-        answer = None
+    answer = await ask_component(
+        client,
+        "history_page",
+        query=query,
+        limit=limit,
+        offset=offset,
+        order=order,
+        **options,
+    )
     if answer is not None and isinstance(answer.get("entities"), dict):
         return answer["entities"], []
     if answer == {}:

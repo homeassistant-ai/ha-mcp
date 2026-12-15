@@ -10,6 +10,8 @@ entity's state.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
@@ -20,6 +22,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
 
 @contextmanager
@@ -78,3 +81,14 @@ def revoke(hass: HomeAssistant, access_token: str) -> None:
     refresh_token = hass.auth.async_validate_access_token(access_token)
     assert refresh_token is not None
     hass.auth.async_remove_refresh_token(refresh_token)
+
+
+async def wait_for_socket_close(socket: HomeAssistantWebSocketClient) -> None:
+    """Return once the client has seen Core close ``socket``. Waits on wall
+    time: the close follows I/O with Core."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if not socket.is_connected:
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("the socket is still open")

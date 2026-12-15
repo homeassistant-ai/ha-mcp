@@ -128,7 +128,7 @@ def ha_error_code_field(code: object) -> dict[str, str]:
     return {"ha_error_code": code} if isinstance(code, str) and code else {}
 
 
-def _structured_error_body(exc: ToolError) -> dict[str, Any] | None:
+def _structured_error_body(exc: BaseException) -> dict[str, Any] | None:
     """The response a ToolError raised by :func:`raise_tool_error` carries."""
     try:
         payload = json.loads(str(exc))
@@ -137,6 +137,13 @@ def _structured_error_body(exc: ToolError) -> dict[str, Any] | None:
     if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
         return payload
     return None
+
+
+def tool_error_code(exc: ToolError) -> str | None:
+    """The server's error code, distinct from Core's optional ha_error_code."""
+    body = _structured_error_body(exc)
+    code = body["error"].get("code") if body else None
+    return code if isinstance(code, str) else None
 
 
 def tool_error_ha_code(exc: ToolError) -> str | None:
@@ -161,15 +168,10 @@ def extract_structured_error_reason(exc: BaseException) -> str | None:
     one-suggestion errors (the plural ``suggestions`` list needs two or
     more), so both keys are honored.
     """
-    try:
-        payload = json.loads(str(exc))
-    except TypeError, ValueError:
+    payload = _structured_error_body(exc)
+    if payload is None:
         return None
-    if not isinstance(payload, dict):
-        return None
-    error = payload.get("error")
-    if not isinstance(error, dict):
-        return None
+    error = payload["error"]
     message = error.get("message")
     if not isinstance(message, str) or not message:
         return None
@@ -179,7 +181,7 @@ def extract_structured_error_reason(exc: BaseException) -> str | None:
         if isinstance(suggestions, list) and suggestions
         else error.get("suggestion")
     )
-    if isinstance(first, str) and first:
+    if isinstance(first, str) and first and first not in message:
         separator = " " if message[-1] in ".!?:" else ". "
         return f"{message}{separator}{first}"
     return message

@@ -200,8 +200,8 @@ async def test_component_edit_token_rejected_on_connect_is_an_auth_error(
 async def test_component_edit_token_rejected_on_the_probe_is_an_auth_error(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """The real probe runs on a cold cache; the rejection it raised itself is the
-    cause, while the same failure read back from the cache keeps load_failed."""
+    """The fresh and cached refusals retain the same code. Only the first
+    attempt may connect with the rejected token, and neither may write."""
     config_hash = await _dashboard(hass, component_core_client)
     await _revoke_token(hass, component_core_client)
 
@@ -233,6 +233,6 @@ async def test_component_edit_token_rejected_on_the_probe_is_an_auth_error(
             assert result["reason"] == "load_failed"
             assert result["write_committed"] is False
             codes.append(result["error"]["code"])
-    assert codes == ["AUTH_INVALID_TOKEN", "SERVICE_CALL_FAILED"]
+    assert codes == ["AUTH_INVALID_TOKEN", "AUTH_INVALID_TOKEN"]
     connect.assert_awaited_once()
     messages.assert_not_called()

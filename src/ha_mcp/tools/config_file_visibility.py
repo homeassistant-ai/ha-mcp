@@ -102,12 +102,8 @@ async def refuse_reading_hidden_definitions(
             create_error_response(
                 ErrorCode.COMPONENT_NOT_INSTALLED,
                 "While enforce mode hides a script, scene or automation, reading, "
-                "changing or backing up a config file needs a newer ha_mcp_tools "
+                "changing or backing up a config file needs the ha_mcp_tools "
                 "component.",
-                suggestions=[
-                    "Update the HA-MCP integration through the Marketplace",
-                    "Restart Home Assistant after the update completes",
-                ],
                 context={"tool": tool_name},
             )
         )
