@@ -407,3 +407,27 @@ def test_a_module_that_finishes_after_a_card_ran_is_loaded(
             "Custom element doesn't exist: unknown-card."
         )
     ]
+
+
+def test_a_card_defined_once_another_card_ran_is_not_called_missing(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A module defines a second card only once its first card's ``setConfig``
+    ran; the frontend creates the second card again once it is defined, so a
+    save that checked it earlier does not call it missing."""
+    path = _resource(
+        tmp_path,
+        "chain.js",
+        "var release; var ready = new Promise(function (r) { release = r; });\n"
+        + card_source("first-card", "setConfig(c) { release(); }")
+        + "await ready;\n"
+        + card_source("second-card", "setConfig(c) {}"),
+    )
+    page_cards.refresh([path], {path})
+
+    warnings = definitions.validate(
+        _views({"type": "custom:second-card"}, {"type": "custom:first-card"}),
+        page_cards,
+    )
+
+    assert warnings == []

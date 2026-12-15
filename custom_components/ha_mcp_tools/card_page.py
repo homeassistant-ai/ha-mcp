@@ -384,13 +384,16 @@ class CardPage(JsRuntime):
         self._read_module_outcomes()
         return headings
 
-    def _read_module_outcomes(self) -> None:
-        """Name the modules still pending or rejected. Read again after each
-        check: a module may wait for what a card's ``setConfig`` does."""
+    def _read_module_outcomes(self) -> bool:
+        """Name the modules still pending or rejected; whether one that was
+        pending finished. Read again after each check: a module may wait for
+        what a card's ``setConfig`` does."""
+        finished = False
         for path, number in self._evaluated.items():
             if self.skipped.get(path, _UNFINISHED) != _UNFINISHED:
                 continue
             state, error = self._module_outcome(number)
+            finished |= state != "pending" and self.skipped.get(path) == _UNFINISHED
             if state == "fulfilled":
                 self.skipped.pop(path, None)
             elif state == "pending":
@@ -398,6 +401,7 @@ class CardPage(JsRuntime):
             else:
                 self.skipped[path] = "resource could not run in the dashboard page"
                 _LOGGER.debug("Dashboard resource %s failed: %s", path, error)
+        return finished
 
     def _load(self, path: Path, module: bool) -> None:
         try:
@@ -447,37 +451,52 @@ class CardPage(JsRuntime):
         on a dashboard with the same settings."""
         self._run("dashboard", config)
         deadline = clock() + seconds
-        results: list[CardCheck] = []
-        unresponsive: set[str] = set()
-        editorless: set[str] = set()
         # A card or editor reads the dashboard's own settings (button-card's
         # templates): one that hung is run again once they change.
         context = {k: v for k, v in config.items() if k != "views"}
-        for card, type_only in cards:
-            card_type = str(card.get("type"))
-            key = json.dumps([type_only, card, context], sort_keys=True, default=str)
+        unresponsive: set[str] = set()
+        editorless: set[str] = set()
+
+        def check_card(card: dict[str, Any], type_only: bool) -> CardCheck:
             if clock() >= deadline:
-                results.append(CardCheck("unchecked"))
-                continue
-            if card_type in unresponsive or key in self._hung:
-                results.append(CardCheck("unanswered"))
-                continue
-            try:
-                error = self._look_up(card_type) if type_only else self._create(card)
-            except Exception:
-                _LOGGER.debug("Card %s did not answer", card_type, exc_info=True)
-                unresponsive.add(card_type)
-                self._hung.add(key)
-                results.append(CardCheck("unanswered"))
-                continue
-            editor, unchecked = (
-                (None, None)
-                if type_only
-                else self._edit(card, key, editorless, error is not None)
-            )
-            results.append(CardCheck("checked", error, editor, unchecked))
-        self._read_module_outcomes()
+                return CardCheck("unchecked")
+            return self._check_card(card, type_only, context, unresponsive, editorless)
+
+        results = [check_card(card, type_only) for card, type_only in cards]
+        if self._read_module_outcomes():
+            # A module that finished during the save may have defined a card
+            # found undefined before it: the frontend creates it again then.
+            for index, (card, type_only) in enumerate(cards):
+                error = results[index].error
+                if error is not None and error.defined is False:
+                    results[index] = check_card(card, type_only)
         return results
+
+    def _check_card(
+        self,
+        card: dict[str, Any],
+        type_only: bool,
+        context: dict[str, Any],
+        unresponsive: set[str],
+        editorless: set[str],
+    ) -> CardCheck:
+        card_type = str(card.get("type"))
+        key = json.dumps([type_only, card, context], sort_keys=True, default=str)
+        if card_type in unresponsive or key in self._hung:
+            return CardCheck("unanswered")
+        try:
+            error = self._look_up(card_type) if type_only else self._create(card)
+        except Exception:
+            _LOGGER.debug("Card %s did not answer", card_type, exc_info=True)
+            unresponsive.add(card_type)
+            self._hung.add(key)
+            return CardCheck("unanswered")
+        editor, unchecked = (
+            (None, None)
+            if type_only
+            else self._edit(card, key, editorless, error is not None)
+        )
+        return CardCheck("checked", error, editor, unchecked)
 
     def _create(self, card: dict[str, Any]) -> ErrorCard | None:
         return _error_card(self._run("check", card))
