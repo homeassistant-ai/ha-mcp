@@ -57,6 +57,7 @@ class TestCheckAlignment:
             ("cryptography>=48.0.0,<51", "<51"),
             ("cryptography==48.0.1", "==48.0.1"),
             ("cryptography~=48.0", "~=48.0"),
+            ("cryptography>=48.0.0,!=51.*", "!=51.*"),
         ],
     )
     def test_ceiling_or_pin_on_a_package_ha_pins_blocks_the_next_core_update(

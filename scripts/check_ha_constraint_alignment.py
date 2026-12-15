@@ -10,7 +10,7 @@ current, so drift on either side fails the very PR that introduces it):
 
 1. HA pins the package exactly (``==V``): our specifier must admit ``V``
    and be a floor only. The embedded server uses HA's copy and ``uv.lock``
-   follows HA's pin (rule 3), so a ceiling or a pin of our own only blocks
+   follows HA's pin (rule 3), so a ceiling, pin or exclusion of our own only blocks
    the Core update that moves ``V`` past it (#3418). A clause a vendored
    wheel declares (``_vendor/*/REQUIRES.txt``) is that wheel's limit and stays.
 2. HA constrains it loosely (floor/range): our specifier must NOT be a lone
@@ -145,11 +145,11 @@ def _lone_exact_pin(specifier_set: SpecifierSet) -> str | None:
 
 
 def _beyond_a_floor(specifier_set: SpecifierSet) -> list[str]:
-    """Return the clauses that cap or pin a version instead of flooring it."""
+    """Return the clauses that cap, pin or exclude a version instead of flooring it."""
     return sorted(
         str(specifier)
         for specifier in specifier_set
-        if specifier.operator not in (">=", ">", "!=")
+        if specifier.operator not in (">=", ">")
     )
 
 
