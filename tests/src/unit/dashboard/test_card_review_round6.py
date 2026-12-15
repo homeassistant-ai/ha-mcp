@@ -15,32 +15,34 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.ha_mcp_tools import card_page
+
 from .._card_definitions_core import (
     CardIndex,
     assert_described_without_a_form,
+    card_source,
     cc,
     cd,
     constrained_core,
+    not_in_the_editor,
 )
 from .._card_definitions_core import card_index as card_index
 from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
-
-
-def _card_source(tag: str, *members: str) -> str:
-    """A custom card element ``tag`` whose class body is ``members``."""
-    name = tag.replace("-", "_")
-    body = "\n".join(members)
-    return (
-        f"class {name} extends HTMLElement {{\n{body}\n}}\n"
-        f"customElements.define({tag!r}, {name});\n"
-    )
+from .._card_definitions_core import page_cards as page_cards
 
 
 def _write_card(path: Path, source: str) -> Path:
     path.write_text(source, encoding="utf-8")
     return path
+
+
+def _editor_not_checked(where: str) -> str:
+    return (
+        f"{where}: the card's visual editor was not checked: "
+        "it did not answer in the dashboard page"
+    )
 
 
 def _custom_warnings(
@@ -95,29 +97,61 @@ _BROKEN_EDITORS = {
 
 @pytest.fixture(params=sorted(_BROKEN_EDITORS))
 def broken_editor_card(
-    request: pytest.FixtureRequest, tmp_path: Path, custom_cards: cc.CustomCards
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    custom_cards: cc.CustomCards,
+    page_cards: cc.CustomCards,
 ) -> str:
-    """The tag of a loaded custom card whose editor cannot be prepared."""
+    """The tag of a loaded custom card whose editor cannot be prepared (the
+    fixture's param says how)."""
     path = _write_card(
         tmp_path / "test-card.js",
-        _card_source(
+        card_source(
             "test-card",
             "setConfig(c) {if (!c.entity) throw new Error('needs an entity');}",
             _BROKEN_EDITORS[request.param],
         ),
     )
     custom_cards.refresh([path])
+    page_cards.refresh([path])
     return "test-card"
 
 
+@pytest.mark.usefixtures("fresh_card_state")
 def test_editor_failure_does_not_hide_card_verdict(
-    custom_cards: cc.CustomCards, broken_editor_card: str
+    request: pytest.FixtureRequest,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    broken_editor_card: str,
 ) -> None:
-    expected = [{"source": "card", "message": "needs an entity"}]
+    """The dashboard creates the card without its editor, so a broken editor
+    changes nothing about the card's own verdict. An editor that throws or
+    never returns is named, since its warnings were not read; one that throws
+    with the frontend's own text for it."""
+    cards = [
+        {"type": f"custom:{broken_editor_card}"},
+        {"type": f"custom:{broken_editor_card}", "entity": "light.test"},
+    ]
 
-    assert custom_cards.check(broken_editor_card, {}) == expected
-    assert custom_cards.check(broken_editor_card, {}) == expected
-    assert custom_cards.check(broken_editor_card, {"entity": "light.test"}) == []
+    warnings = definitions.validate({"views": [{"cards": cards}]}, page_cards)
+
+    verdict = f"views[0].cards[0] (custom:{broken_editor_card}): needs an entity"
+    if request.node.callspec.params["broken_editor_card"] == "throws":
+        # The card that failed shows its error card: its editor adds nothing.
+        assert warnings == [
+            verdict,
+            (
+                f"views[0].cards[1] (custom:{broken_editor_card}): the card's visual "
+                "editor was not checked: it did not load (editor unavailable)"
+            ),
+        ]
+    else:
+        assert warnings == [
+            verdict,
+            _editor_not_checked(
+                f"custom:{broken_editor_card} (2 cards; first at views[0].cards[0])"
+            ),
+        ]
 
 
 def test_missing_custom_form_has_no_field_coverage_claim(
@@ -126,52 +160,110 @@ def test_missing_custom_form_has_no_field_coverage_claim(
     assert_described_without_a_form(custom_cards.describe(broken_editor_card))
 
 
-def test_looping_editor_cannot_consume_later_cards_budget(
-    tmp_path: Path, custom_cards: cc.CustomCards
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_looping_card_is_cut_off_and_later_cards_are_still_checked(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A looping editor is cut off at its own short budget, so a card checked
-    afterwards that needs longer than that still gets its full time."""
-    source = _card_source(
-        "looping-editor-card",
-        "setConfig() {throw new Error('card verdict');}",
-        "static getConfigElement() {return {setConfig() {while (true) {}}};}",
-    ) + _card_source(
-        "slow-card",
-        "setConfig() {const t = Date.now(); while (Date.now() - t < 1000) {}"
-        " throw new Error('slow verdict');}",
+    """A card whose ``setConfig`` never returns loses only its own check, once:
+    the card after it still gets its verdict, and the save counts every card of
+    that type it could not check."""
+    monkeypatch.setattr(card_page, "CALL_SECONDS", 0.2)
+    source = card_source("looping-card", "setConfig() {while (true) {}}") + card_source(
+        "slow-card", "setConfig() {throw new Error('slow verdict');}"
     )
-    custom_cards.refresh([_write_card(tmp_path / "cards.js", source)])
-    looping = [{"source": "card", "message": "card verdict"}]
-
-    assert custom_cards.check("looping-editor-card", {}) == looping
-    assert custom_cards.check("slow-card", {}) == [
-        {"source": "card", "message": "slow verdict"}
+    page_cards.refresh([_write_card(tmp_path / "cards.js", source)])
+    cards = [
+        {"type": "custom:looping-card"},
+        {"type": "custom:slow-card"},
+        {"type": "custom:looping-card"},
     ]
-    assert custom_cards.check("looping-editor-card", {}) == looping
+
+    warnings = definitions.validate({"views": [{"cards": cards}]}, page_cards)
+
+    assert warnings == [
+        "views[0].cards[1] (custom:slow-card): slow verdict",
+        (
+            "2 cards not checked: they did not answer in the dashboard page "
+            "(first at views[0].cards[0])"
+        ),
+    ]
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_cards_runaway_timer_cannot_hold_a_later_save(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card code never runs without the page's time limit: a timer a card left
+    behind on the page does not run, unbounded, during the next save."""
+    monkeypatch.setattr(card_page, "CALL_SECONDS", 0.2)
+    source = card_source(
+        "timer-card", "setConfig() {setTimeout(function () {while (true) {}});}"
+    )
+    page_cards.refresh([_write_card(tmp_path / "card.js", source)])
+    cards = [
+        {"type": "custom:timer-card"},
+        {"type": "calendar", "entities": ["calendar.x"]},
+    ]
+
+    for _ in range(2):
+        assert definitions.validate({"views": [{"cards": cards}]}, page_cards) == []
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_resources_polling_timer_does_not_hold_the_page_for_its_settle_time(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A resource whose timer schedules itself again (a polling loop) is not
+    run for all of the page's settle time when the page loads it, which a save
+    waits for. The card reports how often the timer ran."""
+    source = (
+        "globalThis.rounds = 0;"
+        "(function poll() { globalThis.rounds++; setTimeout(poll); })();\n"
+    ) + card_source(
+        "poll-card", "setConfig() {throw new Error('rounds ' + globalThis.rounds);}"
+    )
+    page_cards.refresh([_write_card(tmp_path / "card.js", source)])
+
+    [warning] = _custom_warnings(definitions, page_cards, ["poll-card"])
+
+    # Run for the whole settle time, the timer runs tens of thousands of times.
+    assert int(warning.rsplit(" ", 1)[1]) < 1000, warning
 
 
 @pytest.mark.usefixtures("fresh_card_state")
 def test_looping_editors_do_not_exhaust_the_custom_save_budget(
-    tmp_path: Path, custom_cards: cc.CustomCards, definitions: cd.CardDefinitions
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:
-    """One editor that never returns cannot use up the time a save gives all
-    its custom cards: every card is still checked."""
+    """Editors that never return are cut off at their own short limit: every
+    card is still checked, and the save names the editors it could not read."""
     tags = ["a-loop-card", "b-loop-card", "c-loop-card"]
     source = "".join(
-        _card_source(
+        card_source(
             tag,
             "setConfig() {throw new Error('card verdict');}",
             "static getConfigElement() {while (true) {}}",
         )
         for tag in tags
     )
-    custom_cards.refresh([_write_card(tmp_path / "cards.js", source)])
+    page_cards.refresh([_write_card(tmp_path / "cards.js", source)])
 
-    warnings = _custom_warnings(definitions, custom_cards, tags)
+    warnings = _custom_warnings(definitions, page_cards, tags)
 
     assert warnings == [
-        f"views[0].cards[{i}] (custom:{tag}): card verdict"
-        for i, tag in enumerate(tags)
+        *(
+            f"views[0].cards[{i}] (custom:{tag}): card verdict"
+            for i, tag in enumerate(tags)
+        ),
+        *(
+            _editor_not_checked(f"views[0].cards[{i}] (custom:{tag})")
+            for i, tag in enumerate(tags)
+        ),
     ]
 
 
@@ -181,7 +273,7 @@ def test_synchronous_editor_form_does_not_drain_unrelated_timers(
     """The editor of a card whose form is ready at once is not waited on, so a
     timer some other code scheduled (here one that never finishes) does not
     make the form unavailable."""
-    source = _card_source(
+    source = card_source(
         "sync-editor-card",
         "static getConfigForm() {return {schema: [{name: 'entity', selector: {entity: {}}}]};}",
         "static getConfigElement() {setTimeout(() => {while (true) {}});"
@@ -197,26 +289,32 @@ def test_synchronous_editor_form_does_not_drain_unrelated_timers(
 
 @pytest.mark.usefixtures("fresh_card_state")
 @pytest.mark.parametrize(
-    "body",
+    ("body", "error"),
     [
-        pytest.param("throw new TypeError('entity must be a string')", id="thrown"),
-        pytest.param("c.entities.map(x => x)", id="not a function"),
-        pytest.param("this.attachInternals()", id="browser api"),
+        pytest.param(
+            "throw new TypeError('entity must be a string')", "TypeError", id="thrown"
+        ),
+        pytest.param("c.entities.map(x => x)", "TypeError", id="not a function"),
+        pytest.param("this.attachInternals()", "TypeError", id="browser api"),
+        pytest.param("new BroadcastChannel('x')", "ReferenceError", id="missing api"),
     ],
 )
 def test_type_errors_are_inconclusive_instead_of_silently_discarded(
     tmp_path: Path,
-    custom_cards: cc.CustomCards,
+    page_cards: cc.CustomCards,
     definitions: cd.CardDefinitions,
     body: str,
+    error: str,
 ) -> None:
-    source = _card_source("type-error-card", f"setConfig(c) {{{body}}}")
-    custom_cards.refresh([_write_card(tmp_path / "card.js", source)])
+    """What a card throws where the page is not a browser (a TypeError, or a
+    browser API the page lacks) is reported as inconclusive, not dropped."""
+    source = card_source("type-error-card", f"setConfig(c) {{{body}}}")
+    page_cards.refresh([_write_card(tmp_path / "card.js", source)])
 
-    [warning] = _custom_warnings(definitions, custom_cards, ["type-error-card"])
+    [warning] = _custom_warnings(definitions, page_cards, ["type-error-card"])
 
     assert warning.startswith("views[0].cards[0] (custom:type-error-card): ")
-    assert "configuration check inconclusive (TypeError: " in warning
+    assert f"configuration check inconclusive ({error}: " in warning
     assert "does not establish invalid configuration" in warning
     if body.startswith("throw"):
         assert "entity must be a string" in warning
@@ -273,17 +371,19 @@ def test_source_growth_after_stat_is_bounded_before_runtime_creation(
     ],
 )
 def test_advice_does_not_rename_options_with_different_semantics(
-    definitions: cd.CardDefinitions, card_type: str, key: str, other: str
+    definitions: cd.CardDefinitions,
+    page_cards: cc.CustomCards,
+    card_type: str,
+    key: str,
+    other: str,
 ) -> None:
-    """An option the editor does not list is reported as not listed, even when
-    the editor lists a similarly named option that means something else."""
+    """An option the editor does not take is reported as the editor says, even
+    when the editor takes a similarly named option that means something else."""
     cards = [{"type": card_type, key: "x"}, {"type": card_type, other: "x"}]
 
-    warnings = definitions.validate({"views": [{"cards": cards}]})
+    warnings = definitions.validate({"views": [{"cards": cards}]}, page_cards)
 
-    assert [w for w in warnings if "not listed" in w] == [
-        (
-            f"views[0].cards[0] ({card_type}): editor schema advisory; runtime "
-            f"support may differ: '{key}' is not listed in the {card_type} editor schema"
-        )
+    assert [w for w in warnings if not_in_the_editor(key) in w] == [
+        f"views[0].cards[0] ({card_type}): {not_in_the_editor(key)}"
     ]
+    assert not [w for w in warnings if not_in_the_editor(other) in w]

@@ -13,15 +13,18 @@ export class E2ECustomCard extends HTMLElement {
   }
 
   static getConfigElement() {
-    return {
-      setConfig(config) {
-        if (config.disabled !== undefined) {
-          throw new Error("At path: disabled -- Expected a value of type `never`");
-        }
-      },
-    };
+    return document.createElement("e2e-custom-card-editor");
   }
 }
+// The card's visual editor: it does not show ``disabled``.
+class E2ECustomCardEditor extends HTMLElement {
+  setConfig(config) {
+    if (config.disabled !== undefined) {
+      throw new Error("At path: disabled -- Expected a value of type `never`");
+    }
+  }
+}
+customElements.define("e2e-custom-card-editor", E2ECustomCardEditor);
 customElements.define("e2e-custom-card", E2ECustomCard);
 class E2EBrokenEditorCard extends E2ECustomCard {
   static getConfigElement() { throw new Error("editor unavailable"); }

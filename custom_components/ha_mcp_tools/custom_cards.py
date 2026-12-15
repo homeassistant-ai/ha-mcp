@@ -3,49 +3,48 @@
 A custom card ships as a JavaScript file registered as a dashboard resource
 (``/local/...`` from ``www``, where the Marketplace puts cards under
 ``/local/community/``, and ``/hacsfiles/...``, the path Home Assistant keeps
-serving ``www/community`` on for YAML resources). Each file runs in
-its own QuickJS sandbox on top of linkedom, a DOM written for non-browser
-runtimes: no network, no filesystem. The card then answers through the same
-calls the dashboard makes: its editor's and its own ``setConfig`` reject a
-config they cannot show, and its editor's form lists its fields. Ambiguous
-TypeErrors produce inconclusive-check advice because browser APIs may be absent.
+serving ``www/community`` on for YAML resources). For ``describe``, each
+file runs in its own QuickJS sandbox on top of core-js, for the browser APIs
+QuickJS lacks, and linkedom, a DOM written for non-browser runtimes: no
+network, no filesystem. The card lists itself in
+``window.customCards`` and its editor's form lists its fields. A saved
+dashboard's cards are checked on one page that also holds the frontend's own
+card creation (``card_page``).
 
-linkedom is an npm package, so it is fetched once from the npm registry at a
-pinned version, checked against the registry's integrity hash, and cached in
-``.storage``. Without it (offline), custom cards are simply not checked.
+core-js and linkedom ship in the component's bundle (``page_scripts``). A
+checkout whose bundle was not built lacks them, and then cards are not checked.
 """
 
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
-import io
 import logging
-import re
-import tarfile
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
+from . import page_scripts
+from .card_runtime import JsRuntime
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+    from .card_page import CardCheck, CardPage, CardToCheck, EditorHeadings
+    from .frontend_build import FrontendBuild
+
 _LOGGER = logging.getLogger(__name__)
 
-LINKEDOM_VERSION = "0.18.13"
-LINKEDOM_INTEGRITY = "sha512-ES/o9qotMpzpN2MHs+Iq/JcVoOj8Fa5wiQYrTdFpvAnwXL0g66XHHUc9WUMk6nAlBtGsFQ24ne+SYnvnaQ2FSw=="
-LINKEDOM_URL = f"https://registry.npmjs.org/linkedom/-/linkedom-{LINKEDOM_VERSION}.tgz"
-_RETRY_AFTER_S = 600.0
 # A card file is the user's own installed frontend code, but it still runs in
-# Home Assistant's process: each sandbox and the whole set are capped, and a
+# Home Assistant's process: each describe sandbox and the whole set of them are
+# capped (the dashboard page has its own cap, ``card_page.PAGE_MEMORY``), and a
 # card that spins (endless promises or timers) is cut off rather than awaited.
 BUNDLE_MEMORY = 32 * 1024 * 1024
 TOTAL_MEMORY = 128 * 1024 * 1024
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
-_MAX_DOM_DOWNLOAD_BYTES = 2 * 1024 * 1024
 _CALL_SECONDS = 5
 # Editor enrichment must leave time for later cards in a dashboard save.
 _EDITOR_SECONDS = 0.5
@@ -54,12 +53,9 @@ _REFRESH_SECONDS = 10.0
 _SETTLE_JOBS = 20_000
 _SETTLE_SECONDS = 5.0
 _RESOURCE_PREFIXES = (("/hacsfiles/", "www/community"), ("/local/", "www"))
-# These failures are not configuration verdicts in a partial browser environment.
-# TypeError can also reject real config; preserve it as an inconclusive check.
-_SANDBOX_ERRORS = ("ReferenceError", "RangeError", "SyntaxError")
 
-_RUNTIME_JS = r"""
-var __pending = {};
+# The browser globals a card file or the frontend reads at load, over linkedom.
+DOM_JS = r"""
 function __bootDom() {
   var dom = __linkedom.parseHTML('<!doctype html><html><head></head><body></body></html>');
   var g = globalThis;
@@ -75,7 +71,10 @@ function __bootDom() {
   g.customElements = {
     define: function (n, c, o) { registry[n] = c; try { define(n, c, o); } catch (e) {} },
     get: function (n) { return registry[n]; },
-    whenDefined: function () { return Promise.resolve(); },
+    // linkedom's own: it settles only once the element is defined. The
+    // frontend rebuilds a card when it settles, so settling for an element
+    // that is never defined would rebuild it without end.
+    whenDefined: function (n) { return dom.customElements.whenDefined(n); },
     upgrade: function () {},
   };
   var noop = function () {};
@@ -104,18 +103,22 @@ function __bootDom() {
   g.performance = { now: function () { return Date.now(); }, mark: noop, measure: noop };
   g.CSS = { supports: function () { return false; }, escape: function (s) { return s; } };
   g.getSelection = function () { return null; }; g.scrollTo = noop;
-  if (!g.console) g.console = { log: noop, info: noop, warn: noop, error: noop, debug: noop };
+  if (!g.console) g.console = {};
+  ['log', 'info', 'warn', 'error', 'debug', 'trace', 'table', 'dir', 'dirxml', 'group',
+    'groupCollapsed', 'groupEnd', 'time', 'timeEnd', 'timeLog', 'count', 'countReset', 'assert',
+    'clear'].forEach(function (m) { if (!g.console[m]) g.console[m] = noop; });
 }
+"""
+
+_RUNTIME_JS = (
+    DOM_JS
+    + r"""
+var __pending = {};
 var __hass = { localize: function (k) { return k; }, states: {}, entities: {}, devices: {}, areas: {},
   config: { components: [], version: '', unit_system: {} }, locale: { language: 'en' }, language: 'en',
   themes: { darkMode: false, themes: {} }, user: { is_admin: true }, services: {},
   connection: { subscribeMessage: function () { return Promise.resolve(function () {}); } },
   callWS: function () { return Promise.resolve({}); }, formatEntityState: function () { return ''; } };
-function __verdict(e) {
-  var name = e && e.name;
-  return { sandbox: __SANDBOX.indexOf(name) >= 0, ambiguous: name === 'TypeError',
-    message: String((e && e.message) || e) };
-}
 function __plain(v) {
   return JSON.parse(JSON.stringify(v, function (k, x) { return typeof x === 'function' ? undefined : x; }));
 }
@@ -155,22 +158,6 @@ function card(op, p) {
       return { value: pending };
     }
     var slot2 = __pending[p.tag] || {};
-    if (op === 'check') {
-      var problems = [];
-      var targets = [];
-      if (p.source !== 'editor') {
-        try { var el = new C(); el.hass = __hass; targets.push({source: 'card', target: el}); } catch (e) {}
-      }
-      if (p.source !== 'card' && slot2.editor && slot2.editor.setConfig) targets.push({source: 'editor', target: slot2.editor});
-      targets.forEach(function (t) {
-        try { t.target.hass = __hass; t.target.setConfig(p.config); }
-        catch (e) { var v = __verdict(e);
-          var message = v.ambiguous ? 'TypeError: ' + v.message : v.message;
-          if (!v.sandbox && !problems.some(function (p) { return p.message === message; }))
-            problems.push({source: v.ambiguous ? 'inspection' : t.source, message: message}); }
-      });
-      return { value: problems };
-    }
     if (op === 'form') {
       if (slot2.form && slot2.form.schema) return { value: __plain(slot2.form.schema) };
       var ed = slot2.editor;
@@ -185,6 +172,7 @@ function card(op, p) {
   }
 }
 """
+)
 
 
 def resource_path(config_dir: Path, url: str) -> Path | None:
@@ -199,31 +187,14 @@ def resource_path(config_dir: Path, url: str) -> Path | None:
     return None
 
 
-def dom_script(tarball: bytes) -> str:
-    """linkedom's single-file build, verified and made a plain script."""
-    digest = base64.b64encode(hashlib.sha512(tarball).digest()).decode()
-    if f"sha512-{digest}" != LINKEDOM_INTEGRITY:
-        raise ValueError("linkedom tarball does not match its pinned integrity hash")
-    with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz") as archive:
-        member = archive.extractfile("package/worker.js")
-        if member is None:
-            raise ValueError("linkedom tarball has no worker.js")
-        source = member.read().decode("utf-8")
-    source = re.sub(r"^export const ", "const ", source, flags=re.MULTILINE)
-    block = re.search(r"^export \{([^}]*)\};?\s*$", source, flags=re.MULTILINE)
-    if block is None:
-        raise ValueError("linkedom worker.js changed shape")
-    names = []
-    for item in block.group(1).split(","):
-        local, _, exported = item.strip().partition(" as ")
-        names.append(f"{exported or local}: {local}")
-    exports = "globalThis.__linkedom = {" + ", ".join(names) + "};"
-    # A function scope keeps linkedom's internals (its own CSSStyleSheet, ...)
-    # from becoming globals a card would mistake for the browser's.
-    return "(function () {\n" + source[: block.start()] + exports + "\n})();"
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
 
 
-class CardBundle:
+class CardBundle(JsRuntime):
     """One resource file running in its own sandbox."""
 
     def __init__(
@@ -234,13 +205,7 @@ class CardBundle:
         module: bool = False,
         deadline: float | None = None,
     ) -> None:
-        import quickjs
-
-        self.engine = quickjs.Function(
-            "card",
-            _RUNTIME_JS.replace("__SANDBOX", repr(list(_SANDBOX_ERRORS))),
-            own_executor=True,
-        )
+        super().__init__("card", _RUNTIME_JS)
         self._prepare_deadline = min(
             time.monotonic() + _PREPARE_SECONDS,
             deadline if deadline is not None else float("inf"),
@@ -260,17 +225,24 @@ class CardBundle:
             if error:
                 raise ValueError(error)
         self._limit_preparation()
+        number = None
         if module:
-            self._context_call("module", source)
+            number = self._module(source)
         elif error := self._js("eval", source).get("error"):
             raise ValueError(error)
-        self._settle()
+        # Lazy editors load here.
+        self._settle(_SETTLE_SECONDS, _SETTLE_JOBS)
         self._limit_preparation()
         listed = self._js("cards", None)["value"]
+        # A module that failed, or never finished, before defining any card
+        # did not load.
+        if number is not None and not listed["tags"]:
+            state, error = self._module_outcome(number)
+            if state != "fulfilled":
+                raise ValueError(error or "the module did not finish loading")
         self.tags: list[str] = listed["tags"]
         self.cards: list[dict[str, Any]] = listed["cards"]
         self._context_call("set_time_limit", _CALL_SECONDS)
-        self._unresponsive: set[str] = set()
         self._prepared: set[str] = set()
         self._editor_unavailable: set[str] = set()
 
@@ -285,7 +257,7 @@ class CardBundle:
             if error := answer.get("error"):
                 raise ValueError(error)
             if answer.get("value"):
-                self._settle()
+                self._settle(_SETTLE_SECONDS, _SETTLE_JOBS)
         finally:
             self._context_call("set_time_limit", _CALL_SECONDS)
         self._prepared.add(tag)
@@ -301,77 +273,18 @@ class CardBundle:
             self._editor_unavailable.add(tag)
             return False
 
-    def close(self) -> None:
-        """Dispose native objects on their creating thread before releasing capacity."""
-        self.engine._threadpool.submit(self._dispose).result()
-        self.engine._threadpool.shutdown(wait=True)
-
-    def _dispose(self) -> None:
-        del self.engine._f
-        del self.engine._context
-
-    def _js(self, *args: Any) -> Any:
-        # run_gc=False skips Context.gc() (gc.collect() and JS_RunGC() under the GIL) (#2744).
-        return self.engine(*args, run_gc=False)
-
-    def _context_call(self, method: str, *args: Any) -> Any:
-        # The tested quickjs-ng wrapper dispatches Function calls, but its context methods
-        # run on the caller. Use the SAME executor that created its runtime.
-        target = self.engine._context if method == "module" else self.engine
-        return self.engine._threadpool.submit(getattr(target, method), *args).result()
-
     def _limit_preparation(self) -> None:
         remaining = self._prepare_deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Custom card preparation exceeded its budget")
         self._context_call("set_time_limit", min(_CALL_SECONDS, remaining))
 
-    def _settle(self) -> None:
-        """Run the bundle's queued promises and timers (lazy editors load here)."""
-        deadline = time.monotonic() + _SETTLE_SECONDS
-        jobs = 0
-        while jobs < _SETTLE_JOBS and time.monotonic() < deadline:
-            self._limit_preparation()
-            if self._context_call("execute_pending_job"):
-                jobs += 1
-            elif not self._js("pump", None).get("value"):
-                return
+    def _settle_step(self) -> None:
+        self._limit_preparation()
 
     @property
     def memory(self) -> int:
         return int(self._context_call("memory").get("memory_used_size", 0))
-
-    def check(self, tag: str, config: dict[str, Any]) -> list[dict[str, str]]:
-        """The card's own objections; none (from then on) once it times out."""
-        if tag in self._unresponsive:
-            return []
-        try:
-            answer = self._js("check", {"tag": tag, "config": config, "source": "card"})
-        except Exception:
-            _LOGGER.debug("Custom card %s did not answer", tag, exc_info=True)
-            self._unresponsive.add(tag)
-            return []
-        problems = list(answer.get("value") or [])
-        if self._editor_ready(tag):
-            try:
-                self._context_call("set_time_limit", _EDITOR_SECONDS)
-                answer = self._js(
-                    "check", {"tag": tag, "config": config, "source": "editor"}
-                )
-                seen = {problem["message"] for problem in problems}
-                problems.extend(
-                    problem
-                    for problem in answer.get("value") or []
-                    if problem["message"] not in seen
-                )
-            except Exception:
-                _LOGGER.debug(
-                    "Custom card editor %s did not answer", tag, exc_info=True
-                )
-                self._editor_unavailable.add(tag)
-            finally:
-                self._context_call("set_time_limit", _CALL_SECONDS)
-        return problems
 
     def form(self, tag: str) -> list[Any] | None:
         if not self._editor_ready(tag):
@@ -385,13 +298,27 @@ class CardBundle:
         return form if isinstance(form, list) else None
 
 
+@dataclass(frozen=True)
+class PageCheck:
+    """A dashboard's cards as checked on the dashboard page."""
+
+    cards: list[CardCheck]
+    # Resources that did not run on the page (or cannot run there), with why:
+    # a custom card they would define is not called missing.
+    not_loaded: dict[str, str]
+    headings: EditorHeadings
+
+
 class CustomCards:
-    """The custom cards the dashboard resources register, by element tag."""
+    """The dashboard resources: each in its own sandbox, which describes the
+    custom cards it registers by element tag, and all of them on the dashboard
+    page (``card_page``), which checks a saved dashboard's cards."""
 
     def __init__(self, dom: str) -> None:
         self._dom = dom
         self._bundles: dict[Path, tuple[float, CardBundle | None]] = {}
         self._modules: set[Path] = set()
+        self._extras: set[Path] = set()
         self._capacity_skipped: set[Path] = set()
         self._budget_deferred: set[Path] = set()
         self._lock = threading.Lock()
@@ -399,13 +326,30 @@ class CustomCards:
         self._card_types: list[dict[str, Any]] = []
         self._skipped: dict[Path, str] = {}
         self._status: dict[str, Any] = {"state": "ready", "resources": []}
+        self._files: list[Path] = []
+        self._unsupported: list[dict[str, str]] = []
+        self._page: CardPage | None = None
+        self._page_key: tuple[Any, ...] | None = None
 
-    def refresh(self, files: list[Path], modules: set[Path] | None = None) -> None:
-        """Load new or changed resource files; drop removed ones."""
+    def refresh(
+        self,
+        files: list[Path],
+        modules: set[Path] | None = None,
+        unsupported: list[dict[str, str]] | None = None,
+        extras: set[Path] | None = None,
+    ) -> None:
+        """Load new or changed resource files; drop removed ones.
+
+        ``unsupported``: the resources no file can be read for (``resource``,
+        ``reason``). ``extras``: the files only the frontend's extra modules
+        name; a dashboard resource takes a describe sandbox from them."""
         # Readers retain a runtime until their native call finishes. Replacement
         # must wait, then dispose it before its heap reservation can be reused.
         with self._lock:
             self._refresh_deadline = time.monotonic() + _REFRESH_SECONDS
+            self._files = list(files)
+            self._extras = set(extras or ())
+            self._unsupported = list(unsupported or [])
             try:
                 self._refresh(files, modules)
             finally:
@@ -417,12 +361,16 @@ class CustomCards:
                     if isinstance(card.get("type"), str)
                 ]
                 self._refresh_deadline = None
-                self._status = {
-                    "state": "partial" if self._skipped else "ready",
-                    "resources": [
+                resources = [
+                    *(
                         {"resource": str(p), "reason": reason}
                         for p, reason in self._skipped.items()
-                    ],
+                    ),
+                    *self._unsupported,
+                ]
+                self._status = {
+                    "state": "partial" if resources else "ready",
+                    "resources": resources,
                 }
 
     def _drop(self, path: Path) -> None:
@@ -488,6 +436,16 @@ class CustomCards:
             self._skipped[path] = "source size limit"
             _LOGGER.debug("Custom card bundle %s skipped: source size cap", path)
             return None
+        if reserved + BUNDLE_MEMORY > TOTAL_MEMORY and path not in self._extras:
+            # The describe sandboxes are for the dashboard's own card files: a
+            # dashboard resource takes the sandbox of an extra module.
+            for extra in self._extras:
+                if self._bundles.get(extra, (0.0, None))[1] is not None:
+                    self._drop(extra)
+                    self._capacity_skipped.add(extra)
+                    self._skipped[extra] = "memory limit"
+                    reserved -= BUNDLE_MEMORY
+                    break
         if reserved + BUNDLE_MEMORY > TOTAL_MEMORY:
             self._capacity_skipped.add(path)
             self._skipped[path] = "memory limit"
@@ -518,11 +476,68 @@ class CustomCards:
                 return bundle
         return None
 
-    def check(self, tag: str, config: dict[str, Any]) -> list[dict[str, str]] | None:
-        """Problems the card reports, or ``None`` when no loaded bundle defines it."""
+    def check_cards(
+        self,
+        build: FrontendBuild,
+        config: dict[str, Any],
+        cards: list[CardToCheck],
+        seconds: float,
+        clock: Callable[[], float] = time.monotonic,
+        deadline: float | None = None,
+        states: dict[str, Any] | None = None,
+    ) -> PageCheck:
+        """Each card as the frontend creates and edits it on the dashboard page
+        (``CardPage.check``, which ``states`` is for), with the resources that
+        did not run there.
+
+        A save stops waiting at ``deadline`` (by ``clock``): one whose turn at
+        the page comes after it builds and checks nothing, so saves that gave
+        up do not keep the page from the next one."""
+        from .card_page import CardPage
+
+        types = {
+            t
+            for c, _ in cards
+            if isinstance(t := c.get("type"), str) and not t.startswith("custom:")
+        }
         with self._lock:
-            bundle = self._owner(tag)
-            return None if bundle is None else bundle.check(tag, config)
+            if deadline is not None and clock() >= deadline:
+                raise TimeoutError("the save stopped waiting for the dashboard page")
+            key = tuple((p, _mtime(p), p in self._modules) for p in self._files)
+            same = (
+                self._page is not None
+                and self._page.build is build
+                and self._page_key == key
+            )
+            if self._page is None or not same or not types <= self._page.types:
+                # A page loads built-in card types before any resource runs:
+                # one a dashboard newly uses needs a new page.
+                if same and self._page is not None:
+                    types |= self._page.types
+                self._close_page()
+                self._page = CardPage(
+                    build,
+                    self._dom,
+                    [(p, p in self._modules) for p in self._files],
+                    frozenset(types),
+                )
+                self._page_key = key
+            results = self._page.check(config, cards, seconds, clock, states)
+            not_loaded = {str(p): r for p, r in self._page.skipped.items()}
+            not_loaded.update({r["resource"]: r["reason"] for r in self._unsupported})
+            return PageCheck(results, not_loaded, self._page.headings)
+
+    def close(self) -> None:
+        """Dispose every sandbox and the page."""
+        with self._lock:
+            for path in list(self._bundles):
+                self._drop(path)
+            self._close_page()
+
+    def _close_page(self) -> None:
+        if self._page is not None:
+            self._page.close()
+            self._page = None
 
     def card_types(self) -> list[dict[str, Any]]:
         # Called on HA's event loop: use published metadata without waiting for
@@ -557,7 +572,6 @@ class CustomCards:
             return result
 
 
-_dom_failed_at: float | None = None
 _custom: CustomCards | None = None
 _REFRESH_LOCK = asyncio.Lock()
 _refresh_task: asyncio.Task[CustomCards | None] | None = None
@@ -566,14 +580,12 @@ _resource_error: str | None = None
 
 def reset_custom_cards_state() -> None:
     """Clear the process cache between isolated component lifecycles."""
-    global _custom, _refresh_task, _dom_failed_at, _resource_error
+    global _custom, _refresh_task, _resource_error
+    if _custom is not None:
+        _custom.close()
     _custom = None
     _refresh_task = None
-    _dom_failed_at = None
     _resource_error = None
-
-
-_unsupported_resources: list[dict[str, str]] = []
 
 
 def custom_load_status(custom: CustomCards | None) -> dict[str, Any]:
@@ -590,81 +602,64 @@ def custom_load_status(custom: CustomCards | None) -> dict[str, Any]:
 
 
 async def _async_dom(hass: HomeAssistant) -> str | None:
-    global _dom_failed_at
-    if (
-        _dom_failed_at is not None
-        and time.monotonic() - _dom_failed_at < _RETRY_AFTER_S
-    ):
-        return None
-    cache = Path(
-        hass.config.path(".storage", "ha_mcp_tools", f"linkedom-{LINKEDOM_VERSION}.js")
-    )
+    """The bundled core-js and linkedom, read off the event loop; ``None``
+    when the bundle lacks them."""
     try:
-        if await hass.async_add_executor_job(cache.is_file):
-            dom: str = await hass.async_add_executor_job(cache.read_text, "utf-8")
-            return dom
-        from aiohttp import ClientTimeout
-        from homeassistant.helpers.aiohttp_client import async_get_clientsession
-
-        async with async_get_clientsession(hass).get(
-            LINKEDOM_URL, timeout=ClientTimeout(total=30)
-        ) as resp:
-            resp.raise_for_status()
-            tarball = bytearray()
-            async for chunk in resp.content.iter_chunked(64 * 1024):
-                if len(tarball) + len(chunk) > _MAX_DOM_DOWNLOAD_BYTES:
-                    raise ValueError("linkedom download exceeded its size limit")
-                tarball.extend(chunk)
-        dom = await hass.async_add_executor_job(dom_script, bytes(tarball))
-        await hass.async_add_executor_job(_write_cache, cache, dom)
-    except Exception:
-        _LOGGER.warning(
-            "Custom card checks are unavailable: linkedom could not be loaded",
-            exc_info=True,
-        )
-        _dom_failed_at = time.monotonic()
+        dom: str = await hass.async_add_executor_job(page_scripts.read_bundled)
+    except OSError:
+        _LOGGER.debug("The component bundle lacks a page script", exc_info=True)
         return None
     return dom
 
 
-def _write_cache(cache: Path, dom: str) -> None:
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    partial = cache.with_suffix(".tmp")
-    partial.write_text(dom, encoding="utf-8")
-    partial.replace(cache)
+async def _async_resource_files(
+    hass: HomeAssistant,
+) -> tuple[dict[Path, bool], list[dict[str, str]], set[Path]]:
+    """The files of the frontend's extra modules (``extra_module_url``, which
+    the browser loads first) and of the dashboard resources, with whether each
+    is a module; the resources no file is read for; and which of the files
+    only the extra modules name."""
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
-
-async def _async_resource_files(hass: HomeAssistant) -> dict[Path, bool]:
     from .websocket_api.dashboards import _lovelace_container
 
+    extra = hass.data.get(DATA_EXTRA_MODULE_URL)
+    items: list[dict[str, Any]] = [
+        {"type": "module", "url": url, "extra": True}
+        for url in sorted(extra.urls if extra else [])
+    ]
     resources = getattr(_lovelace_container(hass), "resources", None)
-    if resources is None:
-        _unsupported_resources.clear()
-        return {}
-    await resources.async_get_info()  # loads a storage collection on first use
-    items = resources.async_items()
-    files: dict[Path, bool] = await hass.async_add_executor_job(
-        _resource_files, Path(hass.config.config_dir), list(items or [])
+    if resources is not None:
+        await resources.async_get_info()  # loads a storage collection on first use
+        items.extend(resources.async_items() or [])
+    found: tuple[dict[Path, bool], list[dict[str, str]], set[Path]]
+    found = await hass.async_add_executor_job(
+        _resource_files, Path(hass.config.config_dir), items
     )
-    return files
+    return found
 
 
-def _resource_files(config_dir: Path, items: list[dict[str, Any]]) -> dict[Path, bool]:
+def _resource_files(
+    config_dir: Path, items: list[dict[str, Any]]
+) -> tuple[dict[Path, bool], list[dict[str, str]], set[Path]]:
     """Resolve paths off the event loop, including symlink/filesystem checks."""
-    files = {}
-    _unsupported_resources.clear()
-    for item in items or []:
+    files: dict[Path, bool] = {}
+    unsupported: list[dict[str, str]] = []
+    extras: set[Path] = set()
+    for item in items:
         if item.get("type") in ("module", "js") and isinstance(item.get("url"), str):
             if (path := resource_path(config_dir, item["url"])) is not None:
-                files[path] = item["type"] == "module"
+                files.setdefault(path, item["type"] == "module")
+                # A file the dashboard's resources name too is a resource.
+                (extras.add if item.get("extra") else extras.discard)(path)
             else:
-                _unsupported_resources.append(
+                unsupported.append(
                     {
                         "resource": item["url"],
                         "reason": "only local JavaScript resources can be inspected",
                     }
                 )
-    return files
+    return files, unsupported, extras
 
 
 async def async_get_custom_cards(
@@ -689,27 +684,24 @@ async def async_refresh_custom_cards(hass: HomeAssistant) -> CustomCards | None:
     global _custom, _resource_error
     async with _REFRESH_LOCK:
         try:
-            files = await _async_resource_files(hass)
+            files, unsupported, extras = await _async_resource_files(hass)
             _resource_error = None
-            if _custom is None or (files and not _custom._dom):
-                dom = await _async_dom(hass) if files else ""
+            if _custom is None:
+                dom = await _async_dom(hass)
                 if dom is None:
-                    _resource_error = "linkedom could not be downloaded or loaded"
+                    _resource_error = (
+                        "the component bundle lacks its page scripts "
+                        "(bundle/core-js.js, bundle/linkedom.js)"
+                    )
                     return _custom
                 _custom = CustomCards(dom)
             await hass.async_add_executor_job(
                 _custom.refresh,
                 list(files),
                 {path for path, module in files.items() if module},
+                unsupported,
+                extras,
             )
-            if _unsupported_resources:
-                _custom._status = {
-                    "state": "partial",
-                    "resources": [
-                        *_custom.status()["resources"],
-                        *_unsupported_resources,
-                    ],
-                }
         except Exception:
             _resource_error = "dashboard resources could not be inspected"
             _LOGGER.debug("Custom cards are unavailable", exc_info=True)

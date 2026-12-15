@@ -145,19 +145,31 @@ async def test_saved_card_problems_come_back_as_warnings(mcp_client):
         warnings = "\n".join(result.get("warnings", []))
         if not component_surface_available():
             assert "card option" not in warnings, warnings
-            assert "editor schema advisory" not in warnings, warnings
+            assert "Visual editor not supported" not in warnings, warnings
             return
         assert "views[0].cards[0]" not in warnings, warnings
-        assert "'colour' is not listed in the tile editor schema" in warnings
-        assert "views[0].cards[2]: unknown card type 'no-such-card'" in warnings
+        assert (
+            "views[0].cards[1] (tile): Visual editor not supported: "
+            "Key 'colour' is not expected" in warnings
+        ), warnings
+        assert (
+            "views[0].cards[2] (no-such-card): Unknown type encountered: no-such-card"
+            in warnings
+        )
         assert any(
             "views[0].cards[3].cards[0] (button):" in warning and "'entitty'" in warning
             for warning in result["warnings"]
         )
-        assert "views[1].header.card: unknown card type 'no-such-header'" in warnings
-        assert "no-such-field-card" in warnings
-        assert "no-such-state-card" in warnings
-        assert "no card type configured" not in warnings  # Field wrappers are metadata.
+        assert (
+            "views[1].header.card (no-such-header): "
+            "Unknown type encountered: no-such-header" in warnings
+        )
+        # No resource defines these custom cards; the frontend says so, and
+        # looks up the type of each child they fill in.
+        assert "Custom element doesn't exist: button-card." in warnings
+        assert "Unknown type: no-such-field-card" in warnings
+        assert "Unknown type: no-such-state-card" in warnings
+        assert "No card type configured" not in warnings  # Field wrappers are metadata.
         assert "cards[4].card" not in warnings  # A template is not the final config.
     finally:
         await safe_call_tool(
@@ -185,8 +197,8 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
         {"url": "/local/e2e-custom-card.js", "resource_type": "module"},
     )
     try:
-        # No preseeded DOM cache: wait for the user's first-use download,
-        # integrity verification and resource loading to complete.
+        # linkedom ships in the component's bundle: wait for the first-use
+        # resource loading to complete.
         await wait_for_tool_result(
             mcp_client,
             "ha_config_get_dashboard",
@@ -248,13 +260,11 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
             "e2e-custom-card needs an entity" in warnings
         ), warnings
         assert "views[0].cards[1]" not in warnings, warnings
+        # The card takes ``disabled``; its visual editor does not.
         assert (
-            "views[0].cards[2] (custom:e2e-custom-card): editor schema advisory"
-            in warnings
-        )
-        assert (
-            "'disabled' is not listed in the e2e-custom-card editor schema" in warnings
-        )
+            "views[0].cards[2] (custom:e2e-custom-card): Visual editor not "
+            "supported: At path: disabled" in warnings
+        ), warnings
         for index in (3, 4):
             assert any(
                 f"views[0].cards[{index}]" in warning
@@ -297,7 +307,9 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
             )
             warnings = result.get("warnings", [])
             assert sum("'colour'" in warning for warning in warnings) == tile_count
-            assert any("unknown card type 'tyle'" in warning for warning in warnings)
+            assert any(
+                "Unknown type encountered: tyle" in warning for warning in warnings
+            )
             if tile_count == 1:
                 notices = [warning for warning in warnings if "inconclusive" in warning]
                 assert len(notices) == 1
@@ -306,7 +318,7 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                     (
                         int(warning.split()[0])
                         for warning in warnings
-                        if "custom cards not checked (time budget)" in warning
+                        if "cards not checked (time budget)" in warning
                     ),
                     0,
                 )
@@ -445,8 +457,8 @@ async def test_common_card_coverage_tracks_the_installed_frontend(
             },
         )
         assert any(
-            f"'e2e_unknown_option' is not listed in the {card_type} editor schema"
-            in warning
+            f"({card_type}): Visual editor not supported: "
+            "Key 'e2e_unknown_option' is not expected" in warning
             for warning in saved.get("warnings", [])
         ), saved
     finally:
@@ -622,6 +634,11 @@ async def test_editor_advice_does_not_claim_valid_runtime_options_are_invalid(
                             "confirmation": {"exemptions": [{"user": "test"}]},
                         },
                     },
+                    # Its editor reads the entity's state when it takes a config.
+                    {
+                        "type": "weather-forecast",
+                        "entity": "weather.demo_weather_south",
+                    },
                 ],
             }
         ]
@@ -637,7 +654,7 @@ async def test_editor_advice_does_not_claim_valid_runtime_options_are_invalid(
             },
         )
         assert all(
-            "editor schema advisory; runtime support may differ" in warning
+            "Visual editor not supported" in warning
             for warning in saved.get("warnings", [])
         ), saved
         readback = await mcp.call_tool_success(
