@@ -1,21 +1,12 @@
 """Native context lookups for trace debugging."""
 
-import logging
 from dataclasses import dataclass
 from typing import Any, Literal, NoReturn, cast
 
-from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
-from .component_api import (
-    component_failed,
-    component_supports,
-    get_component_caps,
-    invalidate_caps,
-)
+from .component_api import ask_component, component_failed, get_component_caps
 from .helpers import raise_core_refusal, raise_tool_error
-
-logger = logging.getLogger(__name__)
 
 TRACE_CONTEXT_COMMAND = "ha_mcp_tools/trace_context"
 TRACE_CONTEXT_CAPABILITY = "trace_context"
@@ -60,50 +51,22 @@ async def _component_context(
     uses Core's own ``trace/contexts`` lookup. A reply with no match is
     authoritative: the component scanned every stored trace in process.
     """
-    if not component_supports(
-        await get_component_caps(client), TRACE_CONTEXT_CAPABILITY
-    ):
-        return None
-    message: dict[str, Any] = {
-        "type": TRACE_CONTEXT_COMMAND,
-        "context_id": context_id,
-    }
+    message = {"context_id": context_id}
     if domain is not None:
         message["domain"] = domain
     if item_id is not None:
         message["item_id"] = item_id
-    try:
-        result = await client.send_websocket_message(message)
-    except HomeAssistantConnectionError as err:
-        logger.warning("%s got no answer: %s", TRACE_CONTEXT_COMMAND, err)
-        component_failed(TRACE_CONTEXT_COMMAND, f"no answer: {err}", err)
+    payload = await ask_component(client, TRACE_CONTEXT_CAPABILITY, **message)
+    if payload is None or payload.get("available") is False:
         return None
-    if not result.get("success"):
-        if result.get("error_code") == "unknown_command":
-            logger.debug("%s is not registered", TRACE_CONTEXT_COMMAND)
-            invalidate_caps(client)
-        else:
-            logger.warning("%s failed: %s", TRACE_CONTEXT_COMMAND, result.get("error"))
-        component_failed(
-            TRACE_CONTEXT_COMMAND, f"refused: {result.get('error')}", result
-        )
-        return None
-    payload = result.get("result")
     parsed = _component_payload(payload)
-    if parsed is None and not (
-        isinstance(payload, dict) and payload.get("available") is False
-    ):
+    if parsed is None:
         component_failed(TRACE_CONTEXT_COMMAND, "malformed reply")
     return parsed
 
 
-def _component_payload(payload: Any) -> _ComponentContext | None:
-    """Parse one component trace-context reply; None means use Core's lookup."""
-    if not isinstance(payload, dict):
-        return None
-    if payload.get("available") is False:
-        # Core's trace store is not set up; Core's own lookup reports that.
-        return None
+def _component_payload(payload: dict[str, Any]) -> _ComponentContext | None:
+    """Parse an answer from Core's trace store."""
     scanned = payload.get("scanned")
     scanned_count = scanned if isinstance(scanned, int) and scanned >= 0 else 0
     kind = payload.get("match")
@@ -207,7 +170,13 @@ async def _core_context_trace(
     contexts = result.get("result")
     entry = contexts.get(context_id) if isinstance(contexts, dict) else None
     if not isinstance(entry, dict) or not entry.get("run_id"):
-        _raise_context_not_found(context_id, domain, item_id, 0)
+        _raise_context_not_found(
+            context_id,
+            domain,
+            item_id,
+            0,
+            installed=await get_component_caps(client) is not None,
+        )
     return ContextTraceMatch(
         run_id=str(entry["run_id"]),
         match="trace",
@@ -268,7 +237,12 @@ async def _core_global_context(
         or not isinstance(entry.get("domain"), str)
         or not isinstance(entry.get("item_id"), str)
     ):
-        _raise_global_context_not_found(context_id, 0, domain)
+        _raise_global_context_not_found(
+            context_id,
+            0,
+            domain,
+            installed=await get_component_caps(client) is not None,
+        )
     run_id = str(entry["run_id"])
     entry_domain = entry["domain"]
     entry_item_id = entry["item_id"]
@@ -303,6 +277,7 @@ def _raise_global_context_not_found(
     domain: Literal["automation", "script"] | None = None,
     *,
     component_checked: bool = False,
+    installed: bool = False,
 ) -> NoReturn:
     """Raise the structured not-found for an unresolvable global context id."""
     if component_checked:
@@ -310,6 +285,10 @@ def _raise_global_context_not_found(
         suggestions = [
             f"The ha_mcp_tools component checked {checked_scope} in its trace store and found no match",
             "Verify the context id is the one you copied from the run",
+        ]
+    elif installed:
+        suggestions = [
+            "Pass the run's own context id. Core has no matching trace in its store."
         ]
     else:
         suggestions = [
@@ -336,6 +315,7 @@ def _raise_context_not_found(
     scanned: int,
     *,
     component_checked: bool = False,
+    installed: bool = False,
 ) -> NoReturn:
     """Raise the structured not-found for an unresolvable context id."""
     if component_checked:
@@ -344,6 +324,10 @@ def _raise_context_not_found(
             f"The ha_mcp_tools component checked {checked_scope} under those selectors and found no match",
             "Verify the context id is the one you copied from the run",
             "Use ha_get_automation_traces(entity_id=...) without context_id to list recent traces",
+        ]
+    elif installed:
+        suggestions = [
+            "Pass the run's own context id. Core has no matching trace in its store."
         ]
     else:
         suggestions = [

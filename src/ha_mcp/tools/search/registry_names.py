@@ -6,8 +6,8 @@ from ...client.exceptions import HomeAssistantConnectionError
 from ...errors import ErrorCode, create_error_response, create_validation_error
 from ...visibility.resolver import visibility_state_and_wire
 from ..component_advice import component_unusable_warning
-from ..component_api import ask_component, component_failed, get_component_caps
-from ..helpers import raise_tool_error
+from ..component_api import ask_component, get_component_caps
+from ..helpers import exception_to_structured_error, raise_tool_error
 
 
 async def search_registry_names(
@@ -31,18 +31,18 @@ async def search_registry_names(
             offset=offset,
             include_disabled=include_disabled,
         )
-    except HomeAssistantConnectionError as exc:
-        component_failed("ha_mcp_tools/registry_name_search", repr(exc), exc)
-        reply = None
-    if reply is None:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.COMPONENT_NOT_INSTALLED,
-                component_unusable_warning(
-                    await get_component_caps(client), "registry names were not searched"
-                ),
+        if reply is None:
+            caps = await get_component_caps(client)
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.COMPONENT_NOT_INSTALLED,
+                    component_unusable_warning(
+                        caps, "registry names were not searched"
+                    ),
+                )
             )
-        )
+    except HomeAssistantConnectionError as exc:
+        exception_to_structured_error(exc)
     if "invalid_type" in reply:
         raise_tool_error(
             create_validation_error(

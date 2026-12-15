@@ -320,14 +320,13 @@ jobs:
         # publishes this commit, as publish-dev.yml does for master.
         if: env.CHANNEL == 'dev'
         env:
-          VER: ${{ steps.release.outputs.version }}
           PIN: ${{ steps.release.outputs.pin }}
           DIST: ${{ steps.release.outputs.dist }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           python3 scripts/stamp_component_version.py \
             --component-dir /tmp/mirror/custom_components/ha_mcp_tools \
-            --version "$VER" --pin "$PIN" --dist "$DIST"
+            --version "$PIN" --pin "$PIN" --dist "$DIST"
           cd /tmp/mirror
           git commit -qam "Component snapshot from ${GITHUB_REPOSITORY}@${SOURCE_SHA} (dev ${PIN})"
 

@@ -5,8 +5,7 @@ or ``get_entries`` (a list). When the component advertises ``entity_enrich``
 (with ``device_registry_child_semantics``), one ``ha_mcp_tools/entity_enrich``
 frame adds what Core's record lacks: the area, floor and label NAMES beside the
 ids it carries, the composed name and ``has_entity_name``. Without it the record
-comes back as Core sends it, with no enrichment keys and a warning to install or
-update the component.
+comes back as Core sends it, with no enrichment keys and a warning.
 Registries are Core's own.
 """
 

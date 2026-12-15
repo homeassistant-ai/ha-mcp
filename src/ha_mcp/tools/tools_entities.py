@@ -26,6 +26,8 @@ from ..errors import (
 from ..utils.registry_update_lock import registry_update_locks
 from .auto_backup import back_up_entities, with_auto_backup
 from .coercion import JSON_STRING_COERCION
+from .component_advice import component_unasked_warning
+from .component_api import ComponentDiscoveryError
 from .config_helpers.registry import (
     registry_refusal_hints,
     validate_registry_write_ids,
@@ -1594,12 +1596,18 @@ class EntityTools:
     async def _enrich_entries(self, entity_entries: list[dict[str, Any]]) -> str | None:
         """Add the component's entity_enrich fields to the found entries.
 
-        Returns a warning whenever the entries come without them: no component
-        answered (install it), its command failed, or it could not be asked.
+        Returns a warning when the entries come without them: no component
+        answered or it could not be asked, or, with ``legacy_component_fallback``
+        on, it is outdated or failed its command, which raises otherwise.
         """
-        enriched, warning = await read_enrichment(
-            self._client, [e["entity_id"] for e in entity_entries], _WITHOUT_ENRICHMENT
-        )
+        try:
+            enriched, warning = await read_enrichment(
+                self._client,
+                [e["entity_id"] for e in entity_entries],
+                _WITHOUT_ENRICHMENT,
+            )
+        except ComponentDiscoveryError as exc:
+            return component_unasked_warning(exc, _WITHOUT_ENRICHMENT)
         for entry in entity_entries:
             _merge_entity_enrichment(entry, enriched.get(entry["entity_id"]))
         return warning

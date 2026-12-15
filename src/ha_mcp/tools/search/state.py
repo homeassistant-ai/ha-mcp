@@ -16,7 +16,7 @@ from ...client.rest_client import (
 )
 from ...client.websocket_client import get_websocket_client
 from ...errors import create_validation_error
-from ..component_advice import REST_LAST_REPORTED_WARNING
+from ..component_advice import rest_last_reported_warning
 from ..component_api import (
     component_failed,
     component_supports,
@@ -196,7 +196,9 @@ class StateMixin(SearchToolsBase):
             if attr_warn:
                 wrapped.setdefault("warnings", []).append(attr_warn)
             if not live and "last_reported" in (entity_record or {}):
-                wrapped.setdefault("warnings", []).append(REST_LAST_REPORTED_WARNING)
+                wrapped.setdefault("warnings", []).append(
+                    rest_last_reported_warning(self._client)
+                )
             return wrapped
         except ToolError:
             raise
@@ -259,7 +261,7 @@ class StateMixin(SearchToolsBase):
                 unique_ids, results, parsed_fields, parsed_attribute_keys
             )
             if not live and any("last_reported" in (s or {}) for s in states.values()):
-                attr_warns.append(REST_LAST_REPORTED_WARNING)
+                attr_warns.append(rest_last_reported_warning(self._client))
             response = _build_bulk_states_response(
                 states, errors, attr_warns, attribute_keys_no_effect
             )

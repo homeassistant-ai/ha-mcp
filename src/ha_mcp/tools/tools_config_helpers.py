@@ -17,6 +17,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
@@ -24,6 +25,7 @@ from ..strict_bps import BestPracticeKeyParam
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -258,11 +260,6 @@ class HelperConfigTools:
             # the capability: one WS round-trip that joins the entity registry, so
             # each record carries the current entity_id + display name (the #1794
             # stale-id fix, shipped additively) instead of only the storage id.
-            # Fall back cleanly for storage types when the component is absent,
-            # downlevel, or errors — the taxonomy lives in
-            # ``_list_helpers_via_component``.
-            # Inside the ``try`` so an error the fallback re-raises reaches the
-            # structured-error handler below.
             caps = await get_component_caps(self._client)
             if component_supports(caps, "helpers_list"):
                 component_response = await self._list_helpers_via_component(
@@ -297,93 +294,46 @@ class HelperConfigTools:
     async def _list_helpers_via_component(
         self, helper_type: str, *, is_flow: bool
     ) -> dict[str, Any] | None:
-        """Serve ha_config_list_helpers from the component; ``None`` ⇒ legacy.
-
-        Error taxonomy (component_api design § 4), with a flow-helper override
-        (a flow type has no legacy path, so any component failure is fatal):
-
-        - ``unknown_command`` (the cached positive caps went stale after a
-          component downgrade): invalidate the caps. For a storage type, return
-          ``None`` so the caller falls through to the byte-identical legacy
-          body, **silently**. For a flow type, raise the component-required
-          error.
-        - any other ``HomeAssistantCommandError`` (a component handler bug) or a
-          ``HomeAssistantCommandTimeout`` (the component WS list timed out):
-          for a storage type, serve the correct result from the legacy WS list,
-          append a ``warnings[]`` entry, and ``log.warning``. For a flow type,
-          raise the component-required error — no legacy fallback exists.
-        - ``HomeAssistantConnectionError`` (pooled-WS drop or a failed (re)connect
-          in ``get_websocket_client()``) or ``HomeAssistantAuthError`` (token rejected):
-          for a storage type, the legacy ``{helper_type}/list`` body is attempted,
-          with a ``warnings[]`` entry + ``log.warning``. It rides the
-          ``send_websocket_message`` bridge over the SAME pooled connection
-          (``WebSocketManager`` keys one client per url/token/verify_ssl), so it
-          recovers a component-side fault but not a dead socket — there the bridge
-          raises in turn (#1947) and the failure surfaces instead of being served
-          as a short list. For a flow type — which has no legacy body — the
-          transport failure re-raises to the tool's structured-error handler.
-
-        On a successful response the type must also be in the component's
-        ``covered_types`` (see :func:`_component_covers`): a type the response
-        could not authoritatively enumerate (``tag``, or any type on an older
-        component with no ``covered_types``) is handled like a component miss —
-        storage falls back to legacy silently, flow raises.
-        """
+        """Read one type, keeping a command refusal distinct from absent coverage."""
         try:
             raw = await self._send_component_helpers_list(helper_type, is_flow=is_flow)
-        except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
-            unknown = is_unknown_command(exc)
-            if unknown:
+        except (
+            HomeAssistantCommandError,
+            HomeAssistantCommandTimeout,
+            HomeAssistantConnectionError,
+        ) as exc:
+            if is_unknown_command(exc):
                 invalidate_caps(self._client)
-            if is_flow:
-                logger.warning(
-                    "ha_mcp_tools/helpers_list failed for flow type %r: %r",
-                    helper_type,
-                    exc,
-                )
-                _raise_flow_requires_component(helper_type)
-            if unknown:
+            component_failed(
+                "ha_mcp_tools/helpers_list",
+                str(exc),
+                exc,
+                context={"helper_type": helper_type},
+            )
+            if is_flow or is_unknown_command(exc):
                 return None
             legacy = await self._legacy_helper_list(helper_type)
             legacy.setdefault("warnings", []).append(
-                f"component helpers_list path failed ({exc}); served via legacy path"
-            )
-            logger.warning(
-                "ha_mcp_tools/helpers_list failed; fell back to legacy: %r", exc
+                f"helpers_list: {exc}. Results served via legacy path."
             )
             return legacy
-        except Exception as exc:
-            # Transport/establishment failure — a pooled-WS drop or a failed
-            # (re)connect (HomeAssistantConnectionError), a rejected token
-            # (HomeAssistantAuthError) or any other error. A storage type still
-            # attempts the legacy
-            # `{helper_type}/list` body: it rides the same pooled connection, so it
-            # recovers a component-side fault but not a dead socket, where the
-            # bridge raises in turn (#1947). A flow type has NO legacy body, so its
-            # transport failure re-raises to the tool's structured-error handler.
-            if is_flow:
-                raise
-            legacy = await self._legacy_helper_list(helper_type)
-            legacy.setdefault("warnings", []).append(
-                f"component helpers_list connection error ({exc}); "
-                "served via legacy path"
-            )
-            logger.warning(
-                "ha_mcp_tools/helpers_list connection error; fell back to legacy: %r",
-                exc,
-            )
-            return legacy
-        result = raw.get("result") or {}
+        result = raw.get("result")
+        if not isinstance(result, dict) or not isinstance(
+            result.get("covered_types"), list
+        ):
+            component_failed("ha_mcp_tools/helpers_list", "missing covered_types")
+            return None
         if not _component_covers(result, helper_type):
             # The component did not authoritatively enumerate this type (person
-            # and tag, whose <type>/list adds more than the stored items; or an
-            # older component sent no covered_types). Don't trust a partial/empty list: storage
-            # types fall back to the legacy path silently; a flow type raises,
-            # naming the failed loader read when the component reports one, else
-            # the component-required error, rather than emptying out.
+            # and tag, whose <type>/list adds more than the stored items). Don't
+            # trust a partial/empty list: storage types fall back to the legacy
+            # path silently; a flow type raises, naming the failed loader read
+            # when the component reports one, rather than emptying out.
             if is_flow:
                 raise_if_helper_flows_degraded(result, [helper_type])
-                _raise_flow_requires_component(helper_type)
+                component_failed(
+                    "ha_mcp_tools/helpers_list", f"no coverage for {helper_type}"
+                )
             return None
         return _shape_component_helpers_response(helper_type, result)
 
@@ -451,17 +401,7 @@ class HelperConfigTools:
         return response
 
     async def _list_all_helpers(self) -> dict[str, Any]:
-        """Serve ``helper_type="all"``: one merged component listing, or a hard error.
-
-        All-types mode has no legacy equivalent, so it is component-only
-        (mirroring the flow-helper precedent). When the component advertises
-        ``helpers_list`` it serves the merged listing; otherwise — or if the
-        component call fails — this raises COMPONENT_NOT_INSTALLED via
-        :func:`_raise_all_requires_component` rather than returning an empty list.
-        A raw transport failure (e.g. the WS cannot connect right after an HA
-        restart) becomes the structured error the rest of the tool uses — never
-        an unclassified exception.
-        """
+        """All-types listing requires the component's complete inventory."""
         response: dict[str, Any] | None = None
         try:
             caps = await get_component_caps(self._client)
@@ -482,23 +422,22 @@ class HelperConfigTools:
         return response
 
     async def _all_helpers_via_component(self) -> dict[str, Any] | None:
-        """Serve all-types from the component; ``None`` ⇒ raise component-required.
-
-        There is no legacy all-types path, so — unlike single-type storage
-        listing — a failed component command resolves to the same hard error the
-        caller raises (mirroring the flow-helper taxonomy); a listing that misses
-        a helper flow Core lists raises in ``shape_all_helpers_response``.
-        ``unknown_command`` additionally invalidates the now-stale positive caps.
-        """
+        """A refused inventory must never masquerade as a missing integration."""
         try:
             raw = await self._send_component_all_helpers()
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
-            logger.warning("ha_mcp_tools/helpers_list (all) failed: %r", exc)
+            component_failed("ha_mcp_tools/helpers_list", str(exc), exc)
+            return None
+        result = raw.get("result")
+        if not isinstance(result, dict) or not isinstance(
+            result.get("covered_types"), list
+        ):
+            component_failed("ha_mcp_tools/helpers_list", "missing covered_types")
             return None
         return await shape_all_helpers_response(
-            raw.get("result") or {},
+            result,
             self._legacy_helper_list,
             flow_types=await helper_flow_types(self._client, refresh=True),
         )

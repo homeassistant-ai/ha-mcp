@@ -197,15 +197,14 @@ async def test_a_power_sensor_built_from_a_meter_does_not_hide_it(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
-async def test_a_failing_suggestions_command_says_to_update_the_component(
+async def test_a_refused_suggestion_keeps_the_read_and_the_reason(
     recorder_mock: Recorder,
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The component failing its suggestions command keeps the read and tells
-    the user to update the component."""
+    """An unavailable frontend leaves the preferences readable."""
     await _meters(hass, hass_storage)
     monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=None))
 
@@ -215,7 +214,9 @@ async def test_a_failing_suggestions_command_says_to_update_the_component(
 
     assert result["config"]["device_consumption"]
     assert result["energy_suggestions"]["status"] == "unavailable"
-    assert COMPONENT_VIA_MARKETPLACE in result["energy_suggestions"]["reason"]
+    reason = result["energy_suggestions"]["reason"]
+    assert "installed frontend" in reason
+    assert COMPONENT_VIA_MARKETPLACE not in reason
 
 
 @pytest.mark.usefixtures("fresh_card_state")

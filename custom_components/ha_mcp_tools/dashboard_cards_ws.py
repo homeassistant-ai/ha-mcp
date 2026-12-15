@@ -7,6 +7,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from . import card_definitions as cd
+from .custom_cards import custom_load_status
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -33,7 +34,7 @@ async def _describe(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         else None
     )
     card_types = definitions.card_types() + (custom.card_types() if custom else [])
-    status = cd.custom_load_status(custom)
+    status = custom_load_status(custom)
     if card_type is None:
         return {
             "result": {

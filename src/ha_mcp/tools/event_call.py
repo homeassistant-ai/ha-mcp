@@ -30,8 +30,6 @@ from .coercion import JSON_STRING_COERCION
 from .component_api import (
     UNKNOWN_COMMAND_CODE,
     component_failed,
-    component_outdated,
-    component_probe_auth_kind,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -97,8 +95,6 @@ _ADMIN_EVENT_MESSAGE = (
     "Firing events is admin-only in Home Assistant and this token's user is "
     "not an administrator"
 )
-
-_TOKEN_REJECTED_MESSAGE = "Home Assistant rejected the access token"
 
 _AMBIGUOUS_DISPATCH_WARNING = (
     "Home Assistant did not confirm the event. It may have been dispatched; "
@@ -334,20 +330,16 @@ class EventCallMixin:
     ) -> dict[str, Any] | None:
         """Fire through the component bridge when it advertises call_event.
 
-        A command that the component does not know is safe to fall back from:
-        it was refused before dispatch. Other component errors are surfaced,
-        except a connection loss after the send, which returns ``partial``
-        because the event may already have fired.
+        A command the component does not know drops the cached capabilities
+        and is the call's error, as are other component errors, except a
+        connection loss after the send, which returns ``partial`` because the
+        event may already have fired.
         """
-        caps = await get_component_caps(self._client)
-        if component_probe_auth_kind(self._client) == "token":
-            # Every further request with a rejected token adds a 401 toward
-            # Home Assistant's ban.
-            exception_to_structured_error(
-                HomeAssistantAuthError(_TOKEN_REJECTED_MESSAGE),
-                context={"event_type": event_type},
-                suggestions=["Check the Home Assistant token"],
-            )
+        try:
+            caps = await get_component_caps(self._client)
+        except HomeAssistantCommandNotSent as exc:
+            _stop_on_auth(exc, event_type)
+            raise
         if not component_supports(caps, "call_event"):
             return None
         try:
@@ -374,7 +366,7 @@ class EventCallMixin:
         )
         if payload is _UNKNOWN_COMMAND:
             invalidate_caps(self._client)
-            component_outdated(WS_CALL_EVENT)
+            component_failed(WS_CALL_EVENT, "unknown command", raw)
             return None
         fields = event_listener_fields(
             _component_listener_counts(payload, event_type), event_type

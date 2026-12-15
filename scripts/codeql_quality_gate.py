@@ -69,16 +69,6 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
             "task so later calls await the same build, including after a timeout."
         ),
     ),
-    (
-        "py/unused-global-variable",
-        "custom_components/ha_mcp_tools/custom_cards.py",
-        "_dom_failed_at",
-        "",
-        (
-            "Cross-invocation use: a failed download records its time; the next "
-            "_async_dom call reads it to enforce the retry cooldown."
-        ),
-    ),
     *(
         (
             "py/unused-global-variable",

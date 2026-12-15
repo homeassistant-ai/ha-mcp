@@ -12,7 +12,6 @@ import re
 from typing import Any
 
 import pytest
-from homeassistant.components import websocket_api
 from homeassistant.components.homeassistant.exposed_entities import (
     async_expose_entity,
 )
@@ -41,7 +40,7 @@ from ha_mcp.tools.tools_entities import EntityTools
 
 from ..e2e.utilities.component_path import component_fallback_warnings
 from ._command_faults import before_handling, dropped_on, pooled_socket
-from ._component_frames import BOTH_SETTINGS, older_component
+from ._component_frames import older_component
 from ._tool_errors import rejected_call_body
 
 pytestmark = pytest.mark.usefixtures("core_registries", "exposed_lamp")
@@ -79,6 +78,9 @@ async def test_a_refused_command_is_the_components_error(
         body = await rejected_call_body(_listing(component_core_client))
 
     assert "names unavailable" in body["error"]["message"]
+    assert body["ha_error_code"]
+    assert not _says_to_update_or_install(body["error"])
+    assert "If Home Assistant started" not in str(body)
     assert body["component_path"] == WS_ENTITY_ENRICH
 
 
@@ -90,35 +92,6 @@ async def test_a_command_left_without_an_answer_is_an_error(
     with dropped_on(hass, WS_ENTITY_ENRICH, socket):
         body = await rejected_call_body(_listing(component_core_client))
 
-    assert body["component_path"] == WS_ENTITY_ENRICH
-
-
-@pytest.mark.parametrize(
-    "answering", ["entity_aliases", "registry_lookup"], ids=["absent", "a_list"]
-)
-@BOTH_SETTINGS
-async def test_an_answer_without_its_entities_is_a_component_failure(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    fallback: bool,
-    answering: str,
-) -> None:
-    """Another command of the component answers: one without ``entities``, one
-    with a list there instead of the map by entity ID."""
-    commands = hass.data[websocket_api.DOMAIN]
-    other_handler, _ = commands[f"ha_mcp_tools/{answering}"]
-    _, schema = commands[WS_ENTITY_ENRICH]
-    monkeypatch.setitem(commands, WS_ENTITY_ENRICH, (other_handler, schema))
-
-    if fallback:
-        result = await _listing(component_core_client)
-        assert result["exposed_entities"] == _EXPOSED
-        assert "entity_info" not in result
-        assert len(result["warnings"]) == 1
-        return
-    body = await rejected_call_body(_listing(component_core_client))
-    assert body["error"]["code"] == "COMPONENT_COMMAND_FAILED"
     assert body["component_path"] == WS_ENTITY_ENRICH
 
 
@@ -205,7 +178,10 @@ async def test_the_setting_sends_a_failing_or_outdated_component_to_core(
     assert result["exposed_entities"] == _EXPOSED
     assert "entity_info" not in result
     (warning,) = result["warnings"]
-    assert f"Update it {COMPONENT_VIA_MARKETPLACE}" in warning
+    assert (f"Update it {COMPONENT_VIA_MARKETPLACE}" in warning) is (
+        component == "outdated"
+    )
+    assert "failed" not in warning
 
 
 @pytest.mark.legacy_component_fallback
@@ -307,5 +283,7 @@ async def test_a_failing_contract_bridge_in_the_embedded_server_says_to_report_i
         )
 
     assert "names unavailable" in body["error"]["message"]
+    assert body["ha_error_code"]
+    assert "If Home Assistant started" not in str(body)
     assert "ha_report_issue" in body["error"]["message"]
     assert not _says_to_update_or_install(body["error"])

@@ -187,10 +187,10 @@ async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_fai
         (row, _WITHOUT_ENRICHMENT),
         (listing, _WITHOUT_ENTITY_INFO),
     ):
-        assert result["warnings"] == [
-            f"The ha_mcp_tools component is outdated or failed its command, so "
-            f"{without}. Update it " + COMPONENT_VIA_MARKETPLACE
-        ]
+        [warning] = result["warnings"]
+        assert without in warning
+        assert "Update" not in warning
+        assert "outdated" not in warning
 
 
 async def test_a_unique_id_shared_by_two_platforms_enriches_both_rows(

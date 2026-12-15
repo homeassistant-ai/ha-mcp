@@ -14,7 +14,6 @@ import logging
 from typing import Any, NoReturn
 
 from ..backup_manager import _CAPTURE_TRANSIENT_ERRORS, get_backup_manager
-from ..client.rest_client import HomeAssistantConnectionError
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
@@ -154,14 +153,9 @@ async def _check_save_compatible(
     failing component is the tool's error (``component_failed``), raised
     before the save; with ``legacy_component_fallback`` on it counts as none.
     """
-    try:
-        verdict = await ask_component(
-            client, "blueprint_validate", domain=domain, yaml=yaml_text
-        )
-    except HomeAssistantConnectionError as exc:
-        # The component's failure; no component only under the fallback setting.
-        component_failed("ha_mcp_tools/blueprint_validate", repr(exc), exc)
-        verdict = None
+    verdict = await ask_component(
+        client, "blueprint_validate", domain=domain, yaml=yaml_text
+    )
     # ``validation_errors`` is a list of errors, or None for none; anything
     # else, a missing key included, is malformed: the component's failure.
     errors = verdict.get("validation_errors", False) if verdict else False

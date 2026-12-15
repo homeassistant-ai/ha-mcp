@@ -12,9 +12,8 @@ from typing import Any
 
 from ..client.rest_client import _NO_ANSWER_ERRORS
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unasked_warning, component_unusable_warning
+from .component_advice import component_unusable_warning
 from .component_api import (
-    ComponentDiscoveryError,
     ask_component,
     component_failed,
     get_component_caps,
@@ -129,19 +128,16 @@ async def read_enrichment(
     """The component's ``entity_enrich`` fields by id, and a warning when there are none.
 
     The warning says ``without``, what the reply lacks, and why: no component
-    answered (install it), it could not be asked, or, with
-    ``legacy_component_fallback`` on, it is outdated or failed its command, which
-    raises otherwise. The ids go in ``GET_ENTRIES_CHUNK_SIZE`` chunks, so no frame
+    answered (install it), or, with ``legacy_component_fallback`` on, it is outdated
+    or failed its command, which raises otherwise. A component that could not be
+    asked raises ``ComponentDiscoveryError``. The ids go in ``GET_ENTRIES_CHUNK_SIZE`` chunks, so no frame
     passes the WebSocket cap.
     """
     if not entity_ids:
         return {}, None
     # Read before the fetch: an unknown_command there drops the cached caps.
     # Strict, so a refused or failed probe is not taken for no component.
-    try:
-        caps = await get_component_caps(client, strict=True)
-    except ComponentDiscoveryError as exc:
-        return {}, component_unasked_warning(exc, without)
+    caps = await get_component_caps(client, strict=True)
     enriched: dict[str, dict[str, Any]] = {}
     for i in range(0, len(entity_ids), GET_ENTRIES_CHUNK_SIZE):
         chunk = entity_ids[i : i + GET_ENTRIES_CHUNK_SIZE]

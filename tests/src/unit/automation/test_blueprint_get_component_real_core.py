@@ -14,22 +14,18 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools.websocket_api import system
-from ha_mcp.client.rest_client import (
-    HomeAssistantClient,
-    HomeAssistantConnectionError,
-)
-from ha_mcp.tools import tools_blueprints
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.blueprint_sources import COMPONENT_BODY_WARNING
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
 from .._client_spies import sent_commands
+from .._command_faults import dropped_on
 from .._component_frames import pooled
 from .._tool_errors import rejected_call_body
 
@@ -166,17 +162,10 @@ async def test_a_component_without_blueprint_yaml_is_refused(
 
 @pytest.mark.legacy_component_fallback
 async def test_a_failed_blueprint_yaml_call_serves_the_file_and_says_so(
-    component_core_client: HomeAssistantClient, blueprint: Path
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, blueprint: Path
 ) -> None:
-    """A component whose call fails counts as one without the command."""
-    ask = tools_blueprints.ask_component
-
-    async def failing(client: Any, command: str, **params: Any) -> Any:
-        if command == "blueprint_yaml":
-            raise HomeAssistantConnectionError("socket closed")
-        return await ask(client, command, **params)
-
-    with patch.object(tools_blueprints, "ask_component", failing):
+    """With legacy fallback enabled, lose the actual YAML reply on the wire."""
+    with dropped_on(hass, _BLUEPRINT_YAML, await pooled(component_core_client)):
         result = await _get(component_core_client)
 
     assert result["data"]["yaml_source"] == "component"

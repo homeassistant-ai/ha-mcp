@@ -21,11 +21,12 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools.websocket_api.constants import WS_INFO
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
 from ha_mcp.tools.tools_entities import EntityTools
 
-from .._component_frames import observed
+from .._component_frames import BOTH_SETTINGS, held, observed
 
 CORE_LIST = "homeassistant/expose_entity/list"
 
@@ -87,6 +88,26 @@ async def test_the_listing_keeps_cores_map_and_names_each_entity(
     assert (scene["full_name"], scene["friendly_name"]) == (None, "Movie night")
     assert "warnings" not in resp
     assert len(lists) == 1
+
+
+@BOTH_SETTINGS
+async def test_an_info_timeout_keeps_cores_settings_and_list(
+    hass: HomeAssistant,
+    client: HomeAssistantClient,
+    home: Home,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
+) -> None:
+    tools = EntityTools(client)
+    async with held(hass, WS_INFO, monkeypatch, client=client):
+        result = await tools.ha_get_entity()
+
+    assert result["success"] and result["partial"] and "settings" in result
+    assert result["exposed_entities"] == _core_map(home)
+    assert "entity_info" not in result
+    assert "timeout" in str(result["warnings"]).lower()
+    recovered = await tools.ha_get_entity()
+    assert set(recovered["entity_info"]) == {home.lamp, home.fan}
 
 
 async def test_only_the_entities_the_filter_keeps_are_named(

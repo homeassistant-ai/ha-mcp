@@ -222,7 +222,7 @@ class TestComponentPath:
 @pytest.mark.usefixtures("component")
 class TestFallbacks:
     @BOTH_SETTINGS
-    async def test_unknown_command_says_to_update_or_falls_back_silently(
+    async def test_unknown_command_is_reported_or_falls_back_under_the_setting(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
@@ -231,7 +231,7 @@ class TestFallbacks:
         fallback: bool,
     ) -> None:
         """A component downgraded since the probe no longer registers the
-        command; Core answers ``unknown_command``: update it, or with the
+        command; Core answers ``unknown_command``: report it, or with the
         setting on, legacy with no warning."""
         monkeypatch.delitem(hass.data["websocket_api"], SEARCH)
 
@@ -243,7 +243,7 @@ class TestFallbacks:
             assert bridge_types(spies.bridge).count("config/entity_registry/list") == 1
             assert not fell_back(resp)
         else:
-            assert resp["error"]["code"] == "COMPONENT_OUTDATED"
+            assert resp["ha_error_code"] == "unknown_command"
             spies.states.assert_not_called()
 
     @BOTH_SETTINGS

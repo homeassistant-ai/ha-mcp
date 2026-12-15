@@ -27,7 +27,7 @@ from ha_mcp.tools import component_helper_collections as chc
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
 from .._client_spies import sent_messages
-from .._tool_errors import error_of
+from .._tool_errors import error_body, error_of
 
 
 @pytest.fixture
@@ -153,7 +153,9 @@ async def test_a_component_without_the_collection_is_its_own_error(
             component_core_client, "input_boolean", "input_boolean.x", "input_boolean.x"
         )
 
-    assert "No input_boolean storage collection" in str(refused.value)
+    body = error_body(refused)
+    assert body["ha_error_code"] == "unavailable"
+    assert body["error"]["message"].endswith("No input_boolean storage collection")
 
 
 def _spy_entity_reads(mp: pytest.MonkeyPatch) -> AsyncMock:

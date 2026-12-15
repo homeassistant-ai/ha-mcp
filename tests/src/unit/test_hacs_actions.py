@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from homeassistant.components.marketplace.const import DOMAIN as MARKETPLACE
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry, MockUser
 from pytest_homeassistant.test_util.aiohttp import (
     AiohttpClientMocker,
@@ -583,6 +583,30 @@ class TestRepositorySettings:
         await tools.ha_manage_hacs(action="clear_new", repository_id=STORE_ONLY_ID)
         assert (await _row(socket, STORE_ONLY_ID))["new"] is False
         assert (await _row(socket, CARD_ID))["new"] is True
+
+    @pytest.mark.usefixtures("core_registries", "marketplace")
+    async def test_a_saved_write_survives_timezone_discovery_during_startup(
+        self,
+        hass: HomeAssistant,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        """Marketplace can already write before the component registers info."""
+        MockConfigEntry(domain="ha_mcp_tools").add_to_hass(hass)
+        hass.set_state(CoreState.starting)
+        assert (await _row(socket, STORE_ONLY_ID))["new"] is True
+        command = "marketplace/repositories/clear_new"
+        with received(hass, command) as seen:
+            result = await tools.ha_manage_hacs(
+                action="clear_new", repository_id=STORE_ONLY_ID
+            )
+
+        assert len(seen[command]) == 1
+        assert (await _row(socket, STORE_ONLY_ID))["new"] is False
+        assert result["success"] is True
+        assert result["data"]["repository_id"] == STORE_ONLY_ID
+        assert result["warnings"][0].startswith("The call completed")
+        assert "60 seconds" in result["warnings"][0]
 
     async def test_clear_new_clears_whole_categories(
         self,

@@ -109,24 +109,17 @@ def _store_domain(domain: str | None) -> str:
     return "automation" if domain is None else domain
 
 
-async def _ask_component_safely(
-    client: Any, command: str, **params: Any
-) -> dict[str, Any] | None:
-    """``ask_component``, with a lost reply as the component's failure."""
-    try:
-        return await ask_component(client, command, **params)
-    except HomeAssistantConnectionError as exc:
-        # No answer only under the fallback setting.
-        component_failed(f"ha_mcp_tools/{command}", repr(exc), exc)
-        return None
-
-
 async def _core_blueprint_domains(client: Any) -> list[str] | None:
     """The domains Core keeps blueprint stores for, or ``None`` when the
     component could not name them."""
-    answer = await _ask_component_safely(client, "blueprint_domains")
-    domains = answer.get("domains") if answer else None
-    return domains if isinstance(domains, list) else None
+    answer = await ask_component(client, "blueprint_domains")
+    if answer is None:
+        return None
+    domains = answer.get("domains")
+    if isinstance(domains, list):
+        return domains
+    component_failed("ha_mcp_tools/blueprint_domains", "missing domains list")
+    return None
 
 
 async def check_blueprint_domain(client: Any, domain: str) -> bool:
@@ -582,7 +575,7 @@ class BlueprintTools:
         # not load, or a component that cannot answer, falls back to the tier
         # ladder in ``blueprint_sources``, which reads the file; where no tier
         # can serve it the response stays Core's row.
-        loaded = await _ask_component_safely(
+        loaded = await ask_component(
             self._client, "blueprint_yaml", domain=domain, path=path
         )
         text = loaded.get("yaml") if loaded else None
@@ -760,7 +753,7 @@ class BlueprintTools:
         automation and script blueprints only, so without the component the
         consumers of a template blueprint are unknown.
         """
-        answer = await _ask_component_safely(
+        answer = await ask_component(
             self._client,
             "blueprint_consumers",
             domain=domain,
