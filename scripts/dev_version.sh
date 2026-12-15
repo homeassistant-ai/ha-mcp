@@ -4,9 +4,8 @@
 #
 # <next release> is what semantic-release would cut from the commits since the
 # last stable tag, so a dev build sorts between the release it follows and the
-# one it previews, and the component's pre-release (which reports the plain
-# <next release>) satisfies a MIN_COMPONENT_VERSION floor raised for that
-# release. The commit count makes every surface (PyPI, Docker, the dev app and
+# one it previews. The File & YAML Tools floor compares the release part.
+# The commit count makes every surface (PyPI, Docker, the dev app and
 # the component's pre-release) report the same number for the same commit.
 #
 # A push build counts its own commit. origin/master may already hold a later

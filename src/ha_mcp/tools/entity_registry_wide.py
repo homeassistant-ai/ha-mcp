@@ -11,15 +11,20 @@ settings as it returns them.
 
 from typing import Any
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import HomeAssistantCommandNotSent, HomeAssistantError
 from ..errors import ErrorCode, create_error_response
+from .component_api import ComponentDiscoveryError
 from .entity_expose_batch import read_expose_new
 from .entity_exposure import list_exposures, read_exposure
 from .entity_param_parsing import _parse_expose_to_param
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     raise_core_refusal,
     raise_tool_error,
+    tool_error_code,
 )
 
 _SETTINGS_GET = {"type": "config/entity_registry/settings/get"}
@@ -53,11 +58,21 @@ async def get_registry_wide(client: Any, assistant: str | None) -> dict[str, Any
     settings = await _registry_ws(
         client, _SETTINGS_GET, "Reading entity registry settings"
     )
-    exposed_entities, entity_info, warning = await read_exposure(client)
-    response = {
-        "settings": settings,
-        **list_exposures(exposed_entities, entity_info, assistant),
-    }
+    response: dict[str, Any] = {"settings": settings}
+    try:
+        exposed_entities, entity_info, warning = await read_exposure(client)
+    except (ToolError, ComponentDiscoveryError) as exc:
+        if (
+            isinstance(exc, ToolError)
+            and tool_error_code(exc) != ErrorCode.COMPONENT_STARTING
+        ):
+            raise
+        # Keep the settings Core already returned. An empty list would
+        # incorrectly say that the user has exposed no entities.
+        response.update(success=True, partial=True)
+        warning = f"Exposure data unavailable. {extract_tool_error_message(str(exc))}"
+    else:
+        response.update(list_exposures(exposed_entities, entity_info, assistant))
     if warning:
         response["warnings"] = [warning]
     if assistant is not None:

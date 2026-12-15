@@ -202,7 +202,7 @@ async def _listed(
 
 
 @BOTH_SETTINGS
-async def test_a_downgraded_component_is_dropped_and_told_to_update(
+async def test_a_missing_advertised_command_invalidates_the_probe(
     hass: HomeAssistant,
     component: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -218,7 +218,7 @@ async def test_a_downgraded_component_is_dropped_and_told_to_update(
             assert len(seen[LIST]) == 1
         else:
             body = await rejected_call_body(_get(component)(list_only=True))
-            assert body["error"]["code"] == "COMPONENT_OUTDATED"
+            assert body["ha_error_code"] == "unknown_command"
             assert seen[LIST] == []
     drop.assert_called_once_with(component)
 

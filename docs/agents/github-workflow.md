@@ -300,17 +300,18 @@ step ahead of those validators without preserving that invariant.
 
 ## Bundle publication
 
-Nothing built is committed: git holds the component's source and
-`bundle/wheels.json`, and ignores the dependency wheels and the two
-source-derived archives. Each stable and development release builds a
-version-stamped `ha_mcp_tools.zip` (the component with that bundle) and
-attaches it before the release is published, because a published release is
-immutable. `hacs.json` names the ZIP (`zip_release`, `filename`) and hides the
-default branch, so the Marketplace installs a release's ZIP. The mirror's
-release job copies the ZIP from this repository's release of the same build.
-No workflow publishes a pull request's build. To load a branch's commit on a
-running dev environment, push a snapshot branch that holds the built bundle
-([dev environment guide](../dev-ha-env.md)).
+Nothing built is committed: git holds the component's source,
+`bundle/wheels.json`, `bundle/core-js.json` and `bundle/linkedom.json`, and
+ignores the dependency wheels, `bundle/core-js.js`, `bundle/linkedom.js` and
+the two source-derived archives. Each stable
+and development release builds a version-stamped `ha_mcp_tools.zip` (the
+component with that bundle) and attaches it before the release is published,
+because a published release is immutable. `hacs.json` names the ZIP
+(`zip_release`, `filename`) and hides the default branch, so the Marketplace
+installs a release's ZIP. The mirror's release job copies the ZIP from this
+repository's release of the same build. No workflow publishes a pull request's
+build. To load a branch's commit on a running dev environment, push a snapshot
+branch that holds the built bundle ([dev environment guide](../dev-ha-env.md)).
 
 ## Dependency scans and release policy
 

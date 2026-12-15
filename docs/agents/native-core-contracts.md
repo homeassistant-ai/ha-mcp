@@ -372,11 +372,16 @@ custom card. The owner of a key such as `card`, `cards` or `styles` is the
 card that reads it; `custom:button-card` keeps CSS lists under `styles.card`,
 and a stack keeps child cards under `cards`.
 
-- Read card forms, field types and validators from the installed frontend
-  (`custom_components/ha_mcp_tools/card_definitions.py`) and card-level
-  errors from the loaded custom card itself. Where neither can be inspected
-  (no component, a card that needs browser APIs), say that discovery is
-  incomplete.
+- Read card forms and field types from the installed frontend
+  (`custom_components/ha_mcp_tools/card_definitions.py`). What a save reports
+  about a card is what the frontend shows for it, passed through: the error
+  card its `createCardElement` makes, and the warnings and errors of its card
+  editor (`hui-card-element-editor`), both run on a page that holds the saved
+  dashboard, Core's states of the entities it names, the frontend's extra
+  modules and the dashboard's resources (`card_page.py`). A custom card's child, which that card fills in, is only
+  looked up by type. Where a card cannot be inspected (no component, a
+  resource that did not load on the page, a card that needs browser APIs or
+  does not answer), the save says so.
 - Nested-card discovery for search and checks is a heuristic over the keys
   HA's own container cards use. Document it as discovery; never present it
   as a frontend contract, and never add per-card exceptions to it.

@@ -39,7 +39,7 @@ from ..renamed_tools import CLIENT_TOOL_LIST_REFRESH_STEPS
 from ..utils.usage_logger import log_tool_call
 from .component_advice import component_unasked_warning, component_unusable_warning
 from .component_api import ask_component, component_supports, get_component_caps
-from .helpers import extract_tool_error_message, raise_tool_error
+from .helpers import extract_structured_error_reason, raise_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -109,10 +109,8 @@ async def _config_keys_from_core(
     except ToolError as failed:
         # The hint explains a rejection; the component's own error is a note
         # on it and never replaces it.
-        return None, (
-            f"The ha_mcp_tools component failed "
-            f"({extract_tool_error_message(failed)}), so {without}."
-        )
+        reason = extract_structured_error_reason(failed) or str(failed)
+        return None, f"{reason} ({without})."
     if served:
         return None, (
             f"The ha_mcp_tools component gave no keys, so {without}; Home "

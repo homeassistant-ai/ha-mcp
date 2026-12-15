@@ -10,15 +10,22 @@ from datetime import tzinfo as _TZInfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from .coercion import parse_string_list_param
 from .component_api import get_component_caps
-from .helpers import exception_to_structured_error, raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    extract_structured_error_reason,
+    raise_tool_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -356,7 +363,12 @@ async def require_ha_timezone(
     keeps its own code, so a rejected token is not reported as a lost
     connection.
     """
-    ha_timezone, error = await _ha_timezone_or_error(client)
+    try:
+        ha_timezone, error = await _ha_timezone_or_error(client)
+    except HomeAssistantCommandNotSent as exc:
+        # Discovery rejected the token before the REST lookup: report that
+        # refusal without sending the token again.
+        ha_timezone, error = "UTC", exc
     if error is not None:
         refusal = exception_to_structured_error(
             error, suggestions=[workaround], raise_error=False
@@ -472,9 +484,19 @@ async def _wrap_with_timezone(
     client: Any, data: dict[str, Any], convert_timestamps: bool
 ) -> dict[str, Any]:
     """Fetch the timezone, convert *data* and wrap it; may add top-level ``warnings``."""
-    ha_timezone, fetch_failed = await fetch_ha_timezone(client)
+    warning = None
+    try:
+        ha_timezone, fetch_failed = await fetch_ha_timezone(client)
+    except (ToolError, HomeAssistantCommandNotSent) as exc:
+        # Enrichment comes after the operation, which may have saved a write.
+        # Preserve its outcome without guessing how to convert timestamps.
+        ha_timezone, fetch_failed = "UTC", True
+        reason = extract_structured_error_reason(exc) or str(exc)
+        warning = (
+            f"The call completed, but its time zone lookup failed; using UTC. {reason}"
+        )
 
-    if not convert_timestamps:
+    if not convert_timestamps or warning:
         note = "Timestamp fields retain their native format; see the tool description for units."
         result: dict[str, Any] = {
             "data": data,
@@ -486,7 +508,8 @@ async def _wrap_with_timezone(
         }
         if fetch_failed:
             result["warnings"] = [
-                "Could not fetch Home Assistant timezone; timezone context defaults to UTC."
+                warning
+                or "Could not fetch Home Assistant timezone; timezone context defaults to UTC."
             ]
         return result
 

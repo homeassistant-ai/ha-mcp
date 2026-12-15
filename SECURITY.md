@@ -34,16 +34,28 @@ Consequences:
 
 ### Custom dashboard cards are the user's own code
 
-To describe and check `custom:` cards, the `ha_mcp_tools` component runs the
+To describe and check dashboard cards, the `ha_mcp_tools` component runs the
 JavaScript files the user registered as dashboard resources (`/hacsfiles/...`,
-`/local/...`) in a QuickJS sandbox inside Home Assistant. ha-mcp installs no
-card; it only runs cards the user chose to install, the same files their
-browsers already run with a logged-in Home Assistant session. Deciding which
-cards are safe to install is the user's responsibility. The sandbox exposes no
-network, filesystem or process APIs, and caps each card's memory, file size and
-run time to contain a broken card, not an adversarial one. The DOM library it
-runs on (linkedom) is fetched from the npm registry at a pinned version and
-checked against its integrity hash before use.
+`/local/...`) or as the frontend's `extra_module_url` in QuickJS sandboxes
+inside Home Assistant: each file alone to describe a `custom:` card, and all of
+them on one page with the installed frontend's own card modules to check a
+saved dashboard, as a browser loads them. ha-mcp installs no card; it only runs
+cards the user chose to install, the same files their browsers already run
+with a logged-in Home Assistant session. Deciding which cards are safe to
+install is the user's responsibility. The page holds the saved dashboard and
+the state objects of the entities it names, which the same files read in the
+browser. The sandboxes expose no network,
+filesystem or process APIs, with one exception on the page: its `fetch` serves
+files under the installed frontend's `static/` directory to the frontend's own
+modules, which load before any card file runs; from the first card file on,
+every call into the page runs under a time limit, under which QuickJS refuses
+that callable. The sandboxes cap memory, file size and each card's run time to
+contain a broken card, not an adversarial one. The scripts they run before
+any card, core-js (browser APIs QuickJS lacks, such as `URL`) and the DOM
+library linkedom, ship in the component's bundle: the bundle build downloads
+the release each `bundle/<name>.json` pins from the npm registry and checks
+it against the integrity hash pinned there. The component never downloads
+them.
 
 Inspection starts on the first relevant request, never at HA startup. QuickJS
 is an optional, exact-version dependency installed through HA's requirements

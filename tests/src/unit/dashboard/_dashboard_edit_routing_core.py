@@ -20,7 +20,7 @@ from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools import card_definitions
+from custom_components.ha_mcp_tools import card_definitions, custom_cards
 from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -55,10 +55,11 @@ def use_backend(
     but Core no longer has the command, as after a downgrade mid-session."""
     if backend == "absent":
         return
-    # The component keeps its card index, and the task that builds it, for the
-    # whole process: one left unfinished by an earlier test belongs to that
-    # test's event loop, and a save here would wait on it until it timed out.
+    # The component keeps its card index and custom cards, and the tasks that
+    # build them, for the whole process: one left unfinished by an earlier test
+    # belongs to that test's event loop, and a save here would wait on it.
     card_definitions.reset_card_definitions_state()
+    custom_cards.reset_custom_cards_state()
     component_commands.async_register_commands(hass)
     if backend == "unknown_command":
         monkeypatch.delitem(hass.data[websocket_api.DOMAIN], EDIT)

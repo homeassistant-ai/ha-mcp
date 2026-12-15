@@ -18,6 +18,7 @@ Feature Flag: Set HAMCP_ENABLE_FILESYSTEM_TOOLS=true to enable these tools.
 import asyncio
 import json
 import logging
+import re
 import time
 import weakref
 from typing import Annotated, Any, NoReturn
@@ -30,7 +31,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import raise_file_read_failure, with_auto_backup
 from .coercion import JSON_STRING_COERCION
-from .component_advice import install_the_integration_step
+from .component_advice import failed_component_remedies, install_the_integration_step
 from .component_api import ComponentCaps, get_component_caps
 from .config_entry_flow import COMPONENT_DOMAIN as MCP_TOOLS_DOMAIN
 from .config_file_visibility import refuse_changing_hidden_definitions
@@ -38,6 +39,7 @@ from .file_edit_refusal import raise_edit_file_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
+    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
 )
@@ -71,17 +73,11 @@ MIN_COMPONENT_VERSION = "9.5.0"
 
 
 def _version_tuple(version: str) -> tuple[int, ...]:
-    """Parse ``'0.5.1'`` → ``(0, 5, 1)`` for tuple-comparison.
-
-    Raises ``ValueError`` on any non-numeric segment. Coercing a bad
-    segment to ``0`` would not actually achieve the "fail closed"
-    intent: a malformed high-order segment like ``"1.x.0"`` would
-    still parse to ``(1, 0, 0)`` and pass a ``>= (0, 5, 1)`` gate.
-    The caller surfaces the ValueError as a distinct "malformed version"
-    error (reinstall / file-issue remediation), separate from the
-    "too old" update prompt.
-    """
-    return tuple(int(segment) for segment in version.split("."))
+    """Compare the release a build supplies, including its development builds."""
+    match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.dev[0-9]+)?", version)
+    if match is None:
+        raise ValueError(f"Malformed component version {version!r}")
+    return tuple(map(int, match.groups()))
 
 
 # Weak-keyed by client object to support multi-client setups and self-evict
@@ -95,7 +91,7 @@ _CALLER_TOKEN_LOCKS: weakref.WeakKeyDictionary[Any, asyncio.Lock] = (
 # How long a live service-registry verdict stays memoized (see
 # ``_probe_tools_services``). 30 seconds deliberately matches
 # ``component_api._TRANSIENT_NEGATIVE_CACHE_TTL_S``: both cache an answer that
-# can flip at any moment — there a transport that may come back, here a config
+# can flip at any moment — there a refused handshake, here a config
 # entry the user can add or remove at runtime — so both stay short enough to
 # self-heal without a server restart.
 LIVE_TOOLS_PROBE_TTL_S = 30.0
@@ -245,26 +241,14 @@ async def _fetch_caller_token(client: Any) -> str:
     unwrapped = unwrap_service_response(result) if isinstance(result, dict) else {}
     token = unwrapped.get("token") if isinstance(unwrapped, dict) else None
     if not isinstance(token, str) or not token:
-        # The component says why it could not answer when it knows (an
-        # unreadable manifest reports itself as ``manifest_unreadable``).
-        # Report that verbatim rather than the generic wording: re-diagnosing a
-        # manifest problem as a missing token sends the operator to the token
-        # and reload suggestions below, which cannot fix it.
         reported = unwrapped.get("error") if isinstance(unwrapped, dict) else None
-        detail = (
-            reported
-            if isinstance(reported, str) and reported
-            else "ha_mcp_tools.get_caller_token did not return a usable token."
-        )
+        if isinstance(reported, str) and reported:
+            raise_core_refusal("ha_mcp_tools.get_caller_token", unwrapped)
         raise_tool_error(
             create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                detail,
-                suggestions=[
-                    "Reload the ha_mcp_tools integration in Home Assistant",
-                    "Verify the HA token used by ha-mcp has admin rights",
-                    "Then retry the operation",
-                ],
+                ErrorCode.INTERNAL_ERROR,
+                "ha_mcp_tools.get_caller_token did not return a usable token.",
+                suggestions=failed_component_remedies(),
             )
         )
     raw_version: Any = unwrapped.get("version") if isinstance(unwrapped, dict) else None
@@ -276,23 +260,11 @@ async def _fetch_caller_token(client: Any) -> str:
     try:
         parsed = _version_tuple(version)
     except ValueError:
-        # A malformed version (non-numeric segment like "1.x.0", or a
-        # future suffixed/date scheme _version_tuple can't parse) is a
-        # different failure mode from "too old": an update won't help
-        # if the reported version itself is wrong. Point at reinstall /
-        # issue-filing instead of the version-bump remediation.
         raise_tool_error(
             create_error_response(
-                ErrorCode.COMPONENT_NOT_INSTALLED,
-                "The installed ha_mcp_tools custom component reports a "
-                f"malformed version: {version!r}, so ha-mcp can't verify it "
-                f"meets the required >= {MIN_COMPONENT_VERSION}.",
-                suggestions=[
-                    "Reinstall ha_mcp_tools via the Marketplace",
-                    "Restart Home Assistant after reinstalling",
-                    "If the version is still malformed, file an issue at "
-                    + "https://github.com/homeassistant-ai/ha-mcp/issues",
-                ],
+                ErrorCode.INTERNAL_ERROR,
+                f"ha_mcp_tools.get_caller_token reported a malformed version: {version!r}.",
+                suggestions=failed_component_remedies(),
             )
         )
     if parsed < _version_tuple(MIN_COMPONENT_VERSION):
@@ -478,24 +450,14 @@ async def _assert_mcp_tools_available(client: Any) -> None:
     ``caps.component_version``. Caps alone do not prove the SERVICES exist,
     though: the server entry also registers the WS surface (#2289), so ``info``
     answers on a server-entry-only install too, and the caps snapshot is
-    cached for the client's lifetime while config entries come and go at
+    cached for the connection while config entries come and go at
     runtime (#2292, #2302). So consult the live service registry
     (``_probe_tools_services``), which is memoized for
     ``LIVE_TOOLS_PROBE_TTL_S`` — one ``get_services()`` per window, not one
     per gated call.
 
-    Caps is None when no component answered ``info`` (none installed, or the
-    probe failed), so the same live probe is the only signal available. A
-    no-services verdict raises the "File & YAML Tools entry not set up" error
-    (``_raise_tools_entry_not_set_up``), not an install-the-component prompt —
-    the entry-not-added state is the common cause (#1996).
-
-    Must be called within a try block that handles API errors via
-    exception_to_structured_error, so connection failures are classified
-    correctly rather than masked as COMPONENT_NOT_INSTALLED. ``get_component_caps``
-    returns None (not raises) when Home Assistant was not reached, so the live
-    ``get_services()`` probe still surfaces the connection error to that handler
-    (a raise is never memoized — only a verdict is).
+    A discovery error stops the call. Without a component the live probe
+    distinguishes a missing File & YAML Tools entry from a registered service.
     """
     caps = await get_component_caps(client)
     if caps is not None:

@@ -1,18 +1,17 @@
 """Warning priority and coverage regressions on a real card-definition index."""
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from .._card_definitions_core import card_file, cc, cd
-from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
+from .._card_definitions_core import page_cards as page_cards
 
 
 @pytest.fixture
-def broken_card(tmp_path: Path, custom_cards: cc.CustomCards) -> cc.CustomCards:
-    custom_cards.refresh(
+def broken_card(tmp_path: Path, page_cards: cc.CustomCards) -> cc.CustomCards:
+    page_cards.refresh(
         [
             card_file(
                 tmp_path / "button.js",
@@ -21,7 +20,7 @@ def broken_card(tmp_path: Path, custom_cards: cc.CustomCards) -> cc.CustomCards:
             )
         ]
     )
-    return custom_cards
+    return page_cards
 
 
 def test_inconclusive_notices_cannot_displace_schema_findings(
@@ -34,8 +33,11 @@ def test_inconclusive_notices_cannot_displace_schema_findings(
     )
     warnings = definitions.validate({"views": [{"cards": cards}]}, broken_card)
     assert sum("'colour'" in warning for warning in warnings) == 19
-    assert "unknown card type 'tyle'" in warnings[0]
-    assert warnings[-1] == "...and 1 more card diagnostic"
+    assert any("Unknown type encountered: tyle" in warning for warning in warnings)
+    # The inconclusive notice is coverage, like the cards not checked: it
+    # follows the findings and takes none of their places.
+    assert not any(warning.startswith("...and ") for warning in warnings)
+    assert "inconclusive (TypeError: missing panel)" in warnings[-1]
 
 
 def test_identical_inconclusive_notices_are_grouped_without_losing_the_error(
@@ -49,23 +51,29 @@ def test_identical_inconclusive_notices_are_grouped_without_losing_the_error(
     assert "TypeError: missing panel" in warnings[0] and "inconclusive" in warnings[0]
 
 
+class _CardClock:
+    """A clock that moves one second each time it is read."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        self.now += 1.0
+        return self.now
+
+
 def test_unchecked_card_count_survives_warning_cap(
     definitions: cd.CardDefinitions,
     broken_card: cc.CustomCards,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    elapsed = 0.0
-    check = broken_card.check
+    cards = [{"type": "tile", "entity": "light.test", "colour": "red"}] * 22 + [
+        {"type": "custom:button-card"}
+    ] * 2
+    config = {"views": [{"cards": cards}]}
+    monkeypatch.setattr(cd, "CARD_CHECK_SECONDS", 22)
 
-    def slow_check(tag: str, config: dict[str, Any]) -> list[dict[str, str]] | None:
-        nonlocal elapsed
-        result = check(tag, config)
-        elapsed += cd.CUSTOM_WAIT_SECONDS + 1
-        return result
+    warnings = definitions.validate(config, broken_card, clock=_CardClock())
 
-    monkeypatch.setattr(cd.time, "monotonic", lambda: elapsed)
-    monkeypatch.setattr(broken_card, "check", slow_check)
-    cards = [{"type": "tyle"}] * 21 + [{"type": "custom:button-card"}] * 3
-    warnings = definitions.validate({"views": [{"cards": cards}]}, broken_card)
-    assert warnings[-1] == "2 custom cards not checked (time budget)"
-    assert any("more card diagnostics" in warning for warning in warnings)
+    assert warnings[-1] == "3 cards not checked (time budget)"
+    assert warnings[-2] == "...and 1 more card diagnostic"

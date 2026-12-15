@@ -100,10 +100,10 @@ configuration:
       only while Redact Secrets is on. Empty by default.
   legacy_component_fallback:
     name: Legacy component fallback
-    description: 'When the ha_mcp_tools component is installed but outdated or fails
-      a command, fall back to the routes for installations without the component instead
-      of returning an error. Off by default: update the component instead. Has no
-      effect on the in-Home-Assistant server.'
+    description: Use the limited features available without ha_mcp_tools if a required
+      capability is missing or a command fails. Enable this to keep the previous behavior
+      or while you cannot update. During startup, tools still ask you to retry. Off
+      by default. Applies only to external servers.
   ipv6_allowed_networks:
     name: Extra IPv6 networks allowed
     description: 'IPv6 clients reach this server''s own port only from the local network:

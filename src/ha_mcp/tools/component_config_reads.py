@@ -69,7 +69,6 @@ from ..client.rest_client import (
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
     component_failed,
-    component_outdated,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -238,9 +237,9 @@ async def fetch_config_references_via_component(
         raw = await ws.send_command(WS_CONFIG_REFERENCES, kind=kind, config=config)
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
-            # Advertised and unknown to Core: another component version runs.
             invalidate_caps(client)
-            component_outdated(CONFIG_REFERENCES)
+        if isinstance(exc, HomeAssistantCommandError) and exc.code:
+            return _unavailable(f"{exc.code}: {exc}")
         logger.warning("%s failed: %r", WS_CONFIG_REFERENCES, exc)
         return _unavailable(str(exc) or type(exc).__name__)
     except Exception as exc:

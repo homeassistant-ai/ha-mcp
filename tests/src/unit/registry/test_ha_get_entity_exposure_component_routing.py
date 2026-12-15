@@ -28,13 +28,14 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools.websocket_api.constants import WS_INFO
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import entity_exposure
 from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
 from ha_mcp.tools.entity_exposure import WS_EXPOSURE
 from ha_mcp.tools.tools_entities import EntityTools
 
-from .._component_frames import observed
+from .._component_frames import BOTH_SETTINGS, held, observed
 
 LEGACY_LIST = "homeassistant/expose_entity/list"
 
@@ -92,6 +93,28 @@ async def test_the_listing_keeps_cores_map_and_names_each_entity(
     assert resp["entity_info"][home.lamp]["area"] == home.area
     assert legacy == []
     assert [frame.get("entity_id") for frame in frames] == [None]
+
+
+@BOTH_SETTINGS
+async def test_an_info_timeout_keeps_settings_without_reading_cores_list(
+    hass: HomeAssistant,
+    client: HomeAssistantClient,
+    home: Home,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
+) -> None:
+    tools = EntityTools(client)
+    with observed(hass, LEGACY_LIST) as legacy:
+        async with held(hass, WS_INFO, monkeypatch, client=client):
+            result = await tools.ha_get_entity()
+
+    assert not legacy
+    assert result["success"] and result["partial"] and "settings" in result
+    assert not {"count", "exposed_entities", "entity_info"} & result.keys()
+    assert "timeout" in str(result["warnings"]).lower()
+    recovered = await tools.ha_get_entity()
+    assert recovered["exposed_entities"] == _core_map(home)
+    assert set(recovered["entity_info"]) == {home.lamp, home.fan}
 
 
 async def test_entity_info_covers_only_the_entities_the_filter_keeps(

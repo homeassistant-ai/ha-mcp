@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -30,7 +30,7 @@ from homeassistant.setup import async_setup_component
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import websocket_manager
-from ha_mcp.tools import component_automation
+from ha_mcp.tools import component_api, component_automation
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from .._automation_core import (
@@ -43,6 +43,7 @@ from .._automation_core import (
     upserts,
 )
 from .._client_spies import sent_messages
+from .._command_faults import remove_commands
 from .._component_frames import BOTH_SETTINGS
 from .._tool_errors import error_body
 
@@ -122,23 +123,16 @@ class TestComponentValidation:
         assert stored["alias"] == "Passing"
 
     @BOTH_SETTINGS
-    async def test_a_component_without_the_command_is_told_to_update(
+    async def test_an_advertised_command_refusal_keeps_cores_code(
         self,
+        hass: HomeAssistant,
         tools: AutomationConfigTools,
         core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
         fallback: bool,
     ) -> None:
-        """Core answers ``unknown_command`` for a command name it never
-        registered: the component is outdated, and only with the setting on
-        does Core's own write check decide."""
-        monkeypatch.setattr(
-            component_automation,
-            "WS_AUTOMATION_CONFIG",
-            "ha_mcp_tools/automation_config_retired",
-        )
-        invalidated = MagicMock(wraps=component_automation.invalidate_caps)
-        monkeypatch.setattr(component_automation, "invalidate_caps", invalidated)
+        """Only the legacy setting permits a native write after unknown_command."""
+        before = await component_api.get_component_caps(core_client)
+        remove_commands(hass, component_automation.WS_AUTOMATION_CONFIG)
 
         if fallback:
             unique_id, _ = await _created(tools, "Older Component")
@@ -148,9 +142,9 @@ class TestComponentValidation:
         else:
             with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
                 await _created(tools, "Older Component")
-            assert error_body(exc)["error"]["code"] == "COMPONENT_OUTDATED"
+            assert error_body(exc)["ha_error_code"] == "unknown_command"
             upsert.assert_not_awaited()
-        invalidated.assert_called_with(core_client)
+        assert await component_api.get_component_caps(core_client) is not before
 
 
 @_fallback

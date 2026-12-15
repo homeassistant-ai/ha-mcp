@@ -749,6 +749,33 @@ class TestClient:
         )
         assert got is None
 
+    async def test_a_missing_todo_api_preserves_the_components_refusal(
+        self,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delattr(todo_entity, "api_items_factory")
+        with pytest.raises(ToolError) as failed:
+            await component_todo.todo_call(
+                component_core_client, LIST, "resolve", refs=["Milk"]
+            )
+        body = json.loads(str(failed.value))
+        assert body["ha_error_code"] == "unsupported"
+        assert "Marketplace" not in str(body)
+
+    async def test_a_failed_write_keeps_cores_code_and_the_unknown_outcome(
+        self, component_core_client: HomeAssistantClient, tasks: _TaskList
+    ) -> None:
+        tasks.failure = HomeAssistantError("boom")
+        with pytest.raises(ToolError) as failed:
+            await component_todo.todo_call(
+                component_core_client, LIST, "add", data={"item": "Eggs"}
+            )
+        body = json.loads(str(failed.value))
+        assert body["write_outcome_unknown"] is True
+        assert body["ha_error_code"] == "home_assistant_error"
+        assert "boom" in body["error"]["message"]
+
     async def test_failed_command_is_an_error(
         self, component_core_client: HomeAssistantClient, tasks: _TaskList
     ) -> None:

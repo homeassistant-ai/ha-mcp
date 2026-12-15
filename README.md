@@ -243,6 +243,8 @@ ha-mcp is a standalone server built for **configuring, building, and debugging**
 
 The **HA-MCP integration** also powers a set of privileged tools that standard Home Assistant APIs can't provide: file system access and YAML config editing. (The same component runs the full server in-process — that's the recommended install in the **Get Started** section at the top.) Its **File & YAML services entry** (**HA-MCP File & YAML Tools**) enables the tools below.
 
+If an external server says the component is starting after a Home Assistant restart, try again within 60 seconds. If it reports a missing capability, update the integration in the Marketplace. See [component compatibility](docs/agents/custom-component.md#compatibility) for details.
+
 **Tools that require the component:**
 
 | Tool | Description |

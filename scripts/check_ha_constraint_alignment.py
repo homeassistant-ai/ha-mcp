@@ -8,9 +8,11 @@ name appears in ``homeassistant/package_constraints.txt`` of the HA version
 under test (the same version the e2e lanes run against — renovate keeps it
 current, so drift on either side fails the very PR that introduces it):
 
-1. HA pins the package exactly (``==V``): our specifier must admit ``V``.
-   The embedded server uses HA's copy, so an ha-mcp exact pin must not
-   drift from HA's.
+1. HA pins the package exactly (``==V``): our specifier must admit ``V``
+   and be a floor only. The embedded server uses HA's copy and ``uv.lock``
+   follows HA's pin (rule 3), so a ceiling, pin or exclusion of our own only blocks
+   the Core update that moves ``V`` past it (#3418). A clause a vendored
+   wheel declares (``_vendor/*/REQUIRES.txt``) is that wheel's limit and stays.
 2. HA constrains it loosely (floor/range): our specifier must NOT be a lone
    exact pin, which would demand a version the image may not ship
    (websockets, #2146).
@@ -142,10 +144,37 @@ def _lone_exact_pin(specifier_set: SpecifierSet) -> str | None:
     return None
 
 
+def _beyond_a_floor(specifier_set: SpecifierSet) -> list[str]:
+    """Return the clauses that cap, pin or exclude a version instead of flooring it."""
+    return sorted(
+        str(specifier)
+        for specifier in specifier_set
+        if specifier.operator not in (">=", ">")
+    )
+
+
+def vendored_clauses(vendor_root: Path) -> dict[str, set[str]]:
+    """Return the version clauses the vendored wheels' REQUIRES.txt declare."""
+    clauses: dict[str, set[str]] = {}
+    for path in sorted(vendor_root.glob("*/REQUIRES.txt")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                requirement = Requirement(line)
+            except InvalidRequirement:
+                continue
+            clauses.setdefault(canonicalize_name(requirement.name), set()).update(
+                str(specifier) for specifier in requirement.specifier
+            )
+    return clauses
+
+
 def check_alignment(
-    dependencies: list[Requirement], ha_constraints: dict[str, SpecifierSet]
+    dependencies: list[Requirement],
+    ha_constraints: dict[str, SpecifierSet],
+    vendored: dict[str, set[str]] | None = None,
 ) -> list[str]:
-    """Return one violation message per dependency breaking the two rules."""
+    """Return one violation message per dependency breaking rules 1-2."""
+    vendored = vendored or {}
     violations: list[str] = []
     for dependency in dependencies:
         name = canonicalize_name(dependency.name)
@@ -158,8 +187,19 @@ def check_alignment(
                 violations.append(
                     f"{name}: HA pins {name}=={ha_pin} but ha-mcp requires "
                     f"'{dependency.specifier}', which excludes it. The "
-                    "embedded install cannot resolve under HA's constraints "
-                    "— realign the ha-mcp spec to admit HA's pin."
+                    "embedded server runs on HA's copy — realign the ha-mcp "
+                    "spec to admit HA's pin."
+                )
+            elif capped := [
+                clause
+                for clause in _beyond_a_floor(dependency.specifier)
+                if clause not in vendored.get(name, ())
+            ]:
+                violations.append(
+                    f"{name}: HA pins {name}=={ha_pin} and uv.lock follows "
+                    f"that pin, so {', '.join(capped)} in ha-mcp's "
+                    f"'{dependency.specifier}' only blocks the Core update "
+                    "that moves it. Keep the floor and drop the rest."
                 )
         elif _lone_exact_pin(dependency.specifier) is not None:
             violations.append(
@@ -432,7 +472,11 @@ def main(argv: list[str] | None = None) -> int:
         name = canonicalize_name(dep.name)
         print(f"  {name}: ha-mcp '{dep.specifier}' vs HA '{ha_constraints[name]}'")
 
-    violations = check_alignment(dependencies, ha_constraints)
+    violations = check_alignment(
+        dependencies,
+        ha_constraints,
+        vendored_clauses(_REPO_ROOT / "src/ha_mcp/_vendor"),
+    )
     if args.lock is not None:
         lock_violations = _lock_violations(args.lock, ha_constraints, origin)
         if lock_violations is None:
