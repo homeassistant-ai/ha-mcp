@@ -150,6 +150,9 @@ async def read_enrichment(
         except _NO_ANSWER_ERRORS as exc:
             component_failed(WS_ENTITY_ENRICH, f"not answered: {exc!r}", exc)
             reply = None
+        if reply is not None and not isinstance(reply.get("entities"), dict):
+            component_failed(WS_ENTITY_ENRICH, "malformed result")
+            reply = None
         if reply is None:
             return {}, component_unusable_warning(caps, without)
         enriched.update(reply["entities"])
