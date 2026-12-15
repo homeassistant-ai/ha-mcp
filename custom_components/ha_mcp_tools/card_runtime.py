@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import logging
 import time
 from importlib import metadata
@@ -137,25 +138,38 @@ class JsRuntime:
             getattr(self.engine, method), *args
         ).result()
 
-    def _module(self, source: str) -> None:
-        """Evaluate an ES module. Its evaluation promise stays a JS value on
-        the runtime's thread; ``_module_error`` reads, once its jobs ran,
-        whether it rejected."""
-        self.engine._threadpool.submit(self._start_module, source).result()
+    def _module(self, source: str) -> int:
+        """Evaluate an ES module; the number ``_module_outcome`` reads its
+        outcome by. Its evaluation promise stays a JS value on the runtime's
+        thread, and each module keeps its own record, so a late rejection is
+        its own."""
+        number: int = self.engine._threadpool.submit(
+            self._start_module, source
+        ).result()
+        return number
 
-    def _start_module(self, source: str) -> None:
+    def _start_module(self, source: str) -> int:
         context = self.engine._context
         context.set("__module", context.module(source))
-        context.eval(
-            "__moduleError = null; __module.then(null, function (e) {"
-            " __moduleError = String(e); }); __module = undefined;"
+        return int(
+            context.eval(
+                "(function () { var r = { state: 'pending', error: null };"
+                " (globalThis.__modules = globalThis.__modules || []).push(r);"
+                " __module.then(function () { r.state = 'fulfilled'; },"
+                " function (e) { r.state = 'rejected'; r.error = String(e); });"
+                " __module = undefined; return __modules.length - 1; })()"
+            )
         )
 
-    def _module_error(self) -> str | None:
-        error = self.engine._threadpool.submit(
-            self.engine._context.eval, "__moduleError"
-        ).result()
-        return None if error is None else str(error)
+    def _module_outcome(self, number: int) -> tuple[str, str | None]:
+        """Whether module ``number`` is ``pending``, ``fulfilled`` or
+        ``rejected`` (with its error) once its jobs ran."""
+        record = json.loads(
+            self.engine._threadpool.submit(
+                self.engine._context.eval, f"JSON.stringify(__modules[{number}])"
+            ).result()
+        )
+        return str(record["state"]), record["error"]
 
     def _settle_step(self) -> None:
         """Called before each step of ``_settle``; a subclass may bound it."""

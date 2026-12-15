@@ -312,12 +312,14 @@ class CardDefinitions(FrontendBuild):
         *,
         unavailable: str | None = None,
         clock: Callable[[], float] = time.monotonic,
+        deadline: float | None = None,
     ) -> list[str]:
         """What the frontend shows for each card: its error card and its visual
         editor's warnings and errors; then inconclusive notices; then the cards
         that were not checked: without ``custom`` (``unavailable`` says why),
         on a resource that did not load, not answering, or past the time budget
-        (by ``clock``)."""
+        (by ``clock``). A save that waited past ``deadline`` for the page
+        checks no card."""
         partial_paths: set[str] = set()
         positions = [
             (path, CardToCheck(card, path in partial_paths))
@@ -331,7 +333,7 @@ class CardDefinitions(FrontendBuild):
         elif custom is None:
             not_checked.append(unavailable or _unavailable(None))
         else:
-            report = _page_report(self, custom, config, positions, clock)
+            report = _page_report(self, custom, config, positions, clock, deadline)
             if report is None:
                 not_checked.append(
                     _unavailable("the dashboard page could not run them")
@@ -387,12 +389,18 @@ def _page_report(
     config: dict[str, Any],
     positions: list[tuple[str, CardToCheck]],
     clock: Callable[[], float],
+    deadline: float | None,
 ) -> _PageReport | None:
     """The page's answer for each card, or ``None`` when the page could not
-    check them."""
+    check them (``deadline``: ``CustomCards.check_cards``)."""
     try:
         page: PageCheck = custom.check_cards(
-            build, config, [card for _, card in positions], CARD_CHECK_SECONDS, clock
+            build,
+            config,
+            [card for _, card in positions],
+            CARD_CHECK_SECONDS,
+            clock,
+            deadline,
         )
     except Exception:
         _LOGGER.debug("The dashboard page could not check cards", exc_info=True)
@@ -694,6 +702,7 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
     if not _cards(config):
         return []
     custom: CustomCards | None = None
+    deadline = time.monotonic() + CARD_WORK_SECONDS
     try:
         async with asyncio.timeout(CARD_WORK_SECONDS):
             definitions = await async_get_definitions(hass, timeout=15)
@@ -714,7 +723,13 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
                     else _unavailable(status.get("reason"))
                 )
             warnings: list[str] = await hass.async_add_executor_job(
-                partial(definitions.validate, config, custom, unavailable=unavailable)
+                partial(
+                    definitions.validate,
+                    config,
+                    custom,
+                    unavailable=unavailable,
+                    deadline=deadline,
+                )
             )
             return warnings
     except TimeoutError:

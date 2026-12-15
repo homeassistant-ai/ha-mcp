@@ -46,6 +46,7 @@ EDITOR_SECONDS = 0.5
 RESOURCES_SECONDS = 10.0
 _OUT_OF_TIME = "the dashboard page ran out of time to load it"
 _DID_NOT_ANSWER = "it did not answer in the dashboard page"
+_UNFINISHED = "resource did not finish loading in the dashboard page"
 _SETTLE_JOBS = 50_000
 _SETTLE_SECONDS = 10.0
 # A timer that schedules itself again (a card's polling loop) would otherwise
@@ -371,15 +372,26 @@ class CardPage(JsRuntime):
             raise ValueError("the frontend's card editor did not load")
         self._context_call("set_time_limit", CALL_SECONDS)
         self._loading_until = time.monotonic() + RESOURCES_SECONDS
+        evaluated: dict[Path, int] = {}
         try:
             for path, module in resources:
-                self._load(path, module)
+                self._load(path, module, evaluated)
         finally:
             self._loading_until = None
             self._context_call("set_time_limit", CALL_SECONDS)
+        # Once every resource ran: a module may wait for another's elements.
+        for path, number in evaluated.items():
+            if path in self.skipped:
+                continue
+            state, error = self._module_outcome(number)
+            if state == "rejected":
+                self.skipped[path] = "resource could not run in the dashboard page"
+                _LOGGER.debug("Dashboard resource %s failed: %s", path, error)
+            elif state == "pending":
+                self.skipped[path] = _UNFINISHED
         return headings
 
-    def _load(self, path: Path, module: bool) -> None:
+    def _load(self, path: Path, module: bool, evaluated: dict[Path, int]) -> None:
         try:
             self._limit_loading()
         except TimeoutError:
@@ -392,12 +404,10 @@ class CardPage(JsRuntime):
                 self.skipped[path] = "source size limit"
                 return
             if module:
-                self._module(source.decode("utf-8"))
+                evaluated[path] = self._module(source.decode("utf-8"))
             else:
                 self._run("eval", source.decode("utf-8"))
             self._settle_page()
-            if module and (error := self._module_error()):
-                raise ValueError(error)
         except Exception:
             out_of_time = (
                 self._loading_until is not None
@@ -425,15 +435,19 @@ class CardPage(JsRuntime):
 
         A card is ``unchecked`` once ``seconds`` have passed by ``clock``, and
         ``unanswered`` when the page's call for it failed: in this save, for
-        an earlier card of its type; in an earlier save, for the same config."""
+        an earlier card of its type; in an earlier save, for the same config
+        on a dashboard with the same settings."""
         self._run("dashboard", config)
         deadline = clock() + seconds
         results: list[CardCheck] = []
         unresponsive: set[str] = set()
         editorless: set[str] = set()
+        # A card or editor reads the dashboard's own settings (button-card's
+        # templates): one that hung is run again once they change.
+        context = {k: v for k, v in config.items() if k != "views"}
         for card, type_only in cards:
             card_type = str(card.get("type"))
-            key = json.dumps([type_only, card], sort_keys=True, default=str)
+            key = json.dumps([type_only, card, context], sort_keys=True, default=str)
             if clock() >= deadline:
                 results.append(CardCheck("unchecked"))
                 continue

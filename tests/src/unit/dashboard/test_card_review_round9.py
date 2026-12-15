@@ -268,3 +268,116 @@ def test_a_card_that_uses_the_browsers_url_is_checked(
     config = _views({"type": "iframe", "url": "https://example.com"})
 
     assert definitions.validate(config, page_cards) == []
+
+
+def test_a_hung_editor_is_asked_again_once_the_dashboards_settings_change(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An editor that reads the dashboard's settings (button-card's templates)
+    and hung on them is asked again once they are fixed."""
+    monkeypatch.setattr(card_page, "EDITOR_SECONDS", 0.2)
+    path = _resource(
+        tmp_path,
+        "settings.js",
+        _with_editor(
+            "settings-card",
+            "lovelace = undefined;\n"
+            "setConfig(c) { if (this.lovelace.loop) { while (true) {} } }",
+        ),
+    )
+    page_cards.refresh([path])
+    card = {"type": "custom:settings-card"}
+
+    hung = definitions.validate(
+        {"loop": True, "views": [{"cards": [card]}]}, page_cards
+    )
+    fixed = definitions.validate(
+        {"loop": False, "views": [{"cards": [card]}]}, page_cards
+    )
+
+    assert hung == [f"views[0].cards[0] (custom:settings-card): {_UNANSWERED_EDITOR}"]
+    assert fixed == []
+
+
+def _not_loaded(where: str, path: Path, reason: str) -> str:
+    return (
+        f"1 custom card not checked (first at {where}): these resources did not "
+        f"load on the dashboard page and may define it: {path} ({reason})"
+    )
+
+
+def test_a_module_that_never_finishes_loading_is_named(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    path = _resource(
+        tmp_path,
+        "waiting.js",
+        "await new Promise(function () {});\n" + card_source("waiting-card"),
+    )
+    page_cards.refresh([path], {path})
+
+    warnings = definitions.validate(_views({"type": "custom:waiting-card"}), page_cards)
+
+    assert warnings == [
+        _not_loaded(
+            "views[0].cards[0]",
+            path,
+            "resource did not finish loading in the dashboard page",
+        )
+    ]
+
+
+def test_a_late_rejection_is_its_own_modules(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A module that fails once a later one defines what it waits for is the
+    one named; the later module loaded."""
+    first = _resource(
+        tmp_path,
+        "first.js",
+        "await customElements.whenDefined('x-ready');\nthrow new Error('first');\n",
+    )
+    second = _resource(
+        tmp_path,
+        "second.js",
+        "customElements.define('x-ready', class extends HTMLElement {});\n"
+        + card_source("second-card", "setConfig(c) {}"),
+    )
+    page_cards.refresh([first, second], {first, second})
+
+    warnings = definitions.validate(
+        _views({"type": "custom:second-card"}, {"type": "custom:other-card"}),
+        page_cards,
+    )
+
+    assert warnings == [
+        _not_loaded(
+            "views[0].cards[1]", first, "resource could not run in the dashboard page"
+        )
+    ]
+
+
+def test_a_save_that_stopped_waiting_builds_no_page(
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A save whose turn at the page comes after it stopped waiting leaves the
+    page to the saves still waiting."""
+    built: list[object] = []
+    page = card_page.CardPage
+
+    def counted(*args: Any, **kwargs: Any) -> card_page.CardPage:
+        built.append(args)
+        return page(*args, **kwargs)
+
+    monkeypatch.setattr(card_page, "CardPage", counted)
+
+    definitions.validate(
+        _views({"type": "entity"}), page_cards, clock=lambda: 10.0, deadline=5.0
+    )
+
+    assert built == []

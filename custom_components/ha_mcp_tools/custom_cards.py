@@ -222,17 +222,21 @@ class CardBundle(JsRuntime):
             if error:
                 raise ValueError(error)
         self._limit_preparation()
+        number = None
         if module:
-            self._module(source)
+            number = self._module(source)
         elif error := self._js("eval", source).get("error"):
             raise ValueError(error)
         # Lazy editors load here.
         self._settle(_SETTLE_SECONDS, _SETTLE_JOBS)
         self._limit_preparation()
         listed = self._js("cards", None)["value"]
-        # A module that failed before defining any card did not load.
-        if module and not listed["tags"] and (error := self._module_error()):
-            raise ValueError(error)
+        # A module that failed, or never finished, before defining any card
+        # did not load.
+        if number is not None and not listed["tags"]:
+            state, error = self._module_outcome(number)
+            if state != "fulfilled":
+                raise ValueError(error or "the module did not finish loading")
         self.tags: list[str] = listed["tags"]
         self.cards: list[dict[str, Any]] = listed["cards"]
         self._context_call("set_time_limit", _CALL_SECONDS)
@@ -462,9 +466,14 @@ class CustomCards:
         cards: list[CardToCheck],
         seconds: float,
         clock: Callable[[], float] = time.monotonic,
+        deadline: float | None = None,
     ) -> PageCheck:
         """Each card as the frontend creates and edits it on the dashboard page
-        (``CardPage.check``), with the resources that did not run there."""
+        (``CardPage.check``), with the resources that did not run there.
+
+        A save stops waiting at ``deadline`` (by ``clock``): one whose turn at
+        the page comes after it builds and checks nothing, so saves that gave
+        up do not keep the page from the next one."""
         from .card_page import CardPage
 
         types = {
@@ -473,6 +482,8 @@ class CustomCards:
             if isinstance(t := c.get("type"), str) and not t.startswith("custom:")
         }
         with self._lock:
+            if deadline is not None and clock() >= deadline:
+                raise TimeoutError("the save stopped waiting for the dashboard page")
             key = tuple((p, _mtime(p), p in self._modules) for p in self._files)
             same = (
                 self._page is not None
