@@ -32,6 +32,7 @@ def pytest_configure(config):
 
     guard.BUNDLE = Path(__file__).parent / "bundle"
     guard.GATEWAY = "fake_loader"
+    guard.PACKAGE = "fake_loader"
     guard.checkout_source = lambda: "{_CHECKOUT}"
 """
 
@@ -50,11 +51,26 @@ def prepare_server():
 """
 
 _TESTS = """
+import contextlib
+import subprocess
+import sys
+
 import fake_loader
 
 
 def test_runs_the_bundled_server():
     fake_loader.prepare_server()
+
+
+def test_reads_a_copy_of_the_bundle(tmp_path):
+    copy = tmp_path / "server.whl"
+    copy.symlink_to(fake_loader.BUNDLE / "server.whl")
+    with contextlib.suppress(OSError):
+        copy.open("rb").close()
+
+
+def test_probes_the_bundled_server_in_a_new_process():
+    subprocess.run([sys.executable, "-c", "import fake_loader"], check=True)
 
 
 def test_needs_no_bundle():
@@ -90,15 +106,16 @@ def _bundle(directory: Path, comment: str | None) -> None:
         pytest.param(None, "is not built", id="not-built"),
     ],
 )
-def test_a_stale_bundle_fails_only_the_tests_that_run_the_bundled_server(
+def test_a_stale_bundle_fails_only_the_tests_that_use_the_build(
     pytester: pytest.Pytester,
     monkeypatch: pytest.MonkeyPatch,
     comment: str | None,
     problem: str | None,
 ) -> None:
-    """A test that loads the bundled server while the build does not match the
-    checkout fails with the rebuild command; a test that never loads it is not
-    affected."""
+    """A test that uses the build while it does not match the checkout (it loads
+    the bundled server, opens a copy of a built file, or starts a process that
+    loads the server) fails with the rebuild command; a test that never uses
+    the build is not affected."""
     monkeypatch.setenv("PYTHONPATH", f"{_REPO}{':'}{pytester.path}")
     _bundle(pytester.path / "bundle", comment)
     pytester.makeconftest(_CONFTEST)
@@ -109,12 +126,17 @@ def test_a_stale_bundle_fails_only_the_tests_that_run_the_bundled_server(
     )  # fmt: skip
 
     if problem is None:
-        result.assert_outcomes(passed=2)
+        result.assert_outcomes(passed=4)
         return
-    result.assert_outcomes(passed=2, errors=1)
-    result.stdout.fnmatch_lines(
-        [
-            "*ERROR at teardown of test_runs_the_bundled_server*",
-            f"*{problem}*scripts/bundle_component.py --check --archives build*",
-        ]
-    )
+    result.assert_outcomes(passed=4, errors=3)
+    for test in (
+        "test_runs_the_bundled_server",
+        "test_reads_a_copy_of_the_bundle",
+        "test_probes_the_bundled_server_in_a_new_process",
+    ):
+        result.stdout.fnmatch_lines(
+            [
+                f"*ERROR at teardown of {test}*",
+                f"*{problem}*scripts/bundle_component.py --check --archives build*",
+            ]
+        )
