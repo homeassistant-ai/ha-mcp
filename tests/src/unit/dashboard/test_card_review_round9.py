@@ -7,10 +7,12 @@ the bundled linkedom, as in ``test_card_page_coverage``.
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
 
 from custom_components.ha_mcp_tools import card_page
 
@@ -470,7 +472,27 @@ def test_a_chain_of_modules_that_finish_during_the_save_is_followed(
     ]
 
 
-def test_a_hung_editor_is_asked_again_once_a_state_changes(
+async def _saved(
+    hass: HomeAssistant,
+    definitions: cd.CardDefinitions,
+    page_cards: cc.CustomCards,
+    config: dict[str, Any],
+    states: dict[str, Any],
+) -> list[str]:
+    """The warnings of a save of ``config`` while Core's states are ``states``."""
+    check = partial(definitions.validate, config, page_cards, states=states)
+    warnings: list[str] = await hass.async_add_executor_job(check)
+    return warnings
+
+
+def _light(hass: HomeAssistant, config: dict[str, Any], state: str) -> dict[str, Any]:
+    """Core's states for ``config`` once its light is ``state``."""
+    hass.states.async_set("light.bed", state)
+    return cd.config_states(hass, config)
+
+
+async def test_a_hung_editor_is_asked_again_once_a_state_changes(
+    hass: HomeAssistant,
     tmp_path: Path,
     page_cards: cc.CustomCards,
     definitions: cd.CardDefinitions,
@@ -490,19 +512,19 @@ def test_a_hung_editor_is_asked_again_once_a_state_changes(
     page_cards.refresh([path])
     config = _views({"type": "custom:state-card", "entity": "light.bed"})
 
-    def light(state: str) -> dict[str, Any]:
-        return {"light.bed": {"entity_id": "light.bed", "state": state}}
-
-    hung = definitions.validate(config, page_cards, states=light("on"))
-    again = definitions.validate(config, page_cards, states=light("on"))
-    off = definitions.validate(config, page_cards, states=light("off"))
+    lit = _light(hass, config, "on")
+    hung = await _saved(hass, definitions, page_cards, config, lit)
+    again = await _saved(hass, definitions, page_cards, config, lit)
+    dark = _light(hass, config, "off")
+    off = await _saved(hass, definitions, page_cards, config, dark)
 
     assert hung == [f"views[0].cards[0] (custom:state-card): {_UNANSWERED_EDITOR}"]
     assert again == hung
     assert off == []
 
 
-def test_only_the_last_states_a_hung_editor_was_asked_on_are_kept(
+async def test_only_the_last_states_a_hung_editor_was_asked_on_are_kept(
+    hass: HomeAssistant,
     tmp_path: Path,
     page_cards: cc.CustomCards,
     definitions: cd.CardDefinitions,
@@ -522,13 +544,16 @@ def test_only_the_last_states_a_hung_editor_was_asked_on_are_kept(
         ),
     )
     page_cards.refresh([path])
-    config = _views({"type": "custom:hung-card"}, {"type": "custom:count-card"})
+    config = _views(
+        {"type": "custom:hung-card", "entity": "light.bed"},
+        {"type": "custom:count-card"},
+    )
+    lit, dark = _light(hass, config, "on"), _light(hass, config, "off")
 
-    def asked(state: str) -> str:
-        states = {"light.bed": {"entity_id": "light.bed", "state": state}}
-        return definitions.validate(config, page_cards, states=states)[0]
-
-    counts = [asked(state) for state in ("on", "on", "off", "on")]
+    counts = [
+        (await _saved(hass, definitions, page_cards, config, states))[0]
+        for states in (lit, lit, dark, lit)
+    ]
 
     assert counts == [
         f"views[0].cards[1] (custom:count-card): asked {times}"
