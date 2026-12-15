@@ -634,6 +634,11 @@ async def test_editor_advice_does_not_claim_valid_runtime_options_are_invalid(
                             "confirmation": {"exemptions": [{"user": "test"}]},
                         },
                     },
+                    # Its editor reads the entity's state when it takes a config.
+                    {
+                        "type": "weather-forecast",
+                        "entity": "weather.demo_weather_south",
+                    },
                 ],
             }
         ]

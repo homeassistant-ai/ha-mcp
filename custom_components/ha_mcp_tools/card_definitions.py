@@ -313,13 +313,15 @@ class CardDefinitions(FrontendBuild):
         unavailable: str | None = None,
         clock: Callable[[], float] = time.monotonic,
         deadline: float | None = None,
+        states: dict[str, Any] | None = None,
     ) -> list[str]:
         """What the frontend shows for each card: its error card and its visual
         editor's warnings and errors; then inconclusive notices; then the cards
         that were not checked: without ``custom`` (``unavailable`` says why),
         on a resource that did not load, not answering, or past the time budget
         (by ``clock``). A save that waited past ``deadline`` for the page
-        checks no card."""
+        checks no card. ``states``: the state objects the frontend's
+        ``hass.states`` holds for the card editors (``config_states``)."""
         partial_paths: set[str] = set()
         positions = [
             (path, CardToCheck(card, path in partial_paths))
@@ -333,7 +335,9 @@ class CardDefinitions(FrontendBuild):
         elif custom is None:
             not_checked.append(unavailable or _unavailable(None))
         else:
-            report = _page_report(self, custom, config, positions, clock, deadline)
+            report = _page_report(
+                self, custom, config, positions, clock, deadline, states
+            )
             if report is None:
                 not_checked.append(
                     _unavailable("the dashboard page could not run them")
@@ -390,6 +394,7 @@ def _page_report(
     positions: list[tuple[str, CardToCheck]],
     clock: Callable[[], float],
     deadline: float | None,
+    states: dict[str, Any] | None,
 ) -> _PageReport | None:
     """The page's answer for each card, or ``None`` when the page could not
     check them (``deadline``: ``CustomCards.check_cards``)."""
@@ -401,6 +406,7 @@ def _page_report(
             CARD_CHECK_SECONDS,
             clock,
             deadline,
+            states,
         )
     except Exception:
         _LOGGER.debug("The dashboard page could not check cards", exc_info=True)
@@ -697,6 +703,22 @@ def _starting(status: dict[str, Any]) -> bool:
     return building or status["state"] == "loading"
 
 
+def config_states(hass: HomeAssistant, config: Any) -> dict[str, Any]:
+    """The state objects of the entities ``config`` names, as the frontend's
+    ``hass.states`` holds them: a card editor reads its entity's there."""
+    states: dict[str, Any] = {}
+    pending = [config]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, str) and (state := hass.states.get(value)):
+            states[state.entity_id] = json.loads(state.as_dict_json)
+    return states
+
+
 async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> list[str]:
     """Advisory warnings for a saved dashboard; never fails the write."""
     if not _cards(config):
@@ -729,6 +751,7 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
                     custom,
                     unavailable=unavailable,
                     deadline=deadline,
+                    states=config_states(hass, config),
                 )
             )
             return warnings

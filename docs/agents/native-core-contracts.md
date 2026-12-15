@@ -377,8 +377,8 @@ and a stack keeps child cards under `cards`.
   about a card is what the frontend shows for it, passed through: the error
   card its `createCardElement` makes, and the warnings and errors of its card
   editor (`hui-card-element-editor`), both run on a page that holds the saved
-  dashboard, the frontend's extra modules and the dashboard's resources
-  (`card_page.py`). A custom card's child, which that card fills in, is only
+  dashboard, Core's states of the entities it names, the frontend's extra
+  modules and the dashboard's resources (`card_page.py`). A custom card's child, which that card fills in, is only
   looked up by type. Where a card cannot be inspected (no component, a
   resource that did not load on the page, a card that needs browser APIs or
   does not answer), the save says so.

@@ -103,7 +103,10 @@ function __bootDom() {
   g.performance = { now: function () { return Date.now(); }, mark: noop, measure: noop };
   g.CSS = { supports: function () { return false; }, escape: function (s) { return s; } };
   g.getSelection = function () { return null; }; g.scrollTo = noop;
-  if (!g.console) g.console = { log: noop, info: noop, warn: noop, error: noop, debug: noop };
+  if (!g.console) g.console = {};
+  ['log', 'info', 'warn', 'error', 'debug', 'trace', 'table', 'dir', 'dirxml', 'group',
+    'groupCollapsed', 'groupEnd', 'time', 'timeEnd', 'timeLog', 'count', 'countReset', 'assert',
+    'clear'].forEach(function (m) { if (!g.console[m]) g.console[m] = noop; });
 }
 """
 
@@ -315,6 +318,7 @@ class CustomCards:
         self._dom = dom
         self._bundles: dict[Path, tuple[float, CardBundle | None]] = {}
         self._modules: set[Path] = set()
+        self._extras: set[Path] = set()
         self._capacity_skipped: set[Path] = set()
         self._budget_deferred: set[Path] = set()
         self._lock = threading.Lock()
@@ -332,16 +336,19 @@ class CustomCards:
         files: list[Path],
         modules: set[Path] | None = None,
         unsupported: list[dict[str, str]] | None = None,
+        extras: set[Path] | None = None,
     ) -> None:
         """Load new or changed resource files; drop removed ones.
 
         ``unsupported``: the resources no file can be read for (``resource``,
-        ``reason``)."""
+        ``reason``). ``extras``: the files only the frontend's extra modules
+        name; a dashboard resource takes a describe sandbox from them."""
         # Readers retain a runtime until their native call finishes. Replacement
         # must wait, then dispose it before its heap reservation can be reused.
         with self._lock:
             self._refresh_deadline = time.monotonic() + _REFRESH_SECONDS
             self._files = list(files)
+            self._extras = set(extras or ())
             self._unsupported = list(unsupported or [])
             try:
                 self._refresh(files, modules)
@@ -429,6 +436,16 @@ class CustomCards:
             self._skipped[path] = "source size limit"
             _LOGGER.debug("Custom card bundle %s skipped: source size cap", path)
             return None
+        if reserved + BUNDLE_MEMORY > TOTAL_MEMORY and path not in self._extras:
+            # The describe sandboxes are for the dashboard's own card files: a
+            # dashboard resource takes the sandbox of an extra module.
+            for extra in self._extras:
+                if self._bundles.get(extra, (0.0, None))[1] is not None:
+                    self._drop(extra)
+                    self._capacity_skipped.add(extra)
+                    self._skipped[extra] = "memory limit"
+                    reserved -= BUNDLE_MEMORY
+                    break
         if reserved + BUNDLE_MEMORY > TOTAL_MEMORY:
             self._capacity_skipped.add(path)
             self._skipped[path] = "memory limit"
@@ -467,9 +484,11 @@ class CustomCards:
         seconds: float,
         clock: Callable[[], float] = time.monotonic,
         deadline: float | None = None,
+        states: dict[str, Any] | None = None,
     ) -> PageCheck:
         """Each card as the frontend creates and edits it on the dashboard page
-        (``CardPage.check``), with the resources that did not run there.
+        (``CardPage.check``, which ``states`` is for), with the resources that
+        did not run there.
 
         A save stops waiting at ``deadline`` (by ``clock``): one whose turn at
         the page comes after it builds and checks nothing, so saves that gave
@@ -503,7 +522,7 @@ class CustomCards:
                     frozenset(types),
                 )
                 self._page_key = key
-            results = self._page.check(config, cards, seconds, clock)
+            results = self._page.check(config, cards, seconds, clock, states)
             not_loaded = {str(p): r for p, r in self._page.skipped.items()}
             not_loaded.update({r["resource"]: r["reason"] for r in self._unsupported})
             return PageCheck(results, not_loaded, self._page.headings)
@@ -595,23 +614,25 @@ async def _async_dom(hass: HomeAssistant) -> str | None:
 
 async def _async_resource_files(
     hass: HomeAssistant,
-) -> tuple[dict[Path, bool], list[dict[str, str]]]:
+) -> tuple[dict[Path, bool], list[dict[str, str]], set[Path]]:
     """The files of the frontend's extra modules (``extra_module_url``, which
     the browser loads first) and of the dashboard resources, with whether each
-    is a module; and the resources no file is read for."""
+    is a module; the resources no file is read for; and which of the files
+    only the extra modules name."""
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     from .websocket_api.dashboards import _lovelace_container
 
     extra = hass.data.get(DATA_EXTRA_MODULE_URL)
     items: list[dict[str, Any]] = [
-        {"type": "module", "url": url} for url in sorted(extra.urls if extra else [])
+        {"type": "module", "url": url, "extra": True}
+        for url in sorted(extra.urls if extra else [])
     ]
     resources = getattr(_lovelace_container(hass), "resources", None)
     if resources is not None:
         await resources.async_get_info()  # loads a storage collection on first use
         items.extend(resources.async_items() or [])
-    found: tuple[dict[Path, bool], list[dict[str, str]]]
+    found: tuple[dict[Path, bool], list[dict[str, str]], set[Path]]
     found = await hass.async_add_executor_job(
         _resource_files, Path(hass.config.config_dir), items
     )
@@ -620,14 +641,17 @@ async def _async_resource_files(
 
 def _resource_files(
     config_dir: Path, items: list[dict[str, Any]]
-) -> tuple[dict[Path, bool], list[dict[str, str]]]:
+) -> tuple[dict[Path, bool], list[dict[str, str]], set[Path]]:
     """Resolve paths off the event loop, including symlink/filesystem checks."""
     files: dict[Path, bool] = {}
     unsupported: list[dict[str, str]] = []
+    extras: set[Path] = set()
     for item in items:
         if item.get("type") in ("module", "js") and isinstance(item.get("url"), str):
             if (path := resource_path(config_dir, item["url"])) is not None:
                 files.setdefault(path, item["type"] == "module")
+                # A file the dashboard's resources name too is a resource.
+                (extras.add if item.get("extra") else extras.discard)(path)
             else:
                 unsupported.append(
                     {
@@ -635,7 +659,7 @@ def _resource_files(
                         "reason": "only local JavaScript resources can be inspected",
                     }
                 )
-    return files, unsupported
+    return files, unsupported, extras
 
 
 async def async_get_custom_cards(
@@ -660,7 +684,7 @@ async def async_refresh_custom_cards(hass: HomeAssistant) -> CustomCards | None:
     global _custom, _resource_error
     async with _REFRESH_LOCK:
         try:
-            files, unsupported = await _async_resource_files(hass)
+            files, unsupported, extras = await _async_resource_files(hass)
             _resource_error = None
             if _custom is None:
                 dom = await _async_dom(hass)
@@ -676,6 +700,7 @@ async def async_refresh_custom_cards(hass: HomeAssistant) -> CustomCards | None:
                 list(files),
                 {path for path, module in files.items() if module},
                 unsupported,
+                extras,
             )
         except Exception:
             _resource_error = "dashboard resources could not be inspected"

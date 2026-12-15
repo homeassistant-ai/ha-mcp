@@ -42,7 +42,9 @@ them on one page with the installed frontend's own card modules to check a
 saved dashboard, as a browser loads them. ha-mcp installs no card; it only runs
 cards the user chose to install, the same files their browsers already run
 with a logged-in Home Assistant session. Deciding which cards are safe to
-install is the user's responsibility. The sandboxes expose no network,
+install is the user's responsibility. The page holds the saved dashboard and
+the state objects of the entities it names, which the same files read in the
+browser. The sandboxes expose no network,
 filesystem or process APIs, with one exception on the page: its `fetch` serves
 files under the installed frontend's `static/` directory to the frontend's own
 modules, which load before any card file runs; from the first card file on,

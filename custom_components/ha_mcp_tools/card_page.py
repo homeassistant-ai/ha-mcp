@@ -49,6 +49,11 @@ _DID_NOT_ANSWER = "it did not answer in the dashboard page"
 _UNFINISHED = "resource did not finish loading in the dashboard page"
 _SETTLE_JOBS = 50_000
 _SETTLE_SECONDS = 10.0
+# The built-in editors a dashboard needs load once per page, and one job of
+# theirs can take seconds on a slow board (the clock editor builds its time
+# zone list from the polyfilled ``Intl``). A page whose editors did not load is
+# not kept, so each save would start over; they get longer than a resource.
+_PRELOAD_SECONDS = 30.0
 # A timer that schedules itself again (a card's polling loop) would otherwise
 # keep a resource's load running for all of ``_SETTLE_SECONDS``.
 _SETTLE_TIMER_ROUNDS = 100
@@ -160,7 +165,8 @@ function page(op, p) {
       var compute = Object.keys(strings).map(function (k) { return strings[k]; }).filter(
         function (f) { return typeof f === 'function' && String(f).indexOf('_localizationCache') >= 0; })[0];
       compute(document.createElement('div'), 'en', { en: JSON.parse(__static(p.strings)) }).then(
-        function (localize) { __hass = { localize: localize, language: 'en', locale: { language: 'en' } }; });
+        function (localize) { __hass = { localize: localize, language: 'en', locale: { language: 'en' },
+          states: {} }; });
       return {};
     }
     if (op === 'headings') {
@@ -168,7 +174,10 @@ function page(op, p) {
         error: __hass.localize('ui.errors.config.configuration_error') } };
     }
     if (op === 'dashboard') {
-      __root.lovelace = { config: p, rawConfig: p, editMode: false, mode: 'storage' };
+      var c = p.config;
+      __root.lovelace = { config: c, rawConfig: c, editMode: false, mode: 'storage' };
+      // An editor reads the states of its config's entities (weather-forecast).
+      __hass.states = p.states;
       return {};
     }
     if (op === 'preload') {
@@ -369,7 +378,7 @@ class CardPage(JsRuntime):
         # not yet defined, and a chunk loads through Python, which QuickJS
         # refuses once the time limit is set.
         self._run("preload", sorted(self.types))
-        self._settle_page()
+        self._settle_page(_PRELOAD_SECONDS)
         if not self._run("probe", _PROBE_TYPE):
             raise ValueError("the frontend's card editor did not load")
         self._context_call("set_time_limit", CALL_SECONDS)
@@ -438,6 +447,7 @@ class CardPage(JsRuntime):
         cards: Sequence[CardToCheck],
         seconds: float,
         clock: Callable[[], float] = time.monotonic,
+        states: dict[str, Any] | None = None,
     ) -> list[CardCheck]:
         """What the frontend shows for each card of the dashboard ``config``:
         the error card ``createCardElement`` puts in its place (``None`` when
@@ -448,8 +458,11 @@ class CardPage(JsRuntime):
         A card is ``unchecked`` once ``seconds`` have passed by ``clock``, and
         ``unanswered`` when the page's call for it failed: in this save, for
         an earlier card of its type; in an earlier save, for the same config
-        on a dashboard with the same settings."""
-        self._run("dashboard", config)
+        on a dashboard with the same settings.
+
+        ``states``: Home Assistant's state objects, by entity id, that the
+        frontend's ``hass.states`` holds for the card editors."""
+        self._run("dashboard", {"config": config, "states": states or {}})
         deadline = clock() + seconds
         # A card or editor reads the dashboard's own settings (button-card's
         # templates): one that hung is run again once they change.
@@ -588,5 +601,5 @@ class CardPage(JsRuntime):
     def _settle_step(self) -> None:
         self._limit_loading()
 
-    def _settle_page(self) -> None:
-        self._settle(_SETTLE_SECONDS, _SETTLE_JOBS, _SETTLE_TIMER_ROUNDS)
+    def _settle_page(self, seconds: float = _SETTLE_SECONDS) -> None:
+        self._settle(seconds, _SETTLE_JOBS, _SETTLE_TIMER_ROUNDS)

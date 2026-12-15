@@ -166,14 +166,9 @@ async def test_a_slow_refresh_still_answers_with_the_published_custom_cards(
     release = threading.Event()
     refresh = cc.CustomCards.refresh
 
-    def slow_refresh(
-        custom: cc.CustomCards,
-        files: list[Path],
-        modules: set[Path] | None = None,
-        unsupported: list[dict[str, str]] | None = None,
-    ) -> None:
+    def slow_refresh(custom: cc.CustomCards, *args: Any) -> None:
         release.wait(10)
-        refresh(custom, files, modules, unsupported)
+        refresh(custom, *args)
 
     monkeypatch.setattr(cc.CustomCards, "refresh", slow_refresh)
     try:
