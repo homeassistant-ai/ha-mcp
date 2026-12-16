@@ -39,11 +39,11 @@ Normalise = Callable[..., Awaitable[list[dict[str, Any]]]]
 
 @pytest.fixture
 def normalised(hass: HomeAssistant) -> Normalise:
-    """Serve each schema as a tool; return the schemas the catalog lists."""
+    """Round-trip each schema as an argument since MCP requires an object root."""
 
     async def run(*schemas: dict[str, Any]) -> list[dict[str, Any]]:
         tools = [
-            ServedTool(f"ha_tool_{i}", input_schema=schema, params=None)
+            ServedTool(f"ha_tool_{i}", input_schema=_node(**schema), params=None)
             for i, schema in enumerate(schemas)
         ]
         async with serve(tools) as srv:
@@ -53,7 +53,10 @@ def normalised(hass: HomeAssistant) -> Normalise:
                 tool_named(instance, "ha_search_tools"),
                 {"tools": [tool.name for tool in tools]},
             )
-        return [entry["input_schema"] for entry in payload(result)["results"]]
+        return [
+            entry["input_schema"]["properties"]["budget"]
+            for entry in payload(result)["results"]
+        ]
 
     return run
 
@@ -393,10 +396,10 @@ class TestWhatIsReported:
             hass,
             caplog,
             ServedTool(
-                "ha_folded", input_schema={"type": "number", "exclusiveMinimum": 0}
+                "ha_folded", input_schema=_node(type="number", exclusiveMinimum=0)
             ),
             ServedTool(
-                "ha_dropped", input_schema={"type": "number", "exclusiveMinimum": True}
+                "ha_dropped", input_schema=_node(type="number", exclusiveMinimum=True)
             ),
         )
 
@@ -460,7 +463,7 @@ class TestWhatIsReported:
         await self._list(
             hass,
             caplog,
-            ServedTool("ha_clean", input_schema={"type": "number", "minimum": 0}),
+            ServedTool("ha_clean", input_schema=_node(type="number", minimum=0)),
         )
 
         assert self._reports(caplog, "ha_clean") == []

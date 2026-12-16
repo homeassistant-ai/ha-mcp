@@ -49,6 +49,7 @@ INTEGRATIONS = (
     "local_calendar",
     "remote_calendar",
     "conversation",
+    "mcp",
     "frontend",
     "cloud",
     "tts",

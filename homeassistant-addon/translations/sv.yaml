@@ -99,10 +99,11 @@ configuration:
       Tom som standard.
   legacy_component_fallback:
     name: Återgång till äldre komponent
-    description: 'När komponenten ha_mcp_tools är installerad men föråldrad eller
-      misslyckas med ett kommando, gå tillbaka till rutterna för installationer utan
-      komponenten istället för att returnera ett fel. Av som standard: uppdatera komponenten
-      istället. Har ingen effekt på servern inuti Home Assistant.'
+    description: Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools
+      om en nödvändig funktion saknas eller om ett kommando misslyckas. Aktivera detta
+      för att behålla det tidigare beteendet eller medan du inte kan uppdatera. Under
+      uppstarten uppmanar verktyg dig fortfarande att försöka igen. Av som standard.
+      Gäller endast externa servrar.
   ipv6_allowed_networks:
     name: Extra IPv6-nätverk som tillåts
     description: 'IPv6-klienter når denna servers egen port endast från det lokala

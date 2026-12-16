@@ -103,10 +103,11 @@ configuration:
       Gizle açıkken kullanılır. Varsayılan olarak boştur.
   legacy_component_fallback:
     name: Eski bileşen yedeklemesi
-    description: 'ha_mcp_tools bileşeni kurulu ancak güncel değilse veya bir komutta
-      başarısız olursa, hata döndürmek yerine bileşen olmayan kurulumlar için rotalara
-      geri dön. Varsayılan olarak kapalıdır: bunun yerine bileşeni güncelleyin. Home
-      Assistant içindeki sunucu üzerinde hiçbir etkisi yoktur.'
+    description: Gerekli bir yetenek eksik olduğunda veya bir komut başarısız olduğunda
+      ha_mcp_tools olmadan kullanılabilen kısıtlı özellikleri kullanın. Önceki davranışı
+      korumak veya güncelleme yapamadığınız durumlarda bunu etkinleştirin. Başlangıç
+      ​​sırasında araçlar yine de yeniden denemenizi ister. Varsayılan olarak kapalıdır.
+      Yalnızca harici sunucular için geçerlidir.
   ipv6_allowed_networks:
     name: İzin verilen ek IPv6 ağları
     description: 'IPv6 istemcileri bu sunucunun kendi bağlantı noktasına yalnızca
