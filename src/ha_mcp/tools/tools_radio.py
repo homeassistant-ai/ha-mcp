@@ -9,7 +9,7 @@ listing of commands, services and config entries, and its services.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -17,9 +17,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
-from ..redaction import redaction_enabled
 from .coercion import JSON_STRING_COERCION
-from .component_config_entries import SCRUB_DEGRADED_WARNING, fetch_config_entries
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -27,13 +25,9 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
 )
-from .integration_schema import (
-    entry_count,
-    options_withheld_warning,
-    withhold_component_options,
-)
 from .integration_ws_commands import list_ws_commands, send_integration_command
 from .no_component import no_component_only
+from .radio_entries import radio_entries
 from .tool_hints import write_hints
 from .util_helpers import router_without_credentials
 
@@ -54,37 +48,6 @@ async def _ws_read(client: Any, message: dict[str, Any]) -> Any:
             f"{message['type']} failed", result, {"ws_type": message["type"]}
         )
     return result.get("result")
-
-
-class RadioEntries(NamedTuple):
-    """The radio's config entries and any warnings about their options."""
-
-    rows: list[dict[str, Any]]
-    warnings: list[str]
-    loaded: bool | None
-
-
-async def radio_entries(
-    client: Any, domain: str, *, first_enabled: bool = False
-) -> RadioEntries | None:
-    """Share the component's Core entry read across radio listing and health.
-
-    Without a component each caller keeps its original WebSocket read.
-    """
-    read = await fetch_config_entries(
-        client, domain=domain, first_enabled=first_enabled
-    )
-    if read is None:
-        return None
-
-    warnings = []
-    if read.secret_scrub_degraded and read.rows:
-        warnings.append(SCRUB_DEGRADED_WARNING)
-    if redaction_enabled():
-        withheld = sum(withhold_component_options(row) for row in read.rows)
-        if withheld:
-            warnings.append(options_withheld_warning(entry_count(withheld)))
-    return RadioEntries(read.rows, warnings, read.loaded)
 
 
 @no_component_only

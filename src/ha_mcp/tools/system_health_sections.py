@@ -22,7 +22,7 @@ from ..client.rest_client import (
     HomeAssistantError,
 )
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
-from .tools_radio import radio_entries
+from .radio_entries import radio_entries
 
 logger = logging.getLogger(__name__)
 
