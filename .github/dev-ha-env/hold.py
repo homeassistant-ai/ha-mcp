@@ -43,6 +43,7 @@ from haos_runtime import (
 from . import _conftest_embedded, _conftest_haos, _conftest_testcontainer
 from ._conftest_embedded import _wait_for_embedded_webhook_ready
 from ._conftest_readiness import _wait_for_ha_api_ready
+from ._conftest_topology import _request_restart, wait_for_core_job
 
 SRC = Path(__file__).resolve().parents[3]
 COMPONENT = Path("custom_components") / HA_MCP_SERVER_DOMAIN
@@ -273,7 +274,6 @@ class Instance:
                 cwd=SRC,
                 check=True,
             )
-            self.active_component = None
             self.update_component()
             self.active_component = self.deployment(sha)
             return
@@ -337,13 +337,14 @@ class Instance:
 
     def update_component(self) -> None:
         """Restart Core on the replacement and wait for the server to answer."""
+        # The webhook can already answer while Supervisor still holds the
+        # previous restart lock. Leave the installed files alone until it clears.
+        if self.haos:
+            wait_for_core_job(self.env)
+        self.active_component = None
         self.replace_component()
         try:
-            requests.post(
-                f"{self.base_url}/api/services/homeassistant/restart",
-                headers=self.headers,
-                timeout=30,
-            ).raise_for_status()
+            _request_restart(self.env, self.headers).raise_for_status()
         except requests.ConnectionError:
             pass  # Core can drop the connection as it goes down.
         deadline = time.monotonic() + 120

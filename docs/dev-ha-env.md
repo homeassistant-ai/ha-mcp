@@ -121,7 +121,9 @@ Run it **from your fork only**. The job refuses to run in
 
    - **Embedded** on Docker or HAOS builds the bundle on the runner,
      replaces the entire component, restarts Core and waits for the
-     embedded webhook. Home Assistant keeps its configuration. Check
+     embedded webhook. On HAOS the runner waits for Supervisor to finish
+     the previous Core job before replacing the files, even if the webhook
+     already answers. Home Assistant keeps its configuration. Check
      `ha_dev_manage_server(action="info")` after the restart. Both
      `running_server_source` and `installed_server_source` should match
      `git rev-parse <commit>:src/ha_mcp`. These IDs describe the server
