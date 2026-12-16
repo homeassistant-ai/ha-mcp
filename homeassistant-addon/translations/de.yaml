@@ -106,10 +106,11 @@ configuration:
       ist. Standardmäßig leer.
   legacy_component_fallback:
     name: Fallback auf veraltete Komponente
-    description: 'Wenn die Komponente ha_mcp_tools installiert, aber veraltet ist
-      oder ein Befehl fehlschlägt, wird anstelle eines Fehlers auf die Routen für
-      Installationen ohne Komponente zurückgegriffen. Standardmäßig aus: Aktualisiere
-      stattdessen die Komponente. Hat keine Auswirkungen auf den Server in Home Assistant.'
+    description: Verwende die begrenzten Funktionen, die ohne ha_mcp_tools verfügbar
+      sind, falls eine erforderliche Funktion fehlt oder ein Befehl fehlschlägt. Aktiviere
+      dies, um das bisherige Verhalten beizubehalten oder solange du kein Update durchführen
+      kannst. Während des Starts fordern dich Tools weiterhin auf, es erneut zu versuchen.
+      Standardmäßig aus. Gilt nur für externe Server.
   ipv6_allowed_networks:
     name: Zusätzliche erlaubte IPv6-Netzwerke
     description: 'IPv6-Clients erreichen den Port dieses Servers nur aus dem lokalen

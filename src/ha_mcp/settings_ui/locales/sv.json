@@ -185,7 +185,7 @@
     "features.redact_secrets.label": "Redigera hemligheter",
     "features.redact_secrets.help": "Döljer hemligheter i verktygssvar innan de når AI-assistenten. Dessa ersätts med en markör för satt/tom (så att \"är denna angiivelse konfigurerad?\" kan besvaras): tilläggsalternativ och integreringsfält markerade som lösenord, privata nycklar i tilläggsalternativ, de tilläggsalternativ som listas nedan, webhook-id:n och krypteringsnyckeln för Home Assistant-säkerhetskopior. Inga andra hemligheter upptäcks. Ett lösenord eller en nyckel som döljs på detta sätt tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över, eftersom ersättning av små fragment skulle förstöra orelaterad utdata). Verktyg för direkt filåtkomst kanske inte följer Redigera hemligheter eller entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen utväg. En filavläsning returnerar filtext som den är lagrad, inklusive webhook-id:n, minus de lösenord och nycklar som servern redan har döljt. Av som standard.",
     "features.legacy_component_fallback.label": "Återgång till äldre komponent",
-    "features.legacy_component_fallback.help": "När komponenten ha_mcp_tools är installerad men föråldrad eller misslyckas med ett kommando, gå tillbaka till rutterna för installationer utan komponenten istället för att returnera ett fel. Av som standard: uppdatera komponenten istället. Har ingen effekt på servern inuti Home Assistant.",
+    "features.legacy_component_fallback.help": "Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools om en nödvändig funktion saknas eller om ett kommando misslyckas. Aktivera detta för att behålla det tidigare beteendet eller medan du inte kan uppdatera. Under uppstarten uppmanar verktyg dig fortfarande att försöka igen. Av som standard. Gäller endast externa servrar.",
     "features.enable_mandatory_bps.label": "Bifoga bästa praxis-färdigheter vid skrivningar",
     "features.enable_mandatory_bps.help": "Huvudbrytare för funktionen för leverans av skrivverktygsfärdighetsinnehåll (ärende #1182). När aktiverat (standard), bifogar de sex konfigurationsskrivverktygen (automatiseringar, skript, scener, hjälpare, instrumentpaneler, rå YAML) de kanoniska Home Assistant bästa praxis-referensfilerna under `skill_content` vid varje lyckad skrivning, plus att de automatiskt bäddar in alla referenssektioner som citeras av bästa praxis-varningar. Varje verktyg exponerar också en per-anrop `MandatoryBPS`-parameter som agenten kan sätta till false vid efterföljande anrop när den har innehållet. När denna huvudbrytare är avstängd, skickas INGET skill_content ut oavsett per-anrop-parametern eller BP-varningar. Rekommenderas PÅ som första val; inaktivera endast för modeller med mycket små kontextfönster. Att stänga av detta kan försämra skrivnoggrannheten. Kräver omstart för att träda i kraft.",
     "features.enable_strict_mandatory_bps.label": "Strikt bästa praxis-läge",
@@ -590,7 +590,8 @@
     "addon.cloudflare_access.audience.description": "Access-applikationens Application Audience-tagg (AUD), från dess ytterligare inställningar i Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Ersätt hela verktygskatalogen med sökbaserad upptäckt. Minskar inaktiv kontext med ungefär 90 %, till cirka 5K tokens. ⚠️ Aktivera INTE detta i klienter med inbyggd verktygssökning / uppskjutna verktyg (claude.ai, Claude Desktop, Claude Code) – de två söklagren krockar, och klientens inbyggda verktygssökning är det bättre valet där; lämna denna avstängd. Huruvida verktyg skjuts upp beror på din klient- och modellkombination: använd detta när din konfiguration läser in hela katalogen i förväg – modeller utan inbyggda uppskjutna verktyg (t.ex. Gemini, OpenAI-kompatibla lokala modeller, Claude Haiku), klienter som infogar alla verktygsscheman oavsett modell (t.ex. GitHub Copilot CLI), eller mindre kontextfönster. Vissa Codex-modeller och ChatGPT inkluderar också uppskjutna verktyg – kontrollera din klient/modell direkt för att bekräfta dess funktioner så att du inte lämnar detta aktiverat i onödan. Verktyg hittas via ha_search_tools och exekveras via kategoriserade proxyservrar (läs/skriv/ta bort). Kräver omstart av appen (tillägget) för att träda i kraft – återanslut eller uppdatera sedan MCP-servern i din AI-klient så att den läser om verktygslistan. Enbart omstart av appen (tillägget) uppdaterar INTE en klients cachade verktygslista; detta gäller efter att du har ändrat någon inställning här.",
     "policies.global.event_decisions.label": "Tillåt godkännande/nekande från Home Assistant-händelser",
-    "policies.global.event_decisions.help": "Av som standard. När funktionen är aktiverad avgör en <code>ha_mcp_approval_response</code>-händelse som innehåller en väntande begärans token, ett beslut och PIN-koden nedan den begäran – så att din egen notifieringsautomatisering kan godkänna den från en telefon. Kräver en PIN-kod innan den kan slås på.",
+    "policies.global.event_decisions.help": "Av som standard. När det är aktiverat avgör en <code>ha_mcp_approval_response</code>-händelse som bär en väntande förfrågans token, ett beslut och PIN-koden nedan den förfrågan — så att din egen automatisering kan godkänna den från en telefon. Varje hållen förfrågan meddelas som <code>ha_mcp_approval_requested</code> med dess verktyg, argument, utgångstid och token, så att automatisering kan skicka en Companion app-notis med knapparna Godkänn och Nekas; FAQ:n har ett färdigt exempel. Kräver en PIN-kod innan den kan slås på.",
+    "policies.global.event_decisions.faq_link": "Aviseringsrecept i FAQ:n",
     "policies.global.event_decisions.warning": "En AI-agent med tillräcklig behörighet kan gissa eller få tag på denna PIN-kod – genom att fråga dig efter den, eller genom att skriva en automatisering som läser av den från en svarsstöt – och sedan godkänna sina egna begäranden. Home Assistant kan inte skilja på en händelse som utlösts av din automatisering och en som utlösts av en agent, så PIN-koden är det enda som skiljer dem åt. Att slå på detta innebär ett accepterande av den begränsningen. Beslut i listan Väntande påverkas inte – på inställnings-UI som servern själv tillhandahåller. Stdio-sidovagnens inställningssida ställer in PIN-koden och policyn, men kan inte lista eller fatta beslut om väntande godkännanden: de finns i serverprocessen som den inte når.",
     "policies.global.pin.label": "Godkännande-PIN",
     "policies.global.pin.help": "Minst 4 tecken. Lagras som en saltad hash och visas aldrig igen, och hålls utanför policydokumentet så att inget som läser eller skriver policy bär med sig den. Fem felaktiga PIN-koder inom fem minuter stänger kanalen under resten av det tidsfönstret – listan Väntande på serverns egna inställnings-UI fortsätter att fungera (stdio-sidovagnens sida kan inte visa den).",
@@ -835,8 +836,8 @@
       "description": "Lista våningsplan i den ordning Home Assistant sparar dem, var och en med tillhörande områden inbäddade, samt områden utan våningsplan."
     },
     "ha_list_services": {
-      "title": "Lista Tillgängliga Tjänster",
-      "description": "Lista tillgängliga Home Assistant-tjänster med valfri paginering och detaljkontroll."
+      "title": "Lista tjänster, kommandon och LLM-verktyg",
+      "description": "Lista tillgängliga Home Assistant-tjänster, WebSocket-kommandon eller LLM API-verktyg."
     },
     "ha_manage_app": {
       "title": "Hantera app (tillägg)",
@@ -867,8 +868,8 @@
       "description": "Hantera Home Assistants recorder, dess långtidsstatistik och dess loggar."
     },
     "ha_manage_pipeline": {
-      "title": "Hantera Assist-pipeline",
-      "description": "Hantera Home Assistant Assist-pipelines."
+      "title": "Hantera Assist",
+      "description": "Hantera Assist genom dess integrationers egna WebSocket-kommandon och tjänster: pipeliner, konversationsagenter, talmotorer"
     },
     "ha_manage_radio": {
       "title": "Hantera radioenheter (Z-Wave / Zigbee / Matter / Thread)",

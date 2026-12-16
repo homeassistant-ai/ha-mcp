@@ -24,7 +24,7 @@
           "admin_password": "該帳號的密碼"
         },
         "data_description": {
-          "remote_access": "允許 MCP 用戶端透過 Home Assistant webhook 連線，這適用於任何可以存取 Home Assistant 的地方（包含 Nabu Casa）。Home Assistant 登入：諸如 claude.ai 等用戶端使用 Home Assistant 管理員帳號登入。舊版 OAuth：用於貼到需要該資訊的用戶端中的用戶端 ID 和密鑰。密鑰 URL：webhook 連結本身就是唯一的憑證 — 任何擁有它的人都可以使用所有工具。當連線至區域網路 IP 位址時，Claude Code 需要透過 HTTPS 進行 Home Assistant 登入 (ha_auth)。如果您的 webhook URL 是以 http:// 開頭且您位於受信任的區域網路，請選擇密鑰 URL。如果您想要使用 Home Assistant 登入，請使用 HTTPS webhook URL。",
+          "remote_access": "允許 MCP 用戶端透過 Home Assistant webhook 連線，這在任何可連線 Home Assistant 的地方（包含 Nabu Casa）均可運作。Home Assistant 登入：諸如 claude.ai 等用戶端使用 Home Assistant 管理員帳號登入。舊版 OAuth：將用戶端 ID 與密鑰貼至需要它們的用戶端中。密鑰 URL：webhook 連結本身就是唯一的憑證 — 任何擁有它的人都可以使用每一個工具。Claude Code 要求在 localhost 或 127.0.0.1 以外的任何位址（包含區域網路 IP 或主機名稱）對 Home Assistant 登入 (ha_auth) 使用 HTTPS。如果你的 webhook URL 是以 http:// 開頭且你位於受信任的區域網路中，請選擇「密鑰 URL」。如果你想要 Home Assistant 登入，請使用 HTTPS webhook URL。",
           "bind_host": "誰可以直接連線到伺服器自身的連接埠。「僅此機器」是安全的預設值。「區域網路」允許你網路上的其他裝置使用「設定」畫面上顯示的密碼直接存取 URL 進行連線。",
           "admin_token": "管理者帳號的長期存取權杖。使用你自己的也可以：開啟你的個人檔案（位於側邊欄底部的你的名字），選取「安全性」分頁，並在「長期存取權杖」下方選取「建立權杖」。如果你的權杖外洩，從你的住家網路外部也能運作，且 Home Assistant 會以你的名字記錄伺服器的變更。更安全的方式是：建立專門用於 HA-MCP 的帳號，並開啟「僅限本機存取」（請參閱下方欄位）。",
           "admin_username": "僅適用於你專門為 HA-MCP 建立的帳號，路徑為「設定」→「人員」→「新增人員」，並勾選「允許登入」、「僅限本機存取」與「管理者」。切勿在此處輸入你自己的登入資訊：若要使用你自己的帳號，請改貼上方的權杖。HA-MCP 會建立此帳號的權杖（命名為 HA-MCP Server），因此不需要任何人以該身分登入，且不會保留密碼。其權杖僅能從伺服器執行的本機網路運作，且 Home Assistant 會以此帳號記錄伺服器的變更。",
@@ -101,7 +101,7 @@
         "data_description": {
           "server_port": "此伺服器監聽的連接埠。ha-mcp App（附加元件）使用 9583，因此預設為 9584，讓兩者可同時執行；若未執行該 App（附加元件），可使用任何未占用的連接埠。",
           "bind_host": "誰可以直接連線到 MCP 伺服器連接埠。「區域網路」可讓其從你的區域網路連線，並以密碼路徑作為憑證，就像 App（附加元件）一樣。「僅此機器」僅允許來自 Home Assistant 機器本身的連線 — 無論哪種方式，Webhook URL 與側邊欄面板都能正常運作。",
-          "webhook_auth": "MCP 用戶端如何在 webhook URL 進行驗證。使用密鑰 URL 時，連結本身就是唯一的憑證 — OAuth 仍然會為使用它的用戶端執行，並且返回允許的回呼 URL（見下方）的登入會自動批准：無需登入，也無需用戶端 ID 或密鑰。使用 Home Assistant 登入時，諸如 claude.ai 等用戶端會使用 Home Assistant 管理員帳號 (OAuth) 登入。使用舊版 OAuth 時，此整合會執行自己的登入服務並發行用戶端 ID 與密鑰，以供貼到需要它們的用戶端中 — 可能需要重新啟動 Home Assistant 才能完全啟用或停用。當連線至區域網路 IP 位址時，Claude Code 需要透過 HTTPS 進行 Home Assistant 登入 (ha_auth)。如果您的 webhook URL 是以 http:// 開頭且您位於受信任的區域網路，請選擇密鑰 webhook URL。如果您想要使用 Home Assistant 登入，請使用 HTTPS webhook URL。",
+          "webhook_auth": "MCP 用戶端在 webhook URL 驗證身分的方式。使用密鑰 URL 時，連結本身即為唯一的憑證 — OAuth 仍會針對使用它的用戶端執行，且返回至允許的回呼 URL（見下方）的登入會自動批准：無需登入，也無需用戶端 ID 或密鑰。透過 Home Assistant 登入，諸如 claude.ai 等用戶端會使用 Home Assistant 管理員帳號 (OAuth) 登入。透過舊版 OAuth，此整合會執行自己的登入服務，並發行用戶端 ID 與密鑰以貼至需要它們的用戶端 — 可能需要重新啟動 Home Assistant 才能完全啟用或停用。Claude Code 要求在 localhost 或 127.0.0.1 以外的任何位址（包含區域網路 IP 或主機名稱）對 Home Assistant 登入 (ha_auth) 使用 HTTPS。如果你的 webhook URL 是以 http:// 開頭且你位於受信任的區域網路中，請選擇「密鑰 webhook URL」。如果你想要 Home Assistant 登入，請使用 HTTPS webhook URL。",
           "oauth_client_id_override": "取代自動產生的舊版 OAuth 用戶端 ID。保持空白以保留目前的值。僅在驗證模式設為舊版 OAuth 時使用。",
           "oauth_client_secret_override": "取代自動產生的舊版 OAuth 用戶端密鑰。保持空白以保留目前的值。僅在驗證模式設為舊版 OAuth 時使用。",
           "oauth_regenerate": "單次動作：為舊版 OAuth 模式產生全新的用戶端 ID（Client ID）與密鑰（Secret）。它只會在修復提示要求的 Home Assistant 重新啟動後生效——在重新啟動之前，先前的用戶端 ID 與密鑰會繼續運作，新的則不會。同時也會清除上方的兩個覆寫欄位。",

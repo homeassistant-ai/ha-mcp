@@ -119,11 +119,11 @@ configuration:
       l'opzione Rimuovi dati sensibili è attiva. Vuoto per impostazione predefinita.
   legacy_component_fallback:
     name: Fallback per componenti legacy
-    description: 'Quando il componente ha_mcp_tools è installato ma obsoleto o non
-      riesce a eseguire un comando, effettua il fallback sulle rotte per installazioni
-      senza il componente anziché restituire un errore. Disattivato per impostazione
-      predefinita: aggiorna invece il componente. Non ha alcun effetto sul server
-      interno a Home Assistant.'
+    description: Usa le funzionalità limitate disponibili senza ha_mcp_tools se manca
+      una capacità richiesta o se un comando fallisce. Abilita questa opzione per
+      mantenere il comportamento precedente o se non puoi aggiornare. All'avvio, gli
+      strumenti chiederanno comunque di riprovare. Disattivata per impostazione predefinita.
+      Si applica solo ai server esterni.
   ipv6_allowed_networks:
     name: Reti IPv6 extra consentite
     description: 'I client IPv6 raggiungono la porta di questo server solo dalla rete

@@ -101,10 +101,11 @@ configuration:
       tehdy, když je zapnuto Skrýt tajné údaje. Ve výchozím nastavení prázdné.
   legacy_component_fallback:
     name: Záložní řešení pro starší komponentu
-    description: 'Když je komponenta ha_mcp_tools nainstalovaná, ale je zastaralá
-      nebo selže příkaz, přejděte na cesty pro instalace bez komponenty namísto vrácení
-      chyby. Ve výchozím nastavení vypnuto: raději aktualizujte komponentu. Nemá vliv
-      na server běžící v Home Assistant.'
+    description: Použijte omezené funkce dostupné bez ha_mcp_tools, pokud chybí požadovaná
+      schopnost nebo selže příkaz. Zapněte toto nastavení pro zachování předchozího
+      chování nebo v případě, že nemůžete provést aktualizaci. Během spouštění vás
+      nástroje stále budou žádat o opakování. Ve výchozím nastavení vypnuto. Vztahuje
+      se pouze na externí servery.
   ipv6_allowed_networks:
     name: Další povolené sítě IPv6
     description: 'Klienti IPv6 přistupují k vlastnímu portu tohoto serveru pouze z

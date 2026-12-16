@@ -119,10 +119,11 @@ configuration:
       állapotában használatos. Alapértelmezés szerint üres.
   legacy_component_fallback:
     name: Örökölt komponens-visszaesés
-    description: 'Ha a ha_mcp_tools komponens telepítve van, de elavult vagy hibát
-      jelez egy parancsban, hiba visszaadása helyett térjen vissza a komponens nélküli
-      telepítések útvonalaihoz. Alapértelmezés szerint ki van kapcsolva: inkább frissítse
-      a komponenst. Nincs hatása a Home Assistant-on belüli szerverre.'
+    description: Használja a korlátozott funkciókat, amelyek az ha_mcp_tools nélkül
+      érhetők el, ha egy szükséges képesség hiányzik, vagy egy parancs meghiúsul.
+      Engedélyezze ezt a korábbi viselkedés megőrzéséhez, vagy amíg nem tud frissíteni.
+      Indításkor az eszközök továbbra is újrapróbálkozást kérnek. Alapértelmezés szerint
+      ki van kapcsolva. Csak külső szerverekre vonatkozik.
   ipv6_allowed_networks:
     name: További engedélyezett IPv6-hálózatok
     description: 'Az IPv6-kliensek csak a helyi hálózatról érik el a szerver saját
