@@ -136,6 +136,7 @@ async def test_options_whose_forms_mark_no_password_are_shown(redacting_mcp):
 
 
 @pytest.mark.asyncio
+@pytest.mark.component_topology
 async def test_stored_integration_secret_stays_out_of_options_form_reads(
     redacting_mcp,
 ):
