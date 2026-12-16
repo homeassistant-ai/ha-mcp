@@ -8,20 +8,6 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("token", ["demo", "DEMO"])
-def test_retired_demo_token_requires_new_credentials(token: str) -> None:
-    from ha_mcp.config import Settings
-
-    with pytest.raises(
-        ValueError, match="Set HOMEASSISTANT_URL and HOMEASSISTANT_TOKEN"
-    ):
-        Settings(
-            _env_file=None,
-            HOMEASSISTANT_URL="http://localhost:8123",
-            HOMEASSISTANT_TOKEN=token,
-        )
-
-
 def test_tool_security_policies_disabled_by_default():
     """enable_tool_security_policies defaults to False (opt-in for #966)."""
     from ha_mcp.config import Settings

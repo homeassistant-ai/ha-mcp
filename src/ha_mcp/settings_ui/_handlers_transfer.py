@@ -29,7 +29,7 @@ from ..tools.util_helpers import unwrap_service_response
 from ..utils.config_write_lock import get_config_write_lock
 from ..utils.data_paths import get_data_dir
 from . import _supervisor
-from ._handlers_fs import _fs_custom_paths_call
+from ._handlers_fs import _component_error_reason, _fs_custom_paths_call
 
 if TYPE_CHECKING:
     from ..server import HomeAssistantSmartMCPServer
@@ -54,19 +54,28 @@ _RUNNING: set[asyncio.Future[dict[str, Any]]] = set()
 
 
 class TransferFailed(Exception):
-    """A refused or failed transfer, with its panel code and HTTP status."""
+    """A refused or failed transfer, with its panel code and HTTP status.
 
-    def __init__(self, code: str, status: int) -> None:
+    ``detail`` is the reason the code alone does not tell, such as an error from
+    the Supervisor, Home Assistant or the disk."""
+
+    def __init__(self, code: str, status: int, detail: str = "") -> None:
         super().__init__(code)
         self.code = code
         self.status = status
+        self.detail = detail
 
 
-def _error(code: str, status: int) -> JSONResponse:
+def _reason(err: Exception) -> str:
+    return _component_error_reason(err) or str(err)
+
+
+def _error(err: TransferFailed) -> JSONResponse:
+    body = {"success": False, "error": err.code}
+    if err.detail:
+        body["detail"] = err.detail
     return JSONResponse(
-        {"success": False, "error": code},
-        status_code=status,
-        headers={"Cache-Control": "no-store"},
+        body, status_code=err.status, headers={"Cache-Control": "no-store"}
     )
 
 
@@ -92,10 +101,6 @@ async def _tools_service(
     if not isinstance(reply, dict) or not reply.get("success", False):
         raise RuntimeError(f"ha_mcp_tools.{service} refused the request")
     return reply
-
-
-class _PermissionsUnreadable(Exception):
-    """Home Assistant did not answer the File & YAML Tools permission read."""
 
 
 class _PermissionsUnreachable(Exception):
@@ -132,12 +137,12 @@ async def _tool_services(
 
 
 async def _read_tools(
-    server: HomeAssistantSmartMCPServer | None,
+    server: HomeAssistantSmartMCPServer | None, code: str
 ) -> dict[str, list[str]] | None:
     """The component's permission lists, or None without File & YAML Tools.
 
-    Raises :class:`_PermissionsUnreadable` when Home Assistant does not answer,
-    so a transfer never reads an unanswered read as "no permissions", and
+    Fails the transfer with ``code`` when the read fails, so a transfer never
+    takes that as "no permissions", and raises
     :class:`_PermissionsUnreachable` without credentials to ask.
     """
     if _without_credentials(server):
@@ -152,7 +157,7 @@ async def _read_tools(
         }
     except Exception as err:
         logger.warning("File & YAML Tools permissions could not be read: %s", err)
-        raise _PermissionsUnreadable from err
+        raise TransferFailed(code, 503, _reason(err)) from err
 
 
 async def _app_options(
@@ -164,9 +169,11 @@ async def _app_options(
     )
     if err is not None:
         logger.warning(
-            "Settings transfer could not read the app options (%s)", err.kind
+            "Settings transfer could not read the app options (%s): %s",
+            err.kind,
+            err.message,
         )
-        raise TransferFailed(code, 500)
+        raise TransferFailed(code, 500, err.message)
     return options
 
 
@@ -191,12 +198,10 @@ async def _export_bundle(server: HomeAssistantSmartMCPServer | None) -> dict[str
             settings[section] = {**(settings[section] or {}), **app} or None
         settings = transfer.validate_server_settings(settings, strict=False)
     try:
-        tools = await _read_tools(server)
+        tools = await _read_tools(server, "export_failed")
     except _PermissionsUnreachable:
         # Left out, which an import treats as not carried; _export says so.
         tools = None
-    except _PermissionsUnreadable as err:
-        raise TransferFailed("export_failed", 503) from err
     bundle = {
         "format": transfer.FORMAT,
         "version": transfer.VERSION,
@@ -219,10 +224,10 @@ async def _export(
 ) -> Response:
     try:
         if await _read_body(request) != {}:
-            return _error("invalid_request", 400)
+            raise TransferFailed("invalid_request", 400)
         bundle = await export_bundle(server)
     except TransferFailed as err:
-        return _error(err.code, err.status)
+        return _error(err)
     headers = {
         "Content-Disposition": 'attachment; filename="ha-mcp-settings.json"',
         "Cache-Control": "no-store",
@@ -271,10 +276,12 @@ async def _restore_files(
     except transfer.LocalSettingsUnusable as err:
         raise TransferFailed("invalid_server_settings", 400) from err
     except (OSError, ValueError) as err:
+        # Only the system's wording: the full message can name an operator's path.
+        detail = (err.strerror or "") if isinstance(err, OSError) else ""
         if transfer.INCOMPLETE_ROLLBACK_NOTE in getattr(err, "__notes__", ()):
-            raise TransferFailed("rollback_incomplete", 500) from err
+            raise TransferFailed("rollback_incomplete", 500, detail) from err
         if isinstance(err, OSError):
-            raise TransferFailed("restore_failed", 500) from err
+            raise TransferFailed("restore_failed", 500, detail) from err
         raise TransferFailed("invalid_backup", 400) from err
 
 
@@ -363,11 +370,13 @@ async def _apply_app_options(
         server.settings.verify_ssl, changes
     )
     if not ok:
+        detail = err.message if err else ""
         logger.warning(
-            "Settings import could not update the app options (%s)",
+            "Settings import could not update the app options (%s): %s",
             err.kind if err else "unknown",
+            detail,
         )
-        raise TransferFailed("restore_failed", 500)
+        raise TransferFailed("restore_failed", 500, detail)
     return True
 
 
@@ -475,11 +484,9 @@ async def _import_transaction(
             if backup.tools is not None:
                 # Recorded before the first write so any failure can undo it.
                 try:
-                    tools = await _read_tools(server)
+                    tools = await _read_tools(server, "restore_failed")
                 except _PermissionsUnreachable:
                     skipped.append("file_permissions_unreachable")
-                except _PermissionsUnreadable as err:
-                    raise TransferFailed("restore_failed", 503) from err
                 else:
                     if tools is None:
                         skipped.append("file_permissions")
@@ -498,9 +505,11 @@ async def _import_transaction(
                 failure = err
             else:
                 logger.exception("Settings import failed")
-                failure = TransferFailed("restore_failed", 500)
+                failure = TransferFailed("restore_failed", 500, _reason(err))
             if not await _undo(server, changes, tools, written):
-                failure = TransferFailed("rollback_incomplete", failure.status)
+                failure = TransferFailed(
+                    "rollback_incomplete", failure.status, failure.detail
+                )
             raise failure from err
     reset_global_settings()
     changed = {d.key for c in changes for d in c.documents}
@@ -518,7 +527,7 @@ async def _import(
     try:
         result = await import_bundle(server, await _read_body(request))
     except TransferFailed as err:
-        return _error(err.code, err.status)
+        return _error(err)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

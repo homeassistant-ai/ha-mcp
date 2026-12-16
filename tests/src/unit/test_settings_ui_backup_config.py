@@ -209,6 +209,6 @@ class TestSave:
         response = await _save({"enable_auto_backup": False})
 
         assert response.status_code == 409
-        rejected = response.json()["error"]["rejected"]
+        rejected = response.json()["rejected"]
         assert [row["env_var"] for row in rejected] == ["ENABLE_AUTO_BACKUP"]
         assert not _override(tmp_path).exists()

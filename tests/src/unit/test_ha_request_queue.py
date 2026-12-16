@@ -356,7 +356,7 @@ async def test_approval_management_bypasses_outer_queue() -> None:
         approval_entered.set()
         return "approved"
 
-    approval_context = make_context("ha_dev_manage_server")
+    approval_context = make_context("ha_dev_manage_mcp_server")
     approval_context.message.arguments = {"action": "approve"}
 
     async with anyio.create_task_group() as task_group:

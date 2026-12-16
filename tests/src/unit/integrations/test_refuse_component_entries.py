@@ -91,7 +91,7 @@ def _assert_refused_without_mutation(
     error = json.loads(str(exc_info.value))["error"]
     assert error["code"] == "VALIDATION_INVALID_PARAMETER"
     # The refusal points the agent at the paths that own these entries.
-    assert any("ha_dev_manage_settings" in s for s in error["suggestions"])
+    assert any("ha_dev_manage_mcp_server" in s for s in error["suggestions"])
     _assert_nothing_written(hass, spies)
     entry = hass.config_entries.async_get_entry(_OWN_ENTRY_ID)
     assert entry is not None

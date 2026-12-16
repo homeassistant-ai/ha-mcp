@@ -275,7 +275,7 @@ function renderFeatureFlags(flags) {
     control.className = 'feature-control';
     // Beta sub-flags are disabled at the input level when the master
     // is off, in addition to the .dimmed class on the row. Server-
-    // side rejection (409 in _save_feature_flags) is the
+    // side rejection (409 in apply_feature_flags) is the
     // authoritative guard; this is UX feedback.
     const lockedByMaster = isBetaSub && !masterOn;
     if (f.type === 'bool') {
@@ -622,7 +622,7 @@ async function saveFeatureFlag(fieldName, value) {
     // success. Both are ambiguous in exactly the way a rejected fetch is.
     //
     // File mode stays unambiguous - every failure path in
-    // _write_feature_flag_overrides_file returns before or from the atomic
+    // write_settings_overrides returns before or from the atomic
     // write - and a supervisor validation refusal keeps its real status
     // code, so it lands as `false` and still reverts.
     if (data?.error?.code === 'CONNECTION_FAILED') return null;

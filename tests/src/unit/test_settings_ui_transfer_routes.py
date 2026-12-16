@@ -9,6 +9,7 @@ keeps as its options. The server's client talks to a real ``hass``.
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import os
 from collections.abc import AsyncIterator
@@ -28,6 +29,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ha_mcp.config import reset_global_settings
+from ha_mcp.tools import tools_filesystem
 from ha_mcp.utils.config_write_lock import get_config_write_lock
 
 from ._file_services import make_file_service
@@ -160,6 +162,7 @@ async def test_a_failed_permission_write_restores_files_and_permissions(
     response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
 
     assert (response.status_code, response.json()["error"]) == (500, "restore_failed")
+    assert "Internal Server Error" in response.json()["detail"]
     monkeypatch.setattr(Store, "async_save", save)
     assert await _export(monkeypatch, core_client) == original
 
@@ -333,6 +336,7 @@ class TestInsideTheApp:
         app: Supervisor,
         monkeypatch: pytest.MonkeyPatch,
         core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         app.refuse(*SELF_OPTIONS, "unknown option")
         original = await _export(monkeypatch, core_client)
@@ -346,6 +350,8 @@ class TestInsideTheApp:
             500,
             "restore_failed",
         )
+        assert "unknown option" in response.json()["detail"]
+        assert "unknown option" in caplog.text
         assert await _export(monkeypatch, core_client) == original
 
 
@@ -357,6 +363,7 @@ class TestAnUnreadableAppConfiguration:
         monkeypatch: pytest.MonkeyPatch,
         supervisor: Supervisor,
         core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         in_app(monkeypatch, supervisor)
         supervisor.refuse(*SELF_INFO, "unavailable", status=503)
@@ -367,6 +374,8 @@ class TestAnUnreadableAppConfiguration:
             500,
             "export_failed",
         )
+        assert "unavailable" in response.json()["detail"]
+        assert "unavailable" in caplog.text
 
     async def test_import_fails_and_restores_the_files(
         self,
@@ -374,6 +383,7 @@ class TestAnUnreadableAppConfiguration:
         monkeypatch: pytest.MonkeyPatch,
         supervisor: Supervisor,
         core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         bundle = await _export(monkeypatch, core_client)
         bundle["server_settings"]["backup"] = {"auto_backup_retain_per_entity": 30}
@@ -386,6 +396,8 @@ class TestAnUnreadableAppConfiguration:
             500,
             "restore_failed",
         )
+        assert "unavailable" in response.json()["detail"]
+        assert "unavailable" in caplog.text
         assert not (settings_world / "backup_settings.json").exists()
         assert supervisor.sent(*SELF_OPTIONS) == []
 
@@ -487,6 +499,7 @@ async def test_a_lost_permission_reply_that_cannot_be_undone_is_reported(
         500,
         "rollback_incomplete",
     )
+    assert "Request timeout" in response.json()["detail"]
 
 
 async def test_an_export_waits_for_an_import_in_progress(
@@ -654,9 +667,81 @@ async def test_an_export_that_cannot_read_the_permissions_fails(
 
     response = await post_settings(monkeypatch, core_client, EXPORT, {})
 
-    assert (response.status_code, response.json()["error"]) == (
+    assert (response.status_code, response.json()) == (
         503,
-        "export_failed",
+        {"success": False, "error": "export_failed", "detail": "restarting"},
+    )
+
+
+async def test_an_import_that_cannot_read_the_permissions_says_why(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    core_client: HomeAssistantClient,
+) -> None:
+    await make_file_service(hass, allowed="pyscript")
+    bundle = await _export(monkeypatch, core_client)
+    monkeypatch.setattr(
+        core_client,
+        "get_services",
+        AsyncMock(side_effect=HomeAssistantConnectionError("restarting")),
+    )
+
+    response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
+
+    assert (response.status_code, response.json()) == (
+        503,
+        {"success": False, "error": "restore_failed", "detail": "restarting"},
+    )
+
+
+async def test_a_component_older_than_the_server_is_named_as_the_reason(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    core_client: HomeAssistantClient,
+) -> None:
+    await make_file_service(hass, allowed="pyscript")
+    released = tools_filesystem.MIN_COMPONENT_VERSION
+    ahead = f"{int(released.split('.')[0]) + 1}.0.0"
+    monkeypatch.setattr(tools_filesystem, "MIN_COMPONENT_VERSION", ahead)
+
+    response = await post_settings(monkeypatch, core_client, EXPORT, {})
+
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert released in detail and ahead in detail
+    assert "{" not in detail
+
+
+@pytest.mark.parametrize(
+    ("writes_left", "code"), [(0, "restore_failed"), (1, "rollback_incomplete")]
+)
+async def test_a_full_disk_is_named_as_the_reason(
+    settings_world: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    core_client: HomeAssistantClient,
+    writes_left: int,
+    code: str,
+) -> None:
+    _write(settings_world, "tool_config.json", {"tools": {"ha_search": "disabled"}})
+    _write(settings_world, "feature_flags.json", {"redact_secrets": True})
+    bundle = await _export(monkeypatch, core_client)
+    bundle["server_settings"]["tools"] = {"tools": {}}
+    bundle["server_settings"]["features"] = {"redact_secrets": False}
+    replace = os.replace
+    left = iter(range(writes_left))
+
+    def replace_until_full(src: Any, dest: Any) -> None:
+        if next(left, None) is None:
+            raise OSError(errno.ENOSPC, "No space left on device", str(dest))
+        replace(src, dest)
+
+    monkeypatch.setattr(os, "replace", replace_until_full)
+
+    response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
+
+    assert (response.status_code, response.json()) == (
+        500,
+        {"success": False, "error": code, "detail": "No space left on device"},
     )
 
 
@@ -670,7 +755,8 @@ async def test_an_export_over_the_import_limit_is_refused(
 
     response = await post_settings(monkeypatch, core_client, EXPORT, {})
 
-    assert (response.status_code, response.json()["error"]) == (413, "too_large")
+    assert response.status_code == 413
+    assert response.json() == {"success": False, "error": "too_large"}
 
 
 async def test_oauth_modes_settings_page_moves_settings_without_permissions(

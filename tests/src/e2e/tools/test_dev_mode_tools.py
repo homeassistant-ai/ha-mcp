@@ -1,11 +1,11 @@
 """
-End-to-End tests for developer-mode tools (issue #1775).
+End-to-End tests for the developer-mode tool (issue #1775).
 
 This test suite validates:
-- Feature flag behavior: ha_dev_* tools are NOT registered by default and
-  appear only when HAMCP_ENABLE_DEV_MODE is on
-- ha_dev_manage_settings list / set / reset against a real server
-- ha_dev_manage_server info and its validation / deployment-mode errors
+- Feature flag behavior: ha_dev_manage_mcp_server is NOT registered by default and
+  appears only when HAMCP_ENABLE_DEV_MODE is on
+- ha_dev_manage_mcp_server list / set / reset against a real server
+- ha_dev_manage_mcp_server info and its validation / deployment-mode errors
 - the security-policy access guard (issue #2141): set_policy is refused
   through the real registered tool while dev mode alone is on
 
@@ -18,18 +18,18 @@ import os
 
 import pytest
 
-from ..utilities.assertions import (
-    MCPAssertions,
-    extract_error_message,
-    safe_call_tool,
-)
+from ..utilities.assertions import MCPAssertions
 from ..utilities.cleanup import CleanupSteps
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 FEATURE_FLAG = "HAMCP_ENABLE_DEV_MODE"
-DEV_TOOL_NAMES = {"ha_dev_manage_server", "ha_dev_manage_settings"}
+
+
+def _advanced_rows(result):
+    """The advanced settings of a ``list`` answer, by name."""
+    return {row["field"]: row for row in result["data"]["advanced"]["fields"]}
 
 
 def _reset_settings_state():
@@ -49,7 +49,7 @@ def _reset_settings_state():
 def dev_mode_enabled(ha_container_with_fresh_config, tmp_path_factory):
     """Enable dev mode + isolate the data dir for the test module.
 
-    The settings tool persists to ``feature_flags.json`` under
+    The tool persists to ``feature_flags.json`` under
     ``get_data_dir()``; pointing ``HA_MCP_CONFIG_DIR`` at a module tmp
     dir keeps those writes away from the developer's real data dir.
     """
@@ -102,10 +102,10 @@ async def mcp_client_with_dev_mode(_dev_mode_server):
 
 
 class TestDevModeAvailability:
-    """The tools must be invisible by default and present when enabled."""
+    """The tool must be invisible by default and present when enabled."""
 
-    async def test_dev_tools_hidden_by_default(self, ha_container_with_fresh_config):
-        """Verify the ha_dev_* tools are NOT registered when the flag is off."""
+    async def test_dev_tool_hidden_by_default(self, ha_container_with_fresh_config):
+        """Verify the tool is NOT registered when the flag is off."""
         original = os.environ.pop(FEATURE_FLAG, None)
         try:
             _reset_settings_state()
@@ -120,29 +120,24 @@ class TestDevModeAvailability:
             client = Client(server.mcp)
             async with client:
                 tool_names = {t.name for t in await client.list_tools()}
-                present = DEV_TOOL_NAMES & tool_names
-                assert not present, (
-                    f"Dev tools should NOT be registered when {FEATURE_FLAG} "
-                    f"is off, but found: {present}"
-                )
+                assert "ha_dev_manage_mcp_server" not in tool_names
         finally:
             if original:
                 os.environ[FEATURE_FLAG] = original
             _reset_settings_state()
 
-    async def test_dev_tools_registered_when_enabled(self, mcp_client_with_dev_mode):
+    async def test_dev_tool_registered_when_enabled(self, mcp_client_with_dev_mode):
         tool_names = {t.name for t in await mcp_client_with_dev_mode.list_tools()}
-        missing = DEV_TOOL_NAMES - tool_names
-        assert not missing, f"Dev tools missing with flag on: {missing}"
+        assert "ha_dev_manage_mcp_server" in tool_names
 
 
 class TestDevManageSettings:
-    async def test_list_returns_settings_matrix(self, mcp_client_with_dev_mode):
-        result = await safe_call_tool(
-            mcp_client_with_dev_mode, "ha_dev_manage_settings", {"action": "list"}
-        )
-        assert result.get("success") is True
-        rows = {r["setting"]: r for r in result["data"]["settings"]}
+    async def test_list_returns_the_settings_page_data(self, mcp_client_with_dev_mode):
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            result = await mcp.call_tool_success(
+                "ha_dev_manage_mcp_server", {"action": "list"}
+            )
+        rows = _advanced_rows(result)
         assert rows["enable_dev_mode"]["value"] is True
         assert rows["enable_dev_mode"]["origin"] == "env"
         assert "log_level" in rows
@@ -151,50 +146,46 @@ class TestDevManageSettings:
         self, mcp_client_with_dev_mode, dev_mode_enabled
     ):
         data_dir = dev_mode_enabled
-        set_result = await safe_call_tool(
-            mcp_client_with_dev_mode,
-            "ha_dev_manage_settings",
-            {"action": "set", "setting": "fuzzy_threshold", "value": 61},
-        )
-        assert set_result.get("success") is True
-        assert set_result["data"]["restart_required"] is True
-        persisted = json.loads((data_dir / "feature_flags.json").read_text())
-        assert persisted["fuzzy_threshold"] == 61
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            set_result = await mcp.call_tool_success(
+                "ha_dev_manage_mcp_server",
+                {"action": "set", "setting": "fuzzy_threshold", "value": 61},
+            )
+            assert set_result["data"]["restart_required"] is True
+            persisted = json.loads((data_dir / "feature_flags.json").read_text())
+            assert persisted["fuzzy_threshold"] == 61
 
-        list_result = await safe_call_tool(
-            mcp_client_with_dev_mode, "ha_dev_manage_settings", {"action": "list"}
-        )
-        rows = {r["setting"]: r for r in list_result["data"]["settings"]}
-        assert rows["fuzzy_threshold"]["value"] == 61
-        assert rows["fuzzy_threshold"]["origin"] == "file"
+            list_result = await mcp.call_tool_success(
+                "ha_dev_manage_mcp_server", {"action": "list"}
+            )
+            rows = _advanced_rows(list_result)
+            assert rows["fuzzy_threshold"]["value"] == 61
+            assert rows["fuzzy_threshold"]["origin"] == "file"
 
-        reset_result = await safe_call_tool(
-            mcp_client_with_dev_mode,
-            "ha_dev_manage_settings",
-            {"action": "reset", "setting": "fuzzy_threshold"},
-        )
+            reset_result = await mcp.call_tool_success(
+                "ha_dev_manage_mcp_server",
+                {"action": "reset", "setting": "fuzzy_threshold"},
+            )
         assert reset_result["data"]["removed_override"] is True
         persisted = json.loads((data_dir / "feature_flags.json").read_text())
         assert "fuzzy_threshold" not in persisted
 
     async def test_set_rejects_unknown_setting(self, mcp_client_with_dev_mode):
-        result = await safe_call_tool(
-            mcp_client_with_dev_mode,
-            "ha_dev_manage_settings",
-            {"action": "set", "setting": "not_a_setting", "value": 1},
-        )
-        assert result.get("success") is not True
-        assert "unknown setting" in extract_error_message(result).lower()
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            await mcp.call_tool_failure(
+                "ha_dev_manage_mcp_server",
+                {"action": "set", "setting": "not_a_setting", "value": 1},
+                expected_error="unknown setting",
+            )
 
     async def test_set_rejects_env_pinned_setting(self, mcp_client_with_dev_mode):
         """enable_dev_mode itself is env-pinned in this fixture setup."""
-        result = await safe_call_tool(
-            mcp_client_with_dev_mode,
-            "ha_dev_manage_settings",
-            {"action": "set", "setting": "enable_dev_mode", "value": False},
-        )
-        assert result.get("success") is not True
-        assert "locked by env" in extract_error_message(result).lower()
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            await mcp.call_tool_failure(
+                "ha_dev_manage_mcp_server",
+                {"action": "set", "setting": "enable_dev_mode", "value": False},
+                expected_error="env var",
+            )
 
     async def test_set_policy_refused_without_security_policy_access(
         self, mcp_client_with_dev_mode
@@ -202,15 +193,12 @@ class TestDevManageSettings:
         """Dev mode alone must not let an agent rewrite the policies gating
         it (issue #2141): the module fixture enables dev mode only, so
         dev_tools_security_policy_access keeps its default (off)."""
-        result = await safe_call_tool(
-            mcp_client_with_dev_mode,
-            "ha_dev_manage_settings",
-            {"action": "set_policy", "policy": {"rules": []}},
-        )
-        assert result.get("success") is not True
-        assert (
-            "dev_tools_security_policy_access" in extract_error_message(result).lower()
-        )
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            await mcp.call_tool_failure(
+                "ha_dev_manage_mcp_server",
+                {"action": "set_policy", "policy": {"rules": []}},
+                expected_error="dev_tools_security_policy_access",
+            )
 
     async def test_set_policy_allowed_after_override_file_grant(
         self, mcp_client_with_dev_mode, dev_mode_enabled
@@ -228,7 +216,7 @@ class TestDevManageSettings:
             )
             async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
                 await mcp.call_tool_success(
-                    "ha_dev_manage_settings",
+                    "ha_dev_manage_mcp_server",
                     {"action": "set_policy", "policy": {"rules": [], "version": 0}},
                 )
         finally:
@@ -240,27 +228,28 @@ class TestDevManageSettings:
 
 class TestDevManageServer:
     async def test_info_reports_deployment(self, mcp_client_with_dev_mode):
-        result = await safe_call_tool(
-            mcp_client_with_dev_mode, "ha_dev_manage_server", {"action": "info"}
-        )
-        assert result.get("success") is True
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            result = await mcp.call_tool_success(
+                "ha_dev_manage_mcp_server", {"action": "info"}
+            )
         data = result["data"]
         assert data["deployment_mode"] == "standalone"
         assert isinstance(data["server_version"], str) and data["server_version"]
         assert "component_server_entry" in data
 
     async def test_restart_unavailable_standalone(self, mcp_client_with_dev_mode):
-        result = await safe_call_tool(
-            mcp_client_with_dev_mode, "ha_dev_manage_server", {"action": "restart"}
-        )
-        assert result.get("success") is not True
-        assert "standalone" in extract_error_message(result).lower()
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            await mcp.call_tool_failure(
+                "ha_dev_manage_mcp_server",
+                {"action": "restart"},
+                expected_error="standalone",
+            )
 
 
 class TestEngineThemeIdentityGuard:
     """Deterministic engine-account coverage, only reachable with dev mode.
 
-    ha_dev_manage_settings can set dashboard_screenshot_engine_url at runtime
+    ha_dev_manage_mcp_server can set dashboard_screenshot_engine_url at runtime
     (it is resolved live per capture, so no restart is needed). Pointing it at
     an explicit URL forces resolve_engine() to return no addon_credential,
     which is exactly the case where ha-mcp's own credential must NOT be
@@ -271,47 +260,37 @@ class TestEngineThemeIdentityGuard:
     async def test_explicit_engine_url_refuses_engine_theme_actions(
         self, mcp_client_with_dev_mode
     ):
-        set_result = await safe_call_tool(
-            mcp_client_with_dev_mode,
-            "ha_dev_manage_settings",
-            {
-                "action": "set",
-                "setting": "dashboard_screenshot_engine_url",
-                "value": "http://sidecar.example:10000",
-            },
-        )
-        assert set_result.get("success") is True, f"Could not set URL: {set_result}"
-
-        try:
-            read = await safe_call_tool(
-                mcp_client_with_dev_mode,
-                "ha_manage_theme",
-                {"action": "get_engine_theme"},
-            )
-            assert read.get("success") is False, (
-                f"Reading an unidentifiable engine account must fail: {read}"
-            )
-            assert "identified" in extract_error_message(read).lower(), (
-                f"Error should name the identity problem: {read}"
-            )
-
-            # The write refuses for the same reason, so a restore can never
-            # land on ha-mcp's own profile.
-            write = await safe_call_tool(
-                mcp_client_with_dev_mode,
-                "ha_manage_theme",
+        async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+            await mcp.call_tool_success(
+                "ha_dev_manage_mcp_server",
                 {
-                    "action": "set_engine_theme",
-                    "value": {"theme": "", "dark": False},
-                    "expected_current": None,
+                    "action": "set",
+                    "setting": "dashboard_screenshot_engine_url",
+                    "value": "http://sidecar.example:10000",
                 },
             )
-            assert write.get("success") is False, (
-                f"Writing an unidentifiable engine account must fail: {write}"
-            )
+
+        try:
+            async with MCPAssertions(mcp_client_with_dev_mode) as mcp:
+                await mcp.call_tool_failure(
+                    "ha_manage_theme",
+                    {"action": "get_engine_theme"},
+                    expected_error="identified",
+                )
+
+                # The write refuses for the same reason, so a restore can never
+                # land on ha-mcp's own profile.
+                await mcp.call_tool_failure(
+                    "ha_manage_theme",
+                    {
+                        "action": "set_engine_theme",
+                        "value": {"theme": "", "dark": False},
+                        "expected_current": None,
+                    },
+                )
         finally:
             with CleanupSteps() as cleanup, cleanup.step():
                 await MCPAssertions(mcp_client_with_dev_mode).call_tool_success(
-                    "ha_dev_manage_settings",
+                    "ha_dev_manage_mcp_server",
                     {"action": "reset", "setting": "dashboard_screenshot_engine_url"},
                 )

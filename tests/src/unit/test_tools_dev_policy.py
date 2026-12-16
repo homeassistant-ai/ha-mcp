@@ -6,12 +6,15 @@ guards every one of those writes. The dev tools run on the real server
 (``_tools_dev_core.serve``), whose queue exists when policies were on at start.
 """
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import get_global_settings, reset_global_settings
+from ha_mcp.config import Settings, get_global_settings, reset_global_settings
 from ha_mcp.policy.persistence import POLICY_FILENAME
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.tools.tools_dev import DevTools
@@ -26,6 +29,7 @@ from ._tools_dev_core import (
     policy_access,
     policy_rules,
     serve,
+    settings_rows,
     stored_overrides,
     tool_config,
     write_overrides,
@@ -53,7 +57,7 @@ def gating_tools(
 @pytest.mark.usefixtures("_policy_access_on")
 class TestPolicyDocument:
     async def test_a_fresh_install_has_no_rules(self, served: DevTools) -> None:
-        result = await served.ha_dev_manage_settings(action="get_policy")
+        result = await served.ha_dev_manage_mcp_server(action="get_policy")
         policy = result["data"]["policy"]
         assert policy["rules"] == []
         assert policy["version"] == 0
@@ -62,13 +66,13 @@ class TestPolicyDocument:
     async def test_a_saved_policy_reads_back_with_the_next_version(
         self, served: DevTools
     ) -> None:
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_policy",
             policy={"wait_seconds": 30, "approval_ttl_minutes": 5, **GATE},
         )
         assert result["data"]["version"] == 1
         assert result["data"]["rules_changed"] is True
-        got = (await served.ha_dev_manage_settings(action="get_policy"))["data"]
+        got = (await served.ha_dev_manage_mcp_server(action="get_policy"))["data"]
         assert got["policy"]["version"] == 1
         assert got["policy"]["wait_seconds"] == 30
         assert got["policy"]["rules"][0]["tool_name"] == "ha_call_service"
@@ -76,11 +80,11 @@ class TestPolicyDocument:
     async def test_a_write_based_on_a_stale_read_is_refused(
         self, served: DevTools
     ) -> None:
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_policy", policy={"rules": [], "version": 0}
         )
         with pytest.raises(ToolError, match="version mismatch"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_policy", policy={"rules": []}, expected_version=0
             )
 
@@ -89,7 +93,7 @@ class TestPolicyDocument:
     ) -> None:
         """wait_seconds must stay under the approval TTL."""
         with pytest.raises(ToolError, match="schema validation"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_policy",
                 policy={"wait_seconds": 599, "approval_ttl_minutes": 1, "rules": []},
             )
@@ -98,19 +102,19 @@ class TestPolicyDocument:
     async def test_a_policy_without_rules_is_refused(self, served: DevTools) -> None:
         """set_policy replaces the whole document, so an omitted 'rules' would
         silently delete every approval gate (#2148 review)."""
-        await served.ha_dev_manage_settings(action="set_policy", policy=GATE)
+        await served.ha_dev_manage_mcp_server(action="set_policy", policy=GATE)
         with pytest.raises(ToolError, match="'rules' is missing") as raised:
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_policy", policy={"wait_seconds": 45}
             )
-        assert "ha_dev_manage_settings('get_policy')" in str(raised.value)
+        assert "ha_dev_manage_mcp_server('get_policy')" in str(raised.value)
         assert [r.tool_name for r in policy_rules()] == ["ha_call_service"]
 
     async def test_removing_rules_names_them_in_a_warning(
         self, served: DevTools
     ) -> None:
-        await served.ha_dev_manage_settings(action="set_policy", policy=GATE)
-        result = await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(action="set_policy", policy=GATE)
+        result = await served.ha_dev_manage_mcp_server(
             action="set_policy", policy={"rules": [], "version": 1}
         )
         removed = [w for w in result["warnings"] if "removed 1 existing rule" in w]
@@ -119,10 +123,10 @@ class TestPolicyDocument:
 
     async def test_the_policy_is_required(self, served: DevTools) -> None:
         with pytest.raises(ToolError, match="'policy'"):
-            await served.ha_dev_manage_settings(action="set_policy")
+            await served.ha_dev_manage_mcp_server(action="set_policy")
 
     async def test_a_write_without_a_version_warns(self, served: DevTools) -> None:
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_policy", policy={"rules": []}
         )
         assert any("without an optimistic-concurrency" in w for w in result["warnings"])
@@ -134,7 +138,7 @@ class TestApprovals:
         self, gating_tools: DevTools, gating_server: HomeAssistantSmartMCPServer
     ) -> None:
         token = pending_call(gating_server)
-        result = await gating_tools.ha_dev_manage_server(action="list_pending")
+        result = await gating_tools.ha_dev_manage_mcp_server(action="list_pending")
         assert result["data"]["count"] == 1
         assert result["data"]["pending"][0]["token"] == token
         assert result["data"]["pending"][0]["tool_name"] == "ha_call_service"
@@ -142,7 +146,7 @@ class TestApprovals:
     async def test_list_pending_without_policies_at_start_is_empty(
         self, served: DevTools
     ) -> None:
-        result = await served.ha_dev_manage_server(action="list_pending")
+        result = await served.ha_dev_manage_mcp_server(action="list_pending")
         assert result["data"]["pending"] == []
         assert "No active approval queue" in result["data"]["note"]
 
@@ -157,7 +161,7 @@ class TestApprovals:
         decision: str,
     ) -> None:
         token = pending_call(gating_server)
-        result = await gating_tools.ha_dev_manage_server(action=action, token=token)
+        result = await gating_tools.ha_dev_manage_mcp_server(action=action, token=token)
         assert result["data"]["decision"] == decision
         entry = gating_server.approval_queue.get(token)
         assert entry is not None
@@ -168,7 +172,7 @@ class TestApprovals:
     ) -> None:
         pending_call(gating_server)
         with pytest.raises(ToolError, match="Unknown or expired"):
-            await gating_tools.ha_dev_manage_server(
+            await gating_tools.ha_dev_manage_mcp_server(
                 action="approve", token="not-a-real-token"
             )
 
@@ -176,19 +180,29 @@ class TestApprovals:
         self, gating_tools: DevTools, gating_server: HomeAssistantSmartMCPServer
     ) -> None:
         token = pending_call(gating_server)
-        await gating_tools.ha_dev_manage_server(action="approve", token=token)
+        await gating_tools.ha_dev_manage_mcp_server(action="approve", token=token)
         with pytest.raises(ToolError, match="already decided"):
-            await gating_tools.ha_dev_manage_server(action="deny", token=token)
+            await gating_tools.ha_dev_manage_mcp_server(action="deny", token=token)
 
     async def test_the_token_is_required(self, gating_tools: DevTools) -> None:
         with pytest.raises(ToolError, match="'token' is required"):
-            await gating_tools.ha_dev_manage_server(action="approve")
+            await gating_tools.ha_dev_manage_mcp_server(action="approve")
 
     async def test_without_policies_at_start_there_is_nothing_to_decide(
         self, served: DevTools
     ) -> None:
         with pytest.raises(ToolError, match="No active approval queue"):
-            await served.ha_dev_manage_server(action="approve", token="x")
+            await served.ha_dev_manage_mcp_server(action="approve", token="x")
+
+    async def test_an_action_that_is_no_text_is_refused_by_the_tool(
+        self, gating_server: HomeAssistantSmartMCPServer
+    ) -> None:
+        """The policy check reads ``action`` before the tool validates it."""
+        async with Client(gating_server.mcp) as session:
+            with pytest.raises(ToolError, match=r"(?s)action.*Input should be"):
+                await session.call_tool(
+                    "ha_dev_manage_mcp_server", {"action": ["approve"]}
+                )
 
     async def test_the_registered_tools_decide_on_the_servers_own_queue(
         self,
@@ -200,7 +214,7 @@ class TestApprovals:
         token = pending_call(gating_server)
         async with Client(gating_server.mcp) as session:
             await session.call_tool(
-                "ha_dev_manage_server", {"action": "approve", "token": token}
+                "ha_dev_manage_mcp_server", {"action": "approve", "token": token}
             )
         entry = gating_server.approval_queue.get(token)
         assert entry is not None
@@ -219,7 +233,7 @@ class TestRememberedApprovalsAreForgotten:
     async def test_gating_a_tool_forgets_them(
         self, gating_tools: DevTools, gating_server: HomeAssistantSmartMCPServer
     ) -> None:
-        await gating_tools.ha_dev_manage_settings(
+        await gating_tools.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
         assert not gating_server.approval_queue.is_remembered(
@@ -229,7 +243,7 @@ class TestRememberedApprovalsAreForgotten:
     async def test_a_new_policy_forgets_them(
         self, gating_tools: DevTools, gating_server: HomeAssistantSmartMCPServer
     ) -> None:
-        await gating_tools.ha_dev_manage_settings(action="set_policy", policy=GATE)
+        await gating_tools.ha_dev_manage_mcp_server(action="set_policy", policy=GATE)
         assert not gating_server.approval_queue.is_remembered(
             "ha_call_service", "argshash"
         )
@@ -250,11 +264,11 @@ class TestPolicyAccessGuard:
         self, served: DevTools
     ) -> None:
         with pytest.raises(ToolError, match="dev_tools_security_policy_access"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_call_service", gated=True
             )
         assert policy_rules() == []
-        result = await served.ha_dev_manage_settings(
+        result = await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", state="disabled"
         )
         assert result["data"]["state"] == "disabled"
@@ -264,7 +278,7 @@ class TestPolicyAccessGuard:
         self, served: DevTools
     ) -> None:
         with pytest.raises(ToolError, match="security-policy access is disabled"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_history", state="pinned", gated=True
             )
         assert tool_config() == {}
@@ -276,12 +290,12 @@ class TestPolicyAccessGuard:
         """gated=False removes an operator's approval gate: the escalation
         #2141 blocks, so a falsy value is no way around the guard."""
         monkeypatch.setenv(POLICY_ACCESS_FLAG, "true")
-        await served.ha_dev_manage_settings(
+        await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
         monkeypatch.delenv(POLICY_ACCESS_FLAG)
         with pytest.raises(ToolError, match="AUTH_INSUFFICIENT_PERMISSIONS"):
-            await served.ha_dev_manage_settings(
+            await served.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_call_service", gated=False
             )
         assert [r.tool_name for r in policy_rules()] == ["ha_call_service"]
@@ -295,7 +309,7 @@ class TestPolicyAccessGuard:
     ) -> None:
         token = pending_call(gating_server)
         with pytest.raises(ToolError, match="AUTH_INSUFFICIENT_PERMISSIONS"):
-            await gating_tools.ha_dev_manage_server(action=action, token=token)
+            await gating_tools.ha_dev_manage_mcp_server(action=action, token=token)
         entry = gating_server.approval_queue.get(token)
         assert entry is not None
         assert entry.decision == "pending"
@@ -303,10 +317,10 @@ class TestPolicyAccessGuard:
     async def test_reads_stay_available(
         self, gating_tools: DevTools, gating_server: HomeAssistantSmartMCPServer
     ) -> None:
-        policy = await gating_tools.ha_dev_manage_settings(action="get_policy")
+        policy = await gating_tools.ha_dev_manage_mcp_server(action="get_policy")
         assert policy["data"]["policy"]["rules"] == []
         pending_call(gating_server)
-        pending = await gating_tools.ha_dev_manage_server(action="list_pending")
+        pending = await gating_tools.ha_dev_manage_mcp_server(action="list_pending")
         assert pending["data"]["count"] == 1
 
     @pytest.mark.usefixtures("_policy_access_on")
@@ -314,15 +328,17 @@ class TestPolicyAccessGuard:
         self, gating_tools: DevTools, gating_server: HomeAssistantSmartMCPServer
     ) -> None:
         token = pending_call(gating_server)
-        written = await gating_tools.ha_dev_manage_settings(
+        written = await gating_tools.ha_dev_manage_mcp_server(
             action="set_policy", policy={"rules": [], "version": 0}
         )
         assert written["data"]["version"] == 1
-        gate = await gating_tools.ha_dev_manage_settings(
+        gate = await gating_tools.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_call_service", gated=True
         )
         assert gate["data"]["gated"] is True
-        decided = await gating_tools.ha_dev_manage_server(action="approve", token=token)
+        decided = await gating_tools.ha_dev_manage_mcp_server(
+            action="approve", token=token
+        )
         assert decided["data"]["decision"] == "approved"
 
     async def test_switching_the_policy_engine_is_refused(
@@ -330,7 +346,7 @@ class TestPolicyAccessGuard:
     ) -> None:
         """Turning the engine off drops every gate in one write."""
         with pytest.raises(ToolError, match="AUTH_INSUFFICIENT_PERMISSIONS"):
-            await dev_tools.ha_dev_manage_settings(
+            await dev_tools.ha_dev_manage_mcp_server(
                 action="set", setting="enable_tool_security_policies", value=False
             )
 
@@ -340,7 +356,7 @@ class TestPolicyAccessGuard:
         """A reset returns it to off, the same as setting it off."""
         write_overrides({"enable_tool_security_policies": True})
         with pytest.raises(ToolError, match="AUTH_INSUFFICIENT_PERMISSIONS"):
-            await dev_tools.ha_dev_manage_settings(
+            await dev_tools.ha_dev_manage_mcp_server(
                 action="reset", setting="enable_tool_security_policies"
             )
         assert stored_overrides()["enable_tool_security_policies"] is True
@@ -349,10 +365,10 @@ class TestPolicyAccessGuard:
     async def test_switching_the_policy_engine_works_with_access_on(
         self, dev_tools: DevTools
     ) -> None:
-        result = await dev_tools.ha_dev_manage_settings(
+        result = await dev_tools.ha_dev_manage_mcp_server(
             action="set", setting="enable_tool_security_policies", value=True
         )
-        assert result["data"]["value"] is True
+        assert result["data"]["applied"] == {"enable_tool_security_policies": True}
 
     @pytest.mark.parametrize("access", [False, True])
     async def test_the_policy_tool_flag_is_never_set_by_dev_tools(
@@ -362,13 +378,15 @@ class TestPolicyAccessGuard:
         dropping gates than set_policy: a human decision, even with access."""
         monkeypatch.setenv(POLICY_ACCESS_FLAG, str(access).lower())
         with pytest.raises(ToolError, match="enable_security_policy_tool"):
-            await dev_tools.ha_dev_manage_settings(
+            await dev_tools.ha_dev_manage_mcp_server(
                 action="set", setting="enable_security_policy_tool", value=True
             )
 
-    @pytest.mark.parametrize("action", ["set", "reset"])
+    @pytest.mark.parametrize(
+        "call", [{"action": "set", "value": False}, {"action": "reset"}]
+    )
     async def test_the_access_toggle_is_never_changed_by_dev_tools(
-        self, dev_tools: DevTools, action: str
+        self, dev_tools: DevTools, call: dict[str, Any]
     ) -> None:
         """The agent must not flip its own leash either way. Access is granted
         in the override file, so the field is editable by origin and only the
@@ -376,8 +394,8 @@ class TestPolicyAccessGuard:
         write_overrides({"dev_tools_security_policy_access": True})
         reset_global_settings()
         with pytest.raises(ToolError, match="cannot be changed by dev tools"):
-            await dev_tools.ha_dev_manage_settings(
-                action=action, setting="dev_tools_security_policy_access", value=False
+            await dev_tools.ha_dev_manage_mcp_server(
+                setting="dev_tools_security_policy_access", **call
             )
         assert get_global_settings().dev_tools_security_policy_access is True
 
@@ -396,6 +414,17 @@ class TestPolicyAccessGuard:
         the guard must read the file anyway."""
         assert get_global_settings().dev_tools_security_policy_access is False
         write_overrides({"dev_tools_security_policy_access": True})
+        assert await policy_access(dev_tools) is True
+
+    async def test_access_granted_in_the_env_file_is_listed_and_granted(
+        self, dev_tools: DevTools, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The settings page reads .env at every request, so the guard does too."""
+        env_file = tmp_path / ".env"
+        env_file.write_text(f"{POLICY_ACCESS_FLAG}=true\n")
+        monkeypatch.setitem(Settings.model_config, "env_file", str(env_file))
+        rows = await settings_rows(dev_tools)
+        assert rows["dev_tools_security_policy_access"]["value"] is True
         assert await policy_access(dev_tools) is True
 
     async def test_access_revoked_in_the_web_ui_applies_without_a_restart(
@@ -452,7 +481,7 @@ class TestSettingsListLocks:
     async def test_without_access_the_guarded_rows_are_locked(
         self, dev_tools: DevTools
     ) -> None:
-        rows = await _settings(dev_tools)
+        rows = await settings_rows(dev_tools)
         engine = rows["enable_tool_security_policies"]
         assert (engine["editable"], engine["locked_reason"]) == (
             False,
@@ -476,7 +505,7 @@ class TestSettingsListLocks:
         """Granted in the web UI (an env grant would env-pin the toggle row);
         the toggle shows the fresh file value, not the cached settings."""
         write_overrides({"dev_tools_security_policy_access": True})
-        rows = await _settings(dev_tools)
+        rows = await settings_rows(dev_tools)
         engine = rows["enable_tool_security_policies"]
         assert engine["editable"] is True
         assert "locked_reason" not in engine
@@ -492,12 +521,7 @@ class TestSettingsListLocks:
         would send the operator to the wrong lock."""
         monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "true")
         reset_global_settings()
-        engine = (await _settings(dev_tools))["enable_tool_security_policies"]
+        engine = (await settings_rows(dev_tools))["enable_tool_security_policies"]
         assert engine["origin"] == "env"
         assert engine["editable"] is False
         assert "locked_reason" not in engine
-
-
-async def _settings(dev_tools: DevTools) -> dict[str, dict[str, object]]:
-    result = await dev_tools.ha_dev_manage_settings(action="list")
-    return {row["setting"]: row for row in result["data"]["settings"]}

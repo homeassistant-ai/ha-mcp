@@ -81,6 +81,10 @@ def _make_mcp() -> FastMCP:
         }
 
     @mcp.tool()
+    async def ha_dev_manage_mcp_server(action: str) -> dict:
+        return {"tool": "ha_dev_manage_mcp_server", "action": action}
+
+    @mcp.tool()
     async def ha_config_get_automation(entity_id: str) -> dict:
         return {"tool": "ha_config_get_automation", "entity_id": entity_id}
 
@@ -102,6 +106,8 @@ _RETIRED_CALLS = {
     "ha_get_blueprint": {"path": "user/motion.yaml"},
     "ha_import_blueprint": {"url": "https://example.com/bp.yaml"},
     "ha_get_entity_exposure": {"assistant": "cloud.alexa"},
+    "ha_dev_manage_server": {"action": "info"},
+    "ha_dev_manage_settings": {"action": "list"},
 }
 
 
@@ -141,6 +147,7 @@ async def test_the_old_names_stay_out_of_the_catalog():
         "ha_manage_app",
         "ha_manage_blueprints",
         "ha_get_entity",
+        "ha_dev_manage_mcp_server",
         "ha_config_get_automation",
         "ha_config_remove_automation",
         "ha_get_automation_traces",

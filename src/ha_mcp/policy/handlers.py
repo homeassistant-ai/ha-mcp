@@ -153,21 +153,19 @@ async def _put_config(
     return JSONResponse({"saved": True, "version": new_policy.version + 1})
 
 
-async def _get_pending(queue: ApprovalQueue) -> JSONResponse:
-    return JSONResponse(
+def pending_rows(queue: ApprovalQueue) -> list[dict[str, Any]]:
+    """The tool calls waiting for a decision, as the settings page and the
+    developer tool list them."""
+    return [
         {
-            "pending": [
-                {
-                    "token": e.token,
-                    "tool_name": e.tool_name,
-                    "args": e.args,
-                    "created_at": e.created_at.isoformat(),
-                    "expires_at": e.expires_at.isoformat(),
-                }
-                for e in queue.list_pending()
-            ]
+            "token": e.token,
+            "tool_name": e.tool_name,
+            "args": e.args,
+            "created_at": e.created_at.isoformat(),
+            "expires_at": e.expires_at.isoformat(),
         }
-    )
+        for e in queue.list_pending()
+    ]
 
 
 async def _post_approve(queue: ApprovalQueue, request: Request) -> JSONResponse:
@@ -451,7 +449,7 @@ def build_policy_handlers(
         return await _put_config(data_dir, queue, request)
 
     async def get_pending(_: Request) -> JSONResponse:
-        return await _get_pending(queue)
+        return JSONResponse({"pending": pending_rows(queue)})
 
     async def post_approve(request: Request) -> JSONResponse:
         return await _post_approve(queue, request)

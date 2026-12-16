@@ -15,9 +15,14 @@ import httpx
 import pytest
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import FEATURE_FLAG_FIELDS, reset_global_settings
+from ha_mcp.config import (
+    FEATURE_FLAG_FIELDS,
+    get_global_settings,
+    reset_global_settings,
+)
 from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
 from ha_mcp.settings_ui import FEATURE_GATED_TOOLS, dump_tool_metadata_cache
+from ha_mcp.utils.config_write_lock import get_config_write_lock
 
 from ._settings_http_cases import TOOLS, _tools
 from ._settings_ui_app import app_server, settings_http, with_env
@@ -126,16 +131,46 @@ class TestSaveValidation:
 
     async def test_the_save_answers_with_what_it_applied(self) -> None:
         response = await _save(
-            {"states": {"ha_get_state": "pinned", "ha_search": "disabled"}}
+            {"states": {"ha_get_state": "pinned", "ha_get_history": "disabled"}}
         )
 
         body = response.json()
         assert body["success"] is True
         assert body["mode"] == "file"
         assert body["restart_required"] is True
-        assert body["applied"] == {"ha_get_state": "pinned", "ha_search": "disabled"}
+        assert body["applied"] == {
+            "ha_get_state": "pinned",
+            "ha_get_history": "disabled",
+        }
         assert "disabled" not in body
         assert "pinned" not in body
+
+    async def test_a_save_replaces_the_stored_maps(self, tmp_path: Path) -> None:
+        stored = {"tools": {"ha_foo": "disabled"}, "llm_api": {"ha_foo": False}}
+        (tmp_path / "tool_config.json").write_text(json.dumps(stored))
+
+        await _save({"states": {}, "llm_api": {}})
+
+        assert _saved(tmp_path) == {"tools": {}, "llm_api": {}}
+
+    async def test_disabling_a_mandatory_tool_is_refused(self, tmp_path: Path) -> None:
+        """The next start would keep it on."""
+        response = await _save({"states": {"ha_search": "disabled"}})
+
+        assert response.status_code == 409
+        assert "ha_search" in response.text
+        assert not (tmp_path / "tool_config.json").exists()
+
+    async def test_an_already_saved_disable_of_a_mandatory_tool_can_be_sent_back(
+        self, tmp_path: Path
+    ) -> None:
+        """The page posts every state, so refusing it would block all saves."""
+        stored = {"tools": {"ha_search": "disabled"}}
+        (tmp_path / "tool_config.json").write_text(json.dumps(stored))
+
+        response = await _save({"states": stored["tools"]})
+
+        assert response.json()["restart_required"] is False
 
     async def test_an_llm_api_value_that_is_not_an_object_is_a_400(self) -> None:
         response = await _save({"states": {}, "llm_api": ["nope"]})
@@ -152,6 +187,8 @@ class TestEnvPinnedTools:
         with_env(
             monkeypatch, DISABLED_TOOLS="ha_pinned_off", PINNED_TOOLS="ha_pinned_on"
         )
+        stored = {"ha_pinned_off": "disabled", "ha_unrelated_tool": "disabled"}
+        (tmp_path / "tool_config.json").write_text(json.dumps({"tools": stored}))
 
         response = await _save(
             {
@@ -164,6 +201,7 @@ class TestEnvPinnedTools:
         )
 
         assert response.status_code == 200, response.json()
+        assert response.json()["restart_required"] is False
         assert _saved(tmp_path)["tools"] == {"ha_unrelated_tool": "disabled"}
 
     async def test_changing_an_env_pinned_state_is_refused(
@@ -285,6 +323,51 @@ class TestStrictModeKeepsTheSkillGuide:
         assert response.status_code == 409
         assert "ha_get_skill_guide" in response.text
 
+    async def test_unreadable_settings_keep_the_skill_guide_on(
+        self, strict: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        strict(False)
+        get_global_settings()
+        async with settings_http() as http:
+            monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "not a boolean")
+            response = await http.post(
+                TOOLS, json={"states": {"ha_get_skill_guide": "disabled"}}
+            )
+
+        assert response.status_code == 409
+
+    async def test_strict_mode_saved_by_another_process_counts(
+        self, strict: Any, tmp_path: Path
+    ) -> None:
+        """In stdio mode the developer tool saves in the server's process and
+        the page runs in its own, with settings of its own."""
+        strict(False)
+        get_global_settings()
+        (tmp_path / "feature_flags.json").write_text(
+            json.dumps({"enable_strict_mandatory_bps": True})
+        )
+
+        response = await _save({"states": {"ha_get_skill_guide": "disabled"}})
+
+        assert response.status_code == 409
+
+    async def test_strict_mode_saved_while_the_disable_waits_counts(
+        self, strict: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        strict(False)
+        lock = get_config_write_lock()
+        acquire = lock.acquire
+
+        async def wait_for_the_other_save() -> bool:
+            strict(True)
+            return await acquire()
+
+        monkeypatch.setattr(lock, "acquire", wait_for_the_other_save)
+
+        response = await _save({"states": {"ha_get_skill_guide": "disabled"}})
+
+        assert response.status_code == 409
+
     async def test_disabling_the_skill_guide_without_strict_mode_saves(
         self, strict: Any, tmp_path: Path
     ) -> None:
@@ -334,6 +417,25 @@ class TestStrictModeKeepsTheSkillGuide:
 
         assert response.status_code == 409
         assert "ha_get_skill_guide" in response.text
+
+    @pytest.mark.usefixtures("skill_guide_disabled")
+    @pytest.mark.parametrize(
+        ("strict_on", "parent_on", "change"),
+        [
+            (True, True, {"enable_mandatory_bps": False}),
+            (True, True, {"enable_strict_mandatory_bps": False}),
+            (False, False, {"enable_mandatory_bps": True}),
+        ],
+    )
+    async def test_a_save_that_leaves_strict_mode_off_needs_no_skill_guide(
+        self, strict: Any, strict_on: bool, parent_on: bool, change: dict[str, bool]
+    ) -> None:
+        strict(strict_on, enable_mandatory_bps=parent_on)
+
+        async with settings_http() as http:
+            response = await http.post("/api/settings/features", json={"flags": change})
+
+        assert response.json()["success"] is True
 
     async def test_turning_strict_mode_on_with_the_tool_enabled_saves(
         self, strict: Any

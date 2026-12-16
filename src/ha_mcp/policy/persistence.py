@@ -5,11 +5,12 @@ import logging
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
-from ..renamed_tools import RENAMED_TOOLS, current_tool_name
-from .model import Policy, Rule
+from ..renamed_tools import RENAMED_TOOLS, RETIRED_ACTIONS, current_tool_name
+from .model import Policy, Predicate, Rule
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +41,13 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
 
     Re-keying can leave two rules on one tool, and both are kept on purpose:
     gating is additive — ANY matching rule requires approval — so dropping
-    either would weaken the gate the user configured. What the duplication does
-    decide is ``remember_minutes``, which the middleware reads off the FIRST
-    matching rule, so an inherited rule moves behind the rules that already
-    name the current tool: the one authored against the tool as it is called
-    today is the deliberate one.
+    either would weaken the gate the user configured. In an allow list a rule
+    approves instead, so there a rule of a tool in ``RETIRED_ACTIONS`` is
+    narrowed to the actions that tool had (``_renamed``). What the duplication
+    does decide is ``remember_minutes``, which the middleware reads off the FIRST matching
+    rule, so an inherited rule moves behind the rules that already name the
+    current tool: the one authored against the tool as it is called today is
+    the deliberate one.
 
     Nothing else moves. An inherited rule with no same-tool counterpart keeps
     its position, so a ``*`` rule that used to sit behind it still does — this
@@ -55,7 +58,7 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
         return policy
 
     resolved: list[tuple[Rule, bool]] = [
-        (rule.model_copy(update={"tool_name": current_tool_name(rule.tool_name)}), True)
+        (_renamed(rule, policy), True)
         if rule.tool_name in RENAMED_TOOLS
         else (rule, False)
         for rule in policy.rules
@@ -75,6 +78,28 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
 
     order = sorted(range(len(resolved)), key=anchor)
     return policy.model_copy(update={"rules": [resolved[index][0] for index in order]})
+
+
+def _renamed(rule: Rule, policy: Policy) -> Rule:
+    """``rule`` under its tool's current name.
+
+    A rule of a tool in ``RETIRED_ACTIONS`` grants nothing it did not: in an
+    allow list it keeps to that tool's actions, and as it now also matches
+    calls other rules used to decide, it remembers an approval no longer than
+    the strictest of them. Any other rule only changes its name.
+    """
+    current = current_tool_name(rule.tool_name)
+    update: dict[str, Any] = {"tool_name": current}
+    if actions := RETIRED_ACTIONS.get(rule.tool_name):
+        if policy.rule_effect == "allow":
+            only = Predicate(path="args.action", op="in", value=list(actions))
+            update["when"] = [*rule.when, only]
+        update["remember_minutes"] = min(
+            other.remember_minutes
+            for other in policy.rules
+            if other.tool_name == "*" or RENAMED_TOOLS.get(other.tool_name) == current
+        )
+    return rule.model_copy(update=update)
 
 
 def migrate_policy_any_semantics(data_dir: Path) -> bool:

@@ -20,16 +20,21 @@ from ..llm_exposure import LLM_API_CONFIG_KEY
 from ..transforms import DEFAULT_PINNED_TOOLS
 from ..utils.config_write_lock import config_write_guard
 from . import _persistence
+from ._handlers_backups import _bad_request
+from ._handlers_server import saved_settings
 from ._tools_meta import (
     _VALID_STATES,
     BPS_MANDATORY_TOOLS,
+    MANDATORY_TOOLS,
     _get_tool_metadata,
+    effective_mandatory_tools,
     gate_is_beta,
     ignored_disabled_tools,
     tool_config_warnings,
 )
 
 if TYPE_CHECKING:
+    from ..config import Settings
     from ..server import HomeAssistantSmartMCPServer
 
 logger = logging.getLogger(__name__)
@@ -56,45 +61,47 @@ def _coerce_llm_overrides(raw_llm_api: dict[str, Any]) -> dict[str, bool]:
     }
 
 
-def _padded_pins(tool_states: dict[str, str]) -> dict[str, str]:
-    """Overlay the default-pinned tools onto a states map.
+def _non_default_states(tool_states: dict[str, str]) -> dict[str, str]:
+    """The states that differ from their tool's default.
 
-    ``_get_tools`` pads its response with these and the JS posts the padded
-    map back verbatim, so ``_save_tools`` must compare with the same padding
-    or every first save looks like a states change (#1745).
+    ``tools_payload`` adds the default pins to its response and the JS posts
+    them back verbatim: compared as they are, every first save would look like
+    a states change (#1745).
     """
-    padded = dict(tool_states)
-    for name in DEFAULT_PINNED_TOOLS:
-        padded.setdefault(name, "pinned")
-    return padded
+    return {
+        name: state
+        for name, state in tool_states.items()
+        if state != ("pinned" if name in DEFAULT_PINNED_TOOLS else "enabled")
+    }
 
 
-def _bps_locked_tools() -> list[str]:
-    """BPS-dependent tools currently locked enabled (#1886).
+async def _saved_settings_or_none(
+    server: HomeAssistantSmartMCPServer | None,
+) -> tuple[Settings | None, list[str]]:
+    """The settings as saved, or ``None`` when they cannot be read."""
+    try:
+        return await saved_settings(server)
+    except Exception:
+        logger.exception("Failed to read the saved settings for the Tools tab")
+        return None, []
+
+
+def _bps_locked_tools(settings: Settings | None) -> list[str]:
+    """BPS-dependent tools locked enabled under ``settings`` (#1886).
 
     ``ha_get_skill_guide`` may only be disabled while strict
     best-practices mode is off — the strict gate publishes its
     acknowledgment key exclusively through that tool, so disabling it in
     strict mode would lock out every gated write. Regular (non-strict)
     mandatory BPS attaches skill content server-side and does not need
-    the tool. A settings load failure locks rather than unlocks: a
+    the tool. Unreadable settings lock rather than unlock: a
     wrongly locked row costs an explanatory note, while a wrongly
     unlocked one lets a save through that ``apply_tool_visibility``
     would strip at startup anyway.
     """
-    from ..config import get_global_settings
-
-    try:
-        settings = get_global_settings()
-        if not (settings.enable_mandatory_bps and settings.enable_strict_mandatory_bps):
-            return []
-    except Exception:
-        logger.exception(
-            "settings lookup failed while computing BPS-locked tools; "
-            "locking %s conservatively",
-            ", ".join(sorted(BPS_MANDATORY_TOOLS)),
-        )
-    return sorted(BPS_MANDATORY_TOOLS)
+    if settings is None:
+        return sorted(BPS_MANDATORY_TOOLS)
+    return sorted(BPS_MANDATORY_TOOLS & effective_mandatory_tools(settings))
 
 
 def _stub_gate_is_beta(tool: dict[str, Any]) -> bool:
@@ -115,36 +122,22 @@ def _stub_gate_is_beta(tool: dict[str, Any]) -> bool:
     return bool(declared)
 
 
-def _ignored_disable_diagnostics(config: dict[str, Any]) -> dict[str, Any]:
-    """Allow the Tools page to retain its conservative BPS lock on lookup errors."""
-    from ..config import get_global_settings
-
-    try:
-        settings = get_global_settings()
-        return {
-            "ignored_disabled_tools": ignored_disabled_tools(config, settings),
-            "tool_config_warnings": tool_config_warnings(config, settings),
-        }
-    except Exception:
-        logger.exception("Failed to read settings for mandatory-disable diagnostics")
+def _ignored_disable_diagnostics(
+    config: dict[str, Any], settings: Settings | None
+) -> dict[str, Any]:
+    """The stored disables that are ignored, and why; ``None`` without settings."""
+    if settings is None:
         return {"ignored_disabled_tools": None, "tool_config_warnings": None}
+    return {
+        "ignored_disabled_tools": ignored_disabled_tools(config, settings),
+        "tool_config_warnings": tool_config_warnings(config, settings),
+    }
 
 
-def _env_pinned_conflicts(
-    states: dict[str, str], env_pinned: dict[str, str]
-) -> list[str]:
-    """Return tool names the caller tried to flip away from their env-pinned
-    value (no-op re-sends of the env-pinned value are allowed)."""
-    return [
-        name
-        for name, state in states.items()
-        if name in env_pinned and env_pinned[name] != state
-    ]
-
-
-async def _get_tools(
-    server: HomeAssistantSmartMCPServer | None, _: Request
-) -> JSONResponse:
+async def tools_payload(
+    server: HomeAssistantSmartMCPServer | None,
+) -> dict[str, Any]:
+    """The Tools tab's answer, which the developer tool returns as well."""
     if server is not None:
         tools = await _get_tool_metadata(server)
     else:
@@ -200,31 +193,44 @@ async def _get_tools(
         for t in tools
     }
 
+    settings, warnings = await _saved_settings_or_none(server)
+    return {
+        "tools": tools,
+        "states": states,
+        "env_pinned": pinned,
+        **_ignored_disable_diagnostics(config, settings),
+        "read_only_exempt": sorted(READ_ONLY_EXEMPT_TOOLS),
+        "llm_api": llm_effective,
+        "llm_api_overrides": llm_overrides,
+        # LLM API exposure is registered by the ha_mcp_tools custom
+        # component (in-process/embedded server). On the add-on,
+        # Docker, or standalone server nothing consumes it, so the UI
+        # hides the per-tool "LLM API" toggle rather than showing a
+        # no-op control.
+        "llm_api_available": is_embedded(),
+        # BPS-dependent tools whose rows the UI must lock enabled
+        # while strict best-practices mode is on (#1886).
+        "bps_locked_tools": _bps_locked_tools(settings),
+        **({"warnings": warnings} if warnings else {}),
+    }
+
+
+def _refusal(message: str, suggestion: str, rejected: list[str]) -> JSONResponse:
     return JSONResponse(
-        {
-            "tools": tools,
-            "states": states,
-            "env_pinned": pinned,
-            **_ignored_disable_diagnostics(config),
-            "read_only_exempt": sorted(READ_ONLY_EXEMPT_TOOLS),
-            "llm_api": llm_effective,
-            "llm_api_overrides": llm_overrides,
-            # LLM API exposure is registered by the ha_mcp_tools custom
-            # component (in-process/embedded server). On the add-on,
-            # Docker, or standalone server nothing consumes it, so the UI
-            # hides the per-tool "LLM API" toggle rather than showing a
-            # no-op control.
-            "llm_api_available": is_embedded(),
-            # BPS-dependent tools whose rows the UI must lock enabled
-            # while strict best-practices mode is on (#1886).
-            "bps_locked_tools": _bps_locked_tools(),
-        }
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            message,
+            suggestions=[suggestion],
+            context={"rejected": rejected},
+        ),
+        status_code=409,
     )
 
 
 async def _save_tools(
     server: HomeAssistantSmartMCPServer | None, request: Request
 ) -> JSONResponse:
+    """Parse the Tools tab's save for ``apply_tool_config``."""
     try:
         body = await request.json()
     except ValueError, TypeError:
@@ -241,147 +247,155 @@ async def _save_tools(
     # would otherwise blow up on body.get below as a 500 Internal
     # Server Error — convert to a structured 400 instead.
     if not isinstance(body, dict):
-        return JSONResponse(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Request body must be a JSON object",
-            ),
-            status_code=400,
-        )
-
+        return _bad_request("Request body must be a JSON object")
     raw_states = body.get("states", {})
     if not isinstance(raw_states, dict):
-        return JSONResponse(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "'states' must be an object mapping tool names to state values",
-            ),
-            status_code=400,
+        return _bad_request(
+            "'states' must be an object mapping tool names to state values"
         )
-    states = _coerce_tool_states(raw_states)
-
-    # Reject attempts to flip env-pinned tools. DISABLED_TOOLS /
-    # PINNED_TOOLS are operator-level constraints that cannot be
-    # overridden via the UI; callers must unset the env var first.
-    # Accept no-op re-sends (state matches the env-pinned value)
-    # so the periodic save fired by ``saveConfig`` after every UI
-    # change doesn't 409 just because the GET payload echoed
-    # env-pinned rows back unchanged. Previously every save with
-    # DISABLED_TOOLS / PINNED_TOOLS non-empty failed because the JS
-    # POSTs the whole ``toolStates`` map.
-    env_pinned = _persistence.env_pinned_tools()
-    rejected = _env_pinned_conflicts(states, env_pinned)
-    if rejected:
-        return JSONResponse(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Refusing to flip env-pinned tools: {', '.join(rejected)}. "
-                "Unset DISABLED_TOOLS / PINNED_TOOLS first.",
-                suggestions=[
-                    (
-                        "Unset the DISABLED_TOOLS / PINNED_TOOLS environment "
-                        "variables (or remove them from your App (add-on)/Docker "
-                        "config), then restart to edit these tools from the UI."
-                    ),
-                ],
-                context={"rejected": rejected},
-            ),
-            status_code=409,
-        )
-    # Drop env-pinned entries from the persisted file so the env
-    # vars stay the single source of truth — preserving them in
-    # tool_config.json would let a future env-var unset leave the
-    # old env-pinned values mis-applied as user-set state.
-    states = {name: state for name, state in states.items() if name not in env_pinned}
-
-    # Conversation-agent LLM API exposure overrides (#1745): a sparse
-    # {tool_name: bool} map, orthogonal to the states enum. Only bools
-    # persist — tools the user never flipped keep tracking their
-    # (deny-by-default for beta/dev/restart) defaults across releases.
     raw_llm_api = body.get("llm_api", {})
     if not isinstance(raw_llm_api, dict):
-        return JSONResponse(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "'llm_api' must be an object mapping tool names to booleans",
-            ),
-            status_code=400,
+        return _bad_request(
+            "'llm_api' must be an object mapping tool names to booleans"
         )
-    llm_api_overrides = _coerce_llm_overrides(raw_llm_api)
 
     # Serialize the load-modify-save against the developer tool (set_tool
     # runs its RMW in a worker thread, in parallel with this loop) AND
     # against other processes (the stdio sidecar runs this same handler in
     # its own process) so neither loses the other's update.
     async with config_write_guard():
-        config = _persistence.load_tool_config()
-
-        # BPS-dependency guard (#1886): reject disabling a BPS-locked tool
-        # while strict best-practices mode is on. Mirrors the env-pinned
-        # semantics above — only a *change to* "disabled" is rejected, so a
-        # payload echoing an already-persisted disabled state (reachable via
-        # a hand-edited tool_config.json) still saves and is handled by
-        # apply_tool_visibility's strip-and-warn at startup.
-        prior_states = config.get("tools", {})
-        bps_conflicts = sorted(
-            name
-            for name in _bps_locked_tools()
-            if states.get(name) == "disabled" and prior_states.get(name) != "disabled"
+        # Read under the lock: a save this one waited for may turn strict mode on.
+        settings, stale = await _saved_settings_or_none(server)
+        return apply_tool_config(
+            settings,
+            stale,
+            _coerce_tool_states(raw_states),
+            _coerce_llm_overrides(raw_llm_api),
         )
-        if bps_conflicts:
-            return JSONResponse(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"Refusing to disable {', '.join(bps_conflicts)} while "
-                    "strict best-practices mode "
-                    "(enable_strict_mandatory_bps) is on — strict mode "
-                    "publishes its acknowledgment key only through that "
-                    "tool, so disabling it would block every gated write.",
-                    suggestions=[
-                        (
-                            "Turn off 'Strict best-practices mode' in the Server "
-                            "Settings tab first, then disable the tool."
-                        ),
-                    ],
-                    context={"rejected": bps_conflicts},
-                ),
-                status_code=409,
-            )
 
-        # The enable/disable/pin half still needs a restart to apply
-        # (visibility is wired at server build); the LLM-API exposure half
-        # applies live (stamped per tools/list). Only demand a restart when
-        # the half that needs one actually changed. Compare with the SAME
-        # default-pinned padding _get_tools applies to its response — the JS
-        # posts that padded map back verbatim, so an unpadded compare would
-        # flag every first save as a states change (live-found on #1745).
-        states_changed = _padded_pins(config.get("tools", {})) != _padded_pins(states)
-        config["tools"] = states
-        config[LLM_API_CONFIG_KEY] = llm_api_overrides
-        if not _persistence.save_tool_config(config):
-            return JSONResponse(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    "Failed to persist tool config to disk",
-                    suggestions=[
-                        "Set HA_MCP_CONFIG_DIR to a writable path "
-                        + "(read-only filesystem?)",
-                        "Check the server logs for the underlying OSError",
-                    ],
-                ),
-                status_code=500,
-            )
 
-    disabled_count = sum(1 for s in states.values() if s == "disabled")
-    pinned_count = sum(1 for s in states.values() if s == "pinned")
+def _refuse_mandatory_disable(
+    settings: Settings | None,
+    stale: list[str],
+    states: dict[str, str],
+    prior: dict[str, str],
+) -> JSONResponse | None:
+    """Refuse to switch off a tool that the next start would keep on.
+
+    Only a *change to* "disabled" is refused: a disable that is already stored
+    (reachable via a hand-edited tool_config.json) can be sent back, and
+    ``apply_tool_visibility`` ignores it with a warning at startup.
+    """
+    newly_disabled = {
+        name
+        for name, state in states.items()
+        if state == "disabled" and prior.get(name) != "disabled"
+    }
+    bps_locked = sorted(newly_disabled.intersection(_bps_locked_tools(settings)))
+    if bps_locked:
+        message = (
+            f"Refusing to disable {', '.join(bps_locked)} while "
+            "strict best-practices mode "
+            "(enable_strict_mandatory_bps) is on — strict mode "
+            "publishes its acknowledgment key only through that "
+            "tool, so disabling it would block every gated write."
+        )
+        return _refusal(
+            # Strict mode may be saved as off since the last start.
+            " ".join([message, *stale]),
+            "Turn off 'Strict best-practices mode' in the Server "
+            "Settings tab first, then disable the tool.",
+            bps_locked,
+        )
+    mandatory = sorted(newly_disabled & MANDATORY_TOOLS)
+    if mandatory:
+        return _refusal(
+            f"Refusing to disable {', '.join(mandatory)}: a mandatory tool "
+            "is always kept enabled.",
+            "Leave the mandatory tools enabled.",
+            mandatory,
+        )
+    return None
+
+
+def apply_tool_config(
+    settings: Settings | None,
+    stale: list[str],
+    states: dict[str, str],
+    llm_api: dict[str, bool],
+    *,
+    merge: bool = False,
+) -> JSONResponse:
+    """Check and persist tool states and LLM API exposure overrides.
+
+    Shared by the settings page and the developer tool, so env-pinned and
+    mandatory tools follow the same rules in both. The page sends the whole
+    maps; with ``merge``, tools that are not named keep what is stored. The
+    caller holds both config write locks and has read ``settings`` and
+    ``stale``, the answer of ``saved_settings``, under the in-process one.
+    """
+    # DISABLED_TOOLS / PINNED_TOOLS are operator-level constraints that cannot
+    # be overridden here. Accept a no-op re-send: the JS posts the whole
+    # ``toolStates`` map, env-pinned rows included.
+    env_pinned = _persistence.env_pinned_tools()
+    rejected = [n for n, state in states.items() if env_pinned.get(n, state) != state]
+    if rejected:
+        return _refusal(
+            f"Refusing to flip env-pinned tools: {', '.join(rejected)}. "
+            "Unset DISABLED_TOOLS / PINNED_TOOLS first.",
+            "Unset the DISABLED_TOOLS / PINNED_TOOLS environment "
+            "variables (or remove them from your App (add-on)/Docker "
+            "config), then restart to edit these tools.",
+            rejected,
+        )
+
+    config = _persistence.load_tool_config()
+    stored = config.get("tools") or {}
+    # Drop the sent env-pinned entries so the env vars stay the single source
+    # of truth — writing them to tool_config.json would let a future env-var
+    # unset leave the old env-pinned values mis-applied as user-set state.
+    states = {n: state for n, state in states.items() if n not in env_pinned}
+    prior = {n: state for n, state in stored.items() if n not in env_pinned}
+    if merge:
+        states = {**prior, **states}
+        llm_api = {**(config.get(LLM_API_CONFIG_KEY) or {}), **llm_api}
+    refusal = _refuse_mandatory_disable(settings, stale, states, prior)
+    if refusal is not None:
+        return refusal
+
+    # The enable/disable/pin half still needs a restart to apply
+    # (visibility is wired at server build); the LLM-API exposure half
+    # applies live (stamped per tools/list). Only demand a restart when
+    # the half that needs one actually changed.
+    states_changed = _non_default_states(prior) != _non_default_states(states)
+    # A merge also keeps what a person stored before the env var pinned the tool.
+    config["tools"] = {**stored, **states} if merge else states
+    # Sparse (#1745): tools the user never flipped keep tracking their
+    # (deny-by-default for beta/dev/restart) defaults across releases.
+    config[LLM_API_CONFIG_KEY] = llm_api
+    if not _persistence.save_tool_config(config):
+        return JSONResponse(
+            create_error_response(
+                ErrorCode.INTERNAL_ERROR,
+                "Failed to persist tool config to disk",
+                suggestions=[
+                    "Set HA_MCP_CONFIG_DIR to a writable path "
+                    + "(read-only filesystem?)",
+                    "Check the server logs for the underlying OSError",
+                ],
+            ),
+            status_code=500,
+        )
+
+    stored_states = list(states.values())
     logger.info(
         "Saved tool config (%s): %d disabled, %d pinned, %d LLM-API overrides",
         "restart required to apply"
         if states_changed
         else "LLM-API exposure applies live",
-        disabled_count,
-        pinned_count,
-        len(llm_api_overrides),
+        stored_states.count("disabled"),
+        stored_states.count("pinned"),
+        len(llm_api),
     )
 
     # Same response shape as ``_save_feature_flags`` and
@@ -395,7 +409,7 @@ async def _save_tools(
         {
             "success": True,
             "applied": states,
-            "llm_api_applied": llm_api_overrides,
+            "llm_api_applied": llm_api,
             "mode": "file",
             "restart_required": states_changed,
         }
@@ -405,8 +419,8 @@ async def _save_tools(
 def build_tools_handlers(server: HomeAssistantSmartMCPServer | None) -> dict[str, Any]:
     """Construct the tool enable/disable/pin + LLM-API route handlers."""
 
-    async def get_tools(request: Request) -> JSONResponse:
-        return await _get_tools(server, request)
+    async def get_tools(_: Request) -> JSONResponse:
+        return JSONResponse(await tools_payload(server))
 
     async def save_tools(request: Request) -> JSONResponse:
         return await _save_tools(server, request)

@@ -204,7 +204,7 @@ def test_list_param_rejects_json_string_of_object(
 
 
 # ---------------------------------------------------------------------------
-# Dev-tool dict params (ha_dev_manage_settings policy / backup)
+# Dev-tool dict params (ha_dev_manage_mcp_server policy / backup)
 #
 # These carry the same JSON_STRING_COERCION as the config-tool dict params, but
 # register_dev_tools no-ops unless developer mode is on, so the shared
@@ -234,18 +234,18 @@ def dev_registered_tools(dev_mode_enabled) -> dict[str, Any]:
 
 
 _DEV_DICT_PARAMS: list[tuple[str, str]] = [
-    ("ha_dev_manage_settings", "policy"),
-    ("ha_dev_manage_settings", "backup"),
+    ("ha_dev_manage_mcp_server", "policy"),
+    ("ha_dev_manage_mcp_server", "backup"),
 ]
 
 _DEV_DICT_SAMPLES: dict[tuple[str, str], dict[str, Any]] = {
-    ("ha_dev_manage_settings", "policy"): {
+    ("ha_dev_manage_mcp_server", "policy"): {
         "wait_seconds": 30,
         "approval_ttl_minutes": 5,
         "rules": [],
         "version": 0,
     },
-    ("ha_dev_manage_settings", "backup"): {"enable_auto_backup": False},
+    ("ha_dev_manage_mcp_server", "backup"): {"enable_auto_backup": False},
 }
 
 
