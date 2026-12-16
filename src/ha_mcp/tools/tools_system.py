@@ -918,9 +918,8 @@ class SystemTools:
         consistent in-process read. Repairs are not read from it: Core's ``repairs/list_issues`` also
         drops the issues of a disabled config entry, and an older component's slice does not.
 
-        All-or-nothing per call, mirroring ``_fetch_exposure_via_component`` /
-        ``_overview_via_component``: a capability miss, command error/timeout,
-        or malformed slice falls back to the legacy per-section fetches for
+        All-or-nothing per call, mirroring ``_overview_via_component``: a
+        capability miss, command error/timeout, or malformed slice falls back to the legacy per-section fetches for
         EVERY consuming section in this call — never a partial hybrid where
         one section reads the snapshot and a sibling reads legacy data from a
         different instant. ``unknown_command`` invalidates the cached caps. A

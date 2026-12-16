@@ -2,8 +2,7 @@
 
 Devices are Core's own, main and child; the commands run through Core's
 WebSocket API (``component_ws``). A registry Core cannot be made to produce (one
-that fails or holds one id twice) has one Core accessor
-replaced for the duration of the command. ``test_component_device_seam.py``
+that fails) has one Core accessor replaced for the duration of the command. ``test_component_device_seam.py``
 covers the rows the tools read from these commands.
 """
 
@@ -26,7 +25,6 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 from custom_components.ha_mcp_tools.websocket_api.constants import (
     WS_DEVICE_GET,
     WS_DEVICE_LIST,
-    WS_ENTITY_ENRICH,
 )
 
 from .._component_core import ws_result
@@ -60,17 +58,6 @@ def _device(
     placed = device_registry.async_update_device(device.id, area_id=area_id)
     assert placed is not None
     return placed
-
-
-def _conflict(
-    device_registry: dr.DeviceRegistry, device: dr.DeviceEntry, area_id: str
-) -> Any:
-    """Make the registry hand out ``device`` twice, the copies disagreeing on
-    the area: Core's own entry before and after a move to ``area_id``."""
-    moved = device_registry.async_update_device(device.id, area_id=area_id)
-    return patch.object(
-        dr.ActiveDeviceRegistryItems, "values", return_value=[device, moved]
-    )
 
 
 async def _get(ws: MockHAClientWebSocket, device_id: str, **params: Any) -> Any:
@@ -168,8 +155,8 @@ async def test_list_sends_cores_device_rows(
     devices = await _list(component_ws)
 
     assert sorted(devices, key=lambda row: row["name"]) == [
-        _as_sent(one.dict_repr),
-        _as_sent(two.dict_repr),
+        {**_as_sent(one.dict_repr), "effective_area_id": None},
+        {**_as_sent(two.dict_repr), "effective_area_id": areas["garage"]},
     ]
 
 
@@ -201,86 +188,10 @@ async def test_main_and_child_devices_list_in_a_stable_order(
 
     assert [row["id"] for row in first] == [parent.id, ordinary.id, child.id]
     assert second == first
-    assert first[-1] == _as_sent(child.dict_repr)
-
-
-async def test_a_device_held_twice_is_left_out_of_the_list(
-    component_ws: MockHAClientWebSocket,
-    device_registry: dr.DeviceRegistry,
-    config_entry: MockConfigEntry,
-    areas: dict[str, str],
-) -> None:
-    """Neither copy is chosen arbitrarily."""
-    device = _device(device_registry, config_entry, "dup", area_id=areas["office"])
-
-    with _conflict(device_registry, device, areas["garage"]):
-        devices = await _list(component_ws)
-
-    assert devices == []
-
-
-async def test_a_device_held_twice_is_not_returned_by_id(
-    component_ws: MockHAClientWebSocket,
-    device_registry: dr.DeviceRegistry,
-    config_entry: MockConfigEntry,
-    areas: dict[str, str],
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    device = _device(device_registry, config_entry, "dup", area_id=areas["office"])
-
-    with (
-        _conflict(device_registry, device, areas["garage"]),
-        caplog.at_level(logging.WARNING),
-    ):
-        result = await _get(component_ws, device.id)
-
-    assert result == {"device": None}
-    assert any("conflicting device identity" in r.message for r in caplog.records)
-
-
-async def test_a_device_held_twice_gives_its_entities_no_area(
-    hass: HomeAssistant,
-    component_ws: MockHAClientWebSocket,
-    device_registry: dr.DeviceRegistry,
-    entity_registry: er.EntityRegistry,
-    config_entry: MockConfigEntry,
-    areas: dict[str, str],
-) -> None:
-    device = _device(device_registry, config_entry, "dup", area_id=areas["office"])
-    entity_registry.async_get_or_create(
-        "sensor",
-        "test",
-        "ambiguous",
-        suggested_object_id="ambiguous",
-        device_id=device.id,
-    )
-
-    with _conflict(device_registry, device, areas["garage"]):
-        result = await ws_result(
-            component_ws, WS_ENTITY_ENRICH, entity_ids=["sensor.ambiguous"]
-        )
-
-    assert result["entities"]["sensor.ambiguous"]["area"] is None
-
-
-async def test_a_parent_held_twice_gives_its_child_no_area(
-    component_ws: MockHAClientWebSocket,
-    device_registry: dr.DeviceRegistry,
-    config_entry: MockConfigEntry,
-    areas: dict[str, str],
-) -> None:
-    parent = _device(device_registry, config_entry, "parent", area_id=areas["office"])
-    child = device_registry.async_get_or_create_child(
-        config_entry_id=config_entry.entry_id,
-        identifiers={("test", "child")},
-        parent_device_id=parent.id,
-    )
-
-    with _conflict(device_registry, parent, areas["garage"]):
-        result = await _get(component_ws, child.id)
-
-    assert result["device"]["id"] == child.id
-    assert result["effective_area_id"] is None
+    assert first[-1] == {
+        **_as_sent(child.dict_repr),
+        "effective_area_id": areas["office"],
+    }
 
 
 async def test_a_childs_empty_area_is_not_replaced_by_its_parents(
@@ -290,7 +201,7 @@ async def test_a_childs_empty_area_is_not_replaced_by_its_parents(
     area_registry: ar.AreaRegistry,
     areas: dict[str, str],
 ) -> None:
-    """An empty direct area is invalid placement, not "no area of its own"."""
+    """An area with an empty name has the id "", which is an area of its own."""
     parent = _device(device_registry, config_entry, "parent", area_id=areas["office"])
     child = device_registry.async_get_or_create_child(
         config_entry_id=config_entry.entry_id,
@@ -303,7 +214,27 @@ async def test_a_childs_empty_area_is_not_replaced_by_its_parents(
 
     result = await _get(component_ws, child.id)
 
-    assert result["effective_area_id"] is None
+    assert result["effective_area_id"] == ""
+
+
+async def test_an_id_core_split_into_several_devices_is_no_device(
+    component_ws: MockHAClientWebSocket,
+    device_registry: dr.DeviceRegistry,
+    config_entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core merges the parts into a read-only device no list holds, so a caller
+    would not learn the ids that replaced it. Only a migration from older
+    storage splits a device, so this Core is given the split."""
+    part = _device(device_registry, config_entry, "part")
+    monkeypatch.setattr(
+        dr.ActiveDeviceRegistryItems,
+        "get_devices_for_composite_device_id",
+        lambda _, device_id: [part] if device_id == "composite" else [],
+    )
+    assert device_registry.async_get("composite") is not None
+
+    assert (await _get(component_ws, "composite"))["device"] is None
 
 
 async def test_device_entities_are_sent_only_when_asked_for(

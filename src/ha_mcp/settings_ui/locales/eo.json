@@ -185,7 +185,7 @@
     "features.redact_secrets.label": "Redakti Sekretojn",
     "features.redact_secrets.help": "Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per agordita/malplena indikilo (do \"ĉu ĉi tiu akreditaĵo estas agordita?\" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home Assistant-sekurkopio. Neniu alia sekreto estas detektita. Pasvorto aŭ ŝlosilo kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne konsekvence observas kaŝadon de sekretoj aŭ videblecon de entoj, ĉar ili estas konsiderataj kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran tekston kiel stokitan, inkluzive de webhook-identigiloj, minus la pasvortoj kaj ŝlosiloj kiujn la servilo jam kaŝis. Malŝaltita defaŭlte.",
     "features.legacy_component_fallback.label": "Rezerva solvo por malnovaj komponantoj",
-    "features.legacy_component_fallback.help": "Kiam la komponanto ha_mcp_tools estas instalita sed malfreŝa aŭ malsukcesigas komandon, uzu la itinerojn por instalaĵoj sen la komponanto anstataŭ redoni eraron. Malŝaltita defaŭlte: ĝisdatigu la komponanton anstataŭe. Ne efikas sur la servilo en Home Assistant.",
+    "features.legacy_component_fallback.help": "Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se mankas postulata kapablo aŭ komando malsukcesas. Ebligu ĉi tion por konservi la antaŭan konduton aŭ dum vi ne povas ĝisdatigi. Dum la pravalorizado, iloj ankoraŭ petas vin reprovi. Malŝaltita defaŭlte. Aplikiĝas nur al eksteraj serviloj.",
     "features.enable_mandatory_bps.label": "Aligi plejbonajn praktikajn kapablojn ĉe skriboj",
     "features.enable_mandatory_bps.help": "Majstra ŝaltilo por la funkcio de liverado de enhavo de skrib-ila kapablo (problemo #1182). Kiam ebligita (defaŭlte), la ses agordaj skrib-iloj (aŭtomatigoj, skriptoj, scenoj, helpiloj, paneloj, kruda YAML) aligas la kanonikajn Home Assistant plejbonajn praktikajn referencajn dosierojn sub `skill_content` ĉe ĉiu sukcesa skribo, plus aŭtomate enigas iujn ajn referencajn sekciojn cititajn de plejbonaj praktikaj avertoj. Ĉiu ilo ankaŭ eksponas por-vokan `MandatoryBPS` parametron, kiun la agento povas agordi al false ĉe postaj vokoj post kiam ĝi havas la enhavon. Kiam ĉi tiu majstra ŝaltilo estas malŝaltita, NENIU skill_content eliras sendepende de la por-voka parametro aŭ BP-avertoj. Rekomendita ŜALTITA kiel la unua elekto; malŝaltu nur por modeloj kun tre malgrandaj kuntekstaj fenestroj. Malŝalti ĉi tion povas malbonigi skriban precizecon. Postulas restartigon por ekvalidi.",
     "features.enable_strict_mandatory_bps.label": "Strikta plejbonaj-praktikoj reĝimo",
@@ -590,7 +590,8 @@
     "addon.cloudflare_access.audience.description": "La aplikaĵa spektantara (AUD)-etikedo de la Access-aplikaĵo, el ĝiaj aldonaj agordoj en Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Anstataŭigu la plenan il-katalogon per serĉ-bazita malkovro. Reduktas senchovan kuntekston je ĉirkaŭ 90%, ĝis proksimume 5K tokenoj. ⚠️ NE ebligu ĉi tion en klientoj kun propra enkonstruita il-serĉo / prokrastitaj iloj (claude.ai, Claude Desktop, Claude Code) — la du serĉ-tavoloj konfliktas, kaj la enkonstruita il-serĉo de la kliento estas la pli bona elekto tie; lasu ĉi tion malŝaltita. Ĉu iloj estas prokrastitaj dependas de via kliento kaj modelo-kombinaĵo: uzu ĉi tion kiam via agordo ŝarĝas la plenan katalogon frue — modeloj sen denaskaj prokrastitaj iloj (ekz. Gemini, OpenAI-kongruaj lokaj modeloj, Claude Haiku), klientoj kiuj enlinias ĉiujn il-skemojn sendepende de modelo (ekz. GitHub Copilot CLI), aŭ pli malgrandaj kuntekstaj fenestroj. Kelkaj Codex-modeloj kaj ChatGPT ankaŭ inkluzivas prokrastitajn ilojn — kontrolu rekte vian klienton/modelon por konfirmi ties funkciojn, por ke vi ne lasu ĉi tion ebligita senbezone. Iloj estas trovitaj per ha_search_tools kaj ekzekutitaj per kategoriigitaj prokurserviloj (legado/skribado/forigo). Postulas restartigon de la programo (aldonaĵo) por ekvalidi — tiam reKonekti aŭ aktualigi la MCP-servilon en via AI-kliento por ke ĝi reŝarĝu la il-liston. Restartigi la programon (aldonaĵo) sole NE aktualigas la kaŝmemoritan il-liston de kliento; ĉi tio aplikiĝas post ŝanĝo de iu ajn agordo ĉi tie.",
     "policies.global.event_decisions.label": "Permesi aprobon/malaprobon per Home Assistant eventoj",
-    "policies.global.event_decisions.help": "Malŝaltite defaŭlte. Dum ĝi estas ŝaltita, evento <code>ha_mcp_approval_response</code> enhavanta la signon de pritraktata peto, decidon kaj la suban PIN-kodon decidas pri tiu peto — do via propra sciiga aŭtomatigo povas aprobi ĝin de telefono. Postulas PIN-kodon antaŭ ol ĝi povas esti ŝaltita.",
+    "policies.global.event_decisions.help": "Malŝaltita defaŭlte. Dum ŝaltite, evento <code>ha_mcp_approval_response</code> enhavanta la signon de pritraktata peto, decidon kaj la suban PIN-kodon decidas pri tiu peto — do via propra aŭtomatigo povas aprobi ĝin de telefono. Ĉiu tenata peto estas anoncita kiel <code>ha_mcp_approval_requested</code> kun sia ilo, argumentoj, limdato kaj signo, tiel ke aŭtomatigo povas sendi sciigon de la Companion app kun butonoj „Aprobi“ kaj „Malaprobi“; la FAQ havas pretan ekzemplon. Bezonas PIN-kodon antaŭ ol ĝi povas esti ŝaltita.",
+    "policies.global.event_decisions.faq_link": "Sciiga recepto en la FAQ",
     "policies.global.event_decisions.warning": "AI-agento kun sufiĉa aliro povas diveni aŭ havigi ĉi tiun PIN-kodon — petante ĝin de vi, aŭ verkante aŭtomatigon kiu legas ĝin el responda evento — kaj poste aprobi siajn proprajn petojn. Home Assistant ne povas distingi eventon ekigitan de via aŭtomatigo disde unu ekigita de agentejo, do la PIN-kodo estas la sola afero inter ili. Ŝalti ĉi tion akceptas tiun limigon. Decidi en la pritraktata listo ne tuŝiĝas — sur la agorda fasado kiun la servilo mem servas. La agorda paĝo de la stdio-flankilo agordas la PIN-kodon kaj la politikon, sed ne povas listigi aŭ decidi pri pritraktataj aproboj: tiuj troviĝas en la servila procezo kiun ĝi ne povas atingi.",
     "policies.global.pin.label": "Aproba PIN-kodo",
     "policies.global.pin.help": "Almenau 4 signoj. Konservita kiel salita haknumero kaj neniam denove montrata, kaj tenita ekster la politikodokumento tiel ke nenio kiu legas aŭ skribas politikon portas ĝin. Kvin malĝustaj PIN-kodoj ene de kvin minutoj fermas la kanalon por la resto de tiu fenestro — la pritraktata listo sur la propra agorda fasado de la servilo daŭre funkcias (la paĝo de la stdio-flankilo ne povas montri ĝin).",
@@ -835,8 +836,8 @@
       "description": "Listu etaĝojn en la ordo, kiel Home Assistant konservas ilin, ĉiu kun siaj asignitaj areoj ennestigitaj, kaj krome areojn sen etaĝo."
     },
     "ha_list_services": {
-      "title": "Listigi Disponeblajn Servojn",
-      "description": "Listu disponeblajn servojn de Home Assistant kun laŭvola paĝigo kaj detala kontrolo."
+      "title": "Listigi Servojn, Komandojn kaj LLM-Ilojn",
+      "description": "Listigi haveblajn Home Assistant servojn, WebSocket-komandojn aŭ LLM API-ilojn."
     },
     "ha_manage_app": {
       "title": "Administri programon (aldonaĵon)",
@@ -867,8 +868,8 @@
       "description": "Administri la registrilon de Home Assistant, ĝiajn longperspektivajn statistikojn kaj ĝiajn logojn."
     },
     "ha_manage_pipeline": {
-      "title": "Administri Asistan Dukton",
-      "description": "Administri Asistajn duktojn de Home Assistant."
+      "title": "Administri Assist",
+      "description": "Administri Assist per la propraj WebSocket-komandoj kaj servoj de ĝiaj integriĝoj: duktoj, konversaciaj agentoj, voĉaj motoroj"
     },
     "ha_manage_radio": {
       "title": "Administri Radiojn (Z-Wave / Zigbee / Matter / Thread)",

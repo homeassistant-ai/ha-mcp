@@ -9,16 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class VisibilityWire(TypedDict):
-    """Exact visibility payload the server emits to component search.
+    """Exact visibility payload the server emits to the component.
 
     Keep these fields in lockstep with :meth:`VisibilityConfig.to_wire` and the
     component's visibility schema (``_resolve_component_search_visibility``
-    builds it); this type only describes what it emits.
+    and ``load_hidden_set`` build it); this type only describes what it emits.
 
-    The nine required keys are exactly :meth:`VisibilityConfig.to_wire`. The
-    server always adds ``allowlist_authorization``, which opts the component
-    into the revised precedence (an allow match authorizes past the category,
-    HA-hidden, and Assist filters).
+    The required keys are exactly :meth:`VisibilityConfig.to_wire`: the nine hide
+    dimensions and ``allowlist_authorization``, which opts the component into the
+    revised precedence (an allow match authorizes past the category, HA-hidden,
+    and Assist filters).
     """
 
     exclude_categories: list[str]
@@ -30,7 +30,7 @@ class VisibilityWire(TypedDict):
     allow_areas: list[str]
     allow_labels: list[str]
     respect_assist_exposure: bool
-    allowlist_authorization: NotRequired[bool]
+    allowlist_authorization: bool
     enforce: NotRequired[bool]
 
 
@@ -86,13 +86,13 @@ class VisibilityConfig(BaseModel):
         return bool(self.allow_entity_ids or self.allow_areas or self.allow_labels)
 
     def to_wire(self) -> VisibilityWire:
-        """Serialize the hide dimensions for the component ``search`` fast path.
+        """Serialize the hide dimensions for the component.
 
-        Emits the nine hide dimensions the ha_mcp_tools component's ``search``
-        ``visibility`` param consumes (``_visibility_hidden_set``), one-to-one
-        with what ``config_has_active_hide_dimensions`` and ``hidden_entity_ids``
-        read. The ``allowlist_authorization`` flag is not a dimension; the
-        search routing adds it to every frame. ``version``/``enabled`` are omitted: the
+        Emits the nine hide dimensions the ``visibility`` param of the component's
+        ``search`` and ``hidden_entities`` consumes (``_visibility_hidden_set``),
+        one-to-one with what ``config_has_active_hide_dimensions`` and
+        ``hidden_entity_ids`` read, and the ``allowlist_authorization`` precedence
+        flag, which is not a dimension. ``version``/``enabled`` are omitted: the
         component applies the dimensions unconditionally, and the server only ever
         sends this dict when the filter is active, so an ``enabled`` gate would be
         redundant. Kept in lockstep with ``_visibility_hidden_set``; a new
@@ -109,4 +109,5 @@ class VisibilityConfig(BaseModel):
             "allow_areas": list(self.allow_areas),
             "allow_labels": list(self.allow_labels),
             "respect_assist_exposure": self.respect_assist_exposure,
+            "allowlist_authorization": True,
         }

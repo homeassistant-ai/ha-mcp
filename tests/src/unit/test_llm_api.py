@@ -22,7 +22,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
-from mcp import McpError, types
+from mcp import MCPError, types
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import llm_api
@@ -95,9 +95,7 @@ async def test_a_refused_connection_raises_homeassistanterror(
 async def test_a_protocol_error_from_the_server_raises_homeassistanterror(
     hass: HomeAssistant,
 ) -> None:
-    """JSON-RPC errors surface as McpError, which Core's own mcp integration
-    maps the same way."""
-    error = McpError(types.ErrorData(code=-32000, message="boom"))
+    error = MCPError(code=-32000, message="boom")
     async with serve(list_error=error) as srv:
         with pytest.raises(HomeAssistantError, match="ha_search"):
             await call(hass, mirrored_tool(srv.port), {})

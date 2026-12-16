@@ -112,10 +112,11 @@ configuration:
       esté activada. Vacío por defecto.
   legacy_component_fallback:
     name: Alternativa para componentes heredados
-    description: 'Cuando el componente ha_mcp_tools está instalado pero desactualizado
-      o falla un comando, recurre a las rutas para instalaciones sin el componente
-      en lugar de devolver un error. Desactivado por defecto: actualiza el componente
-      en su lugar. No tiene efecto en el servidor dentro de Home Assistant.'
+    description: Usa las funciones limitadas disponibles sin ha_mcp_tools si falta
+      una capacidad necesaria o falla un comando. Actívalo para mantener el comportamiento
+      anterior o mientras no puedas actualizar. Durante el inicio, las herramientas
+      seguirán pidiéndote que reintentes. Desactivado por defecto. Se aplica solo
+      a servidores externos.
   ipv6_allowed_networks:
     name: Redes IPv6 adicionales permitidas
     description: 'Los clientes IPv6 llegan al puerto propio de este servidor solo

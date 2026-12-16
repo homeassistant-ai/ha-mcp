@@ -53,6 +53,7 @@ class TestFullMode:
         search = instance.tools[0]
         assert search.description == "ha_search description"
         assert search.parameters == llm_api.convert_to_voluptuous(SEARCH_SCHEMA)
+        assert search.parameters({"query": "kitchen"}) == {"query": "kitchen"}
         # The server's own instructions, without the tool-search section.
         assert instance.api_prompt == "Use the skills-first workflow."
 
@@ -99,7 +100,13 @@ class TestFullMode:
         self, hass: HomeAssistant, caplog: pytest.LogCaptureFixture
     ) -> None:
         tools = [
-            ServedTool("ha_bad", input_schema={"type": "not-a-json-schema-type"}),
+            ServedTool(
+                "ha_bad",
+                input_schema={
+                    "type": "object",
+                    "properties": {"query": {"type": "not-a-json-schema-type"}},
+                },
+            ),
             ServedTool("ha_good"),
         ]
         async with serve(tools) as srv:

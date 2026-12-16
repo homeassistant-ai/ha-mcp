@@ -163,7 +163,7 @@ class TestShowAs:
                     "ha_set_entity",
                     {**unit_call, "options": {"sensor": {"unit_of_measurement": "°F"}}},
                 )
-                assert "Wh" in refused["convertible_units"], refused
+                assert "MWh" in str(refused), refused
                 converted = await mcp.call_tool_success(
                     "ha_set_entity",
                     {**unit_call, "options": {"sensor": {"unit_of_measurement": "Wh"}}},

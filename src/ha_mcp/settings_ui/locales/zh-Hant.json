@@ -185,7 +185,7 @@
     "features.redact_secrets.label": "遮蔽機密資訊",
     "features.redact_secrets.help": "在工具回應傳送至 AI 助理之前，將其中的機密資訊進行遮蔽。這些資訊將被替換為設定/空白標記（以便「是否已設定此憑證？」的問題依然可以回答）：應用程式（附加元件）選項、標記為密碼的整合欄位、應用程式選項中的私密金鑰、下方列出的應用程式選項名稱、webhook ids 以及 Home Assistant 備份加密金鑰。不會偵測其他機密。以此方式遮蔽的密碼或金鑰也會從所有後續的工具回應中移除（長度小於 6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「遮蔽機密」或「實體可見性」，因為它們被視為逃生口風格的工具。檔案讀取會傳回儲存的檔案文字（包含 webhook ids），並扣除伺服器已經遮蔽的密碼和金鑰。預設為關閉。",
     "features.legacy_component_fallback.label": "舊版元件後備",
-    "features.legacy_component_fallback.help": "當已安裝的 ha_mcp_tools 元件過期或指令失敗時，退回使用無元件安裝的路由，而不是傳回錯誤。預設為關閉：請改為更新元件。對 Home Assistant 內建伺服器沒有影響。",
+    "features.legacy_component_fallback.help": "若缺少必要功能或指令失敗，請使用在沒有 ha_mcp_tools 的情況下可用的有限功能。啟用此選項可保持先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。",
     "features.enable_mandatory_bps.label": "寫入時附加最佳實踐技能",
     "features.enable_mandatory_bps.help": "寫入工具技能內容傳遞功能的主開關（issue #1182）。啟用時（預設），六個設定寫入工具（自動化、指令碼、場景、輔助程式、儀表板、原始 YAML）會在每次成功寫入時，於 `skill_content` 下方附加標準的 Home Assistant 最佳實踐參考檔案，並自動嵌入最佳實踐警告所引用的任何參考章節。每個工具也公開了每次呼叫皆有的 `MandatoryBPS` 參數，一旦代理程式取得內容，便可在後續呼叫中將其設定為 false。當此主開關關閉時，無論每次呼叫的參數或最佳實踐警告為何，都不會發出任何 skill_content。建議作為首選保持「開啟」；僅對上下文視窗非常小的模型進行停用。關閉此功能可能會降低寫入準確度。需要重新啟動才能生效。",
     "features.enable_strict_mandatory_bps.label": "嚴格最佳實踐模式",
@@ -590,7 +590,8 @@
     "addon.cloudflare_access.audience.description": "Access 應用程式的應用程式對象 (AUD) 標籤，來自 Cloudflare Zero Trust 中的「額外設定」(Additional settings)。",
     "addon_stable.enable_tool_search.description": "使用基於搜尋的探索來取代完整的工具目錄。可將閒置上下文減少約 90%，降至約 5K 個 Token。⚠️ 如果用戶端本身具有內建工具搜尋／延遲工具功能（claude.ai、Claude Desktop、Claude Code），請勿啟用此功能——這兩個搜尋層會發生衝突，而用戶端內建的工具搜尋在此處是更好的選擇；請保持關閉。工具是否被延遲取決於您的用戶端與模型組合：當您的設定會預先載入完整目錄時請使用此功能——適用於沒有原生延遲工具的模型（例如 Gemini、相容 OpenAI 的本地模型、Claude Haiku）、無論模型為何都內嵌所有工具結構描述的用戶端（例如 GitHub Copilot CLI），或是較小的上下文視窗。部分 Codex 模型和 ChatGPT 也包含延遲工具——請直接檢查您的用戶端／模型以確認其功能，以免不必要地保持啟用。工具是透過 ha_search_tools 尋找，並透過分類代理（讀取／寫入／刪除）執行。需要重新啟動應用程式（附加元件）才會生效——然後請在您的 AI 用戶端中重新連線或重新整理 MCP 伺服器，以便重新載入工具列表。單獨重新啟動應用程式（附加元件）並不會重新整理用戶端快取的工具列表；這適用於變更此處的任何設定之後。",
     "policies.global.event_decisions.label": "允許從 Home Assistant 事件進行批准／拒絕",
-    "policies.global.event_decisions.help": "預設為關閉。開啟時，攜帶待處理請求權杖、決定及下方 PIN 碼的 <code>ha_mcp_approval_response</code> 事件將決定該請求 — 讓您自己的通知自動化能夠從手機上進行批准。啟用前需要設定 PIN 碼。",
+    "policies.global.event_decisions.help": "預設為關閉。開啟時，帶有待處理請求權杖、決定以及下方 PIN 碼的 <code>ha_mcp_approval_response</code> 事件將決定該請求 — 讓您自己的自動化腳本可以從手機上核准它。每個暫停的請求都會以 <code>ha_mcp_approval_requested</code> 宣布其工具、引數、到期時間與權杖，以便自動化腳本能夠傳送帶有「核准」與「拒絕」按鈕的 Companion 應用程式通知；常見問題集中有現成的範例。啟用前需要設定 PIN 碼。",
+    "policies.global.event_decisions.faq_link": "常見問題集中的通知範例",
     "policies.global.event_decisions.warning": "擁有足夠存取權限的 AI 代理可以猜測或取得此 PIN 碼 — 透過向您索取，或透過編寫從回應事件中讀取它的自動化 — 然後批准它自己的請求。Home Assistant 無法分辨是由您的自動化觸發的事件，還是由代理觸發的事件，因此 PIN 碼是它們之間的唯一防線。開啟此功能即表示接受該限制。「待處理」列表中的決定不受影響 — 該列表位於伺服器本身提供的設定 UI 上。stdio sidecar 的設定頁面可設定 PIN 碼與策略，但無法列出或決定待處理的批准：這些位於其無法觸及的伺服器進程中。",
     "policies.global.pin.label": "批准 PIN 碼",
     "policies.global.pin.help": "至少 4 個字元。以加鹽雜湊值儲存且絕不再顯示，並會從策略文件中排除，確保任何讀取或寫入策略的東西都不會攜帶它。五分鐘內輸入五次錯誤的 PIN 碼將在該時間範圍的剩餘時間內關閉通道 — 伺服器自身設定 UI 上的「待處理」列表會繼續運作（stdio sidecar 頁面無法顯示它）。",
@@ -835,8 +836,8 @@
       "description": "列出 Home Assistant 中保持的樓層順序，每個樓層都巢狀包含其指定的區域，以及沒有樓層的區域。"
     },
     "ha_list_services": {
-      "title": "列出可用服務",
-      "description": "列出可用的 Home Assistant 服務，並提供選用的分頁與詳細控制。"
+      "title": "列出服務、指令與 LLM 工具",
+      "description": "列出可用的 Home Assistant 服務、WebSocket 指令或 LLM API 工具。"
     },
     "ha_manage_app": {
       "title": "管理應用程式 (add-on)",
@@ -867,8 +868,8 @@
       "description": "管理 Home Assistant 的記錄器、長期統計資料與其日誌。"
     },
     "ha_manage_pipeline": {
-      "title": "管理語音助理管線",
-      "description": "管理 Home Assistant 語音助理管線。"
+      "title": "管理 Assist",
+      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist：管線、對話代理人、語音引擎"
     },
     "ha_manage_radio": {
       "title": "管理無線電通訊晶片 (Z-Wave / Zigbee / Matter / Thread)",

@@ -107,10 +107,10 @@ configuration:
       en ĝi. Uzata nur dum "Redact Secrets" estas ŝaltita. Malplena defaŭlte.
   legacy_component_fallback:
     name: Rezerva solvo por malnovaj komponantoj
-    description: 'Kiam la komponanto ha_mcp_tools estas instalita sed malfreŝa aŭ
-      malsukcesigas komandon, uzu la itinerojn por instalaĵoj sen la komponanto anstataŭ
-      redoni eraron. Malŝaltita defaŭlte: ĝisdatigu la komponanton anstataŭe. Ne efikas
-      sur la servilo en Home Assistant.'
+    description: Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se mankas
+      postulata kapablo aŭ komando malsukcesas. Ebligu ĉi tion por konservi la antaŭan
+      konduton aŭ dum vi ne povas ĝisdatigi. Dum la pravalorizado, iloj ankoraŭ petas
+      vin reprovi. Malŝaltita defaŭlte. Aplikiĝas nur al eksteraj serviloj.
   ipv6_allowed_networks:
     name: Kromaj permesitaj retoj IPv6
     description: 'Klientoj IPv6 atingas la propran pordon de ĉi tiu servilo nur el

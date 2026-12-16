@@ -96,11 +96,6 @@ updates:
       # (custom_components/ha_mcp_tools/card_runtime.py) in one update; a
       # Dependabot bump of the dev pin alone would only fail the unit tests.
       - dependency-name: "quickjs-ng"
-      # A shared mcp stays on HA Core's 1.x line; ha-mcp's own 2.x SDK is
-      # vendored under src/ha_mcp/_vendor.
-      - dependency-name: "mcp"
-        update-types:
-          - "version-update:semver-major"
       # The dev group's Core and its test package follow the e2e image's Core
       # version; Renovate bumps them with the image pin and re-locks.
       - dependency-name: "homeassistant"
@@ -145,6 +140,7 @@ updates:
       - dependency-name: "knx-telegram-store"
       - dependency-name: "matter-ble-proxy"
       - dependency-name: "matter-python-client"
+      - dependency-name: "mcp"
       - dependency-name: "mutagen"
       - dependency-name: "numpy"
       - dependency-name: "openai"

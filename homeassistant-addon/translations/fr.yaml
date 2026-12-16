@@ -109,10 +109,11 @@ configuration:
       secrets est active. Vide par défaut.
   legacy_component_fallback:
     name: Solution de repli pour composant obsolète
-    description: 'Lorsque le composant ha_mcp_tools est installé mais obsolète ou
-      qu''une commande échoue, utiliser par défaut les routes pour les installations
-      sans le composant au lieu de renvoyer une erreur. Désactivé par défaut : mettez
-      plutôt à jour le composant. N''a aucun effet sur le serveur intégré à Home Assistant.'
+    description: Utilisez les fonctionnalités limitées disponibles sans ha_mcp_tools
+      si une capacité requise est manquante ou si une commande échoue. Activez cette
+      option pour conserver le comportement précédent ou si vous ne pouvez pas effectuer
+      de mise à jour. Au démarrage, les outils vous demandent toujours de réessayer.
+      Désactivé par défaut. S'applique uniquement aux serveurs externes.
   ipv6_allowed_networks:
     name: Réseaux IPv6 supplémentaires autorisés
     description: 'Les clients IPv6 atteignent le port propre de ce serveur uniquement

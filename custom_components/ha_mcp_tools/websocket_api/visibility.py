@@ -5,13 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
+from homeassistant.helpers import entity_registry as er
+
 from .registry import (
     _all_entity_entries,
-    _conflicting_device_ids,
-    _effective_area_for_entry,
     _effective_labels_for_entry,
     _enum_value,
-    _invalid_device_area_ids,
     _RegistryView,
 )
 
@@ -37,16 +36,6 @@ _ALLOWLIST_REGISTRY_EMPTY_WARNING = (
     "entity registry returned no entries; those allow dimensions are skipped for "
     "this request (an allow_entity_ids list, if set, still applies) so the filter "
     "does not blank every entity."
-)
-DEVICE_REGISTRY_CONFLICT_WARNING = (
-    "Entity visibility filter is enabled with an area/label dimension but the "
-    "device registry contained conflicting identities; ambiguous device-derived "
-    "placement and labels were excluded."
-)
-DEVICE_REGISTRY_INVALID_AREA_WARNING = (
-    "Entity visibility filter is enabled with an area dimension but the device "
-    "registry contained invalid area relationships; affected device-derived "
-    "placement was excluded."
 )
 
 
@@ -130,9 +119,10 @@ def _visibility_hidden_set(
 ) -> set[str]:
     """Compute the opt-in hidden entity_id set, mirroring the server's resolver.
 
-    A pure replication of ``visibility.resolver.hidden_entity_ids`` over the live
+    Applies the rules of ``visibility.resolver.hidden_entity_ids`` to the live
     ``_RegistryView`` + ``states`` (rather than the WS ``{success, result}``
-    payloads the server passes), including its precedence: concrete deny and
+    payloads the server passes), taking each entity's area from Core. The
+    resolver's precedence applies: concrete deny and
     area/label excludes win; an allowlist match authorizes past the broad category,
     Home Assistant hidden-state, and Assist filters when the wire opted into that
     revised precedence with ``allowlist_authorization`` (without the flag those
@@ -226,11 +216,9 @@ def _visibility_warnings(
 
     Companion to :func:`_visibility_hidden_set`: the hidden-set function silently
     fails open on a degraded dimension (an unknown ``exclude_category``, an
-    area/label dimension against conflicting device identities, an area dimension
-    against invalid device ancestry, an area/label allowlist against an empty
-    registry, or a requested-but-unavailable Assist dimension), so this returns
-    the operator-facing warnings the server's
-    ``load_hidden_set`` would emit for the same config. The ha_search consumer
+    area/label allowlist against an empty registry, or a requested-but-unavailable
+    Assist dimension), so this returns the operator-facing warnings the server's
+    ``hidden_entity_ids`` would emit for the same config. The ha_search consumer
     merges them into the response so the component fast path is no longer silent
     about incomplete filtering. Byte-identical to ``visibility.resolver``'s warning
     text (pinned by the cross-seam contract test). Kept a standalone pure function
@@ -246,19 +234,6 @@ def _visibility_warnings(
     unknown = exclude_categories - _KNOWN_ENTITY_CATEGORIES
     if unknown:
         warnings.append(_unknown_categories_warning(unknown))
-
-    area_or_label_dimension_active = bool(
-        visibility.get("exclude_areas")
-        or visibility.get("exclude_labels")
-        or visibility.get("allow_areas")
-        or visibility.get("allow_labels")
-    )
-    if area_or_label_dimension_active and _conflicting_device_ids(view):
-        warnings.append(DEVICE_REGISTRY_CONFLICT_WARNING)
-    if (
-        visibility.get("exclude_areas") or visibility.get("allow_areas")
-    ) and _invalid_device_area_ids(view):
-        warnings.append(DEVICE_REGISTRY_INVALID_AREA_WARNING)
 
     if inventory is None:
         inventory = _visibility_inventory(view, states, visibility)
@@ -324,7 +299,7 @@ def _apply_visibility_excludes(
             if exclude_hidden and getattr(entry, "hidden_by", None) is not None:
                 hidden.add(eid)
                 continue
-        if _effective_area_for_entry(view, entry) in exclude_areas:
+        if er.async_get_effective_area_id(view.hass, entry) in exclude_areas:
             hidden.add(eid)
             continue
         if exclude_labels & _effective_labels_for_entry(view, entry):
@@ -381,6 +356,6 @@ def _entity_allowed(
         return True
     if entry is None:
         return False
-    if _effective_area_for_entry(view, entry) in allow_areas:
+    if er.async_get_effective_area_id(view.hass, entry) in allow_areas:
         return True
     return bool(allow_labels & _effective_labels_for_entry(view, entry))

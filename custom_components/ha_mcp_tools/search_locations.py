@@ -1,13 +1,14 @@
 """Resolve search locations from live registries without a server dependency.
 
-Matching mirrors smart_search._entities.EntitySearchMixin._resolve_area_query;
-the component also ships independently of the ha_mcp Python package.
+Core's intent helpers decide which area or floor a name means; the close
+spellings, for a name Core matches with none, are this module's own.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
+
+from homeassistant.helpers.intent import find_areas, find_floors
 
 
 @dataclass
@@ -72,8 +73,10 @@ def add_registry_failures(
 
 def resolve_search_location(view: Any, query: str) -> SearchLocation:
     """Resolve an area or floor once for the entire search result window."""
-    areas, areas_available = _registry_rows(view.area, "area")
-    floors, floors_available = _registry_rows(view.floor, "floor")
+    # Core's lookup ignores case in a name but not in an id.
+    normalized = query.strip().lower()
+    areas, exact_areas, areas_available = _entries(view.area, "area", normalized)
+    floors, exact_floors, floors_available = _entries(view.floor, "floor", normalized)
     unavailable = [
         name
         for name, available in (
@@ -85,13 +88,16 @@ def resolve_search_location(view: Any, query: str) -> SearchLocation:
         if not available
     ]
     area_ids, warnings = _resolve_area_query(
-        areas, floors, query, floor_registry_available=floors_available
+        areas,
+        floors,
+        query,
+        exact_areas=exact_areas,
+        exact_floors=exact_floors,
+        floor_registry_available=floors_available,
     )
     location = SearchLocation(
         area_ids=area_ids,
-        area_names=sorted(
-            str(areas[area_id].get("name") or area_id) for area_id in area_ids
-        ),
+        area_names=sorted(areas[area_id].name or area_id for area_id in area_ids),
         warnings=warnings,
         unavailable=[],
     )
@@ -99,43 +105,34 @@ def resolve_search_location(view: Any, query: str) -> SearchLocation:
     return location
 
 
-def _registry_rows(registry: Any, kind: str) -> tuple[dict[str, dict[str, Any]], bool]:
-    """Distinguish an empty registry from an unavailable or broken accessor."""
-    if registry is None:
-        return {}, False
+def _entries(
+    registry: Any, kind: str, query: str
+) -> tuple[dict[str, Any], set[str], bool]:
+    """The registry by id, the ids Core matches ``query`` with, and whether the
+    registry answered: an empty one is told apart from a broken accessor."""
     try:
-        lister = getattr(registry, f"async_list_{kind}s", None)
-        if callable(lister):
-            entries = list(lister())
-        else:
-            mapping = getattr(registry, f"{kind}s", None)
-            if not isinstance(mapping, Mapping):
-                return {}, False
-            entries = list(mapping.values())
-        return dict(_registry_row(entry, kind) for entry in entries), True
+        if kind == "area":
+            return (
+                {area.id: area for area in registry.async_list_areas()},
+                {area.id for area in find_areas(query, registry)},
+                True,
+            )
+        return (
+            {floor.floor_id: floor for floor in registry.async_list_floors()},
+            {floor.floor_id for floor in find_floors(query, registry)},
+            True,
+        )
     except Exception:  # noqa: BLE001
         # This is a boundary around HA's evolving registry accessors. Preserve
         # the unavailable signal rather than converting an outage to no matches.
-        return {}, False
+        return {}, set(), False
 
 
-def _registry_row(entry: Any, kind: str) -> tuple[str, dict[str, Any]]:
-    registry_id = getattr(entry, f"{kind}_id", None) or getattr(entry, "id", None)
-    if not isinstance(registry_id, str) or not registry_id:
-        raise ValueError(f"Invalid {kind} registry ID")
-    return registry_id, {
-        f"{kind}_id": registry_id,
-        "name": getattr(entry, "name", None),
-        "aliases": getattr(entry, "aliases", None) or [],
-        **({"floor_id": getattr(entry, "floor_id", None)} if kind == "area" else {}),
-    }
-
-
-def _values(registry_id: str, row: dict[str, Any]) -> list[str]:
+def _values(registry_id: str, entry: Any) -> list[str]:
     return [
         registry_id.lower(),
-        str(row.get("name") or "").lower(),
-        *(alias.lower() for alias in row.get("aliases", []) if isinstance(alias, str)),
+        entry.name.lower(),
+        *(alias.lower() for alias in entry.aliases),
     ]
 
 
@@ -153,15 +150,13 @@ def _partial_ratio(query: str, value: str) -> int:
     )
 
 
-def _best_matches(
-    registry: dict[str, dict[str, Any]], query: str
-) -> tuple[set[str], int]:
+def _best_matches(registry: dict[str, Any], query: str) -> tuple[set[str], int]:
     scores = {
         registry_id: max(
-            (_ratio(query, value) for value in _values(registry_id, row) if value),
+            (_ratio(query, value) for value in _values(registry_id, entry) if value),
             default=0,
         )
-        for registry_id, row in registry.items()
+        for registry_id, entry in registry.items()
     }
     best = max(scores.values(), default=0)
     return (
@@ -170,18 +165,15 @@ def _best_matches(
 
 
 def _resolve_area_query(
-    areas: dict[str, dict[str, Any]],
-    floors: dict[str, dict[str, Any]],
+    areas: dict[str, Any],
+    floors: dict[str, Any],
     query: str,
     *,
+    exact_areas: set[str],
+    exact_floors: set[str],
     floor_registry_available: bool,
 ) -> tuple[set[str], list[str]]:
     """Prefer exact areas, then exact/unique close floors, then fuzzy areas."""
-    normalized = query.lower().strip()
-    exact_areas = {key for key, row in areas.items() if normalized in _values(key, row)}
-    exact_floors = {
-        key for key, row in floors.items() if normalized in _values(key, row)
-    }
     if exact_areas:
         warnings = (
             [
@@ -202,10 +194,11 @@ def _resolve_area_query(
                 "ha_list_floors_areas."
             )
         ]
+    normalized = query.lower().strip()
     near_floors, floor_score = _best_matches(floors, normalized)
     _, area_score = _best_matches(areas, normalized)
     if len(near_floors) > 1 and floor_score > area_score:
-        names = sorted(str(floors[key].get("name") or key) for key in near_floors)
+        names = sorted(floors[key].name or key for key in near_floors)
         return set(), [
             (
                 f"'{query}' ambiguously matches multiple floors: "
@@ -216,21 +209,21 @@ def _resolve_area_query(
         return _expand_floors(areas, floors, near_floors, query, fuzzy=True)
     return {
         key
-        for key, row in areas.items()
-        if any(_partial_ratio(normalized, value) >= 80 for value in _values(key, row))
+        for key, entry in areas.items()
+        if any(_partial_ratio(normalized, value) >= 80 for value in _values(key, entry))
     }, []
 
 
 def _expand_floors(
-    areas: dict[str, dict[str, Any]],
-    floors: dict[str, dict[str, Any]],
+    areas: dict[str, Any],
+    floors: dict[str, Any],
     floor_ids: set[str],
     query: str,
     *,
     fuzzy: bool,
 ) -> tuple[set[str], list[str]]:
-    area_ids = {key for key, row in areas.items() if row.get("floor_id") in floor_ids}
-    names = ", ".join(str(floors[key].get("name") or key) for key in sorted(floor_ids))
+    area_ids = {key for key, area in areas.items() if area.floor_id in floor_ids}
+    names = ", ".join(floors[key].name or key for key in sorted(floor_ids))
     suffix = " from a close spelling" if fuzzy else ""
     return area_ids, [
         (

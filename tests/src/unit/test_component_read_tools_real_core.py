@@ -123,6 +123,21 @@ async def test_overview_counts_a_child_device_entity_in_its_parents_area(
     assert overview["area_analysis"][area_id]["count"] == 1
 
 
+async def test_overview_counts_the_entities_of_an_area_created_without_a_name(
+    hass: HomeAssistant, search_tools: SearchTools
+) -> None:
+    """Core gives such an area an empty id, and keeps it when it is named."""
+    areas = ar.async_get(hass)
+    area_id = areas.async_create("").id
+    assert area_id == ""
+    areas.async_update(area_id, name="Attic")
+    _child_device_sensor(hass, area_id)
+
+    overview = await search_tools.ha_get_overview()
+
+    assert overview["area_analysis"][area_id]["count"] == 1
+
+
 async def test_search_names_a_child_device_entitys_inherited_area_and_floor(
     hass: HomeAssistant, search_tools: SearchTools
 ) -> None:

@@ -897,17 +897,18 @@ The filter uses a precedence ladder:
   If an area/label allowlist degrades open because the entity registry is empty
   and no `allow_entity_ids` are configured, no allow match remains to authorize
   past Assist, so this filter applies again.
-  Because HA offers no single "effective exposure" API, the decision is
-  reconstructed client-side from two extra websocket reads per search: the set
-  of entities explicitly exposed to the assistant (`expose_entity/list`, which
-  reports only the *exposed* ones) and the "expose new entities" flag that drives
-  the default branch; if either read fails the dimension is skipped with a
-  `warnings` note rather than hiding everything. A registry entity's explicit
-  override (exposed *or* un-exposed) is read directly from the entity-registry
+  With the `ha_mcp_tools` component installed, an entity's exposure is read
+  inside Home Assistant from the settings it stores, an explicit un-expose
+  included. Without the component, the decision is reconstructed client-side from
+  two extra websocket reads per search: the set of entities explicitly exposed to
+  the assistant (`expose_entity/list`, which reports only the *exposed* ones) and
+  the "expose new entities" flag that drives the default branch; if either read
+  fails the dimension is skipped with a `warnings` note rather than hiding
+  everything. A registry entity's explicit override (exposed *or* un-exposed) is read directly from the entity-registry
   `options` the registry list already carries, so an explicit un-expose is honored.
-  One residual limit: for an entity that lives only in the state machine (a
-  YAML/template entity with no entity-registry entry), HA surfaces it through
-  `expose_entity/list` only when it is *exposed*; an explicit un-expose cannot be
+  One limit without the component: for an entity that lives only in the state
+  machine (a YAML/template entity with no entity-registry entry), HA surfaces it
+  through `expose_entity/list` only when it is *exposed*; an explicit un-expose cannot be
   observed there, so such an entity falls to its domain/device-class default and
   stays visible (fail-open).
 
@@ -1070,7 +1071,9 @@ Except for those always-exempt tools and that default diagnostic escape hatch,
 enforce mode **fails closed**:
 if the entity registry (or the config file itself) cannot be loaded, the server
 falls back to the last good read from this session. With none available, tool
-calls are refused rather than risk leaking a restricted entity. If no
+calls are refused rather than risk leaking a restricted entity. A failing or
+outdated `ha_mcp_tools` component gets no such fallback: that state can last, so
+tool calls are refused with the component's own error. If no
 config can be read, `ha_report_issue` follows its safe unrestricted default;
 if a last-good config opted it in, it fails closed too.
 

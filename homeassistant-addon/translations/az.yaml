@@ -108,10 +108,11 @@ configuration:
       aktiv olduqda istifadə olunur. Defolt olaraq boşdur.
   legacy_component_fallback:
     name: Köhnəlmiş komponent ehtiyat nüsxəsi
-    description: 'ha_mcp_tools komponenti quraşdırılmış, lakin köhnəlmiş olduqda və
-      ya əmri yerinə yetirə bilmədikdə, xəta qaytarmaq əvəzinə komponenti olmayan
-      quraşdırmalar üçün marşrutlara keçin. Varsayılan olaraq söndürül前景dir: əvəzinə
-      komponenti yeniləyin. Home Assistant daxilindəki serverə heç bir təsiri yoxdur.'
+    description: Tələb olunan imkan çatışmadıqda və ya əmr uğursuz olduqda ha_mcp_tools
+      olmadan mövcud olan məhdud xüsusiyyətlərdən istifadə edin. Əvvəlki davranışı
+      qorumaq və ya yeniləyə bilmədiyiniz müddətdə bunu aktivləşdirin. Başlanğıc zamanı
+      alətlər yenidən cəhd etməyinizi tələb etməyə davam edir. Varsayılan olaraq söndürülsün.
+      Yalnız xarici serverlərə tətbiq olunur.
   ipv6_allowed_networks:
     name: İcazə verilən əlavə IPv6 şəbəkələri
     description: 'IPv6 klientləri bu serverin öz portuna yalnız yerli şəbəkədən daxil

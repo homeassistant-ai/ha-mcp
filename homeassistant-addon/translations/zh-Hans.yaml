@@ -48,8 +48,7 @@ configuration:
       app_slug:name。命名选项组将涵盖其中的所有选项。仅在开启“Redact Secrets”时使用。默认留空。
   legacy_component_fallback:
     name: 传统组件回退
-    description: 当安装了 ha_mcp_tools 组件但其已过时或命令执行失败时，回退到无组件安装的路由，而不是返回错误。默认关闭：建议更新组件。对内置于
-      Home Assistant 中的服务器无影响。
+    description: 如果缺少所需功能或命令失败，请使用在没有 ha_mcp_tools 的情况下可用的有限功能。启用此项以保持先前的行为或在您无法更新时使用。在启动期间，工具仍会要求您重试。默认关闭。仅适用于外部服务器。
   ipv6_allowed_networks:
     name: 允许的额外 IPv6 网络
     description: IPv6 客户端仅能从本地网络访问该服务器自身的端口：回环、链路本地、唯一本地（fc00::/7）以及 Home Assistant

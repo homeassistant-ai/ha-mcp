@@ -106,11 +106,11 @@ configuration:
       wtedy, gdy funkcja ukrywania sekretów jest włączona. Domyślnie puste.
   legacy_component_fallback:
     name: Awaryjne przejście na starszy komponent
-    description: 'Gdy komponent ha_mcp_tools jest zainstalowany, ale przestarzały
-      lub wykonanie polecenia nie powiedzie się, następuje przejście na ścieżki dla
-      instalacji bez tego komponentu zamiast zwracania błędu. Domyślnie wyłączone:
-      zaleca się aktualizację komponentu. Nie ma wpływu na serwer uruchomiony wewnątrz
-      Home Assistant.'
+    description: Użyj ograniczonych funkcji dostępnych bez ha_mcp_tools, jeśli brakuje
+      wymaganej zdolności lub polecenie się nie powiedzie. Włącz to, aby zachować
+      poprzednie zachowanie lub na czas, gdy nie możesz zaktualizować systemu. Podczas
+      uruchamiania narzędzia nadal będą prosić o ponowienie próby. Domyślnie wyłączone.
+      Dotyczy tylko serwerów zewnętrznych.
   ipv6_allowed_networks:
     name: Dodatkowe dozwolone sieci IPv6
     description: 'Klienci IPv6 mogą łączyć się z własnym portem tego serwera tylko

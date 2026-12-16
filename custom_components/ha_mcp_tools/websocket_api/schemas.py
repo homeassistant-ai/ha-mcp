@@ -24,8 +24,8 @@ from .constants import (
     WS_ENTITY_ALIASES,
     WS_ENTITY_ENRICH,
     WS_ENTITY_LOOKUP,
-    WS_EXPOSURE,
     WS_HELPERS_LIST,
+    WS_HIDDEN_ENTITIES,
     WS_INFO,
     WS_LOGBOOK_EVENTS,
     WS_OVERVIEW,
@@ -76,9 +76,9 @@ def _template_diagnose_schema() -> dict[Any, Any]:
 
 # The nine hide dimensions ``VisibilityConfig.to_wire`` emits, split by wire type
 # (seven id/name lists, two bool flags), plus the optional
-# ``allowlist_authorization`` precedence flag the server adds for a component that
-# advertises ``search_visibility_allowlist_authorization``. Kept in lockstep with
-# the server's ``to_wire`` / ``VisibilityWire`` and :func:`_visibility_hidden_set`;
+# ``allowlist_authorization`` precedence flag, which today's server always sends,
+# and ``enforce``. Kept in lockstep with the server's ``to_wire`` /
+# ``VisibilityWire`` and :func:`_visibility_hidden_set`;
 # a new dimension is a new component capability, added on BOTH sides (see
 # :func:`_visibility_param_schema`). The union is pinned equal to the server
 # resolver's key set by the cross-seam contract test.
@@ -100,19 +100,15 @@ _VISIBILITY_BOOL_KEYS = (
 
 
 def _visibility_param_schema() -> Any:
-    """Voluptuous schema for the ``search`` ``visibility`` dict — exactly these keys.
+    """Schema of ``visibility`` in ``search`` and ``hidden_entities``: exactly these keys.
 
     The nine hide dimensions plus the ``allowlist_authorization`` precedence flag
-    (sent only when this component advertises
-    ``search_visibility_allowlist_authorization``; absent means legacy
-    precedence) and the ``enforce`` flag (sent only when it advertises
-    ``search_visibility_enforce``; with it the config records referencing a
-    hidden entity are omitted). Enumerating the known keys (PREVENT_EXTRA is voluptuous' default
-    for a nested ``Schema``) makes an unknown key a loud ``invalid_format`` command
-    error rather than a silent drop. If a newer server emits an eleventh key to
-    this component, the server's error taxonomy converts that into a legacy
-    fallback with the filter STILL correctly applied — structural fail-closed for
-    free — instead of partial, unwarned filtering. Built at call time so it honors the
+    (absent, from an older server, it means legacy precedence) and the ``enforce``
+    flag (with it the config records referencing a hidden entity are omitted).
+    Enumerating the known keys (PREVENT_EXTRA is
+    voluptuous' default for a nested ``Schema``) makes an unknown key a loud
+    ``invalid_format`` command error rather than a silent drop, so a newer server
+    never gets a partly filtered answer. Built at call time so it honors the
     monkeypatched ``vol`` in the unit suite.
     """
     schema: dict[Any, Any] = {vol.Optional(key): [str] for key in _VISIBILITY_LIST_KEYS}
@@ -138,12 +134,17 @@ def _search_schema() -> dict[Any, Any]:
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
         # Opt-in entity visibility for component search. The component advertises
         # ``search_visibility`` and ``search_visibility_allowlist_authorization``;
-        # the server reads those flags before sending these raw VisibilityConfig
-        # dimensions, and adds ``allowlist_authorization`` only for the second flag.
-        # The ten known keys are enumerated so an unknown one fails loudly and the
-        # server falls back to its own filtered legacy path.
+        # the server reads those flags before sending it.
+        # The known keys are enumerated so an unknown one fails loudly.
         # See ``_visibility_param_schema``.
         vol.Optional("visibility"): _visibility_param_schema(),
+    }
+
+
+def _hidden_entities_schema() -> dict[Any, Any]:
+    return {
+        vol.Required("type"): WS_HIDDEN_ENTITIES,
+        vol.Required("visibility"): _visibility_param_schema(),
     }
 
 
@@ -202,13 +203,6 @@ def _entity_aliases_schema() -> dict[Any, Any]:
     return {
         vol.Required("type"): WS_ENTITY_ALIASES,
         vol.Required("entity_ids"): [str],
-    }
-
-
-def _exposure_schema() -> dict[Any, Any]:
-    return {
-        vol.Required("type"): WS_EXPOSURE,
-        vol.Optional("entity_id"): vol.Any(str, None),
     }
 
 

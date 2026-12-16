@@ -388,43 +388,6 @@ async def test_a_child_devices_own_area_and_floor_reach_the_public_search(
     }
 
 
-async def test_a_device_held_twice_gives_no_area_to_the_public_search(
-    hass: HomeAssistant,
-    search: Callable[..., Any],
-    entity_registry: er.EntityRegistry,
-    device_registry: dr.DeviceRegistry,
-    area_registry: ar.AreaRegistry,
-    floor_registry: fr.FloorRegistry,
-) -> None:
-    """Ambiguous device rows cannot assign an arbitrary area or floor."""
-    upstairs = floor_registry.async_create("Upstairs")
-    office = area_registry.async_create("Office", floor_id=upstairs.floor_id)
-    garage = area_registry.async_create("Garage")
-    device = device_registry.async_get_or_create(
-        config_entry_id=add_test_entry(hass).entry_id,
-        identifiers={("test", "dup")},
-    )
-    before = device_registry.async_update_device(device.id, area_id=office.id)
-    after = device_registry.async_update_device(device.id, area_id=garage.id)
-    entity_registry.async_get_or_create(
-        "sensor",
-        "test",
-        "enrichmarker",
-        suggested_object_id="enrichmarker",
-        device_id=device.id,
-    )
-    hass.states.async_set(
-        "sensor.enrichmarker", "on", {"friendly_name": "Enrichmarker"}
-    )
-
-    with patch.object(
-        dr.ActiveDeviceRegistryItems, "values", return_value=[before, after]
-    ):
-        record = await _entity(search, result_fields=["entity_id", "area", "floor"])
-
-    assert record == {"entity_id": "sensor.enrichmarker", "area": None, "floor": None}
-
-
 @pytest.mark.parametrize(
     ("members", "expected"),
     [

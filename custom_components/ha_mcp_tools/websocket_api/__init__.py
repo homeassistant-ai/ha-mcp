@@ -18,6 +18,11 @@ the info handshake carries no capability entry:
   The search_entity_membership flag gates opt-in generic group metadata.
   The search_unified flag covers area/floor resolution, state filtering before
   pagination, queryless listing, and search windows beyond the advisory limit.
+* ``ha_mcp_tools/hidden_entities`` — the entity_ids a visibility filter hides,
+  resolved as the search does, for the reads the server filters itself.
+* ``ha_mcp_tools/exposure_settings`` and ``ha_mcp_tools/sensor_option_check`` —
+  Core's assistants and stored exposure settings, and the checks of Core's own
+  settings tool on a sensor's options. See ``entity_settings.py``.
 * ``ha_mcp_tools/overview`` — the raw in-process reads the server's
   ``get_system_overview`` + ``ha_get_overview`` wrapper consume (states,
   services, entity/device/area registries, ``hass.config``, persistent
@@ -63,45 +68,32 @@ the info handshake carries no capability entry:
   ``config/device_registry/list`` (which sends ``json_bytes(entry.dict_repr)``)
   by construction, since this command's ``connection.send_result`` runs the same
   JSON encoder over the same dict. Consumers keep their own transforms over the
-  raw shape; ``device`` is ``None`` when no such device exists. With
+  raw shape; ``device`` is ``None`` when no such device exists, else a sibling
+  ``effective_area_id`` carries the area Core places it in. With
   ``include_entities`` set, a sibling ``entities`` key carries the device's
   entity-registry rows (``RegistryEntry.as_partial_dict``, the
   ``config/entity_registry/list`` shape, disabled entities included) so listing a
   device's entities no longer pulls the whole entity registry either — the raw
   DeviceEntry stays untouched; the join is a sibling.
 * ``ha_mcp_tools/device_list`` — every device registry entry as that same raw
-  ``DeviceEntry.dict_repr`` shape (``{devices: [...]}``): the in-process
+  ``DeviceEntry.dict_repr`` shape plus ``effective_area_id``
+  (``{devices: [...]}``): the in-process
   equivalent of ``config/device_registry/list`` served through the component
   seam, so ``ha_get_device`` list mode need not mix a legacy WS read with the
   component path.
-* ``ha_mcp_tools/entity_enrich`` — the area/floor/labels/aliases join and the
-  name Core composes for a set of entity_ids (``{entities: {id: {area, floor,
-  labels, aliases, full_name}}}``). The join is the SAME
-  ``_entity_record``/``_RegistryView`` registry join the search path uses
-  (device-inherited area/labels included); ``full_name`` is the composed name
-  the overview serves as ``full_name`` (search's ``name`` falls back to
-  friendly_name where it is None). Lets ``ha_get_entity`` add the
+* ``ha_mcp_tools/entity_enrich`` — the names behind an entity's ids, its
+  effective area and its ``has_entity_name``, for a set of entity_ids
+  (``{entities: {id: {effective_area_id, area, floor, labels, full_name,
+  has_entity_name, friendly_name}}}``). ``full_name`` is the
+  composed name the overview serves as ``full_name`` (search's ``name`` falls
+  back to friendly_name where it is None). Lets ``ha_get_entity`` add the
   resolved-name enrichment fields the raw registry entry lacks (it carries
   ``area_id`` / label *ids*, not resolved names) without the caller fanning out
   its own area/floor/label registry reads. Registry-only entities (no state) are
-  enriched too — the join keys off the registry, not the state machine.
+  enriched too; only ``friendly_name`` comes from the state.
 * ``ha_mcp_tools/entity_aliases`` — Core's own names for a set of entity_ids
   (``er.async_get_entity_aliases``), which the statistics listing's query
   matches.
-* ``ha_mcp_tools/exposure`` — voice-assistant exposure with names/areas attached.
-  List mode mirrors core's ``ws_list_exposed_entities`` (``{exposed_entities:
-  {id: {assistant: True}}}`` — the same entries as ``homeassistant/expose_entity/
-  list``); single-entity mode reads core's module-level
-  ``async_get_entity_settings``. Both add a sibling ``entity_info`` map naming
-  each id: area/floor/labels from the same registry join, the composed
-  ``full_name``, ``domain``, and the live friendly_name/state, so the server no
-  longer needs a second search + manual correlation to name an exposed entity.
-  Three parity guardrails hold: only ``should_expose``-true assistants are
-  reported (the raw helper is not pre-filtered like the legacy shape);
-  core's ``HomeAssistantError("Unknown entity")`` on a junk id degrades to the
-  not-exposed default (the legacy path never raises on junk); and a missing
-  ``hass.states.get(id)`` omits the live-state fields (friendly_name/state) rather
-  than crashing.
 * ``ha_mcp_tools/dashboards`` — Lovelace dashboards read in-process, four modes.
   ``list`` returns each dashboard's ``LovelaceConfig.config`` as Core's
   ``lovelace/dashboards/list`` sends it, with an additive per-row ``mode`` so the
@@ -397,6 +389,7 @@ from .. import (
     dashboard_cards_ws,
     energy_suggestions,
     entity_restore,
+    entity_settings,
     fault_log,
     flow_outline,
     flow_step,
@@ -431,7 +424,6 @@ from .lookups import (
     _do_entity_aliases,
     _do_entity_enrich,
     _do_entity_lookup,
-    _do_exposure,
     _do_registry_lookup,
     do_device_get,
 )
@@ -451,8 +443,8 @@ from .schemas import (
     _entity_aliases_schema,
     _entity_enrich_schema,
     _entity_lookup_schema,
-    _exposure_schema,
     _helpers_list_schema,
+    _hidden_entities_schema,
     _info_schema,
     _logbook_events_schema,
     _overview_schema,
@@ -469,7 +461,7 @@ from .schemas import (
     _trace_context_schema,
 )
 from .seam import PreSerializedResult
-from .search import _search_prep, do_search
+from .search import _search_prep, do_hidden_entities, do_search
 from .services import _do_reference_data, _do_services_list, _services_list_prep
 from .system import (
     _do_server_entry,
@@ -540,6 +532,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
     return [
         (_info_schema(), lambda hass, msg: do_info(hass), None),
         (_search_schema(), do_search, _search_prep),
+        (_hidden_entities_schema(), do_hidden_entities, None),
         (_overview_schema(), _do_overview, None),
         (_helpers_list_schema(), do_helpers_list, _helpers_list_prep),
         (_states_schema(), _do_states, None),
@@ -548,7 +541,6 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         (_device_list_schema(), _do_device_list, None),
         (_entity_enrich_schema(), _do_entity_enrich, None),
         (_entity_aliases_schema(), _do_entity_aliases, None),
-        (_exposure_schema(), _do_exposure, None),
         (_config_entries_schema(), _do_config_entries, _config_entries_prep),
         (_registry_lookup_schema(), _do_registry_lookup, None),
         (_system_snapshot_schema(), _do_system_snapshot, None),
@@ -585,6 +577,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         (_template_diagnose_schema(), _do_template_diagnose, _template_diagnose_prep),
         *helper_collections.command_specs(vol, er),
         *entity_restore.command_specs(vol, er),
+        *entity_settings.command_specs(vol),
         *core_contract.command_specs(vol),
         *todo_items.command_specs(vol),
         *update_entities.command_specs(vol),

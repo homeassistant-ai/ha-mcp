@@ -10,19 +10,11 @@ from collections.abc import Mapping
 from typing import Any
 
 from ...errors import create_validation_error
-from ...utils.device_registry_semantics import (
-    build_device_registry_snapshot,
-    effective_entity_area_id,
-)
 from ...utils.entity_membership import normalize_member_entity_ids
 from ...utils.fuzzy_search import apply_hidden_penalty
-from ...visibility.resolver import (
-    core_device_list_reply,
-    device_registry_needed_for_visibility,
-    load_hidden_set,
-)
+from ...visibility.resolver import load_hidden_set
 from ..coercion import parse_string_list_param
-from ..component_devices import device_list_reply
+from ..component_devices import device_areas, device_list_reply, entity_area
 from ..component_registries import registry_list_reply
 from ..helpers import (
     raise_tool_error,
@@ -255,7 +247,7 @@ def _entity_enrichment_fields(
     floors: dict[str, dict[str, Any]],
     labels: dict[str, dict[str, Any]],
     devices: dict[str, dict[str, Any]],
-    device_areas: dict[str, str | None],
+    areas_by_device: dict[str, str | None],
     requested: tuple[str, ...],
 ) -> dict[str, Any]:
     """Compute the requested enrichment fields for one entity from registry data.
@@ -274,7 +266,7 @@ def _entity_enrichment_fields(
     the sentinel stands for is already matched via the friendly name).
     """
     aliases = sorted(a for a in (entry.get("aliases") or []) if isinstance(a, str))
-    area_id = effective_entity_area_id(entry, device_areas)
+    area_id = entity_area(entry, areas_by_device)
     label_ids = set(entry.get("labels") or [])
     device_id = entry.get("device_id")
     device = devices.get(device_id) if device_id else None
@@ -484,16 +476,13 @@ async def _exact_match_search(
 
     ``prefetched_states`` / ``prefetched_registry`` are the snapshots the
     ha_search orchestrator shares with the config branch when both run (``None``
-    = fetch here). The device registry is fetched only when the loaded visibility
-    config has an area/label dimension that consumes it.
+    = fetch here).
     """
     # Fetch states + entity registry in parallel (unless the orchestrator already
     # shared them). Registry-list failure is tolerated (we just lose the hidden
     # filter); states-fetch failure is fatal — auth/connection errors must
     # propagate so the agent sees "your token is invalid" instead of "zero
-    # entities matched". The device registry is gated: it only feeds the
-    # visibility area/label dimensions, so a default/area-free config skips it.
-    need_device = await device_registry_needed_for_visibility()
+    # entities matched".
     fetch_coros: list[Any] = []
     fetch_slots: list[str] = []
     if prefetched_states is None:
@@ -504,9 +493,6 @@ async def _exact_match_search(
             client.send_websocket_message({"type": "config/entity_registry/list"})
         )
         fetch_slots.append("registry")
-    if need_device:
-        fetch_coros.append(core_device_list_reply(client))
-        fetch_slots.append("device")
     fetched = (
         await asyncio.gather(*fetch_coros, return_exceptions=True)
         if fetch_coros
@@ -521,23 +507,19 @@ async def _exact_match_search(
         if prefetched_registry is not None
         else slots.get("registry")
     )
-    device_result: Any = slots.get("device")
     # States failure is fatal: an auth or connection error must reach the agent
-    # instead of reading as zero matches; registry/device failures only lose
-    # the hidden filter.
+    # instead of reading as zero matches; a registry failure only loses the
+    # hidden filter.
     if isinstance(state_result, BaseException):
         raise state_result
     all_entities = state_result
     hidden_ids = _build_hidden_ids(registry_result)
     # Opt-in visibility filter: a hard exclude (unlike the hidden_by score
-    # penalty). Fails open — load_hidden_set returns an empty set on any
-    # config/load error, so a bad config never blanks results. Do NOT wrap in
-    # try/except here, or the failure mode inverts to fail-closed (hide all).
-    # states + client let the allowlist reach states-only entities and the
-    # opt-in Assist-exposure dimension fetch its data; the device registry lets
-    # the area/label dimensions match a device-bound entity by its device.
+    # penalty). A config that cannot be loaded hides nothing, so it never blanks
+    # results; a failing component raises its own error. Do NOT wrap in
+    # try/except here: that would show what the filter hides.
     visibility_hidden, visibility_warnings = await load_hidden_set(
-        registry_result, state_result, client, device_result
+        registry_result, state_result, client
     )
 
     query_lower = query.lower().strip()
@@ -656,9 +638,8 @@ class EntityEnrichmentMixin(SearchToolsBase):
         floors = _ws_registry_index(names[1], "floor_id") if need_names else {}
         labels = _ws_registry_index(names[2], "label_id") if need_names else {}
         device_rows = _ws_registry_rows(names[3]) if need_names else []
-        device_snapshot = build_device_registry_snapshot(device_rows)
-        devices = device_snapshot.by_id
-        device_areas = device_snapshot.effective_area_by_id
+        devices = {row["id"]: row for row in device_rows}
+        areas_by_device = device_areas(device_rows)
         enrichment = {
             eid: _entity_enrichment_fields(
                 entries.get(eid) or {},
@@ -666,7 +647,7 @@ class EntityEnrichmentMixin(SearchToolsBase):
                 floors,
                 labels,
                 devices,
-                device_areas,
+                areas_by_device,
                 requested,
             )
             for eid in entity_ids
