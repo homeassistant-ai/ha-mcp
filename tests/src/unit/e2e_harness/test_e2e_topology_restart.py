@@ -3,15 +3,12 @@
 import asyncio
 import json
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
-from uuid import UUID
 
 import pytest
-from aiohasupervisor.models.jobs import Job, JobsInfo
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import (
     AiohttpClientMocker,
@@ -22,30 +19,12 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 
 from ...e2e import _conftest_topology as topology
 from ...e2e._conftest_topology import wait_for_core_job
-from .._supervisor_core import SUPERVISOR, load_supervisor_api, supervisor_requests
-
-_CREATED = datetime(2026, 1, 1, tzinfo=UTC)
-
-
-def _job(
-    number: int, name: str, *, done: bool, children: list[Job] | None = None
-) -> Job:
-    return Job(
-        name=name,
-        reference=None,
-        uuid=UUID(int=number),
-        progress=0,
-        stage=None,
-        done=done,
-        errors=[],
-        created=_CREATED,
-        child_jobs=children or [],
-        extra=None,
-    )
-
-
-def _jobs_info(*jobs: Job) -> dict[str, Any]:
-    return JobsInfo(ignore_conditions=[], jobs=list(jobs)).to_dict()
+from .._supervisor_core import (
+    SUPERVISOR,
+    core_restart_jobs,
+    load_supervisor_api,
+    supervisor_requests,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -69,14 +48,12 @@ async def test_core_job_wait_observes_completion(
     ) -> AiohttpClientMockResponse:
         nonlocal polls
         polls += 1
-        restart = _job(1, "home_assistant_core_restart", done=polls > 1)
-        first = _job(2, "parent", done=False, children=[restart]) if nested else restart
-        other = _job(3, "addon_update", done=False)
+        jobs = core_restart_jobs(done=polls > 1, nested=nested)
         return AiohttpClientMockResponse(
             method,
             url,
             status=200,
-            text=json.dumps({"result": "ok", "data": _jobs_info(first, other)}),
+            text=json.dumps({"result": "ok", "data": jobs}),
             headers={"Content-Type": "application/json"},
         )
 
@@ -105,11 +82,7 @@ async def test_core_job_wait_is_bounded(
         hass,
         aioclient_mock,
         monkeypatch,
-        {
-            ("get", "/jobs/info"): _jobs_info(
-                _job(1, "home_assistant_core_restart", done=False)
-            )
-        },
+        {("get", "/jobs/info"): core_restart_jobs(done=False)},
     )
     clock = [0.0]
 

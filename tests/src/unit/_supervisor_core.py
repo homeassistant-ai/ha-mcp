@@ -8,9 +8,12 @@ answered by ``aioclient_mock`` as Core's own hassio tests answer it.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
+from aiohasupervisor.models.jobs import Job, JobsInfo
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
@@ -18,6 +21,31 @@ from ._hassio_core import set_up_hassio, supervisor_error, supervisor_ok
 
 # The Supervisor's address, as Core's hassio tests give it.
 SUPERVISOR = "127.0.0.1"
+
+
+def core_restart_jobs(*, done: bool, nested: bool = False) -> dict[str, Any]:
+    """Supervisor's jobs while Core restarts alongside an unrelated app update."""
+
+    def job(
+        number: int, name: str, *, done: bool, children: list[Job] | None = None
+    ) -> Job:
+        return Job(
+            name=name,
+            reference=None,
+            uuid=UUID(int=number),
+            progress=0,
+            stage=None,
+            done=done,
+            errors=[],
+            created=datetime(2026, 1, 1, tzinfo=UTC),
+            child_jobs=children or [],
+            extra=None,
+        )
+
+    restart = job(1, "home_assistant_core_restart", done=done)
+    first = job(2, "parent", done=False, children=[restart]) if nested else restart
+    other = job(3, "addon_update", done=False)
+    return JobsInfo(ignore_conditions=[], jobs=[first, other]).to_dict()
 
 
 def _answer(

@@ -8,6 +8,7 @@ error" from Supervisor.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import os
 import subprocess
@@ -16,8 +17,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
+from ha_mcp.client.rest_client import HomeAssistantClient
 from tests.src import haos_runtime
+from tests.src.e2e import _conftest_topology as topology
+from tests.src.unit._supervisor_core import (
+    core_restart_jobs,
+    load_supervisor_api,
+    supervisor_requests,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -204,6 +214,45 @@ def test_an_embedded_run_follows_the_documented_ref_after_boot(
         )
 
     assert switches == [(_START, _NEXT), (_NEXT, _LATER)]
+
+
+async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The webhook can be healthy before Supervisor admits another restart."""
+    holder: Any = _load_dev_env_holder(monkeypatch)
+    await load_supervisor_api(
+        hass,
+        aioclient_mock,
+        monkeypatch,
+        {("get", "/jobs/info"): core_restart_jobs(done=False)},
+    )
+    inst = await asyncio.to_thread(
+        holder.Instance,
+        {
+            "backend": "haos_embedded",
+            "base_url": core_client.base_url,
+            "token": core_client.token,
+        },
+    )
+    clock = [0.0]
+
+    def expire(_: float) -> None:
+        clock[0] = float("inf")
+
+    def replace() -> None:
+        pytest.fail("Replaced the component while Supervisor was still restarting Core")
+
+    monkeypatch.setattr(inst, "replace_component", replace)
+    monkeypatch.setattr(
+        topology, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=expire)
+    )
+    with pytest.raises(RuntimeError, match="home_assistant_core_restart"):
+        await asyncio.to_thread(inst.update_component)
+    assert supervisor_requests(aioclient_mock) == [("get", "/jobs/info")]
 
 
 @pytest.mark.parametrize(
