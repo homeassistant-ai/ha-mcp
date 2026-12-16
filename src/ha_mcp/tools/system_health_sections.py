@@ -414,44 +414,53 @@ async def read_zha_network(
 ) -> dict[str, Any] | None:
     """Read the ZHA panel's entry and devices. None keeps the direct read."""
     section: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
-    try:
-        radio = await radio_entries(client, "zha", first_enabled=True)
-        if radio is None:
-            return None
-        if radio.warnings:
-            section["_warnings"] = radio.warnings
-        if not radio.rows:
-            section["error"] = "No enabled ZHA config entry found"
-            return section
-        section["config_entry"] = radio.rows[0]
-        if not radio.loaded:
-            return section
+    radio = await radio_entries(client, "zha", first_enabled=True)
+    if radio is None:
+        return None
+    warnings = list(radio.warnings)
+    if warnings:
+        section["_warnings"] = warnings
+    if not radio.rows:
+        section["error"] = "No enabled ZHA config entry found"
+        return section
+    entry = section["config_entry"] = radio.rows[0]
+    if not radio.loaded:
+        section["_warnings"] = [
+            *warnings,
+            (
+                "ZHA devices were not read: its config entry is "
+                f"{entry.get('state')}, not loaded. config_entry.reason gives "
+                "Home Assistant's reason."
+            ),
+        ]
+        return section
 
+    try:
         reply = await ws_client.send_command("zha/devices")
-        devices = reply["result"]
-        limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
-        shown = devices[:limit]
-        if not full:
-            # Keep every scalar, including new signal fields. The full view
-            # also includes nested data such as signatures and routing tables.
-            shown = [
-                {k: v for k, v in device.items() if not isinstance(v, (dict, list))}
-                for device in shown
-            ]
-        section.update(devices=shown, count=len(shown), total_count=len(devices))
-        if len(devices) > limit:
-            section["truncated"] = True
-            section["hint"] = (
-                f"Showing {limit} of {len(devices)} devices. "
-                "Use ha_manage_radio(radio='zigbee', command='zha/devices') "
-                "for the full list."
-            )
-    except Exception as exc:  # noqa: BLE001
-        reraise_if_fatal(exc)
+    except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         logger.warning("Failed to fetch ZHA network data: %s", exc)
         section["error"] = str(exc)
         if isinstance(exc, HomeAssistantCommandError):
             section.update(exc.refusal_fields())
+        return section
+    devices = reply["result"]
+    limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
+    shown = devices[:limit]
+    if not full:
+        # Keep every scalar, so fields ZHA adds later reach the summary too. The
+        # full view also includes nested data such as signatures and routing tables.
+        shown = [
+            {k: v for k, v in device.items() if not isinstance(v, (dict, list))}
+            for device in shown
+        ]
+    section.update(devices=shown, count=len(shown), total_count=len(devices))
+    if len(devices) > limit:
+        section["truncated"] = True
+        section["hint"] = (
+            f"Showing {limit} of {len(devices)} devices. "
+            "Use ha_manage_radio(radio='zigbee', command='zha/devices') "
+            "for the full list."
+        )
     return section
 
 

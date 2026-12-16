@@ -27,6 +27,7 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_unusable_warning
 from .component_api import (
     component_failed,
     component_supports,
@@ -46,6 +47,8 @@ from .helpers import (
 from .no_component import no_component_only
 from .system_health_entries import add_config_entry_health, add_config_flows
 from .system_health_sections import (
+    ZHA_FULL_LIMIT,
+    ZHA_SUMMARY_LIMIT,
     add_database_usage,
     add_health_labels,
     add_repair_data,
@@ -473,8 +476,9 @@ class SystemTools:
                     "Comma-separated extra sections: 'repairs' (Repair items with "
                     "the title, description and data the Repairs page shows, "
                     "active only unless include_dismissed_repairs=True); "
-                    "'zha_network' (up to 50 devices with LQI and RSSI), "
-                    "'zha_network_full' (up to 25 complete device records). "
+                    f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
+                    f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
+                    "complete device records). "
                     "With ha_mcp_tools, both show the first enabled, non-ignored "
                     "ZHA entry and read devices only when it is loaded. "
                     "'zwave_network' (Z-Wave JS driver "
@@ -605,8 +609,6 @@ class SystemTools:
             # Warn about unrecognized include values
             warn_unknown_includes(result, includes)
 
-            # The WebSocket serializes sends but can wait for each section's
-            # reply concurrently by message ID.
             zha_full = "zha_network_full" in includes
             zha_summary = "zha_network" in includes
             want_repairs = "repairs" in includes
@@ -760,6 +762,8 @@ class SystemTools:
         """
         if not sections:
             return
+        # The WebSocket serializes sends but can wait for each section's
+        # reply concurrently by message ID.
         gathered = await asyncio.gather(
             *[coro for _, coro in sections], return_exceptions=True
         )
@@ -987,7 +991,15 @@ class SystemTools:
         section = await read_zha_network(self._client, ws_client, full=full)
         if section is not None:
             return section
-        return await self._fetch_zha_network(ws_client, full=full)
+        section = await self._fetch_zha_network(ws_client, full=full)
+        section["_warnings"] = [
+            component_unusable_warning(
+                await get_component_caps(self._client),
+                "ZHA devices are read without checking that ZHA's config entry "
+                "is enabled and loaded",
+            )
+        ]
+        return section
 
     @staticmethod
     @no_component_only

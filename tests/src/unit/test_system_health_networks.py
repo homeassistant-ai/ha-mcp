@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -35,7 +36,10 @@ from zwave_js_server.model.version import VersionInfo
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_SET
-from ha_mcp.tools.component_config_entries import WS_CONFIG_ENTRIES
+from ha_mcp.tools.component_config_entries import (
+    SCRUB_DEGRADED_WARNING,
+    WS_CONFIG_ENTRIES,
+)
 from ha_mcp.tools.system_health_sections import MATTER_TOPOLOGY_LIMIT
 from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_system import SystemTools
@@ -141,16 +145,20 @@ async def test_zha_network_reads_no_devices_from_an_entry_that_is_not_loaded(
     component_core_client: HomeAssistantClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The entry in the radio listing explains why there are no devices."""
+    """An agent must not read the empty list as a network without devices."""
     MockConfigEntry(domain="zha").add_to_hass(hass)
 
-    zha = await _section(component_core_client, "zha_network")
+    result = await SystemTools(component_core_client).ha_get_system_health(
+        include="zha_network"
+    )
     listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
 
+    zha = result["zha_network"]
     assert "error" not in zha
     assert zha["config_entry"]["state"] == "not_loaded"
     assert listing["entries"]["zha"] == [zha["config_entry"]]
     assert (zha["devices"], zha["count"], zha["total_count"]) == ([], 0, 0)
+    assert any("not_loaded" in warning for warning in result["warnings"])
     _assert_no_mcp_warnings(caplog)
 
 
@@ -188,6 +196,7 @@ async def test_zha_reads_only_the_first_enabled_entry_even_if_another_is_loaded(
     assert not calls["config_entries/get"]
     assert not calls["zha/devices"]
     assert zha["config_entry"]["entry_id"] == first.entry_id
+    assert zha["config_entry"]["state"] != "loaded"
     assert zha["devices"] == []
 
 
@@ -215,7 +224,6 @@ async def test_zha_setup_retry_keeps_the_reason_but_withholds_option_values(
     assert entry["options"] == {"default_transition": REDACTED_SET}
     assert result["zha_network"]["config_entry"] == entry
     assert entry["reason"] == "Radio disconnected"
-    assert "error" not in result["zha_network"]
     for response in (listing, result):
         assert any("redact_secrets" in warning for warning in response["warnings"])
 
@@ -278,16 +286,39 @@ async def test_failed_component_entry_read_does_not_bypass_zha_selection(
 async def test_without_the_component_zha_keeps_its_direct_device_read(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """No entry selection on the frozen route, even with ZHA installed."""
+    """No entry selection on the frozen route, and the result says so."""
     await set_up_zha(hass, zigbee_network())
 
     with received(hass, "config_entries/get", "zha/devices") as calls:
-        zha = await _section(core_client, "zha_network")
+        result = await SystemTools(core_client).ha_get_system_health(
+            include="zha_network"
+        )
 
+    zha = result["zha_network"]
     assert not any(m.get("domain") == "zha" for m in calls["config_entries/get"])
     assert len(calls["zha/devices"]) == 1
     assert zha["devices"]
     assert "config_entry" not in zha
+    assert any("ha_mcp_tools" in warning for warning in result["warnings"])
+
+
+@pytest.mark.parametrize("has_entry", [True, False])
+async def test_unscrubbed_zha_options_are_flagged_on_both_zha_reads(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, has_entry: bool
+) -> None:
+    """Options the component could not scrub of secrets carry a warning."""
+    path = Path(hass.config.path("secrets.yaml"))
+    await hass.async_add_executor_job(path.write_text, "token: [unclosed\n")
+    if has_entry:
+        MockConfigEntry(domain="zha").add_to_hass(hass)
+
+    listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
+    health = await SystemTools(component_core_client).ha_get_system_health(
+        include="zha_network"
+    )
+
+    for response in (listing, health):
+        assert (SCRUB_DEGRADED_WARNING in response.get("warnings", [])) is has_entry
 
 
 @pytest.fixture
