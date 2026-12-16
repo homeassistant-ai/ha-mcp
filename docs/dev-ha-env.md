@@ -72,12 +72,15 @@ Run it **from your fork only**. The job refuses to run in
    cat dev-ha-env-urls.txt
    ```
    `HA:` is the HA UI and API. `MCP:` is your branch's server (streamable
-   HTTP, path included), ready to add to an MCP client.
+   HTTP, path included).
 
-   A tunnel that fails to start or stops later is restarted, which gives it a
-   new URL, and the run uploads `dev-ha-env-urls` again: download it into an
-   empty directory and decrypt it again. A tunnel still being retried shows
-   as `down`. After three restarts, newer URLs are only in the job log, as a
+   A new tunnel shows as `down` until the runner can resolve its name. The
+   **Keep running** step retries DNS every minute. It restarts a tunnel if
+   its process exits, except for OAuth's fixed issuer. When either address
+   changes, download `dev-ha-env-urls`
+   into an empty directory and decrypt it again. If DNS stays unavailable,
+   [run the client on the runner](#using-the-client-on-the-runner).
+   After three updates, newer URLs are only in the job log, as a
    `DEVENV_URLS` line holding the same encrypted file in base64. The API
    serves a job's log only once the run ends, so copy the latest value from
    the live log in the browser and decode it before decrypting as above:
@@ -193,6 +196,31 @@ Run it **from your fork only**. The job refuses to run in
 
 Anyone who has a tunnel URL has admin on that instance through the public test
 credentials. Don't share the URLs, and don't put anything real in it.
+
+## Using the client on the runner
+
+If Cloudflare registers a tunnel but its name returns `NXDOMAIN`, the
+embedded server can still be healthy. To use the same MCP client on the
+Docker runner, add this step to a branch of your fork's `dev-ha-env.yml`
+before the first **Keep running** step. Dispatch with `--ref <workflow-branch>`
+and keep `track_ref` set to the revision you want to exercise.
+
+```yaml
+      - name: Check MCP from the runner
+        working-directory: src
+        run: |
+          umask 077
+          urls="$RUNNER_TEMP/runner-urls.txt"
+          printf 'MCP: %s%s\n' "$(cat ../tunnel-mcp.target)" "$(cat ../mcp-path)" > "$urls"
+          uv run --no-sync python .github/dev-ha-env/mcpshim.py "$urls" call ha_get_skill_guide '{}' > "$RUNNER_TEMP/guide.json"
+```
+
+Use `"$urls"` for further shim calls in that step. The target and webhook
+path are the ones the tunnel forwards to. A headless browser on the same
+runner can open the address in `../tunnel-ha.target` and sign in as above.
+These addresses work inside the job. Keep the URLs and tool output out of
+public logs and artifacts. Testing the public tunnel or OAuth still needs
+a working public URL.
 
 ## Radios without hardware
 

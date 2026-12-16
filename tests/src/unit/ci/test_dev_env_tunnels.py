@@ -48,8 +48,11 @@ echo /webhook > mcp-path
 publish_urls
 decrypt > first
 revive_tunnels
+[ -z "$URLS_CHANGED" ]
 touch mcp-ready
 revive_tunnels
+[ -n "$URLS_CHANGED" ]
 decrypt > ready
 revive_tunnels
+[ -z "$URLS_CHANGED" ]
 """

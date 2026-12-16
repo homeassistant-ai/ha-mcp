@@ -4,7 +4,7 @@
 # to start is retried and one that dies is restarted; either way the URLs are
 # encrypted to the run's public key again: the workflow uploads them as the
 # dev-ha-env-urls artifact, and each publish also prints a DEVENV_URLS line.
-# State lives in tunnel-<name>.{target,pid,url,log} beside the workflow.
+# State lives in tunnel-<name>.{target,pid,url,published,log} beside the workflow.
 
 # Start the <name> tunnel to <target>, retrying; return 1 if every attempt failed.
 start_tunnel() {
@@ -42,12 +42,30 @@ start_tunnel() {
   return 1
 }
 
-# Encrypt the current URLs to out/dev-ha-env-urls.enc and print them as a
-# DEVENV_URLS line. A tunnel that is down shows as "down".
+# cloudflared can register a tunnel while its public name still returns
+# NXDOMAIN. Keep the original URL (also the OAuth issuer) and retry DNS on
+# the next pass. Only a change a client can use needs a new artifact.
 publish_urls() {
-  local ha mcp
-  ha=$(cat tunnel-ha.url 2>/dev/null || echo down)
-  mcp=$(cat tunnel-mcp.url 2>/dev/null || echo down)
+  local ha mcp name url previous
+  URLS_CHANGED=""
+  for name in ha mcp; do
+    url=down
+    if [ -s "tunnel-$name.url" ]; then
+      url=$(cat "tunnel-$name.url")
+    fi
+    previous=$(cat "tunnel-$name.published" 2>/dev/null || true)
+    [ "$url" != "$previous" ] || continue
+    if [ "$url" != down ] && ! timeout 5 getent ahosts "${url#https://}" >/dev/null 2>&1; then
+      [ "$previous" != down ] || continue
+      echo "::warning::The $name tunnel is waiting for DNS. Keep running will check again."
+      url=down
+    fi
+    echo "$url" > "tunnel-$name.published"
+    URLS_CHANGED=1
+  done
+  [ -n "$URLS_CHANGED" ] || return 0
+  ha=$(cat tunnel-ha.published)
+  mcp=$(cat tunnel-mcp.published)
   [ "$mcp" = down ] || mcp="$mcp$(cat mcp-path)"
   mkdir -p out
   printf 'HA:  %s\nMCP: %s\n' "$ha" "$mcp" \
@@ -56,32 +74,25 @@ publish_urls() {
   echo "DEVENV_URLS $(openssl base64 -A -in out/dev-ha-env-urls.enc)"
 }
 
-# Restart every tunnel whose process has exited. When the published URLs
-# change (a new URL, or a published one now down), publish them and set
-# URLS_CHANGED; a tunnel that stays down publishes nothing new.
+# Restart exited processes and recheck any names still waiting for DNS.
 revive_tunnels() {
-  local name had_url changed=""
+  local name
   for name in ha mcp; do
     if ! kill -0 "$(cat "tunnel-$name.pid" 2>/dev/null)" 2>/dev/null \
       || [ ! -s "tunnel-$name.url" ]; then
-      had_url=""
-      [ -s "tunnel-$name.url" ] && had_url=1
       if [ "$name" = mcp ] && [ "${DEVENV_OAUTH:-}" = 1 ]; then
         # ha-mcp-oauth advertises the URL it started with as its issuer; a
         # new quick-tunnel URL would publish an endpoint whose OAuth flows
         # all fail. Report the MCP URL as down instead.
         echo "::error::The mcp tunnel is down; the OAuth server still advertises its old URL. Start a new run."
         rm -f "tunnel-$name.url"
-        [ -z "$had_url" ] || changed=1
         continue
       fi
       echo "::warning::The $name tunnel is down; restarting it, so its URL changes."
-      if start_tunnel "$name" "$(cat "tunnel-$name.target")" || [ -n "$had_url" ]; then
-        changed=1
-      fi
+      start_tunnel "$name" "$(cat "tunnel-$name.target")" || true
     fi
   done
-  [ -z "$changed" ] || { publish_urls; URLS_CHANGED=1; }
+  publish_urls
 }
 
 # Watch the holder and revive tunnels. When the URLs change, return with
@@ -91,7 +102,6 @@ keep_running() {
   while kill -0 "$(cat hold.pid)" 2>/dev/null; do
     sleep 60
     grep -E "STATUS|Traceback|Error" env.log | tail -3 || true
-    URLS_CHANGED=""
     revive_tunnels
     if [ -n "$URLS_CHANGED" ] && [ "${1:-}" != last ]; then
       echo "urls_changed=true" >> "$GITHUB_OUTPUT"
