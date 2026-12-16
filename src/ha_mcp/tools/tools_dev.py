@@ -8,8 +8,8 @@ is off — the default — ``register_dev_tools`` registers nothing, so the
 tool does not exist for MCP clients at all.
 
 The settings actions return what the settings page's own handlers return
-and save through them, so both show and refuse the same values. What this
-module adds are the limits on an agent.
+and save through them, so both show the same values and apply the same rules
+to them. What this module adds are the limits on an agent.
 
 Feature Flag: Set HAMCP_ENABLE_DEV_MODE=true to enable this tool.
 """
@@ -30,7 +30,12 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from .._version import is_embedded, is_running_in_addon
-from ..config import Settings, get_global_settings, reset_global_settings
+from ..config import (
+    Settings,
+    get_global_settings,
+    load_settings,
+    reset_global_settings,
+)
 from ..errors import ErrorCode, create_error_response
 from ..policy.editing import PolicyCaller, get_policy, set_policy
 from ..policy.handlers import pending_rows
@@ -45,20 +50,17 @@ from ..settings_ui._handlers_server import (
     saved_settings,
     write_settings_overrides,
 )
-from ..settings_ui._handlers_tools import tools_payload
+from ..settings_ui._handlers_tools import apply_tool_config, tools_payload
 from ..settings_ui._tools_meta import (
     MANDATORY_TOOLS,
     _get_tool_metadata,
+    tool_config_warnings,
 )
 from .coercion import JSON_STRING_COERCION
 from .component_api import component_problem, get_component_caps
 from .component_server_entry import component_server_entry
 from .dev_backup import apply_dev_backup_config, dev_backup_config_fields
-from .dev_parameters import (
-    SET_TOOL_CHANGES,
-    refuse_unusable_input,
-    validate_state_change,
-)
+from .dev_parameters import SET_TOOL_CHANGES, refuse_unusable_input
 from .dev_settings_files import (
     export_settings_file,
     import_settings_file,
@@ -117,37 +119,10 @@ def _security_policy_access_enabled() -> bool:
     Deliberately NOT read through the ``get_global_settings()`` singleton:
     in stdio deployments the web settings UI runs in a detached sidecar
     process, so its POST resets only the sidecar's own cached settings —
-    this process would keep serving the stale value until restart. Reading
-    the env var, then the override file, fresh per call keeps the toggle
-    live in every deployment mode, in the same env-over-file ORDER the
-    settings loader applies. Coercion is per source: an env string is
-    parsed with pydantic's truthy set (matching what ``Settings`` would
-    have read from the same var), and a file value goes through the
-    loader's own ``_coerce_advanced_override_value`` — so the guard can
-    never disagree with what Settings and the web UI checkbox read from
-    the same file (a hand-edited ``"true"`` string, which the loader
-    rejects and renders as OFF, must fail closed here too). The read is a
-    tiny synchronous stat/parse, taken inline.
+    this process would keep serving the stale value until restart.
+    ``load_settings()`` is what the settings page and ``list`` show.
     """
-    import os
-
-    from ..config import (
-        _coerce_advanced_override_value,
-        _read_feature_flag_override_file,
-    )
-
-    env_raw = os.environ.get("HAMCP_DEV_SECURITY_POLICY_ACCESS")
-    if env_raw is not None:
-        return env_raw.strip().lower() in ("1", "true", "t", "yes", "y", "on")
-    # The override file is keyed by FIELD name (see
-    # _apply_one_advanced_override), not env-var name.
-    raw = _read_feature_flag_override_file().get("dev_tools_security_policy_access")
-    if raw is None:
-        return False
-    ok, coerced = _coerce_advanced_override_value(
-        "dev_tools_security_policy_access", bool, raw
-    )
-    return bool(coerced) if ok else False
+    return load_settings().dev_tools_security_policy_access
 
 
 def _apply_policy_guard_row_locks(fname: str, row: dict[str, Any]) -> None:
@@ -162,19 +137,12 @@ def _apply_policy_guard_row_locks(fname: str, row: dict[str, Any]) -> None:
     A row that is ALREADY non-editable (env-pinned) keeps its plain env
     story: the pin refuses the write before these guards would, and
     stamping a policy reason there would misdirect the fix toward the
-    wrong lock. The toggle's displayed value is also re-read fresh so a
-    sidecar-process edit shows here without a restart, matching what the
-    guard enforces.
+    wrong lock.
     """
     if fname == "enable_tool_security_policies":
         if row["editable"] and not _security_policy_access_enabled():
             row["editable"] = False
             row["locked_reason"] = "policy_access_required"
-    elif fname == "dev_tools_security_policy_access":
-        if row["editable"]:
-            row["editable"] = False
-            row["locked_reason"] = "web_ui_or_env_only"
-        row["value"] = _security_policy_access_enabled()
     elif fname in _HUMAN_ONLY_SETTINGS:
         if row["editable"]:
             row["editable"] = False
@@ -304,6 +272,14 @@ def schedule_deferred_entry_reload(client: Any, entry_id: str) -> None:
     _spawn_background(_reload())
 
 
+def _under_data(answer: dict[str, Any]) -> dict[str, Any]:
+    """``ha_manage_backup``'s transfer answer in this tool's result shape."""
+    return {
+        "success": True,
+        "data": {key: value for key, value in answer.items() if key != "success"},
+    }
+
+
 class DevTools:
     """The developer-mode tool for server introspection and settings."""
 
@@ -319,7 +295,7 @@ class DevTools:
             "Manage MCP Server (dev)",
             destructive=True,
             idempotent=False,
-            open_world=True,
+            open_world=False,
         ),
     )
     @log_tool_usage
@@ -453,7 +429,7 @@ class DevTools:
             Field(
                 default=None,
                 description=(
-                    "import_settings: the settings_file from another server's "
+                    "import_settings: the data.settings_file from another server's "
                     "export_settings, or a settings page's downloaded JSON"
                 ),
             ),
@@ -461,20 +437,22 @@ class DevTools:
     ) -> dict[str, Any]:
         """Manage the running ha-mcp server and its settings (developer mode).
 
-        When to use: to read this server's deployment and version report,
-        restart it, decide tool calls waiting on a security-policy approval,
-        or change what its web settings page changes: the server settings,
-        the Tools tab, the tool security policies and the auto-backup
-        config. Snapshot Actions and Backup Read Only are human-only controls.
-
         When NOT to use: to restart Home Assistant use ha_restart; to
         update Home Assistant Apps (add-ons) or Marketplace repositories use
         ha_manage_app / ha_manage_hacs; for HA entity/automation
         configuration use the ha_config_* tools.
 
+        When to use: to read this server's deployment and version report,
+        restart it, decide tool calls waiting on a security-policy approval,
+        or change what its web settings page changes: the server settings,
+        the Tools tab, the tool security policies and the auto-backup
+        config. Only a person can change the settings that list and
+        get_backup_config show as not editable.
+
         list and list_tools return the settings page's own data. In
         list_tools, a tool missing from states is enabled, and one with
-        disabled_by exists only once that setting is on.
+        disabled_by exists only after that setting is on and the server has
+        restarted.
 
         export_settings / import_settings move tool states, security
         policies, entity visibility, feature, server and backup settings, and
@@ -505,7 +483,7 @@ class DevTools:
         ha_dev_manage_mcp_server("set_tool", tool="ha_call_service", gated=True)
         ha_dev_manage_mcp_server("set_backup_config", backup={"enable_auto_backup": False})
         ha_dev_manage_mcp_server("export_settings")  # then, on the other server:
-        ha_dev_manage_mcp_server("import_settings", settings_file=<its settings_file>)
+        ha_dev_manage_mcp_server("import_settings", settings_file=<its data.settings_file>)
         """
         given = {
             "token": token,
@@ -541,12 +519,8 @@ class DevTools:
                 ("backup",),
                 (),
             ),
-            "export_settings": (partial(export_settings_file, server), (), ()),
-            "import_settings": (
-                partial(import_settings_file, server),
-                ("settings_file",),
-                (),
-            ),
+            "export_settings": (self._export_settings, (), ()),
+            "import_settings": (self._import_settings, ("settings_file",), ()),
         }
         handler, required, optional = actions[action]
         try:
@@ -572,7 +546,17 @@ class DevTools:
             _apply_policy_guard_row_locks(name, row)
         for row in advanced["fields"]:
             _apply_policy_guard_row_locks(row["field"], row)
-        return {"success": True, "data": {"features": features, "advanced": advanced}}
+        # Both payloads ask the Supervisor, so both can carry the same warning.
+        warnings = dict.fromkeys(
+            features.pop("warnings", []) + advanced.pop("warnings", [])
+        )
+        result: dict[str, Any] = {
+            "success": True,
+            "data": {"features": features, "advanced": advanced},
+        }
+        if warnings:
+            result["warnings"] = list(warnings)
+        return result
 
     async def _writable_setting(self, setting: str) -> tuple[dict[str, Any], bool]:
         """``setting``'s row, and whether it is a feature flag.
@@ -644,6 +628,14 @@ class DevTools:
             },
         }
 
+    async def _export_settings(self) -> dict[str, Any]:
+        """The settings page's export, without the HA entry's connection."""
+        return _under_data(await export_settings_file(self._server))
+
+    async def _import_settings(self, settings_file: dict[str, Any]) -> dict[str, Any]:
+        """Apply an export, within the limits of the single-setting actions."""
+        return _under_data(await import_settings_file(self._server, settings_file))
+
     # ----- Tools tab: enable/disable/pin, LLM-API, security gate -----
 
     async def _list_tool_states(self) -> dict[str, Any]:
@@ -653,6 +645,7 @@ class DevTools:
         from ..utils.data_paths import get_data_dir
 
         page = await tools_payload(self._server)
+        warnings = page.pop("warnings", [])
         result: dict[str, Any] = {
             "success": True,
             "data": {
@@ -673,14 +666,16 @@ class DevTools:
             policy = load_policy(get_data_dir())
         except ValueError:
             # An empty policy instead would show every tool as not gated.
-            result["warnings"] = [
+            warnings.append(
                 "tool_policy.json is invalid, so 'gated' is null. Call "
                 "get_policy for the parse error."
-            ]
+            )
         else:
             result["data"]["gated"] = {
                 t["name"]: bare_rule_gates(policy, t["name"]) for t in page["tools"]
             }
+        if warnings:
+            result["warnings"] = warnings
         return result
 
     async def _apply_set_tool(
@@ -758,7 +753,7 @@ class DevTools:
 
         async with get_config_write_lock():
             # Read under the lock: a save this one waited for may turn strict mode on.
-            settings = await saved_settings(self._server)
+            settings, _ = await saved_settings(self._server)
             return await asyncio.to_thread(
                 run_with_file_lock,
                 self._write_tool_all,
@@ -777,55 +772,39 @@ class DevTools:
         gated: bool | None,
         settings: Settings,
     ) -> dict[str, Any]:
-        """Preflight-validate every requested change, then write them.
+        """Check every requested change, then write them.
 
-        Validation and the fallible policy read happen before any write, so a
-        rejected field (env-pin, mandatory/BPS lock, corrupt policy) cannot
-        leave another field already persisted (Codex #1993). Cross-file
-        atomicity across tool_config.json and tool_policy.json is still
-        best-effort on a raw disk-write failure.
+        The gate is checked before and written after ``apply_tool_config``,
+        which checks before it writes. So a rejected field (env-pin,
+        mandatory/BPS lock, corrupt policy) cannot leave another field
+        already persisted (Codex #1993). Cross-file atomicity across
+        tool_config.json and tool_policy.json is still best-effort on a raw
+        disk-write failure.
         """
-        from ..llm_exposure import LLM_API_CONFIG_KEY
-        from ..settings_ui._persistence import (
-            env_pinned_tools,
-            load_tool_config,
-            save_tool_config,
-        )
-
-        persist_state = state is not None and validate_state_change(
-            tool, state, settings, env_pinned_tools()
-        )
         gate = None if gated is None else self._preflight_gate(tool, gated)
-
-        config = load_tool_config()
-        data: dict[str, Any] = {"tool": tool}
+        data: dict[str, Any] = {"tool": tool, "restart_required": False}
         warnings: list[str] = []
+        changes_config = state is not None or llm_api is not None
+        if changes_config:
+            saved = settings_page_answer(
+                apply_tool_config(
+                    settings,
+                    {} if state is None else {tool: state},
+                    {} if llm_api is None else {tool: llm_api},
+                    merge=True,
+                )
+            )
+            data["restart_required"] = saved["data"]["restart_required"]
         if state is not None:
             data["state"] = state
-        if persist_state:
-            config["tools"] = {**config.get("tools", {}), tool: state}
+            warnings.extend(tool_config_warnings({"tools": {tool: state}}, settings))
         if llm_api is not None:
-            config[LLM_API_CONFIG_KEY] = {
-                **config.get(LLM_API_CONFIG_KEY, {}),
-                tool: llm_api,
-            }
             data["llm_api"] = llm_api
             if not is_embedded():
                 warnings.append(
                     "LLM-API exposure only affects the embedded custom-component "
                     "server; it has no effect in this deployment."
                 )
-        if not save_tool_config(config):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    "Failed to persist tool config to disk",
-                    suggestions=[
-                        "Set HA_MCP_CONFIG_DIR to a writable path",
-                        "Check the server logs for the underlying OSError",
-                    ],
-                )
-            )
         if gate is not None:
             new_policy, changed = gate
             data["gated"] = gated
@@ -834,10 +813,9 @@ class DevTools:
                 self._commit_gate_or_flag_partial(
                     new_policy if changed else None,
                     data,
-                    partial=persist_state or llm_api is not None,
+                    partial=changes_config,
                 )
             )
-        data["restart_required"] = persist_state
         result: dict[str, Any] = {"success": True, "data": data}
         if warnings:
             result["warnings"] = warnings

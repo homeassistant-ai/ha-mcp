@@ -24,14 +24,14 @@ toggle in the same section — see [Security policy access](#security-policy-acc
 
 | Action | What it does |
 | ------ | ------------- |
-| `info` | Reports the server and Home Assistant versions, deployment mode, Python version, data directory and embedded server entry ID when present. |
+| `info` | Reports the server and Home Assistant versions, deployment mode, Python version and data directory, and the `ha_mcp_tools` component's server entry when there is one (`component_server_entry`): its ID and its `role`, which says whether that entry is this server or a separate one. Warns when the component cannot be read. |
 | `restart` | Restarts this server: config-entry reload in embedded mode, Supervisor self-restart in app (add-on) mode. Standalone processes must be restarted externally. |
 | `list_pending` | Lists the tool calls currently blocked on a tool-security-policy approval, with each one's token, arguments, and expiry. Reports an empty list when policies were off at startup (no approval queue exists). |
 | `approve` / `deny` | Decides one blocked call by `token`. Requires [security policy access](#security-policy-access). |
 | `list` | Returns what the settings page reads: its feature flags (`features`) and advanced settings (`advanced`), each value with its origin: `env` (pinned, read-only), `file` (override file), `addon` (Supervisor-managed), or `default`. |
 | `set` | Saves one setting the way the settings page does, with the same checks and the same error. |
-| `reset` | Removes one setting's override-file entry, returning it to its default. Refused for env-pinned and add-on-managed settings, like `set`. |
-| `list_tools` | Returns what the Tools tab reads, plus each tool's security gate (`gated`). A tool missing from `states` is enabled; one with `disabled_by` exists only once that setting is on. |
+| `reset` | Removes one setting's override-file entry, returning it to its default. Refused for env-pinned settings, like `set`, and for settings managed by the app (add-on), which `set` saves as app options. |
+| `list_tools` | Returns what the Tools tab reads, plus each tool's security gate (`gated`). A tool missing from `states` is enabled; one with `disabled_by` exists only after that setting is on and the server has restarted. |
 | `set_tool` | Changes one tool's `state`, `llm_api` exposure, and/or its security `gate` (`gated=`). All requested changes are validated before anything is written. `tool='*'` is refused — author wildcard rules through `set_policy`. `gated=` requires [security policy access](#security-policy-access). Under an allow list (`rule_effect: "allow"`) the unconditional rule approves the tool, so `gated=true` removes it and `gated=false` adds it. |
 | `get_policy` | Returns the full tool-security policy (`rule_effect`, `wait_seconds`, `approval_ttl_minutes`, `event_decisions_enabled`, `rules`, `version`, `schema_version`) plus whether the policy engine is enabled and live. |
 | `set_policy` | Writes the full policy, schema-validated and guarded by the `version` from your last `get_policy` (optimistic concurrency). The whole document is replaced, so a field you leave out reverts to its default — omitting `event_decisions_enabled` switches off approving from Home Assistant events, and the response warns when a write does that. Omitting `rule_effect` while the stored policy is an allow list is refused, because the default would invert it. Requires [security policy access](#security-policy-access). |
@@ -73,19 +73,19 @@ Reads stay available either way: `get_policy`, `list_tools`, `list_pending`,
 and `list` are never gated. `list` marks the guarded settings honestly:
 `enable_tool_security_policies` reports `editable: false` with
 `locked_reason: policy_access_required` while access is off, and
-`dev_tools_security_policy_access` and `enable_security_policy_tool` report
-`editable: false` with `locked_reason: web_ui_or_env_only`. An env-pinned row
-keeps its plain env story instead — the pin is the lock an operator must lift
-first.
+`dev_tools_security_policy_access`, `enable_security_policy_tool` and
+`custom_instructions` report `editable: false` with
+`locked_reason: web_ui_or_env_only`. An env-pinned row keeps its plain env
+story instead — the pin is the lock an operator must lift first.
 
 `dev_tools_security_policy_access` applies **live** — no restart needed —
 while `enable_security_policy_tool` takes effect on the next restart. The dev
-tool never writes either: `set` and `reset` of
-`dev_tools_security_policy_access` are refused even while access is on, and so
-are `set` and `reset` of `enable_security_policy_tool` — flipping that flag
-registers `ha_manage_security_policy` (which can rewrite the policies) once
-the server restarts, the same end state as unbuckling the leash. Flip either
-in the web settings UI or via the env vars.
+tool never writes either, nor `custom_instructions`: `set` and `reset` of all
+three are refused even while access is on. Flipping
+`enable_security_policy_tool` registers `ha_manage_security_policy` (which can
+rewrite the policies) once the server restarts, the same end state as
+unbuckling the leash, and `custom_instructions` is the text that steers every
+connected agent. Change them in the web settings UI or via the env vars.
 
 This is a leash on the dev tool's settings actions, **not a sandbox**.
 Developer mode can restart the server, and `ha_manage_app` can change other

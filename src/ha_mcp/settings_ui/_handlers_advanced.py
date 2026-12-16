@@ -139,7 +139,8 @@ async def advanced_settings_payload(
     mode. ``ADDON_SYNCED_ADVANCED_FIELDS`` (the advanced fields that are
     also app options) are an exception: in addon mode
     they have ``origin="addon"`` (editable) and saves route through Supervisor
-    so the add-on Configuration tab and the web UI share state.
+    so the add-on Configuration tab and the web UI share state. ``warnings`` is
+    there only when the app's saved options could not be read.
     """
     from ha_mcp.settings_ui import is_http_settings_mounted
 
@@ -154,7 +155,7 @@ async def advanced_settings_payload(
     # (origin "addon") live in /data/options.json, so the boot-env value goes
     # stale after a config edit without a restart. Surface the latest SAVED
     # options value for those.
-    live_options = await _supervisor._live_addon_options(server)
+    live_options, warnings = await _supervisor._live_addon_options(server)
     fields = [
         _advanced_field_row(
             fname,
@@ -177,6 +178,7 @@ async def advanced_settings_payload(
         "fields": fields,
         "is_addon": is_running_in_addon(),
         "is_stdio": not is_http_settings_mounted(),
+        **({"warnings": warnings} if warnings else {}),
     }
 
 

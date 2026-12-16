@@ -49,6 +49,8 @@ function initSettingsTransfer() {
       'extra_tools_entry', 'tools_must_be_disabled', 'tools_must_be_enabled', 'tools_entry_busy',
       'tools_entry_unavailable', 'rollback_incomplete', 'permissions_changed', 'component_outdated'];
     report(fallback === 'restore_failed' && importErrors.includes(failure?.error) ? failure.error : fallback, true);
+    // Why the Supervisor did not answer or refused, in its own words.
+    if (failure?.detail) status.textContent += ' ' + failure.detail;
   }
 
   exportButton.addEventListener('click', async () => {

@@ -45,7 +45,7 @@ async def apply_dev_backup_config(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
                 "These backup controls are human-only and cannot be changed "
-                "through developer tools: " + ", ".join(sorted(human_controls)),
+                "through the developer tool: " + ", ".join(sorted(human_controls)),
                 suggestions=[
                     (
                         "Ask the user to change the controls in the Backups tab, "

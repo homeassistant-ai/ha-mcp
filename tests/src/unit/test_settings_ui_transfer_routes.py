@@ -333,6 +333,7 @@ class TestInsideTheApp:
         app: Supervisor,
         monkeypatch: pytest.MonkeyPatch,
         core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         app.refuse(*SELF_OPTIONS, "unknown option")
         original = await _export(monkeypatch, core_client)
@@ -346,6 +347,8 @@ class TestInsideTheApp:
             500,
             "restore_failed",
         )
+        assert "unknown option" in response.json()["detail"]
+        assert "unknown option" in caplog.text
         assert await _export(monkeypatch, core_client) == original
 
 
@@ -357,6 +360,7 @@ class TestAnUnreadableAppConfiguration:
         monkeypatch: pytest.MonkeyPatch,
         supervisor: Supervisor,
         core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         in_app(monkeypatch, supervisor)
         supervisor.refuse(*SELF_INFO, "unavailable", status=503)
@@ -367,6 +371,8 @@ class TestAnUnreadableAppConfiguration:
             500,
             "export_failed",
         )
+        assert "unavailable" in response.json()["detail"]
+        assert "unavailable" in caplog.text
 
     async def test_import_fails_and_restores_the_files(
         self,
@@ -374,6 +380,7 @@ class TestAnUnreadableAppConfiguration:
         monkeypatch: pytest.MonkeyPatch,
         supervisor: Supervisor,
         core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         bundle = await _export(monkeypatch, core_client)
         bundle["server_settings"]["backup"] = {"auto_backup_retain_per_entity": 30}
@@ -386,6 +393,8 @@ class TestAnUnreadableAppConfiguration:
             500,
             "restore_failed",
         )
+        assert "unavailable" in response.json()["detail"]
+        assert "unavailable" in caplog.text
         assert not (settings_world / "backup_settings.json").exists()
         assert supervisor.sent(*SELF_OPTIONS) == []
 
@@ -670,7 +679,8 @@ async def test_an_export_over_the_import_limit_is_refused(
 
     response = await post_settings(monkeypatch, core_client, EXPORT, {})
 
-    assert (response.status_code, response.json()["error"]) == (413, "too_large")
+    assert response.status_code == 413
+    assert response.json() == {"success": False, "error": "too_large"}
 
 
 async def test_oauth_modes_settings_page_moves_settings_without_permissions(

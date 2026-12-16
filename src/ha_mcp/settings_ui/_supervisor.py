@@ -262,28 +262,29 @@ def _schedule_supervisor_self_restart(
 
 async def _live_addon_options(
     server: HomeAssistantSmartMCPServer | None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], list[str]]:
     """Best-effort fetch of the add-on's current ``/data/options.json``.
 
     Read-consistency with the add-on Configuration tab: the settings GET
-    handlers otherwise display boot-time env values. Returns an empty dict
+    handlers otherwise display boot-time env values. Returns no options
     outside add-on mode, without a live server, or on any fetch failure, so
-    callers fall back to the boot-env value and the page never crashes.
+    callers fall back to the boot-env value and the page never crashes. A
+    failed fetch also returns a warning that says so.
     """
     if not is_running_in_addon() or server is None:
-        return {}
+        return {}, []
     try:
         options, err = await _supervisor_fetch_current_options(
             server.settings.verify_ssl
         )
+        problem = err.message if err is not None else None
     except Exception as exc:  # noqa: BLE001  # pragma: no cover - defensive belt-and-braces
-        logger.debug("Live add-on options fetch raised %s — using boot-env values", exc)
-        return {}
-    if err is not None:
-        logger.debug(
-            "Live add-on options fetch failed (%s): %s — using boot-env values",
-            err.kind,
-            err.message,
-        )
-        return {}
-    return options
+        options, problem = {}, str(exc)
+    if problem is None:
+        return options, []
+    logger.warning("Showing the app options from the last start: %s", problem)
+    warning = (
+        "The app (add-on) options are the ones from the last start, because "
+        f"their saved values could not be read. {problem}"
+    )
+    return {}, [warning]

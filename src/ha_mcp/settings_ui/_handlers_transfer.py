@@ -65,11 +65,12 @@ class TransferFailed(Exception):
         self.detail = detail
 
 
-def _error(code: str, status: int) -> JSONResponse:
+def _error(err: TransferFailed) -> JSONResponse:
+    body = {"success": False, "error": err.code}
+    if err.detail:
+        body["detail"] = err.detail
     return JSONResponse(
-        {"success": False, "error": code},
-        status_code=status,
-        headers={"Cache-Control": "no-store"},
+        body, status_code=err.status, headers={"Cache-Control": "no-store"}
     )
 
 
@@ -167,7 +168,9 @@ async def _app_options(
     )
     if err is not None:
         logger.warning(
-            "Settings transfer could not read the app options (%s)", err.kind
+            "Settings transfer could not read the app options (%s): %s",
+            err.kind,
+            err.message,
         )
         raise TransferFailed(code, 500, err.message)
     return options
@@ -222,10 +225,10 @@ async def _export(
 ) -> Response:
     try:
         if await _read_body(request) != {}:
-            return _error("invalid_request", 400)
+            raise TransferFailed("invalid_request", 400)
         bundle = await export_bundle(server)
     except TransferFailed as err:
-        return _error(err.code, err.status)
+        return _error(err)
     headers = {
         "Content-Disposition": 'attachment; filename="ha-mcp-settings.json"',
         "Cache-Control": "no-store",
@@ -366,11 +369,13 @@ async def _apply_app_options(
         server.settings.verify_ssl, changes
     )
     if not ok:
+        detail = err.message if err else ""
         logger.warning(
-            "Settings import could not update the app options (%s)",
+            "Settings import could not update the app options (%s): %s",
             err.kind if err else "unknown",
+            detail,
         )
-        raise TransferFailed("restore_failed", 500, err.message if err else "")
+        raise TransferFailed("restore_failed", 500, detail)
     return True
 
 
@@ -523,7 +528,7 @@ async def _import(
     try:
         result = await import_bundle(server, await _read_body(request))
     except TransferFailed as err:
-        return _error(err.code, err.status)
+        return _error(err)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

@@ -44,7 +44,22 @@ class TestToolState:
         )
         assert result["data"]["state"] == "disabled"
         assert result["data"]["restart_required"] is True
-        assert tool_config()["tools"]["ha_write_file"] == "disabled"
+        assert tool_config() == {"tools": {"ha_write_file": "disabled"}, "llm_api": {}}
+
+    async def test_a_stored_choice_can_be_changed(self, served: DevTools) -> None:
+        stored = {
+            "tools": {"ha_write_file": "disabled"},
+            "llm_api": {"ha_write_file": False},
+        }
+        (get_data_dir() / "tool_config.json").write_text(json.dumps(stored))
+        result = await served.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha_write_file", state="enabled", llm_api=True
+        )
+        assert result["data"]["restart_required"] is True
+        assert tool_config() == {
+            "tools": {"ha_write_file": "enabled"},
+            "llm_api": {"ha_write_file": True},
+        }
 
     async def test_state_and_llm_api_are_saved_together(self, served: DevTools) -> None:
         await served.ha_dev_manage_mcp_server(
@@ -72,11 +87,28 @@ class TestToolState:
         monkeypatch.setenv("DISABLED_TOOLS", "ha_get_history")
         dev = DevTools(core_client, server=serve(monkeypatch, core_client))
         saved = tool_config()
-        with pytest.raises(ToolError, match="unset the env var"):
+        with pytest.raises(ToolError, match="Unset DISABLED_TOOLS"):
             await dev.ha_dev_manage_mcp_server(
                 action="set_tool", tool="ha_get_history", state="pinned"
             )
         assert tool_config() == saved
+
+    @pytest.mark.parametrize("change", [{"state": "pinned"}, {"llm_api": True}])
+    async def test_the_stored_state_of_another_env_pinned_tool_is_kept(
+        self,
+        core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+        change: dict[str, Any],
+    ) -> None:
+        """It applies again once the env var is gone."""
+        stored = {"ha_write_file": "disabled"}
+        (get_data_dir() / "tool_config.json").write_text(json.dumps({"tools": stored}))
+        monkeypatch.setenv("PINNED_TOOLS", "ha_write_file")
+        dev = DevTools(core_client, server=serve(monkeypatch, core_client))
+        await dev.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha_get_history", **change
+        )
+        assert tool_config()["tools"]["ha_write_file"] == "disabled"
 
     async def test_a_best_practices_tool_stays_on_in_strict_mode(
         self, served: DevTools
@@ -179,6 +211,69 @@ class TestToolState:
             )
         assert tool_config() == {}
 
+    @pytest.mark.parametrize("tool", ["ha_search", "ha_get_skill_guide"])
+    async def test_a_stored_disable_of_a_mandatory_tool_can_be_sent_back(
+        self, served: DevTools, tool: str
+    ) -> None:
+        """As on the settings page; the answer says the tool stays on."""
+        stored = {"tools": {tool: "disabled"}}
+        (get_data_dir() / "tool_config.json").write_text(json.dumps(stored))
+        result = await served.ha_dev_manage_mcp_server(
+            action="set_tool", tool=tool, state="disabled"
+        )
+        assert result["data"]["restart_required"] is False
+        assert any("remains enabled" in w for w in result["warnings"])
+
+        other = await served.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha_write_file", state="disabled"
+        )
+        assert "warnings" not in other
+        assert tool_config()["tools"] == {
+            tool: "disabled",
+            "ha_write_file": "disabled",
+        }
+
+    @pytest.mark.parametrize(
+        ("tool", "state"),
+        [
+            ("ha_write_file", "disabled"),
+            ("ha_write_file", "pinned"),
+            ("ha_config_get_automation", "enabled"),
+        ],
+    )
+    async def test_only_a_changed_state_needs_a_restart(
+        self, served: DevTools, tool: str, state: Any
+    ) -> None:
+        """ha_config_get_automation is pinned by default, so enabling it unpins it."""
+        answers = [
+            await served.ha_dev_manage_mcp_server(
+                action="set_tool", tool=tool, state=state
+            )
+            for _ in range(2)
+        ]
+        assert [a["data"]["restart_required"] for a in answers] == [True, False]
+
+    async def test_enabling_a_tool_that_is_on_needs_no_restart(
+        self, served: DevTools
+    ) -> None:
+        result = await served.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha_write_file", state="enabled"
+        )
+        assert result["data"]["restart_required"] is False
+
+    async def test_an_exposure_change_keeps_the_states_and_needs_no_restart(
+        self, served: DevTools
+    ) -> None:
+        await served.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha_write_file", state="disabled", llm_api=False
+        )
+        result = await served.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha_search", llm_api=True
+        )
+        assert result["data"]["restart_required"] is False
+        assert tool_config()["tools"] == {"ha_write_file": "disabled"}
+        assert tool_config()["llm_api"] == {"ha_write_file": False, "ha_search": True}
+
     async def test_llm_api_exposure_says_it_needs_the_embedded_server(
         self, served: DevTools
     ) -> None:
@@ -260,6 +355,8 @@ class TestSecurityGate:
             ("ha_call_service", [])
         ]
         assert any("enable_tool_security_policies" in w for w in result["warnings"])
+        assert result["data"]["restart_required"] is False
+        assert tool_config() == {}
 
     async def test_ungating_removes_the_rule(self, served: DevTools) -> None:
         await served.ha_dev_manage_mcp_server(
@@ -334,6 +431,14 @@ class TestSecurityGate:
             )
         assert policy_rules() == []
 
+    async def test_a_refused_gate_saves_no_state(self, served: DevTools) -> None:
+        (get_data_dir() / "tool_policy.json").write_text("{not json")
+        with pytest.raises(ToolError, match="json is invalid"):
+            await served.ha_dev_manage_mcp_server(
+                action="set_tool", tool="ha_write_file", state="disabled", gated=True
+            )
+        assert tool_config() == {}
+
     async def test_a_failed_gate_write_says_the_state_was_already_saved(
         self, served: DevTools, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -346,6 +451,12 @@ class TestSecurityGate:
                 action="set_tool", tool="ha_get_history", state="pinned", gated=True
             )
         assert tool_config()["tools"]["ha_get_history"] == "pinned"
+
+        with pytest.raises(ToolError, match="disk full") as gate_only:
+            await served.ha_dev_manage_mcp_server(
+                action="set_tool", tool="ha_get_history", gated=True
+            )
+        assert "already saved" not in str(gate_only.value)
 
 
 @pytest.mark.usefixtures("_policy_access_on")

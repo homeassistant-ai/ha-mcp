@@ -525,8 +525,7 @@ def _apply_backup_config_file(clean: dict[str, Any]) -> JSONResponse:
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
                 "Some fields are set via environment variable: "
-                f"{', '.join(row['env_var'] for row in rejected)}. "
-                "Unset them and reload.",
+                f"{', '.join(row['env_var'] for row in rejected)}.",
                 suggestions=["Unset the environment variable(s), then restart."],
                 context={"rejected": rejected},
             ),

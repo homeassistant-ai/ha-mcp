@@ -275,7 +275,7 @@ function renderFeatureFlags(flags) {
     control.className = 'feature-control';
     // Beta sub-flags are disabled at the input level when the master
     // is off, in addition to the .dimmed class on the row. Server-
-    // side rejection (409 in _save_feature_flags) is the
+    // side rejection (409 in apply_feature_flags) is the
     // authoritative guard; this is UX feedback.
     const lockedByMaster = isBetaSub && !masterOn;
     if (f.type === 'bool') {

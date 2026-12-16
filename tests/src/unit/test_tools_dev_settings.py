@@ -63,9 +63,12 @@ async def test_the_dev_tool_exists_only_once_dev_mode_is_switched_on(
     server = build_server(monkeypatch, core_client)
 
     async with Client(server.mcp) as session:
-        listed = {tool.name for tool in await session.list_tools()}
+        listed = {tool.name: tool for tool in await session.list_tools()}
 
     assert ("ha_dev_manage_mcp_server" in listed) is registered
+    if registered:
+        hints = listed["ha_dev_manage_mcp_server"].annotations
+        assert hints is not None and hints.openWorldHint is False
 
 
 class TestSettingsMatrix:
@@ -463,6 +466,27 @@ class TestAddonSettings:
         assert supervisor.info_refusal in str(refused.value)
         assert supervisor.saved == []
 
+    @pytest.mark.parametrize("action", ["list", "list_tools"])
+    async def test_a_list_says_when_the_saved_options_could_not_be_read(
+        self, served: DevTools, supervisor: Supervisor, action: Any
+    ) -> None:
+        supervisor.options = {"tool_search_max_results": 6}
+        answered = await served.ha_dev_manage_mcp_server(action=action)
+        assert "warnings" not in answered
+
+        supervisor.info_refusal = "the Supervisor is restarting"
+        stale = await served.ha_dev_manage_mcp_server(action=action)
+        (warning,) = stale["warnings"]
+        assert "from the last start" in warning
+        assert supervisor.info_refusal in warning
+        assert supervisor.info_refusal not in str(stale["data"])
+
+    @pytest.mark.parametrize("action", ["list", "list_tools"])
+    async def test_a_list_outside_the_app_warns_about_no_options(
+        self, served: DevTools, action: Any
+    ) -> None:
+        assert "warnings" not in await served.ha_dev_manage_mcp_server(action=action)
+
     async def test_reset_points_at_the_add_on_configuration(
         self, dev_tools: DevTools, supervisor: Supervisor
     ) -> None:
@@ -536,8 +560,7 @@ class TestSettingsTransfer:
         self, served: DevTools
     ) -> None:
         write_overrides({"redact_secrets": True})
-        exported = await served.ha_dev_manage_mcp_server(action="export_settings")
-        settings_file = exported["settings_file"]
+        settings_file = await _exported(served)
         assert settings_file["contains_credentials"] is False
         write_overrides({"redact_secrets": False})
 
@@ -545,7 +568,10 @@ class TestSettingsTransfer:
             action="import_settings", settings_file=settings_file
         )
 
-        assert result["success"] is True
+        assert result == {
+            "success": True,
+            "data": {"restart_required": True, "restart": "server", "skipped": []},
+        }
         assert stored_overrides() == {"redact_secrets": True}
 
     async def test_an_unusable_file_is_refused_as_invalid_configuration(
@@ -562,9 +588,7 @@ class TestSettingsTransfer:
         self, served: DevTools
     ) -> None:
         write_overrides({"custom_instructions": "set by a person"})
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["server_settings"]["features"] = {
             "custom_instructions": "from the file",
             "redact_secrets": True,
@@ -582,9 +606,7 @@ class TestSettingsTransfer:
     async def test_an_agent_import_of_a_policy_needs_policy_access(
         self, served: DevTools, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["server_settings"]["policy"] = {"wait_seconds": 12}
 
         with pytest.raises(ToolError, match="security-policy access is disabled"):
@@ -596,18 +618,14 @@ class TestSettingsTransfer:
         await served.ha_dev_manage_mcp_server(
             action="import_settings", settings_file=settings_file
         )
-        exported = await served.ha_dev_manage_mcp_server(action="export_settings")
-        assert (
-            exported["settings_file"]["server_settings"]["policy"]["wait_seconds"] == 12
-        )
+        exported = await _exported(served)
+        assert exported["server_settings"]["policy"]["wait_seconds"] == 12
 
     async def test_a_revocation_just_before_the_import_commits_holds(
         self, served: DevTools, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_overrides({"dev_tools_security_policy_access": True})
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["server_settings"]["policy"] = {"wait_seconds": 12}
         restore = transfer.restore_server_settings
 
@@ -630,9 +648,7 @@ class TestSettingsTransfer:
         monkeypatch.setenv("HAMCP_DEV_SECURITY_POLICY_ACCESS", "true")
         reset_global_settings()
         await make_file_service(hass, allowed="pyscript")
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["entries"]["tools"] = {
             "allowed_dirs": ["www"],
             "extra_yaml_keys": ["mqtt"],
@@ -679,8 +695,8 @@ class TestSettingsTransfer:
             release.set()
         await hass.async_block_till_done()
 
-        exported = await served.ha_dev_manage_mcp_server(action="export_settings")
-        assert exported["settings_file"]["entries"]["tools"] == {
+        exported = await _exported(served)
+        assert exported["entries"]["tools"] == {
             "allowed_dirs": ["www"],
             "extra_yaml_keys": ["mqtt"],
         }
@@ -696,9 +712,7 @@ class TestSettingsTransferInTheApp:
             "custom_instructions": "set by a person",
             "redact_secrets": False,
         }
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["server_settings"]["features"] = {
             "custom_instructions": "from the file",
             "redact_secrets": True,
@@ -716,9 +730,7 @@ class TestSettingsTransferInTheApp:
         self, supervisor: Supervisor, served: DevTools
     ) -> None:
         supervisor.options = {"redact_secrets": False}
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["server_settings"]["features"] = {"redact_secrets": True}
         supervisor.refusal = "expected a boolean for redact_secrets"
         with pytest.raises(ToolError, match=supervisor.refusal):
@@ -736,9 +748,7 @@ class TestSettingsTransferInTheApp:
         await served.ha_dev_manage_mcp_server(
             action="set_tool", tool="ha_restart", state="disabled"
         )
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["server_settings"]["features"] = {"redact_secrets": True}
         settings_file["server_settings"]["tools"] = {"tools": {}}
         supervisor.refusal = "expected a boolean for redact_secrets"
@@ -771,9 +781,7 @@ class TestSettingsTransferInTheApp:
         self, supervisor: Supervisor, served: DevTools
     ) -> None:
         supervisor.options = {"enable_tool_security_policies": True}
-        settings_file = (
-            await served.ha_dev_manage_mcp_server(action="export_settings")
-        )["settings_file"]
+        settings_file = await _exported(served)
         settings_file["server_settings"]["features"] = {
             "enable_tool_security_policies": False
         }
@@ -783,3 +791,9 @@ class TestSettingsTransferInTheApp:
                 action="import_settings", settings_file=settings_file
             )
         assert supervisor.saved == []
+
+
+async def _exported(dev_tools: DevTools) -> dict[str, Any]:
+    answer = await dev_tools.ha_dev_manage_mcp_server(action="export_settings")
+    settings_file: dict[str, Any] = answer["data"]["settings_file"]
+    return settings_file

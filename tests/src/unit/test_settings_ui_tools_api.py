@@ -131,16 +131,46 @@ class TestSaveValidation:
 
     async def test_the_save_answers_with_what_it_applied(self) -> None:
         response = await _save(
-            {"states": {"ha_get_state": "pinned", "ha_search": "disabled"}}
+            {"states": {"ha_get_state": "pinned", "ha_get_history": "disabled"}}
         )
 
         body = response.json()
         assert body["success"] is True
         assert body["mode"] == "file"
         assert body["restart_required"] is True
-        assert body["applied"] == {"ha_get_state": "pinned", "ha_search": "disabled"}
+        assert body["applied"] == {
+            "ha_get_state": "pinned",
+            "ha_get_history": "disabled",
+        }
         assert "disabled" not in body
         assert "pinned" not in body
+
+    async def test_a_save_replaces_the_stored_maps(self, tmp_path: Path) -> None:
+        stored = {"tools": {"ha_foo": "disabled"}, "llm_api": {"ha_foo": False}}
+        (tmp_path / "tool_config.json").write_text(json.dumps(stored))
+
+        await _save({"states": {}, "llm_api": {}})
+
+        assert _saved(tmp_path) == {"tools": {}, "llm_api": {}}
+
+    async def test_disabling_a_mandatory_tool_is_refused(self, tmp_path: Path) -> None:
+        """The next start would keep it on."""
+        response = await _save({"states": {"ha_search": "disabled"}})
+
+        assert response.status_code == 409
+        assert "ha_search" in response.text
+        assert not (tmp_path / "tool_config.json").exists()
+
+    async def test_an_already_saved_disable_of_a_mandatory_tool_can_be_sent_back(
+        self, tmp_path: Path
+    ) -> None:
+        """The page posts every state, so refusing it would block all saves."""
+        stored = {"tools": {"ha_search": "disabled"}}
+        (tmp_path / "tool_config.json").write_text(json.dumps(stored))
+
+        response = await _save({"states": stored["tools"]})
+
+        assert response.json()["restart_required"] is False
 
     async def test_an_llm_api_value_that_is_not_an_object_is_a_400(self) -> None:
         response = await _save({"states": {}, "llm_api": ["nope"]})
@@ -157,6 +187,8 @@ class TestEnvPinnedTools:
         with_env(
             monkeypatch, DISABLED_TOOLS="ha_pinned_off", PINNED_TOOLS="ha_pinned_on"
         )
+        stored = {"ha_pinned_off": "disabled", "ha_unrelated_tool": "disabled"}
+        (tmp_path / "tool_config.json").write_text(json.dumps({"tools": stored}))
 
         response = await _save(
             {
@@ -169,6 +201,7 @@ class TestEnvPinnedTools:
         )
 
         assert response.status_code == 200, response.json()
+        assert response.json()["restart_required"] is False
         assert _saved(tmp_path)["tools"] == {"ha_unrelated_tool": "disabled"}
 
     async def test_changing_an_env_pinned_state_is_refused(
@@ -289,6 +322,24 @@ class TestStrictModeKeepsTheSkillGuide:
 
         assert response.status_code == 409
         assert "ha_get_skill_guide" in response.text
+
+    async def test_unreadable_settings_keep_the_skill_guide_on(
+        self, strict: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        strict(False)
+
+        def unreadable() -> None:
+            raise RuntimeError("settings unavailable")
+
+        async with settings_http() as http:
+            monkeypatch.setattr(
+                "ha_mcp.settings_ui._handlers_server.load_settings", unreadable
+            )
+            response = await http.post(
+                TOOLS, json={"states": {"ha_get_skill_guide": "disabled"}}
+            )
+
+        assert response.status_code == 409
 
     async def test_strict_mode_saved_by_another_process_counts(
         self, strict: Any, tmp_path: Path

@@ -42,9 +42,9 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
     Re-keying can leave two rules on one tool, and both are kept on purpose:
     gating is additive — ANY matching rule requires approval — so dropping
     either would weaken the gate the user configured. In an allow list a rule
-    approves instead, so there it is narrowed to the actions the retired tool
-    had (``_renamed``). What the duplication does decide is
-    ``remember_minutes``, which the middleware reads off the FIRST matching
+    approves instead, so there a rule of a tool in ``RETIRED_ACTIONS`` is
+    narrowed to the actions that tool had (``_renamed``). What the duplication
+    does decide is ``remember_minutes``, which the middleware reads off the FIRST matching
     rule, so an inherited rule moves behind the rules that already name the
     current tool: the one authored against the tool as it is called today is
     the deliberate one.
@@ -81,10 +81,12 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
 
 
 def _renamed(rule: Rule, policy: Policy) -> Rule:
-    """``rule`` under its tool's current name, granting nothing it did not.
+    """``rule`` under its tool's current name.
 
-    On a folded tool it also matches calls other rules used to decide, so it
-    remembers an approval no longer than the strictest of them.
+    A rule of a tool in ``RETIRED_ACTIONS`` grants nothing it did not: in an
+    allow list it keeps to that tool's actions, and as it now also matches
+    calls other rules used to decide, it remembers an approval no longer than
+    the strictest of them. Any other rule only changes its name.
     """
     current = current_tool_name(rule.tool_name)
     update: dict[str, Any] = {"tool_name": current}

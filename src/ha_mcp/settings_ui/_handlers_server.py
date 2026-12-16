@@ -106,7 +106,7 @@ def _reject_strict_bps_without_skill_tool(
     considered: they can't be lifted from the Tools tab, and under strict
     mode they become the documented stays-on no-op via the same
     strip-and-warn. The other direction (disabling the tool while strict
-    mode is on) is rejected in _handlers_tools._save_tools.
+    mode is on) is rejected in _handlers_tools.apply_tool_config.
     """
     if (
         "enable_mandatory_bps" not in raw_flags
@@ -390,6 +390,7 @@ async def feature_flags_payload(
     """Return the saved feature-flag values + per-field origin + editable flag.
 
     The settings page's answer, which the developer tool returns as well.
+    ``warnings`` is there only when the app's saved options could not be read.
     """
     from ..config import (
         _FEATURE_FLAG_INT_BOUNDS,
@@ -403,7 +404,7 @@ async def feature_flags_payload(
     # latest SAVED value for any flag present in live_options — not just
     # origin=="addon" rows. Only origin=="env" stays pinned, and
     # live_options is {} outside add-on mode so this is a no-op standalone.
-    live_options = await _supervisor._live_addon_options(server)
+    live_options, warnings = await _supervisor._live_addon_options(server)
     flags: dict[str, Any] = {}
     for field_name, env_name, ftype in offered_feature_flags():
         origin = get_feature_flag_origin(env_name)
@@ -429,21 +430,26 @@ async def feature_flags_payload(
         # Drives addon-aware locked-banner copy in the JS —
         # "unset env var" is misleading where HA Supervisor owns the env.
         "is_addon": is_running_in_addon(),
+        **({"warnings": warnings} if warnings else {}),
     }
 
 
-async def saved_settings(server: HomeAssistantSmartMCPServer | None) -> Settings:
+async def saved_settings(
+    server: HomeAssistantSmartMCPServer | None,
+) -> tuple[Settings, list[str]]:
     """The settings with every feature flag as saved, which the next start reads.
 
     In the app a saved option reaches the running settings only then, and in
     stdio mode the settings page is a process of its own, so neither process has
-    the other's saves in its running settings. Where the Supervisor does not
-    answer, the app's options are the ones this process started with.
+    the other's saves in its running settings. Where the Supervisor's answer
+    cannot be read, the app's options are the ones this process started with,
+    and the returned warnings say so.
     """
-    flags = (await feature_flags_payload(server))["flags"]
-    return load_settings().model_copy(
-        update={name: row["value"] for name, row in flags.items()}
+    payload = await feature_flags_payload(server)
+    settings = load_settings().model_copy(
+        update={name: row["value"] for name, row in payload["flags"].items()}
     )
+    return settings, payload.get("warnings", [])
 
 
 def _coerce_flag_value(
@@ -784,7 +790,8 @@ async def apply_feature_flags(
     if err is not None:
         return err
 
-    merged = (await saved_settings(server)).model_copy(update=new_overrides)
+    saved, _ = await saved_settings(server)
+    merged = saved.model_copy(update=new_overrides)
 
     # Master beta-gate + strict-mandatory-BPS parent/child gates. Applied
     # in BOTH standalone and addon mode. See _reject_child_flags_without_parent.

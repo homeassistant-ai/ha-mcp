@@ -19,9 +19,10 @@ which for a disabled write tool means silently re-enabling it.
 A consolidation adds two wrinkles a plain rename does not have. Two retired
 names can now carry different stored states for one current tool, so the
 readers pick the more restrictive one (``rename_retired_keys``'s ``prefer``).
-A permission must not grow with the fold either: an allow-list rule covers only
-the actions its tool had (``RETIRED_ACTIONS``), and an LLM API opt-in holds only
-when every folded name has it.
+A permission must not grow with the fold either: an allow-list rule of a tool
+in ``RETIRED_ACTIONS`` (the blueprint and developer tools) covers only the
+actions that tool had, and an LLM API opt-in holds only when every folded name
+has it. A rule for ``ha_get_entity_exposure`` moves to ``ha_get_entity`` as it is.
 And a call on a retired name carries the old signature, which
 ``adapt_retired_arguments`` maps onto the current tool's: the blueprint
 tools' missing ``action``, the exposure tool's ``assistant``. Where the

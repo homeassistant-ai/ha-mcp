@@ -20,7 +20,6 @@ from ha_mcp.config_overrides import (
     _BETA_GATE_LOGGED as _BETA_GATE_LOGGED,
     _apply_advanced_overrides as _apply_advanced_overrides,
     _apply_feature_flag_overrides as _apply_feature_flag_overrides,
-    _coerce_advanced_override_value as _coerce_advanced_override_value,
     _read_feature_flag_override_file as _read_feature_flag_override_file,
     get_feature_flag_origin as get_feature_flag_origin,
 )
@@ -65,7 +64,6 @@ __all__ = [
     "BackupOverrideField",
     "FeatureFlagField",
     "Settings",
-    "_coerce_advanced_override_value",
     "_read_feature_flag_override_file",
     "_settings",
     "get_backup_setting_origin",
@@ -268,6 +266,8 @@ def load_settings() -> Settings:
 
     For showing and checking saved values: several of them apply only at the
     next start, so they must not reach the readers of ``get_global_settings``.
+    In the app (add-on), its options are the ones from the last start;
+    ``settings_ui._handlers_server.saved_settings`` adds the saved feature flags.
     """
     if is_embedded() or is_embedded_mode():
         # Core may import us before registering its connection. Use the

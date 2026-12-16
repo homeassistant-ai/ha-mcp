@@ -6,6 +6,7 @@ guards every one of those writes. The dev tools run on the real server
 (``_tools_dev_core.serve``), whose queue exists when policies were on at start.
 """
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,7 +14,7 @@ import pytest
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import get_global_settings, reset_global_settings
+from ha_mcp.config import Settings, get_global_settings, reset_global_settings
 from ha_mcp.policy.persistence import POLICY_FILENAME
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.tools.tools_dev import DevTools
@@ -413,6 +414,17 @@ class TestPolicyAccessGuard:
         the guard must read the file anyway."""
         assert get_global_settings().dev_tools_security_policy_access is False
         write_overrides({"dev_tools_security_policy_access": True})
+        assert await policy_access(dev_tools) is True
+
+    async def test_access_granted_in_the_env_file_is_listed_and_granted(
+        self, dev_tools: DevTools, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The settings page reads .env at every request, so the guard does too."""
+        env_file = tmp_path / ".env"
+        env_file.write_text(f"{POLICY_ACCESS_FLAG}=true\n")
+        monkeypatch.setitem(Settings.model_config, "env_file", str(env_file))
+        rows = await settings_rows(dev_tools)
+        assert rows["dev_tools_security_policy_access"]["value"] is True
         assert await policy_access(dev_tools) is True
 
     async def test_access_revoked_in_the_web_ui_applies_without_a_restart(
