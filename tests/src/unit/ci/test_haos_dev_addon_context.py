@@ -162,6 +162,7 @@ def test_an_embedded_run_follows_the_documented_ref_after_boot(
     monkeypatch.setenv("DEVENV_TARGETS", str(tmp_path / "targets.json"))
     holder: Any = _load_dev_env_holder(monkeypatch)
     monkeypatch.setattr(holder.Instance, "wait_server", lambda self: None)
+    monkeypatch.setattr(holder.Instance, "in_config", lambda self, script: "initial")
     monkeypatch.setattr(
         holder, "time", types.SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None)
     )
@@ -266,7 +267,7 @@ def test_a_failed_switch_reinstalls_the_previous_bundle_only_if_replaced(
         if deployed[-1] == "broken":
             raise RuntimeError("webhook did not answer")
 
-    monkeypatch.setattr(inst, "in_config", in_config, raising=False)
+    monkeypatch.setattr(inst, "in_config", in_config)
     monkeypatch.setattr(inst, "update_component", deploy)
     monkeypatch.setattr(inst, "wait_server", lambda: None)
     monkeypatch.setattr(inst, "ha_log", lambda level, message: messages.append(message))

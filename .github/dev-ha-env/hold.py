@@ -171,7 +171,7 @@ class Instance:
             )
         self.headers = {"Authorization": f"Bearer {env['token']}"}
         self.server: subprocess.Popen | None = None
-        self.active_component: str | None = None
+        self.active_component: tuple[str, list[str]] | None = None
 
     @property
     def standalone(self) -> bool:
@@ -253,9 +253,13 @@ class Instance:
         git("checkout", "--quiet", "--force", "--detach", sha)
         git("submodule", "update", "--quiet", "--init", "--recursive")
         if self.embedded:
-            # A failed fetch or build changed only the runner's checkout.
-            # Restoring it must not restart a still-working Home Assistant.
-            if self.active_component == sha:
+            # The Marketplace can replace the component between pushes. Reuse
+            # the running Core only if its installed files still match.
+            if (
+                self.active_component is not None
+                and self.active_component[0] == sha
+                and self.active_component == self.deployment(sha)
+            ):
                 self.wait_server()
                 return
             subprocess.run(
@@ -271,7 +275,7 @@ class Instance:
             )
             self.active_component = None
             self.update_component()
-            self.active_component = sha
+            self.active_component = self.deployment(sha)
             return
         subprocess.run(["uv", "sync", "--all-extras", "--dev"], cwd=SRC, check=True)
         self.start_server()
@@ -294,26 +298,42 @@ class Instance:
             # Core may be restarting; the STATUS line still records it.
             log(ha_log_failed=f"{type(err).__name__}: {err}")
 
-    def replace_component(self) -> None:
-        """Stage the whole component before replacing it. An overlay leaves old wheels."""
-        data = tar_dir(SRC / COMPONENT, COMPONENT.name)
+    def in_config(self, script: str, data: bytes = b"") -> str:
+        """Run a deployment command in Home Assistant's config directory."""
         root = "/data/homeassistant" if self.haos else "/config"
-        install = (
-            f"cd {root} && mkdir -p custom_components && "
-            'stage=$(mktemp -d .ha-mcp-XXXXXX) && tar -x -C "$stage" && '
-            f'rm -rf {COMPONENT} && mv "$stage/{COMPONENT.name}" {COMPONENT} && '
-            'rmdir "$stage"'
-        )
         container = (
             "hassio_supervisor"
             if self.haos
             else self.env["container"].get_wrapped_container().id
         )
-        command = ["docker", "exec", "-i", container, "sh", "-c", install]
+        script = f"cd {root} && {script}"
+        command = ["docker", "exec", "-i", container, "sh", "-c", script]
         if self.haos:
-            haos_shell(shlex.join(command), data)
-        else:
-            subprocess.run(command, input=data, check=True, timeout=300)
+            return haos_shell(shlex.join(command), data)
+        return subprocess.check_output(command, input=data, timeout=300).decode()
+
+    def deployment(self, sha: str) -> tuple[str, list[str]] | None:
+        """Identify a deployment including component-only changes outside the wheel."""
+        try:
+            files = self.in_config(
+                f"cd {COMPONENT} && find . -type f ! -path '*/__pycache__/*' "
+                "-exec sha256sum {} +"
+            )
+        except (subprocess.SubprocessError, RuntimeError, OSError) as err:
+            # Without a verified copy we must reinstall on rollback.
+            log(component_check_failed=f"{type(err).__name__}: {err}")
+            return None
+        return (sha, sorted(files.splitlines())) if files else None
+
+    def replace_component(self) -> None:
+        """Stage the whole component before replacing it. An overlay leaves old wheels."""
+        self.in_config(
+            "mkdir -p custom_components && "
+            'stage=$(mktemp -d .ha-mcp-XXXXXX) && tar -x -C "$stage" && '
+            f'rm -rf {COMPONENT} && mv "$stage/{COMPONENT.name}" {COMPONENT} && '
+            'rmdir "$stage"',
+            tar_dir(SRC / COMPONENT, COMPONENT.name),
+        )
 
     def update_component(self) -> None:
         """Restart Core on the replacement and wait for the server to answer."""
@@ -465,7 +485,7 @@ def test_hold_dev_ha_env(ha_container_with_fresh_config: dict[str, Any]) -> None
             apply_stale_component(inst, sha)
         inst.wait_server()
         if inst.embedded:
-            inst.active_component = sha
+            inst.active_component = inst.deployment(sha)
         log(sha=sha, backend=inst.backend, ready=True)
     except Exception as err:  # noqa: BLE001
         # Keep the instance available for a switch to a working build.
