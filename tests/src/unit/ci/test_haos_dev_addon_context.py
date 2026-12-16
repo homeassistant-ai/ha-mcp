@@ -12,17 +12,16 @@ import asyncio
 import importlib
 import json
 import os
+import socket
 import subprocess
 import types
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 from homeassistant.components import auth, websocket_api
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
-from websockets.exceptions import InvalidMessage
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from tests.src import haos_runtime
@@ -284,9 +283,18 @@ async def test_haos_recovers_the_component_when_core_cannot_answer(
 ) -> None:
     """An unreachable Core must not prevent restoring the working files."""
     holder, inst = haos_holder
+    # Core's WebSocket refuses; its REST API answers once the restart is done.
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+    inst.env["base_url"] = f"http://127.0.0.1:{port}"
+    clock = [0.0]
     monkeypatch.setattr(
-        "haos_runtime._connect_home_assistant_ws",
-        Mock(side_effect=InvalidMessage("did not receive a valid HTTP response")),
+        "haos_runtime.time",
+        types.SimpleNamespace(
+            monotonic=lambda: clock[0],
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+        ),
     )
     events: list[str] = []
     finished = iter([False, True])
