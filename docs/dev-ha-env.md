@@ -132,9 +132,10 @@ Run it **from your fork only**. The job refuses to run in
 
    Read the outcome with
    `ha_get_logs(source="error_log", search="dev-ha-env")`. A successful
-   switch names the running commit. If a switch fails, the runner tries
-   the previous commit and logs whether it recovered. A failed embedded
-   startup can take five minutes to time out before recovery starts.
+   switch names the running commit. If an embedded build fails before
+   installation, Core stays up. If the new server fails to start, the
+   runner tries the previous commit and logs whether it recovered. A failed
+   embedded startup can take five minutes to time out before recovery starts.
    The runner tries each new ref value once. Push a different commit to
    try again, including the starting commit to go back. If the server is
    unavailable, the job log's `STATUS` lines show the switch and any errors.

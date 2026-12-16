@@ -171,6 +171,7 @@ class Instance:
             )
         self.headers = {"Authorization": f"Bearer {env['token']}"}
         self.server: subprocess.Popen | None = None
+        self.active_component: str | None = None
 
     @property
     def standalone(self) -> bool:
@@ -252,6 +253,11 @@ class Instance:
         git("checkout", "--quiet", "--force", "--detach", sha)
         git("submodule", "update", "--quiet", "--init", "--recursive")
         if self.embedded:
+            # A failed fetch or build changed only the runner's checkout.
+            # Restoring it must not restart a still-working Home Assistant.
+            if self.active_component == sha:
+                self.wait_server()
+                return
             subprocess.run(
                 [
                     sys.executable,
@@ -263,7 +269,9 @@ class Instance:
                 cwd=SRC,
                 check=True,
             )
+            self.active_component = None
             self.update_component()
+            self.active_component = sha
             return
         subprocess.run(["uv", "sync", "--all-extras", "--dev"], cwd=SRC, check=True)
         self.start_server()
@@ -456,6 +464,8 @@ def test_hold_dev_ha_env(ha_container_with_fresh_config: dict[str, Any]) -> None
         if inst.haos and os.environ.get("DEVENV_COMPONENT_STALE") == "1":
             apply_stale_component(inst, sha)
         inst.wait_server()
+        if inst.embedded:
+            inst.active_component = sha
         log(sha=sha, backend=inst.backend, ready=True)
     except Exception as err:  # noqa: BLE001
         # Keep the instance available for a switch to a working build.
