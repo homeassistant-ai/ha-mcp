@@ -248,7 +248,9 @@ async def test_loaded_zha_keeps_cores_refusal_and_the_entry(
     """A missing command on a loaded entry is a real failure."""
     entry = await set_up_zha(hass, zigbee_network())
     remove_commands(hass, "zha/devices")
-    refusal = await component_core_client.send_websocket_message({"type": "zha/devices"})
+    refusal = await component_core_client.send_websocket_message(
+        {"type": "zha/devices"}
+    )
 
     zha = await _section(component_core_client, "zha_network")
 

@@ -33,7 +33,7 @@ from .integration_schema import (
     withhold_component_options,
 )
 from .integration_ws_commands import list_ws_commands, send_integration_command
-from .no_component import taking_no_component_path
+from .no_component import no_component_only
 from .tool_hints import write_hints
 from .util_helpers import router_without_credentials
 
@@ -61,24 +61,21 @@ class RadioEntries(NamedTuple):
 
     rows: list[dict[str, Any]]
     warnings: list[str]
-    loaded: bool | None = None
+    loaded: bool | None
 
 
 async def radio_entries(
     client: Any, domain: str, *, first_enabled: bool = False
-) -> RadioEntries:
-    """Read the same Core rows for the radio listing and network health.
+) -> RadioEntries | None:
+    """Share the component's Core entry read across radio listing and health.
 
-    The component can select the first enabled entry and check its load
-    state in Core. The public command can filter only by domain.
+    Without a component each caller keeps its original WebSocket read.
     """
     read = await fetch_config_entries(
         client, domain=domain, first_enabled=first_enabled
     )
     if read is None:
-        taking_no_component_path("radio_entries")
-        rows = await _ws_read(client, {"type": "config_entries/get", "domain": domain})
-        return RadioEntries(list(rows or []), [])
+        return None
 
     warnings = []
     if read.secret_scrub_degraded and read.rows:
@@ -88,6 +85,13 @@ async def radio_entries(
         if withheld:
             warnings.append(options_withheld_warning(entry_count(withheld)))
     return RadioEntries(read.rows, warnings, read.loaded)
+
+
+@no_component_only
+async def _public_entries(client: Any, domain: str) -> list[dict[str, Any]]:
+    """The listing's domain-scoped WebSocket read without the component."""
+    rows = await _ws_read(client, {"type": "config_entries/get", "domain": domain})
+    return list(rows or [])
 
 
 class RadioTools:
@@ -109,9 +113,12 @@ class RadioTools:
         services = await _ws_read(self._client, {"type": "get_services"}) or {}
         for domain in _RADIO_DOMAINS[radio]:
             entries = await radio_entries(self._client, domain)
-            out["entries"][domain] = entries.rows
-            if entries.warnings:
-                out.setdefault("warnings", []).extend(entries.warnings)
+            if entries is None:
+                out["entries"][domain] = await _public_entries(self._client, domain)
+            else:
+                out["entries"][domain] = entries.rows
+                if entries.warnings:
+                    out.setdefault("warnings", []).extend(entries.warnings)
             if domain in services:
                 out["services"][domain] = services[domain]
             listing = await list_ws_commands(self._client, domain)

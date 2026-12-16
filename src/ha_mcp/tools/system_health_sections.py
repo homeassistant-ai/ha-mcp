@@ -357,27 +357,6 @@ async def read_supervisor(client: Any) -> dict[str, Any]:
     return section
 
 
-def _panel_entry(
-    rows: list[dict[str, Any]], domain: str
-) -> tuple[dict[str, Any] | None, bool]:
-    """The panel's gate on public ``config_entries/get`` rows.
-
-    That command filters by domain only. The first enabled, non-ignored
-    entry determines whether the panel can query the network.
-    """
-    entry = next(
-        (
-            row
-            for row in rows
-            if row.get("domain") == domain
-            and row.get("disabled_by") is None
-            and row.get("source") != "ignore"
-        ),
-        None,
-    )
-    return entry, entry is not None and entry.get("state") == "loaded"
-
-
 async def read_matter_network(ws_client: Any) -> dict[str, Any]:
     """What the Matter panel reads: Core's Matter config entry and its
     ``matter/network_topology``, each as Core serves it.
@@ -395,11 +374,20 @@ async def read_matter_network(ws_client: Any) -> dict[str, Any]:
         reraise_if_fatal(exc)
         logger.warning("Failed to fetch Matter network data: %s", exc)
         return {"error": f"Matter integration not available or error: {exc}"}
-    entry, loaded = _panel_entry(entries.get("result") or [], "matter")
+    entry = next(
+        (
+            e
+            for e in entries.get("result") or []
+            if e.get("domain") == "matter"
+            and e.get("disabled_by") is None
+            and e.get("source") != "ignore"
+        ),
+        None,
+    )
     if entry is None:
         return {"error": "No enabled Matter config entry found"}
     section: dict[str, Any] = {"config_entry": entry}
-    if not loaded:
+    if entry.get("state") != "loaded":
         return section
     try:
         reply = await ws_client.send_command("matter/network_topology")
@@ -423,23 +411,20 @@ async def read_matter_network(ws_client: Any) -> dict[str, Any]:
 
 async def read_zha_network(
     client: Any, ws_client: Any, *, full: bool
-) -> dict[str, Any]:
-    """Read ZHA devices only while the entry the ZHA panel uses is loaded."""
+) -> dict[str, Any] | None:
+    """Read the ZHA panel's entry and devices. None keeps the direct read."""
     section: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
     try:
         radio = await radio_entries(client, "zha", first_enabled=True)
+        if radio is None:
+            return None
         if radio.warnings:
             section["_warnings"] = radio.warnings
-        if radio.loaded is None:
-            entry, loaded = _panel_entry(radio.rows, "zha")
-        else:
-            entry = next(iter(radio.rows), None)
-            loaded = radio.loaded
-        if entry is None:
+        if not radio.rows:
             section["error"] = "No enabled ZHA config entry found"
             return section
-        section["config_entry"] = entry
-        if not loaded:
+        section["config_entry"] = radio.rows[0]
+        if not radio.loaded:
             return section
 
         reply = await ws_client.send_command("zha/devices")

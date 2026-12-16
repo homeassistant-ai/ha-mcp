@@ -43,6 +43,7 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .no_component import no_component_only
 from .system_health_entries import add_config_entry_health, add_config_flows
 from .system_health_sections import (
     add_database_usage,
@@ -472,10 +473,11 @@ class SystemTools:
                     "Comma-separated extra sections: 'repairs' (Repair items with "
                     "the title, description and data the Repairs page shows, "
                     "active only unless include_dismissed_repairs=True); "
-                    "'zha_network' (the first enabled ZHA entry and, when loaded, "
-                    "up to 50 devices with scalar fields including LQI and RSSI), "
-                    "'zha_network_full' (same entry with up to 25 complete device "
-                    "records), 'zwave_network' (Z-Wave JS driver "
+                    "'zha_network' (up to 50 devices with LQI and RSSI), "
+                    "'zha_network_full' (up to 25 complete device records). "
+                    "With ha_mcp_tools, both show the first enabled, non-ignored "
+                    "ZHA entry and read devices only when it is loaded. "
+                    "'zwave_network' (Z-Wave JS driver "
                     "connection, controller and node status); "
                     "'thread_network' (the Thread datasets Home Assistant knows, "
                     "and its OTBR border routers; no network keys); "
@@ -603,15 +605,8 @@ class SystemTools:
             # Warn about unrecognized include values
             warn_unknown_includes(result, includes)
 
-            # Fetch optional sections concurrently. The ws_client serialises
-            # outgoing writes via its internal `_send_lock`, but per-message
-            # futures keyed by message_id let response waits overlap — so this
-            # gives request pipelining instead of head-of-line blocking.
-            #
-            # Each ``_fetch_*`` helper already returns an embeddable sub-dict
-            # with an ``error`` field on backend failure (it never raises);
-            # ``return_exceptions=True`` is belt-and-suspenders against a future
-            # helper edit that lets an exception escape.
+            # The WebSocket serializes sends but can wait for each section's
+            # reply concurrently by message ID.
             zha_full = "zha_network_full" in includes
             zha_summary = "zha_network" in includes
             want_repairs = "repairs" in includes
@@ -724,12 +719,7 @@ class SystemTools:
                 )
             )
         if want_zha:
-            sections.append(
-                (
-                    "zha_network",
-                    read_zha_network(self._client, ws_client, full=zha_full),
-                )
-            )
+            sections.append(("zha_network", self._zha_health(ws_client, full=zha_full)))
         if want_zwave:
             sections.append(
                 (
@@ -773,18 +763,8 @@ class SystemTools:
         gathered = await asyncio.gather(
             *[coro for _, coro in sections], return_exceptions=True
         )
-        # Pre-pass: re-raise anything that must unwind the request
-        # rather than land as an embedded section error. ``gather``
-        # with ``return_exceptions=True`` returns ``CancelledError``
-        # (and any other ``BaseException``) as a result element
-        # instead of propagating, and a ``ToolError`` raised from
-        # inside a helper would otherwise be silently demoted to
-        # ``{"error": "ToolError: …"}`` and break the MCP
-        # ``isError=true`` contract for the whole tool.
-        # ``reraise_if_fatal`` encapsulates the policy (cancellation,
-        # interpreter-exit, ``ToolError``, and the codebase's transport
-        # ``HomeAssistantConnectionError``) — the single source of
-        # truth shared with each section helper's ``except`` chain.
+        # gather returns cancellations and ToolError as values. Propagate
+        # fatal errors before attributing recoverable failures to sections.
         for section_result in gathered:
             if isinstance(section_result, BaseException):
                 reraise_if_fatal(section_result)
@@ -1002,6 +982,59 @@ class SystemTools:
             logger.warning("Failed to fetch repairs: %s", e)
             repairs["error"] = f"Repairs data not available: {e}"
         return repairs
+
+    async def _zha_health(self, ws_client: Any, *, full: bool) -> dict[str, Any]:
+        section = await read_zha_network(self._client, ws_client, full=full)
+        if section is not None:
+            return section
+        return await self._fetch_zha_network(ws_client, full=full)
+
+    @staticmethod
+    @no_component_only
+    async def _fetch_zha_network(ws_client: Any, *, full: bool) -> dict[str, Any]:
+        """Fetch ZHA Zigbee network device data."""
+        ZHA_SUMMARY_LIMIT = 50
+        ZHA_FULL_LIMIT = 25
+        zha_network: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
+        try:
+            zha_result = await ws_client.send_command("zha/devices")
+            if zha_result.get("success"):
+                raw_devices = zha_result.get("result", [])
+                total = len(raw_devices)
+                device_limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
+                truncated = total > device_limit
+                capped_devices = raw_devices[:device_limit]
+                if full:
+                    zha_devices = capped_devices
+                else:
+                    zha_devices = [
+                        {
+                            "ieee": d.get("ieee"),
+                            "name": d.get("user_given_name") or d.get("name"),
+                            "manufacturer": d.get("manufacturer"),
+                            "model": d.get("model"),
+                            "lqi": d.get("lqi"),
+                            "rssi": d.get("rssi"),
+                            "available": d.get("available"),
+                        }
+                        for d in capped_devices
+                    ]
+                zha_network = {
+                    "devices": zha_devices,
+                    "count": len(zha_devices),
+                    "total_count": total,
+                }
+                if truncated:
+                    zha_network["truncated"] = True
+                    zha_network["hint"] = (
+                        f"Showing {device_limit} of {total} devices. "
+                        "Use ha_get_device(integration='zha') for full device list."
+                    )
+        except Exception as e:  # noqa: BLE001
+            reraise_if_fatal(e)
+            logger.warning("Failed to fetch ZHA network data: %s", e)
+            zha_network["error"] = f"ZHA integration not available or error: {e}"
+        return zha_network
 
     @staticmethod
     async def _fetch_zwave_network(
