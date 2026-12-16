@@ -276,6 +276,9 @@ async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
     assert supervisor_requests(aioclient_mock) == [("get", "/jobs/info")]
 
 
+# The holder's long-lived token defers saving its usage for a minute. Core
+# flushes it on stop only after loading the auth store, which the test hass skips.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_haos_recovers_the_component_when_core_cannot_answer(
     haos_holder: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
