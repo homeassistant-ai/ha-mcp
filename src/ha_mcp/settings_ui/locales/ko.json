@@ -642,10 +642,6 @@
     "Zones": "구역"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "일괄 제어",
-      "description": "명시적 작업 또는 하나의 결정론적 구조적 일괄 작업을 관리합니다."
-    },
     "ha_call_event": {
       "title": "이벤트 호출",
       "description": "Home Assistant 이벤트 버스에서 사용자 지정 이벤트를 실행합니다."

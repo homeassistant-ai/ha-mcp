@@ -611,10 +611,6 @@
     "policies.operations.clear_pin": "PIN-kód eltávolítása"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Tömeges vezérlés",
-      "description": "Explicit műveletek vagy egy determinisztikus strukturális tömeges művelet kezelése."
-    },
     "ha_call_event": {
       "title": "Esemény hívása",
       "description": "Egyéni esemény végrehajtása a Home Assistant eseménybuszán."

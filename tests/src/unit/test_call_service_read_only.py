@@ -64,6 +64,7 @@ def assert_core_untouched(hass: HomeAssistant, calls: list[Event]) -> None:
             "data": {"domain": "sun", "issue_id": "test", "ignore": True},
         },
         {"ws_command": "repairs/list_issues"},
+        {"operations": [{"entity_id": "light.kitchen", "action": "off"}]},
         {},
     ],
 )

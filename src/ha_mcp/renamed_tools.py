@@ -50,6 +50,14 @@ RENAMED_TOOLS: dict[str, str] = {
     # State stored for the old tool follows it unless ha_get_entity has its
     # own, so a disabled ha_get_entity_exposure disables ha_get_entity.
     "ha_get_entity_exposure": "ha_get_entity",
+    # #2632: folded into ha_call_service, which takes the same ``operations``
+    # rows. Not a plain rename: the retired ``selector``/``action`` mode and its
+    # ``dry_run`` are gone, and a call that sends them gets the merged tool's
+    # unknown-parameter refusal, not an adapted call. Resolving it here still
+    # matters for stored state: a policy rule, a pin or a disabled entry set on
+    # the old name must keep applying instead of silently falling back to the
+    # default (for a disable, that would re-enable a write tool).
+    "ha_bulk_control": "ha_call_service",
 }
 
 # Current tool name -> retired parameter name -> the name that serves it today.

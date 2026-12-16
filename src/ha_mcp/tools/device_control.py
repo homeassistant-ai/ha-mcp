@@ -510,7 +510,7 @@ class DeviceControlTools:
                     suggestions=[
                         "Operation may have been cleaned up after completion",
                         "Check operation ID spelling",
-                        "Use ha_bulk_control to start a new operation",
+                        "Use ha_call_service to start a new operation",
                     ],
                     context={"operation_id": operation_id},
                 )
@@ -536,7 +536,7 @@ class DeviceControlTools:
                             suggestions=[
                                 "Operation may have completed and been purged before "
                                 + "verification finished",
-                                "Use ha_bulk_control to start a new operation",
+                                "Use ha_call_service to start a new operation",
                             ],
                             context={"operation_id": operation_id},
                         )
@@ -1565,7 +1565,7 @@ class DeviceControlTools:
                     ErrorCode.VALIDATION_MISSING_PARAMETER,
                     "No operation IDs provided",
                     suggestions=[
-                        "Provide the operation_ids that ha_bulk_control returned"
+                        "Provide the operation_ids that ha_call_service returned"
                     ],
                 )
             )

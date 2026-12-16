@@ -23,16 +23,16 @@ def normalize_stringified_containers(value: Any) -> Any:
     Some MCP client stacks (Claude Desktop stdio among them — see
     ``tools/coercion.py``'s ``JSON_STRING_COERCION``) pass model-emitted
     stringified objects through unrepaired, e.g. sending
-    ``{"selector": "{\\"domain\\": \\"light\\"}"}`` instead of a nested
+    ``{"target": "{\\"area_id\\": \\"kitchen\\"}"}`` instead of a nested
     object. Pydantic's ``JSON_STRING_COERCION`` ``BeforeValidator`` repairs
     this, but only when the tool's own parameter validation runs — INSIDE
     ``call_next``, after policy evaluation. ``iter_path_values`` only
     descends into ``dict``/``list``, so a still-stringified value makes a
-    predicate targeting a nested field (``args.selector.domain``,
+    predicate targeting a nested field (``args.target.area_id``,
     ``args.operations.*.entity_id``) silently yield nothing: no rule
-    matches, and — for ``ha_bulk_control`` — ``args.get("selector")`` still
-    sees a truthy string, so the selector fail-safe's own dynamic-call
-    detection still fires, but nothing inside it can be inspected either.
+    matches, and — for ``ha_call_service`` — ``args.get("target")`` is a
+    string, which ``has_dynamic_selector_targets`` reads as a static call,
+    so the fail-safe cannot see inside it either.
     Applying the same repair here, once, before evaluation and hashing,
     closes that gap for both plain predicate rules and the fail-safe, and
     makes ``compute_args_hash`` key on the same logical value regardless of
@@ -52,7 +52,7 @@ def normalize_stringified_containers(value: Any) -> Any:
     malformed-JSON case, this is deliberately NOT swallowed: silently
     returning the unrepaired value would let this security gate evaluate
     (and hash) unnormalized args and, for a rule scoped to a nested
-    selector-inspectable field, silently ALLOW a call that should have
+    target-inspectable field, silently ALLOW a call that should have
     required approval -- the identical "fail open on a degraded gate"
     mistake ``PolicyMiddleware.on_call_tool`` already refuses to make for
     a corrupt policy file. The caller (``on_call_tool``) is responsible
@@ -81,16 +81,29 @@ def _normalize_stringified_containers(value: Any) -> Any:
     return value
 
 
+TARGET_SCOPE_MEMBERS = ("area_id", "floor_id", "device_id", "label_id")
+"""``target`` members Core expands inside the tool, after this gate has run."""
+
+
 def has_dynamic_selector_targets(name: str, args: dict[str, Any]) -> bool:
     """Return whether identical arguments can resolve to different targets later.
 
-    Single source of truth for the ``ha_bulk_control`` selector-mode predicate:
-    both ``PolicyMiddleware`` (approval-sharing/remembering gates) and
-    ``evaluate()`` below (the operations fail-safe) must agree on exactly
-    which calls are "dynamic", or a future rename/extension of this check in
-    one place silently stops applying to the other.
+    Single source of truth for the "resolves later" predicate: both
+    ``PolicyMiddleware`` (approval-sharing/remembering gates) and
+    ``evaluate()`` below (the target fail-safe) must agree on exactly which
+    calls are "dynamic", or a future rename/extension of this check in one
+    place silently stops applying to the other.
+
+    A ``ha_call_service`` ``target`` that names an area, floor, device or label
+    is expanded to its entities by Core inside the tool. A ``target`` that only
+    names entities is exactly what the caller wrote, so it stays static.
     """
-    return name == "ha_bulk_control" and args.get("selector") is not None
+    if name != "ha_call_service":
+        return False
+    target = args.get("target")
+    return isinstance(target, dict) and any(
+        target.get(member) for member in TARGET_SCOPE_MEMBERS
+    )
 
 
 def has_unresolved_scene_members(name: str, args: dict[str, Any]) -> bool:
@@ -438,13 +451,14 @@ def find_matching_rule(
 def _retired_argument(
     rule: Rule, tool_name: str, declared: Collection[str]
 ) -> str | None:
-    """The argument a rule scoped to ``tool_name`` reads but the tool does not declare.
+    """The argument a rule written for ``tool_name`` reads, which it does not declare.
 
     Such a rule was written for a parameter the tool has since dropped or
     renamed, and can never match again. Under a require-approval list it gates
     every call instead (fail closed), and when no other rule matches the
-    approval names it, so the operator learns the rule needs rewriting. A ``*`` rule and a path starting
-    at a wildcard or at ``args`` itself name no argument of one tool.
+    approval names it, so the operator learns the rule needs rewriting. A ``*``
+    rule and a path starting at a wildcard or at ``args`` itself name no
+    argument of one tool.
     """
     if rule.tool_name != tool_name:
         return None
@@ -455,29 +469,34 @@ def _retired_argument(
     return None
 
 
-def _predicate_reaches_operations(path: str) -> bool:
-    """Whether ``path`` can walk into ``args.operations`` under ``iter_path_values``.
+TARGET_ARGUMENTS = ("entity_id", "target", "operations")
+"""Arguments that name the entities a call reaches, directly or after expansion."""
 
-    ``operations`` sits directly under ``args``, so only the first two
+
+def _predicate_reaches_target(path: str) -> bool:
+    """Whether ``path`` can walk into a target-naming argument (``TARGET_ARGUMENTS``).
+
+    Those arguments sit directly under ``args``, so only the first two
     segments after stripping the implicit ``args`` prefix matter. A literal
-    ``operations`` first segment obviously reaches it. A leading ``*`` reaches
-    it too — a wildcard segment fans out over EVERY value at that level (see
-    ``iter_path_values``), landing on the `operations` list value exactly as
-    readily as any other top-level key — but ``operations`` is a *list*, so a
-    literal segment right after that wildcard (e.g. ``domain`` in
-    ``args.*.domain``) can only ever match a *dict* value at that level (like
-    ``selector``) — ``walk()`` requires ``isinstance(cur, dict)`` for a
-    literal head, so it yields no value against a list (only ``MISSING`` under
-    ``report_missing``) and can never reach an operation row. Only a SECOND wildcard (``args.*.*...``, as in
-    ``args.*.*.entity_id``) or no further segment at all (bare ``args.*``,
-    which yields the raw ``operations`` list value itself) can actually reach
-    into the list. Any other concrete first segment (e.g. ``selector``) can
-    only ever address selector-inspectable fields and is precisely excluded.
+    first segment in ``TARGET_ARGUMENTS`` obviously reaches one. A leading
+    ``*`` reaches them too -- a wildcard segment fans out over EVERY value at
+    that level (see ``iter_path_values``), landing on the ``operations`` list
+    value exactly as readily as any other top-level key -- but ``operations``
+    is a *list* and ``entity_id`` a string, so a literal segment right after
+    that wildcard (e.g. ``area_id`` in ``args.*.area_id``) can only ever match
+    a *dict* value at that level (like ``target``) --``walk()`` requires
+    ``isinstance(cur, dict)`` for a literal head, so it yields no value against
+    a list and can never reach an operation row. Only a SECOND wildcard
+    (``args.*.*...``, as in ``args.*.*.entity_id``) or no further segment at
+    all (bare ``args.*``, which yields the raw ``operations`` list value
+    itself) can actually reach inside. Any other concrete first segment (e.g.
+    ``domain``) addresses fields that are fixed at gate time and is precisely
+    excluded.
     """
     parts = _arg_segments(path)
     if not parts:
         return False
-    if parts[0] == "operations":
+    if parts[0] in TARGET_ARGUMENTS:
         return True
     return parts[0] == "*" and (len(parts) == 1 or parts[1] == "*")
 
@@ -508,21 +527,21 @@ def _rule_reads_scene_capture(rule: Rule, tool_name: str, args: dict[str, Any]) 
     return False
 
 
-def _rule_needs_resolved_operations(rule: Rule) -> bool:
-    """Whether ``rule`` inspects fields only known after selector resolution.
+def _rule_reaches_targets(rule: Rule) -> bool:
+    """Whether ``rule`` inspects entities that a dynamic call may still change.
 
-    A selector-mode ``ha_bulk_control`` call carries ``args.selector``, not
-    ``args.operations`` — the leaf targets don't exist yet, they're resolved
-    inside the tool after this middleware runs. A rule predicate that can
-    reach ``args.operations`` (exact, prefixed, or via a leading wildcard —
-    see ``_predicate_reaches_operations``) can therefore never get a fair
-    match attempt against a selector call and needs the fail-safe below. A
-    rule whose predicates only ever address selector-inspectable fields
-    (e.g. ``args.selector.domain``) already got a fair, precise match
-    attempt in ``find_matching_rule`` and must not be broadened into an
+    A scope ``ha_call_service`` target carries ``args.target.area_id`` and its
+    siblings: the entities that will actually be reached are resolved inside
+    the tool, after this middleware runs. A rule predicate that can reach a
+    target-naming argument (exact, prefixed, or via a leading wildcard -- see
+    ``_predicate_reaches_target``) can therefore never get a fair match
+    attempt against such a call and needs the fail-safe below. A rule whose
+    predicates only ever address fields fixed at gate time (e.g.
+    ``args.domain``) already got a fair, precise
+    match attempt in ``find_matching_rule`` and must not be broadened into an
     unconditional gate.
     """
-    return any(_predicate_reaches_operations(p.path) for p in rule.when)
+    return any(_predicate_reaches_target(p.path) for p in rule.when)
 
 
 def evaluate(
@@ -548,9 +567,10 @@ def _evaluate_allow_list(
     Unmatched calls, a ``ws_command`` call included, already require
     approval here (a bare ``ha_call_service`` or ``*`` rule does approve
     one), so the require-approval list's first fail-safe has
-    no counterpart. The other two do: a rule that inspects
-    ``args.operations`` cannot see the targets a selector call resolves to
-    later, and one that can reach what a scene capture writes after the gate
+    no counterpart. The other two do: a rule that inspects target-naming
+    arguments (``args.entity_id``, ``args.target``, ``args.operations``)
+    cannot see the entities a dynamic call resolves to later, and one that can
+    reach what a scene capture writes after the gate
     (``_rule_reads_scene_capture``) cannot see it, so neither may approve
     that call.
     """
@@ -558,7 +578,7 @@ def _evaluate_allow_list(
     for rule in policy.rules:
         if not match_rule(rule, tool_name, args, strict=True):
             continue
-        if dynamic and _rule_needs_resolved_operations(rule):
+        if dynamic and _rule_reaches_targets(rule):
             continue
         if _rule_reads_scene_capture(rule, tool_name, args):
             continue
@@ -578,14 +598,14 @@ def _evaluate_require_approval_list(
     fail-safes broaden approval beyond an exact predicate match, each only
     when the operator has SOME rule that could plausibly apply: an
     unmatched ``ha_call_service`` ``ws_command`` call (no ``domain``/
-    ``service`` args for a domain/service-keyed rule to match), and an
-    ``ha_bulk_control`` selector call whose matching rule needs fields
-    (``args.operations.*``) that don't exist yet at gate time, resolved
-    only later inside the tool, and an ``ha_config_set_scene`` call with
-    ``capture_entities`` or ``capture_devices`` when a rule for that tool or
-    ``*`` can reach what the capture writes after the gate
-    (``_rule_reads_scene_capture``). See the fail-safe blocks below for the
-    full reasoning behind each.
+    ``service`` args for a domain/service-keyed rule to match), a dynamic
+    call whose entities resolve inside the tool -- a ``target`` naming an
+    area, floor, device or label -- when a matching rule inspects those
+    entities, and an
+    ``ha_config_set_scene`` call with ``capture_entities`` or
+    ``capture_devices`` when a rule for that tool or ``*`` can reach what the
+    capture writes after the gate (``_rule_reads_scene_capture``). See the
+    fail-safe blocks below for the full reasoning behind each.
     """
     if find_matching_rule(tool_name, args, policy, declared) is not None:
         return Verdict.REQUIRE_APPROVAL
@@ -607,16 +627,16 @@ def _evaluate_require_approval_list(
         and any(rule.tool_name in ("ha_call_service", "*") for rule in policy.rules)
     ):
         return Verdict.REQUIRE_APPROVAL
-    # Structural selectors are resolved inside the tool, after this middleware.
-    # A pre-existing rule that inspects args.operations.* therefore cannot inspect
-    # the eventual leaf targets. Fail safe only for rules that actually depend on
-    # that unresolved data — a rule fully expressed over selector-inspectable
-    # fields (e.g. args.selector.domain) already had its precise shot at matching
+    # Entities that resolve inside the tool are invisible to this gate: a
+    # ``target`` naming an area, floor, device or label. A rule that inspects a
+    # target-naming argument (args.entity_id, args.target, args.operations)
+    # cannot see what such a call will reach. Fail safe only for rules that
+    # depend on that unresolved data — a rule fully expressed over fields fixed
+    # at gate time (e.g. args.domain) already had its precise shot at matching
     # above, and broadening it here would defeat a deliberately conditional rule
-    # (a rule scoped to selector.domain == "lock" must not gate a "light" call).
+    # (a rule scoped to domain == "lock" must not gate a "light" call).
     if has_dynamic_selector_targets(tool_name, args) and any(
-        rule.tool_name in ("ha_bulk_control", "*")
-        and _rule_needs_resolved_operations(rule)
+        rule.tool_name in (tool_name, "*") and _rule_reaches_targets(rule)
         for rule in policy.rules
     ):
         return Verdict.REQUIRE_APPROVAL

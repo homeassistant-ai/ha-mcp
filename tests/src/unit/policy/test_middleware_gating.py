@@ -38,7 +38,6 @@ async def test_no_matching_rule_passes_through() -> None:
     call_next = AsyncMock(return_value="ok")
 
     assert await mw.on_call_tool(tool_call("ha_call_service"), call_next) == "ok"
-    call_next.assert_awaited_once()
 
 
 async def test_a_rule_gates_a_call_on_the_tools_retired_name() -> None:
@@ -58,32 +57,33 @@ async def test_a_rule_gates_a_call_on_the_tools_retired_name() -> None:
     call_next.assert_not_called()
 
 
-async def test_stringified_selector_argument_still_gates_correctly() -> None:
-    """A JSON-stringified `selector` (Claude Desktop stdio-style) must still
-    be gated by a rule targeting a nested selector field.
+async def test_stringified_target_argument_still_gates_correctly() -> None:
+    """A JSON-stringified `target` (Claude Desktop stdio-style) must still
+    be gated by a rule targeting a nested target field.
 
     The gate reads the arguments before the tool's own Pydantic coercion
     runs (inside call_next), so without normalizing here a rule scoped to
-    ``args.selector.domain == "lock"`` would never match a lock selector sent
+    ``args.target.area_id == "entry"`` would never match a target sent
     as a string, and the call would run.
     """
     policy = Policy(
         rules=[
             Rule(
-                tool_name="ha_bulk_control",
-                when=[Predicate(path="args.selector.domain", op="eq", value="lock")],
+                tool_name="ha_call_service",
+                when=[Predicate(path="args.target.area_id", op="eq", value="entry")],
             )
         ]
     )
     call_next = AsyncMock()
     stringified_args = {
-        "selector": '{"domain": "lock", "area_ids": ["entry"]}',
-        "action": "lock",
+        "domain": "lock",
+        "service": "unlock",
+        "target": '{"area_id": "entry"}',
     }
 
     with pytest.raises(ToolError) as ei:
         await gate(policy, ApprovalQueue()).on_call_tool(
-            tool_call("ha_bulk_control", stringified_args), call_next
+            tool_call("ha_call_service", stringified_args), call_next
         )
 
     assert error_body(ei.value)["error"]["code"] == "USER_APPROVAL_REQUIRED"

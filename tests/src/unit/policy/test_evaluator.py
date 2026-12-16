@@ -109,9 +109,9 @@ class TestMatchPredicate:
 # --- normalize_stringified_containers ---
 class TestNormalizeStringifiedContainers:
     def test_top_level_json_object_string_is_parsed(self):
-        assert normalize_stringified_containers(
-            {"selector": '{"domain": "light"}'}
-        ) == {"selector": {"domain": "light"}}
+        assert normalize_stringified_containers({"target": '{"area_id": "entry"}'}) == {
+            "target": {"area_id": "entry"}
+        }
 
     def test_json_array_string_is_parsed(self):
         assert normalize_stringified_containers({"area_ids": '["salon"]'}) == {
@@ -120,8 +120,8 @@ class TestNormalizeStringifiedContainers:
 
     def test_nested_stringified_value_is_also_parsed(self):
         assert normalize_stringified_containers(
-            {"selector": {"area_ids": '["salon"]'}}
-        ) == {"selector": {"area_ids": ["salon"]}}
+            {"target": {"entity_id": '["light.a", "light.b"]'}}
+        ) == {"target": {"entity_id": ["light.a", "light.b"]}}
 
     def test_stringified_value_inside_a_list_is_parsed(self):
         assert normalize_stringified_containers(
@@ -142,8 +142,8 @@ class TestNormalizeStringifiedContainers:
         error -- that belongs to the tool's own validation, with a properly
         attributed parameter name."""
         malformed = '{"domain": "light"'
-        assert normalize_stringified_containers({"selector": malformed}) == {
-            "selector": malformed
+        assert normalize_stringified_containers({"target": malformed}) == {
+            "target": malformed
         }
 
     def test_non_string_scalars_pass_through_unchanged(self):
@@ -170,7 +170,7 @@ class TestNormalizeStringifiedContainers:
             nested = {"nested": nested}
 
         with pytest.raises(RecursionError):
-            normalize_stringified_containers({"selector": nested})
+            normalize_stringified_containers({"target": nested})
 
 
 # --- match_rule ---
@@ -474,15 +474,15 @@ class TestWsCommandEscapeHatch:
         )
 
 
-class TestBulkSelectorFailSafe:
-    """Structural selectors cannot bypass operation-shaped approval rules."""
+class TestDynamicTargetFailSafe:
+    """A scope target cannot bypass operation- or target-shaped rules."""
 
-    def test_operations_rule_force_gates_selector(self):
-        """A selector is gated when its eventual leaves cannot be inspected yet."""
+    def test_operations_rule_force_gates_scope_target(self):
+        """A scope target is gated when its eventual entities cannot be inspected yet."""
         policy = Policy(
             rules=[
                 Rule(
-                    tool_name="ha_bulk_control",
+                    tool_name="ha_call_service",
                     when=[
                         Predicate(
                             path="args.operations.*.entity_id",
@@ -496,14 +496,18 @@ class TestBulkSelectorFailSafe:
 
         assert (
             evaluate(
-                "ha_bulk_control",
-                {"selector": {"domain": "light", "area_ids": ["salon"]}},
+                "ha_call_service",
+                {
+                    "domain": "light",
+                    "service": "turn_on",
+                    "target": {"area_id": "salon"},
+                },
                 policy,
             )
             == Verdict.REQUIRE_APPROVAL
         )
 
-    def test_wildcard_operations_rule_force_gates_selector(self):
+    def test_wildcard_operations_rule_force_gates_scope_target(self):
         """A wildcard path that reaches operations rows is not a literal-prefix dodge.
 
         ``args.*.*.entity_id`` fans out over every top-level key (including
@@ -511,13 +515,13 @@ class TestBulkSelectorFailSafe:
         ``operations[i].entity_id`` exactly like ``args.operations.*.entity_id``
         does — but as a bare string it doesn't start with "args.operations".
         The fail-safe must recognize the wildcard can reach unresolved
-        operation rows, not just the literal prefix, or a selector call could
-        bypass approval a rule like this would have required.
+        operation rows, not just the literal prefix, or a scope-target call
+        could bypass approval a rule like this would have required.
         """
         policy = Policy(
             rules=[
                 Rule(
-                    tool_name="ha_bulk_control",
+                    tool_name="ha_call_service",
                     when=[
                         Predicate(
                             path="args.*.*.entity_id",
@@ -531,8 +535,12 @@ class TestBulkSelectorFailSafe:
 
         assert (
             evaluate(
-                "ha_bulk_control",
-                {"selector": {"domain": "light", "area_ids": ["salon"]}},
+                "ha_call_service",
+                {
+                    "domain": "light",
+                    "service": "turn_on",
+                    "target": {"area_id": "salon"},
+                },
                 policy,
             )
             == Verdict.REQUIRE_APPROVAL
@@ -541,7 +549,7 @@ class TestBulkSelectorFailSafe:
         # operations-mode calls it was actually written to inspect.
         assert (
             evaluate(
-                "ha_bulk_control",
+                "ha_call_service",
                 {"operations": [{"entity_id": "light.sofa", "action": "off"}]},
                 policy,
             )
@@ -549,7 +557,7 @@ class TestBulkSelectorFailSafe:
         )
         assert (
             evaluate(
-                "ha_bulk_control",
+                "ha_call_service",
                 {"operations": [{"entity_id": "lock.front", "action": "lock"}]},
                 policy,
             )
@@ -559,90 +567,96 @@ class TestBulkSelectorFailSafe:
     def test_single_wildcard_to_dict_field_stays_conditional(self):
         """A single-wildcard path landing on a dict field is not operations-sensitive.
 
-        ``args.*.domain`` CAN yield ``args.selector.domain`` (``selector`` is
-        a dict), but it can never yield anything from ``args.operations``
-        (a list) — ``walk()`` only descends into a literal segment like
-        ``domain`` when the current node is a dict. Treating every leading
-        wildcard as operations-sensitive (the bug the previous fix
-        introduced) would force-gate a "light" selector call for a rule that
-        was written to conditionally match only ``selector.domain == "lock"``
-        and, after ``find_matching_rule`` correctly finds no match, has
-        nothing left to reach in ``args.operations`` either.
+        ``args.*.entity_id`` CAN yield a dict field one level down (a
+        ``target`` that names an entity holds one), but it can never yield
+        anything from ``args.operations`` (a list) — ``walk()`` only descends
+        into a literal segment like ``entity_id`` when the current node is a
+        dict. Treating every leading wildcard as operations-sensitive (the bug
+        the previous fix introduced) would force-gate every operations batch
+        for a rule written to conditionally match one row.
         """
         policy = Policy(
             rules=[
                 Rule(
-                    tool_name="ha_bulk_control",
-                    when=[Predicate(path="args.*.domain", op="eq", value="lock")],
+                    tool_name="ha_call_service",
+                    when=[Predicate(path="args.*.entity_id", op="eq", value="light.a")],
                 )
             ]
         )
 
         assert (
             evaluate(
-                "ha_bulk_control",
-                {"selector": {"domain": "light", "area_ids": ["salon"]}},
+                "ha_call_service",
+                {"operations": [{"entity_id": "light.a", "action": "on"}]},
                 policy,
             )
             == Verdict.ALLOW
         )
         assert (
             evaluate(
-                "ha_bulk_control",
-                {"selector": {"domain": "lock", "area_ids": ["salon"]}},
+                "ha_call_service",
+                {"data": {"entity_id": "light.a"}},
                 policy,
             )
             == Verdict.REQUIRE_APPROVAL
         )
 
-    def test_stringified_selector_argument_would_bypass_rules_pre_normalization(self):
+    def test_stringified_target_argument_would_bypass_rules_pre_normalization(self):
         """Documents the exact bypass a raw ``evaluate()`` call is vulnerable to.
 
         This is what ``evaluate()`` sees BEFORE ``PolicyMiddleware`` applies
         ``normalize_stringified_containers`` (see test_middleware_gating.py's
-        end-to-end coverage) -- a client that sends ``selector`` as a JSON
+        end-to-end coverage) -- a client that sends ``target`` as a JSON
         string (Claude Desktop stdio does this; see
         ``tools/coercion.py``'s ``JSON_STRING_COERCION``) makes
-        ``args.selector.domain`` yield nothing, so a rule scoped to
-        ``selector.domain == "lock"`` never matches even for a lock
-        selector. This test pins that ``evaluate()`` itself has no
-        opinion on wire shape -- normalization is the middleware's job,
-        not this pure function's.
+        ``args.target.area_id`` yield nothing. The target fail-safe cannot
+        help here either: it only recognises a ``target`` that is a dict, so
+        a still-stringified scope target reads as a static call. This test
+        pins that ``evaluate()`` itself has no opinion on wire shape --
+        normalization is the middleware's job, not this pure function's.
         """
         policy = Policy(
             rules=[
                 Rule(
-                    tool_name="ha_bulk_control",
+                    tool_name="ha_call_service",
                     when=[
-                        Predicate(path="args.selector.domain", op="eq", value="lock")
+                        Predicate(path="args.target.area_id", op="eq", value="entry")
                     ],
                 )
             ]
         )
-        stringified_args = {"selector": '{"domain": "lock", "area_ids": ["entry"]}'}
+        stringified_args = {
+            "domain": "lock",
+            "service": "unlock",
+            "target": '{"area_id": "entry"}',
+        }
 
-        assert evaluate("ha_bulk_control", stringified_args, policy) == Verdict.ALLOW
+        assert evaluate("ha_call_service", stringified_args, policy) == Verdict.ALLOW
 
-    def test_selector_remains_allowed_without_applicable_rules(self):
+    def test_scope_target_remains_allowed_without_applicable_rules(self):
         """Unrelated or absent rules preserve the policy engine's allow default."""
-        selector_args = {"selector": {"domain": "light", "area_ids": ["salon"]}}
+        target_args = {
+            "domain": "light",
+            "service": "turn_on",
+            "target": {"area_id": "salon"},
+        }
 
-        assert evaluate("ha_bulk_control", selector_args, Policy()) == Verdict.ALLOW
+        assert evaluate("ha_call_service", target_args, Policy()) == Verdict.ALLOW
         assert (
             evaluate(
-                "ha_bulk_control",
-                selector_args,
+                "ha_call_service",
+                target_args,
                 Policy(rules=[Rule(tool_name="ha_config_set_dashboard")]),
             )
             == Verdict.ALLOW
         )
 
     def test_operations_calls_keep_normal_predicate_semantics(self):
-        """The selector fail-safe does not broaden ordinary operations calls."""
+        """The scope-target fail-safe does not broaden ordinary operations calls."""
         policy = Policy(
             rules=[
                 Rule(
-                    tool_name="ha_bulk_control",
+                    tool_name="ha_call_service",
                     when=[
                         Predicate(
                             path="args.operations.*.entity_id",
@@ -656,7 +670,7 @@ class TestBulkSelectorFailSafe:
 
         assert (
             evaluate(
-                "ha_bulk_control",
+                "ha_call_service",
                 {"operations": [{"entity_id": "light.sofa", "action": "off"}]},
                 policy,
             )
@@ -664,24 +678,24 @@ class TestBulkSelectorFailSafe:
         )
         assert (
             evaluate(
-                "ha_bulk_control",
+                "ha_call_service",
                 {"operations": [{"entity_id": "lock.front", "action": "lock"}]},
                 policy,
             )
             == Verdict.REQUIRE_APPROVAL
         )
 
-    def test_wildcard_tool_rule_force_gates_selector(self):
-        """A "*" rule counts too, not just one scoped to ha_bulk_control by name.
+    def test_wildcard_tool_rule_force_gates_scope_target(self):
+        """A "*" rule counts too, not just one scoped to ha_call_service by name.
 
         ``match_rule`` treats ``tool_name="*"`` as applying to every tool, so
         an operator-wide rule that reaches unresolved operation rows (e.g.
         ``args.operations.*.entity_id``) signals MORE caution than a
         service-scoped one, not less. Every other test in this class uses
-        ``tool_name="ha_bulk_control"`` explicitly, leaving the fail-safe's
-        own ``rule.tool_name in ("ha_bulk_control", "*")`` "*" arm unexercised
+        ``tool_name="ha_call_service"`` explicitly, leaving the fail-safe's
+        own ``rule.tool_name in (tool_name, "*")`` arm unexercised
         -- a regression there (e.g. dropping the "*" case) would let a
-        selector call bypass a broad operator-wide gate silently.
+        scope-target call bypass a broad operator-wide gate silently.
         """
         policy = Policy(
             rules=[
@@ -700,45 +714,51 @@ class TestBulkSelectorFailSafe:
 
         assert (
             evaluate(
-                "ha_bulk_control",
-                {"selector": {"domain": "light", "area_ids": ["salon"]}},
+                "ha_call_service",
+                {
+                    "domain": "light",
+                    "service": "turn_on",
+                    "target": {"area_id": "salon"},
+                },
                 policy,
             )
             == Verdict.REQUIRE_APPROVAL
         )
 
-    def test_nonmatching_selector_only_rule_stays_allowed(self):
-        """A rule fully expressed over selector fields keeps its condition.
+    def test_rule_that_does_not_reach_the_target_keeps_its_condition(self):
+        """A rule over a field a scope target leaves alone keeps its condition.
 
         The fail-safe must only widen rules that depend on unresolved
-        ``args.operations`` data. A rule scoped to
-        ``args.selector.domain == "lock"`` already got a precise match
-        attempt in ``find_matching_rule``; a "light" selector call must not
-        be swept into approval just because a same-named rule exists.
+        ``args.operations`` or ``target`` data. A rule scoped to
+        ``args.domain == "lock"`` already got a precise match attempt in
+        ``find_matching_rule``; a "light" scope-target call must not be
+        swept into approval just because a same-named rule exists.
         """
         policy = Policy(
             rules=[
                 Rule(
-                    tool_name="ha_bulk_control",
-                    when=[
-                        Predicate(path="args.selector.domain", op="eq", value="lock")
-                    ],
+                    tool_name="ha_call_service",
+                    when=[Predicate(path="args.domain", op="eq", value="lock")],
                 )
             ]
         )
 
         assert (
             evaluate(
-                "ha_bulk_control",
-                {"selector": {"domain": "light", "area_ids": ["salon"]}},
+                "ha_call_service",
+                {
+                    "domain": "light",
+                    "service": "turn_on",
+                    "target": {"area_id": "salon"},
+                },
                 policy,
             )
             == Verdict.ALLOW
         )
         assert (
             evaluate(
-                "ha_bulk_control",
-                {"selector": {"domain": "lock", "area_ids": ["salon"]}},
+                "ha_call_service",
+                {"domain": "lock", "service": "unlock", "target": {"area_id": "salon"}},
                 policy,
             )
             == Verdict.REQUIRE_APPROVAL

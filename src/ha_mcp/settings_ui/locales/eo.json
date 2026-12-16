@@ -611,10 +611,6 @@
     "policies.operations.clear_pin": "Forigi PIN-kodon"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Amasa Kontrolo",
-      "description": "Administri eksplicitajn operaciojn aŭ unu determinisman strukturan amasagadon."
-    },
     "ha_call_event": {
       "title": "Voki Eventon",
       "description": "Ekzekutu propran eventon sur la eventbuso de Home Assistant."

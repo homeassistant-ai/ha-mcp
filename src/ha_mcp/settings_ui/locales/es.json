@@ -642,10 +642,6 @@
     "Zones": "Zonas"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Control en bloque",
-      "description": "Gestiona operaciones explícitas o una acción masiva estructural determinista."
-    },
     "ha_call_event": {
       "title": "Lanzar evento",
       "description": "Lanza un evento personalizado en el bus de eventos de Home Assistant."

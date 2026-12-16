@@ -92,6 +92,14 @@ def _make_mcp() -> FastMCP:
     async def ha_get_automation_traces(entity_id: str) -> dict:
         return {"tool": "ha_get_automation_traces", "entity_id": entity_id}
 
+    @mcp.tool()
+    async def ha_call_service(
+        domain: str | None = None,
+        service: str | None = None,
+        operations: list[dict] | None = None,
+    ) -> dict:
+        return {"tool": "ha_call_service", "domain": domain, "service": service}
+
     return mcp
 
 
@@ -102,6 +110,9 @@ _RETIRED_CALLS = {
     "ha_get_blueprint": {"path": "user/motion.yaml"},
     "ha_import_blueprint": {"url": "https://example.com/bp.yaml"},
     "ha_get_entity_exposure": {"assistant": "cloud.alexa"},
+    # #2632: the selector mode and its dry_run are gone and are not adapted;
+    # the old name still dispatches, with the merged tool's signature.
+    "ha_bulk_control": {"domain": "light", "service": "turn_on"},
 }
 
 
@@ -113,6 +124,21 @@ async def test_a_call_on_the_old_name_reaches_the_current_tool(old, current):
 
     assert result.structured_content is not None
     assert result.structured_content["tool"] == current
+
+
+@pytest.mark.asyncio
+async def test_a_retired_bulk_selector_call_is_not_adapted():
+    """#2632: only the name is mapped; the removed selector arguments are refused."""
+    mcp = _make_mcp()
+    mcp.add_middleware(ValidationErrorMiddleware())
+
+    with pytest.raises(ToolError) as exc_info:
+        await mcp.call_tool(
+            "ha_bulk_control",
+            {"selector": {"domain": "light"}, "action": "off", "dry_run": True},
+        )
+
+    assert "`selector`: unknown parameter" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -144,6 +170,7 @@ async def test_the_old_names_stay_out_of_the_catalog():
         "ha_config_get_automation",
         "ha_config_remove_automation",
         "ha_get_automation_traces",
+        "ha_call_service",
     }
     assert not listed & set(RENAMED_TOOLS)
 

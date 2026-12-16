@@ -611,10 +611,6 @@
     "policies.operations.clear_pin": "Ukloni PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Grupna kontrola",
-      "description": "Upravljajte eksplicitnim operacijama ili jednom determinističkom strukturnom grupnom radnjom."
-    },
     "ha_call_event": {
       "title": "Pozovi događaj",
       "description": "Izvršite prilagođeni događaj na magistrali događaja Home Assistant-a."
