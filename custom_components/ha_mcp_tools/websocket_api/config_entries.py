@@ -32,13 +32,12 @@ def _do_config_entries(
     ``domain`` and by the ids Core's own ``type_filter`` match kept
     (``type_matched_ids``, from :func:`_config_entries_prep`) when given, or the
     single entry by ``entry_id`` (``hass.config_entries.async_get_entry``).
-    With ``first_enabled``, ask Core for non-ignored, enabled entries and
-    report whether the first match is loaded alongside its unchanged row.
-    Only a WHOLLY ABSENT ``entry_id``
-    key (``None``) selects list mode; an empty-string ``entry_id`` is a
-    single-entry lookup for a nonexistent id, so it returns ``entries: []``
-    (mirroring ``async_get_entry("")``) rather than falling through to list mode
-    and returning the first entry.
+    With ``first_enabled``, keep only the first entry Core lists as enabled and
+    not ignored, and report whether it is loaded beside the row list mode
+    returns. Only a WHOLLY ABSENT ``entry_id`` key (``None``) selects list mode;
+    an empty-string ``entry_id`` is a single-entry lookup for a nonexistent id,
+    so it returns ``entries: []`` (mirroring ``async_get_entry("")``) rather
+    than falling through to list mode and returning the first entry.
 
     Data minimization: ``entry.data`` (integration credentials) is NEVER read.
     ``options`` is the only credential-bearing surface emitted, so it is passed

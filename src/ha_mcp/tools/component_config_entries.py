@@ -69,8 +69,8 @@ async def fetch_config_entries(
     Pass ``entry_id`` for the single entry (no rows ⇒ no such entry) or
     ``domain`` to filter the list in Core. Omitting both
     lists all. ``integration_type`` is Core's own type match, as the REST
-    list's ``?type=``. With ``first_enabled``, Core skips disabled and ignored
-    entries and reports whether the first remaining entry is loaded.
+    list's ``?type=``. With ``first_enabled``, the component keeps the first
+    entry Core lists as enabled and not ignored and reports whether it is loaded.
 
     The legacy path runs when no component answers or with
     ``legacy_component_fallback`` on. By default an outdated or failing
