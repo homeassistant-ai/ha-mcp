@@ -3,7 +3,7 @@
 The baseline is Core's ``system_health/info`` stream in the shape Core serves
 it, labelled with Core's ``system_health`` strings; the repair texts are Core's
 own ``issues`` strings. The other sections read what the System information
-dialog, the Integration startup dialog and the Matter panel read.
+dialog, the Integration startup dialog and the Matter and ZHA panels read.
 ``read_system_health`` also serves ``ha_report_issue``.
 """
 
@@ -22,6 +22,7 @@ from ..client.rest_client import (
     HomeAssistantError,
 )
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
+from .tools_radio import radio_entries
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ logger = logging.getLogger(__name__)
 # checks give up after 5 seconds.
 HEALTH_DEADLINE_SECONDS = 15.0
 MATTER_TOPOLOGY_LIMIT = 50
+ZHA_SUMMARY_LIMIT = 50
+ZHA_FULL_LIMIT = 25
 DATABASE_USAGE_LIMIT = 50
 # Past the default 30 s for a large database, under a client's own tool timeout.
 DATABASE_REFRESH_TIMEOUT_SECONDS = 180.0
@@ -354,6 +357,27 @@ async def read_supervisor(client: Any) -> dict[str, Any]:
     return section
 
 
+def _panel_entry(
+    rows: list[dict[str, Any]], domain: str
+) -> tuple[dict[str, Any] | None, bool]:
+    """The panel's gate on public ``config_entries/get`` rows.
+
+    That command filters by domain only. The first enabled, non-ignored
+    entry determines whether the panel can query the network.
+    """
+    entry = next(
+        (
+            row
+            for row in rows
+            if row.get("domain") == domain
+            and row.get("disabled_by") is None
+            and row.get("source") != "ignore"
+        ),
+        None,
+    )
+    return entry, entry is not None and entry.get("state") == "loaded"
+
+
 async def read_matter_network(ws_client: Any) -> dict[str, Any]:
     """What the Matter panel reads: Core's Matter config entry and its
     ``matter/network_topology``, each as Core serves it.
@@ -371,20 +395,11 @@ async def read_matter_network(ws_client: Any) -> dict[str, Any]:
         reraise_if_fatal(exc)
         logger.warning("Failed to fetch Matter network data: %s", exc)
         return {"error": f"Matter integration not available or error: {exc}"}
-    entry = next(
-        (
-            e
-            for e in entries.get("result") or []
-            if e.get("domain") == "matter"
-            and e.get("disabled_by") is None
-            and e.get("source") != "ignore"
-        ),
-        None,
-    )
+    entry, loaded = _panel_entry(entries.get("result") or [], "matter")
     if entry is None:
         return {"error": "No enabled Matter config entry found"}
     section: dict[str, Any] = {"config_entry": entry}
-    if entry.get("state") != "loaded":
+    if not loaded:
         return section
     try:
         reply = await ws_client.send_command("matter/network_topology")
@@ -403,6 +418,55 @@ async def read_matter_network(ws_client: Any) -> dict[str, Any]:
     }
     if max(len(nodes), len(connections)) > MATTER_TOPOLOGY_LIMIT:
         section["topology"]["truncated"] = True
+    return section
+
+
+async def read_zha_network(
+    client: Any, ws_client: Any, *, full: bool
+) -> dict[str, Any]:
+    """Read ZHA devices only while the entry the ZHA panel uses is loaded."""
+    section: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
+    try:
+        radio = await radio_entries(client, "zha", first_enabled=True)
+        if radio.warnings:
+            section["_warnings"] = radio.warnings
+        if radio.loaded is None:
+            entry, loaded = _panel_entry(radio.rows, "zha")
+        else:
+            entry = next(iter(radio.rows), None)
+            loaded = radio.loaded
+        if entry is None:
+            section["error"] = "No enabled ZHA config entry found"
+            return section
+        section["config_entry"] = entry
+        if not loaded:
+            return section
+
+        reply = await ws_client.send_command("zha/devices")
+        devices = reply["result"]
+        limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
+        shown = devices[:limit]
+        if not full:
+            # Keep every scalar, including new signal fields. The full view
+            # also includes nested data such as signatures and routing tables.
+            shown = [
+                {k: v for k, v in device.items() if not isinstance(v, (dict, list))}
+                for device in shown
+            ]
+        section.update(devices=shown, count=len(shown), total_count=len(devices))
+        if len(devices) > limit:
+            section["truncated"] = True
+            section["hint"] = (
+                f"Showing {limit} of {len(devices)} devices. "
+                "Use ha_manage_radio(radio='zigbee', command='zha/devices') "
+                "for the full list."
+            )
+    except Exception as exc:  # noqa: BLE001
+        reraise_if_fatal(exc)
+        logger.warning("Failed to fetch ZHA network data: %s", exc)
+        section["error"] = str(exc)
+        if isinstance(exc, HomeAssistantCommandError):
+            section.update(exc.refusal_fields())
     return section
 
 

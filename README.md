@@ -210,6 +210,12 @@ When calling a service with `ha_call_service`, pass its domain and service name
 separately, for example `domain="light"` and `service="turn_on"`. Use the exact
 lowercase names returned by `ha_list_services`, including any hyphens.
 
+Use `ha_get_system_health(include="zha_network")` for the first enabled ZHA
+entry and its devices' signal readings. An unloaded entry includes its state
+and any reason Home Assistant reports. Homes without an enabled ZHA entry
+(including Zigbee2MQTT-only setups) get an empty device list and a short
+explanation. Use `include="zha_network_full"` for complete device records.
+
 Z-Wave configuration values can be read through `ha_manage_radio` with
 `command="zwave_js/get_config_parameters"` or
 `command="zwave_js/get_raw_config_parameter"`, even when their configuration
