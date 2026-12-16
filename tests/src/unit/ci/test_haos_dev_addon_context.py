@@ -206,14 +206,22 @@ def test_an_embedded_run_follows_the_documented_ref_after_boot(
 
 
 @pytest.mark.parametrize(
-    ("failure", "expected"),
-    [("invalid", ["working"]), ("broken", ["working", "broken", "working"])],
-    ids=["build fails before deployment", "webhook fails after deployment"],
+    ("failure", "replaced", "expected"),
+    [
+        ("invalid", False, ["working"]),
+        ("invalid", True, ["working", "working"]),
+        ("broken", False, ["working", "broken", "working"]),
+    ],
+    ids=["build fails", "Marketplace replaced the component", "webhook fails"],
 )
 def test_a_failed_switch_reinstalls_the_previous_bundle_only_if_replaced(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str, expected: list[str]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failure: str,
+    replaced: bool,
+    expected: list[str],
 ) -> None:
-    """A rejected build should leave the working Core process alone."""
+    """A healthy webhook may belong to a different Marketplace build."""
     holder: Any = _load_dev_env_holder(monkeypatch)
     monkeypatch.setattr(holder, "SRC", tmp_path)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
@@ -245,17 +253,31 @@ def test_a_failed_switch_reinstalls_the_previous_bundle_only_if_replaced(
     )
     deployed: list[str] = []
     messages: list[str] = []
+    config = tmp_path / "config"
+    installed = config / holder.COMPONENT / "__init__.py"
+    installed.parent.mkdir(parents=True)
+
+    def in_config(script: str) -> str:
+        return subprocess.check_output(["sh", "-c", script], cwd=config, text=True)
 
     def deploy() -> None:
         deployed.append((tmp_path / "built").read_text(encoding="utf-8"))
+        installed.write_text(deployed[-1], encoding="utf-8")
         if deployed[-1] == "broken":
             raise RuntimeError("webhook did not answer")
 
+    monkeypatch.setattr(inst, "in_config", in_config, raising=False)
     monkeypatch.setattr(inst, "update_component", deploy)
     monkeypatch.setattr(inst, "wait_server", lambda: None)
     monkeypatch.setattr(inst, "ha_log", lambda level, message: messages.append(message))
     inst.run_commit(current)
+    cache = installed.parent / "__pycache__"
+    cache.mkdir()
+    (cache / "module.pyc").write_bytes(b"runtime cache")
+    if replaced:
+        installed.write_text("another", encoding="utf-8")
     assert holder.switch_server(inst, current, wanted) == current
+    assert installed.read_text(encoding="utf-8") == "working"
     assert deployed == expected
     assert holder.git("rev-parse", "HEAD") == current
     assert wanted in messages[-1] and current in messages[-1]
