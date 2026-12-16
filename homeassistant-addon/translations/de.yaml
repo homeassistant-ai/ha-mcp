@@ -69,8 +69,8 @@ configuration:
       wer die Regeln bearbeiten kann, nicht ob sie erzwungen werden. Das Tool kann
       ausstehende Genehmigungen nicht sehen oder entscheiden. Um einen Menschen in
       der Schleife zu halten, schütze das Tool, bevor du es aktivierst: Aktiviere
-      „security gated“ für „Manage Security Policy“ auf dem Tab „Tools“ der Web-UI.
-      Erfordert einen Neustart, um wirksam zu werden.'
+      „Sicherheitsfreigabe“ für „Sicherheitsrichtlinie verwalten“ auf dem Tab „Tools“
+      der Web-UI. Erfordert einen Neustart, um wirksam zu werden.'
   read_only_mode:
     name: Nur-Lese-Modus
     description: Schaltet alle Schreib-Tools aus und entzieht Tools die Fähigkeit,
@@ -91,11 +91,11 @@ configuration:
       ein solcher Schlüssel wird auch aus jeder späteren Werkzeugantwort entfernt
       (Werte, die kürzer als 6 Zeichen sind, werden übersprungen, da das Ersetzen
       kleiner Fragmente unrelated Ausgaben beschädigen würde). Werkzeuge für den direkten
-      Dateizugriff berücksichtigen möglicherweise Redact Secrets oder die Sichtbarkeit
-      von Entitäten nicht konsistent, da sie als Werkzeuge im Notfallstil gelten.
-      Ein Dateilesevorgang gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich
-      der Webhook-IDs, abzüglich der Passwörter und Schlüssel, die der Server bereits
-      entfernt hat. Standardmäßig deaktiviert.'
+      Dateizugriff berücksichtigen möglicherweise „Geheimnisse schwärzen“ oder die
+      Sichtbarkeit von Entitäten nicht konsistent, da sie als Werkzeuge im Notfallstil
+      gelten. Ein Dateilesevorgang gibt den Dateitext so zurück, wie er gespeichert
+      ist, einschließlich der Webhook-IDs, abzüglich der Passwörter und Schlüssel,
+      die der Server bereits entfernt hat. Standardmäßig deaktiviert.'
   redact_app_option_keys:
     name: Zusätzliche App-Optionsschlüssel zum Schwärzen
     description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,
@@ -166,7 +166,7 @@ configuration:
       über ha_manage_backup sowie die entsprechenden Backup-Dienste und Befehle in
       ha_call_service zu verwalten. Das Deaktivieren blockiert jede Schnappschuss-Aktion,
       einschließlich des Auflistens. Das Löschen von Schnappschüssen ist nur über
-      ha_manage_backup verfügbar und erfordert zudem „Schnappschuss-Löschung erlauben“.
+      ha_manage_backup verfügbar und erfordert zudem „Snapshot-Löschung erlauben“.
       Das Bearbeiten von Backups und die Backup-Aktionen, die eine Person in der Weboberfläche
       der Einstellungen vornimmt, bleiben verfügbar.
   backup_read_only:
@@ -182,8 +182,8 @@ configuration:
     name: Erlaube ha_manage_backup das Exportieren und Importieren von Einstellungen
     description: Erlaube KI-Assistenten, die Einstellungsdatei dieses Servers herunterzuladen
       und über ha_manage_backup zu importieren, so wie es die Schaltflächen Exportieren
-      und Importieren auf dem Tab Servereinstellungen tun. Ein Import behält die Einstellungen
-      bei, die nur für Menschen bestimmt sind, und das Ändern der Sicherheitsrichtlinie,
+      und Importieren auf dem Tab Server-Einstellungen tun. Ein Import behält die
+      Einstellungen bei, die nur für Menschen bestimmt sind, und das Ändern der Sicherheitsrichtlinie,
       der Entitätssichtbarkeit oder der Berechtigungen für File & YAML Tools erfordert
       zudem Zugriff auf die Entwicklerwerkzeuge für Sicherheitsrichtlinien. Ein Import
       kann auch den Entwicklermodus, Tools und Funktionen einschalten sowie Schutzmaßnahmen

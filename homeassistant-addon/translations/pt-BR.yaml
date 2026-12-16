@@ -70,8 +70,9 @@ configuration:
       da opção de Políticas de Segurança de Ferramentas acima: isso controla quem
       pode editar as regras, e não se elas são aplicadas. A ferramenta não pode ver
       ou decidir aprovações pendentes. Para manter um humano no processo, proteja
-      a ferramenta antes de ativá-la: ative "security gated" para Manage Security
-      Policy na aba Tools da interface web. Requer reinicialização para ter efeito.'
+      a ferramenta antes de ativá-la: ative "restrição de segurança" para Gerenciar
+      Política de Segurança na aba Ferramentas da interface web. Requer reinicialização
+      para ter efeito.'
   read_only_mode:
     name: Modo Somente Leitura
     description: Desativa todas as ferramentas de escrita e remove a capacidade das
@@ -91,11 +92,11 @@ configuration:
       é detectado. Uma senha ou chave ocultada dessa forma também é removida de todas
       as respostas de ferramentas posteriores (valores com menos de 6 caracteres são
       ignorados, pois substituir pequenos fragmentos corromperia saídas não relacionadas).
-      Ferramentas de acesso direto a arquivos podem não respeitar a Ocultação de Segredos
-      ou a visibilidade de entidades de forma consistente, pois são consideradas ferramentas
-      estilo válvula de escape. A leitura de arquivos retorna o texto do arquivo como
-      armazenado, incluindo IDs de webhook, menos as senhas e chaves que o servidor
-      já ocultou. Desativado por padrão.'
+      Ferramentas de acesso direto a arquivos podem não respeitar a opção "Ocultar
+      Segredos" ou a visibilidade de entidades de forma consistente, pois são consideradas
+      ferramentas estilo válvula de escape. A leitura de arquivos retorna o texto
+      do arquivo como armazenado, incluindo IDs de webhook, menos as senhas e chaves
+      que o servidor já ocultou. Desativado por padrão.'
   redact_app_option_keys:
     name: Chaves de opção de aplicativo extras para ocultar
     description: Nomes de opções de aplicativo (add-on) para ocultar, como campos
@@ -143,7 +144,7 @@ configuration:
       habilidade de melhores práticas via ha_get_skill_guide e enviar de volta a chave
       de confirmação obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide
       é travada como ativada — ela é a única emissora da chave de confirmação. Dependente
-      da opção "Anexar habilidades de melhores práticas em gravações" acima e inerte
+      da opção "Anexar habilidades de melhores práticas em escritas" acima e inerte
       enquanto essa opção pai estiver desativada. Requer reinicialização para ter
       efeito.'
   enable_auto_backup:
@@ -167,9 +168,9 @@ configuration:
       Assistant por meio do ha_manage_backup e dos serviços e comandos de backup equivalentes
       em ha_call_service. Desativar isso bloqueia todas as ações de snapshot, incluindo
       listagem. A exclusão de snapshots está disponível apenas por meio do ha_manage_backup
-      e também exige Permitir exclusão de snapshot. A edição de backups e as ações
-      de backup realizadas por uma pessoa na interface de configurações web continuam
-      disponíveis.
+      e também exige "Permitir exclusão de instantâneos". A edição de backups e as
+      ações de backup realizadas por uma pessoa na interface de configurações web
+      continuam disponíveis.
   backup_read_only:
     name: Tornar o gerenciamento de backup somente leitura
     description: Permite que assistentes de IA listem, visualizem e comparem edições

@@ -71,8 +71,9 @@ configuration:
       peut modifier les règles, et non si elles sont appliquées. L''outil ne peut
       pas voir ou décider des approbations en attente. Pour garder un humain dans
       la boucle, soumettez l''outil à une approbation avant de l''activer : activez
-      « soumis à la sécurité » pour Gérer la politique de sécurité dans l''onglet
-      Outils de l''interface web. Nécessite un redémarrage pour prendre effet.'
+      « soumis au contrôle de sécurité » pour Gérer la politique de sécurité dans
+      l''onglet Outils de l''interface web. Nécessite un redémarrage pour prendre
+      effet.'
   read_only_mode:
     name: Mode lecture seule
     description: Désactive tous les outils d'écriture et supprime la capacité des
@@ -93,11 +94,11 @@ configuration:
       également supprimé de toutes les réponses d''outils ultérieures (les valeurs
       de moins de 6 caractères sont ignorées, car le remplacement de minuscules fragments
       corromprait des sorties sans rapport). Les outils d''accès direct aux fichiers
-      peuvent ne pas respecter de manière cohérente le masquage des secrets ou la
-      visibilité des entité, car ils sont considérés comme des outils de type porte
-      de secours. Une lecture de fichier renvoie le texte du fichier tel qu''il est
-      stocké, identifiants de webhook compris, moins les mots de passe et les clés
-      que le serveur a déjà masqués. Désactivé par défaut.'
+      peuvent ne pas respecter de manière cohérente le réglage "Masquer les secrets"
+      ou la visibilité des entités, car ils sont considérés comme des outils de type
+      porte de secours. Une lecture de fichier renvoie le texte du fichier tel qu''il
+      est stocké, identifiants de webhook compris, moins les mots de passe et les
+      clés que le serveur a déjà masqués. Désactivé par défaut.'
   redact_app_option_keys:
     name: Clés d'options d'application supplémentaires à masquer
     description: Noms d'options de l'application (add-on) à masquer comme les champs
@@ -173,8 +174,8 @@ configuration:
       Assistant via ha_manage_backup et les services et commandes de sauvegarde équivalents
       dans ha_call_service. Désactiver cette option bloque toutes les actions d'instantané,
       y compris le listage. La suppression d'instantanés n'est disponible que via
-      ha_manage_backup et nécessite également l'autorisation de suppression d'instantanés.
-      La modification des sauvegardes et les actions de sauvegarde effectuées par
+      ha_manage_backup et nécessite également « Autoriser la suppression d'instantanés
+      ». La modification des sauvegardes et les actions de sauvegarde effectuées par
       une personne dans l'interface des paramètres web restent disponibles.
   backup_read_only:
     name: Rendre la gestion des sauvegardes en lecture seule

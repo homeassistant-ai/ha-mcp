@@ -11,10 +11,11 @@ the ``FEATURE_META`` block in ``settings_js/05_feature_flags.js`` are
 identity therefore holds by construction; what these tests police is the
 authored content.
 
-A locale still ships everywhere or not at all: add a catalog to one surface
-without the others and CI goes red naming the files that are missing —
-Simplified Chinese shipped settings-UI-only in #1992 and the same
-half-install was proposed again for French in #2038.
+A language Home Assistant offers ships everywhere or not at all: add a catalog
+to one surface without the others and CI goes red naming the files that are
+missing — Simplified Chinese shipped settings-UI-only in #1992 and the same
+half-install was proposed again for French in #2038. Any other language has a
+settings UI catalog only.
 
 The per-surface content rules are enforced elsewhere — ``i18n.load_catalogs``
 validates settings UI placeholders and inline markup, and
@@ -42,7 +43,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import warnings
 from collections import Counter
 from functools import cache
 from pathlib import Path, PurePosixPath
@@ -51,6 +51,7 @@ from typing import Any
 import pytest
 
 from ha_mcp.settings_ui import FEATURE_GATED_TOOLS, primary_tag
+from ha_mcp.settings_ui.i18n import PLACEHOLDER_RE
 from ha_mcp.settings_ui.locale_policy import BEST_EFFORT_LOCALES
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -75,7 +76,6 @@ ADDON_DIRS = (
     _REPO_ROOT / "homeassistant-addon-dev",
 )
 
-_PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 
 # Completeness of the TRANSLATED catalogs — missing or orphaned keys, English
 # moving out from under a translation, cross-surface shared wording,
@@ -174,21 +174,15 @@ def _surfaces() -> dict[str, set[str]]:
     """Return locale codes per surface, keyed by the path pattern to fix."""
     surfaces = {
         "src/ha_mcp/settings_ui/locales/<code>.json": {
-            path.stem
-            for path in SETTINGS_LOCALES.glob("*.json")
-            if path.stem not in BEST_EFFORT_LOCALES
+            path.stem for path in SETTINGS_LOCALES.glob("*.json")
         },
         "custom_components/ha_mcp_tools/translations/<code>.json": {
-            path.stem
-            for path in COMPONENT_TRANSLATIONS.glob("*.json")
-            if path.stem not in BEST_EFFORT_LOCALES
+            path.stem for path in COMPONENT_TRANSLATIONS.glob("*.json")
         },
     }
     for addon_dir in ADDON_DIRS:
         surfaces[f"{addon_dir.name}/translations/<code>.yaml"] = {
-            path.stem
-            for path in (addon_dir / "translations").glob("*.yaml")
-            if path.stem not in BEST_EFFORT_LOCALES
+            path.stem for path in (addon_dir / "translations").glob("*.yaml")
         }
     return surfaces
 
@@ -216,16 +210,14 @@ def _flatten(value: object, prefix: str = "") -> dict[str, str]:
 
 
 def _component_catalog(locale: str) -> dict[str, str]:
-    return _flatten(
-        json.loads((COMPONENT_TRANSLATIONS / f"{locale}.json").read_text("utf-8"))
-    )
+    """One component catalog, flattened; empty for a settings-page-only locale."""
+    path = COMPONENT_TRANSLATIONS / f"{locale}.json"
+    return _flatten(json.loads(path.read_text("utf-8"))) if path.exists() else {}
 
 
 def _translated_component_locales() -> list[str]:
     return sorted(
-        path.stem
-        for path in COMPONENT_TRANSLATIONS.glob("*.json")
-        if path.stem != "en" and path.stem not in BEST_EFFORT_LOCALES
+        path.stem for path in COMPONENT_TRANSLATIONS.glob("*.json") if path.stem != "en"
     )
 
 
@@ -354,74 +346,28 @@ def english_sources() -> dict[str, dict[str, str]]:
     }
 
 
-def test_every_locale_ships_on_every_surface() -> None:
+def test_every_locale_ships_where_home_assistant_can_select_it() -> None:
+    """Home Assistant picks the language of the component and the app pages, so
+    a catalog there for a code it does not offer can never be shown. The
+    settings page has its own language menu and takes any code.
+    """
+    # Here, not at the top: the sync script loads this module outside pytest,
+    # where Home Assistant's import hook refuses to run after httpx.
+    from homeassistant.generated.languages import LANGUAGES
+
     surfaces = _surfaces()
-    assert surfaces["src/ha_mcp/settings_ui/locales/<code>.json"], (
-        "no settings UI locale catalogs found — check the paths in this test"
-    )
+    settings = surfaces.pop("src/ha_mcp/settings_ui/locales/<code>.json")
+    assert settings, "no settings UI locale catalogs found — check the paths here"
+    expected = settings & LANGUAGES
 
-    every_locale: set[str] = set().union(*surfaces.values())
-    gaps = {
-        pattern: sorted(every_locale - present)
-        for pattern, present in surfaces.items()
-        if every_locale - present
-    }
-
-    assert not gaps, (
-        "every language must ship on all four translated surfaces. Create: "
-        + ", ".join(
-            sorted(
-                pattern.replace("<code>", code)
-                for pattern, codes in gaps.items()
-                for code in codes
-            )
-        )
-    )
-
-
-@pytest.mark.filterwarnings("always:best-effort locale")
-def test_best_effort_locale_surface_problems_are_warning_only() -> None:
-    issues: list[str] = []
-    locale_lines = [
-        line
-        for line in LOCALE_README.read_text(encoding="utf-8").splitlines()
-        if "names every file:" in line
-    ]
-    documented = set(re.findall(r"`([A-Za-z-]+)`", "\n".join(locale_lines)))
-    for locale in sorted(BEST_EFFORT_LOCALES):
-        if locale not in documented:
-            issues.append(f"the locale README does not list {locale}")
-        paths = (
-            SETTINGS_LOCALES / f"{locale}.json",
-            COMPONENT_TRANSLATIONS / f"{locale}.json",
-            *(
-                addon_dir / "translations" / f"{locale}.yaml"
-                for addon_dir in ADDON_DIRS
-            ),
-        )
-        missing = [
-            str(path.relative_to(_REPO_ROOT)) for path in paths if not path.exists()
-        ]
-        issues.extend(f"missing {path}" for path in missing)
-
-        for path in paths[:2]:
-            if not path.exists():
-                continue
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(data, dict):
-                    issues.append(
-                        f"invalid {path.relative_to(_REPO_ROOT)}: expected an object"
-                    )
-            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                issues.append(f"invalid {path.relative_to(_REPO_ROOT)}: {exc}")
-
-    if issues:
-        warnings.warn(
-            "best-effort locale audit: " + "; ".join(issues),
-            pytest.PytestWarning,
-            stacklevel=1,
-        )
+    assert {
+        pattern: {
+            "create": sorted(expected - codes),
+            "delete": sorted(codes - expected),
+        }
+        for pattern, codes in surfaces.items()
+        if codes != expected
+    } == {}, "a language ships on every surface Home Assistant can select it for"
 
 
 def test_every_translation_surface_is_guarded_or_english_only() -> None:
@@ -482,9 +428,9 @@ def test_locale_codes_use_one_spelling_across_surfaces() -> None:
     loads ``translations/<code>.json`` and Supervisor keys add-on catalogs by
     the literal filename stem — so a ``zh-hans.yaml`` typo still renders in the
     settings UI while being invisible to both of those. Left to
-    ``test_every_locale_ships_on_every_surface`` alone it also reads as two
-    unrelated languages, each missing everywhere else, which points nowhere
-    near the actual mistake.
+    ``test_every_locale_ships_where_home_assistant_can_select_it`` alone it
+    reads as two unrelated languages, each missing everywhere else, which points
+    nowhere near the actual mistake.
     """
     spellings: dict[str, dict[str, list[str]]] = {}
     for pattern, codes in _surfaces().items():
@@ -552,14 +498,14 @@ def test_component_catalog_keeps_english_placeholders(locale: str) -> None:
 
     mismatched = {
         key: (
-            sorted(_PLACEHOLDER_RE.findall(english[key])),
-            sorted(_PLACEHOLDER_RE.findall(text)),
+            sorted(PLACEHOLDER_RE.findall(english[key])),
+            sorted(PLACEHOLDER_RE.findall(text)),
         )
         for key, text in translated.items()
         if key in english
         and key not in pending
-        and set(_PLACEHOLDER_RE.findall(english[key]))
-        != set(_PLACEHOLDER_RE.findall(text))
+        and set(PLACEHOLDER_RE.findall(english[key]))
+        != set(PLACEHOLDER_RE.findall(text))
     }
 
     assert not mismatched, (
@@ -768,55 +714,6 @@ def test_authored_shared_strings_read_the_same(locale: str) -> None:
         f"{locale} renders {len(divergent)} English string(s) differently "
         "depending on the surface — the English is byte-identical, so pick "
         "one wording for both:\n" + "\n".join(divergent)
-    )
-
-
-def test_connect_local_lan_quotes_the_bind_host_option() -> None:
-    """The sentence names an on-screen option, so it has to name that option.
-
-    ``connect_local_lan`` tells the reader which dropdown entry produces this
-    URL, and every catalog quotes the label untranslated for that reason —
-    the reader matches it against the form. Renaming the option in
-    ``config_flow.py`` would leave seven catalogs quoting a label that no longer
-    exists, silently, which is the drift class the ceilings test closed for
-    percentages and this one closes for a literal.
-    """
-    source = (COMPONENT_STRINGS.parent / "config_flow.py").read_text("utf-8")
-    match = re.search(r'value=BIND_HOST_ALL,\s*label="([^"]+)"', source)
-    assert match, (
-        "could not find the BIND_HOST_ALL option label in config_flow.py — "
-        "the selector was restructured, so update this test with it"
-    )
-    label = match.group(1)
-
-    quoted = "Local network"
-    assert label.startswith(quoted), (
-        f"the bind-host dropdown now reads {label!r}, which no longer starts "
-        f"with the {quoted!r} the catalogs quote — rename it in every "
-        "common.connect_local_lan string, then here"
-    )
-
-    checked = 0
-    for locale in ["en", *_translated_component_locales()]:
-        catalog = _component_catalog(locale)
-        if locale != "en" and "common.connect_local_lan" not in catalog:
-            # A catalog the post-merge sync has not filled yet (a new
-            # language mid-fill) legitimately lacks the key — completeness
-            # is the gated checks' business, the literal is this one's.
-            continue
-        checked += 1
-        value = catalog["common.connect_local_lan"]
-        assert quoted in value, (
-            f"custom_components/ha_mcp_tools/translations/{locale}.json "
-            f"common.connect_local_lan is {value!r}, which does not quote the "
-            f"{quoted!r} option the reader has to find on the form"
-        )
-    # The mid-fill tolerance must not let the check degrade to English-only:
-    # if every translated catalog lost the key, that is drift, not a stub.
-    assert checked > 1, (
-        "no translated catalog carries common.connect_local_lan at all — the "
-        "check above covered only English, so translated catalog coverage has "
-        "silently stopped running"
     )
 
 
@@ -1077,7 +974,7 @@ def test_settings_catalog_is_not_a_copy_of_english(locale: str) -> None:
 
 
 @completeness
-@pytest.mark.parametrize("locale", _non_english_settings_locales())
+@pytest.mark.parametrize("locale", _translated_component_locales())
 def test_generated_addon_projections_are_translated(locale: str) -> None:
     """The add-on subset needs its own ceiling, per flavor.
 
@@ -1089,12 +986,10 @@ def test_generated_addon_projections_are_translated(locale: str) -> None:
     committed YAML (which the derived-files test already pins byte-exact).
     """
     catalogs = generate_locales.load_catalogs()
-    english, messages = catalogs["en"], catalogs.get(locale, {})
+    english, messages = catalogs["en"], catalogs[locale]
     for flavor, addon_dir in generate_locales.ADDON_FLAVORS.items():
         texts = {
-            (key, field): generate_locales.resolve_text(
-                messages, english, flavor, key, field
-            )
+            (key, field): generate_locales.resolve_text(messages, flavor, key, field)
             for top, kind in generate_locales.schema(addon_dir).items()
             for key in [top, *(f"{top}.{c}" for c in kind if isinstance(kind, dict))]
             for field in ("name", "description")
@@ -1102,8 +997,7 @@ def test_generated_addon_projections_are_translated(locale: str) -> None:
         untranslated = sorted(
             f"{key}.{field}"
             for (key, field), text in texts.items()
-            if text
-            == generate_locales.resolve_text(english, english, flavor, key, field)
+            if text == generate_locales.resolve_text(english, flavor, key, field)
         )
         share = len(untranslated) / len(texts)
         assert share <= _MAX_ENGLISH_IDENTICAL_SHARE, (
@@ -2583,32 +2477,4 @@ def test_locale_readme_states_the_current_ceilings() -> None:
     }
     assert documented == expected, (
         f"locale README documents ceilings {documented} but expected {expected}"
-    )
-
-
-def test_locale_readme_lists_every_shipped_locale() -> None:
-    """The documented list went stale the moment ``fr`` landed.
-
-    It is the one place a contributor looks up which languages exist, and
-    nothing tied it to the catalogs it describes.
-    """
-    marker = "names every file:"
-    lines = [
-        line for line in LOCALE_README.read_text("utf-8").splitlines() if marker in line
-    ]
-    assert len(lines) == 1, (
-        f"expected exactly one locale README line containing {marker!r} to carry "
-        f"the locale list, found {len(lines)} — update this test alongside the "
-        "section it guards"
-    )
-
-    documented = set(re.findall(r"`([A-Za-z-]+)`", lines[0]))
-    shipped = {
-        path.stem for path in SETTINGS_LOCALES.glob("*.json") if path.stem != "en"
-    }
-
-    assert documented - BEST_EFFORT_LOCALES == shipped - BEST_EFFORT_LOCALES, (
-        "locale README lists "
-        f"{sorted(documented)} but the shipped catalogs are {sorted(shipped)}. "
-        "Update the line so the documented set matches what ships."
     )

@@ -81,13 +81,6 @@ class TestPlanning:
         repo.write_settings("tlh", {}, native_name="tlhIngan Hol")
         assert _planned(repo.run("--dry-run")) == {"de/messages/greeting"}
 
-    def test_best_effort_component_locale_is_not_planned(
-        self, repo: LocaleRepo
-    ) -> None:
-        repo.write_component("en", {"config": {"title": "English"}})
-        repo.write_component("tlh", {})
-        assert _planned(repo.run("--dry-run")) == {"de/component/config.title"}
-
     def test_missing_and_changed_messages_are_planned(self, repo: LocaleRepo) -> None:
         repo.write_settings(
             "en",
