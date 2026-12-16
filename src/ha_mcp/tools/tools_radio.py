@@ -9,7 +9,7 @@ listing of commands, services and config entries, and its services.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import Field
 
@@ -17,8 +17,9 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
+from ..redaction import redaction_enabled
 from .coercion import JSON_STRING_COERCION
-from .component_config_entries import fetch_config_entries
+from .component_config_entries import SCRUB_DEGRADED_WARNING, fetch_config_entries
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -26,7 +27,13 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
 )
+from .integration_schema import (
+    entry_count,
+    options_withheld_warning,
+    withhold_component_options,
+)
 from .integration_ws_commands import list_ws_commands, send_integration_command
+from .no_component import taking_no_component_path
 from .tool_hints import write_hints
 from .util_helpers import router_without_credentials
 
@@ -49,19 +56,38 @@ async def _ws_read(client: Any, message: dict[str, Any]) -> Any:
     return result.get("result")
 
 
-async def _entries(client: Any, domain: str) -> list[dict[str, Any]]:
-    """The config entries of ``domain``, as Core serializes them.
+class RadioEntries(NamedTuple):
+    """The radio's config entries and any warnings about their options."""
 
-    Core filters by domain, through the component's ``config_entries`` read
-    or, without the component, ``config_entries/get``.
+    rows: list[dict[str, Any]]
+    warnings: list[str]
+    loaded: bool | None = None
+
+
+async def radio_entries(
+    client: Any, domain: str, *, first_enabled: bool = False
+) -> RadioEntries:
+    """Read the same Core rows for the radio listing and network health.
+
+    The component can select the first enabled entry and check its load
+    state in Core. The public command can filter only by domain.
     """
-    read = await fetch_config_entries(client, domain=domain)
-    rows = (
-        read.rows
-        if read is not None
-        else await _ws_read(client, {"type": "config_entries/get", "domain": domain})
+    read = await fetch_config_entries(
+        client, domain=domain, first_enabled=first_enabled
     )
-    return list(rows or [])
+    if read is None:
+        taking_no_component_path("radio_entries")
+        rows = await _ws_read(client, {"type": "config_entries/get", "domain": domain})
+        return RadioEntries(list(rows or []), [])
+
+    warnings = []
+    if read.secret_scrub_degraded and read.rows:
+        warnings.append(SCRUB_DEGRADED_WARNING)
+    if redaction_enabled():
+        withheld = sum(withhold_component_options(row) for row in read.rows)
+        if withheld:
+            warnings.append(options_withheld_warning(entry_count(withheld)))
+    return RadioEntries(read.rows, warnings, read.loaded)
 
 
 class RadioTools:
@@ -82,7 +108,10 @@ class RadioTools:
         }
         services = await _ws_read(self._client, {"type": "get_services"}) or {}
         for domain in _RADIO_DOMAINS[radio]:
-            out["entries"][domain] = await _entries(self._client, domain)
+            entries = await radio_entries(self._client, domain)
+            out["entries"][domain] = entries.rows
+            if entries.warnings:
+                out.setdefault("warnings", []).extend(entries.warnings)
             if domain in services:
                 out["services"][domain] = services[domain]
             listing = await list_ws_commands(self._client, domain)
