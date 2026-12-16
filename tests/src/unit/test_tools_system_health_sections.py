@@ -31,6 +31,7 @@ from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
 from ._zha_core import IEEE, set_up_zha, zigbee_network
 
+ZHA_PACKET_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 OPTIONAL_SECTIONS = (
     "repairs",
     "zha_network",
@@ -64,9 +65,8 @@ async def _set_up_zha(hass: HomeAssistant) -> None:
     await _set_up_config(hass)
     network = zigbee_network()
     # Without a packet timestamp, ZHA renders the time of each read as last_seen.
-    packet_time = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
     for device in network.devices.values():
-        device.last_seen = packet_time
+        device.last_seen = ZHA_PACKET_TIME.timestamp()
     await set_up_zha(hass, network)
 
 
@@ -176,6 +176,7 @@ async def test_only_the_requested_sections_are_read(
     assert {s for s in OPTIONAL_SECTIONS if s in result} == {"repairs"}
 
 
+@pytest.mark.freeze_time(ZHA_PACKET_TIME, tick=True)
 async def test_zha_network_summarises_each_devices_signal(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -191,6 +192,7 @@ async def test_zha_network_summarises_each_devices_signal(
     assert zha["count"] == zha["total_count"] == len(zha["devices"])
 
 
+@pytest.mark.freeze_time(ZHA_PACKET_TIME, tick=True)
 async def test_zha_network_full_returns_zhas_whole_device(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
