@@ -15,6 +15,8 @@ surfaces stop returning operator secrets verbatim:
    ``ha_get_integration`` opens no flow (#2987) and reads the forms the
    integration declares; which values it also replaces when a form cannot be
    read that way is in :mod:`ha_mcp.tools.integration_schema`.
+   The radio entries in ``ha_manage_radio`` and ``ha_get_system_health``
+   follow the same rule.
    ``ha_set_integration`` opens the form; the values it shows in fields Core
    marks as secret (its ``secret`` flag or a password text selector) are
    replaced the same way.
