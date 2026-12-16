@@ -102,10 +102,10 @@ configuration:
       Secrets uključena. Podrazumevano prazno.
   legacy_component_fallback:
     name: Rezervna opcija za zastarelu komponentu
-    description: 'Kada je komponenta ha_mcp_tools instalirana ali zastarela ili ne
-      izvrši komandu, prebaci se na rute za instalacije bez komponente umesto da vraća
-      grešku. Isključeno pod uslovom podrazumevanog: umesto toga ažurirajte komponentu.
-      Nema uticaja na server unutar Home Assistant-a.'
+    description: Koristite ograničene funkcije dostupne bez ha_mcp_tools ako nedostaje
+      neophodna mogućnost ili komanda ne uspe. Omogućite ovo da biste zadržali prethodno
+      ponašanje ili dok ne možete da ažurirate. Tokom pokretanja, alati i dalje traže
+      da pokušate ponovo. Isključeno po defaultu. Primenjuje se samo na spoljne servere.
   ipv6_allowed_networks:
     name: Dodatne dozvoljene IPv6 mreže
     description: 'IPv6 klijenti pristupaju sopstvenom portu ovog servera samo sa lokalne

@@ -35,7 +35,7 @@ _SHARED_SDK_USERS = {
     "tests/src/unit/test_llm_api.py",
     "tests/src/unit/test_llm_api_instance.py",
     "tests/src/unit/test_llm_api_result_copies.py",
-    "tests/src/unit/test_llm_api_sdk_lines.py",
+    "tests/src/unit/test_llm_api_transport.py",
     "tests/src/unit/test_llm_tool_metadata.py",
     "tests/src/e2e/workflows/embedded/test_embedded_server.py",
 }
@@ -136,7 +136,7 @@ print(json.dumps(shared))
 def test_building_the_server_loads_no_shared_fastmcp_or_mcp():
     """Runtime proof: nothing (dynamic imports included) reaches the shared copies.
 
-    The dev environment installs a shared ``mcp`` 1.x, so a leak would import
+    The dev environment installs Core's shared ``mcp``, so a leak would import
     cleanly here — and bind to Home Assistant Core's copy in production.
     """
     completed = subprocess.run(

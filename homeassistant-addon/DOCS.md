@@ -525,7 +525,7 @@ redact_app_option_keys: backup_password,snapshot_password
 
 **Default:** `false`
 
-When the `ha_mcp_tools` component is installed but outdated or fails a command, tools fall back to the routes for installations without the component instead of returning an error, and say what they could not do. Off by default: update the component instead. Has no effect on the in-Home-Assistant server.
+Use the limited features available without `ha_mcp_tools` if a required capability is missing or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.
 
 **Example Configuration:**
 

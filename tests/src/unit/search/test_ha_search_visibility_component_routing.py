@@ -53,7 +53,7 @@ from .._routing_core import invalidations, pooled_socket, sent_frames
 SEARCH = "ha_mcp_tools/search"
 ALLOWLIST_AUTH = "search_visibility_allowlist_authorization"
 ENFORCE = "search_visibility_enforce"
-# The nine hide dimensions ``VisibilityConfig.to_wire`` emits.
+# The nine hide dimensions of ``VisibilityConfig.to_wire``.
 _WIRE_KEYS = {
     "exclude_categories",
     "exclude_hidden",

@@ -135,13 +135,13 @@ async def test_more_than_100_ids_are_refused_before_any_read(
     rest.assert_not_awaited()
 
 
-def _warns_only_of_last_reported(resp: dict[str, Any]) -> None:
+def _warns_only_of_last_reported(resp: dict[str, Any], *, absent: bool) -> None:
     """REST serves Core's cached ``last_reported``; the reply says so and
     names the component, and warns of nothing else."""
     assert "warnings" not in resp["data"]
     (warning,) = resp["warnings"]
     assert "last_reported" in warning
-    assert COMPONENT_INSTALL_HINT in warning
+    assert (COMPONENT_INSTALL_HINT in warning) is absent
 
 
 async def test_without_the_component_each_id_is_read_over_rest(
@@ -154,7 +154,7 @@ async def test_without_the_component_each_id_is_read_over_rest(
 
     assert set(resp["data"]["states"]) == {"light.a", "sensor.b"}
     assert rest.await_count == 2
-    _warns_only_of_last_reported(resp)
+    _warns_only_of_last_reported(resp, absent=True)
 
 
 @pytest.mark.legacy_component_fallback
@@ -177,7 +177,7 @@ async def test_a_downgraded_component_falls_back_to_rest_and_is_dropped(
 
     assert resp["data"]["states"]["light.a"]["state"] == "on"
     assert rest.await_count == 1
-    _warns_only_of_last_reported(resp)
+    _warns_only_of_last_reported(resp, absent=False)
     drop.assert_called_once_with(component_core_client)
     assert not any("states failed" in r.getMessage() for r in caplog.records)
 
@@ -203,7 +203,7 @@ async def test_a_frame_core_never_answers_falls_back_and_keeps_the_component(
 
     assert set(resp["data"]["states"]) == {"light.a", "sensor.b"}
     assert rest.await_count == 2
-    _warns_only_of_last_reported(resp)
+    _warns_only_of_last_reported(resp, absent=False)
     drop.assert_not_called()
     assert any(
         r.levelno == logging.WARNING
@@ -234,7 +234,7 @@ async def test_a_dropped_socket_falls_back_to_rest(
 
     assert set(resp["data"]["states"]) == {"light.a", "sensor.b"}
     assert rest.await_count == 2
-    _warns_only_of_last_reported(resp)
+    _warns_only_of_last_reported(resp, absent=False)
     assert any(
         r.levelno == logging.WARNING
         and "ha_mcp_tools/states (not answered" in r.getMessage()

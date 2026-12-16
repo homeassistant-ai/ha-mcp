@@ -18,7 +18,7 @@ from unittest.mock import patch
 import anyio
 import pytest
 from homeassistant import config_entries, data_entry_flow
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -29,7 +29,9 @@ from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
 from ha_mcp.tools.tools_dev import find_server_config_entry
 
 from ._command_faults import dropped_on, pooled_socket, received, unanswered
+from ._component_frames import BOTH_SETTINGS, older_component
 from ._server_entry import add_server_entry
+from ._tool_errors import rejected_call_body
 
 SERVER_ENTRY = "ha_mcp_tools/server_entry"
 ENTRIES_GET = "config_entries/get"
@@ -71,11 +73,35 @@ async def _found_after_probing(
     hass.config_entries.options.async_abort(found[1]["flow_id"])
 
 
-@pytest.mark.legacy_component_fallback
-async def test_without_the_component_every_entry_is_probed_and_the_wrong_one_closed(
-    hass: HomeAssistant, core_client: HomeAssistantClient, entries: tuple[str, str]
+@BOTH_SETTINGS
+async def test_startup_does_not_open_any_options_flows(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    entries: tuple[str, str],
+    fallback: bool,
 ) -> None:
+    """Even the legacy setting waits for commands before inspecting entries."""
+    hass.set_state(CoreState.starting)
+    with patch.object(
+        core_client, "start_options_flow", wraps=core_client.start_options_flow
+    ) as opened:
+        body = await rejected_call_body(find_server_config_entry(core_client))
+    assert body["error"]["code"] == "COMPONENT_STARTING"
+    assert "60 seconds" in body["error"]["message"]
+    opened.assert_not_awaited()
+    assert all(not _open_flows(hass, entry_id) for entry_id in entries)
+
+
+@pytest.mark.legacy_component_fallback
+async def test_without_the_capability_every_entry_is_probed_and_the_wrong_one_closed(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entries: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    older_component(monkeypatch, "server_entry")
     services_id, server_id = entries
+    core_client = component_core_client
 
     with (
         patch.object(

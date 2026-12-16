@@ -20,15 +20,17 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 from freezegun.api import TickingDateTimeFactory
 from homeassistant.auth.const import GROUP_ID_ADMIN
-from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntryDisabler
-from homeassistant.core import HomeAssistant
+from homeassistant.components.homeassistant.exposed_entities import (
+    async_expose_entity,
+)
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.core_config import Config
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry, MockUser
-from websockets.exceptions import ConnectionClosedError
 
 from custom_components.ha_mcp_tools import websocket_api as component_commands
+from custom_components.ha_mcp_tools import yaml_rt
 from custom_components.ha_mcp_tools.const import COMPONENT_VERSION
 from custom_components.ha_mcp_tools.websocket_api import system
 from custom_components.ha_mcp_tools.websocket_api.constants import (
@@ -44,9 +46,12 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.server.auth import AccessToken
 from ha_mcp._vendor.mcp.server.auth.middleware.auth_context import auth_context_var
 from ha_mcp._vendor.mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from ha_mcp._vendor.websockets.exceptions import ConnectionClosedError
 from ha_mcp.client.rest_client import (
+    HomeAssistantAuthError,
     HomeAssistantClient,
     HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ha_mcp.client.websocket_client import websocket_manager
@@ -61,13 +66,17 @@ from ha_mcp.tools.component_api import (
     get_component_caps,
     invalidate_caps,
 )
+from ha_mcp.tools.core_contract import include_core_contract
+from ha_mcp.tools.helpers import tool_error_code
+from ha_mcp.tools.tools_entities import EntityTools
 
 from ._client_spies import sent_commands
-from ._command_faults import dropped_on, pooled_socket, received
-from ._component_frames import older_component
+from ._command_faults import dropped_on, pooled_socket, received, remove_commands
+from ._component_frames import BOTH_SETTINGS, older_component
+from ._server_entry import add_server_entry, set_up
 from ._tool_errors import rejected_call_body
 
-# ``get_component_caps``: an inconclusive probe holds for 30 seconds, a
+# A refused or malformed handshake is cached for 30 seconds, a
 # component found absent for five minutes.
 FAILURE_WINDOW_S = 30
 ABSENCE_WINDOW_S = 300
@@ -95,15 +104,10 @@ async def _restart_core(client: HomeAssistantClient) -> None:
 
 
 async def _installed(hass: HomeAssistant, **entry: Any) -> None:
-    """Core holds the component's config entry, as on an installation of it."""
+    """Core holds the component's config entry and has not finished starting."""
     assert await async_setup_component(hass, "config", {})
     MockConfigEntry(domain="ha_mcp_tools", **entry).add_to_hass(hass)
-
-
-def _component_not_set_up(hass: HomeAssistant, *commands: str) -> None:
-    """Core is up, but the component has not registered ``commands`` yet."""
-    for command in commands:
-        del hass.data[websocket_api.DOMAIN][command]
+    hass.set_state(CoreState.starting)
 
 
 async def test_the_component_info_is_what_routing_may_use(
@@ -118,8 +122,9 @@ async def test_the_component_info_is_what_routing_may_use(
     assert caps.component_version == COMPONENT_VERSION
     assert caps.limits == LIMITS
     assert all(component_supports(caps, name) for name in CAPABILITIES)
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError) as refused:
         component_supports(caps, UPGRADED)
+    assert tool_error_code(refused.value) == "INTERNAL_ERROR"
 
 
 async def test_a_client_without_tls_verification_probes_on_its_own_connection(
@@ -191,16 +196,16 @@ async def test_a_component_of_another_schema_version_is_refused_and_logged_once(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """It answers, so it is not taken for a missing component: it is outdated."""
+    """An unknown schema does not establish that any capability is missing."""
     monkeypatch.setattr(system, "SCHEMA_VERSION", SUPPORTED_SCHEMA_VERSION + 1)
 
     with caplog.at_level(logging.WARNING, logger=component_api.__name__):
-        first = await get_component_caps(component_core_client)
-        second = await get_component_caps(component_core_client)
+        first = await rejected_call_body(get_component_caps(component_core_client))
+        second = await rejected_call_body(get_component_caps(component_core_client))
 
-    assert first is second
-    with pytest.raises(ToolError):
-        component_supports(first, "search")
+    assert first == second
+    assert first["error"]["code"] == "INTERNAL_ERROR"
+    assert "Update" not in str(first)
     warnings = [
         r.getMessage() for r in caplog.records if "schema_version" in r.getMessage()
     ]
@@ -209,31 +214,15 @@ async def test_a_component_of_another_schema_version_is_refused_and_logged_once(
     assert str(SUPPORTED_SCHEMA_VERSION) in warnings[0]
 
 
-@TICKING
-async def test_a_probe_that_lost_its_connection_is_retried_after_30_seconds(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    freezer: TickingDateTimeFactory,
+async def test_a_lost_connection_is_not_cached_as_absence(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """While Home Assistant is unreachable each call answers from the cache
-    instead of waiting on another connect (review-5 M8); once the window has
-    passed the component is found again."""
+    """The first call after the connection recovers should see the component."""
     socket = await pooled_socket(component_core_client)
-    with dropped_on(hass, WS_INFO, socket), pytest.raises(ComponentDiscoveryError):
-        await get_component_caps(component_core_client, strict=True)
-    probed = datetime.now(UTC)
-
-    with received(hass, WS_INFO) as seen:
-        _at(freezer, probed, FAILURE_WINDOW_S - 1)
-        with pytest.raises(ComponentDiscoveryError):
-            await get_component_caps(component_core_client, strict=True)
-        assert not seen[WS_INFO]
-        _at(freezer, probed, FAILURE_WINDOW_S + 1)
-        assert isinstance(
-            await get_component_caps(component_core_client), ComponentCaps
-        )
-
-    assert len(seen[WS_INFO]) == 1
+    with dropped_on(hass, WS_INFO, socket):
+        body = await rejected_call_body(get_component_caps(component_core_client))
+    assert body["error"]["code"] == "CONNECTION_FAILED"
+    assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
 
 
 async def test_invalidated_caps_are_probed_again(
@@ -281,6 +270,21 @@ async def test_a_component_upgraded_across_a_core_restart_is_adopted(
     assert len(seen[WS_INFO]) == 1
 
 
+async def test_a_restart_after_installation_ends_the_cached_absence(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """An absence on the old connection must not hide the new entry for 5 min."""
+    assert await get_component_caps(core_client) is None
+    await _installed(hass)
+    await _restart_core(core_client)
+
+    body = await rejected_call_body(get_component_caps(core_client))
+    assert body["error"]["code"] == "COMPONENT_STARTING"
+
+    component_commands.async_register_commands(hass)
+    assert await get_component_caps(core_client) is not None
+
+
 async def test_caps_are_probed_again_once_their_connection_closed(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
@@ -295,48 +299,179 @@ async def test_caps_are_probed_again_once_their_connection_closed(
     assert len(seen[WS_INFO]) == 1
 
 
-async def test_a_reprobe_that_loses_its_connection_keeps_the_caps_that_worked(
+async def test_a_failed_reprobe_does_not_reuse_caps_across_a_restart(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Right after a Core restart the re-probe can fail before Core answers; a
-    cached failure would refuse strict callers once Core is back. The caps
-    that worked stay, and are probed again even when no connection is left to
-    compare them with."""
-    working = await get_component_caps(component_core_client)
+    await get_component_caps(component_core_client)
     await _restart_core(component_core_client)
-    with dropped_on(hass, WS_INFO, await pooled_socket(component_core_client)):
-        during = await get_component_caps(component_core_client, strict=True)
+    with (
+        dropped_on(hass, WS_INFO, await pooled_socket(component_core_client)),
+        pytest.raises(ComponentDiscoveryError),
+    ):
+        await get_component_caps(component_core_client, strict=True)
     await websocket_manager.disconnect()
     monkeypatch.setattr(system, "CAPABILITIES", [*CAPABILITIES, UPGRADED])
 
     after = await get_component_caps(component_core_client, strict=True)
 
-    assert during is working
     assert component_supports(after, UPGRADED)
 
 
-@TICKING
-async def test_an_installed_component_that_does_not_answer_is_an_error_until_it_does(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    freezer: TickingDateTimeFactory,
+@pytest.mark.usefixtures("core_registries")
+async def test_the_listing_lacks_only_the_names_while_the_component_starts(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """Core holds the component's config entry but its commands do not answer:
-    the component is installed, so the call fails and says to fix it, and the
-    routes without it are no answer. It is found once it answers."""
+    """A live config entry is not an absent integration, even on a strict read."""
     await _installed(hass)
-    _component_not_set_up(hass, WS_INFO)
+    async_expose_entity(hass, "conversation", "light.lamp", True)
+    remove_commands(hass, WS_INFO)
     await _restart_core(component_core_client)
-    during = await rejected_call_body(get_component_caps(component_core_client))
-    probed = datetime.now(UTC)
+    tools = EntityTools(component_core_client)
+    during = await rejected_call_body(
+        get_component_caps(component_core_client, strict=True)
+    )
+
+    assert during["error"]["code"] == "COMPONENT_STARTING"
+    assert "60 seconds" in during["error"]["suggestion"]
+    assert not re.search(r"\b(update|reload|restart)\b", str(during), re.I)
+    partial = await tools.ha_get_entity()
+    assert partial["success"] and partial["partial"]
+    assert "settings" in partial
+    assert partial["exposed_entities"] == {"light.lamp": {"conversation": True}}
+    assert "entity_info" not in partial
+    (warning,) = partial["warnings"]
+    assert "entity_info" in warning
+    assert warning.count("60 seconds") == 1
+
+    result: dict[str, Any] = {}
+    await include_core_contract(component_core_client, result, "energy/save_prefs")
+    assert result["core_contract"]["status"] == "unavailable"
+    assert result["warnings"] == [during["error"]["message"]]
 
     component_commands.async_register_commands(hass)
-    _at(freezer, probed, FAILURE_WINDOW_S + 1)
+    assert not {"partial", "warnings"} & (await tools.ha_get_entity()).keys()
 
-    assert "config entry" in during["error"]["message"]
-    assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
+
+@BOTH_SETTINGS
+@pytest.mark.usefixtures("core_registries")
+async def test_a_failed_reconnect_after_startup_never_establishes_absence(
+    hass: HomeAssistant, core_client: HomeAssistantClient, fallback: bool
+) -> None:
+    await _installed(hass)
+    async_expose_entity(hass, "conversation", "light.lamp", True)
+    during = await rejected_call_body(get_component_caps(core_client))
+    assert during["error"]["code"] == "COMPONENT_STARTING"
+
+    with patch.object(
+        component_api,
+        "get_websocket_client",
+        AsyncMock(side_effect=HomeAssistantConnectionError("link down")),
+    ):
+        partial = await EntityTools(core_client).ha_get_entity()
+        assert partial["partial"] and "settings" in partial
+        assert "link down" in str(partial["warnings"])
+
+        body = await rejected_call_body(get_component_caps(core_client))
+    assert body["error"]["code"] == "CONNECTION_FAILED"
+
+    component_commands.async_register_commands(hass)
+    assert await get_component_caps(core_client) is not None
+
+
+@pytest.mark.parametrize("mode", ["safe_mode", "recovery_mode"])
+async def test_safe_or_recovery_mode_is_not_reported_as_startup(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    """Core loads no custom integration in either mode, so a retry never helps."""
+    await _installed(hass)
+    monkeypatch.setattr(hass.config, mode, True)
+
+    body = await rejected_call_body(get_component_caps(core_client))
+
+    assert body["error"]["code"] == "COMPONENT_NOT_LOADED"
+    assert "60 seconds" not in str(body)
+
+
+async def test_an_entry_core_never_reached_is_a_failed_setup(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core finished starting and left the entry not loaded, as it does when
+    the integration fails to import: no retry sets it up."""
+    await _installed(hass)
+    hass.set_state(CoreState.running)
+
+    body = await rejected_call_body(get_component_caps(core_client))
+
+    assert body["error"]["code"] == "COMPONENT_SETUP_FAILED"
+    assert "Repairs" in body["error"]["message"]
+    assert "60 seconds" not in str(body)
+
+
+async def test_setup_finishing_between_the_reads_is_not_a_failed_setup(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The entry loads after it was read and before Core's state is."""
+    assert await async_setup_component(hass, "config", {})
+    entry = MockConfigEntry(domain="ha_mcp_tools")
+    entry.add_to_hass(hass)
+    core_config = Config.as_dict
+
+    with patch.object(
+        core_client, "list_config_entries", wraps=core_client.list_config_entries
+    ) as reads:
+
+        def loaded_by_now(config: Config) -> dict[str, Any]:
+            if reads.await_count:
+                entry.mock_state(hass, ConfigEntryState.LOADED)
+            return core_config(config)
+
+        monkeypatch.setattr(Config, "as_dict", loaded_by_now)
+        body = await rejected_call_body(get_component_caps(core_client))
+
+    assert reads.await_count == 2
+    assert body["error"]["code"] == "COMPONENT_STARTING"
+
+
+@pytest.mark.usefixtures("embedded")
+async def test_the_embedded_server_reports_a_refused_first_connection(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Nothing was sent, so the answer is not that Core lacks the command."""
+    with patch.object(
+        component_api,
+        "get_websocket_client",
+        AsyncMock(side_effect=HomeAssistantConnectionError("Connection refused")),
+    ):
+        body = await rejected_call_body(get_component_caps(core_client))
+
+    assert body["error"]["code"] == "CONNECTION_FAILED"
+    assert "Connection refused" in str(body)
+    assert "does not know it" not in str(body)
+
+
+@pytest.mark.usefixtures("core_registries")
+async def test_a_failed_setup_points_to_repairs_instead_of_retrying(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = add_server_entry(hass)
+    monkeypatch.setattr(yaml_rt, "BUNDLE_ERROR", ImportError("damaged bundle"))
+    assert not await set_up(hass, entry)
+
+    body = await rejected_call_body(get_component_caps(core_client))
+    assert body["error"]["code"] == "COMPONENT_SETUP_FAILED"
+    assert "Repairs" in body["error"]["message"]
+    assert "60 seconds" not in str(body)
+    problem = await component_api.component_problem(core_client, None)
+    assert problem == body["error"]["message"]
 
 
 @pytest.mark.parametrize("disabled", [False, True], ids=["no entry", "disabled"])
@@ -349,7 +484,7 @@ async def test_without_an_enabled_entry_no_component_is_installed(
         await _installed(hass, disabled_by=ConfigEntryDisabler.USER)
     else:
         assert await async_setup_component(hass, "config", {})
-    _component_not_set_up(hass, WS_INFO)
+    remove_commands(hass, WS_INFO)
 
     assert await get_component_caps(component_core_client) is None
 
@@ -357,20 +492,19 @@ async def test_without_an_enabled_entry_no_component_is_installed(
 async def test_a_failed_entry_read_is_not_an_absent_component(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """The config-entry read gets no answer: nothing says the component is
-    gone, so the caps that worked stay and the next call probes again."""
+    """A failed entry lookup cannot establish absence or authorize a write."""
     await _installed(hass)
-    working = await get_component_caps(component_core_client)
-    _component_not_set_up(hass, WS_INFO)
+    await get_component_caps(component_core_client)
+    remove_commands(hass, WS_INFO)
     await _restart_core(component_core_client)
 
     component_core_client.list_config_entries = AsyncMock(  # type: ignore[method-assign]
         side_effect=HomeAssistantConnectionError("connection lost")
     )
-    during = await get_component_caps(component_core_client, strict=True)
+    with pytest.raises(ComponentDiscoveryError, match="connection lost"):
+        await get_component_caps(component_core_client, strict=True)
     component_commands.async_register_commands(hass)
 
-    assert during is working
     assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
 
 
@@ -392,70 +526,19 @@ async def test_a_command_the_component_does_not_advertise_is_not_sent(
     assert not seen[WS_REGISTRY_FIELDS]
 
 
-@pytest.mark.parametrize("in_process", [False, True], ids=["external", "embedded"])
-async def test_an_external_server_says_to_try_again_after_a_restart(
-    request: pytest.FixtureRequest,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    in_process: bool,
+async def test_unknown_command_invalidates_caps_without_diagnosing_an_update(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """Right after a Home Assistant restart an external server sees a component
-    Core has not set up yet, so its component errors lead with when to try
-    again. The embedded server starts with Home Assistant and never says so."""
-    if in_process:
-        request.getfixturevalue("embedded")
-    older_component(monkeypatch, "registry_fields")
-
-    body = await rejected_call_body(
-        ask_component(component_core_client, "registry_fields", registry="label")
-    )
-
-    suggestion = body["error"].get("suggestion") or ""
-    assert suggestion.startswith("If Home Assistant started") is not in_process
-    # The embedded server ships inside the component: never "update it".
-    assert ("Update it" in body["error"]["message"]) is not in_process
-    assert "try again" not in body["error"]["message"]
-
-
-@TICKING
-async def test_a_command_the_installed_component_stops_answering_leaves_the_short_window(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    freezer: TickingDateTimeFactory,
-) -> None:
-    """A command the installed component stops answering drops the caps; the
-    probe that follows fails the same way and gets the 30 seconds."""
+    """Only the next handshake can identify an entry that is starting."""
     await _installed(hass)
     await get_component_caps(component_core_client)
-    _component_not_set_up(hass, WS_INFO, WS_OVERVIEW)
+    remove_commands(hass, WS_INFO, WS_OVERVIEW)
 
-    await rejected_call_body(ask_component(component_core_client, "overview"))
+    refusal = await rejected_call_body(ask_component(component_core_client, "overview"))
+    assert refusal["ha_error_code"] == "unknown_command"
+    assert "Update" not in str(refusal)
     during = await rejected_call_body(get_component_caps(component_core_client))
-    assert "config entry" in during["error"]["message"]
-    probed = datetime.now(UTC)
-
-    component_commands.async_register_commands(hass)
-    _at(freezer, probed, FAILURE_WINDOW_S + 1)
-    assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
-
-
-@TICKING
-async def test_a_failed_reprobe_never_hands_a_malformed_snapshot_to_a_strict_caller(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    freezer: TickingDateTimeFactory,
-) -> None:
-    """Caps read from a malformed ``info`` are not caps that worked."""
-    socket = await pooled_socket(component_core_client)
-    with patch.object(system, "SCHEMA_VERSION", "1"):
-        assert await get_component_caps(component_core_client) is not None
-    _at(freezer, datetime.now(UTC), FAILURE_WINDOW_S + 1)
-
-    with (
-        dropped_on(hass, WS_INFO, socket),
-        pytest.raises(ComponentDiscoveryError),
-    ):
-        await get_component_caps(component_core_client, strict=True)
+    assert during["error"]["code"] == "COMPONENT_STARTING"
 
 
 @contextmanager
@@ -578,10 +661,18 @@ async def test_a_handshake_home_assistant_answered_badly_is_the_components_failu
     async with _failing_info(failure, hass, client):
         body = await rejected_call_body(get_component_caps(client))
         probed = datetime.now(UTC)
+        cached = await rejected_call_body(get_component_caps(client, strict=True))
+        assert cached == body
 
-    assert body["error"]["code"] == "COMPONENT_COMMAND_FAILED"
-    assert "Update the ha_mcp_tools component" in body["error"]["message"]
-    assert any("Update" in advice for advice in body["error"]["suggestions"])
+    if failure == "command":
+        assert body["ha_error_code"]
+    else:
+        assert body["error"]["code"] == "INTERNAL_ERROR"
+        assert "ha_report_issue" in str(body)
+        result: dict[str, Any] = {}
+        await include_core_contract(client, result, "energy/save_prefs")
+        assert "ha_report_issue" in str(result["warnings"])
+    assert not re.search(r"\b(update|reload|restart)\b", str(body), re.I)
     _at(freezer, probed, FAILURE_WINDOW_S + 1)
     assert component_supports(await get_component_caps(client), "search")
 
@@ -596,76 +687,58 @@ async def test_the_embedded_server_never_says_to_update_the_component_it_ships_i
     known to fix it."""
     if failure == "unregistered":
         await _installed(hass)
-        _component_not_set_up(hass, WS_INFO)
+        remove_commands(hass, WS_INFO)
         body = await rejected_call_body(get_component_caps(component_core_client))
     else:
         async with _failing_info(failure, hass, component_core_client):
             body = await rejected_call_body(get_component_caps(component_core_client))
 
     error = body["error"]
-    assert error["code"] == "COMPONENT_COMMAND_FAILED"
+    if failure == "command":
+        assert body["ha_error_code"]
+    elif failure == "unregistered":
+        assert error["code"] == "COMPONENT_STARTING"
+        assert "60 seconds" in error["message"]
+    else:
+        assert error["code"] == "INTERNAL_ERROR"
+        assert "ha_report_issue" in str(error)
     assert error["message"] == error["message"].strip()
     assert not re.search(r"\b(update|reload|restart)\b", error["message"], re.I)
-    advice = [error["suggestion"], *error.get("suggestions", [])]
-    assert all("ha_report_issue" in text for text in advice)
 
 
-async def test_a_reply_with_a_stray_capability_still_serves_reads(
+async def test_a_malformed_capability_list_is_reported_instead_of_routed(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     async with _failing_info("malformed_caps", hass, component_core_client):
-        caps = await get_component_caps(component_core_client)
+        body = await rejected_call_body(get_component_caps(component_core_client))
 
-    assert component_supports(caps, "search")
+    assert body["error"]["code"] == "INTERNAL_ERROR"
 
 
-@pytest.mark.parametrize(
-    "failure", ["connection", "command", "unexpected", "malformed", "malformed_caps"]
-)
-@TICKING
-async def test_failed_discovery_refuses_strict_callers_for_30_seconds(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    freezer: TickingDateTimeFactory,
-    failure: str,
+@pytest.mark.parametrize("failure", ["connection", "unexpected"])
+async def test_strict_callers_keep_the_original_transport_error(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, failure: str
 ) -> None:
-    """A strict caller (a write) must not take a failed probe for an absent
-    component; the failure then clears."""
-    client = component_core_client
-    async with _failing_info(failure, hass, client) as error:
+    """Writes must not proceed on an inconclusive handshake."""
+    async with _failing_info(failure, hass, component_core_client) as error:
         with pytest.raises(ComponentDiscoveryError) as fresh:
-            await get_component_caps(client, strict=True)
-        probed = datetime.now(UTC)
-        # The strict caller whose own probe failed gets that error.
-        cause = fresh.value.__cause__
-        assert (cause is None) if error is None else isinstance(cause, error)
-        with pytest.raises(ComponentDiscoveryError) as cached:
-            await get_component_caps(client, strict=True)
-        # A failure read back from the cache carries only its text.
-        assert cached.value.__cause__ is None
-        assert component_probe_auth_kind(client) is None
-
-    _at(freezer, probed, FAILURE_WINDOW_S - 1)
-    with pytest.raises(ComponentDiscoveryError):
-        await get_component_caps(client, strict=True)
-    _at(freezer, probed, FAILURE_WINDOW_S + 1)
-    assert component_supports(await get_component_caps(client, strict=True), "search")
+            await get_component_caps(component_core_client, strict=True)
+        assert error is not None and isinstance(fresh.value.__cause__, error)
+    assert component_supports(
+        await get_component_caps(component_core_client, strict=True), "search"
+    )
 
 
 async def test_a_component_without_a_command_is_outdated_not_a_failed_probe(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A component that predates ``dashboard_edit`` answered: a strict caller
-    gets its caps, and the command is refused as outdated."""
-    assert "dashboard_edit" in CAPABILITIES
-    older = [name for name in CAPABILITIES if name != "dashboard_edit"]
-    monkeypatch.setattr(system, "CAPABILITIES", older)
-
-    caps = await get_component_caps(component_core_client, strict=True)
-
-    assert caps is not None
-    with pytest.raises(ToolError):
-        component_supports(caps, "dashboard_edit")
+    """Strict discovery refuses a partial handshake before any command."""
+    older_component(monkeypatch, "dashboard_edit")
+    body = await rejected_call_body(
+        get_component_caps(component_core_client, strict=True)
+    )
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert body["capability"] == "dashboard_edit"
 
 
 @TICKING
@@ -700,7 +773,9 @@ async def test_a_rejected_token_is_marked_as_a_token_rejection(
         base_url=core_client.base_url, token="not-a-token", verify_ssl=False
     )
     try:
-        assert await get_component_caps(client) is None
+        with pytest.raises(HomeAssistantCommandNotSent) as refused:
+            await get_component_caps(client)
+        assert isinstance(refused.value.__cause__, HomeAssistantAuthError)
         assert component_probe_auth_kind(client) == "token"
     finally:
         await client.close()

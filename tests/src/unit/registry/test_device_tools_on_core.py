@@ -27,6 +27,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
+from .._command_faults import before_handling, registry_lookup_failing
 from .._tool_errors import rejected_call_body
 from ._removable_device import removable_device
 
@@ -198,7 +199,7 @@ async def test_z2m_bridge_found_by_identifier_and_mqtt_filter_keeps_z2m(
 
 
 async def test_refused_config_entries_read_fails_the_call(
-    hass: HomeAssistant, tools: RegistryTools, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant, tools: RegistryTools
 ) -> None:
     """Without the entries every integration would read as unknown, a negative
     answer the caller could not tell from a real one, so a refused
@@ -208,13 +209,22 @@ async def test_refused_config_entries_read_fails_the_call(
     def refuse(*_args: Any, **_kwargs: Any) -> Any:
         raise HomeAssistantError("entries unavailable")
 
-    with monkeypatch.context() as refusing:
-        refusing.setattr(hass.config_entries, "async_entries", refuse)
+    with before_handling(hass, "config_entries/get", refuse):
         error = await rejected_call_body(tools.ha_get_device(integration="hue"))
 
     assert error["error"]["message"] == (
         "Failed to read config entries: entries unavailable"
     )
+
+
+async def test_a_refused_device_list_is_not_an_empty_one(
+    hass: HomeAssistant, tools: RegistryTools
+) -> None:
+    """The listing would say that the home has no devices."""
+    with registry_lookup_failing(hass, "config/device_registry/list"):
+        error = await rejected_call_body(tools.ha_get_device())
+
+    assert error["error"]["message"].startswith("Failed to access device registry")
 
 
 @pytest.mark.parametrize("tool", ["ha_get_device", "ha_remove_device"])

@@ -13,11 +13,10 @@ import asyncio
 import logging
 from typing import Any
 
+from ..tools.component_api import ask_component
+from ..tools.component_devices import device_areas, device_list_reply, entity_area
+from ..tools.no_component import no_component_only
 from ..utils.data_paths import get_data_dir
-from ..utils.device_registry_semantics import (
-    build_device_registry_snapshot,
-    effective_entity_area_id,
-)
 from .model import VisibilityConfig, VisibilityWire
 from .persistence import load_visibility_config
 
@@ -82,16 +81,6 @@ _ALLOWLIST_REGISTRY_EMPTY_WARNING = (
     "this request (an allow_entity_ids list, if set, still applies) so the filter "
     "does not blank every entity."
 )
-DEVICE_REGISTRY_CONFLICT_WARNING = (
-    "Entity visibility filter is enabled with an area/label dimension but the "
-    "device registry contained conflicting identities; ambiguous device-derived "
-    "placement and labels were excluded."
-)
-DEVICE_REGISTRY_INVALID_AREA_WARNING = (
-    "Entity visibility filter is enabled with an area dimension but the device "
-    "registry contained invalid area relationships; affected device-derived "
-    "placement was excluded."
-)
 
 
 class VisibilityDataUnavailable(Exception):
@@ -104,7 +93,7 @@ class VisibilityDataUnavailable(Exception):
     it must conceal — so it calls the resolver with ``strict=True``, turning every
     degradation that would otherwise surface a degraded-dimension warning
     (``_REGISTRY_UNAVAILABLE_WARNING``, ``_ALLOWLIST_REGISTRY_EMPTY_WARNING``,
-    ``_ASSIST_UNAVAILABLE_WARNING``, invalid device-area evidence, or a config-load
+    ``_ASSIST_UNAVAILABLE_WARNING``, an unusable device registry, or a config-load
     failure) into this exception (fail closed). Benign notes (unknown
     ``exclude_categories``) never raise.
     """
@@ -126,38 +115,23 @@ def _normalize_labels(raw: object) -> list[str]:
 
 def _parse_device_registry(
     device_registry_result: object,
-) -> tuple[dict[str, str], dict[str, list[str]], frozenset[str], frozenset[str]]:
-    """Parse ``config/device_registry/list`` into device_id -> area_id / labels.
+) -> tuple[dict[str, str | None], dict[str, list[str]]]:
+    """Parse ``device_list_reply`` into device_id -> effective area / labels.
 
     Tolerates a missing/degraded payload (returns empty maps) so the area/label
     dimensions simply fall back to entity-level matching instead of failing.
     """
-    device_area: dict[str, str] = {}
-    device_labels: dict[str, list[str]] = {}
-    if not isinstance(device_registry_result, dict):
-        return device_area, device_labels, frozenset(), frozenset()
-    raw_devices = device_registry_result.get("result", [])
-    if not isinstance(raw_devices, list):
-        return device_area, device_labels, frozenset(), frozenset()
-    snapshot = build_device_registry_snapshot(raw_devices)
-    for device_id, device in snapshot.by_id.items():
-        area_id = snapshot.effective_area_by_id.get(device_id)
-        if area_id:
-            device_area[device_id] = area_id
-        labels = _normalize_labels(device.get("labels"))
-        if labels:
-            device_labels[device_id] = labels
-    return (
-        device_area,
-        device_labels,
-        snapshot.conflicting_ids,
-        snapshot.invalid_area_ids,
+    rows = (
+        device_registry_result.get("result")
+        if isinstance(device_registry_result, dict)
+        else None
     )
-
-
-def _effective_area(entry: dict[str, Any], device_area: dict[str, str]) -> str | None:
-    """Resolve entity direct area, then its device's direct-or-parent effective area."""
-    return effective_entity_area_id(entry, device_area)
+    if not isinstance(rows, list):
+        return {}, {}
+    devices = [row for row in rows if isinstance(row, dict) and row.get("id")]
+    return device_areas(devices), {
+        row["id"]: _normalize_labels(row.get("labels")) for row in devices
+    }
 
 
 def _effective_labels(
@@ -169,36 +143,6 @@ def _effective_labels(
     if isinstance(device_id, str) and device_id in device_labels:
         result = result + device_labels[device_id]
     return result
-
-
-def _handle_device_registry_conflicts(
-    conflicting_device_ids: frozenset[str],
-    *,
-    area_or_label_dimension_active: bool,
-    strict: bool,
-    warnings: list[str],
-) -> None:
-    """Surface ambiguous device-derived visibility evidence at its authority seam."""
-    if not conflicting_device_ids or not area_or_label_dimension_active:
-        return
-    if strict:
-        raise VisibilityDataUnavailable(DEVICE_REGISTRY_CONFLICT_WARNING)
-    warnings.append(DEVICE_REGISTRY_CONFLICT_WARNING)
-
-
-def _handle_invalid_device_area_evidence(
-    invalid_area_ids: frozenset[str],
-    *,
-    area_dimension_active: bool,
-    strict: bool,
-    warnings: list[str],
-) -> None:
-    """Surface invalid device ancestry wherever area filtering relies on it."""
-    if not invalid_area_ids or not area_dimension_active:
-        return
-    if strict:
-        raise VisibilityDataUnavailable(DEVICE_REGISTRY_INVALID_AREA_WARNING)
-    warnings.append(DEVICE_REGISTRY_INVALID_AREA_WARNING)
 
 
 def _is_assist_exposed(
@@ -264,7 +208,7 @@ def _excluded_by_dimensions(
     config: VisibilityConfig,
     areas: set[str],
     labels: set[str],
-    device_area: dict[str, str],
+    device_area: dict[str, str | None],
     device_labels: dict[str, list[str]],
     *,
     automatic_excludes_active: bool,
@@ -286,7 +230,7 @@ def _excluded_by_dimensions(
             if config.exclude_hidden and entry.get("hidden_by") is not None:
                 excluded.add(eid)
                 continue
-        if areas and _effective_area(entry, device_area) in areas:
+        if areas and entity_area(entry, device_area) in areas:
             excluded.add(eid)
             continue
         if labels and labels.intersection(_effective_labels(entry, device_labels)):
@@ -325,7 +269,7 @@ def _candidate_hidden(
     allow_entity_ids: set[str],
     allow_areas: set[str],
     allow_labels: set[str],
-    device_area: dict[str, str],
+    device_area: dict[str, str | None],
     device_labels: dict[str, list[str]],
     assist_active: bool,
     overrides: dict[str, bool],
@@ -341,8 +285,7 @@ def _candidate_hidden(
             if not (
                 eid in allow_entity_ids
                 or (
-                    entry is not None
-                    and _effective_area(entry, device_area) in allow_areas
+                    entry is not None and entity_area(entry, device_area) in allow_areas
                 )
                 or (
                     entry is not None
@@ -412,10 +355,10 @@ def hidden_entity_ids(
 ) -> tuple[set[str], list[str]]:
     """Return ``(hidden_entity_ids, warnings)``.
 
-    ``strict`` (default False, used only by the enforcement middleware) flips every
-    fail-open degradation that would produce a degraded-dimension warning into a
-    :class:`VisibilityDataUnavailable` raise instead, so a degraded registry never
-    silently leaks the entities an enforced area/label/allow deny should conceal.
+    ``strict`` (default False; the enforcement middleware and the bulk selector set
+    it) flips every fail-open degradation that would produce a degraded-dimension
+    warning into a :class:`VisibilityDataUnavailable` raise instead, so a degraded
+    registry never silently leaks the entities an enforced area/label/allow deny should conceal.
     Benign notes (unknown ``exclude_categories``) still warn, never raise.
 
     ``hidden`` is empty when disabled. When the registry payload is unusable the
@@ -433,11 +376,10 @@ def hidden_entity_ids(
     not the registry) for the Assist default-exposure check. Without it, both
     dimensions degrade to registry-only.
 
-    ``device_registry_result`` (``config/device_registry/list``) supplies the
-    device area/labels an entity inherits: HA resolves an entity's effective area
-    as its own ``area_id`` falling back to its device's direct-or-parent effective
-    area, and a device's labels
-    apply to its entities. The area/label exclude and allow dimensions match on
+    ``device_registry_result`` (``device_list_reply``) supplies the device
+    area/labels an entity inherits: HA resolves an entity's effective area as its
+    own ``area_id`` falling back to its device's effective area, and a device's
+    labels apply to its entities. The area/label exclude and allow dimensions match on
     that effective area/labels, so a device-bound entity (registry ``area_id``
     None + a ``device_id``) is filtered by its device's area/labels. Without the
     payload those dimensions fall back to entity-level matching only, which misses
@@ -447,8 +389,8 @@ def hidden_entity_ids(
     ``conversation`` ``should_expose`` (True *or* False) is read directly from the
     entry ``options`` in this payload (``config/entity_registry/list`` already
     carries ``options``). ``assist_overrides`` supplies the True-only exposures
-    ``load_hidden_set`` reads from ``homeassistant/expose_entity/list`` — the only
-    exposure source for states-only entities with no registry entry — and
+    ``_fetch_assist_exposure`` reads from ``homeassistant/expose_entity/list`` —
+    the only exposure source for states-only entities with no registry entry — and
     ``expose_new`` is HA's "expose new entities" flag. Note the ha-mcp visibility
     precedence is separate from HA's own ``async_should_expose`` precedence:
     hard ID/area/label exclusions win, then an allow match authorizes past the
@@ -504,26 +446,7 @@ def hidden_entity_ids(
     labels = set(config.exclude_labels)
     allow_areas = set(config.allow_areas)
     allow_labels = set(config.allow_labels)
-    (
-        device_area,
-        device_labels,
-        conflicting_device_ids,
-        invalid_device_area_ids,
-    ) = _parse_device_registry(device_registry_result)
-    _handle_device_registry_conflicts(
-        conflicting_device_ids,
-        area_or_label_dimension_active=bool(
-            areas or labels or allow_areas or allow_labels
-        ),
-        strict=strict,
-        warnings=warnings,
-    )
-    _handle_invalid_device_area_evidence(
-        invalid_device_area_ids,
-        area_dimension_active=bool(areas or allow_areas),
-        strict=strict,
-        warnings=warnings,
-    )
+    device_area, device_labels = _parse_device_registry(device_registry_result)
     # An allowlist is active only when at least one allow_* dimension is set. When
     # active it inverts the default: an entity is hidden unless it matches one of
     # the allow dimensions, and a match authorizes it past the broad
@@ -717,9 +640,9 @@ def _allowlist_degrades_without_registry(
 ) -> bool:
     """Whether the empty-registry guard drops every configured allow dimension.
 
-    ``load_hidden_set`` uses it to decide whether Assist exposure data must still
-    be fetched: a surviving ``allow_entity_ids`` list keeps the allowlist active,
-    so Assist stays irrelevant.
+    ``_hidden_set_without_component`` uses it to decide whether Assist exposure
+    data must still be fetched: a surviving ``allow_entity_ids`` list keeps the
+    allowlist active, so Assist stays irrelevant.
     """
     if config.allow_entity_ids or not (config.allow_areas or config.allow_labels):
         return False
@@ -741,11 +664,11 @@ def _allowlist_degrades_without_registry(
 def config_needs_device_registry(config: VisibilityConfig) -> bool:
     """Whether an enabled visibility config has a dimension that reads the device registry.
 
-    The device registry (``config/device_registry/list``) only supplies the
-    device-inherited area/labels consumed by the area/label exclude *and* allow
-    dimensions (see ``_effective_area`` / ``_effective_labels``). A disabled
-    config, or an enabled one with none of those four dimensions set (the
-    default), never touches it, so fetching it there is pure waste.
+    The device registry only supplies the device-inherited area/labels consumed by
+    the area/label exclude *and* allow dimensions (see ``entity_area`` /
+    ``_effective_labels``). A disabled config, or an enabled one with none of those
+    four dimensions set (the default), never touches it, so fetching it there is
+    pure waste.
     """
     return config.enabled and bool(
         config.exclude_areas
@@ -759,12 +682,9 @@ def config_has_active_hide_dimensions(config: VisibilityConfig) -> bool:
     """Whether an enabled visibility config has any dimension that can hide.
 
     An ``enabled=True`` config with every dimension cleared (including
-    ``exclude_categories=[]``) hides nothing, so a query search can still route
-    through the in-process ha_mcp_tools component. Any active dimension — a known
-    ``exclude_category``, ``exclude_hidden``, a deny/allow list, an area/label
-    exclude/allow, or ``respect_assist_exposure`` — means the component (which
-    applies no visibility filtering) would surface entities the server hides, so
-    the query must stay on the legacy path. Mirrors the dimension set the
+    ``exclude_categories=[]``) hides nothing, so a search needs no ``visibility``.
+    Active is a known ``exclude_category``, ``exclude_hidden``, a deny/allow list,
+    an area/label exclude/allow, or ``respect_assist_exposure``: the dimensions the
     ``hidden_entity_ids`` resolver actually consults, so a config that hides
     something here is exactly one that would hide something there.
     """
@@ -799,63 +719,29 @@ async def visibility_state_and_wire() -> tuple[bool, VisibilityWire | None, bool
     return active, config.to_wire(), active and config.enforce
 
 
-async def device_registry_needed_for_visibility() -> bool:
-    """Load the visibility config off-loop and report whether the device-registry
-    fetch is needed by any active area/label dimension.
-
-    Fail-open to ``False``: a default install (no config file) or an unloadable
-    config resolves to disabled, which needs no device registry. The
-    operator-facing load-failure warning is owned by the ``load_hidden_set`` call
-    that runs right after — this gate only decides whether to spend the fetch.
-    """
-    try:
-        config = await asyncio.to_thread(load_visibility_config, get_data_dir())
-    except Exception:  # noqa: BLE001
-        return False
-    return config_needs_device_registry(config)
-
-
-async def core_device_list_reply(client: Any) -> dict[str, Any]:
-    """Core's own ``config/device_registry/list``, never the component's.
-
-    For rows the visibility resolver or the bulk selector judges. A device the
-    registry holds in two copies that disagree arrives in both: the bulk
-    selector refuses it, and the resolver, when an area or label rule is
-    active, reports it or in strict mode refuses it. The component's device
-    list leaves such a device out.
-    """
-    reply: dict[str, Any] = await client.send_websocket_message(
-        {"type": "config/device_registry/list"}
-    )
-    return reply
-
-
 async def load_hidden_set(
     registry_result: object,
     states_result: object | None = None,
     client: Any | None = None,
-    device_registry_result: object | None = None,
     *,
     strict: bool = False,
 ) -> tuple[set[str], list[str]]:
     """Load the visibility config off-loop and resolve ``(hidden, warnings)``.
 
-    Fail-open: any error (missing/corrupt config, unexpected exception) yields an
-    empty hidden set so a config problem never blanks the instance from the
-    agent; a genuine load failure is surfaced as a warning. ``states_result`` is
-    passed through to widen the allowlist/Assist dimensions to states-only
-    entities and supply device_class; ``device_registry_result``
-    (``config/device_registry/list``) lets the area/label dimensions match the
-    area/labels an entity inherits from its device. When the config enables
-    ``respect_assist_exposure`` and a ``client`` is given, the two Assist
-    exposure websocket reads are fetched here (once per call, in parallel) and
-    fed to the pure resolver; the fetch fails soft (only that dimension drops).
+    The component resolves the set from Home Assistant's own registries. Without
+    one the server resolves it from the snapshots the caller holds
+    (:func:`_hidden_set_without_component`): ``states_result`` widens the
+    allowlist/Assist dimensions to states-only entities and supplies device_class.
 
-    ``strict`` (used only by the enforcement middleware) fails CLOSED instead:
-    a config-load failure or any resolver degradation raises
-    :class:`VisibilityDataUnavailable` rather than returning an empty set, so the
-    enforcement path never leaks on degraded data. Search callers leave it False
-    and keep the fail-open behavior unchanged.
+    A config that cannot be loaded fails open: an empty hidden set and a warning,
+    so a config problem never blanks the instance from the agent. A component
+    that fails or is outdated raises its own ``ToolError``, unless
+    ``legacy_component_fallback`` is on.
+
+    ``strict`` (the enforcement middleware and the bulk selector) fails CLOSED
+    instead: a config-load failure or any dimension that could not be applied
+    raises :class:`VisibilityDataUnavailable` rather than returning a smaller
+    set, so the enforcement path never leaks on degraded data.
     """
     try:
         config = await asyncio.to_thread(load_visibility_config, get_data_dir())
@@ -870,6 +756,61 @@ async def load_hidden_set(
         return set(), [
             "Entity visibility config could not be loaded; the filter is disabled."
         ]
+    if not config.enabled:
+        return set(), []
+    if client is not None:
+        answer = await ask_component(
+            client, "hidden_entities", visibility=config.to_wire()
+        )
+        if answer is not None:
+            if strict and answer["degraded"]:
+                raise VisibilityDataUnavailable(" ".join(answer["warnings"]))
+            return set(answer["entity_ids"]), answer["warnings"]
+    return await _hidden_set_without_component(
+        registry_result, states_result, client, config, strict
+    )
+
+
+async def _needed_device_list(
+    client: Any | None, config: VisibilityConfig, strict: bool
+) -> object | None:
+    """The device registry when an area/label dimension of ``config`` reads it.
+
+    Strict, a list that cannot be read or holds a row without an id raises: an
+    entity hidden only through its device would otherwise drop out of the set.
+    """
+    if client is None or not config_needs_device_registry(config):
+        return None
+    try:
+        reply = await device_list_reply(client)
+        rows = reply["result"] if reply.get("success") else None
+    except Exception as exc:
+        if strict:
+            raise VisibilityDataUnavailable("device registry unusable") from exc
+        logger.warning("visibility filter: device registry unreadable", exc_info=True)
+        return None
+    if strict and not (
+        isinstance(rows, list)
+        and all(isinstance(row, dict) and row.get("id") for row in rows)
+    ):
+        raise VisibilityDataUnavailable("device registry unusable")
+    return reply
+
+
+@no_component_only
+async def _hidden_set_without_component(
+    registry_result: object,
+    states_result: object | None,
+    client: Any | None,
+    config: VisibilityConfig,
+    strict: bool,
+) -> tuple[set[str], list[str]]:
+    """Resolve the hidden set from Core's lists.
+
+    The device registry and, with ``respect_assist_exposure``, the two Assist
+    exposure reads are fetched here when ``config`` needs them; those reads fail
+    soft (only their dimension drops) unless ``strict``.
+    """
     try:
         assist_overrides: dict[str, bool] | None = None
         expose_new = False
@@ -877,12 +818,7 @@ async def load_hidden_set(
         assist_needed = not allowlist_active or _allowlist_degrades_without_registry(
             registry_result, states_result, config
         )
-        if (
-            config.enabled
-            and config.respect_assist_exposure
-            and assist_needed
-            and client is not None
-        ):
+        if config.respect_assist_exposure and assist_needed and client is not None:
             assist_overrides, expose_new = await _fetch_assist_exposure(client)
         return hidden_entity_ids(
             registry_result,
@@ -890,7 +826,7 @@ async def load_hidden_set(
             states_result,
             assist_overrides,
             expose_new,
-            device_registry_result,
+            await _needed_device_list(client, config, strict),
             strict=strict,
         )
     except VisibilityDataUnavailable:
@@ -902,8 +838,8 @@ async def load_hidden_set(
                 "entity visibility hidden-set resolution failed"
             ) from exc
         logger.warning(
-            "entity visibility config load failed; filter disabled", exc_info=True
+            "entity visibility resolution failed; filter disabled", exc_info=True
         )
         return set(), [
-            "Entity visibility config could not be loaded; the filter is disabled."
+            "Entity visibility could not be resolved; the filter is disabled."
         ]

@@ -464,8 +464,8 @@ async def test_failed_discovery_refuses_the_edit_instead_of_saving_without_it(
     mode: str,
 ) -> None:
     """Whether the component is there is unknown, so a save past it could
-    bypass it. Also when a read tool met the failure first; a repeat keeps
-    the cached failure and probes no more."""
+    bypass it. Cache a refusal, but reconnect after a transport error so a
+    call can recover as soon as Home Assistant is reachable."""
     await lovelace(hass, component_core_client)
     # Core refuses the capability read of a user who is not an admin.
     client = read_only_client if failure == "refused" else component_core_client
@@ -495,4 +495,7 @@ async def test_failed_discovery_refuses_the_edit_instead_of_saving_without_it(
 
     assert await stored(component_core_client) == DOCUMENT
     assert (seen[EDIT], seen[SAVE]) == ([], [])
-    assert (len(seen[INFO]) if connect is None else connect.await_count) == 1
+    if connect is None:
+        assert len(seen[INFO]) == 1
+    else:
+        assert connect.await_count >= 2 + int(read_first)

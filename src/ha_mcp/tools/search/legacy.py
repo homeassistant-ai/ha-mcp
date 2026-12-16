@@ -274,7 +274,9 @@ class LegacySearchMixin(EntityModesMixin):
                     'E.g. ["entity_id", "state"] returns slim entity records. '
                     "None = full records (default). "
                     "Base keys: entity_id, friendly_name, domain, state, score, match_type. "
-                    "Opt-in enrichment/membership keys (computed on request): area, floor, labels, aliases, is_group, member_entity_ids. "
+                    "Opt-in enrichment/membership keys (computed on request): area, floor, "
+                    "labels (its own and its device's; ha_get_entity's label_names are its own), "
+                    "aliases, is_group, member_entity_ids. "
                     "An unknown key is rejected."
                 ),
             ),

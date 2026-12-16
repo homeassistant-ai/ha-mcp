@@ -66,18 +66,17 @@ dependencies = [
     "uncalled-for>=0.6.3",
     "uvicorn>=0.35; sys_platform != 'emscripten'",
     "watchfiles>=1.0.0",
-    # Shared with the embedded HA process: admit Core's versions, including
-    # compatible updates, instead of requiring it to keep our exact pin.
-    # uv.lock selects standalone versions; HA's own constraints select
-    # the embedded versions. Check both the hacs.json minimum and current Core
-    # before raising these floors; standalone lock updates can move independently.
+    # Shared with the embedded HA process, which runs on Core's copy: floors
+    # only. uv.lock holds Core's exact pin for the standalone installs, so a
+    # ceiling here only blocks the Core update that crosses it. Check both the
+    # hacs.json minimum and current Core before raising these floors.
     # A vendored bump can raise them automatically; Fast Checks' Core constraint
     # check then fails one that excludes a version either Core pins exactly.
-    "httpx[socks]>=0.28.1,<0.29",
-    "pydantic[email]>=2.13.4,<3",
-    "python-dotenv>=1.2.4,<2",
-    "truststore>=0.10.4,<0.11",
-    "ulid-transform>=2.2.9,<3",
+    "httpx[socks]>=0.28.1",
+    "pydantic[email]>=2.13.4",
+    "python-dotenv>=1.2.4",
+    "truststore>=0.10.4",
+    "ulid-transform>=2.2.9",
     # websockets is deliberately ABSENT from this list: ha-mcp ships its own
     # private copy (src/ha_mcp/_vendor/websockets, pinned in the vendor
     # requirements.txt and synced by scripts/vendor_websockets.py) and never
@@ -90,11 +89,10 @@ dependencies = [
     # (Core and other integrations install it), so what keeps us off it is the
     # vendored import path, not the absence of this line — and the embedded no-stomp e2e guard is
     # what proves no install of ours ever replaces the shared copy.
-    # Range (not a hard pin): the in-process server uses the copy Home
-    # Assistant ships, so the range must admit every supported Core's pin
-    # (HA 2026.6 pins cryptography==48.0.0, 2026.7 pins 48.0.1).
-    # Only the vendored fastmcp and mcp trees import cryptography; our own code does not.
-    "cryptography>=48.0.0,<51",
+    # Floor only, like the shared block above: the in-process server uses the
+    # copy Home Assistant ships. Only the vendored fastmcp and mcp trees
+    # import cryptography; our own code does not.
+    "cryptography>=48.0.0",
     "pydantic-monty==0.0.18",
     "tzdata>=2024.1",
     "packaging>=24.0",
@@ -490,8 +488,6 @@ dev = [
     # it is NOT a runtime dependency (see the note in [project.dependencies]).
     "websockets>=15.0.1",
     "docker>=7.1.0",
-    # Shared SDK for the component's llm_api.py tests; mirrors HA Core's 1.x line.
-    "mcp>=1.26.0,<2",
     "mypy>=1.17.0",
     # openai (the UAT agent's client) is pinned with Core's cloud below.
     "pytest>=8.4.2",
@@ -547,6 +543,7 @@ dev = [
     "knx-telegram-store[postgres,sqlite]==0.16.0",
     "matter-ble-proxy==0.7.1",
     "matter-python-client==1.6.1",
+    "mcp==2.3.0",
     "mutagen==1.48.1",
     "numpy==2.3.2",
     "openai==3.26.0",

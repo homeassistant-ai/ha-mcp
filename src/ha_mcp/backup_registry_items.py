@@ -27,8 +27,8 @@ from typing import Any
 from .backup_entity_ids import _manager
 from .client.rest_client import (
     HomeAssistantCommandError,
-    HomeAssistantConnectionError,
 )
+from .tools.component_advice import install_hint_if_absent
 from .tools.no_component import no_component_only
 
 logger = logging.getLogger(__name__)
@@ -129,16 +129,7 @@ async def _registry_fields(
         params["item_id"] = item_id
     if scope:
         params["scope"] = scope
-    try:
-        answer = await ask_component(client, "registry_fields", **params)
-    except HomeAssistantConnectionError as exc:
-        logger.warning(
-            "registry_fields got no answer for %s; going on without it: %r",
-            params,
-            exc,
-        )
-        component_failed("ha_mcp_tools/registry_fields", repr(exc), exc)
-        return None
+    answer = await ask_component(client, "registry_fields", **params)
     if answer is not None and not _well_formed(answer):
         logger.warning(
             "registry_fields answered %s in another shape (keys %s); going on "
@@ -159,33 +150,23 @@ def _without(row: dict[str, Any], *keys: str) -> dict[str, Any]:
     return {k: v for k, v in row.items() if k not in keys}
 
 
-def _get_the_component() -> str:
-    # Import cycle, as _rows.
-    from .tools.component_advice import COMPONENT_VIA_MARKETPLACE
-
-    return (
-        "If the component is missing or older than this server, install or "
-        f"update it {COMPONENT_VIA_MARKETPLACE}"
-    )
-
-
-def _order_untold(what: str, lists: list[str]) -> str:
+def _order_untold(client: Any, what: str, lists: list[str]) -> str:
     """The warning for lists whose order the component did not rule on."""
     return (
         f"{what} the items in {', '.join(sorted(lists))} in another order than in "
         "the backup. Home Assistant keeps some lists of a registry entry in a "
         "set, whose order means nothing. Whether that holds for these lists only "
-        f"the ha_mcp_tools component can tell, and it did not. {_get_the_component()}"
+        f"the ha_mcp_tools component can tell, and it did not.{install_hint_if_absent(client)}"
     )
 
 
-def _stamps_untold(keys: list[str]) -> str:
+def _stamps_untold(client: Any, keys: list[str]) -> str:
     """The warning for points in time the component did not rule on."""
     return (
         f"The diff reports {', '.join(keys)} as a difference. Home Assistant "
         "sets some points in time of a registry entry itself, and no restore "
         "puts those back. Whether that holds for these only the ha_mcp_tools "
-        f"component can tell, and it did not. {_get_the_component()}"
+        f"component can tell, and it did not.{install_hint_if_absent(client)}"
     )
 
 
@@ -322,6 +303,7 @@ async def _restore_item(
         )
         if entry is None:
             order_warning = _order_untold(
+                client,
                 f"The {noun} {row.get(id_key)} was taken as the one an earlier "
                 "restore created, with",
                 lists,
@@ -513,7 +495,9 @@ async def compared_row(
     stamped: Any = None if entry is None else entry["stamped_fields"]
     if lists := reordered_lists(current, config):
         if sets is None:
-            warnings.append(_order_untold("The diff reports as a difference", lists))
+            warnings.append(
+                _order_untold(client, "The diff reports as a difference", lists)
+            )
         else:
             in_order = {key: config[key] for key in lists if key in sets}
             current = {**current, **in_order}
@@ -527,5 +511,5 @@ async def compared_row(
                 k for k in readonly if k in config and current.get(k) != config[k]
             )
             if untold:
-                warnings.append(_stamps_untold(untold))
+                warnings.append(_stamps_untold(client, untold))
     return {**_without(current, *stamped), **_only(config, stamped)}, warnings

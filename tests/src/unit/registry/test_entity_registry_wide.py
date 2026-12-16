@@ -165,7 +165,7 @@ class TestRegistryWideRead:
         settings = await core_client.send_websocket_message({"type": _SETTINGS_GET})
         assert result["settings"] == settings["result"]
 
-    async def test_the_component_list_joins_the_entity_info(
+    async def test_the_component_names_each_listed_entity(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
         core_exposed.async_expose_entity(hass, "conversation", "light.kitchen", True)
@@ -175,11 +175,13 @@ class TestRegistryWideRead:
         assert result["exposed_entities"] == {"light.kitchen": {"conversation": True}}
         assert result["entity_info"] == {
             "light.kitchen": {
-                "domain": "light",
+                "effective_area_id": None,
                 "area": None,
                 "floor": None,
                 "labels": [],
                 "full_name": None,
+                "has_entity_name": False,
+                "friendly_name": None,
             }
         }
 
@@ -213,7 +215,7 @@ class TestRegistryWideRead:
 
         body = _body(exc_info)
         assert body["error"]["message"] == (
-            "Failed to get exposure settings: Service unavailable"
+            "Reading the exposed entities failed: Service unavailable"
         )
         assert body["ha_error_code"] == "home_assistant_error"
 

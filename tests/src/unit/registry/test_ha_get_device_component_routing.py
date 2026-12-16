@@ -4,10 +4,10 @@ A single lookup used to read the whole device registry and the whole entity
 registry. When the component advertises ``device_get`` / ``device_list`` (with
 child-device semantics), a lookup reads one ``device_get(include_entities)``
 frame, an ``entity_id`` lookup first asks Core's ``config/entity_registry/get``
-for that one entity, and a list read is one ``device_list`` frame. Every miss of
-the component (no capability, a command it no longer knows, a timeout, a socket
-that cannot be opened, an older build without the entities half) falls back to
-the legacy registry lists for the same result.
+for that one entity, and a list read is one ``device_list`` frame. A missed
+``device_get`` (a command it no longer knows, a timeout, an older build without
+the entities half) reads the whole ``device_list``; without the component Core's
+own registry lists give the same result.
 
 The server's own client runs on a real ``hass`` whose registries hold the
 devices; Core answers the component's commands and the legacy reads. A spy on
@@ -31,7 +31,6 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import component_api, component_devices
 from ha_mcp.tools.tools_registry import RegistryTools
-from ha_mcp.utils.device_registry_semantics import EFFECTIVE_AREA_MARKER
 
 from .._client_spies import sent_commands
 from .._routing_core import (
@@ -143,7 +142,6 @@ async def test_a_child_device_keeps_its_parents_area_as_its_effective_area(
     assert device["effective_area_id"] == office.id
     assert device["area_id"] is None
     assert device["parent_device_id"] == parent.device_id
-    assert EFFECTIVE_AREA_MARKER not in device
     assert DEVICE_DUMP not in sent_types(sent)
 
 
@@ -169,7 +167,7 @@ async def test_an_entity_lookup_reads_that_entity_then_one_device_get(
 async def test_a_device_the_component_does_not_have_is_not_found(
     hass: HomeAssistant, client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
-    """The not-found error lists valid ids, read from the legacy device list."""
+    """The not-found error lists valid ids, read from the component's list."""
     other = _device(hass, entry, "other")
     socket = await pooled_socket(client)
 
@@ -179,7 +177,7 @@ async def test_a_device_the_component_does_not_have_is_not_found(
     error = error_of(exc)
     assert error["code"] == "RESOURCE_NOT_FOUND"
     assert other.device_id in str(exc.value)
-    assert sent_types(sent).count(DEVICE_DUMP) == 1
+    assert sent_types(sent).count(DEVICE_LIST) == 1
 
 
 async def test_a_summary_list_is_one_device_list_frame_without_entities(
@@ -305,7 +303,7 @@ async def test_a_component_without_device_get_is_invalidated_and_falls_back(
         resp = await _get(client, device_id=sensor.device_id)
 
     assert resp["device"]["id"] == sensor.device_id
-    assert sent_types(sent).count(DEVICE_DUMP) == 1
+    assert sent_types(sent).count(DEVICE_LIST) == 1
     invalidate.assert_called_once_with(client)
 
 
@@ -327,7 +325,7 @@ async def test_a_timed_out_device_get_falls_back_and_keeps_the_capability(
     assert resp["device"]["id"] == sensor.device_id
     assert resp["entity_count"] == 1
     types = sent_types(sent)
-    assert (types.count(DEVICE_DUMP), types.count(ENTITY_DUMP)) == (1, 1)
+    assert (types.count(DEVICE_LIST), types.count(ENTITY_DUMP)) == (1, 1)
     invalidate.assert_not_called()
 
 

@@ -12,6 +12,9 @@ import re
 from typing import Any
 
 import pytest
+from homeassistant.components.homeassistant.exposed_entities import (
+    async_expose_entity,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -31,7 +34,7 @@ from ha_mcp.tools.component_api import (
 )
 from ha_mcp.tools.component_registries import core_registry_list_reply
 from ha_mcp.tools.core_contract import core_contract
-from ha_mcp.tools.entity_exposure import WS_EXPOSURE
+from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
 from ha_mcp.tools.helpers import raise_tool_error
 from ha_mcp.tools.tools_entities import EntityTools
 
@@ -40,11 +43,19 @@ from ._command_faults import before_handling, dropped_on, pooled_socket
 from ._component_frames import older_component
 from ._tool_errors import rejected_call_body
 
-pytestmark = pytest.mark.usefixtures("core_registries")
+pytestmark = pytest.mark.usefixtures("core_registries", "exposed_lamp")
+
+_EXPOSED = {"light.lamp": {"conversation": True}}
+
+
+@pytest.fixture
+def exposed_lamp(hass: HomeAssistant, core_registries: None) -> None:
+    """One exposed entity, so the listing asks the component for its names."""
+    async_expose_entity(hass, "conversation", "light.lamp", True)
 
 
 def _refused(msg: dict[str, Any]) -> None:
-    raise HomeAssistantError("exposure unavailable")
+    raise HomeAssistantError("names unavailable")
 
 
 async def _listing(client: HomeAssistantClient) -> dict[str, Any]:
@@ -63,11 +74,14 @@ def _says_to_update_or_install(error: dict[str, Any]) -> bool:
 async def test_a_refused_command_is_the_components_error(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    with before_handling(hass, WS_EXPOSURE, _refused):
+    with before_handling(hass, WS_ENTITY_ENRICH, _refused):
         body = await rejected_call_body(_listing(component_core_client))
 
-    assert "exposure unavailable" in body["error"]["message"]
-    assert body["component_path"] == WS_EXPOSURE
+    assert "names unavailable" in body["error"]["message"]
+    assert body["ha_error_code"]
+    assert not _says_to_update_or_install(body["error"])
+    assert "If Home Assistant started" not in str(body)
+    assert body["component_path"] == WS_ENTITY_ENRICH
 
 
 async def test_a_command_left_without_an_answer_is_an_error(
@@ -75,10 +89,10 @@ async def test_a_command_left_without_an_answer_is_an_error(
 ) -> None:
     socket = await pooled_socket(component_core_client)
 
-    with dropped_on(hass, WS_EXPOSURE, socket):
+    with dropped_on(hass, WS_ENTITY_ENRICH, socket):
         body = await rejected_call_body(_listing(component_core_client))
 
-    assert body["component_path"] == WS_EXPOSURE
+    assert body["component_path"] == WS_ENTITY_ENRICH
 
 
 @pytest.mark.parametrize("server", ["standalone", "embedded"])
@@ -92,12 +106,12 @@ async def test_an_outdated_component_is_told_to_update_unless_the_server_ships_i
     embedded server ships inside the component, so it says to report it."""
     if server == "embedded":
         request.getfixturevalue("embedded")
-    older_component(monkeypatch, "exposure")
+    older_component(monkeypatch, "entity_enrich")
 
     body = await rejected_call_body(_listing(component_core_client))
 
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
-    assert body["capability"] == "exposure"
+    assert body["capability"] == "entity_enrich"
     assert _says_to_update_or_install(body["error"]) is (server == "standalone")
 
 
@@ -156,15 +170,18 @@ async def test_the_setting_sends_a_failing_or_outdated_component_to_core(
     component: str,
 ) -> None:
     if component == "outdated":
-        older_component(monkeypatch, "exposure")
+        older_component(monkeypatch, "entity_enrich")
 
-    with before_handling(hass, WS_EXPOSURE, _refused):
+    with before_handling(hass, WS_ENTITY_ENRICH, _refused):
         result = await _listing(component_core_client)
 
-    assert result["exposed_entities"] == {}
+    assert result["exposed_entities"] == _EXPOSED
     assert "entity_info" not in result
     (warning,) = result["warnings"]
-    assert f"Update it {COMPONENT_VIA_MARKETPLACE}" in warning
+    assert (f"Update it {COMPONENT_VIA_MARKETPLACE}" in warning) is (
+        component == "outdated"
+    )
+    assert "failed" not in warning
 
 
 @pytest.mark.legacy_component_fallback
@@ -172,10 +189,10 @@ async def test_the_setting_sends_a_failing_or_outdated_component_to_core(
 async def test_the_embedded_server_ignores_the_setting(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    with before_handling(hass, WS_EXPOSURE, _refused):
+    with before_handling(hass, WS_ENTITY_ENRICH, _refused):
         body = await rejected_call_body(_listing(component_core_client))
 
-    assert body["component_path"] == WS_EXPOSURE
+    assert body["component_path"] == WS_ENTITY_ENRICH
 
 
 @pytest.mark.parametrize("setting", [False, True], ids=["off", "on"])
@@ -190,7 +207,7 @@ async def test_without_a_component_the_listing_reads_core(
         monkeypatch.delenv("LEGACY_COMPONENT_FALLBACK")
         config.reset_global_settings()
 
-    assert result["exposed_entities"] == {}
+    assert result["exposed_entities"] == _EXPOSED
     (warning,) = result["warnings"]
     assert f"install it {COMPONENT_VIA_MARKETPLACE}" in warning
 
@@ -265,6 +282,8 @@ async def test_a_failing_contract_bridge_in_the_embedded_server_says_to_report_i
             core_contract(component_core_client, "energy/save_prefs", {})
         )
 
-    assert "exposure unavailable" in body["error"]["message"]
+    assert "names unavailable" in body["error"]["message"]
+    assert body["ha_error_code"]
+    assert "If Home Assistant started" not in str(body)
     assert "ha_report_issue" in body["error"]["message"]
     assert not _says_to_update_or_install(body["error"])

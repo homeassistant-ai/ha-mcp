@@ -3,35 +3,37 @@
 The registry record comes from Core's ``config/entity_registry/get`` (one id)
 or ``get_entries`` (a list). When the component advertises ``entity_enrich``
 (with ``device_registry_child_semantics``), one ``ha_mcp_tools/entity_enrich``
-frame adds the area, floor and label NAMES beside the ids the record already
-carries. Without it the record comes back as Core stores it, with no
-enrichment keys and a warning to install or update the component.
+frame adds what Core's record lacks: the area, floor and label NAMES beside the
+ids it carries, the composed name and ``has_entity_name``. Without it the record
+comes back as Core sends it, with no enrichment keys and a warning.
 Registries are Core's own.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from unittest.mock import patch
 
 import pytest
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools import tools_entities
+from ha_mcp.tools import component_api
 from ha_mcp.tools.component_api import (
     get_component_caps,
     invalidate_caps,
 )
-from ha_mcp.tools.entity_registry_reads import GET_ENTRIES_CHUNK_SIZE
-from ha_mcp.tools.tools_entities import WS_ENTITY_ENRICH, EntityTools
+from ha_mcp.tools.entity_registry_reads import GET_ENTRIES_CHUNK_SIZE, WS_ENTITY_ENRICH
+from ha_mcp.tools.tools_entities import EntityTools
 
+from .._command_faults import before_handling
 from .._component_frames import observed
 from .._core_setup import with_config_component
 
@@ -120,7 +122,7 @@ async def test_a_downgraded_component_leaves_the_record_and_is_probed_again(
     assert await get_component_caps(client) is not None
     monkeypatch.delitem(hass.data[websocket_api.DOMAIN], WS_ENTITY_ENRICH)
 
-    with patch.object(tools_entities, "invalidate_caps", wraps=invalidate_caps) as drop:
+    with patch.object(component_api, "invalidate_caps", wraps=invalidate_caps) as drop:
         resp = await EntityTools(client).ha_get_entity(entity_id=lamp.entity_id)
 
     entry = resp["entity_entry"]
@@ -146,6 +148,26 @@ async def test_a_bulk_get_past_the_frame_bound_is_enriched_in_bounded_frames(
     assert sorted(eid for chunk in sent for eid in chunk) == sorted(ids)
     assert resp["count"] == len(ids)
     assert all("area" in entry for entry in resp["entity_entries"])
+
+
+@pytest.mark.legacy_component_fallback
+async def test_a_bulk_get_whose_second_enrichment_frame_fails_enriches_no_row(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    ids = [_plain(hass, f"l{i}") for i in range(GET_ENTRIES_CHUNK_SIZE + 1)]
+    frames: list[dict[str, Any]] = []
+
+    def fail_second(msg: dict[str, Any]) -> None:
+        frames.append(msg)
+        if len(frames) == 2:
+            raise HomeAssistantError("Enrichment failed")
+
+    with before_handling(hass, WS_ENTITY_ENRICH, fail_second):
+        resp = await EntityTools(client).ha_get_entity(entity_id=ids)
+
+    assert len(frames) == 2
+    assert not any("area" in entry for entry in resp["entity_entries"])
+    assert len(resp["warnings"]) == 1
 
 
 async def test_a_bulk_get_within_the_frame_bound_is_one_enrichment_frame(

@@ -2,8 +2,8 @@
 
 The script is the mechanical link between ha-mcp's direct dependencies and
 HA core's ``package_constraints.txt``: where HA pins exactly we must admit
-the pin, and where HA is loose we must not pin exactly (the forced in-place
-replacement that tears packages). These tests pin the two rules offline; the
+the pin with a floor only, and where HA is loose we must not pin exactly (the
+forced in-place replacement that tears packages). These tests pin the two rules offline; the
 Fast Checks CI lane runs the script against the live constraints of the HA
 version the e2e lanes test.
 """
@@ -42,19 +42,49 @@ class TestParseRequirementLines:
 
 
 class TestCheckAlignment:
-    def test_exact_ha_pin_admitted_by_matching_pin_passes(self):
+    def test_exact_ha_pin_admitted_by_floor_passes(self):
         violations = checker.check_alignment(
-            [Requirement("httpx[socks]==0.28.1")],
-            checker.parse_requirement_lines("httpx==0.28.1"),
-        )
-        assert violations == []
-
-    def test_exact_ha_pin_admitted_by_range_passes(self):
-        violations = checker.check_alignment(
-            [Requirement("cryptography>=48.0.0,<51")],
+            [Requirement("cryptography>=48.0.0")],
             checker.parse_requirement_lines("cryptography==48.0.1"),
         )
         assert violations == []
+
+    @pytest.mark.parametrize(
+        ("ours", "capped"),
+        [
+            # The #3418 shape: Core moved to cryptography 51 and the ceiling
+            # stopped ha-mcp from following it.
+            ("cryptography>=48.0.0,<51", "<51"),
+            ("cryptography==48.0.1", "==48.0.1"),
+            ("cryptography~=48.0", "~=48.0"),
+            ("cryptography>=48.0.0,!=51.*", "!=51.*"),
+        ],
+    )
+    def test_ceiling_or_pin_on_a_package_ha_pins_blocks_the_next_core_update(
+        self, ours: str, capped: str
+    ):
+        """A Core update that moves its pin past ours cannot be locked."""
+        violations = checker.check_alignment(
+            [Requirement(ours)],
+            checker.parse_requirement_lines("cryptography==48.0.1"),
+        )
+        assert len(violations) == 1
+        assert capped in violations[0]
+        assert "Keep the floor" in violations[0]
+
+    def test_ceiling_a_vendored_wheel_declares_is_kept(self, tmp_path: Path):
+        """A vendored wheel's own limit must stay declared, whatever HA pins."""
+        (tmp_path / "fastmcp").mkdir()
+        (tmp_path / "fastmcp" / "REQUIRES.txt").write_text(
+            "pyyaml<7.0,>=6.0\n", encoding="utf-8"
+        )
+        violations = checker.check_alignment(
+            [Requirement("pyyaml>=6.0,<7.0"), Requirement("httpx>=0.28.1,<0.29")],
+            checker.parse_requirement_lines("PyYAML==6.0.3\nhttpx==0.28.1"),
+            checker.vendored_clauses(tmp_path),
+        )
+        assert len(violations) == 1
+        assert violations[0].startswith("httpx:")
 
     def test_exact_ha_pin_excluded_by_our_pin_fails(self):
         violations = checker.check_alignment(

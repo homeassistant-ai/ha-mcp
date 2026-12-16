@@ -1,7 +1,8 @@
 """Config-resolution + reference reads over the ``ha_mcp_tools`` component gate.
 
-Two consumers in the automation/script/scene family read through the
-component:
+``ha_get_entity`` finds the entities with a ``unique_id`` through
+``entity_lookup``. In the automation/script/scene family two consumers read
+through the component:
 
 - Entity resolution maps storage keys to live registry entity IDs.
   ``entity_registration.resolve_entity_id_after_write`` polls after scene/script
@@ -69,7 +70,6 @@ from ..client.rest_client import (
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
     component_failed,
-    component_outdated,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -88,14 +88,15 @@ async def fetch_entity_lookup_via_component(
     unique_id: str,
     *,
     domain: str | None = None,
+    platform: str | None = None,
 ) -> list[dict[str, Any]] | None:
     """One ``ha_mcp_tools/entity_lookup`` read; ``None`` ⇒ use the legacy path.
 
     Returns the component's ``matches`` list — every entity-registry entry whose
     ``unique_id`` equals ``unique_id`` (each ``{entity_id, unique_id, platform,
     domain, config_entry_id, categories, disabled_by, hidden_by, loaded}``;
-    ``loaded`` says whether Core loaded it), optionally
-    narrowed by the entity's own ``domain``. Multiple matches (one ``unique_id``
+    ``loaded`` says whether Core loaded it), optionally narrowed by the entity's
+    own ``domain`` and its ``platform``. Multiple matches (one ``unique_id``
     across platforms) are all returned — the caller picks. An AUTHORITATIVE empty
     list (no registry entry with that unique_id) is kept distinct from the
     ``None`` miss (component unavailable → legacy).
@@ -118,6 +119,8 @@ async def fetch_entity_lookup_via_component(
     kwargs: dict[str, Any] = {"unique_id": unique_id}
     if domain is not None:
         kwargs["domain"] = domain
+    if platform is not None:
+        kwargs["platform"] = platform
     try:
         ws = await get_websocket_client(
             url=client.base_url,
@@ -238,9 +241,9 @@ async def fetch_config_references_via_component(
         raw = await ws.send_command(WS_CONFIG_REFERENCES, kind=kind, config=config)
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
-            # Advertised and unknown to Core: another component version runs.
             invalidate_caps(client)
-            component_outdated(CONFIG_REFERENCES)
+        if isinstance(exc, HomeAssistantCommandError) and exc.code:
+            return _unavailable(f"{exc.code}: {exc}")
         logger.warning("%s failed: %r", WS_CONFIG_REFERENCES, exc)
         return _unavailable(str(exc) or type(exc).__name__)
     except Exception as exc:

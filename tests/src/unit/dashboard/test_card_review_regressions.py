@@ -11,6 +11,7 @@ build the component accepts.
 from __future__ import annotations
 
 import importlib.util
+import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from importlib import metadata
@@ -36,29 +37,23 @@ from .._card_definitions_core import (
     CardIndex,
     InstallCustomCard,
     card_file,
-    card_file_with_editor,
     cc,
     cd,
     constrained_core,
     describe_mod,
+    frontend_text,
+    page_scripts,
 )
 from .._card_definitions_core import card_index as card_index
 from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._card_definitions_core import installed_custom_card as installed_custom_card
-from .._card_definitions_core import stalled_card_download as stalled_card_download
+from .._card_definitions_core import page_cards as page_cards
+from .._card_definitions_core import stalled_card_refresh as stalled_card_refresh
 from .._component_core import ws_result
-from .._core_client import refused_url
 
 _PER_CARD = 16 * 1024 * 1024  # one sandbox's heap allowance in these tests
-_ADVISORY = "editor schema advisory; runtime support may differ"
-# A custom card's editor that rejects every option the way the frontend's
-# superstruct does.
-_REJECT_EVERY_OPTION = (
-    "for (const key of Object.keys(c)) { if (key !== 'type') throw new Error("
-    "'At path: ' + key + ' -- Expected a value of type `never`, but received: `1`'); }"
-)
 
 
 def _views(*cards: dict[str, Any]) -> dict[str, Any]:
@@ -122,61 +117,6 @@ def installed_packages(
 # --- custom cards ----------------------------------------------------------
 
 
-@pytest.mark.usefixtures("fresh_card_state")
-def test_a_custom_editors_rejection_is_advisory_and_card_mod_is_accepted(
-    tmp_path: Path, custom_cards: cc.CustomCards, definitions: cd.CardDefinitions
-) -> None:
-    """The editor's struct says what the editor lists, not what the card
-    accepts: the warning must not claim the option is not a card option."""
-    tag = "mushroom-entity-card"
-    custom_cards.refresh(
-        [
-            card_file_with_editor(
-                tmp_path / "mushroom.js", tag, editor_set_config=_REJECT_EVERY_OPTION
-            )
-        ]
-    )
-    config = _views(
-        {"type": f"custom:{tag}", "disabled": True},
-        {"type": f"custom:{tag}", "card_mod": {"style": "x"}},
-    )
-
-    warnings = definitions.validate(config, custom_cards)
-
-    assert warnings == [
-        (
-            f"views[0].cards[0] (custom:{tag}): {_ADVISORY}: "
-            f"'disabled' is not listed in the {tag} editor schema"
-        )
-    ]
-
-
-def test_a_cards_own_error_hides_the_editors_copy_of_it(
-    tmp_path: Path, custom_cards: cc.CustomCards
-) -> None:
-    """An editor message the card did not give is kept as the editor's; one
-    both give is reported once, as the card's."""
-    custom_cards.refresh(
-        [
-            card_file_with_editor(
-                tmp_path / "x-card.js",
-                "x-card",
-                set_config="if (c.reject) throw new Error('shared error');",
-                editor_set_config=(
-                    "throw new Error(c.reject ? 'shared error' : 'editor only');"
-                ),
-            )
-        ]
-    )
-
-    assert custom_cards.check("x-card", {}) == [
-        {"source": "editor", "message": "editor only"}
-    ]
-    assert custom_cards.check("x-card", {"reject": True}) == [
-        {"source": "card", "message": "shared error"}
-    ]
-
-
 def test_a_resource_skipped_for_memory_is_named_in_the_coverage(
     tmp_path: Path, custom_cards: cc.CustomCards, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -192,46 +132,51 @@ def test_a_resource_skipped_for_memory_is_named_in_the_coverage(
     }
 
 
-async def test_a_failed_dom_download_does_not_turn_a_custom_card_into_an_unknown_one(
+async def test_a_bundle_without_its_page_scripts_does_not_turn_a_custom_card_into_an_unknown_one(
     hass: HomeAssistant,
     card_index: CardIndex,
     hass_ws_client: WebSocketGenerator,
-    socket_enabled: None,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With no resources the inventory is empty, so a custom card is reported as
-    not found; once a resource names one the library it needs is missing, and
-    the empty inventory says nothing about the card."""
+    """A component whose bundle was built without its page scripts (a checkout that
+    never ran the bundle script) checks no card, and the save says so, and
+    why, instead of calling an installed custom card unknown."""
     assert await async_setup_component(hass, "lovelace", {})
     ws = await hass_ws_client(hass)
-    monkeypatch.setattr(cc, "LINKEDOM_URL", refused_url())
-    config = _views({"type": "custom:installed"})
-
-    [warning] = await cd.async_card_warnings(hass, config)
-    assert "not found in dashboard resources" in warning
+    monkeypatch.setattr(page_scripts, "BUNDLE", tmp_path / "bundle")
     await ws_result(
         ws, "lovelace/resources/create", res_type="js", url="/local/installed.js"
     )
 
-    assert await cd.async_card_warnings(hass, config) == []
+    [notice] = await cd.async_card_warnings(hass, _views({"type": "custom:installed"}))
+
+    assert "custom:installed" not in notice
+    assert "not checked" in notice
+    assert "unavailable (the component bundle lacks its page scripts" in notice
 
 
+@pytest.mark.usefixtures("fresh_card_state")
 async def test_a_slow_refresh_still_answers_with_the_published_custom_cards(
-    hass: HomeAssistant,
-    stalled_card_download: None,
-    hass_ws_client: WebSocketGenerator,
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ws = await hass_ws_client(hass)
-    [resource] = await ws_result(ws, "lovelace/resources")
-    await ws_result(ws, "lovelace/resources/delete", resource_id=resource["id"])
+    assert await async_setup_component(hass, "lovelace", {})
     published = await cc.async_get_custom_cards(hass, timeout=10)
     assert published is not None
-    await ws_result(
-        ws, "lovelace/resources/create", res_type="module", url="/local/card.js"
-    )
+    release = threading.Event()
+    refresh = cc.CustomCards.refresh
 
-    assert await cc.async_get_custom_cards(hass, timeout=0.05) is published
-    assert cc.custom_load_status(published)["state"] == "loading"
+    def slow_refresh(custom: cc.CustomCards, *args: Any) -> None:
+        release.wait(10)
+        refresh(custom, *args)
+
+    monkeypatch.setattr(cc.CustomCards, "refresh", slow_refresh)
+    try:
+        assert await cc.async_get_custom_cards(hass, timeout=0.05) is published
+        assert cc.custom_load_status(published)["state"] == "loading"
+    finally:
+        release.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
 
 # --- the index ---------------------------------------------------------------
@@ -253,7 +198,7 @@ async def test_a_frontend_with_no_cards_is_unavailable_not_an_empty_list(
 
 async def test_a_blank_card_type_lists_the_cards(
     card_index: CardIndex,
-    stalled_card_download: None,
+    stalled_card_refresh: None,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -286,7 +231,7 @@ async def test_a_custom_card_without_a_form_is_not_described_as_a_container(
 
 async def test_describing_a_builtin_card_does_not_load_the_custom_resources(
     card_index: CardIndex,
-    stalled_card_download: None,
+    stalled_card_refresh: None,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -328,36 +273,52 @@ async def test_the_static_card_guide_comes_with_a_write_only_without_the_compone
 
 
 def test_a_custom_cards_child_is_not_checked_against_the_editor_schema(
-    definitions: cd.CardDefinitions,
+    tmp_path: Path, definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
-    """A wrapper's child is a template the wrapper fills in, so its options are
-    not a final card's; the same card outside the wrapper is checked."""
+    """A wrapper's child is a template the wrapper fills in, so it is neither
+    created nor checked against the editor; the same card outside is."""
+    page_cards.refresh([card_file(tmp_path / "cfg.js", "config-template-card")])
     child = {"type": "tile", "entity": '${"light.test"}', "vertical": "${true}"}
 
     wrapped = definitions.validate(
-        _views({"type": "custom:config-template-card", "card": child})
+        _views({"type": "custom:config-template-card", "card": child}), page_cards
     )
-    plain = definitions.validate(_views(child))
+    plain = definitions.validate(_views(child), page_cards)
 
     assert wrapped == []
-    [warning] = plain
-    assert warning.startswith(
-        f"views[0].cards[0] (tile): {_ADVISORY}: vertical: Expected a value of type"
-    )
+    heading = frontend_text("ui.errors.config.visual_editor_not_supported")
+    assert any(
+        w.startswith(f"views[0].cards[0] (tile): {heading}: ") and "'vertical'" in w
+        for w in plain
+    ), plain
 
 
-def test_a_partial_custom_child_may_omit_its_type_but_a_typo_is_reported(
-    definitions: cd.CardDefinitions,
+def test_a_custom_cards_child_is_only_looked_up_by_its_type(
+    tmp_path: Path, definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
+    """A custom card fills in its child (auto-entities adds the ``entities``)
+    or templates it, so the child is not created as written: only its type is
+    looked up, unless the type itself is missing or templated."""
+    page_cards.refresh([card_file(tmp_path / "auto.js", "auto-entities")])
+    templated = {"type": "tyle", "entity": "${'light.x'}"}
     config = _views(
         {"type": "custom:auto-entities", "card": {"title": "Lights on"}},
         {"type": "custom:auto-entities", "card": {"type": "tyle"}},
         {"title": "Missing real type"},
+        {"type": "custom:auto-entities", "card": {"type": "entities", "title": "x"}},
+        {"type": "custom:auto-entities", "card": templated},
+        {"type": "custom:auto-entities", "card": {"type": "${'tyle'}"}},
+        {"type": "custom:auto-entities", "card": {"type": "custom:not-installed"}},
     )
 
-    assert definitions.validate(config) == [
-        "views[0].cards[1].card: unknown card type 'tyle'",
-        "views[0].cards[2]: no card type configured",
+    assert definitions.validate(config, page_cards) == [
+        "views[0].cards[1].card (tyle): Unknown type: tyle",
+        "views[0].cards[2]: No card type configured",
+        "views[0].cards[4].card (tyle): Unknown type: tyle",
+        (
+            "views[0].cards[6].card (custom:not-installed): "
+            "Custom element doesn't exist: not-installed."
+        ),
     ]
 
 
@@ -365,12 +326,12 @@ def test_a_partial_custom_child_may_omit_its_type_but_a_typo_is_reported(
     "view", [{"cards": 5}, {"sections": 5}, {"sections": [{"cards": 5}]}]
 )
 def test_a_malformed_view_does_not_hide_the_other_card_warnings(
-    definitions: cd.CardDefinitions, view: dict[str, Any]
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards, view: dict[str, Any]
 ) -> None:
     config = {"views": [{"cards": [{"type": "tyle"}]}, view]}
 
-    assert definitions.validate(config) == [
-        "views[0].cards[0]: unknown card type 'tyle'"
+    assert definitions.validate(config, page_cards) == [
+        "views[0].cards[0] (tyle): Unknown type encountered: tyle"
     ]
 
 

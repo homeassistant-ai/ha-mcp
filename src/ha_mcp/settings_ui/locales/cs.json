@@ -185,7 +185,7 @@
     "features.redact_secrets.label": "Redigovat tajemství",
     "features.redact_secrets.help": "Skrývá citlivé údaje (secrets) z odpovědí nástrojů předtím, než se dostanou k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Heslo nebo klíč takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí konzistentně dodržovat skrývání citlivých údajů (Redact Secrets) ani viditelnost entit, protože jsou považovány za nástroje typu únikového východu (escape-hatch). Čtení souborů vrací text souboru v uloženém stavu, včetně ID webhooků, mínus hesla a klíče, které již server skryl. Ve výchozím nastavení vypnuto.",
     "features.legacy_component_fallback.label": "Záložní řešení pro starší komponentu",
-    "features.legacy_component_fallback.help": "Když je komponenta ha_mcp_tools nainstalovaná, ale je zastaralá nebo selže příkaz, přejděte na cesty pro instalace bez komponenty namísto vrácení chyby. Ve výchozím nastavení vypnuto: raději aktualizujte komponentu. Nemá vliv na server běžící v Home Assistant.",
+    "features.legacy_component_fallback.help": "Použijte omezené funkce dostupné bez ha_mcp_tools, pokud chybí požadovaná schopnost nebo selže příkaz. Zapněte toto nastavení pro zachování předchozího chování nebo v případě, že nemůžete provést aktualizaci. Během spouštění vás nástroje stále budou žádat o opakování. Ve výchozím nastavení vypnuto. Vztahuje se pouze na externí servery.",
     "features.enable_mandatory_bps.label": "Připojit dovednosti osvědčených postupů při zápisu",
     "features.enable_mandatory_bps.help": "Hlavní přepínač pro funkci doručování obsahu dovedností nástrojů pro zápis (problém #1182). Pokud je povoleno (výchozí), šest konfiguračních nástrojů pro zápis (automatizace, skripty, scény, pomocníci, řídicí panely, čistý YAML) připojí kanonické referenční soubory osvědčených postupů Home Assistant pod `skill_content` při každém úspěšném zápisu, plus automaticky vloží jakékoli referenční sekce citované varováními o osvědčených postupech. Každý nástroj také zpřístupňuje parametr `MandatoryBPS` pro každé volání, který může agent nastavit na false při následných voláních, jakmile má obsah. Když je tento hlavní přepínač vypnutý, ŽÁDNÝ `skill_content` není odeslán bez ohledu na parametr pro každé volání nebo varování BP. Doporučeno ZAPNUTO jako první volba; vypněte pouze pro modely s velmi malými kontextovými okny. Vypnutí této funkce může snížit přesnost zápisu. Vyžaduje restart, aby se projevilo.",
     "features.enable_strict_mandatory_bps.label": "Přísný režim osvědčených postupů",
@@ -590,7 +590,8 @@
     "addon.cloudflare_access.audience.description": "Značka publika aplikace (AUD) pro aplikaci Access, kterou najdete v jejích Dalších nastaveních v Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Nahradit úplný katalog nástrojů vyhledáváním. Snižuje klidový kontext přibližně o 90 %, na asi 5 tisíc tokenů. ⚠️ NEZAPÍNEJTE toto v klientech s vlastním vestavěným vyhledáváním nástrojů / odloženými nástroji (claude.ai, Claude Desktop, Claude Code) – obě vrstvy vyhledávání se střetávají a vestavěné vyhledávání nástrojů v klientovi je zde lepší volbou; nechte to vypnuté. Zda jsou nástroje odloženy, závisí na kombinaci vašeho klienta a modelu: použijte toto, když vaše nastavení načítá celý katalog předem – modely bez nativních odložených nástrojů (např. Gemini, lokální modely kompatibilní s OpenAI, Claude Haiku), klienti, kteří vkládají všechna schémata nástrojů bez ohledu na model (např. GitHub Copilot CLI), nebo menší kontextová okna. Některé modely Codex a ChatGPT také obsahují odložené nástroje – ověřte si funkce přímo u svého klienta/modelu, abyste to nenechávali zbytečně zapnuté. Nástroje se vyhledávají přes ha_search_tools a spouštějí se přes kategorizované proxy (read/write/delete). Vyžaduje restart aplikace (doplněku), aby se projevila změna – poté znovu připojte nebo obnovte MCP server ve svém AI klientovi, aby se znovu načetl seznam nástrojů. Samotný restart aplikace (doplněku) NEAKTUALIZUJE mezipaměť seznamu nástrojů klienta; toto platí po změně jakéhokoli nastavení zde.",
     "policies.global.event_decisions.label": "Povolit schválení/zamítnutí z událostí Home Assistant",
-    "policies.global.event_decisions.help": "Ve výchozím nastavení vypnuto. Pokud je zapnuto, událost <code>ha_mcp_approval_response</code> obsahující token čekajícího požadavku, rozhodnutí a níže uvedený PIN o tomto požadavku rozhodne — takže vaše vlastní automatizace oznámení jej může schválit z telefonu. Před zapnutím je vyžadován PIN.",
+    "policies.global.event_decisions.help": "Ve výchozím nastavení vypnuto. Pokud je zapnuto, událost <code>ha_mcp_approval_response</code> obsahující token čekajícího požadavku, rozhodnutí a PIN níže rozhodne o tomto požadavku – takže jej vaše vlastní automatizace může schválit z telefonu. Každý pozastavený požadavek je oznámen jako <code>ha_mcp_approval_requested</code> spolu se svým nástrojem, argumenty, platností a tokenem, takže automatizace může odeslat oznámení do aplikace Companion s tlačítky Schválit a Zamítnout; v Častých otázkách (FAQ) naleznete připravený příklad. Před zapnutím je vyžadován PIN.",
+    "policies.global.event_decisions.faq_link": "Recept na oznámení v Častých otázkách (FAQ)",
     "policies.global.event_decisions.warning": "AI agent s dostatečným přístupem může tento PIN uhodnout nebo získat — tím, že si o něj řekne, nebo napsáním automatizace, která jej přečte z odpovědní události — a poté schválit své vlastní požadavky. Home Assistant nedokáže rozlišit událost vyvolanou vaší automatizací od události vyvolané agentem, takže PIN je jedinou překážkou mezi nimi. Zapnutím této funkce berete toto omezení na vědomí. Rozhodování v seznamu čekajících je nedotčeno — v uživatelském rozhraní nastavení, které server sám obsluhuje. Stránka nastavení stdio sidecaru nastavuje PIN a politiku, ale nemůže zobrazovat seznam čekajících schválení ani o nich rozhodovat: ty se nacházejí v procesu serveru, kam nedosáhne.",
     "policies.global.pin.label": "Schvalovací PIN",
     "policies.global.pin.help": "Nejméně 4 znaky. Uloženo jako hash se solením a již se nikdy nezobrazí, přičemž je drženo mimo dokument politiky, takže jej nenese nic, co čte nebo zapisuje politiku. Pět chybných PINů během pěti minut uzavře kanál po zbytek tohoto okna — seznam čekajících v uživatelském rozhraní nastavení samotného serveru funguje dál (stránka stdio sidecaru jej nedokáže zobrazit).",
@@ -835,8 +836,8 @@
       "description": "Vypíše patra v pořadí, v jakém je uchovává Home Assistant, každé s vnořenými přiřazenými oblastmi a plus oblasti bez patra."
     },
     "ha_list_services": {
-      "title": "Vypsat dostupné služby",
-      "description": "Seznam dostupných služeb Home Assistant s volitelným stránkováním a řízením detailů."
+      "title": "Seznam služeb, příkazů a nástrojů LLM",
+      "description": "Vypíše dostupné služby Home Assistant, příkazy WebSocket nebo nástroje API LLM."
     },
     "ha_manage_app": {
       "title": "Spravovat aplikaci (doplněk)",
@@ -867,8 +868,8 @@
       "description": "Spravovat záznamník v Home Assistant, jeho dlouhodobé statistiky a protokoly."
     },
     "ha_manage_pipeline": {
-      "title": "Spravovat asistentskou pipeline",
-      "description": "Spravovat asistentské pipeline Home Assistant."
+      "title": "Správa Assist",
+      "description": "Spravujte Assist prostřednictvím vlastních příkazů WebSocket a služeb jeho integrací: kanálů, konverzačních agentů, hlasových enginů"
     },
     "ha_manage_radio": {
       "title": "Spravovat rádia (Z-Wave / Zigbee / Matter / Thread)",

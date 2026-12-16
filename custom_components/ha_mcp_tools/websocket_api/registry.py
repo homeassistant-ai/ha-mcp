@@ -26,42 +26,28 @@ _LOGGER = logging.getLogger(__package__)
 # =============================================================================
 @dataclass
 class _RegistryView:
-    """Bundle of the five HA registries (any may be ``None`` if unavailable) and ``hass``."""
+    """``hass`` and the five HA registries (any may be ``None`` if unavailable)."""
 
+    hass: HomeAssistant
     entity: Any = None
     area: Any = None
     floor: Any = None
     label: Any = None
     device: Any = None
-    # Core's naming helper needs it; a view built without one names nothing.
-    hass: HomeAssistant | None = None
     _access_failures: set[str] = dataclass_field(
         default_factory=set, init=False, repr=False, compare=False
     )
 
-    # One request-local, conflict-filtered semantic snapshot plus the identities
-    # removed from it. Visibility filtering consumes the former and its warning
-    # projection consumes the latter, so both paths observe the same evidence.
-    _device_entries_by_id_cache: dict[str, Any] | None = dataclass_field(
-        default=None, init=False, repr=False, compare=False
-    )
-    _device_conflicting_ids_cache: frozenset[str] | None = dataclass_field(
-        default=None, init=False, repr=False, compare=False
-    )
-    _device_invalid_area_ids_cache: frozenset[str] | None = dataclass_field(
-        default=None, init=False, repr=False, compare=False
-    )
-
 
 def _resolve_registries(hass: HomeAssistant) -> _RegistryView:
-    """Snapshot the five registries. Test seam — monkeypatched in unit tests."""
+    """Snapshot the five registries."""
     return _RegistryView(
+        hass=hass,
         entity=_safe(er.async_get, hass),
         area=_safe(ar.async_get, hass),
         floor=_safe(fr.async_get, hass),
         label=_safe(lr.async_get, hass),
         device=_safe(dr.async_get, hass),
-        hass=hass,
     )
 
 
@@ -73,24 +59,15 @@ def _safe(fn: Any, hass: HomeAssistant) -> Any:
 
 
 def _substrate_unavailable(name: str) -> Exception:
-    """Build a ``HomeAssistantError`` for a drifted / unavailable core substrate.
+    """The error for a Core registry, service catalog or state machine that
+    could not be read.
 
-    A core registry / service / state accessor that RAISED comes back as
-    ``None`` (registries, via ``_safe``) or a non-``Mapping``
-    (services / descriptions) from the guarded readers. For the reads whose WHOLE
-    answer is that substrate — ``entity_lookup``, ``registries``,
-    ``reference_data``, ``services_list`` — returning a well-formed EMPTY would let
-    the server trust an authoritative-negative it should instead fall back to legacy
-    for (mistaking core DRIFT for "no such entry" / "empty catalog"). Raising routes
-    the server's command-error path to its legacy WS/REST read, mirroring
-    :func:`_registries_missing_category_scopes`. A genuinely-EMPTY-but-present
-    substrate (a real empty registry) is NOT drift and
-    keeps returning its empty result — the guards below key off unavailability
-    (``None`` / non-``Mapping``), never off an empty-but-valid collection.
+    For the commands whose whole answer is that read: an empty answer would
+    pass for "Home Assistant has none", so the command fails instead. One that
+    is there but empty answers empty.
     """
     err: Exception = HomeAssistantError(
-        f"ha_mcp_tools: the {name} is unavailable (core drift); the server should "
-        "fall back to its legacy read"
+        f"ha_mcp_tools: the {name} of Home Assistant could not be read"
     )
     return err
 
@@ -113,7 +90,7 @@ def _plainify(value: Any) -> Any:
 
 
 # =============================================================================
-# Registry accessors (all getattr-guarded against core drift)
+# Registry accessors
 # =============================================================================
 def _iter_states(hass: HomeAssistant) -> list[Any]:
     states = getattr(hass, "states", None)
@@ -157,156 +134,29 @@ def _reg_entity_id(view: _RegistryView, platform: str, unique_id: str) -> str | 
         return None
 
 
-def _device_collection_values(
-    view: _RegistryView, collection: Any, *, collection_name: str
-) -> list[Any]:
-    """Enumerate a Core device collection by iteration.
+def _all_device_entries(view: _RegistryView) -> list[Any]:
+    """Every main and child device, the rows of ``config/device_registry/list``.
 
     Iterating avoids the deprecated mapping API on ``registry.devices``.
     """
-    if collection is None:
+    if view.device is None:
         return []
-    try:
-        return list(collection)
-    except Exception:  # pragma: no cover - defensive
-        view._access_failures.add("device")
-        _LOGGER.warning(
-            "failed to enumerate device registry collection %s",
-            collection_name,
-            exc_info=True,
-        )
-        return []
+    return [*view.device.devices, *view.device.child_devices]
 
 
-def _unambiguous_device_entries(view: _RegistryView) -> dict[str, Any]:
-    """Return one request-local map of unambiguous main and child devices.
+def _device_entry(view: _RegistryView, device_id: str | None) -> Any:
+    """Core's main or child device with ``device_id``, ``None`` without one.
 
-    Core stores child devices in a separate collection. Duplicate ids cannot
-    occur in a valid Core registry; if a drifted/corrupt view supplies
-    conflicting entries, remove that identity rather than choosing one
-    arbitrarily.
+    An id Core split into one device per config entry has no device of its own,
+    as in :func:`_all_device_entries`.
     """
-    if view._device_entries_by_id_cache is not None:
-        return view._device_entries_by_id_cache
-    reg = view.device
-    if reg is None:
-        view._device_entries_by_id_cache = {}
-        view._device_conflicting_ids_cache = frozenset()
-        view._device_invalid_area_ids_cache = frozenset()
-        return view._device_entries_by_id_cache
-    candidates = _device_collection_values(
-        view, getattr(reg, "devices", None), collection_name="devices"
-    )
-    candidates.extend(
-        _device_collection_values(
-            view, getattr(reg, "child_devices", None), collection_name="child_devices"
-        )
-    )
-
-    by_id: dict[str, Any] = {}
-    conflicts: set[str] = set()
-    for entry in candidates:
-        device_id = getattr(entry, "id", None)
-        if not isinstance(device_id, str) or not device_id or device_id in conflicts:
-            continue
-        if device_id not in by_id:
-            by_id[device_id] = entry
-            continue
-        prior = _device_dict_repr(by_id[device_id])
-        current = _device_dict_repr(entry)
-        if prior != current or prior is None:
-            conflicts.add(device_id)
-            del by_id[device_id]
-            _LOGGER.warning(
-                "device registry contained conflicting device identity %r; "
-                "excluding it from this request",
-                device_id,
-            )
-    view._device_entries_by_id_cache = by_id
-    view._device_conflicting_ids_cache = frozenset(conflicts)
-    return view._device_entries_by_id_cache
-
-
-def _all_device_entries(view: _RegistryView) -> list[Any]:
-    """Return every unambiguous main and child device entry once."""
-    return list(_unambiguous_device_entries(view).values())
-
-
-def _conflicting_device_ids(view: _RegistryView) -> frozenset[str]:
-    """Return device identities excluded from this request as conflicting."""
-    _unambiguous_device_entries(view)
-    return view._device_conflicting_ids_cache or frozenset()
-
-
-def _invalid_device_area_ids(view: _RegistryView) -> frozenset[str]:
-    """Return device ids whose area evidence is malformed or has invalid ancestry."""
-    devices_by_id = _unambiguous_device_entries(view)
-    if view._device_invalid_area_ids_cache is not None:
-        return view._device_invalid_area_ids_cache
-    invalid: set[str] = set()
-    for device_id, device in devices_by_id.items():
-        row = _device_dict_repr(device)
-        if row is None:
-            invalid.add(device_id)
-            continue
-        direct_area = row.get("area_id")
-        if direct_area is not None:
-            if not isinstance(direct_area, str) or not direct_area:
-                invalid.add(device_id)
-            continue
-        parent_id = row.get("parent_device_id")
-        if parent_id is None:
-            continue
-        if not isinstance(parent_id, str) or not parent_id:
-            invalid.add(device_id)
-            continue
-        parent = devices_by_id.get(parent_id)
-        parent_row = _device_dict_repr(parent) if parent is not None else None
-        if parent_row is None or parent_row.get("parent_device_id") is not None:
-            invalid.add(device_id)
-            continue
-        parent_area = parent_row.get("area_id")
-        if parent_area is not None and (
-            not isinstance(parent_area, str) or not parent_area
-        ):
-            invalid.add(device_id)
-    view._device_invalid_area_ids_cache = frozenset(invalid)
-    return view._device_invalid_area_ids_cache
-
-
-def _effective_device_area_id(view: _RegistryView, device: Any) -> str | None:
-    """Return Core's direct-or-parent effective device area."""
-    devices_by_id = _unambiguous_device_entries(view)
-    device_row = _device_dict_repr(device)
-    if device_row is None:
+    if view.device is None or not device_id:
         return None
-    device_id = device_row.get("id")
-    if not isinstance(device_id, str) or not device_id:
-        return None
-    device = devices_by_id.get(device_id)
-    if device is None:
-        # Conflicting identities never contribute semantic placement.
-        return None
-    device_row = _device_dict_repr(device)
-    if device_row is None:
-        return None
-    direct_area = device_row.get("area_id")
-    if direct_area is not None:
-        return direct_area if isinstance(direct_area, str) and direct_area else None
-    parent_id = device_row.get("parent_device_id")
-    if not isinstance(parent_id, str) or not parent_id:
-        return None
-    parent = devices_by_id.get(parent_id)
-    parent_row = _device_dict_repr(parent) if parent is not None else None
-    if parent_row is None or parent_row.get("parent_device_id") is not None:
-        # Core requires a main-device parent. This also bounds malformed cycles.
-        return None
-    parent_area = parent_row.get("area_id")
-    return parent_area if isinstance(parent_area, str) and parent_area else None
+    return view.device.async_get(device_id, include_composite_devices=False)
 
 
 def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
-    if not area_id:
+    if area_id is None:
         return None
     area = _call_lookup(view, "area", "async_get_area", area_id)
     name = getattr(area, "name", None) if area is not None else None
@@ -314,11 +164,11 @@ def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
 
 
 def _floor_name_for_area(view: _RegistryView, area_id: str | None) -> str | None:
-    if not area_id:
+    if area_id is None:
         return None
     area = _call_lookup(view, "area", "async_get_area", area_id)
     floor_id = getattr(area, "floor_id", None) if area is not None else None
-    if not floor_id:
+    if floor_id is None:
         return None
     floor = _call_lookup(view, "floor", "async_get_floor", floor_id)
     name = getattr(floor, "name", None) if floor is not None else None
@@ -409,7 +259,7 @@ def _composed_entity_name(view: _RegistryView, reg: Any) -> str | None:
     name from before 2026.11 did not start with its device name (Core keeps
     that one as ``compat_name``). ``None`` without a registry entry.
     """
-    if reg is None or view.hass is None:
+    if reg is None:
         return None
     return er.async_get_full_entity_name(view.hass, reg) or None
 
@@ -567,27 +417,7 @@ def _all_label_entries(view: _RegistryView) -> list[Any]:
     return _mapping_values(getattr(reg, "labels", None))
 
 
-def _effective_area_for_entry(view: _RegistryView, entry: Any) -> str | None:
-    """Resolve entity direct area, then its device's direct-or-parent effective area."""
-    area_id = getattr(entry, "area_id", None)
-    if area_id is not None:
-        return area_id if isinstance(area_id, str) and area_id else None
-    device_id = getattr(entry, "device_id", None)
-    if isinstance(device_id, str) and device_id:
-        dev = _unambiguous_device_entries(view).get(device_id)
-        dev_area = _effective_device_area_id(view, dev) if dev is not None else None
-        return dev_area if isinstance(dev_area, str) and dev_area else None
-    return None
-
-
 def _effective_labels_for_entry(view: _RegistryView, entry: Any) -> set[str]:
     """An entity's labels plus its device's labels (device labels apply to entities)."""
-    labels = set(getattr(entry, "labels", None) or [])
-    device_id = getattr(entry, "device_id", None)
-    if isinstance(device_id, str) and device_id:
-        dev = _unambiguous_device_entries(view).get(device_id)
-        if dev is not None:
-            dev_row = _device_dict_repr(dev)
-            if dev_row is not None:
-                labels |= set(dev_row.get("labels") or [])
-    return labels
+    device = _device_entry(view, entry.device_id)
+    return entry.labels | device.labels if device else set(entry.labels)

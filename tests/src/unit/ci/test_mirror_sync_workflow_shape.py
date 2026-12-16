@@ -243,12 +243,17 @@ class TestMirrorSyncShape:
         git("clone", "-q", f"file://{remote}", str(clone))
         git("commit", "-q", "--allow-empty", "-m", "previous", cwd=clone)
         git("push", "-q", "origin", "main", cwd=clone)
-        # As git holds it: the wheels and the two archives are built, not committed.
+        # As git holds it: the wheels, the page scripts and the two archives are
+        # built, not committed.
         shutil.copytree(
             _COMPONENT,
             src / "custom_components" / "ha_mcp_tools",
             ignore=shutil.ignore_patterns(
-                "*.whl", "private-imports.zip", "__pycache__"
+                "*.whl",
+                "private-imports.zip",
+                "core-js.js",
+                "linkedom.js",
+                "__pycache__",
             ),
         )
         for name in ("hacs.json", "LICENSE"):
@@ -306,18 +311,21 @@ class TestMirrorSyncShape:
         on_main = json.loads(git("show", f"main:{manifest}", cwd=remote))
         tagged = json.loads(git("show", f"v99.0.0-dev.7:{manifest}", cwd=remote))
         assert on_main == json.loads((_COMPONENT / "manifest.json").read_text())
-        assert tagged["version"] == "99.0.0"
+        assert tagged["version"] == env["PIN"]
         assert tagged["requirements"] == []
         # The release's ZIP carries the bundle; the branch and the tag only pin it.
         bundle = "custom_components/ha_mcp_tools/bundle"
         for ref in ("main", "v99.0.0-dev.7"):
             assert git(
                 "ls-tree", "-r", "--name-only", ref, "--", bundle, cwd=remote
-            ) == (f"{bundle}/wheels.json")
+            ) == (
+                f"{bundle}/core-js.json\n{bundle}/linkedom.json\n{bundle}/wheels.json"
+            )
         stamped = git(
             "show", "v99.0.0-dev.7:custom_components/ha_mcp_tools/const.py", cwd=remote
         )
-        assert 'BUNDLED_SERVER_VERSION = "99.0.0.dev7"' in stamped
+        assert 'COMPONENT_VERSION = "99.0.0.dev7"' in stamped
+        assert "BUNDLED_SERVER_VERSION = COMPONENT_VERSION" in stamped
 
 
 def _release_on_tag_step(name: str) -> dict[Any, Any]:
@@ -669,9 +677,19 @@ class TestStampComponentVersion:
             "ha-mcp-dev==9.0.0.dev1",
         ]
 
-    def test_refuses_a_suffixed_component_version(self, component: Path) -> None:
-        # Released servers parse the component version as integers.
-        result = _stamp(component, "9.0.0.dev2901", "9.0.0.dev2901")
+    def test_the_component_identifies_the_exact_dev_build(
+        self, component: Path
+    ) -> None:
+        version = "9.0.0.dev2901"
+        result = _stamp(component, version, version, dist="ha-mcp-dev")
+
+        assert result.returncode == 0, result.stderr
+        assert (
+            json.loads((component / "manifest.json").read_text())["version"] == version
+        )
+
+    def test_refuses_a_malformed_dev_suffix(self, component: Path) -> None:
+        result = _stamp(component, "9.0.0.dev", "9.0.0.dev1")
 
         assert result.returncode == 1
         assert "X.Y.Z" in result.stderr

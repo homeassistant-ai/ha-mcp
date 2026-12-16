@@ -34,7 +34,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import core_contract, integration_ws_commands
-from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_advice import failed_component_remedies
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._command_faults import unanswered
@@ -169,7 +169,7 @@ class TestListing:
             (
                 "ws_commands not listed: Could not obtain the listing "
                 "of an integration's own WebSocket commands: ws down. "
-                f"{COMPONENT_INSTALL_HINT}"
+                f"{failed_component_remedies()[0]}"
             )
         ]
         listing_logs = [

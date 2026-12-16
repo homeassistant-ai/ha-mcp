@@ -35,6 +35,7 @@ from custom_components.ha_mcp_tools.websocket_api import system
 from custom_components.ha_mcp_tools.websocket_api.constants import WS_INFO
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_api import invalidate_caps
 from ha_mcp.tools.config_file_visibility import refuse_reading_hidden_definitions
 from ha_mcp.tools.tools_filesystem import FilesystemTools
 from ha_mcp.tools.tools_yaml_read import YamlReadTools
@@ -438,6 +439,11 @@ async def test_a_component_without_the_check_refuses_the_read_as_outdated(
 async def test_a_read_while_the_component_cannot_be_reached_is_refused(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
+    # The hidden set is known from a call before, the component is asked again.
+    await _call_through_enforcement(
+        client, _read_file_tool, {"path": "www/presence.yaml"}
+    )
+    invalidate_caps(client)
     socket = await pooled_socket(client)
     with pytest.raises(ToolError) as exc, dropped_on(hass, WS_INFO, socket):
         await _call_through_enforcement(
