@@ -33,6 +33,7 @@ from zwave_js_server.model.version import VersionInfo
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_SET
+from ha_mcp.tools.component_config_entries import WS_CONFIG_ENTRIES
 from ha_mcp.tools.system_health_sections import MATTER_TOPOLOGY_LIMIT
 from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_system import SystemTools
@@ -165,6 +166,25 @@ async def test_zha_network_skips_ignored_entries_and_keeps_the_loaded_radio(
     assert zha["config_entry"] == loaded
     assert loaded["entry_id"] == entry.entry_id
     assert zha["devices"]
+
+
+async def test_zha_reads_only_the_first_enabled_entry_even_if_another_is_loaded(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    first = MockConfigEntry(domain="zha")
+    first.add_to_hass(hass)
+    await set_up_zha(hass, zigbee_network())
+
+    with received(hass, WS_CONFIG_ENTRIES, "config_entries/get", "zha/devices") as calls:
+        zha = await _section(component_core_client, "zha_network")
+
+    [request] = calls[WS_CONFIG_ENTRIES]
+    assert request["domain"] == "zha"
+    assert request["first_enabled"] is True
+    assert not calls["config_entries/get"]
+    assert not calls["zha/devices"]
+    assert zha["config_entry"]["entry_id"] == first.entry_id
+    assert zha["devices"] == []
 
 
 async def test_zha_setup_retry_keeps_the_reason_but_withholds_option_values(

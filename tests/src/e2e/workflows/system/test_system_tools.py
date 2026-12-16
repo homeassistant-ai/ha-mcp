@@ -526,62 +526,32 @@ class TestSystemTools:
 
     @pytest.mark.asyncio
     async def test_get_system_health_with_zha_network(self, mcp_client):
-        """
-        Test: Get system health with ZHA network data.
+        """On the radio-less test HA, only the ZHA section reports the absence."""
+        async with MCPAssertions(mcp_client) as mcp:
+            listing = await mcp.call_tool_success("ha_manage_radio", {"radio": "zigbee"})
+            data = await mcp.call_tool_success(
+                "ha_get_system_health", {"include": "zha_network"}
+            )
 
-        ZHA may or may not be installed — verify response structure
-        regardless (error isolation means it should still succeed).
-        system_health may raise ToolError in CI (no system_health component).
-        """
-        logger.info("Testing get system health with zha_network include...")
-
-        result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "zha_network"}
-        )
-        data = parse_mcp_result(result)
-
-        if not data.get("success"):
-            error_msg = str(data.get("error", ""))
-            if "not available" in error_msg.lower():
-                pytest.skip("system_health not available in test environment")
-            else:
-                pytest.fail(f"Get system health with ZHA failed: {error_msg}")
-
-        assert "health_info" in data, "Missing 'health_info' field"
-        assert "zha_network" in data, "Missing 'zha_network' when include='zha_network'"
-
-        zha = data["zha_network"]
-        assert "devices" in zha, "ZHA network should contain 'devices' list"
-        assert "count" in zha, "ZHA network should contain 'count'"
-        assert isinstance(zha["devices"], list), "ZHA devices should be a list"
-
-        logger.info(f"System health with ZHA: {zha['count']} devices found")
+        assert listing["entries"]["zha"] == []
+        assert "health_info" in data
+        assert data["zha_network"] == {
+            "devices": [],
+            "count": 0,
+            "total_count": 0,
+            "error": "No enabled ZHA config entry found",
+        }
 
     @pytest.mark.asyncio
     async def test_get_system_health_with_combined_include(self, mcp_client):
-        """
-        Test: Get system health with comma-separated include parameter.
-        """
-        logger.info("Testing system health with combined include...")
+        """An absent radio leaves the other requested sections available."""
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_success(
+                "ha_get_system_health", {"include": "repairs,zha_network_full"}
+            )
 
-        result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "repairs,zha_network"}
-        )
-        data = parse_mcp_result(result)
-
-        if not data.get("success"):
-            error_msg = str(data.get("error", ""))
-            if "not available" in error_msg.lower():
-                pytest.skip("system_health not available in test environment")
-            else:
-                pytest.fail(
-                    f"Get system health with combined include failed: {error_msg}"
-                )
-
-        assert "repairs" in data, "Combined include should have repairs"
-        assert "zha_network" in data, "Combined include should have zha_network"
-
-        logger.info("Combined include correctly returns both sections")
+        assert "repairs" in data
+        assert data["zha_network"]["error"] == "No enabled ZHA config entry found"
 
     @pytest.mark.asyncio
     async def test_get_system_health_with_zwave_network(self, mcp_client):
