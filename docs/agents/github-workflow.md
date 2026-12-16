@@ -310,8 +310,8 @@ because a published release is immutable. `hacs.json` names the ZIP
 (`zip_release`, `filename`) and hides the default branch, so the Marketplace
 installs a release's ZIP. The mirror's release job copies the ZIP from this
 repository's release of the same build. No workflow publishes a pull request's
-build. To load a branch's commit on a running dev environment, push a snapshot
-branch that holds the built bundle ([dev environment guide](../dev-ha-env.md)).
+build. The [dev environment guide](../dev-ha-env.md) covers the switch ref
+for embedded builds and snapshot branches for Marketplace testing.
 
 ## Dependency scans and release policy
 

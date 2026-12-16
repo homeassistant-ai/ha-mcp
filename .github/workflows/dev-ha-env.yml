@@ -4,8 +4,8 @@ name: Dev HA environment
 # branch against a real HA without using your own: Docker or HAOS, with the
 # server standalone, embedded in the component, or as the app (HAOS). Run it
 # from your fork, never from homeassistant-ai/ha-mcp. It starts track_ref's
-# commit (standalone and embedded servers in developer mode); iterate with
-# ha-mcp's own update tools, as on any live instance. The tunnel URLs are
+# commit. The standalone and embedded servers run in developer mode and
+# follow refs/dev-ha-env/<run-id> in the fork. The tunnel URLs are
 # only in the `dev-ha-env-urls` artifact, encrypted to the RSA public key the
 # run was started with. Cancel the run when done.
 # Usage: docs/dev-ha-env.md
@@ -317,8 +317,8 @@ jobs:
         run: |
           nohup python3 devenv/.github/dev-ha-env/run_emulators.py "$RUNNER_TEMP/emulators" \
             > emulators.log 2>&1 &
-      # A restarted tunnel has a new URL. Each Keep running step returns when
-      # the URLs change so the next step can upload them again; after three,
+      # A tunnel may restart or its DNS may become available. Each Keep running
+      # step returns on a change so the next step can upload the URLs. After three,
       # new URLs are in the job log only.
       - name: Keep running
         id: keep-1

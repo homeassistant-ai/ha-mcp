@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -108,20 +109,30 @@ def _pending_core_jobs(jobs: list[dict[str, Any]]) -> list[str]:
     return pending
 
 
-def wait_for_core_job(env: dict[str, Any], timeout: float = 300) -> None:
-    """A restored HTTP endpoint can precede Supervisor releasing its restart lock."""
+def wait_for_core_job(
+    env: dict[str, Any],
+    timeout: float = 300,
+    *,
+    read_jobs: Callable[[float], list[dict[str, Any]]] | None = None,
+) -> None:
+    """Wait for Supervisor's lock through Core or an independent job reader."""
     from haos_runtime import _home_assistant_ws_command
 
     deadline = time.monotonic() + timeout
     pending: list[str] = []
     while time.monotonic() < deadline:
-        result = _home_assistant_ws_command(
-            env["base_url"],
-            env["token"],
-            {"type": "supervisor/api", "endpoint": "/jobs/info", "method": "get"},
-            timeout=min(30, max(deadline - time.monotonic(), 0.1)),
-        )
-        pending = _pending_core_jobs(result["jobs"])
+        budget = min(30, max(deadline - time.monotonic(), 0.1))
+        if read_jobs is None:
+            result = _home_assistant_ws_command(
+                env["base_url"],
+                env["token"],
+                {"type": "supervisor/api", "endpoint": "/jobs/info", "method": "get"},
+                timeout=budget,
+            )
+            jobs = result["jobs"]
+        else:
+            jobs = read_jobs(budget)
+        pending = _pending_core_jobs(jobs)
         if not pending:
             return
         time.sleep(1)
