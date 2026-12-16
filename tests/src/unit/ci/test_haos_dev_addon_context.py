@@ -151,14 +151,18 @@ def test_a_commit_that_does_not_start_reports_the_end_of_the_server_log(
     assert f"nor go back to {_START}" in message
 
 
-def test_the_holder_follows_the_ref_the_docs_tell_agents_to_push(
-    monkeypatch: pytest.MonkeyPatch,
+def test_an_embedded_run_follows_the_documented_ref_after_boot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """docs/dev-ha-env.md, step 5: each commit pushed to refs/dev-ha-env/<run-id>
     is tried once, also when it fails."""
     monkeypatch.setenv("GITHUB_RUN_ID", "4242")
+    monkeypatch.setenv("DEVENV_TARGETS", str(tmp_path / "targets.json"))
     holder: Any = _load_dev_env_holder(monkeypatch)
-    monkeypatch.setattr(holder, "SWITCH_POLL_SECONDS", 0)
+    monkeypatch.setattr(holder.Instance, "wait_server", lambda self: None)
+    monkeypatch.setattr(
+        holder, "time", types.SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None)
+    )
     docs = (_REPO_ROOT / "docs" / "dev-ha-env.md").read_text(encoding="utf-8")
     assert ":refs/dev-ha-env/<run-id>" in docs
     assert holder.SWITCH_REF == "refs/dev-ha-env/4242"
@@ -168,14 +172,16 @@ def test_the_holder_follows_the_ref_the_docs_tell_agents_to_push(
 
     polls = iter([_START, "", _NEXT, _NEXT, _LATER, _LATER])
 
-    def ls_remote(*args: str) -> str:
+    def git(*args: str) -> str:
+        if args == ("rev-parse", "HEAD"):
+            return _START
         assert args == ("ls-remote", "origin", "refs/dev-ha-env/4242")
         sha = next(polls, None)
         if sha is None:
             raise _Polled
         return f"{sha}\trefs/dev-ha-env/4242" if sha else ""
 
-    monkeypatch.setattr(holder, "git", ls_remote)
+    monkeypatch.setattr(holder, "git", git)
     switches: list[tuple[str, str]] = []
 
     def switch(inst: object, current: str, wanted: str) -> str:
@@ -185,6 +191,13 @@ def test_the_holder_follows_the_ref_the_docs_tell_agents_to_push(
     monkeypatch.setattr(holder, "switch_server", switch)
 
     with pytest.raises(_Polled):
-        holder.follow_switch_ref(object(), _START, float("inf"))
+        holder.test_hold_dev_ha_env(
+            {
+                "backend": "embedded",
+                "base_url": "http://localhost",
+                "token": "test",
+                "embedded_webhook_url": "http://localhost/api/webhook/test",
+            }
+        )
 
     assert switches == [(_START, _NEXT), (_NEXT, _LATER)]
