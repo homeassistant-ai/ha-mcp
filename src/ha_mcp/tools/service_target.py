@@ -175,10 +175,14 @@ async def resolve_target(
                 parameter="target",
                 context=missing or None,
                 suggestions=[
-                    "Check the area, floor, device or label ID first "
-                    "(ha_list_floors_areas lists areas and floors)",
-                    "Core resolves a target to its primary entities; name a "
-                    "diagnostic entity in target.entity_id",
+                    (
+                        "Check the area, floor, device or label ID first "
+                        "(ha_list_floors_areas lists areas and floors)"
+                    ),
+                    (
+                        "Core resolves a target to its primary entities; name a "
+                        "diagnostic entity in target.entity_id"
+                    ),
                 ],
             )
         )
