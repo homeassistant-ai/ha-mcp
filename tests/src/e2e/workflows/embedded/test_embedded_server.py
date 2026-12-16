@@ -329,10 +329,9 @@ class TestEmbeddedServerEndToEnd:
         same call sequence it makes, with the real SDK, against the real
         server: streamable-HTTP session -> ``initialize`` (whose
         ``instructions`` become the API prompt) -> ``tools/list`` -> one
-        read-only ``call_tool`` dumped the way ``HaMcpTool.async_call``
-        returns it, plus the per-tool exposure stamps the component filters
-        on. The transport is NOT the same: this drives the webhook relay URL
-        and lets the SDK build its own default httpx client, whereas
+        read-only ``call_tool``, plus the per-tool exposure stamps the
+        component filters on. This drives the webhook relay URL
+        and lets the SDK build its own default httpx2 client, whereas
         ``mcp_session`` targets the loopback URL with a dedicated client
         (explicit generous timeout, ``verify=False``, ``trust_env=False``).
 
@@ -354,7 +353,7 @@ class TestEmbeddedServerEndToEnd:
 
         async with asyncio.timeout(120):
             async with (
-                streamable_http_client(url=url) as (read_stream, write_stream, _),
+                streamable_http_client(url=url) as (read_stream, write_stream),
                 ClientSession(read_stream, write_stream) as session,
             ):
                 init = await session.initialize()
@@ -368,9 +367,8 @@ class TestEmbeddedServerEndToEnd:
                 )
 
                 call = await session.call_tool("ha_get_state", {"entity_id": "sun.sun"})
-                dumped = call.model_dump(exclude_unset=True, exclude_none=True)
-                assert dumped.get("content"), dumped
-                assert not dumped.get("isError"), dumped
+                assert call.content, call
+                assert not call.is_error, call
 
                 # LLM-API exposure stamp (#1745): the REAL server must stamp
                 # every tool with _meta.ha_mcp so the component's filtering

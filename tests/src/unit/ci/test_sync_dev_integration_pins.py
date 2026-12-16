@@ -53,7 +53,7 @@ _DEPENDABOT = """\
 updates:
   - package-ecosystem: "uv"
     ignore:
-      - dependency-name: "mcp"
+      - dependency-name: "homeassistant"
       # core-integration-pins:start
       - dependency-name: "zha"
       - dependency-name: "dropped-by-core"
@@ -147,6 +147,16 @@ def test_installed_integration_dependencies_match_running_core() -> None:
             assert installed_version(requirement.name) in requirement.specifier, text
 
 
+@pytest.mark.usefixtures("stable_core_pin")
+def test_locked_llm_sdk_matches_cores_mcp_integration() -> None:
+    """The component uses Core's shared SDK even though it never sets up mcp."""
+    manifest = (_COMPONENTS / "mcp" / "manifest.json").read_text("utf-8")
+    requirement = Requirement(sync.manifest_requirements([manifest])["mcp"])
+    lock = tomllib.loads((_REPO / "uv.lock").read_text("utf-8"))
+    [locked] = [p["version"] for p in lock["package"] if p["name"] == "mcp"]
+    assert str(requirement.specifier) == f"=={locked}"
+
+
 def test_a_domain_the_installed_core_lacks_names_the_list_to_update(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -203,7 +213,7 @@ def test_core_bump_moves_adds_and_drops_pins_in_both_files(
     ]
     ignore = yaml.safe_load(dependabot.read_text("utf-8"))["updates"][0]["ignore"]
     assert [entry["dependency-name"] for entry in ignore] == [
-        "mcp",
+        "homeassistant",
         "marked",
         "new-lib",
         "zha",

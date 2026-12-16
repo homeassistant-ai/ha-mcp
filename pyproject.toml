@@ -488,8 +488,6 @@ dev = [
     # it is NOT a runtime dependency (see the note in [project.dependencies]).
     "websockets>=15.0.1",
     "docker>=7.1.0",
-    # Shared SDK for the component's llm_api.py tests; mirrors HA Core's 1.x line.
-    "mcp>=1.26.0,<2",
     "mypy>=1.17.0",
     # openai (the UAT agent's client) is pinned with Core's cloud below.
     "pytest>=8.4.2",
@@ -545,6 +543,7 @@ dev = [
     "knx-telegram-store[postgres,sqlite]==0.16.0",
     "matter-ble-proxy==0.7.1",
     "matter-python-client==1.6.1",
+    "mcp==2.3.0",
     "mutagen==1.48.1",
     "numpy==2.3.2",
     "openai==3.26.0",

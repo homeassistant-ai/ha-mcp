@@ -13,25 +13,20 @@ from __future__ import annotations
 import asyncio
 import copy
 import socket
-import sys
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
-from types import ModuleType
 from typing import Any
 
-import pytest
 import uvicorn
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 from mcp import types
-from mcp.server.lowlevel import Server
-from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server import Server, ServerRequestContext
+from mcp.server.context import CallNext, HandlerResult
 from pytest_homeassistant.common import MockConfigEntry
 from starlette.applications import Starlette
-from starlette.routing import Route
-from starlette.types import Receive, Scope, Send
 
 from custom_components.ha_mcp_tools import llm_api
 from custom_components.ha_mcp_tools.const import (
@@ -98,67 +93,50 @@ class LoopbackServer:
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
 
-class _Asgi:
-    """An ASGI endpoint: Starlette treats a plain callable object as an app."""
-
-    def __init__(self, app: Any) -> None:
-        self._app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        await self._app(scope, receive, send)
+async def _omit_tools(ctx: ServerRequestContext, call_next: CallNext) -> HandlerResult:
+    """Bypass the SDK's server-side result validation to send a malformed reply."""
+    if ctx.method == "tools/list":
+        return {}
+    return await call_next(ctx)
 
 
 def _build_app(
     state: LoopbackServer, instructions: str | None, empty_list_answer: bool
 ) -> Starlette:
-    server: Server[Any] = Server("ha-mcp-loopback-test", instructions=instructions)
-
-    @server.list_tools()
-    async def list_tools() -> list[types.Tool]:
+    async def list_tools(
+        _ctx: ServerRequestContext, _params: types.PaginatedRequestParams | None
+    ) -> types.ListToolsResult:
         state.listings += 1
         if state.list_delay:
             await asyncio.sleep(state.list_delay)
         if state.list_error is not None:
             raise state.list_error
-        return [tool.listing() for tool in state.tools]
+        return types.ListToolsResult(tools=[tool.listing() for tool in state.tools])
 
-    if empty_list_answer:
-
-        async def answer_with_nothing(_request: Any) -> types.ServerResult:
-            return types.ServerResult(types.EmptyResult())
-
-        server.request_handlers[types.ListToolsRequest] = answer_with_nothing
-
-    @server.call_tool(validate_input=False)
-    async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
-        state.calls.append((name, arguments))
+    async def call_tool(
+        _ctx: ServerRequestContext, params: types.CallToolRequestParams
+    ) -> types.CallToolResult:
+        state.calls.append((params.name, params.arguments or {}))
         if state.call_delay:
             await asyncio.sleep(state.call_delay)
-        served = next(t for t in state.tools if t.name == name)
+        served = next(t for t in state.tools if t.name == params.name)
         if served.result is not None:
             return served.result
-        return [types.TextContent(type="text", text="ok")]
+        return types.CallToolResult(content=[types.TextContent(type="text", text="ok")])
+
+    server = Server(
+        "ha-mcp-loopback-test",
+        instructions=instructions,
+        on_list_tools=list_tools,
+        on_call_tool=call_tool,
+    )
+    if empty_list_answer:
+        server.middleware.append(_omit_tools)
 
     # JSON answers rather than SSE: the event-stream response keeps a shutdown
     # watcher task alive past the test, which Core's plugin refuses.
-    manager = StreamableHTTPSessionManager(
-        app=server, stateless=True, json_response=True
-    )
-
-    @asynccontextmanager
-    async def lifespan(_app: Starlette) -> AsyncIterator[None]:
-        async with manager.run():
-            yield
-
-    return Starlette(
-        routes=[
-            Route(
-                SECRET_PATH,
-                endpoint=_Asgi(manager.handle_request),
-                methods=["POST", "DELETE"],
-            )
-        ],
-        lifespan=lifespan,
+    return server.streamable_http_app(
+        streamable_http_path=SECRET_PATH, stateless_http=True, json_response=True
     )
 
 
@@ -248,22 +226,6 @@ def mirrored_tool(port: int) -> llm_api.HaMcpTool:
     return llm_api.HaMcpTool(
         "ha_search", "Search", vol.Schema({}), f"http://127.0.0.1:{port}{SECRET_PATH}"
     )
-
-
-def use_sdk_v2(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    """Home Assistant's shared ``mcp`` on the 2.x line, for the next session.
-
-    The 2.x SDK is ha-mcp's vendored copy: the component finds the SDK by the
-    ``mcp.*`` names, so those names are pointed at it. Returns its transport
-    module.
-    """
-    import ha_mcp._vendor.mcp as sdk
-    from ha_mcp._vendor.mcp.client import session, streamable_http
-
-    monkeypatch.setitem(sys.modules, "mcp", sdk)
-    monkeypatch.setitem(sys.modules, "mcp.client.session", session)
-    monkeypatch.setitem(sys.modules, "mcp.client.streamable_http", streamable_http)
-    return streamable_http
 
 
 def payload(result: llm.ToolResult) -> dict[str, Any]:
