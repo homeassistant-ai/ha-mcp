@@ -588,6 +588,7 @@ versions redirect to any spec-valid callback.
   this is a configuration or usage issue, not a security vulnerability.
   Tool visibility controls (`ENABLED_TOOL_MODULES`, group toggles) exist for
   this purpose.
+- Reports about the File & YAML Tools caller token (`_ha_mcp_token`) itself. It guards against accidental direct service calls. Administrators can read it by design, and it grants no Home Assistant access on its own.
 - Prompt injection that only travels through read-only tool return values —
   the MCP client controls what the LLM sees and acts on; hardening that path
   is the client's responsibility (see [Threat Model](#threat-model) above).
