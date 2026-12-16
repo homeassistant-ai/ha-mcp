@@ -468,9 +468,9 @@ class DeviceControlTools:
             if "temperature" in parameters:
                 expected["temperature"] = parameters["temperature"]
             if "hvac_mode" in parameters:
-                expected["hvac_mode"] = parameters["hvac_mode"]
+                expected["state"] = parameters["hvac_mode"]
             elif action in ["heat", "cool", "auto"]:
-                expected["hvac_mode"] = action
+                expected["state"] = action
 
     def _predict_expected_state(
         self,
