@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.components import auth, websocket_api
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
@@ -224,6 +225,9 @@ async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
 ) -> None:
     """The webhook can be healthy before Supervisor admits another restart."""
     holder: Any = _load_dev_env_holder(monkeypatch)
+    websocket_api.async_register_command(
+        hass, auth.websocket_create_long_lived_access_token
+    )
     await load_supervisor_api(
         hass,
         aioclient_mock,
@@ -248,7 +252,9 @@ async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
 
     monkeypatch.setattr(inst, "replace_component", replace)
     monkeypatch.setattr(
-        topology, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=expire)
+        topology,
+        "time",
+        types.SimpleNamespace(monotonic=lambda: clock[0], sleep=expire),
     )
     with pytest.raises(RuntimeError, match="home_assistant_core_restart"):
         await asyncio.to_thread(inst.update_component)
