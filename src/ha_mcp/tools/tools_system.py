@@ -45,6 +45,8 @@ from .helpers import (
 )
 from .system_health_entries import add_config_entry_health, add_config_flows
 from .system_health_sections import (
+    ZHA_FULL_LIMIT,
+    ZHA_SUMMARY_LIMIT,
     add_database_usage,
     add_health_labels,
     add_repair_data,
@@ -52,9 +54,11 @@ from .system_health_sections import (
     add_version_notices,
     parse_includes,
     read_integration_startup,
-    read_matter_network,
+    read_matter_health,
     read_supervisor,
     read_system_health,
+    read_zha_health,
+    read_zwave_health,
     reraise_if_fatal,
     stub_ws_unavailable,
     warn_unknown_includes,
@@ -75,8 +79,7 @@ _BASELINE_FREE = {
 }
 
 # The ha_mcp_tools/system_snapshot WS command: one consistent in-process read of
-# config_entries/issues/entities/states, collapsing what used to be up to 3x
-# ``config_entries/get`` fetches (a TOCTOU across sections) into one snapshot.
+# the config entries, entities and states that dead_entities compares.
 WS_SYSTEM_SNAPSHOT = "ha_mcp_tools/system_snapshot"
 
 
@@ -87,8 +90,7 @@ class _SystemSnapshotSlices:
     (mirrors ``ha_get_overview``'s ``_OverviewSlices`` in ``search/overview.py``).
 
     ``config_entries`` / ``registry`` are wrapped in the ``{success, result}``
-    envelope ``_fetch_zwave_network`` / ``_fetch_dead_entities`` (via
-    ``_ws_result_list``) already unwrap;
+    envelope ``_fetch_dead_entities`` (via ``_ws_result_list``) already unwraps;
     ``states`` stays the bare list matching ``get_states()``, which
     ``_fetch_dead_entities`` reads directly.
     """
@@ -471,15 +473,18 @@ class SystemTools:
                     "Comma-separated extra sections: 'repairs' (Repair items with "
                     "the title, description and data the Repairs page shows, "
                     "active only unless include_dismissed_repairs=True); "
-                    "'zha_network' (ZHA devices with radio signal summary: name, "
-                    "LQI, RSSI); 'zha_network_full' (all ZHA device details; large "
-                    "on 100+ device networks); 'zwave_network' (Z-Wave JS driver "
+                    f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
+                    f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
+                    "complete device records); "
+                    "'zwave_network' (Z-Wave JS driver "
                     "connection, controller and node status); "
                     "'thread_network' (the Thread datasets Home Assistant knows, "
                     "and its OTBR border routers; no network keys); "
                     "'matter_network' (what the Matter panel reads: Core's Matter "
                     "config entry and network topology, nodes and connections "
-                    "capped at 50 each); "
+                    "capped at 50 each). With ha_mcp_tools, the ZHA, Z-Wave and "
+                    "Matter sections show Core's first enabled, non-ignored "
+                    "config entry and read the radio only while it is loaded; "
                     "'supervisor' (Supervisor installs: resolution info with the "
                     "unhealthy and unsupported reasons, and the Core and "
                     "Supervisor container stats); 'integration_startup' (each "
@@ -601,15 +606,6 @@ class SystemTools:
             # Warn about unrecognized include values
             warn_unknown_includes(result, includes)
 
-            # Fetch optional sections concurrently. The ws_client serialises
-            # outgoing writes via its internal `_send_lock`, but per-message
-            # futures keyed by message_id let response waits overlap — so this
-            # gives request pipelining instead of head-of-line blocking.
-            #
-            # Each ``_fetch_*`` helper already returns an embeddable sub-dict
-            # with an ``error`` field on backend failure (it never raises);
-            # ``return_exceptions=True`` is belt-and-suspenders against a future
-            # helper edit that lets an exception escape.
             zha_full = "zha_network_full" in includes
             zha_summary = "zha_network" in includes
             want_repairs = "repairs" in includes
@@ -641,19 +637,14 @@ class SystemTools:
                     want_startup
                 ) = False
 
-            # One system_snapshot read for the sections that consume it, with
-            # only the slices they need; None means each falls back to its own
-            # fetch (all-or-nothing per call).
-            want_registry = "dead_entities" in includes
+            # One system_snapshot read for dead_entities; None means it reads
+            # Core itself.
             snapshot: _SystemSnapshotSlices | None = None
-            if want_zwave or want_registry:
-                snapshot = await self._fetch_system_snapshot(
-                    include_entities=want_registry, include_states=want_registry
-                )
+            if "dead_entities" in includes:
+                snapshot = await self._fetch_system_snapshot()
 
             sections = self._build_ws_sections(
                 ws_client,
-                snapshot,
                 include_dismissed_repairs_bool,
                 zha_full,
                 want_repairs=want_repairs,
@@ -699,7 +690,6 @@ class SystemTools:
     def _build_ws_sections(
         self,
         ws_client: Any,
-        snapshot: _SystemSnapshotSlices | None,
         include_dismissed_repairs_bool: bool,
         zha_full: bool,
         *,
@@ -723,28 +713,17 @@ class SystemTools:
             )
         if want_zha:
             sections.append(
-                ("zha_network", self._fetch_zha_network(ws_client, full=zha_full))
+                ("zha_network", read_zha_health(self._client, ws_client, full=zha_full))
             )
         if want_zwave:
             sections.append(
-                (
-                    "zwave_network",
-                    self._fetch_zwave_network(
-                        ws_client,
-                        prefetched_entries=(
-                            snapshot.config_entries if snapshot else None
-                        ),
-                    ),
-                )
+                ("zwave_network", read_zwave_health(self._client, ws_client))
             )
         if want_thread:
             sections.append(("thread_network", self._fetch_thread_network(ws_client)))
         if want_matter:
             sections.append(
-                (
-                    "matter_network",
-                    read_matter_network(ws_client),
-                )
+                ("matter_network", read_matter_health(self._client, ws_client))
             )
         if want_startup:
             sections.append(
@@ -765,21 +744,13 @@ class SystemTools:
         """
         if not sections:
             return
+        # The WebSocket serializes sends but can wait for each section's
+        # reply concurrently by message ID.
         gathered = await asyncio.gather(
             *[coro for _, coro in sections], return_exceptions=True
         )
-        # Pre-pass: re-raise anything that must unwind the request
-        # rather than land as an embedded section error. ``gather``
-        # with ``return_exceptions=True`` returns ``CancelledError``
-        # (and any other ``BaseException``) as a result element
-        # instead of propagating, and a ``ToolError`` raised from
-        # inside a helper would otherwise be silently demoted to
-        # ``{"error": "ToolError: …"}`` and break the MCP
-        # ``isError=true`` contract for the whole tool.
-        # ``reraise_if_fatal`` encapsulates the policy (cancellation,
-        # interpreter-exit, ``ToolError``, and the codebase's transport
-        # ``HomeAssistantConnectionError``) — the single source of
-        # truth shared with each section helper's ``except`` chain.
+        # gather returns cancellations and ToolError as values. Propagate
+        # fatal errors before attributing recoverable failures to sections.
         for section_result in gathered:
             if isinstance(section_result, BaseException):
                 reraise_if_fatal(section_result)
@@ -902,37 +873,23 @@ class SystemTools:
 
         return ws_client, result
 
-    async def _fetch_system_snapshot(
-        self,
-        *,
-        include_entities: bool,
-        include_states: bool,
-    ) -> _SystemSnapshotSlices | None:
-        """One ``ha_mcp_tools/system_snapshot`` read; ``None`` ⇒ every consuming
-        section runs its own legacy fetch.
+    async def _fetch_system_snapshot(self) -> _SystemSnapshotSlices | None:
+        """One ``ha_mcp_tools/system_snapshot`` read for ``_fetch_dead_entities``;
+        ``None`` ⇒ it runs its own legacy fetch.
 
-        Threads into ``_fetch_zwave_network`` (config_entries — the zwave_js
-        status call itself is unchanged), and ``_fetch_dead_entities``
-        (entities + states + config_entries), collapsing what was up to 2x
-        ``config_entries/get`` round-trips (a TOCTOU across sections) into one
-        consistent in-process read. Repairs are not read from it: Core's ``repairs/list_issues`` also
-        drops the issues of a disabled config entry, and an older component's slice does not.
+        The entities, states and config entries come from one consistent
+        in-process read instead of separate ``config_entries/get`` and registry
+        round-trips at different instants. Repairs are not read from it: Core's
+        ``repairs/list_issues`` also drops the issues of a disabled config entry,
+        and an older component's slice does not.
 
-        All-or-nothing per call, mirroring ``_overview_via_component``: a
-        capability miss, command error/timeout, or malformed slice falls back to the legacy per-section fetches for
-        EVERY consuming section in this call — never a partial hybrid where
-        one section reads the snapshot and a sibling reads legacy data from a
-        different instant. ``unknown_command`` invalidates the cached caps. A
-        connection error falls back too: the sections' legacy fetches use a
-        dedicated health WS client, REST and the bridge, which fails loud on a
-        dead transport (#1947). Each fallback runs when no component answers
-        or with ``legacy_component_fallback`` on; by default an outdated or
-        failing component is the tool's error (``component_failed``).
-
-        Only the ``include_*`` flags the caller actually needs are requested
-        (``dead_entities`` alone needs entities and states), so a call
-        asking only for ``zwave_network`` doesn't pay for a full
-        states/entities dump.
+        A capability miss, command error/timeout, or malformed slice falls back
+        to the legacy fetch. ``unknown_command`` invalidates the cached caps. A
+        connection error falls back too: the legacy fetch uses a dedicated
+        health WS client, REST and the bridge, which fails loud on a dead
+        transport (#1947). Each fallback runs when no component answers or with
+        ``legacy_component_fallback`` on; by default an outdated or failing
+        component is the tool's error (``component_failed``).
         """
         caps = await get_component_caps(self._client)
         if not component_supports(caps, "system_snapshot"):
@@ -947,8 +904,8 @@ class SystemTools:
                 WS_SYSTEM_SNAPSHOT,
                 include_issues=False,
                 include_config_entries=True,
-                include_entities=include_entities,
-                include_states=include_states,
+                include_entities=True,
+                include_states=True,
             )
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
@@ -997,131 +954,6 @@ class SystemTools:
             logger.warning("Failed to fetch repairs: %s", e)
             repairs["error"] = f"Repairs data not available: {e}"
         return repairs
-
-    @staticmethod
-    async def _fetch_zha_network(ws_client: Any, *, full: bool) -> dict[str, Any]:
-        """Fetch ZHA Zigbee network device data."""
-        ZHA_SUMMARY_LIMIT = 50
-        ZHA_FULL_LIMIT = 25
-        zha_network: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
-        try:
-            zha_result = await ws_client.send_command("zha/devices")
-            if zha_result.get("success"):
-                raw_devices = zha_result.get("result", [])
-                total = len(raw_devices)
-                device_limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
-                truncated = total > device_limit
-                capped_devices = raw_devices[:device_limit]
-                if full:
-                    zha_devices = capped_devices
-                else:
-                    zha_devices = [
-                        {
-                            "ieee": d.get("ieee"),
-                            "name": d.get("user_given_name") or d.get("name"),
-                            "manufacturer": d.get("manufacturer"),
-                            "model": d.get("model"),
-                            "lqi": d.get("lqi"),
-                            "rssi": d.get("rssi"),
-                            "available": d.get("available"),
-                        }
-                        for d in capped_devices
-                    ]
-                zha_network = {
-                    "devices": zha_devices,
-                    "count": len(zha_devices),
-                    "total_count": total,
-                }
-                if truncated:
-                    zha_network["truncated"] = True
-                    zha_network["hint"] = (
-                        f"Showing {device_limit} of {total} devices. "
-                        "Use ha_get_device(integration='zha') for full device list."
-                    )
-        except Exception as e:  # noqa: BLE001
-            reraise_if_fatal(e)
-            logger.warning("Failed to fetch ZHA network data: %s", e)
-            zha_network["error"] = f"ZHA integration not available or error: {e}"
-        return zha_network
-
-    @staticmethod
-    async def _fetch_zwave_network(
-        ws_client: Any,
-        *,
-        prefetched_entries: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Fetch Z-Wave JS network status: driver connection, controller, nodes.
-
-        Core's ``zwave_js/network_status`` carries the server connection in
-        ``client`` and every node's status inside ``controller``; the nodes are
-        moved out of ``controller`` into the capped ``nodes`` list.
-        ``prefetched_entries`` (the component's ``system_snapshot``
-        ``config_entries`` slice, re-wrapped in the ``{success, result:
-        [...]}`` envelope) skips the ``config_entries/get`` WS call when
-        given; the ``zwave_js/network_status`` call itself always runs
-        (system_snapshot doesn't reach into the radio integration).
-        """
-        ZWAVE_NODE_LIMIT = 50
-        zwave_network: dict[str, Any] = {
-            "client": {},
-            "controller": {},
-            "nodes": [],
-            "count": 0,
-            "total_count": 0,
-        }
-        try:
-            # Get all zwave_js config entries to find entry_id. The HA command
-            # is ``config_entries/get`` (underscore); the slash form is rejected
-            # as "Unknown command", which the outer except would mask as
-            # "Z-Wave JS integration not available".
-            entries_result = (
-                prefetched_entries
-                if prefetched_entries is not None
-                else await ws_client.send_command("config_entries/get")
-            )
-            zwave_entry_id = None
-            if entries_result.get("success"):
-                for entry in entries_result.get("result", []):
-                    if (
-                        entry.get("domain") == "zwave_js"
-                        and entry.get("disabled_by") is None
-                        and entry.get("source") != "ignore"
-                    ):
-                        zwave_entry_id = entry.get("entry_id")
-                        break
-
-            if not zwave_entry_id:
-                zwave_network["error"] = "No enabled Z-Wave JS config entry found"
-                return zwave_network
-
-            # Get network status (controller info)
-            network_result = await ws_client.send_command(
-                "zwave_js/network_status",
-                entry_id=zwave_entry_id,
-            )
-            if network_result.get("success"):
-                net_data = network_result.get("result", {})
-                controller = dict(net_data.get("controller", {}))
-                nodes = controller.pop("nodes", [])
-                total_nodes = len(nodes)
-                zwave_network["client"] = net_data.get("client", {})
-                zwave_network["controller"] = controller
-                zwave_network["nodes"] = nodes[:ZWAVE_NODE_LIMIT]
-                zwave_network["count"] = len(zwave_network["nodes"])
-                zwave_network["total_count"] = total_nodes
-                if total_nodes > ZWAVE_NODE_LIMIT:
-                    zwave_network["truncated"] = True
-                    zwave_network["hint"] = (
-                        f"Showing {ZWAVE_NODE_LIMIT} of {total_nodes} nodes. "
-                        "Use ha_get_device(integration='zwave_js') for full device list."
-                    )
-        except Exception as e:  # noqa: BLE001
-            reraise_if_fatal(e)
-            logger.warning("Failed to fetch Z-Wave network data: %s", e)
-            zwave_network["error"] = (
-                f"Z-Wave JS integration not available or error: {e}"
-            )
-        return zwave_network
 
     @staticmethod
     async def _fetch_thread_network(ws_client: Any) -> dict[str, Any]:

@@ -5,7 +5,8 @@ The component's ``config_entries`` command returns Core's
 materialized ``options`` (secret-scrubbed) and its ``subentries`` identity rows.
 :func:`fetch_config_entries` is the one reader of that command, following the
 routing discipline the sibling component modules established: probe caps, send
-one frame, invalidate on ``unknown_command``, fall back on any component error.
+one frame and invalidate on ``unknown_command``. A failed component read is a
+tool error by default.
 
 ``unique_id`` is the field no other source has: Home Assistant withholds it
 from every config-entry endpoint — the REST list, ``config_entries/get`` and
@@ -51,6 +52,8 @@ class ComponentEntries(NamedTuple):
     #: The component could not read ``secrets.yaml``, so ``options`` went out
     #: unscrubbed.
     secret_scrub_degraded: bool
+    #: Whether the first enabled match is loaded, only on a first_enabled read.
+    loaded: bool | None
 
 
 async def fetch_config_entries(
@@ -59,25 +62,23 @@ async def fetch_config_entries(
     entry_id: str | None = None,
     domain: str | None = None,
     integration_type: str | None = None,
+    first_enabled: bool = False,
 ) -> ComponentEntries | None:
-    """One ``config_entries`` read; ``None`` when the answer cannot be trusted.
+    """One ``config_entries`` read. Return ``None`` only for the legacy route.
 
     Pass ``entry_id`` for the single entry (no rows ⇒ no such entry) or
-    ``domain`` to filter the list (the component's exact comparison); neither
+    ``domain`` to filter the list in Core. Omitting both
     lists all. ``integration_type`` is Core's own type match, as the REST
-    list's ``?type=``.
+    list's ``?type=``. With ``first_enabled``, the component keeps the first
+    entry Core lists as enabled and not ignored and reports whether it is loaded.
 
-    ``None`` means "use your legacy path": no capability, a downgrade
-    (``unknown_command`` also invalidates the cached caps), any other command
-    error or timeout, any failure to reach the pooled WS, or a malformed
-    payload. The connection failure is caught on purpose: the callers' legacy
-    paths are REST or the REST client's WS bridge, not this pooled socket, so
-    a pooled-WS outage must not kill a tool that can still serve the read.
-    That fallback runs when no component answers or with ``legacy_component_fallback`` on; by default
-    an outdated or failing component is the tool's error (``component_failed``).
+    The legacy path runs when no component answers or with
+    ``legacy_component_fallback`` on. By default an outdated or failing
+    component is the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "config_entries"):
+    capability = "config_entries_first_enabled" if first_enabled else "config_entries"
+    if not component_supports(caps, capability):
         return None
     query: dict[str, Any] = {}
     if entry_id is not None:
@@ -86,6 +87,8 @@ async def fetch_config_entries(
         query["domain"] = domain
     if integration_type is not None:
         query["type_filter"] = [integration_type]
+    if first_enabled:
+        query["first_enabled"] = True
     try:
         ws = await get_websocket_client(
             url=client.base_url,
@@ -107,12 +110,20 @@ async def fetch_config_entries(
         logger.warning("%s connection error: %r", WS_CONFIG_ENTRIES, exc)
         component_failed(WS_CONFIG_ENTRIES, f"not answered: {exc!r}", exc)
         return None
+    return _parse_entries(raw, first_enabled=first_enabled)
+
+
+def _parse_entries(raw: Any, *, first_enabled: bool) -> ComponentEntries | None:
+    """Check the component envelope without narrowing Core's entry fields."""
     result = raw.get("result") if isinstance(raw, dict) else None
     if not isinstance(result, dict):
         result = {}
     entries = result.get("entries")
-    if not isinstance(entries, list) or any(
-        not isinstance(row, dict) for row in entries
+    loaded = result.get("loaded")
+    if (
+        not isinstance(entries, list)
+        or any(not isinstance(row, dict) for row in entries)
+        or (first_enabled and (not isinstance(loaded, bool) or len(entries) > 1))
     ):
         logger.debug("%s returned a malformed result", WS_CONFIG_ENTRIES)
         component_failed(WS_CONFIG_ENTRIES, "malformed result")
@@ -120,4 +131,5 @@ async def fetch_config_entries(
     return ComponentEntries(
         rows=list(entries),
         secret_scrub_degraded=result.get("secret_scrub_degraded") is True,
+        loaded=loaded,
     )

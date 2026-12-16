@@ -1,13 +1,12 @@
-"""``ha_get_system_health`` through the component's snapshot, on a real ``hass``.
+"""``ha_get_system_health``'s dead entities through the component's snapshot.
 
-Without the component, ``zwave_network`` and ``dead_entities`` each read Core
-on their own: ``config_entries/get`` for Z-Wave, and the states, the entity
-registry and the config entries again for dead entities, each at a different
-instant. When the component advertises ``system_snapshot``, one
-``ha_mcp_tools/system_snapshot`` read serves both (the Z-Wave status call
-still runs). Any miss or failure of that read sends both sections back to
-their own reads, never one section one way and one the other. Repairs always
-come from Core's ``repairs/list_issues``.
+Without the component, ``dead_entities`` reads the states, the entity registry
+and the config entries from Core, each at a different instant. When the
+component advertises ``system_snapshot``, one ``ha_mcp_tools/system_snapshot``
+read serves all three. Any miss or failure of that read sends the section back
+to its own reads. ``zwave_network`` takes its entry from the component's
+``config_entries`` read instead. Repairs always come from Core's
+``repairs/list_issues``.
 
 Core here holds a Z-Wave config entry, a live entity, a stale restored one
 and an orphan whose config entry is gone. The orphan is what Core loads from
@@ -43,12 +42,7 @@ from ._component_frames import dropped, held, observed, pooled
 
 ENTRIES = "config_entries/get"
 REGISTRY = "config/entity_registry/list"
-SECTIONS = ("zwave_network", "dead_entities")
-INCLUDE_ALL = ",".join(SECTIONS)
 ORPHAN = "sensor.orphan"
-# A Z-Wave status call that ran: Z-Wave JS is not set up, so Core answers it
-# with an error. "No enabled ... config entry" would mean the entry was not seen.
-ZWAVE_STATUS_RAN = "Z-Wave JS integration not available or error"
 
 
 def _stored(key: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -100,8 +94,7 @@ async def client(
 async def stale(hass: HomeAssistant, client: HomeAssistantClient) -> str:
     """The stale restored entity, beside a live one, in a home with Z-Wave."""
     zwave = MockConfigEntry(domain="zwave_js", title="Z-Wave JS")
-    # Neither is set up: the sections read only the entries themselves, and
-    # the Z-Wave status call.
+    # Neither is set up: the sections read only the entries themselves.
     matter = MockConfigEntry(domain="matter", title="Matter Hub")
     zwave.add_to_hass(hass)
     matter.add_to_hass(hass)
@@ -160,26 +153,23 @@ async def test_the_snapshot_and_cores_own_reads_give_the_same_sections(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A field the snapshot carries differently from Core's own reads would
-    change these sections for every install with the component."""
+    change this section for every install with the component."""
     tools = SystemTools(client)
     with monkeypatch.context() as without:
         # Core no longer answers the snapshot: with the setting on (this
         # test's marker), each section reads Core itself.
         without.delitem(hass.data["websocket_api"], WS_SYSTEM_SNAPSHOT)
-        core = await tools.ha_get_system_health(include=INCLUDE_ALL)
+        core = await tools.ha_get_system_health(include="dead_entities")
     invalidate_caps(client)
 
     with observed(hass, WS_SYSTEM_SNAPSHOT) as frames:
-        snapshot = await tools.ha_get_system_health(include=INCLUDE_ALL)
+        snapshot = await tools.ha_get_system_health(include="dead_entities")
 
     assert len(frames) == 1
-    assert {key: snapshot[key] for key in SECTIONS} == {
-        key: core[key] for key in SECTIONS
-    }
+    assert snapshot["dead_entities"] == core["dead_entities"]
     assert _orphans(snapshot) == {ORPHAN}
     stale_items = snapshot["dead_entities"]["stale_restored"]["items"]
     assert {item["entity_id"] for item in stale_items} == {stale}
-    assert snapshot["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
 
 
 # --- routing -----------------------------------------------------------------
@@ -188,10 +178,8 @@ async def test_the_snapshot_and_cores_own_reads_give_the_same_sections(
 async def test_one_snapshot_replaces_every_read_it_covers(
     hass: HomeAssistant, client: HomeAssistantClient, stale: str
 ) -> None:
-    """The Z-Wave status call is not part of the snapshot and still runs; its
-    error stays in its own section beside the snapshot-served one."""
     with _reads(hass, client) as reads:
-        resp = await SystemTools(client).ha_get_system_health(include=INCLUDE_ALL)
+        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
 
     assert reads.counts() == {
         WS_SYSTEM_SNAPSHOT: 1,
@@ -199,33 +187,19 @@ async def test_one_snapshot_replaces_every_read_it_covers(
         REGISTRY: 0,
         "get_states": 0,
     }
-    assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
     assert _orphans(resp) == {ORPHAN}
 
 
-async def test_a_zwave_only_call_asks_the_snapshot_for_config_entries_only(
+async def test_zwave_reads_its_entry_without_the_snapshot(
     hass: HomeAssistant, client: HomeAssistantClient, stale: str
 ) -> None:
-    """The states and the entity registry are the large slices; only dead
-    entities reads them."""
+    """The snapshot's states and entity registry are the large slices; Z-Wave
+    needs only its entry, which the component's ``config_entries`` read gives."""
     with observed(hass, WS_SYSTEM_SNAPSHOT) as frames:
         resp = await SystemTools(client).ha_get_system_health(include="zwave_network")
 
-    flags = (
-        "include_issues",
-        "include_config_entries",
-        "include_entities",
-        "include_states",
-    )
-    assert [{flag: frame[flag] for flag in flags} for frame in frames] == [
-        {
-            "include_issues": False,
-            "include_config_entries": True,
-            "include_entities": False,
-            "include_states": False,
-        }
-    ]
-    assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
+    assert frames == []
+    assert resp["zwave_network"]["config_entry"]["domain"] == "zwave_js"
 
 
 @pytest.mark.legacy_component_fallback
@@ -242,10 +216,10 @@ async def test_a_downgraded_component_sends_the_section_to_core(
         patch.object(tools_system, "invalidate_caps", wraps=invalidate_caps) as drop,
         observed(hass, ENTRIES) as entries,
     ):
-        resp = await SystemTools(client).ha_get_system_health(include="zwave_network")
+        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
 
     assert len(entries) == 1
-    assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
+    assert _orphans(resp) == {ORPHAN}
     drop.assert_called_once_with(client)
 
 
@@ -262,11 +236,11 @@ async def test_an_unanswered_snapshot_sends_the_section_to_core_and_keeps_the_co
     ):
         async with held(hass, WS_SYSTEM_SNAPSHOT, monkeypatch):
             resp = await SystemTools(client).ha_get_system_health(
-                include="zwave_network"
+                include="dead_entities"
             )
 
     assert len(entries) == 1
-    assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
+    assert _orphans(resp) == {ORPHAN}
     drop.assert_not_called()
 
 
@@ -274,8 +248,8 @@ async def test_an_unanswered_snapshot_sends_the_section_to_core_and_keeps_the_co
 async def test_a_snapshot_whose_socket_drops_sends_the_section_to_core(
     hass: HomeAssistant, client: HomeAssistantClient, stale: str
 ) -> None:
-    """Z-Wave has its own health connection, so a dropped pooled socket costs
-    the snapshot, not the section."""
+    """Dead entities read Core over their own connections, so a dropped pooled
+    socket costs the snapshot, not the section."""
     assert await get_component_caps(client) is not None
     socket = await pooled(client)
 
@@ -284,10 +258,10 @@ async def test_a_snapshot_whose_socket_drops_sends_the_section_to_core(
         observed(hass, ENTRIES) as entries,
         dropped(hass, WS_SYSTEM_SNAPSHOT, socket),
     ):
-        resp = await SystemTools(client).ha_get_system_health(include="zwave_network")
+        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
 
     assert len(entries) == 1
-    assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
+    assert _orphans(resp) == {ORPHAN}
     drop.assert_not_called()
 
 
@@ -304,8 +278,8 @@ async def test_a_snapshot_with_no_socket_sends_the_section_to_core(
         ),
         observed(hass, ENTRIES) as entries,
     ):
-        resp = await SystemTools(client).ha_get_system_health(include="zwave_network")
+        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
 
     assert len(entries) == 1
-    assert resp["zwave_network"]["error"].startswith(ZWAVE_STATUS_RAN)
+    assert _orphans(resp) == {ORPHAN}
     drop.assert_not_called()

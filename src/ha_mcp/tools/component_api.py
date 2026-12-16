@@ -534,6 +534,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "call_event",
         "call_service",
         "config_entries",
+        "config_entries_first_enabled",
         "config_entries_subentry_data",
         "config_entries_type_filter",
         "config_entry_health",

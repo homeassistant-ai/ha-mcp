@@ -209,7 +209,8 @@ def _entity_aliases_schema() -> dict[Any, Any]:
 def _config_entries_schema() -> dict[Any, Any]:
     return {
         vol.Required("type"): WS_CONFIG_ENTRIES,
-        vol.Optional("entry_id"): vol.Any(str, None),
+        vol.Exclusive("entry_id", "entry_selection"): vol.Any(str, None),
+        vol.Exclusive("first_enabled", "entry_selection"): bool,
         vol.Optional("domain"): vol.Any(str, None),
         vol.Optional("include_subentry_data", default=False): bool,
         vol.Optional("type_filter"): [str],

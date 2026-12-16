@@ -210,6 +210,16 @@ When calling a service with `ha_call_service`, pass its domain and service name
 separately, for example `domain="light"` and `service="turn_on"`. Use the exact
 lowercase names returned by `ha_list_services`, including any hyphens.
 
+Use `ha_get_system_health(include="zha_network")` for signal readings or
+`include="zha_network_full"` for complete device records. With `ha_mcp_tools`,
+the ZHA, Z-Wave (`zwave_network`) and Matter (`matter_network`) sections show
+the first enabled, non-ignored config entry as Home Assistant lists it, and read
+the radio only while that entry is loaded. An entry that is not loaded comes
+back with Home Assistant's state and reason. A home without such an entry
+(including a Zigbee2MQTT-only setup) gets an empty section. Without the
+component, the sections read Home Assistant's WebSocket API directly, and the
+ZHA section says that its entry is not checked.
+
 Z-Wave configuration values can be read through `ha_manage_radio` with
 `command="zwave_js/get_config_parameters"` or
 `command="zwave_js/get_raw_config_parameter"`, even when their configuration

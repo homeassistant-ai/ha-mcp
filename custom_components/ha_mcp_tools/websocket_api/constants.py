@@ -181,6 +181,9 @@ CAPABILITIES: list[str] = [
     # and device comes with ``effective_area_id``, the area Core places it in.
     "effective_area_ids",
     "config_entries",
+    # A flag on config_entries: gates ``first_enabled``, the first entry Core
+    # lists as enabled and not ignored, with whether it is loaded.
+    "config_entries_first_enabled",
     # A flag on config_entries: gates its opt-in ``include_subentry_data``, the
     # scrubbed subentry ``data`` the server's config_subentry backups capture.
     "config_entries_subentry_data",
