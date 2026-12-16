@@ -552,8 +552,8 @@ class IntegrationTools:
                 )
                 warn_unused(found, "catalog", given)
                 return found
-            if query or category is not None:
-                refuse_without_catalog("query" if query else "category")
+            if query is not None or category is not None:
+                refuse_without_catalog("category" if query is None else "query")
             # If entry_id provided, get specific config entry
             if entry_id is not None:
                 resp = await self._get_entry_detail_response(

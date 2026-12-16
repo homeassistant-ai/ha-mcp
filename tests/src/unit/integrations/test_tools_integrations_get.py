@@ -272,10 +272,13 @@ async def test_a_non_string_data_path_is_refused_as_an_invalid_parameter(
 # --- a search without the catalog -----------------------------------------------------
 
 
-async def test_a_query_without_catalog_is_refused(tools: IntegrationTools) -> None:
+@pytest.mark.parametrize("query", ["kitchen", ""])
+async def test_a_query_without_catalog_is_refused(
+    tools: IntegrationTools, query: str
+) -> None:
     """Core has no query on its entry reads; the whole list would read as the
     search's result."""
-    body = await rejected_call_body(tools.ha_get_integration(query="kitchen"))
+    body = await rejected_call_body(tools.ha_get_integration(query=query))
 
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
     assert "query" in body["error"]["message"]

@@ -2,7 +2,7 @@
 
 ``FORM``'s options flow shows the stored options on a form that marks its
 secrets with a password text selector (also with ``multiple``, inside a section
-and as a field of an object) or a ``probatio.Secret`` key.
+and as a field of an object, itself a field or a choice) or a ``probatio.Secret`` key.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
+    ChooseSelector,
+    ChooseSelectorConfig,
     ObjectSelector,
     ObjectSelectorConfig,
     TextSelector,
@@ -42,7 +44,8 @@ FORM = "redact_form"
 PIN_DEFAULT = "pin-DEFAULT99"
 SECTION_DEFAULT = "tok-DEFAULT98"
 OBJECT_DEFAULT = "pin-DEFAULT97"
-SECRET_DEFAULTS = {PIN_DEFAULT, SECTION_DEFAULT, OBJECT_DEFAULT}
+CHOICE_DEFAULT = "pin-DEFAULT96"
+SECRET_DEFAULTS = {PIN_DEFAULT, SECTION_DEFAULT, OBJECT_DEFAULT, CHOICE_DEFAULT}
 
 
 def _text(kind: TextSelectorType, *, multiple: bool = False) -> TextSelector:
@@ -76,6 +79,26 @@ FIELDS = probatio.Schema(
                         "default": OBJECT_DEFAULT,
                     },
                 },
+            )
+        ),
+        probatio.Optional("login"): ChooseSelector(
+            ChooseSelectorConfig(
+                choices={
+                    "account": {
+                        "selector": ObjectSelector(
+                            ObjectSelectorConfig(
+                                fields={
+                                    "pin": {
+                                        "selector": _text(TextSelectorType.PASSWORD),
+                                        "default": CHOICE_DEFAULT,
+                                    }
+                                }
+                            )
+                        )
+                    },
+                    "none": {"selector": TextSelector()},
+                },
+                translation_key="login",
             )
         ),
     }

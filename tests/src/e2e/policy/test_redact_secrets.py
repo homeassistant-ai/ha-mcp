@@ -36,7 +36,7 @@ from ha_mcp.redaction import REDACTED_SET, clear_known_secret_values, is_sentine
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.utils.data_paths import get_data_dir
 
-from ..utilities.assertions import MCPAssertions, parse_mcp_result, safe_call_tool
+from ..utilities.assertions import MCPAssertions, safe_call_tool
 from ..utilities.topology import component_surface_available
 
 
@@ -78,10 +78,8 @@ async def redacting_mcp(ha_container_with_fresh_config, monkeypatch, tmp_path):
 
 async def _assert_options(client, entry_id, stored) -> None:
     """The read returns ``stored``, or says that only the component reads it."""
-    body = parse_mcp_result(
-        await client.call_tool("ha_get_integration", {"entry_id": entry_id})
-    )
-    assert body.get("success") is True, body
+    async with MCPAssertions(client) as mcp:
+        body = await mcp.call_tool_success("ha_get_integration", {"entry_id": entry_id})
     warnings = body.get("warnings") or []
     if component_surface_available():
         assert body["entry"]["options"].items() >= stored.items(), body
@@ -99,9 +97,10 @@ async def test_options_of_an_entry_without_an_options_flow_are_not_redacted(
     """The seeded filesize entry stores an option though filesize has no options
     flow and no password field."""
     client, _server = redacting_mcp
-    listed = parse_mcp_result(
-        await client.call_tool("ha_get_integration", {"domain": "filesize"})
-    )
+    async with MCPAssertions(client) as mcp:
+        listed = await mcp.call_tool_success(
+            "ha_get_integration", {"domain": "filesize"}
+        )
     [entry] = listed["entries"]
     assert entry["supports_options"] is False
     await _assert_options(
@@ -116,8 +115,8 @@ async def test_options_whose_forms_mark_no_password_are_shown(redacting_mcp):
     a password without starting the options flow."""
     client, _server = redacting_mcp
     times = {"after_time": "08:00:00", "before_time": "17:00:00"}
-    created = parse_mcp_result(
-        await client.call_tool(
+    async with MCPAssertions(client) as mcp:
+        created = await mcp.call_tool_success(
             "ha_config_set_helper",
             {
                 "helper_type": "tod",
@@ -125,7 +124,6 @@ async def test_options_whose_forms_mark_no_password_are_shown(redacting_mcp):
                 "config": {"name": "redact e2e tod", **times},
             },
         )
-    )
     entry_id = created["entry_id"]
     try:
         await _assert_options(client, entry_id, times)

@@ -605,9 +605,12 @@ def _redact_flow_schema_in_place(data_schema: Iterable[Any]) -> None:
         nested = field.get("schema")
         if isinstance(nested, list):
             _redact_flow_schema_in_place(nested)
-        # A field of an object selector can have a default of its own.
-        parts = ((field.get("selector") or {}).get("object") or {}).get("fields")
-        _redact_flow_schema_in_place((parts or {}).values())
+        # A field of an object selector can have a default of its own, also where
+        # the object is one choice of a choose selector.
+        selector = field.get("selector") or {}
+        parts = (selector.get("object") or {}).get("fields") or {}
+        choices = (selector.get("choose") or {}).get("choices") or {}
+        _redact_flow_schema_in_place([*parts.values(), *choices.values()])
         description = field.get("description")
         if isinstance(description, dict) and "suggested_value" in description:
             description["suggested_value"] = redact_flow_value(
