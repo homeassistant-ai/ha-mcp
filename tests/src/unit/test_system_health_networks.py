@@ -32,6 +32,7 @@ from matter_server.common.models import (
 from pytest_homeassistant.common import MockConfigEntry
 from zwave_js_server.model.version import VersionInfo
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_SET
 from ha_mcp.tools.component_config_entries import WS_CONFIG_ENTRIES
@@ -122,9 +123,9 @@ def _assert_no_mcp_warnings(caplog: pytest.LogCaptureFixture) -> None:
 
 
 async def test_zha_network_is_quiet_on_a_home_without_zha(
-    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+    component_core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    zha = await _section(core_client, "zha_network")
+    zha = await _section(component_core_client, "zha_network")
 
     assert zha == {
         "devices": [],
@@ -137,14 +138,14 @@ async def test_zha_network_is_quiet_on_a_home_without_zha(
 
 async def test_zha_network_reads_no_devices_from_an_entry_that_is_not_loaded(
     hass: HomeAssistant,
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The entry in the radio listing explains why there are no devices."""
     MockConfigEntry(domain="zha").add_to_hass(hass)
 
-    zha = await _section(core_client, "zha_network")
-    listing = await RadioTools(core_client).ha_manage_radio(radio="zigbee")
+    zha = await _section(component_core_client, "zha_network")
+    listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
 
     assert "error" not in zha
     assert zha["config_entry"]["state"] == "not_loaded"
@@ -242,18 +243,49 @@ async def test_disabling_zha_leaves_its_device_command_registered_but_unused(
 
 
 async def test_loaded_zha_keeps_cores_refusal_and_the_entry(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     """A missing command on a loaded entry is a real failure."""
     entry = await set_up_zha(hass, zigbee_network())
     remove_commands(hass, "zha/devices")
-    refusal = await core_client.send_websocket_message({"type": "zha/devices"})
+    refusal = await component_core_client.send_websocket_message({"type": "zha/devices"})
 
-    zha = await _section(core_client, "zha_network")
+    zha = await _section(component_core_client, "zha_network")
 
     assert zha["error_code"] == refusal["error_code"]
     assert zha["error"] == refusal["error"]
     assert zha["config_entry"]["entry_id"] == entry.entry_id
+
+
+async def test_failed_component_entry_read_does_not_bypass_zha_selection(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await set_up_zha(hass, zigbee_network())
+    remove_commands(hass, WS_CONFIG_ENTRIES)
+
+    with (
+        received(hass, "config_entries/get", "zha/devices") as calls,
+        pytest.raises(ToolError, match=WS_CONFIG_ENTRIES),
+    ):
+        await _section(component_core_client, "zha_network")
+
+    assert not calls["config_entries/get"]
+    assert not calls["zha/devices"]
+
+
+async def test_without_the_component_zha_keeps_its_direct_device_read(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """No entry selection on the frozen route, even with ZHA installed."""
+    await set_up_zha(hass, zigbee_network())
+
+    with received(hass, "config_entries/get", "zha/devices") as calls:
+        zha = await _section(core_client, "zha_network")
+
+    assert not any(m.get("domain") == "zha" for m in calls["config_entries/get"])
+    assert len(calls["zha/devices"]) == 1
+    assert zha["devices"]
+    assert "config_entry" not in zha
 
 
 @pytest.fixture

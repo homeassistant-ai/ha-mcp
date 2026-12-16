@@ -191,13 +191,13 @@ async def test_zha_network_summarises_each_devices_signal(
 
 
 async def test_zha_network_full_returns_zhas_whole_device(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     await _health(hass)
     await _set_up_zha(hass)
-    tools = SystemTools(core_client)
+    tools = SystemTools(component_core_client)
 
-    native = await core_client.send_websocket_message({"type": "zha/devices"})
+    native = await component_core_client.send_websocket_message({"type": "zha/devices"})
     summary = (await tools.ha_get_system_health(include="zha_network"))["zha_network"]
     full = (await tools.ha_get_system_health(include="zha_network_full"))["zha_network"]
 
@@ -207,6 +207,7 @@ async def test_zha_network_full_returns_zhas_whole_device(
     full_device = next(d for d in full["devices"] if d["ieee"] == IEEE)
     assert set(full_device) > set(summary_device)
     assert summary_device["nwk"] == full_device["nwk"]
+    assert (summary_device["lqi"], summary_device["rssi"]) == (200, -45)
 
 
 async def test_ws_sections_run_at_the_same_time(

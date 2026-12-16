@@ -26,6 +26,7 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -524,36 +525,31 @@ class TestSystemTools:
 
         logger.info("Default system health correctly excludes extras")
 
+    @pytest.mark.component_topology
     @pytest.mark.asyncio
-    async def test_get_system_health_with_zha_network(self, mcp_client):
+    @pytest.mark.parametrize("include", ["zha_network", "repairs,zha_network_full"])
+    async def test_get_system_health_with_zha_network(self, mcp_client, include):
         """On the radio-less test HA, only the ZHA section reports the absence."""
         async with MCPAssertions(mcp_client) as mcp:
             listing = await mcp.call_tool_success(
                 "ha_manage_radio", {"radio": "zigbee"}
             )
             data = await mcp.call_tool_success(
-                "ha_get_system_health", {"include": "zha_network"}
+                "ha_get_system_health", {"include": include}
             )
 
         assert listing["entries"]["zha"] == []
         assert "health_info" in data
-        assert data["zha_network"] == {
-            "devices": [],
-            "count": 0,
-            "total_count": 0,
-            "error": "No enabled ZHA config entry found",
-        }
-
-    @pytest.mark.asyncio
-    async def test_get_system_health_with_combined_include(self, mcp_client):
-        """An absent radio leaves the other requested sections available."""
-        async with MCPAssertions(mcp_client) as mcp:
-            data = await mcp.call_tool_success(
-                "ha_get_system_health", {"include": "repairs,zha_network_full"}
-            )
-
-        assert "repairs" in data
-        assert data["zha_network"]["error"] == "No enabled ZHA config entry found"
+        if "repairs" in include:
+            assert "repairs" in data
+        zha = data["zha_network"]
+        assert (zha["devices"], zha["count"], zha["total_count"]) == ([], 0, 0)
+        assert zha["error"]
+        if component_surface_available():
+            assert zha["error"] == "No enabled ZHA config entry found"
+        else:
+            # The existing direct read still reports the device command's refusal.
+            assert zha["error"] != "No enabled ZHA config entry found"
 
     @pytest.mark.asyncio
     async def test_get_system_health_with_zwave_network(self, mcp_client):
