@@ -138,8 +138,10 @@ Run it **from your fork only**. The job refuses to run in
    installation, Core stays up when the runner verifies that the previous
    component is still installed. If you replaced it through the Marketplace
    or the new server fails to start, the runner tries to reinstall the
-   previous commit and logs whether it recovered. A failed
-   embedded startup can take five minutes to time out before recovery starts.
+   previous commit and logs whether it recovered. The runner waits up to
+   ten minutes for Core's API and then up to five minutes for the webhook.
+   If Core's WebSocket is unreachable on HAOS, the runner uses the HA CLI
+   to check Supervisor's jobs and restart Core after restoring the files.
    The runner tries each new ref value once. Push a different commit to
    try again, including the starting commit to go back. If the server is
    unavailable, the job log's `STATUS` lines show the switch and any errors.

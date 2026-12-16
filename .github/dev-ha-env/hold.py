@@ -37,8 +37,10 @@ from haos_runtime import (
     SSHPASS_BIN,
     _home_assistant_ws_command,
     _ssh_debug_host_port,
+    _ws_connect_error_is_transient,
     wait_for_addon_mcp_ready,
 )
+from websockets.exceptions import WebSocketException
 
 from . import _conftest_embedded, _conftest_haos, _conftest_testcontainer
 from ._conftest_embedded import _wait_for_embedded_webhook_ready
@@ -143,6 +145,18 @@ def haos_shell(command: str, data: bytes | None = None, timeout: float = 300) ->
             f"{command!r} failed: {proc.stderr.decode(errors='replace')}"
         )
     return proc.stdout.decode()
+
+
+def _haos_jobs(timeout: float) -> list[dict[str, Any]]:
+    """Ask Supervisor directly when Core cannot relay the request."""
+    raw = haos_shell("ha jobs info --raw-json", timeout=timeout)
+    try:
+        jobs = json.loads(raw)["data"]["jobs"]
+    except (KeyError, TypeError, ValueError) as err:
+        raise RuntimeError("Could not read Supervisor jobs from the HA CLI") from err
+    if not isinstance(jobs, list):
+        raise RuntimeError("Supervisor did not return a job list")
+    return jobs
 
 
 def tar_dir(path: Path, arcname: str) -> bytes:
@@ -339,10 +353,30 @@ class Instance:
         """Restart Core on the replacement and wait for the server to answer."""
         # The webhook can already answer while Supervisor still holds the
         # previous restart lock. Leave the installed files alone until it clears.
+        via_cli = False
         if self.haos:
-            wait_for_core_job(self.env)
+            try:
+                wait_for_core_job(self.env)
+            except (OSError, WebSocketException) as err:
+                if not _ws_connect_error_is_transient(err):
+                    raise RuntimeError("Core WebSocket connection failed") from err
+                # A broken build can take Core's API down with it. Keep the
+                # same job guard and restore the files before asking Core to answer.
+                wait_for_core_job(self.env, read_jobs=_haos_jobs)
+                via_cli = True
         self.active_component = None
         self.replace_component()
+        if via_cli:
+            # Supervisor waits for the restart, so the old process is already gone.
+            haos_shell("ha core restart", timeout=600)
+        else:
+            self._request_core_restart()
+        if not _wait_for_ha_api_ready(self.base_url, self.headers, timeout=600):
+            raise RuntimeError("Home Assistant did not come back after the restart")
+        self.wait_server()
+
+    def _request_core_restart(self) -> None:
+        """Ask Core to restart and wait for the old process to stop answering."""
         try:
             _request_restart(self.env, self.headers).raise_for_status()
         except requests.ConnectionError:
@@ -356,9 +390,6 @@ class Instance:
             time.sleep(2)
         else:
             raise RuntimeError("Home Assistant did not stop for the restart")
-        if not _wait_for_ha_api_ready(self.base_url, self.headers, timeout=600):
-            raise RuntimeError("Home Assistant did not come back after the restart")
-        self.wait_server()
 
     def wait_server(self) -> None:
         if self.standalone:
@@ -421,7 +452,12 @@ def switch_server(inst: Instance, current: str, wanted: str) -> str:
     for sha in (wanted, current):
         try:
             inst.run_commit(sha)
-        except (subprocess.SubprocessError, RuntimeError, OSError) as err:
+        except (
+            subprocess.SubprocessError,
+            RuntimeError,
+            OSError,
+            WebSocketException,
+        ) as err:
             failures.append(f"{type(err).__name__}: {err}")
             log(sha=sha, backend=inst.backend, ready=False, error=failures[-1])
             if (
