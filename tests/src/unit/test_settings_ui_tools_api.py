@@ -327,14 +327,9 @@ class TestStrictModeKeepsTheSkillGuide:
         self, strict: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         strict(False)
-
-        def unreadable() -> None:
-            raise RuntimeError("settings unavailable")
-
+        get_global_settings()
         async with settings_http() as http:
-            monkeypatch.setattr(
-                "ha_mcp.settings_ui._handlers_server.load_settings", unreadable
-            )
+            monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "not a boolean")
             response = await http.post(
                 TOOLS, json={"states": {"ha_get_skill_guide": "disabled"}}
             )

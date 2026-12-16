@@ -904,7 +904,9 @@ class Settings(BaseSettings):
     @field_validator("homeassistant_token")
     @classmethod
     def validate_homeassistant_token(cls, v: str) -> str:
-        """Require a token for the configured Home Assistant instance."""
+        """Require a token, without the line break an env or secret file can add:
+        the error for a header that cannot be sent quotes the token."""
+        v = v.strip()
         # Allow OAuth mode placeholder
         if v == OAUTH_MODE_TOKEN:
             return v
