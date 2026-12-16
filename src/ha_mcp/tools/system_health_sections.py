@@ -428,9 +428,9 @@ async def read_zha_network(
         section["_warnings"] = [
             *warnings,
             (
-                "ZHA devices were not read: its config entry is "
-                f"{entry.get('state')}, not loaded. config_entry.reason gives "
-                "Home Assistant's reason."
+                "ZHA devices were not read because ZHA's config entry is in "
+                f"state '{entry.get('state')}'; they are read only once it is "
+                "loaded. config_entry.reason gives Home Assistant's reason."
             ),
         ]
         return section
