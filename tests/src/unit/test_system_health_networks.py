@@ -1,22 +1,20 @@
-"""The Z-Wave and Matter sections of ``ha_get_system_health`` on real Home Assistant Core.
+"""The radio sections of ``ha_get_system_health`` on real Home Assistant Core.
 
-Core's own ``zwave_js`` and ``matter`` integrations answer every command. Only
-the server below each library is replaced, as Core's own tests replace it: the
-Z-Wave JS server connection (``_zwave_js``) and the Matter server client, a
-mock of ``MatterClient`` that returns matter-python-client's real topology
-models.
+Core's own integrations answer every command. The Z-Wave JS server connection,
+the zigpy radio and the Matter server client stand in for the hardware.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components import matter as matter_integration
-from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from matter_server.common.const import SCHEMA_VERSION
@@ -31,8 +29,11 @@ from zwave_js_server.model.version import VersionInfo
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.system_health_sections import MATTER_TOPOLOGY_LIMIT
+from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_system import SystemTools
 
+from ._command_faults import received, remove_commands
+from ._zha_core import set_up_zha, zigbee_network
 from ._zwave_js import (
     HOME_ID,
     NODE_ID,
@@ -103,6 +104,99 @@ async def test_zwave_network_skips_a_disabled_entry(
     zwave = await _section(core_client, "zwave_network")
 
     assert zwave["error"] == "No enabled Z-Wave JS config entry found"
+
+
+def _assert_no_mcp_warnings(caplog: pytest.LogCaptureFixture) -> None:
+    assert not [
+        r
+        for r in caplog.records
+        if r.name.startswith("ha_mcp") and r.levelno >= logging.WARNING
+    ]
+
+
+async def test_zha_network_is_quiet_on_a_home_without_zha(
+    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    zha = await _section(core_client, "zha_network")
+
+    assert zha == {
+        "devices": [],
+        "count": 0,
+        "total_count": 0,
+        "error": "No enabled ZHA config entry found",
+    }
+    _assert_no_mcp_warnings(caplog)
+
+
+async def test_zha_network_reads_no_devices_from_an_entry_that_is_not_loaded(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The entry in the radio listing explains why there are no devices."""
+    MockConfigEntry(domain="zha").add_to_hass(hass)
+
+    zha = await _section(core_client, "zha_network")
+    listing = await RadioTools(core_client).ha_manage_radio(radio="zigbee")
+
+    assert "error" not in zha
+    assert zha["config_entry"]["state"] == "not_loaded"
+    assert listing["entries"]["zha"] == [zha["config_entry"]]
+    assert (zha["devices"], zha["count"], zha["total_count"]) == ([], 0, 0)
+    _assert_no_mcp_warnings(caplog)
+
+
+async def test_zha_network_skips_ignored_entries_and_keeps_the_loaded_radio(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    MockConfigEntry(domain="zha", source=SOURCE_IGNORE).add_to_hass(hass)
+    entry = await set_up_zha(hass, zigbee_network())
+
+    zha = await _section(component_core_client, "zha_network")
+    listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
+
+    ignored, loaded = listing["entries"]["zha"]
+    assert ignored["source"] == SOURCE_IGNORE
+    assert zha["config_entry"] == loaded
+    assert loaded["entry_id"] == entry.entry_id
+    assert zha["devices"]
+
+
+async def test_disabling_zha_leaves_its_device_command_registered_but_unused(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entry = await set_up_zha(hass, zigbee_network())
+    await hass.config_entries.async_set_disabled_by(
+        entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    caplog.clear()
+
+    with received(hass, "zha/devices") as calls:
+        result = await SystemTools(component_core_client).ha_get_system_health(
+            include="zha_network_full"
+        )
+
+    assert not calls["zha/devices"]
+    assert result["zha_network"]["error"] == "No enabled ZHA config entry found"
+    _assert_no_mcp_warnings(caplog)
+
+
+async def test_loaded_zha_keeps_cores_refusal_and_the_entry(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """A missing command on a loaded entry is a real failure."""
+    entry = await set_up_zha(hass, zigbee_network())
+    remove_commands(hass, "zha/devices")
+    refusal = await core_client.send_websocket_message({"type": "zha/devices"})
+
+    zha = await _section(core_client, "zha_network")
+
+    assert zha["error_code"] == refusal["error_code"]
+    assert zha["error"] == refusal["error"]
+    assert zha["config_entry"]["entry_id"] == entry.entry_id
 
 
 @pytest.fixture
