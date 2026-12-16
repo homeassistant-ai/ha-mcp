@@ -77,8 +77,8 @@ Run it **from your fork only**. The job refuses to run in
    A new tunnel shows as `down` until the runner can resolve its name. The
    **Keep running** step retries DNS every minute. It restarts a tunnel if
    its process exits, except for OAuth's fixed issuer. When either address
-   changes, download `dev-ha-env-urls`
-   into an empty directory and decrypt it again. If DNS stays unavailable,
+   changes, download `dev-ha-env-urls` into an empty directory and decrypt
+   it again. If DNS stays unavailable,
    [run the client on the runner](#using-the-client-on-the-runner).
    After three updates, newer URLs are only in the job log, as a
    `DEVENV_URLS` line holding the same encrypted file in base64. The API
@@ -107,11 +107,43 @@ Run it **from your fork only**. The job refuses to run in
    Do the setup and the checks with the tools as well. Creating or verifying
    state through `HA:`'s REST API routes around the tools under test, so a
    gap in them goes unnoticed.
-5. Iterate the way you would update ha-mcp on any Home Assistant. The run
-   starts on `track_ref`'s commit; the standalone and embedded servers run in
-   developer mode.
-   - Component and embedded server: no workflow publishes a branch's build.
-     Push a snapshot of the commit to your fork and download that.
+5. The run starts on `track_ref`'s commit. For a **standalone or embedded
+   server**, push the next commit to the run's switch ref on your fork.
+   Only push code you trust to run on the runner.
+
+   ```bash
+   git push -f <fork-remote> <commit>:refs/dev-ha-env/<run-id>
+   ```
+
+   The runner checks this ref every ten seconds. Both servers run in
+   developer mode and keep the same MCP URL. Reconnect if a call fails
+   during the switch.
+
+   - **Embedded** on Docker or HAOS builds the bundle on the runner,
+     replaces the entire component, restarts Core and waits for the
+     embedded webhook. Home Assistant keeps its configuration. Check
+     `ha_dev_manage_server(action="info")` after the restart. Both
+     `running_server_source` and `installed_server_source` should match
+     `git rev-parse <commit>:src/ha_mcp`. These IDs describe the server
+     source, so a component-only change can leave them unchanged.
+   - **Standalone** (`standalone` or `oauth`) syncs dependencies and
+     restarts only the server. Home Assistant stays up. Use the Marketplace
+     steps below for a component change on this kind of run.
+
+   Read the outcome with
+   `ha_get_logs(source="error_log", search="dev-ha-env")`. A successful
+   switch names the running commit. If a switch fails, the runner tries
+   the previous commit and logs whether it recovered. A failed embedded
+   startup can take five minutes to time out before recovery starts.
+   The runner tries each new ref value once. Push a different commit to
+   try again, including the starting commit to go back. If the server is
+   unavailable, the job log's `STATUS` lines show the switch and any errors.
+
+   For install and update testing, use the same route as a live installation.
+
+   - **Marketplace** exercises component installation, updates and bundle
+     loading. No workflow publishes a branch's build. Push a snapshot of
+     the commit to your fork and download that.
      1. On the commit to load (for someone else's pull request, run
         `gh pr checkout <number>` first), build the bundle and push it with
         the commit as a snapshot branch:
@@ -154,29 +186,12 @@ Run it **from your fork only**. The job refuses to run in
      `ha_manage_app(action="check_updates")`, then use `ha_manage_updates`
      to list and install the app's update by entity ID, or use Settings → Apps.
      Reconnect after the server restarts and check the installed version.
-   - Standalone server (`server=standalone` or `oauth`): push the commit to
-     the run's ref in your fork:
-     ```bash
-     git push -f git@github.com:<you>/ha-mcp <commit>:refs/dev-ha-env/<run-id>
-     ```
-     The runner checks the ref every ten seconds and restarts the server on
-     the commit, with its dependencies synced, at the same `MCP:` URL; Home
-     Assistant and its state stay as they are. A request sent during the
-     switch can fail with a 502, so retry it. Read the outcome with
-     `ha_get_logs(source="error_log", search="dev-ha-env")`: "the standalone
-     server now runs <commit>", or an error naming the step that failed,
-     with the end of the server's output if it did not start, and that the
-     previous commit runs again. The outcome is usually there within 20
-     seconds of the push, later when new dependencies have to be downloaded;
-     a server that does not start can take two minutes more. A commit is
-     tried once; push another one to switch again, back to the start commit
-     included. This replaces only the server: load a component change
-     through steps 1 and 2 above.
 
-   The job log's `STATUS` lines show the commit the run started from, each
-   standalone switch, and any boot error. If the embedded server fails at
-   boot, Home Assistant stays up but the server's own tools are gone: log
-   in to `HA:` as `mcp` / `mcp` and open **Settings → System → Repairs** for the startup error. Redownload the installed version from the Marketplace and restart Home Assistant if the bundle cannot be imported.
+   If the embedded server fails at boot, push a working commit to the
+   switch ref. You can also log in to `HA:` as `mcp` / `mcp` and open
+   **Settings → System → Repairs** for the startup error. Redownload the
+   installed version from the Marketplace and restart Home Assistant if
+   the bundle cannot be imported.
 
    The instance is a normal HA you can change. On HAOS, change the Core
    version from Settings → System → Updates, or run
@@ -191,8 +206,8 @@ Run it **from your fork only**. The job refuses to run in
    ```bash
    gh run cancel <run-id> -R <you>/ha-mcp
    ```
-   If you switched the standalone server, delete the run's ref as well:
-   `git push git@github.com:<you>/ha-mcp :refs/dev-ha-env/<run-id>`.
+   If you used the switch ref, delete it with
+   `git push <fork-remote> :refs/dev-ha-env/<run-id>`.
 
 Anyone who has a tunnel URL has admin on that instance through the public test
 credentials. Don't share the URLs, and don't put anything real in it.

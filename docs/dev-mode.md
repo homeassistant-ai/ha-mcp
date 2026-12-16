@@ -43,7 +43,7 @@ Changes persist immediately but — like the web UI — most settings only take
 effect after a `restart`. Security gates, policy edits, and LLM-API exposure
 apply live.
 
-To test an embedded server change, push a snapshot branch of the commit to your fork, download that branch in the Marketplace and restart Home Assistant. Repeat for each commit. See the [dev environment instructions](dev-ha-env.md).
+On a [fork dev environment](dev-ha-env.md), push a commit to the run's switch ref to rebuild the embedded server and restart Home Assistant. To exercise the Marketplace install or update, use the snapshot branch instructions in the same guide.
 
 ## Security policy access
 

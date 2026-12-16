@@ -9,6 +9,7 @@ error" from Supervisor.
 from __future__ import annotations
 
 import importlib
+import os
 import subprocess
 import types
 from pathlib import Path
@@ -101,6 +102,7 @@ class _SwitchedInstance:
     """Stands in for the holder's Instance: records which commits it ran."""
 
     backend = "container"
+    embedded = False
 
     def __init__(self, failing: dict[str, Exception]) -> None:
         self.failing = failing
@@ -201,3 +203,48 @@ def test_an_embedded_run_follows_the_documented_ref_after_boot(
         )
 
     assert switches == [(_START, _NEXT), (_NEXT, _LATER)]
+
+
+def test_a_failed_embedded_start_restores_the_previous_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The bundle must follow the checkout on both the switch and the rollback."""
+    holder: Any = _load_dev_env_holder(monkeypatch)
+    monkeypatch.setattr(holder, "SRC", tmp_path)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    holder.git("init", "--quiet")
+    holder.git("config", "user.name", "Test")
+    holder.git("config", "user.email", "test@example.invalid")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "bundle_component.py").write_text(
+        "from shutil import copyfile\ncopyfile('source', 'built')\n", encoding="utf-8"
+    )
+
+    def commit(source: str) -> str:
+        (tmp_path / "source").write_text(source, encoding="utf-8")
+        holder.git("add", "source", "scripts")
+        holder.git("commit", "-qm", source)
+        return holder.git("rev-parse", "HEAD")
+
+    current = commit("working")
+    wanted = commit("broken")
+    holder.git("checkout", "--quiet", "--detach", current)
+    inst = holder.Instance(
+        {"backend": "embedded", "base_url": "http://localhost", "token": "test"}
+    )
+    deployed: list[str] = []
+    messages: list[str] = []
+
+    def deploy() -> None:
+        deployed.append((tmp_path / "built").read_text(encoding="utf-8"))
+        if deployed[-1] == "broken":
+            raise RuntimeError("webhook did not answer")
+
+    monkeypatch.setattr(inst, "update_component", deploy)
+    monkeypatch.setattr(inst, "ha_log", lambda level, message: messages.append(message))
+    assert holder.switch_server(inst, current, wanted) == current
+    assert deployed == ["broken", "working"]
+    assert wanted in messages[-1] and current in messages[-1]
+    assert "embedded" in messages[-1] and "server.log" not in messages[-1]
