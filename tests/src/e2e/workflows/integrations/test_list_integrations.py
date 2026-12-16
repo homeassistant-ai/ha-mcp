@@ -23,6 +23,9 @@ from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
+_SEEDED_TITLE = "filesize_e2e_a.txt"
+_LEVEL_NAMES = {10: "DEBUG", 20: "INFO", 30: "WARNING", 40: "ERROR", 50: "CRITICAL"}
+
 # Integration states that indicate problems
 # Source: Home Assistant config entry states
 # https://github.com/home-assistant/core/blob/dev/homeassistant/config_entries.py
@@ -50,7 +53,6 @@ class TestListIntegrations:
         assert "total_count" in data, "Response should include total_count"
         assert "entries" in data, "Response should include entries list"
         assert "state_summary" in data, "Response should include state summary"
-        assert "query" in data, "Response should include query field"
         assert "has_more" in data, "Response should include has_more"
         assert "offset" in data, "Response should include offset"
         assert "limit" in data, "Response should include limit"
@@ -106,8 +108,6 @@ class TestListIntegrations:
             f"State summary total ({total_from_summary}) should match total_count ({total_count})"
         )
 
-        # Verify no query was applied
-        assert data["query"] is None
         # Flows in progress are listed only on request.
         assert "flows_in_progress" not in data
         flows = assert_mcp_success(
@@ -117,77 +117,6 @@ class TestListIntegrations:
         assert isinstance(flows, list)
 
         logger.info("All integrations listed successfully")
-
-    async def test_search_by_query(self, mcp_client):
-        """
-        Test: Search integrations by query
-
-        This test validates searching integrations using fuzzy keyword matching.
-        We first get all integrations to find a valid domain to search for.
-        """
-        logger.info("Testing ha_get_integration with query search...")
-
-        # First, get all integrations to find a valid domain
-        all_result = await mcp_client.call_tool("ha_get_integration", {})
-        all_data = assert_mcp_success(all_result, "get all integrations")
-
-        if all_data["total_count"] == 0:
-            pytest.skip("No integrations available to test query search")
-
-        # Find a domain that has entries
-        test_domain = all_data["entries"][0]["domain"]
-
-        logger.info(f"Searching by query: {test_domain}")
-
-        # Now search by that domain
-        search_result = await mcp_client.call_tool(
-            "ha_get_integration", {"query": test_domain}
-        )
-
-        search_data = assert_mcp_success(
-            search_result, f"search by query {test_domain}"
-        )
-
-        # Fuzzy search should find at least the matching domain(s)
-        assert search_data["total_count"] > 0, (
-            f"Expected at least 1 entry for query {test_domain}, "
-            f"got {search_data['total_count']}"
-        )
-
-        # Verify all entries match the query (domain or title contains search term)
-        for entry in search_data["entries"]:
-            domain_matches = test_domain.lower() in entry["domain"].lower()
-            title_matches = test_domain.lower() in entry["title"].lower()
-            assert domain_matches or title_matches, (
-                f"Entry domain {entry['domain']} or title {entry['title']} "
-                f"should match query {test_domain}"
-            )
-
-        # Verify query was recorded
-        assert search_data["query"] == test_domain
-
-        logger.info(f"Query search test passed: {search_data['total_count']} entries")
-
-    async def test_search_by_nonexistent_query(self, mcp_client):
-        """
-        Test: Search by query that doesn't match anything
-
-        This should return empty results, not an error.
-        """
-        logger.info("Testing ha_get_integration with nonexistent query...")
-
-        result = await mcp_client.call_tool(
-            "ha_get_integration", {"query": "nonexistent_integration_xyz_12345"}
-        )
-
-        data = assert_mcp_success(result, "search by nonexistent query")
-
-        # Should succeed but with empty results
-        assert data["total_count"] == 0, "Should have 0 results for nonexistent query"
-        assert len(data["entries"]) == 0, "Entries should be empty"
-        assert data["query"] == "nonexistent_integration_xyz_12345"
-
-        logger.info("Nonexistent query search test passed")
 
     async def test_pagination_limit_and_offset(self, mcp_client):
         """Test that limit/offset pagination works for integration listing."""
@@ -305,9 +234,7 @@ class TestListIntegrations:
 
 def _assert_options_or_unread_warning(data: dict) -> None:
     """Every listed entry has ``options``, or the response warns they were not read."""
-    missing = [e for e in data["entries"] if "options" not in e]
-    assert all(e.get("supports_options") for e in missing), missing
-    if missing:
+    if any("options" not in e for e in data["entries"]):
         assert any("ha_mcp_tools" in w for w in data.get("warnings", [])), data
 
 
@@ -349,8 +276,7 @@ class TestIntegrationFiltering:
             )
 
         # Domain filter auto-enables options inclusion. Without the custom
-        # component a list opens no options flow (#2987), so an entry that has
-        # one comes back without options and the response says so.
+        # component the entries come back without them and the response says so.
         _assert_options_or_unread_warning(data)
 
         logger.info(
@@ -506,40 +432,27 @@ class TestIntegrationFiltering:
 
         logger.info(f"Specific entry test passed: domain={entry.get('domain')}")
 
-    async def test_specific_entry_options_empty_when_unsupported(self, mcp_client):
-        """
-        Test: Single-entry response always includes an ``options`` field.
+    @pytest.mark.component_topology
+    async def test_options_of_an_entry_without_an_options_flow(self, mcp_client):
+        """The seeded filesize entry stores options though filesize has no
+        options flow. The component returns them; without it Home Assistant
+        sends none, and the read says so instead of showing ``{}``."""
+        async with MCPAssertions(mcp_client) as mcp:
+            listed = await mcp.call_tool_success(
+                "ha_get_integration", {"domain": "filesize"}
+            )
+            [row] = [e for e in listed["entries"] if e["title"] == _SEEDED_TITLE]
+            single = await mcp.call_tool_success(
+                "ha_get_integration", {"entry_id": row["entry_id"]}
+            )
 
-        When the entry's integration doesn't expose an OptionsFlow
-        (``supports_options=False``), ``options`` must still be present and
-        equal to ``{}`` — callers rely on the field being canonical without
-        further presence checks.
-        """
-        list_result = await mcp_client.call_tool("ha_get_integration", {})
-        list_data = assert_mcp_success(list_result, "list integrations")
-
-        target = next(
-            (
-                e
-                for e in list_data["entries"]
-                if not e.get("supports_options") and e.get("config_flow_loaded", True)
-            ),
-            None,
-        )
-        if not target:
-            pytest.skip("No supports_options=False entries available")
-
-        result = await mcp_client.call_tool(
-            "ha_get_integration", {"entry_id": target["entry_id"]}
-        )
-        data = assert_mcp_success(result, "get unsupported-options entry")
-
-        entry = data["entry"]
-        assert entry.get("options") == {}, (
-            "Single-entry response must always include options field; "
-            "expected {} when supports_options=False, got "
-            f"{entry.get('options')!r}"
-        )
+        assert row["supports_options"] is False
+        for entry, response in ((row, listed), (single["entry"], single)):
+            if component_surface_available():
+                assert entry["options"] == {"seeded": "stored without an options flow"}
+            else:
+                assert "options" not in entry, entry
+                assert any("ha_mcp_tools" in w for w in response["warnings"]), response
 
 
 @pytest.mark.integrations
@@ -584,7 +497,7 @@ class TestIntegrationLogLevel:
 
         for row in (*reported, single):
             assert isinstance(row["log_level_raw"], int), row
-            assert row["log_level"] == logging.getLevelName(row["log_level_raw"]), row
+            assert row["log_level"] == _LEVEL_NAMES[row["log_level_raw"]], row
 
 
 @pytest.mark.integrations
@@ -594,7 +507,7 @@ class TestGetIntegrationNegativeInputs:
 
     Covers the nonexistent-entry_id failure path (entry_id provided, no match
     in the config-entry registry). The existing tests in this file exercise
-    the list/query/domain-filter modes, which return empty results rather
+    the list and domain-filter modes, which return empty results rather
     than errors — that is A4-style behavior. The entry_id branch goes through
     a distinct error path and was previously untested.
 

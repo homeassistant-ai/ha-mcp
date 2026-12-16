@@ -66,8 +66,6 @@ def test_only_arguments_that_differ_from_their_defaults_are_given() -> None:
         (
             "list",
             {
-                "query": "hue",
-                "exact_match": False,
                 "limit": 5,
                 "offset": 3,
                 "domain": "hue",
@@ -82,6 +80,7 @@ def test_only_arguments_that_differ_from_their_defaults_are_given() -> None:
             {
                 "entry_id": "x",
                 "include_options": True,
+                "include_options_form": True,
                 "include_flows": True,
                 "include_subentries": True,
                 "include_ws_commands": True,

@@ -11,6 +11,7 @@ from ..client.rest_client import (
     HomeAssistantAuthError,
     HomeAssistantConnectionError,
 )
+from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,7 @@ async def _fetch_raw_diagnostics(
     client: Any,
     endpoint: str,
     timeout_seconds: float,
+    domain: str,
     result: dict[str, Any],
 ) -> None:
     """Fetch diagnostics from HA, populating result['data'] or result['error']."""
@@ -75,18 +77,19 @@ async def _fetch_raw_diagnostics(
         result["data"] = await client._request("GET", endpoint, timeout=timeout_seconds)
     except HomeAssistantAdminRequiredError as e:
         result["error"] = f"{e}. {NON_ADMIN_TOKEN_WARNING}"
-    except (
-        HomeAssistantAuthError,
-        HomeAssistantAPIError,
-        HomeAssistantConnectionError,
-    ) as e:
+    except HomeAssistantConnectionError as e:
         logger.warning("Diagnostics fetch failed: %s", e)
-        timed_out = isinstance(e, HomeAssistantConnectionError) and e.timed_out
         result["error"] = (
             f"Diagnostics fetch timed out after {timeout_seconds:.1f}s"
-            if timed_out
+            if e.timed_out
             else str(e)
         )
+    except (HomeAssistantAuthError, HomeAssistantAPIError) as e:
+        result["error"] = str(e)
+        if isinstance(e, HomeAssistantAPIError) and e.status_code == 404:
+            await _explain_not_found(client, domain, result)
+        else:
+            logger.warning("Diagnostics fetch failed: %s", e)
     except Exception as e:  # noqa: BLE001  # pragma: no cover - defensive last-resort guard
         logger.warning(
             "Diagnostics fetch unexpected error: %s: %s", type(e).__name__, e
@@ -94,11 +97,29 @@ async def _fetch_raw_diagnostics(
         result["error"] = f"Diagnostics fetch failed: {e}"
 
 
+async def _explain_not_found(client: Any, domain: str, result: dict[str, Any]) -> None:
+    """Add what Core's ``diagnostics/get`` says ``domain`` can dump: the download
+    answers a missing platform, handler or device with the same bare 404."""
+    try:
+        reply = await client.send_websocket_message(
+            {"type": "diagnostics/get", "domain": domain},
+            expected_error_codes=frozenset({"not_found"}),
+        )
+    except HomeAssistantConnectionError as e:
+        reply = {"error": e}
+    if reply.get("success"):
+        result["handlers"] = reply["result"]["handlers"]
+    else:
+        reason = core_error_message(reply["error"])
+        result["error"] += f"; diagnostics/get for {domain}: {reason}"
+
+
 async def fetch_integration_diagnostics(
     client: Any,
     config_entry_id: str | None,
     device_id: str | None = None,
     *,
+    domain: str,
     timeout_seconds: float = DIAGNOSTICS_DEFAULT_TIMEOUT_SECONDS,
     fields: list[str] | None = None,
     truncate_at_bytes: int | None = None,
@@ -128,6 +149,8 @@ async def fetch_integration_diagnostics(
             sub-dict and no backend call.
         device_id: Optional device id under the entry. When set, switches
             the endpoint to the device-scoped variant.
+        domain: The entry's integration, whose ``handlers`` Core is asked for
+            when it answers the download with 404.
         timeout_seconds: Per-request timeout (default
             ``DIAGNOSTICS_DEFAULT_TIMEOUT_SECONDS`` = 60.0s). ZHA dumps on
             large networks can run 30-60s, so the default is generous.
@@ -175,7 +198,7 @@ async def fetch_integration_diagnostics(
     if device_id:
         endpoint += f"/device/{client.path_segment(device_id)}"
 
-    await _fetch_raw_diagnostics(client, endpoint, timeout_seconds, result)
+    await _fetch_raw_diagnostics(client, endpoint, timeout_seconds, domain, result)
 
     if "data" in result and result["data"] is None and "error" not in result:
         # Empty response body — distinct from an explicit error or a

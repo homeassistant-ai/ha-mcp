@@ -54,7 +54,7 @@ class TestIntegrationManagement:
 
         # Verify disabled
         list_result = await mcp_client.call_tool(
-            "ha_get_integration", {"query": test_entry["domain"]}
+            "ha_get_integration", {"domain": test_entry["domain"]}
         )
         data = assert_mcp_success(list_result, "List after disable")
         entry = next(e for e in data["entries"] if e["entry_id"] == entry_id)
@@ -68,7 +68,7 @@ class TestIntegrationManagement:
 
         # Verify re-enabled
         list_result = await mcp_client.call_tool(
-            "ha_get_integration", {"query": test_entry["domain"]}
+            "ha_get_integration", {"domain": test_entry["domain"]}
         )
         data = assert_mcp_success(list_result, "List after enable")
         entry = next(e for e in data["entries"] if e["entry_id"] == entry_id)
@@ -452,18 +452,12 @@ class TestIntegrationManagement:
     async def test_update_options_unsupported_entry_fails(self, mcp_client):
         """Options mode surfaces a structured error when the entry has no
         options flow (supports_options=false)."""
-        list_result = await mcp_client.call_tool("ha_get_integration", {})
-        data = assert_mcp_success(list_result, "List integrations")
-        no_options_entry = next(
-            (
-                e
-                for e in data.get("entries", [])
-                if not e.get("supports_options") and e.get("config_flow_loaded", True)
-            ),
-            None,
+        list_result = await mcp_client.call_tool(
+            "ha_get_integration", {"domain": "sun"}
         )
-        if no_options_entry is None:
-            pytest.skip("No integration without options flow found")
+        data = assert_mcp_success(list_result, "List the seeded sun entry")
+        [no_options_entry] = data["entries"]
+        assert no_options_entry["supports_options"] is False
 
         result = await safe_call_tool(
             mcp_client,

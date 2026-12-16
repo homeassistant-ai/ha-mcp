@@ -278,7 +278,7 @@ async def test_without_the_component_an_entry_is_cores_own_row(
         resp = await _get(core_client, entry_id=entry.entry_id)
 
     row = await core_client.get_config_entry(entry.entry_id)
-    assert resp["entry"] == {**row, "options": {}}
+    assert resp["entry"] == row
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 
@@ -464,8 +464,8 @@ async def test_a_blank_filter_is_rejected_before_any_read(
     param: str,
     component: bool,
 ) -> None:
-    """A blank domain is no filter to Core, so it would list and probe every
-    entry; a blank type matches no integration."""
+    """A blank domain is no filter to Core, so it would list every entry; a
+    blank type matches no integration."""
     if component:
         component_ws_api.async_register_commands(hass)
     _entry(hass)
@@ -569,6 +569,25 @@ async def test_reading_an_entry_without_the_component_opens_no_options_flow(
     assert "ha_mcp_tools" in resp["warnings"][0]
 
 
+@pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
+async def test_options_core_does_not_send_are_not_reported_as_empty(
+    hass: HomeAssistant, core: None, core_client: HomeAssistantClient, single: bool
+) -> None:
+    """An entry without an options flow can store options too (Core's webmin
+    keeps its whole config there), and Core's own reads leave them out."""
+    entry = _entry(hass, domain=PLAIN, options={"host": "1.2.3.4"})
+    call: dict[str, Any] = (
+        {"entry_id": entry.entry_id} if single else {"include_options": True}
+    )
+
+    resp = await _get(core_client, **call)
+
+    shown = resp["entry"] if single else resp["entries"][0]
+    assert shown["supports_options"] is False
+    assert "options" not in shown
+    assert any("ha_mcp_tools" in w for w in resp["warnings"])
+
+
 async def test_listing_options_without_the_component_opens_no_options_flow(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:
@@ -580,8 +599,17 @@ async def test_listing_options_without_the_component_opens_no_options_flow(
 
     spies.start_flow.assert_not_awaited()
     assert all("options" not in entry for entry in resp["entries"])
-    assert len(resp["warnings"]) == 1
-    assert "ha_mcp_tools" in resp["warnings"][0]
+    (warning,) = resp["warnings"]
+    assert "ha_mcp_tools" in warning
+    assert "2 entries" in warning
+
+
+async def test_a_list_that_asked_for_no_options_has_no_warning_about_them(
+    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
+) -> None:
+    _entry(hass)
+
+    assert "warnings" not in await _get(core_client)
 
 
 @pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
@@ -605,8 +633,8 @@ async def test_redact_secrets_withholds_options_without_opening_the_options_flow
 async def test_redact_secrets_leaves_the_options_of_an_entry_without_a_flow(
     hass: HomeAssistant, client: HomeAssistantClient, redact_on: None
 ) -> None:
-    """Only an options flow's form marks password fields, so an entry without
-    one has nothing to withhold; the warning counts the entries that had."""
+    """Nothing marks a password in an entry with neither an options flow nor
+    declared forms; the warning counts the entries with withheld values."""
     with_flow = _entry(hass, options={"api_key": "sk-LIVEFLOWSECRET"})
     plain = _entry(hass, domain=PLAIN, options={"discovery": True})
 

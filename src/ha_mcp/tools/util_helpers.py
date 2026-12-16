@@ -421,9 +421,11 @@ def project_repair_fields(issue: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_log_level(level: Any) -> str | None:
-    """Normalize a numeric or string log level to its canonical uppercase name.
+    """The name of a log level given as a number or a string.
 
-    Returns None if the value can't be recognized as a log level.
+    A number without a name of its own is ``Level <number>``; a string comes back
+    trimmed and in uppercase, known or not. ``None`` for a blank string and for
+    any other type.
     """
     if isinstance(level, bool):  # bool is an int subclass — reject explicitly
         return None

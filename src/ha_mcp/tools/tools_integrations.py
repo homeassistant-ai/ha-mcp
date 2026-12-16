@@ -21,9 +21,6 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
-from ..redaction import (
-    redaction_enabled,
-)
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
 from .component_config_entries import (
@@ -54,7 +51,7 @@ from .config_flows_in_progress import (
 from .config_helpers.registry import _get_entities_for_config_entry
 from .config_helpers.schemas import SIMPLE_HELPER_TYPES, StorageHelperType
 from .diagnostics_helpers import fetch_integration_diagnostics, parse_diagnostics_fields
-from .flow_catalog import refuse_category_without_catalog, search_integrations
+from .flow_catalog import refuse_without_catalog, search_integrations
 from .flow_helper_lookup import (
     get_entry_id_for_flow_helper,
     not_stored_reply,
@@ -78,10 +75,10 @@ from .integration_entry_settings import set_entry_settings_or_ignore
 from .integration_entry_state import set_entry_enabled, set_log_level
 from .integration_get_params import given_params, warn_unused
 from .integration_schema import (
+    attach_options_form,
     options_from_form_flow,
     options_unread_warning,
-    options_withheld_warning,
-    withhold_component_options,
+    redact_component_options,
 )
 from .integration_set_flow import run_flow_mode, set_flow_target
 from .integration_ws_commands import (
@@ -237,7 +234,7 @@ class IntegrationTools:
         query: Annotated[
             str | None,
             Field(
-                description="When listing, search by domain or title.",
+                description="catalog only: text to search for.",
                 default=None,
             ),
         ] = None,
@@ -265,8 +262,23 @@ class IntegrationTools:
                 "on with entry_id. "
                 "A helper created through a flow keeps its config here. "
                 "Read through the ha_mcp_tools custom component; without "
-                "it an entry that has an options flow comes back without options, "
-                "and a warning says so.",
+                "it entries come back without options, and a warning says so.",
+                default=False,
+            ),
+        ] = False,
+        include_options_form: Annotated[
+            bool,
+            Field(
+                description=(
+                    "When entry_id is set, add options_form: the steps of the "
+                    "entry's options flow as the integration declares them, read "
+                    "without starting the flow; a warning says when that is not "
+                    "possible. A helper with a form per type (template) returns them "
+                    "all. A form that is built while the "
+                    "flow runs is marked fields_depend_on_answers; "
+                    "ha_set_integration(entry_id=...) without config shows it. "
+                    "Needs the ha_mcp_tools custom component."
+                ),
                 default=False,
             ),
         ] = False,
@@ -280,16 +292,6 @@ class IntegrationTools:
                 default=False,
             ),
         ] = False,
-        exact_match: Annotated[
-            bool,
-            Field(
-                description=(
-                    "Use exact substring matching for query filter. Set to False for fuzzy "
-                    "matching when the query may contain typos."
-                ),
-                default=True,
-            ),
-        ] = True,
         limit: Annotated[
             int,
             Field(
@@ -314,7 +316,9 @@ class IntegrationTools:
                     "When entry_id is set, also fetch the integration's diagnostics "
                     "dump, the same JSON as the UI's 'Download diagnostics'. It can "
                     "be several MB: pair with diagnostics_fields or "
-                    "diagnostics_truncate_at_bytes."
+                    "diagnostics_truncate_at_bytes. When Home Assistant answers "
+                    "404, handlers says which of config_entry and device the "
+                    "integration can dump; without handlers, error says why."
                 ),
                 default=False,
             ),
@@ -484,19 +488,16 @@ class IntegrationTools:
         """Get integration (config entry) information with pagination.
 
         Without an entry_id: Lists all configured integrations with optional filters.
-        With an entry_id: Returns the entry with its options (through the
-        ha_mcp_tools component), the integration's manifest, and
-        flows_in_progress.
+        With an entry_id: Returns that entry and the integration's manifest.
 
         WHEN NOT TO USE:
-        - Changing an entry, or seeing one of its forms: ha_set_integration
-          without config returns Home Assistant's step (the options form, or
-          with reconfigure=True the reconfigure form). Config subentries are
+        - Changing an entry: ha_set_integration without config starts the flow
+          and returns Home Assistant's step (the options form, or with
+          reconfigure=True the reconfigure form). Config subentries are
           created and edited with
           ha_config_set_helper(helper_type="config_subentry").
 
         EXAMPLES:
-        - List / search: ha_get_integration(query="zigbee")
         - Diagnostics dump, paged along a list-valued path: ha_get_integration(entry_id="abc123", include_diagnostics=True, diagnostics_data_path="<list-valued path>", diagnostics_data_limit=10, diagnostics_data_offset=20)
         - List template entries with their options: ha_get_integration(domain="template")
         - Integrations that can be set up: ha_get_integration(catalog=True, query="weather")
@@ -505,13 +506,16 @@ class IntegrationTools:
         OPTIONS are the stored mapping as-is, so a field never set may be
         absent and a section's fields stay nested under the section key; values
         that match a ``secrets.yaml`` entry are returned as ``"**redacted**"``.
-        With redact_secrets on, every option value of an entry is redacted unless
-        Home Assistant says it has no options flow, since only that flow's form
-        names the password fields.
+        With redact_secrets on, a value is redacted when a form the integration
+        declares marks its field as a password. Where a form cannot be read
+        without starting a flow, options no other form names are redacted too,
+        and a warning says so; an entry with neither declared forms nor an
+        options flow is returned as stored.
 
         ``config_flow_loaded: false`` on an entry (a disabled one, for example)
-        means Home Assistant has not loaded the integration's config flow, so the
-        ``false`` of ``supports_options`` and its like is no answer.
+        means Home Assistant has not loaded the integration's config flow, so
+        ``supports_options``, ``supports_reconfigure`` and
+        ``supported_subentry_types`` are no answer.
 
         ``log_level`` is the level Home Assistant reports for the integration,
         with ``log_level_raw`` its number; both are absent when it reports
@@ -537,7 +541,7 @@ class IntegrationTools:
                     )
                 )
             # Auto-enable options when domain filter is set. A blank domain is no
-            # filter to Core, so it would list and probe every entry.
+            # filter to Core, so it would list every entry.
             if domain is not None:
                 validate_identifier_not_empty(domain, "domain")
                 include_opts = True
@@ -548,12 +552,13 @@ class IntegrationTools:
                 )
                 warn_unused(found, "catalog", given)
                 return found
-            if category is not None:
-                refuse_category_without_catalog()
+            if query or category is not None:
+                refuse_without_catalog("query" if query else "category")
             # If entry_id provided, get specific config entry
             if entry_id is not None:
                 resp = await self._get_entry_detail_response(
                     entry_id,
+                    include_options_form=include_options_form,
                     include_subentries=include_subentries,
                     include_diagnostics=include_diagnostics,
                     include_ws_commands=include_ws_commands,
@@ -573,9 +578,7 @@ class IntegrationTools:
             result = await list_entries(
                 self._client,
                 domain,
-                query,
                 include_opts,
-                exact_match,
                 limit,
                 offset,
                 integration_type=integration_type,
@@ -603,6 +606,7 @@ class IntegrationTools:
         self,
         entry_id: str,
         *,
+        include_options_form: bool,
         include_subentries: bool,
         include_diagnostics: bool,
         include_ws_commands: bool,
@@ -619,11 +623,14 @@ class IntegrationTools:
         resp = await self._get_single_entry(
             entry_id, include_subentries=include_subentries
         )
+        if include_options_form:
+            await attach_options_form(self._client, resp)
         if include_diagnostics:
             resp["diagnostics"] = await fetch_integration_diagnostics(
                 self._client,
                 entry_id,
                 device_id,
+                domain=resp["entry"]["domain"],
                 fields=fields_list,
                 truncate_at_bytes=truncate_bytes,
                 data_path=diagnostics_data_path,
@@ -669,7 +676,7 @@ class IntegrationTools:
                     "entry": await self._client.get_config_entry(entry_id),
                 }
             await self._attach_log_level(resp)
-            self._read_options(resp, from_component=read is not None)
+            await self._read_options(resp, from_component=read is not None)
             if include_subentries:
                 subentries = await self._fetch_config_subentries(entry_id)
                 resp["subentry_count"] = len(subentries)
@@ -714,20 +721,17 @@ class IntegrationTools:
         if warnings:
             resp.setdefault("warnings", []).extend(warnings)
 
-    @staticmethod
-    def _read_options(resp: dict[str, Any], *, from_component: bool) -> None:
-        """Settle ``entry["options"]``: the component's stored mapping, withheld
+    async def _read_options(
+        self, resp: dict[str, Any], *, from_component: bool
+    ) -> None:
+        """Settle ``entry["options"]``: the component's stored mapping, redacted
         under redact_secrets (#2157); without the component Core has no read of
         them, and none is tried through the options flow (#2987)."""
         entry, entry_id = resp["entry"], resp["entry_id"]
-        warnings: list[str] = []
         if from_component:
-            if redaction_enabled() and withhold_component_options(entry):
-                warnings.append(options_withheld_warning(entry_id))
-        elif entry.get("supports_options"):
-            warnings.append(options_unread_warning(entry_id))
+            warnings = await redact_component_options(self._client, [entry], entry_id)
         else:
-            entry.setdefault("options", {})
+            warnings = [options_unread_warning(entry_id)]
         if warnings:
             resp.setdefault("warnings", []).extend(warnings)
 

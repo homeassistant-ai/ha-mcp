@@ -286,7 +286,7 @@ class TestNormalizeLogLevel:
         assert normalize_log_level(numeric) == expected
 
     def test_unknown_numeric_level_is_labelled(self):
-        """Non-standard integers should be preserved verbatim (not discarded)."""
+        """A number without a name of its own keeps its number in the label."""
         assert normalize_log_level(25) == "Level 25"
 
     def test_string_is_uppercased(self):

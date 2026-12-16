@@ -126,7 +126,7 @@ async def test_a_single_entry_is_read_without_a_legacy_read(
         "not_loaded",
     )
     assert entry["options"] == {"discovery": True}
-    # Core reports a level only for an integration that is set up.
+    # Nothing set mqtt up, stored a level for it or discovered it.
     assert "log_level" not in resp
     # entry.data (credentials) never leaves the component.
     assert "DATA_SECRET" not in str(resp)

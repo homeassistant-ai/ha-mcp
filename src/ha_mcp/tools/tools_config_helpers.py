@@ -68,7 +68,7 @@ from .config_write_helpers import (
 )
 from .flow_catalog import (
     helper_catalog,
-    refuse_category_without_catalog,
+    refuse_without_catalog,
     warn_ignored,
 )
 from .helper_flows import helper_flow_types, require_helper_type
@@ -852,7 +852,7 @@ async def _catalog_response(
     client: Any, helper_type: str, category: str | None, *, catalog: bool
 ) -> dict[str, Any]:
     if not catalog:
-        refuse_category_without_catalog()
+        refuse_without_catalog("category")
     try:
         catalog_response = await helper_catalog(client, helper_type, category)
     except ToolError:

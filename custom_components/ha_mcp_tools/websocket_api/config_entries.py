@@ -28,9 +28,9 @@ def _do_config_entries(
     """Return config entries as Core's ``config_entries/get`` rows, extended.
 
     Each row is Core's ``ConfigEntry.as_json_fragment`` plus ``unique_id``,
-    ``options``, ``subentries`` and ``config_flow_loaded`` (see
-    :func:`_config_entry_row`). Filtered by
-    ``domain`` and by the ids Core's own ``type_filter`` match kept
+    ``options`` and ``subentries``, and ``config_flow_loaded: false`` on a row
+    whose config flow Core has not loaded (see :func:`_config_entry_row`).
+    Filtered by ``domain`` and by the ids Core's own ``type_filter`` match kept
     (``type_matched_ids``, from :func:`_config_entries_prep`) when given, or the
     single entry by ``entry_id``
     (``hass.config_entries.async_get_entry``). Only a WHOLLY ABSENT ``entry_id``

@@ -4,8 +4,9 @@ Core never sets an ignored entry up, so its flows can raise (#2927), while
 Core's ``supports_options`` and ``supports_reconfigure`` ask only the domain's
 flow handler, never ``source``. The frontend lists ignored entries apart, with
 only a stop-ignoring action. ``ha_get_integration`` returns Core's row as it is;
-``ha_search`` opens no options flow of an ignored entry, and the writes refuse to
-start either flow.
+``ha_search`` opens no options flow of an ignored entry. Core's own flow tools
+refuse to start either flow; its REST endpoints do not, so the writes that use
+those refuse it here.
 """
 
 from typing import Any

@@ -11,10 +11,10 @@ surfaces stop returning operator secrets verbatim:
    entry are never touched, and option names are never guessed at. The only
    name-based match is the operator's own ``redact_app_option_keys`` list;
    listed options and PEM private-key values are treated as password fields.
-2. **Integration options**: only an options flow's form marks the password
-   fields, and ``ha_get_integration`` opens no flow (#2987), so it replaces
-   every option value with the sentinel unless Core says that the entry has no
-   options flow.
+2. **Integration options**: an integration's forms mark the password fields.
+   ``ha_get_integration`` opens no flow (#2987) and reads the forms the
+   integration declares; which values it also replaces when a form cannot be
+   read that way is in :mod:`ha_mcp.tools.integration_schema`.
    ``ha_set_integration`` opens the form; the values it shows in fields Core
    marks as secret (its ``secret`` flag or a password text selector) are
    replaced the same way.
@@ -540,6 +540,48 @@ def is_password_flow_field(field: dict[str, Any]) -> bool:
     return field.get("type") == "password"
 
 
+def iter_flow_fields(data_schema: Any) -> Iterator[dict[str, Any]]:
+    """Every field of a serialized form, those inside a section or an object
+    selector too, and each choice of a choose selector under its field's name."""
+    for field in data_schema or []:
+        yield field
+        yield from iter_flow_fields(field.get("schema"))
+        selector = field.get("selector") or {}
+        parts = (selector.get("object") or {}).get("fields") or {}
+        yield from iter_flow_fields([{**part, "name": n} for n, part in parts.items()])
+        choices = (selector.get("choose") or {}).get("choices") or {}
+        yield from iter_flow_fields(
+            [{**choice, "name": field.get("name")} for choice in choices.values()]
+        )
+
+
+def redact_password_values(value: Any, names: set[Any]) -> Any:
+    """``value`` with the value of every key in ``names``, at any depth, as a
+    set/empty sentinel. Harvests a string or list of strings into the
+    known-secrets set first; a mapping is replaced without being harvested."""
+    if isinstance(value, list):
+        return [redact_password_values(item, names) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out: dict[Any, Any] = {}
+    for key, item in value.items():
+        if key in names:
+            harvest_secret_strings(item)
+            out[key] = sentinel_replacement(item)
+        else:
+            out[key] = redact_password_values(item, names)
+    return out
+
+
+def redact_flow_value(field: dict[str, Any], value: Any) -> Any:
+    """The ``value`` a form shows for ``field``, its passwords redacted."""
+    name = field.get("name")
+    names = {
+        f.get("name") for f in iter_flow_fields([field]) if is_password_flow_field(f)
+    }
+    return redact_password_values({name: value}, names)[name]
+
+
 def redact_flow_schema(data_schema: Any) -> Any:
     """Deep-copied flow schema with password-field current values redacted.
 
@@ -556,27 +598,25 @@ def redact_flow_schema(data_schema: Any) -> Any:
     return schema
 
 
-def _redact_flow_schema_in_place(data_schema: list[Any]) -> None:
+def _redact_flow_schema_in_place(data_schema: Iterable[Any]) -> None:
     for field in data_schema:
         if not isinstance(field, dict):
             continue
         nested = field.get("schema")
         if isinstance(nested, list):
             _redact_flow_schema_in_place(nested)
-            continue
-        if not is_password_flow_field(field):
-            continue
+        # A field of an object selector can have a default of its own.
+        parts = ((field.get("selector") or {}).get("object") or {}).get("fields")
+        _redact_flow_schema_in_place((parts or {}).values())
         description = field.get("description")
         if isinstance(description, dict) and "suggested_value" in description:
-            value = description["suggested_value"]
-            harvest_secret_strings(value)
-            description["suggested_value"] = sentinel_replacement(value)
+            description["suggested_value"] = redact_flow_value(
+                field, description["suggested_value"]
+            )
         # Core's formatter lifts ``suggested_value`` to the field itself.
         for key in ("default", "value", "suggested_value"):
             if key in field and field[key] is not None:
-                value = field[key]
-                harvest_secret_strings(value)
-                field[key] = sentinel_replacement(value)
+                field[key] = redact_flow_value(field, field[key])
 
 
 # ---------------------------------------------------------------------------

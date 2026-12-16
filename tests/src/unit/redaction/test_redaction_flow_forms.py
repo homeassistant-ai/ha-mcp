@@ -33,6 +33,7 @@ from .._redaction_registry import clean_registry as clean_registry
 from .._tool_errors import error_body
 from ._redaction_forms_core import (
     PIN_DEFAULT,
+    SECRET_DEFAULTS,
     STORED_SECRETS,
     add_entry,
     field_named,
@@ -88,16 +89,19 @@ async def test_a_redacted_form_shows_no_stored_secret_or_secret_default(
 
     shown = {
         name: field_named(out, name)["description"]["suggested_value"]
-        for name in ("api_key", "password", "tokens")
+        for name in ("api_key", "password", "tokens", "accounts")
     }
     assert shown == {
         "api_key": REDACTED_SET,
         "password": REDACTED_SET,
         "tokens": [REDACTED_SET, REDACTED_EMPTY],
+        "accounts": [{"user": "ada", "pin": REDACTED_SET}],
     }
     assert field_named(out, "pin_code")["default"] == REDACTED_SET
     inner = _inner(out, "advanced", "inner_token")
     assert inner["description"]["suggested_value"] == REDACTED_SET
+    shown_text = json.dumps(out)
+    assert not [s for s in STORED_SECRETS | SECRET_DEFAULTS if s in shown_text]
 
 
 async def test_a_redacted_form_keeps_ordinary_values_and_the_original_form(
@@ -116,7 +120,7 @@ async def test_the_secrets_a_form_showed_are_scrubbed_from_every_later_response(
 ) -> None:
     redact_flow_schema(form)
 
-    assert {*STORED_SECRETS, PIN_DEFAULT} <= set(known_secret_values())
+    assert set(known_secret_values()) >= STORED_SECRETS | SECRET_DEFAULTS
 
 
 # --- options read from the form, without the component ---------------------------------
@@ -136,6 +140,7 @@ async def test_options_read_from_the_form_hide_the_secret_fields(
         "pin_code": REDACTED_SET,
         "tokens": [REDACTED_SET, REDACTED_EMPTY],
         "inner_token": REDACTED_SET,
+        "accounts": [{"user": "ada", "pin": REDACTED_SET}],
     }
     assert {*STORED_SECRETS, PIN_DEFAULT} <= set(known_secret_values())
 

@@ -152,12 +152,12 @@ async def search_integrations(client: Any, **search: Any) -> dict[str, Any]:
     return {"success": True, **reply["answer"]}
 
 
-def refuse_category_without_catalog() -> NoReturn:
+def refuse_without_catalog(parameter: str) -> NoReturn:
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
-            "category applies only with catalog=True.",
-            suggestions=["Pass catalog=True, or drop category"],
+            f"{parameter} applies only with catalog=True.",
+            suggestions=[f"Pass catalog=True, or drop {parameter}"],
         )
     )
 

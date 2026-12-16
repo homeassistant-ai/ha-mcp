@@ -103,6 +103,22 @@ async def test_the_helper_catalog_lists_what_core_can_create(
     assert "manual" not in rows
 
 
+async def test_a_custom_helper_replaces_cores_of_the_same_domain(
+    helpers: HelperConfigTools,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    enable_custom_integrations: None,
+) -> None:
+    """Core runs the custom integration, so its row is the one listed."""
+    install_custom_helper(tmp_path, monkeypatch, "threshold")
+
+    listed = await helpers.ha_config_list_helpers("threshold", catalog=True)
+
+    assert [(r["helper_type"], r["name"]) for r in listed["catalog"]] == [
+        ("threshold", "My Helper")
+    ]
+
+
 async def test_a_category_keeps_its_subcategories_and_a_subcategory_only_itself(
     hass: HomeAssistant, helpers: HelperConfigTools
 ) -> None:

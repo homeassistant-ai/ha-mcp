@@ -121,7 +121,21 @@ async def test_include_diagnostics_attaches_the_entrys_dump(
 
     assert result["diagnostics"]["config_entry_id"] == dumped.entry.entry_id
     assert result["diagnostics"]["data"]["data"] == {"bridge": {"ip": "10.0.0.5"}}
-    assert "warnings" not in result
+    # Without the component the options are unread; nothing else is wrong.
+    assert [w for w in result["warnings"] if "ha_mcp_tools" not in w] == []
+
+
+async def test_a_missing_dump_is_explained_for_the_entrys_integration(
+    hass: HomeAssistant, tools: IntegrationTools, dumped: Dumped
+) -> None:
+    entry = MockConfigEntry(domain="undiagnosed")
+    entry.add_to_hass(hass)
+
+    result = await tools.ha_get_integration(
+        entry_id=entry.entry_id, include_diagnostics=True
+    )
+
+    assert "diagnostics/get for undiagnosed: " in result["diagnostics"]["error"]
 
 
 async def test_a_dump_slower_than_the_timeout_is_reported_as_timed_out(
@@ -131,7 +145,7 @@ async def test_a_dump_slower_than_the_timeout_is_reported_as_timed_out(
     dumped.held_by.append(released)
     try:
         result = await fetch_integration_diagnostics(
-            core_client, dumped.entry.entry_id, timeout_seconds=0.2
+            core_client, dumped.entry.entry_id, domain=DUMPED, timeout_seconds=0.2
         )
     finally:
         released.set()
@@ -162,7 +176,8 @@ async def test_an_entry_read_without_include_diagnostics_fetches_no_dump(
     result = await tools.ha_get_integration(entry_id=dumped.entry.entry_id)
 
     assert "diagnostics" not in result
-    assert "warnings" not in result
+    # Without the component the options are unread; nothing else is wrong.
+    assert [w for w in result["warnings"] if "ha_mcp_tools" not in w] == []
 
 
 async def test_device_id_without_include_diagnostics_is_ignored_with_a_warning(
@@ -254,35 +269,17 @@ async def test_a_non_string_data_path_is_refused_as_an_invalid_parameter(
     assert "diagnostics_data_path" in body["error"]["message"]
 
 
-# --- the list's search ----------------------------------------------------------------
+# --- a search without the catalog -----------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("query", "exact_match", "found"),
-    [
-        ("kitchen", True, ["Kitchen Bridge"]),
-        ("  KITCHEN ", True, ["Kitchen Bridge"]),
-        ("searched_dom", True, ["Garage", "Kitchen Bridge"]),
-        ("kitchen brigde", True, []),
-        ("kitchen brigde", False, ["Kitchen Bridge"]),
-        ("nothing like it", False, []),
-    ],
-    ids=["title", "case_and_blanks", "domain", "typo_exact", "typo_fuzzy", "no_match"],
-)
-async def test_a_query_finds_entries_by_domain_or_title(
-    hass: HomeAssistant,
-    tools: IntegrationTools,
-    query: str,
-    exact_match: bool,
-    found: list[str],
-) -> None:
-    for title in ("Kitchen Bridge", "Garage"):
-        MockConfigEntry(domain="searched_domain", title=title).add_to_hass(hass)
+async def test_a_query_without_catalog_is_refused(tools: IntegrationTools) -> None:
+    """Core has no query on its entry reads; the whole list would read as the
+    search's result."""
+    body = await rejected_call_body(tools.ha_get_integration(query="kitchen"))
 
-    result = await tools.ha_get_integration(query=query, exact_match=exact_match)
-
-    assert sorted(entry["title"] for entry in result["entries"]) == found
-    assert result["total_count"] == len(found)
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "query" in body["error"]["message"]
+    assert "catalog=True" in body["error"]["message"]
 
 
 # --- the options-flow probe ---------------------------------------------------------

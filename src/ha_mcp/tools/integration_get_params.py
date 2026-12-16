@@ -1,6 +1,7 @@
 """Which of ``ha_get_integration``'s parameters each of its modes uses.
 
-A parameter the mode does not use is named in a warning. ``include_options`` and
+A parameter the mode does not use is named in a warning (``query`` and
+``category`` without ``catalog`` are refused instead). ``include_options`` and
 ``include_flows`` count as used with an ``entry_id``, whose read always carries
 both.
 """
@@ -28,8 +29,6 @@ _MODES: dict[str, tuple[str, set[str]]] = {
     "list": (
         "entry_id was not set (list mode)",
         {
-            "query",
-            "exact_match",
             "limit",
             "offset",
             "domain",
@@ -43,6 +42,7 @@ _MODES: dict[str, tuple[str, set[str]]] = {
         {
             "entry_id",
             "include_options",
+            "include_options_form",
             "include_flows",
             "include_subentries",
             "include_diagnostics",

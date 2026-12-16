@@ -1,8 +1,8 @@
 """An integration whose options flow Core runs, for the redaction tests.
 
 ``FORM``'s options flow shows the stored options on a form that marks its
-secrets in every way Core serializes one: a password text selector (also
-with ``multiple`` and inside a section), and a ``probatio.Secret`` key.
+secrets with a password text selector (also with ``multiple``, inside a section
+and as a field of an object) or a ``probatio.Secret`` key.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
+    ObjectSelector,
+    ObjectSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -38,6 +40,9 @@ from .._mock_flow_integration import answer_translations, options_only_config_fl
 FORM = "redact_form"
 
 PIN_DEFAULT = "pin-DEFAULT99"
+SECTION_DEFAULT = "tok-DEFAULT98"
+OBJECT_DEFAULT = "pin-DEFAULT97"
+SECRET_DEFAULTS = {PIN_DEFAULT, SECTION_DEFAULT, OBJECT_DEFAULT}
 
 
 def _text(kind: TextSelectorType, *, multiple: bool = False) -> TextSelector:
@@ -54,27 +59,43 @@ FIELDS = probatio.Schema(
             TextSelectorType.PASSWORD
         ),
         probatio.Optional("tokens"): _text(TextSelectorType.PASSWORD, multiple=True),
-        probatio.Optional("advanced"): section(
+        probatio.Optional(
+            "advanced", default={"inner_token": SECTION_DEFAULT}
+        ): section(
             probatio.Schema(
                 {probatio.Optional("inner_token"): _text(TextSelectorType.PASSWORD)}
+            )
+        ),
+        probatio.Optional("accounts"): ObjectSelector(
+            ObjectSelectorConfig(
+                multiple=True,
+                fields={
+                    "user": {"selector": TextSelector()},
+                    "pin": {
+                        "selector": _text(TextSelectorType.PASSWORD),
+                        "default": OBJECT_DEFAULT,
+                    },
+                },
             )
         ),
     }
 )
 
-#: What a ``FORM`` entry stores; every value but ``name`` is a secret.
+#: What a ``FORM`` entry stores; every value but ``name`` and ``user`` is a secret.
 STORED: dict[str, Any] = {
     "name": "Kitchen hub",
     "api_key": "sk-LIVEFLOWSECRET",
     "password": "stored-device-password",
     "tokens": ["tok-AAA111", ""],
     "advanced": {"inner_token": "tok-INNERSECRET"},
+    "accounts": [{"user": "ada", "pin": "pin-ACCOUNT1"}],
 }
 STORED_SECRETS = {
     "sk-LIVEFLOWSECRET",
     "stored-device-password",
     "tok-AAA111",
     "tok-INNERSECRET",
+    "pin-ACCOUNT1",
 }
 
 
