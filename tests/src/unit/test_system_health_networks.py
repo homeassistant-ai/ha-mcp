@@ -14,7 +14,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components import matter as matter_integration
-from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryDisabler
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    ConfigEntryDisabler,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from matter_server.common.const import SCHEMA_VERSION
@@ -28,6 +32,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from zwave_js_server.model.version import VersionInfo
 
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.redaction import REDACTED_SET
 from ha_mcp.tools.system_health_sections import MATTER_TOPOLOGY_LIMIT
 from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_system import SystemTools
@@ -160,6 +165,30 @@ async def test_zha_network_skips_ignored_entries_and_keeps_the_loaded_radio(
     assert zha["config_entry"] == loaded
     assert loaded["entry_id"] == entry.entry_id
     assert zha["devices"]
+
+
+async def test_zha_setup_retry_keeps_the_reason_but_withholds_option_values(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, redact_on: None
+) -> None:
+    MockConfigEntry(
+        domain="zha",
+        state=ConfigEntryState.SETUP_RETRY,
+        reason="Radio disconnected",
+        options={"default_transition": 3},
+    ).add_to_hass(hass)
+
+    listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
+    result = await SystemTools(component_core_client).ha_get_system_health(
+        include="zha_network"
+    )
+
+    [entry] = listing["entries"]["zha"]
+    assert entry["options"] == {"default_transition": REDACTED_SET}
+    assert result["zha_network"]["config_entry"] == entry
+    assert entry["reason"] == "Radio disconnected"
+    assert "error" not in result["zha_network"]
+    for response in (listing, result):
+        assert any("redact_secrets" in warning for warning in response["warnings"])
 
 
 async def test_disabling_zha_leaves_its_device_command_registered_but_unused(
