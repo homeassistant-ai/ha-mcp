@@ -156,7 +156,6 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # confirmation hint.
 
 
-
 class ServiceTools(EventCallMixin):
     """Service call and device operation tools for Home Assistant."""
 

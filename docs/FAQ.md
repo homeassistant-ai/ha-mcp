@@ -22,7 +22,7 @@ If you run the app, you don't also need `uvx`: that would start a second, separa
 
 | Feature | Built-in HA MCP | ha-mcp |
 |---------|-----------------|--------|
-| Tools | ~15 basic tools | 87 comprehensive tools |
+| Tools | ~15 basic tools | 86 comprehensive tools |
 | Focus | Device control | Full system administration |
 | Automations | Limited | Create, edit, debug, trace |
 | Dashboards | No | Full dashboard management |
@@ -1334,8 +1334,8 @@ long one is cut short; to see it whole, open the request in the settings UI.
 
 The PIN in these is plain text, so an agent with enough access can read it.
 It can only use it by firing `ha_mcp_approval_response`, and these are the
-tools that can make that happen: `ha_call_event`, `ha_call_service`,
-`ha_bulk_control` (it runs scripts), `ha_config_set_automation` and
+tools that can make that happen: `ha_call_event`, `ha_call_service` (it
+runs scripts), `ha_config_set_automation` and
 `ha_config_set_script` (an automation or script it writes can fire the event),
 plus `ha_write_file` if you added `automations.yaml` or `scripts.yaml` as a
 custom write path. The safest setup gates every one of them unconditionally:
