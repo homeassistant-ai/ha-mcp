@@ -28,6 +28,7 @@ from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._core_setup import install_custom_helper, with_config_component
+from .._routing_core import held_command
 from .._tool_errors import rejected_call_body
 
 
@@ -249,7 +250,22 @@ async def test_the_integration_catalog_needs_the_component(
     )
 
     assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-    assert "ha_mcp_tools" in body["error"]["message"]
+    assert "ha_mcp_tools custom component, which is missing" in body["error"]["message"]
+
+
+@pytest.mark.legacy_component_fallback
+async def test_a_search_the_component_does_not_answer_is_no_missing_component(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    integrations: IntegrationTools,
+) -> None:
+    async with held_command(hass, core_client, "ha_mcp_tools/integration_search"):
+        body = await rejected_call_body(
+            integrations.ha_get_integration(catalog=True, query="hue")
+        )
+
+    assert body["error"]["code"] == "COMPONENT_COMMAND_FAILED"
+    assert "missing" not in body["error"]["message"]
 
 
 # --- parameters --------------------------------------------------------------------

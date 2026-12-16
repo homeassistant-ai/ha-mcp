@@ -556,8 +556,9 @@ def iter_flow_fields(data_schema: Any) -> Iterator[dict[str, Any]]:
 
 
 def redact_password_values(value: Any, names: set[Any]) -> Any:
-    """``value`` with the value of every key in ``names``, at any depth, as a
-    set/empty sentinel. Harvests a string or list of strings into the
+    """``value`` with the value of every key in ``names`` as a set/empty
+    sentinel, at any depth: a flow may store a field elsewhere than in the
+    section its form shows it in. Harvests a string or list of strings into the
     known-secrets set first; a mapping is replaced without being harvested."""
     if isinstance(value, list):
         return [redact_password_values(item, names) for item in value]

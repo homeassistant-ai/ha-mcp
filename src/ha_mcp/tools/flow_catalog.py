@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, NamedTuple, NoReturn
 
 from ..errors import ErrorCode, create_error_response
-from .component_api import ask_component
+from .component_api import ask_component, component_absent
 from .config_helpers.schemas import SIMPLE_HELPER_TYPES
 from .flow_translations import configured_language, fetch_flow_strings
 from .helper_flows import integration_descriptions
@@ -132,12 +132,19 @@ async def search_integrations(client: Any, **search: Any) -> dict[str, Any]:
         search={key: value for key, value in search.items() if value is not None},
     )
     if reply is None:
+        if component_absent(client):
+            code = ErrorCode.COMPONENT_NOT_INSTALLED
+            state = "is missing"
+        else:
+            # No WebSocket connection or, under legacy_component_fallback, an
+            # outdated or failed component.
+            code = ErrorCode.COMPONENT_COMMAND_FAILED
+            state = "is outdated, unreachable or failed (see the server log)"
         raise_tool_error(
             create_error_response(
-                ErrorCode.COMPONENT_NOT_INSTALLED,
+                code,
                 "catalog=True runs Home Assistant's own integration search "
-                "through the ha_mcp_tools custom component, which is missing, "
-                "outdated or failed.",
+                f"through the ha_mcp_tools custom component, which {state}.",
             )
         )
     if not reply["ok"]:
