@@ -528,11 +528,20 @@ class TestSystemTools:
     @pytest.mark.component_topology
     @pytest.mark.asyncio
     @pytest.mark.parametrize("include", ["zha_network", "repairs,zha_network_full"])
-    async def test_get_system_health_with_zha_network(self, mcp_client, include):
-        """On the radio-less test HA, only the ZHA section reports the absence."""
+    async def test_zha_health_without_zha_returns_no_devices_and_the_reason(
+        self, mcp_client, include
+    ):
+        """A home without ZHA gets no devices and the reason, beside other sections.
+
+        The component answers from its entry check before ZHA's device command,
+        so Core's refusal of that command reaches the section only without it.
+        """
         async with MCPAssertions(mcp_client) as mcp:
             listing = await mcp.call_tool_success(
                 "ha_manage_radio", {"radio": "zigbee"}
+            )
+            refusal = await mcp.call_tool_failure(
+                "ha_manage_radio", {"radio": "zigbee", "command": "zha/devices"}
             )
             data = await mcp.call_tool_success(
                 "ha_get_system_health", {"include": include}
@@ -545,11 +554,8 @@ class TestSystemTools:
         zha = data["zha_network"]
         assert (zha["devices"], zha["count"], zha["total_count"]) == ([], 0, 0)
         assert zha["error"]
-        if component_surface_available():
-            assert zha["error"] == "No enabled ZHA config entry found"
-        else:
-            # The existing direct read still reports the device command's refusal.
-            assert zha["error"] != "No enabled ZHA config entry found"
+        core_refusal = extract_error_message(refusal)
+        assert (core_refusal in zha["error"]) is not component_surface_available()
 
     @pytest.mark.asyncio
     async def test_get_system_health_with_zwave_network(self, mcp_client):
