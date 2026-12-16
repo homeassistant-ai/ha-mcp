@@ -10,20 +10,24 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import os
 import subprocess
 import types
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from homeassistant.components import auth, websocket_api
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from websockets.exceptions import InvalidMessage
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from tests.src import haos_runtime
 from tests.src.e2e import _conftest_topology as topology
+from tests.src.unit._hassio_core import supervisor_ok
 from tests.src.unit._supervisor_core import (
     core_restart_jobs,
     load_supervisor_api,
@@ -217,22 +221,16 @@ def test_an_embedded_run_follows_the_documented_ref_after_boot(
     assert switches == [(_START, _NEXT), (_NEXT, _LATER)]
 
 
-async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
+@pytest.fixture
+async def haos_holder(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
-    aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The webhook can be healthy before Supervisor admits another restart."""
+) -> tuple[Any, Any]:
+    """Authenticate the dev holder against Core before switching builds."""
     holder: Any = _load_dev_env_holder(monkeypatch)
     websocket_api.async_register_command(
         hass, auth.websocket_create_long_lived_access_token
-    )
-    await load_supervisor_api(
-        hass,
-        aioclient_mock,
-        monkeypatch,
-        {("get", "/jobs/info"): core_restart_jobs(done=False)},
     )
     inst = await asyncio.to_thread(
         holder.Instance,
@@ -241,6 +239,23 @@ async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
             "base_url": core_client.base_url,
             "token": core_client.token,
         },
+    )
+    return holder, inst
+
+
+async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
+    hass: HomeAssistant,
+    haos_holder: tuple[Any, Any],
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The webhook can be healthy before Supervisor admits another restart."""
+    _, inst = haos_holder
+    await load_supervisor_api(
+        hass,
+        aioclient_mock,
+        monkeypatch,
+        {("get", "/jobs/info"): core_restart_jobs(done=False)},
     )
     clock = [0.0]
 
@@ -259,6 +274,36 @@ async def test_a_busy_haos_restart_keeps_the_installed_component_intact(
     with pytest.raises(RuntimeError, match="home_assistant_core_restart"):
         await asyncio.to_thread(inst.update_component)
     assert supervisor_requests(aioclient_mock) == [("get", "/jobs/info")]
+
+
+async def test_haos_recovers_the_component_when_core_cannot_answer(
+    haos_holder: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreachable Core must not prevent restoring the working files."""
+    holder, inst = haos_holder
+    monkeypatch.setattr(
+        "haos_runtime._connect_home_assistant_ws",
+        Mock(side_effect=InvalidMessage("did not receive a valid HTTP response")),
+    )
+    events: list[str] = []
+    finished = iter([False, True])
+
+    def host(command: str, *, timeout: float) -> str:
+        if command == "ha jobs info --raw-json":
+            done = next(finished)
+            events.append("idle" if done else "busy")
+            return json.dumps(supervisor_ok(core_restart_jobs(done=done, nested=True)))
+        assert command == "ha core restart"
+        events.append("restart")
+        return ""
+
+    monkeypatch.setattr(holder, "haos_shell", host)
+    monkeypatch.setattr(inst, "replace_component", lambda: events.append("restore"))
+    monkeypatch.setattr(inst, "wait_server", lambda: events.append("webhook"))
+
+    await asyncio.to_thread(inst.update_component)
+
+    assert events == ["busy", "idle", "restore", "restart", "webhook"]
 
 
 @pytest.mark.parametrize(
