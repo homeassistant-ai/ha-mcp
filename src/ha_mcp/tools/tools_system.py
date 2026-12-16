@@ -27,7 +27,6 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
 from .component_api import (
     component_failed,
     component_supports,
@@ -44,7 +43,6 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
-from .no_component import no_component_only
 from .system_health_entries import add_config_entry_health, add_config_flows
 from .system_health_sections import (
     ZHA_FULL_LIMIT,
@@ -59,7 +57,7 @@ from .system_health_sections import (
     read_matter_network,
     read_supervisor,
     read_system_health,
-    read_zha_network,
+    read_zha_health,
     reraise_if_fatal,
     stub_ws_unavailable,
     warn_unknown_includes,
@@ -721,7 +719,9 @@ class SystemTools:
                 )
             )
         if want_zha:
-            sections.append(("zha_network", self._zha_health(ws_client, full=zha_full)))
+            sections.append(
+                ("zha_network", read_zha_health(self._client, ws_client, full=zha_full))
+            )
         if want_zwave:
             sections.append(
                 (
@@ -986,67 +986,6 @@ class SystemTools:
             logger.warning("Failed to fetch repairs: %s", e)
             repairs["error"] = f"Repairs data not available: {e}"
         return repairs
-
-    async def _zha_health(self, ws_client: Any, *, full: bool) -> dict[str, Any]:
-        section = await read_zha_network(self._client, ws_client, full=full)
-        if section is not None:
-            return section
-        section = await self._fetch_zha_network(ws_client, full=full)
-        section["_warnings"] = [
-            component_unusable_warning(
-                await get_component_caps(self._client),
-                "ZHA devices are read without checking that ZHA's config entry "
-                "is enabled and loaded",
-            )
-        ]
-        return section
-
-    @staticmethod
-    @no_component_only
-    async def _fetch_zha_network(ws_client: Any, *, full: bool) -> dict[str, Any]:
-        """Fetch ZHA Zigbee network device data."""
-        ZHA_SUMMARY_LIMIT = 50
-        ZHA_FULL_LIMIT = 25
-        zha_network: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
-        try:
-            zha_result = await ws_client.send_command("zha/devices")
-            if zha_result.get("success"):
-                raw_devices = zha_result.get("result", [])
-                total = len(raw_devices)
-                device_limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
-                truncated = total > device_limit
-                capped_devices = raw_devices[:device_limit]
-                if full:
-                    zha_devices = capped_devices
-                else:
-                    zha_devices = [
-                        {
-                            "ieee": d.get("ieee"),
-                            "name": d.get("user_given_name") or d.get("name"),
-                            "manufacturer": d.get("manufacturer"),
-                            "model": d.get("model"),
-                            "lqi": d.get("lqi"),
-                            "rssi": d.get("rssi"),
-                            "available": d.get("available"),
-                        }
-                        for d in capped_devices
-                    ]
-                zha_network = {
-                    "devices": zha_devices,
-                    "count": len(zha_devices),
-                    "total_count": total,
-                }
-                if truncated:
-                    zha_network["truncated"] = True
-                    zha_network["hint"] = (
-                        f"Showing {device_limit} of {total} devices. "
-                        "Use ha_get_device(integration='zha') for full device list."
-                    )
-        except Exception as e:  # noqa: BLE001
-            reraise_if_fatal(e)
-            logger.warning("Failed to fetch ZHA network data: %s", e)
-            zha_network["error"] = f"ZHA integration not available or error: {e}"
-        return zha_network
 
     @staticmethod
     async def _fetch_zwave_network(

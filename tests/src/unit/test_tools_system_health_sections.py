@@ -70,13 +70,11 @@ async def _set_up_zha(hass: HomeAssistant, extra_devices: int = 0) -> None:
     await _set_up_config(hass)
     network = zigbee_network()
     for n in range(extra_devices):
-        device = network.add_device(
+        extra = network.add_device(
             ieee=zigpy.types.EUI64(n.to_bytes(8, "little")),
             nwk=zigpy.types.NWK(0x1000 + n),
         )
-        device.node_desc = zdo_t.NodeDescriptor(
-            logical_type=zdo_t.LogicalType.EndDevice
-        )
+        extra.node_desc = zdo_t.NodeDescriptor(logical_type=zdo_t.LogicalType.EndDevice)
     # Without a packet timestamp, ZHA renders the time of each read as last_seen.
     for device in network.devices.values():
         device.last_seen = ZHA_PACKET_TIME.timestamp()
