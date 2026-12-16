@@ -12,7 +12,6 @@ binds ``server`` into request-only wrappers.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from typing import TYPE_CHECKING, Any
@@ -21,9 +20,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .._version import is_running_in_addon
-from ..config import get_global_settings, reset_global_settings
+from ..config import load_settings, reset_global_settings
 from ..errors import ErrorCode, create_error_response
-from . import _persistence, _supervisor
+from . import _supervisor
+from ._handlers_server import write_settings_overrides
 
 if TYPE_CHECKING:
     from ..server import HomeAssistantSmartMCPServer
@@ -80,7 +80,7 @@ def _advanced_field_row(
     overrides: dict[str, Any],
     live_options: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build one ``_get_advanced_settings`` field row (value + origin + bounds)."""
+    """Build one ``advanced_settings_payload`` field row (value + origin + bounds)."""
     from ..config import (
         _ADVANCED_SETTINGS_CHOICES,
         _ADVANCED_SETTINGS_SENTINELS,
@@ -126,26 +126,28 @@ def _advanced_field_row(
     return row
 
 
-async def _get_advanced_settings(
-    server: HomeAssistantSmartMCPServer | None, _: Request
-) -> JSONResponse:
+async def advanced_settings_payload(
+    server: HomeAssistantSmartMCPServer | None,
+) -> dict[str, Any]:
     """Return advanced (non-feature-flag, non-backup) settings + per-field
     origin + editable flag.
 
-    Mirrors ``_get_feature_flags`` / ``_get_backup_config`` but for the
+    The settings page's answer, which the developer tool returns as well.
+    Mirrors ``feature_flags_payload`` / ``_get_backup_config`` but for the
     ``ADVANCED_SETTINGS_FIELDS`` registry. Most advanced fields write to
     ``feature_flags.json`` via the shared override file in either deployment
     mode. ``ADDON_SYNCED_ADVANCED_FIELDS`` (the advanced fields that are
     also app options) are an exception: in addon mode
     they have ``origin="addon"`` (editable) and saves route through Supervisor
-    so the add-on Configuration tab and the web UI share state.
+    so the add-on Configuration tab and the web UI share state. ``warnings`` is
+    there only when the app's saved options could not be read.
     """
     from ha_mcp.settings_ui import is_http_settings_mounted
 
     from ..config import ADVANCED_SETTINGS_FIELDS, _read_feature_flag_override_file
 
-    settings = get_global_settings()
-    # Read the override file ONCE for this GET — origin lookup is called per
+    settings = load_settings()
+    # Read the override file ONCE for the origins — their lookup is called per
     # field, and re-reading the file 17+ times would produce duplicate
     # WARNINGs on a corrupt file (one per field).
     overrides = _read_feature_flag_override_file()
@@ -153,7 +155,7 @@ async def _get_advanced_settings(
     # (origin "addon") live in /data/options.json, so the boot-env value goes
     # stale after a config edit without a restart. Surface the latest SAVED
     # options value for those.
-    live_options = await _supervisor._live_addon_options(server)
+    live_options, warnings = await _supervisor._live_addon_options(server)
     fields = [
         _advanced_field_row(
             fname,
@@ -172,13 +174,12 @@ async def _get_advanced_settings(
     # is_stdio: the sidecar-port field only applies when this settings page
     # is served by the stdio settings-UI sidecar. In HTTP/OAuth/addon
     # deployments there is no sidecar, so the UI greys the section.
-    return JSONResponse(
-        {
-            "fields": fields,
-            "is_addon": is_running_in_addon(),
-            "is_stdio": not is_http_settings_mounted(),
-        }
-    )
+    return {
+        "fields": fields,
+        "is_addon": is_running_in_addon(),
+        "is_stdio": not is_http_settings_mounted(),
+        **({"warnings": warnings} if warnings else {}),
+    }
 
 
 def _bad_advanced_type(fname: str, ftype: type, raw: Any) -> JSONResponse:
@@ -487,82 +488,10 @@ async def _save_advanced_addon(
     )
 
 
-async def _write_advanced_overrides_file(
-    new_overrides: dict[str, Any],
-) -> JSONResponse | None:
-    """File route: RMW-merge advanced overrides into the shared override
-    file under lock. Returns an error ``JSONResponse`` or ``None``.
-
-    Uses the same ``feature_flags.json`` the feature-flag saves use, so a
-    single file holds both advanced + feature-flag overrides.
-    """
-    from ..config import _FEATURE_FLAG_OVERRIDE_FILENAME
-    from ..utils.config_write_lock import config_write_guard
-    from ..utils.data_paths import get_data_dir
-
-    path = get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME
-    async with config_write_guard():
-        existing: dict[str, Any] = {}
-        try:
-            existing_raw = path.read_text()
-        except FileNotFoundError:
-            existing_raw = None
-        except OSError as exc:
-            logger.warning("Cannot read %s", path, exc_info=True)
-            return JSONResponse(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    f"Could not read existing override file "
-                    f"({type(exc).__name__}: {exc}); refusing to "
-                    "overwrite to preserve prior toggles.",
-                ),
-                status_code=500,
-            )
-        if existing_raw is not None:
-            try:
-                parsed = json.loads(existing_raw)
-            except json.JSONDecodeError as exc:
-                logger.warning("Existing %s is corrupt: %s", path, exc, exc_info=True)
-                return JSONResponse(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"Existing override file at {path} is not "
-                        f"valid JSON ({exc}); refusing to overwrite. "
-                        "Inspect or delete the file manually and retry.",
-                    ),
-                    status_code=409,
-                )
-            if isinstance(parsed, dict):
-                existing = parsed
-        existing.update(new_overrides)
-
-        try:
-            _persistence._atomic_write_json(path, existing)
-        except OSError as exc:
-            logger.warning("Could not write %s", path, exc_info=True)
-            return JSONResponse(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    f"Could not persist advanced settings: {exc}",
-                ),
-                status_code=500,
-            )
-    return None
-
-
 async def _save_advanced_settings(
     server: HomeAssistantSmartMCPServer | None, request: Request
 ) -> JSONResponse:
-    """Persist UI-edited advanced settings.
-
-    Addon-synced fields (``ADDON_SYNCED_ADVANCED_FIELDS``) in add-on mode
-    route through Supervisor; everything else
-    atomically merges into the shared ``feature_flags.json`` override file.
-    Either sink responds with ``restart_required=True`` (most advanced fields
-    gate one-time startup paths).
-    """
-    from ..config import ADVANCED_SETTINGS_FIELDS
-
+    """Parse the settings page's save for ``apply_advanced_settings``."""
     try:
         body = await request.json()
     except ValueError, TypeError:
@@ -580,6 +509,24 @@ async def _save_advanced_settings(
             ),
             status_code=400,
         )
+    return await apply_advanced_settings(server, body)
+
+
+async def apply_advanced_settings(
+    server: HomeAssistantSmartMCPServer | None, body: dict[str, Any]
+) -> JSONResponse:
+    """Check and persist advanced settings.
+
+    Shared by the settings page and the developer tool, so both refuse the
+    same values.
+
+    Addon-synced fields (``ADDON_SYNCED_ADVANCED_FIELDS``) in add-on mode
+    route through Supervisor; everything else
+    atomically merges into the shared ``feature_flags.json`` override file.
+    Either sink responds with ``restart_required=True`` (most advanced fields
+    gate one-time startup paths).
+    """
+    from ..config import ADVANCED_SETTINGS_FIELDS
 
     registry = {f: (e, t, s, ed) for f, e, t, s, ed in ADVANCED_SETTINGS_FIELDS}
     addon_mode = is_running_in_addon()
@@ -597,7 +544,7 @@ async def _save_advanced_settings(
     if addon_writes_present:
         return await _save_advanced_addon(server, new_overrides, addon_mode)
 
-    write_err = await _write_advanced_overrides_file(new_overrides)
+    write_err = await write_settings_overrides(new_overrides)
     if write_err is not None:
         return write_err
 
@@ -617,8 +564,8 @@ def build_advanced_handlers(
 ) -> dict[str, Any]:
     """Construct the advanced-settings route handlers."""
 
-    async def get_advanced_settings(request: Request) -> JSONResponse:
-        return await _get_advanced_settings(server, request)
+    async def get_advanced_settings(_: Request) -> JSONResponse:
+        return JSONResponse(await advanced_settings_payload(server))
 
     async def save_advanced_settings(request: Request) -> JSONResponse:
         return await _save_advanced_settings(server, request)

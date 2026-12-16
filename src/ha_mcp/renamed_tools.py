@@ -3,8 +3,9 @@
 Home Assistant 2026.2 renamed add-ons to apps, and this server's two add-on
 tools moved with it. Issue #2329 then folded the two blueprint tools into one
 ``ha_manage_blueprints``, and #2632 folded ``ha_get_entity_exposure`` into
-``ha_get_entity``. None breaks a call by name — clients resolve by name at
-runtime, and ``RenamedToolAliasMiddleware`` keeps the old name callable for
+``ha_get_entity`` and the two developer tools into
+``ha_dev_manage_mcp_server``. None breaks a call by name — clients resolve by
+name at runtime, and ``RenamedToolAliasMiddleware`` keeps the old name callable for
 one that has not re-listed yet. A call on the old exposure name gets
 ``ha_get_entity``'s reply, where a registered entity's exposure is in its
 ``entity_entry.options``.
@@ -18,6 +19,10 @@ which for a disabled write tool means silently re-enabling it.
 A consolidation adds two wrinkles a plain rename does not have. Two retired
 names can now carry different stored states for one current tool, so the
 readers pick the more restrictive one (``rename_retired_keys``'s ``prefer``).
+A permission must not grow with the fold either: an allow-list rule of a tool
+in ``RETIRED_ACTIONS`` (the blueprint and developer tools) covers only the
+actions that tool had, and an LLM API opt-in holds only when every folded name
+has it. A rule for ``ha_get_entity_exposure`` moves to ``ha_get_entity`` as it is.
 And a call on a retired name carries the old signature, which
 ``adapt_retired_arguments`` maps onto the current tool's: the blueprint
 tools' missing ``action``, the exposure tool's ``assistant``. Where the
@@ -50,6 +55,30 @@ RENAMED_TOOLS: dict[str, str] = {
     # State stored for the old tool follows it unless ha_get_entity has its
     # own, so a disabled ha_get_entity_exposure disables ha_get_entity.
     "ha_get_entity_exposure": "ha_get_entity",
+    # #2632: folded under a new name, so that state stored for either half
+    # stays distinguishable from state set for the merged tool.
+    "ha_dev_manage_server": "ha_dev_manage_mcp_server",
+    "ha_dev_manage_settings": "ha_dev_manage_mcp_server",
+}
+
+# Retired name -> the actions of the current tool that the retired one offered.
+RETIRED_ACTIONS: dict[str, tuple[str, ...]] = {
+    "ha_get_blueprint": ("list", "get"),
+    "ha_import_blueprint": ("import",),
+    "ha_dev_manage_server": ("info", "restart", "list_pending", "approve", "deny"),
+    "ha_dev_manage_settings": (
+        "list",
+        "set",
+        "reset",
+        "list_tools",
+        "set_tool",
+        "get_policy",
+        "set_policy",
+        "get_backup_config",
+        "set_backup_config",
+        "export_settings",
+        "import_settings",
+    ),
 }
 
 # Current tool name -> retired parameter name -> the name that serves it today.
@@ -77,6 +106,16 @@ def current_tool_name(name: str) -> str:
     return RENAMED_TOOLS.get(name, name)
 
 
+def granted_to_every_folded_name(states: Mapping[str, Any], name: str) -> bool:
+    """Whether all names folded into ``name``'s current tool are ``True``."""
+    current = current_tool_name(name)
+    return all(
+        states.get(retired) is True
+        for retired, target in RENAMED_TOOLS.items()
+        if target == current
+    )
+
+
 def rename_retired_keys[T](
     states: Mapping[str, T], *, prefer: Callable[[T, T], T] | None = None
 ) -> dict[str, T]:
@@ -90,7 +129,7 @@ def rename_retired_keys[T](
     restrictive choice for their value type (a disabled tool must not come
     back enabled because its sibling was merely pinned). Without ``prefer``
     the later key in iteration order wins, which is only acceptable for
-    mappings that cannot collide.
+    mappings that cannot disagree.
     """
     renamed: dict[str, T] = {}
     for name, value in states.items():

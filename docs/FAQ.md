@@ -1053,10 +1053,10 @@ because its fixed examples can name such an entity_id. One of the checker's
 warnings, on the order of keys in a `variables` block, also repeats key names
 from the config it checks: when the tool builds that config from what is stored
 (`python_transform`, `take_control_of_blueprint`), a key can name a hidden
-entity_id, and that warning returns it unscanned. The developer-mode `ha_dev_*` tools are
-exempt too: developer mode is a development and testing override that can
-change settings and replace the running server, and it may bypass entity
-visibility, so a stored security-policy rule naming a hidden entity_id is
+entity_id, and that warning returns it unscanned. The developer-mode tool
+`ha_dev_manage_mcp_server` is exempt too: developer mode is a development and
+testing override that can change settings and restart the server, and it may
+bypass entity visibility, so a stored security-policy rule naming a hidden entity_id is
 returned as written.
 
 Another surface is deliberately **exempt by default**: `ha_report_issue`.
@@ -1234,7 +1234,7 @@ component requires an administrator's token, so it is not affected.
 
 Approving happens in the Tool Security Policies tab by default. Answering
 from an automation is possible too, behind a switch and a PIN; see the next
-question. (`ha_dev_manage_server` can also decide a pending request, but only
+question. (`ha_dev_manage_mcp_server` can also decide a pending request, but only
 where two separate settings are both on: developer mode, and
 `dev_tools_security_policy_access`. That is a testing tool and it says so.)
 

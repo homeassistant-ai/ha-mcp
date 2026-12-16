@@ -166,14 +166,14 @@ function renderAdvancedSection(containerId, fields) {
       const fname = input.dataset.advField;
       const f = _advancedFields.find(x => x.field === fname);
       if (!f) return;
-      // Dev mode arms tools that can rewrite server settings and swap
-      // the running server version — confirm before enabling, matching
-      // the stopSidecar / restart danger-action convention.
+      // Dev mode arms a tool that can rewrite server settings and
+      // restart the server — confirm before enabling, matching the
+      // stopSidecar / restart danger-action convention.
       if (fname === 'enable_dev_mode' && input.checked && !confirm(
         t(
           'advanced.enable_dev_mode.confirm',
           {},
-          '⚠ Enable developer mode?\n\nAfter the next restart, hidden developer tools are exposed to connected AI agents. They can change server settings and replace the running server version. Only enable this for development and testing.'
+          '⚠ Enable developer mode?\n\nAfter restart, a hidden developer tool will be exposed to connected AI agents. It can change server settings and restart the server. Enable only for development and testing.'
         )
       )) {
         input.checked = false;
@@ -187,7 +187,7 @@ function renderAdvancedSection(containerId, fields) {
         t(
           'advanced.dev_tools_security_policy_access.confirm',
           {},
-          '⚠ Let developer tools change security policies?\n\nWhile developer mode is on, connected AI agents will be able to rewrite tool security policies, add or remove per-tool approval gates, and approve or deny pending approvals — including their own gated calls. Enable only while testing policies.'
+          '⚠ Let the developer tool change security policies?\n\nWhile developer mode is on, connected AI agents will be able to rewrite tool security policies, add or remove per-tool approval gates, and approve or deny pending approvals — including their own gated calls. Enable only while testing policies.'
         )
       )) {
         input.checked = false;

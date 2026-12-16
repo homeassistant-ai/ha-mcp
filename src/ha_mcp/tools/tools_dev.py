@@ -1,18 +1,26 @@
 """
-Developer-mode tools for managing the ha-mcp server itself.
+Developer-mode tool for managing the ha-mcp server itself.
 
-These tools are hidden behind the ``enable_dev_mode`` setting (the
+It is hidden behind the ``enable_dev_mode`` setting (the
 "Developer" section at the bottom of the web settings UI's Server
 Settings tab, or the ``HAMCP_ENABLE_DEV_MODE`` env var). When the flag
 is off — the default — ``register_dev_tools`` registers nothing, so the
-tools do not exist for MCP clients at all.
+tool does not exist for MCP clients at all.
 
-Feature Flag: Set HAMCP_ENABLE_DEV_MODE=true to enable these tools.
+The settings actions return what the settings page's own handlers return
+and save through them, so both show the same values and apply the same rules
+to them. What this module adds are the limits on an agent.
+
+Feature Flag: Set HAMCP_ENABLE_DEV_MODE=true to enable this tool.
 """
 
 import asyncio
+import contextlib
+import json
 import logging
 import sys
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -22,22 +30,42 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from .._version import is_embedded, is_running_in_addon
-from ..client.rest_client import (
-    HomeAssistantAPIError,
+from ..config import (
+    Settings,
+    get_global_settings,
+    load_settings,
+    reset_global_settings,
 )
 from ..errors import ErrorCode, create_error_response
-from ..policy.editing import PolicyCaller
+from ..policy.editing import PolicyCaller, get_policy, set_policy
+from ..policy.handlers import pending_rows
 from ..renamed_tools import current_tool_name
+from ..settings_ui._handlers_advanced import (
+    advanced_settings_payload,
+    apply_advanced_settings,
+)
+from ..settings_ui._handlers_server import (
+    apply_feature_flags,
+    feature_flags_payload,
+    saved_settings,
+    write_settings_overrides,
+)
+from ..settings_ui._handlers_tools import apply_tool_config, tools_payload
+from ..settings_ui._tools_meta import (
+    BPS_MANDATORY_TOOLS,
+    MANDATORY_TOOLS,
+    _get_tool_metadata,
+    tool_config_warnings,
+)
 from .coercion import JSON_STRING_COERCION
-from .component_server_entry import fetch_server_entry_via_component
-from .config_entry_flow import COMPONENT_DOMAIN
-from .config_entry_flow_form import MISSING
-from .config_entry_flow_introspect import abort_probe_flow
-from .dev_settings_files import REMOVE as _REMOVE
+from .component_api import component_problem, get_component_caps
+from .component_server_entry import component_server_entry
+from .dev_backup import apply_dev_backup_config, dev_backup_config_fields
+from .dev_parameters import SET_TOOL_CHANGES, refuse_unusable_input
 from .dev_settings_files import (
     export_settings_file,
     import_settings_file,
-    merge_feature_overrides,
+    settings_page_answer,
 )
 from .helpers import (
     exception_to_structured_error,
@@ -55,8 +83,9 @@ logger = logging.getLogger(__name__)
 # section of the web settings UI (Server Settings tab, bottom).
 FEATURE_FLAG = "HAMCP_ENABLE_DEV_MODE"
 
-# Delay before a self-affecting action (embedded entry reload) fires, so this tool's JSON response flushes to the MCP client
-# before the serving thread is torn down. Mirrors
+# Delay before a self-affecting action (embedded entry reload) fires, so this
+# tool's JSON response flushes to the MCP client before the serving thread is
+# torn down. Mirrors
 # settings_ui._supervisor._SUPERVISOR_SELF_RESTART_FLUSH_DELAY_S, with more headroom
 # because the embedded response may traverse the HA ingress/webhook hop.
 SELF_ACTION_FLUSH_DELAY_S = 1.0
@@ -66,15 +95,11 @@ SELF_ACTION_FLUSH_DELAY_S = 1.0
 # Same pattern as settings_ui._supervisor._BACKGROUND_RESTART_TASKS.
 _BACKGROUND_TASKS: set[asyncio.Task[None]] = set()
 
-
-# Sentinel returned by the per-type ``_coerce_*_setting`` helpers when ``raw``
-# is not coercible to that type — the caller then raises the generic
-# type-mismatch error.
-_COERCE_MISS = object()
+_Handler = Callable[..., Awaitable[dict[str, Any]]]
 
 # How the shared policy-editing helpers spell this tool's own actions when
 # they build user-facing messages.
-_POLICY_CALLER = PolicyCaller("ha_dev_manage_settings", "get_policy", "set_policy")
+_POLICY_CALLER = PolicyCaller("ha_dev_manage_mcp_server", "get_policy", "set_policy")
 
 
 def is_dev_mode_enabled() -> bool:
@@ -86,8 +111,6 @@ def is_dev_mode_enabled() -> bool:
     False default, not attribute access: a settings object without
     this field must mean "dev mode off", never AttributeError.
     """
-    from ..config import get_global_settings
-
     return bool(getattr(get_global_settings(), "enable_dev_mode", False))
 
 
@@ -97,44 +120,16 @@ def _security_policy_access_enabled() -> bool:
     Deliberately NOT read through the ``get_global_settings()`` singleton:
     in stdio deployments the web settings UI runs in a detached sidecar
     process, so its POST resets only the sidecar's own cached settings —
-    this process would keep serving the stale value until restart. Reading
-    the env var, then the override file, fresh per call keeps the toggle
-    live in every deployment mode, in the same env-over-file ORDER the
-    settings loader applies. Coercion is per source: an env string is
-    parsed with pydantic's truthy set (matching what ``Settings`` would
-    have read from the same var), and a file value goes through the
-    loader's own ``_coerce_advanced_override_value`` — so the guard can
-    never disagree with what Settings and the web UI checkbox read from
-    the same file (a hand-edited ``"true"`` string, which the loader
-    rejects and renders as OFF, must fail closed here too). The read is a
-    tiny synchronous stat/parse; guard call sites take it inline, and the
-    ``_settings_rows`` caller already runs on a worker thread.
+    this process would keep serving the stale value until restart.
+    ``load_settings()`` is what the settings page and ``list`` show.
     """
-    import os
-
-    from ..config import (
-        _coerce_advanced_override_value,
-        _read_feature_flag_override_file,
-    )
-
-    env_raw = os.environ.get("HAMCP_DEV_SECURITY_POLICY_ACCESS")
-    if env_raw is not None:
-        return env_raw.strip().lower() in ("1", "true", "t", "yes", "y", "on")
-    # The override file is keyed by FIELD name (see
-    # _apply_one_advanced_override), not env-var name.
-    raw = _read_feature_flag_override_file().get("dev_tools_security_policy_access")
-    if raw is None:
-        return False
-    ok, coerced = _coerce_advanced_override_value(
-        "dev_tools_security_policy_access", bool, raw
-    )
-    return bool(coerced) if ok else False
+    return load_settings().dev_tools_security_policy_access
 
 
 def _apply_policy_guard_row_locks(fname: str, row: dict[str, Any]) -> None:
-    """Reflect the policy-access write guards in the ``list`` matrix rows.
+    """Reflect the policy-access write guards in a ``list`` row.
 
-    Without this, agents reading the matrix to choose writable settings
+    Without this, agents reading the list to choose writable settings
     see ``editable: true`` on rows whose set/reset the guards refuse:
     ``enable_tool_security_policies`` while access is off, and
     ``dev_tools_security_policy_access`` plus
@@ -143,19 +138,12 @@ def _apply_policy_guard_row_locks(fname: str, row: dict[str, Any]) -> None:
     A row that is ALREADY non-editable (env-pinned) keeps its plain env
     story: the pin refuses the write before these guards would, and
     stamping a policy reason there would misdirect the fix toward the
-    wrong lock. The toggle's displayed value is also re-read fresh so a
-    sidecar-process edit shows here without a restart, matching what the
-    guard enforces.
+    wrong lock.
     """
     if fname == "enable_tool_security_policies":
         if row["editable"] and not _security_policy_access_enabled():
             row["editable"] = False
             row["locked_reason"] = "policy_access_required"
-    elif fname == "dev_tools_security_policy_access":
-        if row["editable"]:
-            row["editable"] = False
-            row["locked_reason"] = "web_ui_or_env_only"
-        row["value"] = _security_policy_access_enabled()
     elif fname in _HUMAN_ONLY_SETTINGS:
         if row["editable"]:
             row["editable"] = False
@@ -245,119 +233,6 @@ def _spawn_background(coro: Any) -> None:
     task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 
-def _field_prefill(item: dict[str, Any]) -> Any:
-    """Return a serialized options-flow field's current value.
-
-    Reads ``description.suggested_value`` first: a persisted option is
-    serialized there (as ``add_suggested_values_to_schema`` does; this component
-    sets it directly on the ``vol.Optional`` marker), and the clearable text
-    fields carry their value there rather than as a schema ``default`` (a
-    ``default`` equal to the value would make the field impossible to clear).
-    Falls back to ``default`` then ``value`` for the dropdown/toggle fields.
-    Mirrors ``integration_schema.options_from_form_flow``.
-    """
-    description = item.get("description")
-    if isinstance(description, dict) and description.get("suggested_value") is not None:
-        return description["suggested_value"]
-    return item.get("default", item.get("value"))
-
-
-def _fields_from_flow_schema(flow: dict[str, Any]) -> dict[str, Any]:
-    """Map an options-flow's ``data_schema`` field names to their current values.
-
-    Shared by ``_open_server_entry_flow`` (the component-identified entry)
-    and ``find_server_config_entry``'s legacy per-candidate probe — both open
-    a flow and need the same ``{field_name: current_value}`` shape, via
-    ``_field_prefill``.
-    """
-    schema = flow.get("data_schema") or []
-    return {
-        str(item["name"]): _field_prefill(item)
-        for item in schema
-        if isinstance(item, dict) and item.get("name")
-    }
-
-
-async def _open_server_entry_flow(
-    client: Any, entry_id: str
-) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
-    """Read the configured values from the server entry options form."""
-    try:
-        flow = await client.start_options_flow(entry_id)
-    except HomeAssistantAPIError as exc:
-        # The component-identified entry couldn't open its flow (e.g. a race
-        # where the entry vanished between the two calls) — the caller falls
-        # back to the legacy per-candidate probe rather than treating this as
-        # authoritative "no server entry".
-        logger.debug("Options-flow open failed for %s: %s", entry_id, exc)
-        return None
-    return str(entry_id), flow, _fields_from_flow_schema(flow)
-
-
-async def find_server_config_entry(
-    client: Any, via_component: Any = MISSING
-) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
-    """Find the server entry and open its options. Callers must close the flow.
-
-    Returns ``(entry_id, flow, fields)``, or None when no server entry exists.
-    The component names its entry; without that answer every ``ha_mcp_tools``
-    entry's options flow is probed.
-    """
-    if via_component is MISSING:
-        via_component = await fetch_server_entry_via_component(client)
-    if isinstance(via_component, dict):
-        entry_id = via_component.get("entry_id")
-        if entry_id is None:
-            # Authoritative: the component confirmed no server entry exists.
-            return None
-        found = await _open_server_entry_flow(client, str(entry_id))
-        if found is not None:
-            return found
-        # Fall through to the legacy probe below as a defensive retry.
-
-    response = await client.send_websocket_message(
-        {"type": "config_entries/get", "domain": COMPONENT_DOMAIN}
-    )
-    if not response.get("success"):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"config_entries/get failed: {response.get('error')}",
-                suggestions=["Check the Home Assistant WebSocket connection"],
-            )
-        )
-    result = response.get("result", [])
-    entries = result if isinstance(result, list) else []
-    for entry in entries:
-        entry_id = entry.get("entry_id")
-        if not entry_id:
-            continue
-        try:
-            flow = await client.start_options_flow(entry_id)
-        except HomeAssistantAPIError as exc:
-            # This entry's flow can't open (e.g. an entry type without an
-            # options flow) — skip it and keep probing. Connection/auth
-            # errors deliberately propagate: swallowing them here would
-            # make a broken connection indistinguishable from "no server
-            # entry exists" and steer the caller toward reinstalling a
-            # component that is already running.
-            logger.debug("Options-flow probe failed for %s: %s", entry_id, exc)
-            continue
-        fields = _fields_from_flow_schema(flow)
-        # Only the server entry's options carry a port; the tools entry has none.
-        if flow.get("type") == "form" and "server_port" in fields:
-            return str(entry_id), flow, fields
-        # Not the server entry — close the probe flow if one opened.
-        await abort_options_flow_quietly(client, flow)
-    return None
-
-
-async def abort_options_flow_quietly(client: Any, flow: dict[str, Any]) -> None:
-    """Abort an open options flow, ignoring failures."""
-    if flow_id := flow.get("flow_id"):
-        await abort_probe_flow(client.abort_options_flow, flow_id, quiet=True)
-
-
 def schedule_deferred_entry_reload(client: Any, entry_id: str) -> None:
     """Reload a config entry after the response-flush delay, fire-and-forget.
 
@@ -366,12 +241,11 @@ def schedule_deferred_entry_reload(client: Any, entry_id: str) -> None:
     response has flushed. Failures can only be logged — there is no caller
     left to answer.
 
-    Uses the ``homeassistant.reload_config_entry`` service, NOT
-    ``POST /config/config_entries/entry/{id}/reload``: only the services
-    handler shields the call. HA runs aiohttp with
-    ``handler_cancellation=True``, and the reload kills the client sending
-    this request, so on the unshielded route it cancelled itself mid-unload
-    and stranded the entry in ``UNLOAD_IN_PROGRESS`` until HA restarted.
+    Uses the ``homeassistant.reload_config_entry`` service, whose handler
+    shields the call: HA runs aiohttp with ``handler_cancellation=True``, and
+    the reload kills the client sending this request. On older Cores the
+    config entry's own reload route cancelled itself mid-unload instead and
+    stranded the entry in ``UNLOAD_IN_PROGRESS`` until HA restarted.
     """
 
     async def _reload() -> None:
@@ -399,213 +273,42 @@ def schedule_deferred_entry_reload(client: Any, entry_id: str) -> None:
     _spawn_background(_reload())
 
 
+def _under_data(answer: dict[str, Any]) -> dict[str, Any]:
+    """``ha_manage_backup``'s transfer answer in this tool's result shape."""
+    return {
+        "success": True,
+        "data": {key: value for key, value in answer.items() if key != "success"},
+    }
+
+
 class DevTools:
-    """Developer-mode tools for server introspection, update, and settings."""
+    """The developer-mode tool for server introspection and settings."""
 
     def __init__(self, client: Any, server: Any | None = None) -> None:
         self._client = client
-        # The live server object. The registry always passes it, so it is
-        # present in every real deployment that registers these dev tools;
-        # ``None`` is only a defensive fallback (no real path constructs
-        # DevTools without a server). Used for the approval queue and the
-        # unfiltered tool registry the Tools/Policies actions drive.
+        # ``None`` only as a fallback: the registry always passes the server.
         self._server = server
 
-    # ----- settings management helpers -----
-
-    @staticmethod
-    def _advanced_origin(fname: str, env_name: str, overrides: dict[str, Any]) -> str:
-        """Origin for an ADVANCED_SETTINGS_FIELDS entry.
-
-        Mirrors the settings UI's ``_origin_for_advanced_field``:
-        addon-synced fields report ``addon`` in add-on mode (writes
-        route through Supervisor); an explicitly-set env var wins
-        (``env``, locked); a value in the override file is ``file``;
-        otherwise ``default``.
-        """
-        import os
-
-        from ..config import ADDON_SYNCED_ADVANCED_FIELDS
-
-        if is_running_in_addon() and fname in ADDON_SYNCED_ADVANCED_FIELDS:
-            return "addon"
-        if os.environ.get(env_name) is not None:
-            return "env"
-        if fname in overrides:
-            return "file"
-        return "default"
-
-    def _settings_rows(self) -> list[dict[str, Any]]:
-        """Build the full settings matrix from both registries."""
-        from ..config import (
-            _ADVANCED_SETTINGS_CHOICES,
-            _ADVANCED_SETTINGS_SENTINELS,
-            _FEATURE_FLAG_INT_BOUNDS,
-            ADVANCED_SETTINGS_BOUNDS,
-            ADVANCED_SETTINGS_FIELDS,
-            OAUTH_MODE_TOKEN,
-            _read_feature_flag_override_file,
-            get_feature_flag_origin,
-            get_global_settings,
-            offered_feature_flags,
-        )
-
-        settings = get_global_settings()
-        overrides = _read_feature_flag_override_file()
-        rows: list[dict[str, Any]] = []
-        bounds: tuple[float, float] | None
-        for fname, env_name, ftype in offered_feature_flags():
-            origin = get_feature_flag_origin(env_name)
-            row: dict[str, Any] = {
-                "setting": fname,
-                "env_var": env_name,
-                "value": getattr(settings, fname),
-                "type": ftype.__name__,
-                "registry": "features",
-                "origin": origin,
-                "editable": origin in ("addon", "file", "default"),
-            }
-            bounds = _FEATURE_FLAG_INT_BOUNDS.get(fname)
-            if bounds is not None:
-                row["min"], row["max"] = bounds
-            _apply_policy_guard_row_locks(fname, row)
-            rows.append(row)
-        for (
-            fname,
-            env_name,
-            ftype,
-            section,
-            registry_editable,
-        ) in ADVANCED_SETTINGS_FIELDS:
-            origin = self._advanced_origin(fname, env_name, overrides)
-            value: Any = getattr(settings, fname, None)
-            # Never echo the real long-lived token; the OAuth-mode
-            # sentinel survives so deployment mode stays visible.
-            if fname == "homeassistant_token":
-                value = "*****" if value and value != OAUTH_MODE_TOKEN else value
-            row = {
-                "setting": fname,
-                "env_var": env_name,
-                "value": value,
-                "type": ftype.__name__,
-                "registry": "advanced",
-                "section": section,
-                "origin": origin,
-                "editable": registry_editable and origin != "env",
-            }
-            bounds = ADVANCED_SETTINGS_BOUNDS.get(fname)
-            if bounds is not None:
-                row["min"], row["max"] = bounds
-                sentinel = _ADVANCED_SETTINGS_SENTINELS.get(fname)
-                if sentinel is not None:
-                    row["off_value"] = sentinel
-            choices = _ADVANCED_SETTINGS_CHOICES.get(fname)
-            if choices is not None:
-                row["choices"] = list(choices)
-            _apply_policy_guard_row_locks(fname, row)
-            rows.append(row)
-        return rows
-
-    @staticmethod
-    def _coerce_setting_value(fname: str, raw: Any, ftype: type) -> Any:
-        """Coerce/validate ``raw`` against the registry field type.
-
-        Accepts the natural JSON type plus common MCP-client
-        stringifications ("true"/"false" for bools, numeric strings
-        for int/float). Raises ``ToolError`` on mismatch.
-        """
-        if ftype is bool:
-            coerced = DevTools._coerce_bool_setting(raw)
-        elif ftype is int:
-            coerced = DevTools._coerce_int_setting(raw)
-        elif ftype is float:
-            coerced = DevTools._coerce_float_setting(raw)
-        elif ftype is str:
-            coerced = DevTools._coerce_str_setting(fname, raw)
-        else:
-            coerced = _COERCE_MISS
-        if coerced is not _COERCE_MISS:
-            return coerced
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"{fname!r} must be of type {ftype.__name__}, got {type(raw).__name__}",
-                context={"setting": fname, "value": raw},
-            )
-        )
-        return None  # unreachable; explicit for CodeQL
-
-    @staticmethod
-    def _coerce_bool_setting(raw: Any) -> Any:
-        """Coerce ``raw`` to bool, or ``_COERCE_MISS`` if not coercible."""
-        if isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str) and raw.strip().lower() in ("true", "false"):
-            return raw.strip().lower() == "true"
-        return _COERCE_MISS
-
-    @staticmethod
-    def _coerce_int_setting(raw: Any) -> Any:
-        """Coerce ``raw`` to int, or ``_COERCE_MISS`` if not coercible."""
-        if isinstance(raw, bool):
-            pass  # bool is an int subclass; reject below
-        elif isinstance(raw, int):
-            return raw
-        elif isinstance(raw, str):
-            try:
-                return int(raw.strip())
-            except ValueError:
-                pass
-        return _COERCE_MISS
-
-    @staticmethod
-    def _coerce_float_setting(raw: Any) -> Any:
-        """Coerce ``raw`` to float, or ``_COERCE_MISS`` if not coercible."""
-        if isinstance(raw, bool):
-            pass
-        elif isinstance(raw, int | float):
-            return float(raw)
-        elif isinstance(raw, str):
-            try:
-                return float(raw.strip())
-            except ValueError:
-                pass
-        return _COERCE_MISS
-
-    @staticmethod
-    def _coerce_str_setting(fname: str, raw: Any) -> Any:
-        """Coerce ``raw`` to str, or ``_COERCE_MISS`` if not a string.
-
-        Raises ``ToolError`` when a string contains a null byte.
-        """
-        if isinstance(raw, str):
-            if "\x00" in raw:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"{fname!r} value contains a null byte",
-                    )
-                )
-            return raw
-        return _COERCE_MISS
-
-    # ----- server-entry helpers -----
-
     @tool(
-        name="ha_dev_manage_settings",
+        name="ha_dev_manage_mcp_server",
         tags={"Developer"},
         annotations=write_hints(
-            "Manage Server Settings (dev)",
+            "Manage MCP Server (dev)",
             destructive=True,
             idempotent=False,
             open_world=False,
         ),
     )
     @log_tool_usage
-    async def ha_dev_manage_settings(
+    async def ha_dev_manage_mcp_server(
         self,
         action: Annotated[
             Literal[
+                "info",
+                "restart",
+                "list_pending",
+                "approve",
+                "deny",
                 "list",
                 "set",
                 "reset",
@@ -620,7 +323,10 @@ class DevTools:
             ],
             Field(
                 description=(
-                    "Server-settings matrix: list / set / reset. Tools tab: "
+                    "info: deployment/version report; restart: restart this "
+                    "server. Tool calls blocked on a security-policy approval: "
+                    "list_pending / approve / deny. "
+                    "Server settings: list / set / reset. Tools tab: "
                     "list_tools / set_tool (enable-disable-pin, LLM-API, security "
                     "gate). Security policies: get_policy / set_policy. Auto-backup "
                     "config: get_backup_config / set_backup_config. The settings "
@@ -628,6 +334,13 @@ class DevTools:
                 )
             ),
         ],
+        token: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="Approval token (required for approve/deny)",
+            ),
+        ] = None,
         setting: Annotated[
             str | None,
             Field(default=None, description="Setting name (required for set/reset)"),
@@ -717,300 +430,260 @@ class DevTools:
             Field(
                 default=None,
                 description=(
-                    "import_settings: the settings_file from another server's "
+                    "import_settings: the data.settings_file from another server's "
                     "export_settings, or a settings page's downloaded JSON"
                 ),
             ),
         ] = None,
     ) -> dict[str, Any]:
-        """Manage ha-mcp server settings and the Tools/Policies/Backups surfaces (developer mode).
+        """Manage the running ha-mcp server and its settings (developer mode).
 
-        Drives everything the web settings UI can change: the Server
-        Settings matrix, the Tools tab, the Tool Security Policies editor,
-        and agent-editable backup config. Snapshot Actions and Backup Read
-        Only are human-only controls. Use ha_dev_manage_server for
-        the live approval queue and to restart.
+        When NOT to use: to restart Home Assistant use ha_restart; to
+        update Home Assistant Apps (add-ons) or Marketplace repositories use
+        ha_manage_app / ha_manage_hacs; for HA entity/automation
+        configuration use the ha_config_* tools.
 
-        When NOT to use: for HA entity/automation configuration use the
-        ha_config_* tools.
+        When to use: to read this server's deployment and version report,
+        restart it, decide tool calls waiting on a security-policy approval,
+        or change what its web settings page changes: the server settings,
+        the Tools tab, the tool security policies and the auto-backup
+        config. Only a person can change the settings that list and
+        get_backup_config show as not editable.
+
+        list and list_tools return the settings page's own data. In
+        list_tools, a tool missing from states is enabled, and one with
+        disabled_by exists only after that setting is on and the server has
+        restarted.
 
         export_settings / import_settings move tool states, security
         policies, entity visibility, feature, server and backup settings, and
         the File & YAML Tools permissions between HA-MCP installations; the
         HA-MCP Server entry's connection moves only through its sidebar panel.
 
-        Caveats: enable/disable/pin and most server settings take effect
-        only after a restart (ha_dev_manage_server action="restart");
-        LLM-API exposure, security gates, and policy edits apply live.
-        Env-pinned settings/tools are read-only until the env var is unset.
+        Restart interrupts this MCP connection in embedded and app
+        deployments (the reply arrives just before the server goes down) and
+        supports those two deployments only (standalone processes must be
+        restarted externally). Enable/disable/pin and most server settings
+        take effect only after a restart; LLM-API exposure, security gates,
+        and policy edits apply live. Env-pinned settings/tools are read-only
+        until the env var is unset.
+
         These actions can flip security-sensitive state — treat with the
         same care as editing the web UI. The policy-override surfaces
-        (set_policy, set_tool with gated=, and set/reset of
+        (approve/deny, set_policy, set_tool with gated=, and set/reset of
         enable_tool_security_policies) additionally require the
         'dev_tools_security_policy_access' setting, which is off by
         default; reads are always available. That setting itself is never
-        writable by these tools — change it in the web settings UI or via
+        writable by this tool — change it in the web settings UI or via
         HAMCP_DEV_SECURITY_POLICY_ACCESS.
 
         EXAMPLES:
-        ha_dev_manage_settings("list_tools")
-        ha_dev_manage_settings("set_tool", tool="ha_write_file", state="disabled")
-        ha_dev_manage_settings("set_tool", tool="ha_call_service", gated=True)
-        ha_dev_manage_settings("get_policy")
-        ha_dev_manage_settings("set_backup_config", backup={"enable_auto_backup": False})
-        ha_dev_manage_settings("export_settings")  # then, on the other server:
-        ha_dev_manage_settings("import_settings", settings_file=<its settings_file>)
+        ha_dev_manage_mcp_server("approve", token="abc123")
+        ha_dev_manage_mcp_server("set", setting="log_level", value="DEBUG")
+        ha_dev_manage_mcp_server("set_tool", tool="ha_write_file", state="disabled")
+        ha_dev_manage_mcp_server("set_tool", tool="ha_call_service", gated=True)
+        ha_dev_manage_mcp_server("set_backup_config", backup={"enable_auto_backup": False})
+        ha_dev_manage_mcp_server("export_settings")  # then, on the other server:
+        ha_dev_manage_mcp_server("import_settings", settings_file=<its data.settings_file>)
         """
+        given = {
+            "token": token,
+            "setting": setting,
+            "value": value,
+            "tool": tool,
+            "state": state,
+            "llm_api": llm_api,
+            "gated": gated,
+            "policy": policy,
+            "expected_version": expected_version,
+            "backup": backup,
+            "settings_file": settings_file,
+        }
+        server = self._server
+        # Each action's handler, the parameters it requires and the optional ones.
+        actions: dict[str, tuple[_Handler, tuple[str, ...], tuple[str, ...]]] = {
+            "info": (self._server_info, (), ()),
+            "restart": (self._restart_server, (), ()),
+            "list_pending": (self._list_pending, (), ()),
+            "approve": (partial(self._decide_approval, approve=True), ("token",), ()),
+            "deny": (partial(self._decide_approval, approve=False), ("token",), ()),
+            "list": (self._list_settings, (), ()),
+            "set": (self._set_setting, ("setting", "value"), ()),
+            "reset": (self._reset_setting, ("setting",), ()),
+            "list_tools": (self._list_tool_states, (), ()),
+            "set_tool": (self._apply_set_tool, ("tool",), SET_TOOL_CHANGES),
+            "get_policy": (partial(get_policy, server), (), ()),
+            "set_policy": (self._apply_set_policy, ("policy",), ("expected_version",)),
+            "get_backup_config": (self._get_backup_config, (), ()),
+            "set_backup_config": (
+                partial(apply_dev_backup_config, server),
+                ("backup",),
+                (),
+            ),
+            "export_settings": (self._export_settings, (), ()),
+            "import_settings": (self._import_settings, ("settings_file",), ()),
+        }
+        handler, required, optional = actions[action]
         try:
-            if action in ("list", "set", "reset"):
-                return await self._manage_server_setting(action, setting, value)
-            if action == "list_tools":
-                return await self._list_tool_states()
-            if action == "set_tool":
-                return await self._apply_set_tool(tool, state, llm_api, gated)
-            if action == "get_policy":
-                return await self._get_policy()
-            if action == "set_policy":
-                return await self._apply_set_policy(policy, expected_version)
-            if action == "get_backup_config":
-                return await self._get_backup_config()
-            if action in ("export_settings", "import_settings"):
-                return await self._transfer_settings(action, settings_file)
-            return await self._apply_set_backup_config(backup)
+            refuse_unusable_input(action, given, required, optional)
+            return await handler(**{n: given[n] for n in (*required, *optional)})
         except ToolError:
             raise
         except Exception as e:  # noqa: BLE001
             exception_to_structured_error(
                 e,
                 context={"action": action, "setting": setting, "tool": tool},
-                suggestions=["Check server logs for details"],
+                suggestions=["Check server and Home Assistant logs for details"],
             )
             return None  # unreachable; explicit for CodeQL
 
-    async def _transfer_settings(
-        self, action: str, settings_file: dict[str, Any] | None
-    ) -> dict[str, Any]:
-        if action == "export_settings":
-            return await export_settings_file(self._server)
-        return await import_settings_file(self._server, settings_file)
+    # ----- Server settings -----
 
-    async def _manage_server_setting(
-        self,
-        action: str,
-        setting: str | None,
-        value: bool | int | float | str | None,
-    ) -> dict[str, Any]:
-        """Handle the server-settings matrix actions (list / set / reset).
-
-        Extracted from ``ha_dev_manage_settings``'s inline body so the tool
-        method stays a thin dispatcher; the feature/advanced resolution and
-        the env/addon/file origin logic live here.
-        """
-        if action == "list":
-            return {
-                "success": True,
-                "data": {
-                    "settings": await asyncio.to_thread(self._settings_rows),
-                    "is_addon": is_running_in_addon(),
-                    "is_embedded": is_embedded(),
-                    "note": (
-                        "Most settings need a server restart to take "
-                        "effect (ha_dev_manage_server action='restart')."
-                    ),
-                },
-            }
-
-        if not setting:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_MISSING_PARAMETER,
-                    f"'setting' is required for action={action!r}",
-                )
-            )
-        # set/reset only; 'list' returned above, and reads never need
-        # security-policy access.
-        _guard_security_policy_setting(setting)
-
-        from ..config import (
-            _ADVANCED_SETTINGS_CHOICES,
-            _ADVANCED_SETTINGS_SENTINELS,
-            _FEATURE_FLAG_INT_BOUNDS,
-            ADVANCED_SETTINGS_BOUNDS,
-            ADVANCED_SETTINGS_FIELDS,
-            _read_feature_flag_override_file,
-            get_feature_flag_origin,
-            offered_feature_flags,
+    async def _list_settings(self) -> dict[str, Any]:
+        """The settings page's feature flags and advanced settings."""
+        features = await feature_flags_payload(self._server)
+        advanced = await advanced_settings_payload(self._server)
+        for name, row in features["flags"].items():
+            _apply_policy_guard_row_locks(name, row)
+        for row in advanced["fields"]:
+            _apply_policy_guard_row_locks(row["field"], row)
+        # Both payloads ask the Supervisor, so both can carry the same warning.
+        warnings = dict.fromkeys(
+            features.pop("warnings", []) + advanced.pop("warnings", [])
         )
+        result: dict[str, Any] = {
+            "success": True,
+            "data": {"features": features, "advanced": advanced},
+        }
+        if warnings:
+            result["warnings"] = list(warnings)
+        return result
 
-        features = {f: (e, t) for f, e, t in offered_feature_flags()}
-        advanced = {f: (e, t, s, ed) for f, e, t, s, ed in ADVANCED_SETTINGS_FIELDS}
-        bounds: tuple[float, float] | None
-        sentinel: int | None
-        choices: tuple[str, ...] | None
-        if setting in features:
-            env_name, ftype = features[setting]
-            origin = get_feature_flag_origin(env_name)
-            editable = origin in ("addon", "file", "default")
-            bounds = _FEATURE_FLAG_INT_BOUNDS.get(setting)
-            sentinel = None
-            choices = None
-        elif setting in advanced:
-            env_name, ftype, _section, registry_editable = advanced[setting]
-            overrides = await asyncio.to_thread(_read_feature_flag_override_file)
-            origin = self._advanced_origin(setting, env_name, overrides)
-            editable = registry_editable and origin != "env"
-            bounds = ADVANCED_SETTINGS_BOUNDS.get(setting)
-            sentinel = _ADVANCED_SETTINGS_SENTINELS.get(setting)
-            choices = _ADVANCED_SETTINGS_CHOICES.get(setting)
-        else:
+    async def _writable_setting(self, setting: str) -> tuple[dict[str, Any], bool]:
+        """``setting``'s row, and whether it is a feature flag.
+
+        Raises when dev tools may not write it or no such setting exists.
+        """
+        _guard_security_policy_setting(setting)
+        # No server, so no Supervisor request: that one only refreshes the
+        # values, and the callers use a row's type and origin.
+        flags = (await feature_flags_payload(None))["flags"]
+        advanced = await advanced_settings_payload(None)
+        rows = {row["field"]: row for row in advanced["fields"]} | flags
+        if setting not in rows:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     f"Unknown setting: {setting!r}",
-                    suggestions=["Call ha_dev_manage_settings('list') for valid names"],
+                    suggestions=[
+                        "Call ha_dev_manage_mcp_server('list') for valid names"
+                    ],
                 )
             )
+        return rows[setting], setting in flags
 
-        if action == "reset":
-            return await self._apply_setting_reset(setting, env_name, origin)
+    async def _set_setting(
+        self, setting: str, value: bool | int | float | str
+    ) -> dict[str, Any]:
+        """Save one setting through the settings page's own handler."""
+        row, is_feature = await self._writable_setting(setting)
+        if isinstance(value, str) and row["type"] != "str":
+            # Some MCP clients send every value as a string.
+            # Lower case, so Python's "True" reads as a boolean too.
+            parse = {"int": int, "float": float}.get(row["type"], json.loads)
+            with contextlib.suppress(ValueError):
+                value = parse(value.strip().lower())
+        apply = apply_feature_flags if is_feature else apply_advanced_settings
+        return settings_page_answer(await apply(self._server, {setting: value}))
 
-        # action == "set"
-        return await self._apply_setting_set(
-            setting,
-            value,
-            env_name,
-            ftype,
-            origin,
-            editable,
-            bounds,
-            sentinel,
-            choices,
-        )
+    async def _reset_setting(self, setting: str) -> dict[str, Any]:
+        """Drop a setting's stored value, so its default applies again."""
+        row, _ = await self._writable_setting(setting)
+        if row["origin"] == "env":
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    f"{setting!r} is pinned by the {row['env_var']} env var; "
+                    "unset the env var instead.",
+                )
+            )
+        if row["origin"] == "addon":
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    f"{setting!r} is managed by the app (add-on) "
+                    "configuration; change it there or via "
+                    "action='set'.",
+                )
+            )
+        had_override = row["origin"] == "file"
+        if had_override:
+            failure = await write_settings_overrides({}, remove=setting)
+            if failure is not None:
+                return settings_page_answer(failure)
+            reset_global_settings()
+        return {
+            "success": True,
+            "data": {
+                "setting": setting,
+                "removed_override": had_override,
+                "restart_required": had_override,
+            },
+        }
+
+    async def _export_settings(self) -> dict[str, Any]:
+        """The settings page's export, without the HA entry's connection."""
+        return _under_data(await export_settings_file(self._server))
+
+    async def _import_settings(self, settings_file: dict[str, Any]) -> dict[str, Any]:
+        """Apply an export, within the limits of the single-setting actions."""
+        return _under_data(await import_settings_file(self._server, settings_file))
 
     # ----- Tools tab: enable/disable/pin, LLM-API, security gate -----
 
-    async def _tool_metadata_rows(self) -> list[dict[str, Any]]:
-        """Return unfiltered tool metadata from the live registry.
-
-        Every real deployment that registers these developer tools passes a
-        live server (the registry always does; the stdio settings sidecar is
-        a separate process that never builds these tools), so the metadata
-        comes from ``local_provider._list_tools()``. The on-disk cache is a
-        defensive fallback for a server-less construction only.
-        """
-        from ..settings_ui._persistence import load_tool_metadata_cache
-        from ..settings_ui._tools_meta import _get_tool_metadata
-
-        if self._server is not None:
-            return await _get_tool_metadata(self._server)
-        return load_tool_metadata_cache()
-
-    @staticmethod
-    def _load_policy_or_none() -> Any | None:
-        """The stored policy, or ``None`` when ``tool_policy.json`` is unreadable.
-
-        ``None`` must be surfaced by the caller: a silent empty policy would
-        render every tool ``gated=False``, indistinguishable from a clean
-        no-gates policy, while the sibling actions raise CONFIG_INVALID for the
-        same file.
-        """
+    async def _list_tool_states(self) -> dict[str, Any]:
+        """The Tools tab's data, plus each tool's security gate."""
+        from ..policy.model import bare_rule_gates
         from ..policy.persistence import load_policy
         from ..utils.data_paths import get_data_dir
 
-        try:
-            return load_policy(get_data_dir())
-        except ValueError:
-            return None
-
-    async def _list_tool_states(self) -> dict[str, Any]:
-        """List every tool with its state / LLM-API / gate + lock flags.
-
-        Mirrors the web Tools tab payload: enabled/disabled/pinned (from
-        tool_config.json + env overlay + default-pinned padding), effective
-        LLM-API exposure, the per-tool security gate, and the env-pinned /
-        mandatory / bps-locked flags that make a row read-only.
-        """
-        from ..config import get_global_settings
-        from ..llm_exposure import effective_llm_api_exposed, load_llm_api_overrides
-        from ..settings_ui._handlers_tools import _bps_locked_tools
-        from ..settings_ui._persistence import effective_tool_config, env_pinned_tools
-        from ..settings_ui._tools_meta import effective_mandatory_tools
-        from ..transforms import DEFAULT_PINNED_TOOLS
-
-        metadata = await self._tool_metadata_rows()
-        settings = get_global_settings()
-        states = dict(effective_tool_config().get("tools", {}))
-        for name in DEFAULT_PINNED_TOOLS:
-            states.setdefault(name, "pinned")
-        env_pinned = env_pinned_tools()
-        overrides = load_llm_api_overrides()
-        from ..policy.model import Policy, bare_rule_gates
-
-        policy = self._load_policy_or_none()
-        warnings: list[str] = []
-        if policy is None:
-            # Degrade rather than fail the whole listing: states/exposure stay
-            # useful for troubleshooting, but the gate column must not read as
-            # a clean no-gates policy.
-            policy = Policy()
-            warnings.append(
-                "tool_policy.json is invalid; 'gated' is reported as false "
-                "for every tool. Call get_policy for the parse error."
-            )
-        mandatory = effective_mandatory_tools(settings)
-        bps_locked = set(_bps_locked_tools())
-
-        rows = [
-            {
-                "name": t["name"],
-                "category": t.get("category"),
-                "state": states.get(t["name"], "enabled"),
-                # Feature-gated tools appear as stubs carrying disabled_by (the
-                # flag that would register them). Surface availability so the
-                # caller doesn't read a stub's default state="enabled" as "this
-                # tool is live" — it isn't until disabled_by is turned on.
-                "available": t.get("disabled_by") is None,
-                "disabled_by": t.get("disabled_by"),
-                # Feature-gated stub rows carry their primary tag but not the
-                # "beta" tag the registered tool declares; append it for
-                # disabled_by stubs so the default exposure matches what the
-                # real (beta) tool reports once enabled. Mirrors _get_tools.
-                "llm_api": effective_llm_api_exposed(
-                    t["name"],
-                    [
-                        *(t.get("tags") or []),
-                        *(["beta"] if t.get("disabled_by") else []),
-                    ],
-                    overrides,
-                ),
-                "gated": bare_rule_gates(policy, t["name"]),
-                "env_pinned": t["name"] in env_pinned,
-                "mandatory": t["name"] in mandatory,
-                "bps_locked": t["name"] in bps_locked,
-            }
-            for t in metadata
-        ]
+        page = await tools_payload(self._server)
+        warnings = page.pop("warnings", [])
         result: dict[str, Any] = {
             "success": True,
             "data": {
-                "tools": rows,
-                "count": len(rows),
-                # configured: the saved flag. live: whether the gating
-                # middleware/queue are actually wired (only at startup). They
-                # diverge after toggling the flag until a restart.
-                "policies_enabled": settings.enable_tool_security_policies,
+                **page,
+                "mandatory_tools": sorted(
+                    MANDATORY_TOOLS.union(page["bps_locked_tools"])
+                ),
+                "gated": None,
+                # enabled: the flag in the running settings, as get_policy
+                # reports it. live: whether the gating middleware/queue are
+                # actually wired (only at startup).
+                "policies_enabled": get_global_settings().enable_tool_security_policies,
                 "policies_live": getattr(self._server, "approval_queue", None)
                 is not None,
-                "llm_api_available": is_embedded(),
             },
         }
+        try:
+            policy = load_policy(get_data_dir())
+        except ValueError:
+            # An empty policy instead would show every tool as not gated.
+            warnings.append(
+                "tool_policy.json is invalid, so 'gated' is null. Call "
+                "get_policy for the parse error."
+            )
+        else:
+            result["data"]["gated"] = {
+                t["name"]: bare_rule_gates(policy, t["name"]) for t in page["tools"]
+            }
         if warnings:
             result["warnings"] = warnings
         return result
 
     async def _apply_set_tool(
         self,
-        tool: str | None,
+        tool: str,
         state: str | None,
         llm_api: bool | None,
         gated: bool | None,
@@ -1022,13 +695,6 @@ class DevTools:
         another already persisted. ``tool='*'`` is rejected — it is a policy
         wildcard, not a specific tool; author wildcard rules via set_policy.
         """
-        if not tool:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_MISSING_PARAMETER,
-                    "'tool' is required for action='set_tool'",
-                )
-            )
         # The alias middleware dispatches a *call* on a retired tool name, so
         # the same name arriving as data has to reach the same tool. Without
         # this the stale-catalog client the alias exists for is told its tool
@@ -1046,13 +712,6 @@ class DevTools:
                     "deliberately.",
                 )
             )
-        if not any(v is not None for v in (state, llm_api, gated)):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_MISSING_PARAMETER,
-                    "set_tool needs at least one of state / llm_api / gated",
-                )
-            )
         # The gate flag writes a security-policy rule (#2141); state /
         # llm_api changes stay available without policy access. Checked
         # before any write so a combined state+gated call is refused whole.
@@ -1065,8 +724,13 @@ class DevTools:
         # currently-unavailable tool is still configurable. Best-effort: a
         # failed/empty metadata read skips validation (the guard is a typo
         # net, not a security boundary — never brick set_tool over it).
+
         try:
-            known = {t["name"] for t in await self._tool_metadata_rows()}
+            known = (
+                {t["name"] for t in await _get_tool_metadata(self._server)}
+                if self._server is not None
+                else set()
+            )
         except Exception:
             logger.debug(
                 "set_tool name validation skipped: metadata unavailable",
@@ -1079,7 +743,7 @@ class DevTools:
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     f"Unknown tool: {tool!r}",
                     suggestions=[
-                        "Call ha_dev_manage_settings('list_tools') for valid names"
+                        "Call ha_dev_manage_mcp_server('list_tools') for valid names"
                     ],
                 )
             )
@@ -1091,142 +755,123 @@ class DevTools:
         from ..utils.config_write_lock import get_config_write_lock, run_with_file_lock
 
         async with get_config_write_lock():
+            # Read under the lock: a save this one waited for may turn strict mode on.
+            settings, stale = await saved_settings(self._server)
             return await asyncio.to_thread(
-                run_with_file_lock, self._write_tool_all, tool, state, llm_api, gated
+                run_with_file_lock,
+                self._write_tool_all,
+                tool,
+                state,
+                llm_api,
+                gated,
+                settings,
+                stale,
             )
 
     def _write_tool_all(
-        self, tool: str, state: str | None, llm_api: bool | None, gated: bool | None
+        self,
+        tool: str,
+        state: str | None,
+        llm_api: bool | None,
+        gated: bool | None,
+        settings: Settings,
+        stale: list[str],
     ) -> dict[str, Any]:
-        """Preflight-validate every requested change, then write them.
+        """Check every requested change, then write them.
 
-        Validation and the fallible policy read happen before any write, so a
-        rejected field (env-pin, mandatory/BPS lock, corrupt policy) cannot
-        leave another field already persisted (Codex #1993). Cross-file
-        atomicity across tool_config.json and tool_policy.json is still
-        best-effort on a raw disk-write failure.
+        The gate is checked before and written after ``apply_tool_config``,
+        which checks before it writes. So a rejected field (env-pin,
+        mandatory/BPS lock, corrupt policy) cannot leave another field
+        already persisted (Codex #1993). Cross-file atomicity across
+        tool_config.json and tool_policy.json is still best-effort on a raw
+        disk-write failure.
         """
-        plan = self._preflight_set_tool(tool, state, llm_api, gated)
-        return self._commit_set_tool(tool, state, plan)
-
-    def _preflight_set_tool(
-        self, tool: str, state: str | None, llm_api: bool | None, gated: bool | None
-    ) -> dict[str, Any]:
-        """Validate all requested changes without writing anything.
-
-        Returns a plan dict (persist_state / llm_val / gate_val / new_policy /
-        gate_changed); raises ToolError on the first invalid field.
-        """
-        from ..config import get_global_settings
-        from ..policy.model import bare_rule_gates
-        from ..policy.persistence import load_policy
-        from ..settings_ui._persistence import env_pinned_tools
-        from ..utils.data_paths import get_data_dir
-
-        plan: dict[str, Any] = {
-            "persist_state": False,
-            "llm_val": None,
-            "gate_val": None,
-            "new_policy": None,
-            "gate_changed": False,
-        }
-        if state is not None:
-            plan["persist_state"] = self._validate_state_change(
-                tool, state, get_global_settings(), env_pinned_tools()
-            )
-        if llm_api is not None:
-            plan["llm_val"] = self._coerce_bool_or_raise(llm_api, "llm_api")
-        if gated is not None:
-            gate_val = self._coerce_bool_or_raise(gated, "gated")
-            try:
-                policy = load_policy(get_data_dir())
-            except ValueError as exc:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.CONFIG_INVALID,
-                        f"tool_policy.json is invalid: {exc}",
-                        suggestions=["Inspect or delete the file, then retry"],
-                    )
-                )
-            new_policy, changed = self._apply_gate_to_policy(policy, tool, gate_val)
-            if bare_rule_gates(new_policy, tool) != gate_val:
-                # Only an allow list's bare `*` rule, which approves every
-                # tool, leaves the toggle without effect.
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        "An unconditional '*' rule in this allow list approves "
-                        f"every tool, so {tool} cannot be gated.",
-                        suggestions=[
-                            "Remove the '*' rule with no conditions first "
-                            "(set_policy, or the Tool Security Policies tab), "
-                            "then retry.",
-                        ],
-                    )
-                )
-            plan["gate_val"] = gate_val
-            plan["new_policy"] = new_policy
-            plan["gate_changed"] = changed
-        return plan
-
-    def _commit_set_tool(
-        self, tool: str, state: str | None, plan: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Persist a preflighted set_tool plan (validations already passed)."""
-        from ..llm_exposure import LLM_API_CONFIG_KEY
-        from ..settings_ui._persistence import load_tool_config, save_tool_config
-
-        config = load_tool_config()
-        tools_states = dict(config.get("tools", {}))
-        llm_over = dict(config.get(LLM_API_CONFIG_KEY, {}))
-        data: dict[str, Any] = {"tool": tool}
+        gate = None if gated is None else self._preflight_gate(tool, gated)
+        data: dict[str, Any] = {"tool": tool, "restart_required": False}
         warnings: list[str] = []
-        restart_required = False
+        changes_config = state is not None or llm_api is not None
+        if changes_config:
+            saved = settings_page_answer(
+                apply_tool_config(
+                    settings,
+                    stale,
+                    {} if state is None else {tool: state},
+                    {} if llm_api is None else {tool: llm_api},
+                    merge=True,
+                )
+            )
+            data["restart_required"] = saved["data"]["restart_required"]
         if state is not None:
             data["state"] = state
-            if plan["persist_state"]:
-                tools_states[tool] = state
-                restart_required = True
-        if plan["llm_val"] is not None:
-            llm_over[tool] = plan["llm_val"]
-            data["llm_api"] = plan["llm_val"]
+            if state == "disabled" and tool in BPS_MANDATORY_TOOLS:
+                # Strict mode may be saved as on since the last start.
+                warnings.extend(stale)
+            warnings.extend(tool_config_warnings({"tools": {tool: state}}, settings))
+        if llm_api is not None:
+            data["llm_api"] = llm_api
             if not is_embedded():
                 warnings.append(
                     "LLM-API exposure only affects the embedded custom-component "
                     "server; it has no effect in this deployment."
                 )
-        config["tools"] = tools_states
-        config[LLM_API_CONFIG_KEY] = llm_over
-        if not save_tool_config(config):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.INTERNAL_ERROR,
-                    "Failed to persist tool config to disk",
-                    suggestions=[
-                        "Set HA_MCP_CONFIG_DIR to a writable path",
-                        "Check the server logs for the underlying OSError",
-                    ],
+        if gate is not None:
+            new_policy, changed = gate
+            data["gated"] = gated
+            data["policy_rules_changed"] = changed
+            warnings.extend(
+                self._commit_gate_or_flag_partial(
+                    new_policy if changed else None,
+                    data,
+                    partial=changes_config,
                 )
             )
-        if plan["gate_val"] is not None:
-            partial = (state is not None and plan["persist_state"]) or plan[
-                "llm_val"
-            ] is not None
-            warnings.extend(self._commit_gate_or_flag_partial(plan, data, partial))
-        data["restart_required"] = restart_required
         result: dict[str, Any] = {"success": True, "data": data}
         if warnings:
             result["warnings"] = warnings
         return result
 
+    def _preflight_gate(self, tool: str, gated: bool) -> tuple[Any, bool]:
+        """The policy with ``tool`` gated or not, and whether its rules changed."""
+        from ..policy.model import bare_rule_gates
+        from ..policy.persistence import load_policy
+        from ..utils.data_paths import get_data_dir
+
+        try:
+            policy = load_policy(get_data_dir())
+        except ValueError as exc:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.CONFIG_INVALID,
+                    f"tool_policy.json is invalid: {exc}",
+                    suggestions=["Inspect or delete the file, then retry"],
+                )
+            )
+        new_policy, changed = self._apply_gate_to_policy(policy, tool, gated)
+        if bare_rule_gates(new_policy, tool) != gated:
+            # Only an allow list's bare `*` rule, which approves every
+            # tool, leaves the toggle without effect.
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    "An unconditional '*' rule in this allow list approves "
+                    f"every tool, so {tool} cannot be gated.",
+                    suggestions=[
+                        "Remove the '*' rule with no conditions first "
+                        "(set_policy, or the Tool Security Policies tab), "
+                        "then retry.",
+                    ],
+                )
+            )
+        return new_policy, changed
+
     def _commit_gate_or_flag_partial(
-        self, plan: dict[str, Any], data: dict[str, Any], partial: bool
+        self, new_policy: Any | None, data: dict[str, Any], *, partial: bool
     ) -> list[str]:
         """Commit the gate; on a raw policy-write failure, surface that the
         tool_config (state/LLM-API) change already persisted so the caller
         isn't told the whole operation failed."""
         try:
-            return self._commit_gate(plan, data)
+            return self._commit_gate(new_policy)
         except ToolError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -1245,16 +890,12 @@ class DevTools:
             )
             return []  # unreachable; explicit for CodeQL
 
-    def _commit_gate(self, plan: dict[str, Any], data: dict[str, Any]) -> list[str]:
-        """Persist the gate portion of a set_tool plan; returns any warnings."""
-        from ..config import get_global_settings
-        from ..policy.model import bare_rule_gates
+    def _commit_gate(self, new_policy: Any | None) -> list[str]:
+        """Save the changed policy, if any; returns any warnings."""
         from ..policy.persistence import load_policy, save_policy
         from ..utils.data_paths import get_data_dir
 
-        data["gated"] = bare_rule_gates(plan["new_policy"], data["tool"])
-        data["policy_rules_changed"] = plan["gate_changed"]
-        if plan["gate_changed"]:
+        if new_policy is not None:
             data_dir = get_data_dir()
             # Version re-check before the write. Under the write locks this
             # never fires (preflight and commit share one locked section);
@@ -1262,7 +903,7 @@ class DevTools:
             # — a concurrent cross-process save then surfaces as a loud
             # retryable error instead of being silently clobbered.
             current = load_policy(data_dir)
-            if current.version != plan["new_policy"].version:
+            if current.version != new_policy.version:
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.VALIDATION_INVALID_PARAMETER,
@@ -1270,7 +911,7 @@ class DevTools:
                         context={"current_version": current.version},
                     )
                 )
-            save_policy(data_dir, plan["new_policy"])
+            save_policy(data_dir, new_policy)
             self._clear_remember_cache()
         warnings: list[str] = []
         if not get_global_settings().enable_tool_security_policies:
@@ -1280,77 +921,6 @@ class DevTools:
                 "won't enforce until policies are enabled and the server restarts."
             )
         return warnings
-
-    @staticmethod
-    def _validate_state_change(
-        tool: str, state: str, settings: Any, env_pinned: dict[str, str]
-    ) -> bool:
-        """Validate a state change; return whether it should be persisted.
-
-        Rejects invalid states, env-pinned flips, and disabling a mandatory
-        tool (base MANDATORY_TOOLS always, plus the BPS-locked set while
-        strict best-practices mode is on) — the web Tools tab locks those
-        rows, so the headless path must refuse rather than persist a disable
-        that apply_tool_visibility silently reverts at startup. Env-pinned
-        no-op re-sends return False (nothing to persist); anything else that
-        passes returns True.
-        """
-        from ..settings_ui._tools_meta import (
-            _VALID_STATES,
-            BPS_MANDATORY_TOOLS,
-            effective_mandatory_tools,
-        )
-
-        if state not in _VALID_STATES:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"state must be one of {sorted(_VALID_STATES)}",
-                )
-            )
-        if tool in env_pinned:
-            if env_pinned[tool] != state:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"{tool!r} is pinned by DISABLED_TOOLS / PINNED_TOOLS "
-                        f"to {env_pinned[tool]!r}; unset the env var to change it.",
-                    )
-                )
-            return False
-        if state == "disabled" and tool in effective_mandatory_tools(settings):
-            if tool in BPS_MANDATORY_TOOLS:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"Refusing to disable {tool!r} while strict "
-                        "best-practices mode (enable_strict_mandatory_bps) is on.",
-                        suggestions=[
-                            "Turn off strict best-practices mode first, then retry."
-                        ],
-                    )
-                )
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{tool!r} is a mandatory tool and is always kept enabled; "
-                    "it cannot be disabled.",
-                )
-            )
-        return True
-
-    @staticmethod
-    def _coerce_bool_or_raise(value: Any, field: str) -> bool:
-        """Coerce ``value`` to bool or raise a ToolError naming ``field``."""
-        coerced = DevTools._coerce_bool_setting(value)
-        if coerced is _COERCE_MISS:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{field} must be a boolean",
-                )
-            )
-        return bool(coerced)
 
     @staticmethod
     def _apply_gate_to_policy(policy: Any, tool: str, gated: bool) -> tuple[Any, bool]:
@@ -1398,19 +968,11 @@ class DevTools:
     # ha_manage_security_policy (issue #2148) drives the same document;
     # only the action names in the error messages differ per caller.
 
-    async def _get_policy(self) -> dict[str, Any]:
-        """Return the full tool-security policy."""
-        from ..policy.editing import get_policy
-
-        return await get_policy(self._server)
-
     async def _apply_set_policy(
         self, policy: dict[str, Any] | None, expected_version: int | None
     ) -> dict[str, Any]:
         """Write the full tool-security policy (validated, version-guarded)."""
         _require_security_policy_access("rewrite the tool security policy")
-
-        from ..policy.editing import set_policy
 
         return await set_policy(policy, expected_version, _POLICY_CALLER, self._server)
 
@@ -1418,8 +980,6 @@ class DevTools:
 
     async def _get_backup_config(self) -> dict[str, Any]:
         """Return the auto-backup config fields (shared with the web handler)."""
-        from .dev_backup import dev_backup_config_fields
-
         return {
             "success": True,
             "data": {
@@ -1428,238 +988,7 @@ class DevTools:
             },
         }
 
-    async def _apply_set_backup_config(
-        self, backup: dict[str, Any] | None
-    ) -> dict[str, Any]:
-        """Apply backup configuration while preserving human-only controls."""
-        from .dev_backup import apply_dev_backup_config
-
-        return await apply_dev_backup_config(self._server, backup)
-
-    async def _apply_setting_reset(
-        self, setting: str, env_name: str, origin: str
-    ) -> dict[str, Any]:
-        """Handle ``ha_dev_manage_settings`` action='reset'.
-
-        Extracted verbatim from the inline branch: rejects env/addon-managed
-        settings, removes any file override, and reports whether one existed.
-        """
-        from ..config import reset_global_settings
-
-        if origin == "env":
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{setting!r} is pinned by the {env_name} env var; "
-                    "unset the env var instead.",
-                )
-            )
-        if origin == "addon":
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{setting!r} is managed by the add-on "
-                    "configuration; change it there or via "
-                    "action='set'.",
-                )
-            )
-        had_override = origin == "file"
-        if had_override:
-            await merge_feature_overrides({setting: _REMOVE})
-            reset_global_settings()
-        return {
-            "success": True,
-            "data": {
-                "setting": setting,
-                "removed_override": had_override,
-                "restart_required": had_override,
-            },
-        }
-
-    async def _apply_setting_set(
-        self,
-        setting: str,
-        value: bool | int | float | str | None,
-        env_name: str,
-        ftype: type,
-        origin: str,
-        editable: bool,
-        bounds: tuple[float, float] | None,
-        sentinel: int | None,
-        choices: tuple[str, ...] | None,
-    ) -> dict[str, Any]:
-        """Handle ``ha_dev_manage_settings`` action='set'.
-
-        Extracted verbatim from the inline branch: validates presence +
-        editability, coerces and range/choice/beta-checks the value, then
-        persists via Supervisor (add-on mode) or the override file.
-        """
-        from ..config import (
-            BETA_FEATURE_FIELDS,
-            get_global_settings,
-            reset_global_settings,
-        )
-
-        if value is None:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_MISSING_PARAMETER,
-                    "'value' is required for action='set'",
-                )
-            )
-        if not editable:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{setting!r} is locked by {origin}. "
-                    + (
-                        f"Unset the {env_name} env var to edit it here."
-                        if origin == "env"
-                        else "It is display-only on this surface."
-                    ),
-                )
-            )
-        coerced = self._coerce_setting_value(setting, value, ftype)
-        if (
-            bounds is not None
-            and coerced != sentinel
-            and not (bounds[0] <= coerced <= bounds[1])
-        ):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{setting!r} must be between {bounds[0]} and {bounds[1]}",
-                )
-            )
-        if choices is not None and coerced not in choices:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"{setting!r} must be one of {list(choices)}",
-                )
-            )
-        # Master beta gate: enabling a beta sub-flag while the
-        # effective master is off would be silently forced back off
-        # at runtime — reject loudly instead (same rule as the web
-        # UI save handler).
-        if (
-            setting in BETA_FEATURE_FIELDS
-            and bool(coerced)
-            and not get_global_settings().enable_beta_features
-        ):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"Cannot enable beta sub-flag {setting!r} while "
-                    "'enable_beta_features' is off.",
-                    suggestions=["Set enable_beta_features=true first, then retry"],
-                )
-            )
-
-        if origin == "addon":
-            from ..settings_ui._supervisor import _supervisor_merge_and_post_options
-
-            ok, err = await _supervisor_merge_and_post_options(
-                get_global_settings().verify_ssl, {setting: coerced}
-            )
-            if not ok:
-                message = err.message if err else "Supervisor update failed"
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        f"Supervisor rejected the options update: {message}",
-                        suggestions=["Check the Supervisor and add-on logs"],
-                    )
-                )
-            mode = "addon"
-        else:
-            await merge_feature_overrides({setting: coerced})
-            reset_global_settings()
-            mode = "file"
-        return {
-            "success": True,
-            "data": {
-                "setting": setting,
-                "value": coerced,
-                "mode": mode,
-                "restart_required": True,
-            },
-        }
-
-    @tool(
-        name="ha_dev_manage_server",
-        tags={"Developer"},
-        annotations=write_hints(
-            "Manage MCP Server (dev)",
-            destructive=True,
-            idempotent=False,
-            open_world=True,
-        ),
-    )
-    @log_tool_usage
-    async def ha_dev_manage_server(
-        self,
-        action: Annotated[
-            Literal[
-                "info",
-                "restart",
-                "list_pending",
-                "approve",
-                "deny",
-            ],
-            Field(
-                description=(
-                    "info: deployment/version report; "
-                    "restart: restart this server; list_pending: list tool calls "
-                    "blocked on a security-policy approval; approve / deny: decide "
-                    "one blocked call by token"
-                )
-            ),
-        ],
-        token: Annotated[
-            str | None,
-            Field(
-                default=None,
-                description="Approval token (required for approve/deny)",
-            ),
-        ] = None,
-    ) -> dict[str, Any]:
-        """Manage the running ha-mcp server itself (developer mode).
-
-        When to use: to read this server's deployment and version report,
-        restart it, or decide tool calls waiting on a security-policy
-        approval.
-
-        When NOT to use: to restart Home Assistant use ha_restart; to
-        update Home Assistant Apps (add-ons) or Marketplace repositories use
-        ha_manage_app / ha_manage_hacs.
-
-        Restart interrupts this MCP connection in embedded and app
-        deployments (the reply arrives just before the server goes down) and
-        supports those two deployments only (standalone processes must be
-        restarted externally). approve/deny require the separate
-        'dev_tools_security_policy_access' setting, off by default.
-
-        EXAMPLES:
-        ha_dev_manage_server("approve", token="abc123")
-        """
-        try:
-            if action == "info":
-                return await self._server_info()
-            if action == "restart":
-                return await self._restart_server()
-            if action == "list_pending":
-                return await self._list_pending()
-            return await self._decide_approval(token, approve=action == "approve")
-        except ToolError:
-            raise
-        except Exception as e:  # noqa: BLE001
-            exception_to_structured_error(
-                e,
-                context={"action": action},
-                suggestions=["Check server and Home Assistant logs for details"],
-            )
-            return None  # unreachable; explicit for CodeQL
+    # ----- The running server -----
 
     async def _server_info(self) -> dict[str, Any]:
         from ..utils.data_paths import get_data_dir
@@ -1683,13 +1012,12 @@ class DevTools:
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"Could not read HA version: {exc}")
         try:
-            via_component = await fetch_server_entry_via_component(self._client)
-            found = await find_server_config_entry(self._client, via_component)
-            if found is None:
+            # strict: the warning names why the component could not be reached.
+            await get_component_caps(self._client, strict=True)
+            entry_id = await component_server_entry(self._client)
+            if entry_id is None:
                 data["component_server_entry"] = None
             else:
-                entry_id, flow, _ = found
-                await abort_options_flow_quietly(self._client, flow)
                 data["component_server_entry"] = {
                     "entry_id": entry_id,
                     "role": (
@@ -1705,7 +1033,11 @@ class DevTools:
                 }
         except Exception as exc:  # noqa: BLE001
             # Keep the diagnostic useful even while the entry is starting.
-            reason = extract_structured_error_reason(exc) or str(exc)
+            reason = (
+                extract_structured_error_reason(exc)
+                or await component_problem(self._client, None)
+                or str(exc)
+            )
             warnings.append(f"Could not inspect component server entry: {reason}")
         result: dict[str, Any] = {"success": True, "data": data}
         if warnings:
@@ -1714,8 +1046,8 @@ class DevTools:
 
     async def _restart_server(self) -> dict[str, Any]:
         if is_embedded():
-            found = await find_server_config_entry(self._client)
-            if found is None:
+            entry_id = await component_server_entry(self._client)
+            if entry_id is None:
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.COMPONENT_NOT_INSTALLED,
@@ -1724,8 +1056,6 @@ class DevTools:
                         suggestions=["Reload the ha_mcp_tools integration in HA"],
                     )
                 )
-            entry_id, flow, _options = found
-            await abort_options_flow_quietly(self._client, flow)
             schedule_deferred_entry_reload(self._client, entry_id)
             return {
                 "success": True,
@@ -1739,7 +1069,6 @@ class DevTools:
                 },
             }
         if is_running_in_addon():
-            from ..config import get_global_settings
             from ..settings_ui._supervisor import _schedule_supervisor_self_restart
 
             _schedule_supervisor_self_restart(get_global_settings().verify_ssl)
@@ -1775,8 +1104,8 @@ class DevTools:
         """Return the live approval queue or raise a clear error.
 
         The queue is created at server startup only when
-        ``enable_tool_security_policies`` is on. These developer tools always
-        run with a live server, so a missing queue means policies were off at
+        ``enable_tool_security_policies`` is on. This developer tool always
+        runs with a live server, so a missing queue means policies were off at
         startup (or were toggled on without the required restart) — not a
         deployment without a server.
         """
@@ -1790,7 +1119,7 @@ class DevTools:
                     "and its queue are not wired.",
                     suggestions=[
                         "Enable enable_tool_security_policies "
-                        "(ha_dev_manage_settings set) and restart the server, "
+                        "(ha_dev_manage_mcp_server set) and restart the server, "
                         "then retry."
                     ],
                 )
@@ -1812,33 +1141,15 @@ class DevTools:
                     ),
                 },
             }
-        pending = [
-            {
-                "token": e.token,
-                "tool_name": e.tool_name,
-                "args": e.args,
-                "created_at": e.created_at.isoformat(),
-                "expires_at": e.expires_at.isoformat(),
-            }
-            for e in queue.list_pending()
-        ]
+        pending = pending_rows(queue)
         return {"success": True, "data": {"pending": pending, "count": len(pending)}}
 
-    async def _decide_approval(
-        self, token: str | None, *, approve: bool
-    ) -> dict[str, Any]:
+    async def _decide_approval(self, token: str, *, approve: bool) -> dict[str, Any]:
         """Approve or deny one blocked tool call by token."""
         # Deciding an approval is the agent clicking "accept" on its own
         # gated call — the surface #2141 exists to close. list_pending
         # stays open: reading the queue decides nothing.
         _require_security_policy_access("decide a pending approval")
-        if not token:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_MISSING_PARAMETER,
-                    "'token' is required for approve/deny",
-                )
-            )
         queue = self._require_queue()
         entry = queue.get(token)
         if entry is None:
@@ -1847,7 +1158,7 @@ class DevTools:
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     "Unknown or expired approval token",
                     suggestions=[
-                        "Call ha_dev_manage_server('list_pending') for live tokens"
+                        "Call ha_dev_manage_mcp_server('list_pending') for live tokens"
                     ],
                 )
             )
@@ -1871,9 +1182,9 @@ class DevTools:
 
 
 def register_dev_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
-    """Register developer-mode tools.
+    """Register the developer-mode tool.
 
-    Registers NOTHING unless developer mode is enabled — the tools are
+    Registers NOTHING unless developer mode is enabled — the tool is
     invisible to MCP clients by default. Enable via the Developer
     section of the web settings UI or HAMCP_ENABLE_DEV_MODE=true.
     """
@@ -1883,10 +1194,9 @@ def register_dev_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
 
     access = "on" if _security_policy_access_enabled() else "off"
     logger.warning(
-        f"Developer mode is ON: ha_dev_manage_server / ha_dev_manage_settings "
-        f"are registered. These tools can change server settings, tool "
-        f"visibility, and replace the running server version. Rewriting tool "
-        f"security policies and deciding approvals additionally require "
-        f"dev_tools_security_policy_access (currently {access})."
+        f"Developer mode is ON: ha_dev_manage_mcp_server is registered. It can "
+        f"change server settings and tool visibility, and restart the server. "
+        f"Rewriting tool security policies and deciding approvals additionally "
+        f"require dev_tools_security_policy_access (currently {access})."
     )
     register_tool_methods(mcp, DevTools(client, server=kwargs.get("server")))

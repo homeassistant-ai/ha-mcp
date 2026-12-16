@@ -361,7 +361,7 @@ WS_READS = RADIO_READS | PIPELINE_READS
 # reads overlap ha_get_device / ha_get_system_health but stay reachable here
 # mid-management;
 # ha_manage_security_policy's policy read is duplicated only by the
-# dev-mode-only ha_dev_manage_settings('get_policy')). Everything
+# dev-mode-only ha_dev_manage_mcp_server('get_policy')). Everything
 # NOT in this table and not ``readOnlyHint=True`` is hidden and blocked
 # outright.
 #
@@ -422,7 +422,7 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
         "update details/release notes (action='get')",
     ),
     # Reading the security-policy document has no pure-read duplicate in
-    # standard mode: ha_dev_manage_settings('get_policy') is the only other
+    # standard mode: ha_dev_manage_mcp_server('get_policy') is the only other
     # reader and dev mode is off by default. Editing the policy stays
     # blocked — it is exactly the kind of write read-only mode exists for.
     "ha_manage_security_policy": ReadOnlyExemption(

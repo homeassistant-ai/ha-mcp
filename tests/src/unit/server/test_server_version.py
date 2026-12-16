@@ -1,4 +1,4 @@
-"""Running vs installed server version in ``ha_dev_manage_server(info)`` (#2766).
+"""Running vs installed server version in ``ha_dev_manage_mcp_server(info)`` (#2766).
 
 ``server_version`` used to come from the package metadata on disk, so after a
 reinstall the running process had not loaded, ``info`` reported the new version
@@ -36,7 +36,7 @@ async def _info(
     monkeypatch.setattr(server_version, "__version__", "8.7.0")
     monkeypatch.setattr(server_version, "detect_installed_version", lambda: installed)
     monkeypatch.setattr(server_version, "is_embedded", lambda: embedded)
-    return await dev_tools.ha_dev_manage_server(action="info")
+    return await dev_tools.ha_dev_manage_mcp_server(action="info")
 
 
 @pytest.mark.parametrize(
@@ -77,7 +77,7 @@ async def test_info_says_when_it_could_not_compare(
         raise RuntimeError("metadata read failed")
 
     monkeypatch.setattr(server_version, "get_version", _broken)
-    result = await dev_tools.ha_dev_manage_server(action="info")
+    result = await dev_tools.ha_dev_manage_mcp_server(action="info")
 
     assert result["data"]["installed_version"] is None
     assert result["data"]["version_mismatch"] is False

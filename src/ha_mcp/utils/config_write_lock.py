@@ -1,6 +1,6 @@
 """Event-loop and file locks serialising config/policy read-modify-write.
 
-The web settings handlers (async) and the developer tools (which run their
+The web settings handlers (async) and the developer tool (which runs its
 file I/O in ``asyncio.to_thread`` while holding the loop's lock) take these
 locks around any load-modify-save of ``tool_config.json``,
 ``tool_policy.json`` or ``feature_flags.json``, and the settings import takes

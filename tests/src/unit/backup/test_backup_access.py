@@ -383,21 +383,21 @@ async def test_developer_backup_write_cannot_change_human_controls(
     """The whole write is refused: the agent-editable field in it is not saved either."""
     dev = DevTools(core_client)
     with pytest.raises(ToolError, match="human"):
-        await dev.ha_dev_manage_settings(
+        await dev.ha_dev_manage_mcp_server(
             action="set_backup_config",
             backup={field: value, "enable_auto_backup": False},
         )
     assert get_backup_setting_origin("ENABLE_AUTO_BACKUP") == "default"
-    for action in ("set", "reset"):
+    for call in ({"action": "set", "value": True}, {"action": "reset"}):
         with pytest.raises(ToolError, match="Unknown setting"):
-            await dev.ha_dev_manage_settings(action=action, setting=field, value=True)
+            await dev.ha_dev_manage_mcp_server(setting=field, **call)
 
 
 @pytest.mark.usefixtures("file_backup_settings")
 async def test_developer_backup_write_saves_agent_editable_settings(
     core_client: HomeAssistantClient,
 ) -> None:
-    await DevTools(core_client).ha_dev_manage_settings(
+    await DevTools(core_client).ha_dev_manage_mcp_server(
         action="set_backup_config", backup={"enable_auto_backup": False}
     )
     assert get_backup_setting_origin("ENABLE_AUTO_BACKUP") == "file"
@@ -412,7 +412,7 @@ async def test_developer_reads_explain_human_control_editability(
         monkeypatch.delenv(row.env, raising=False)
     reset_global_settings()
     fields = (
-        await DevTools(core_client).ha_dev_manage_settings(action="get_backup_config")
+        await DevTools(core_client).ha_dev_manage_mcp_server(action="get_backup_config")
     )["data"]["fields"]
     rows = {row["field"]: row for row in fields}
     for field in ("enable_snapshot_actions", "backup_read_only"):

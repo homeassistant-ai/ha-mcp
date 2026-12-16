@@ -54,7 +54,7 @@ class TestDefaults:
             ("ha_get_state", set(), True),
             ("ha_config_set_automation", {"Config"}, True),
             ("ha_write_file", {"Files", "beta"}, False),
-            ("ha_dev_manage_server", set(), False),
+            ("ha_dev_manage_mcp_server", set(), False),
             ("ha_dev_future_tool", set(), False),
             ("ha_restart", set(), False),
             ("ha_reload_core", set(), False),

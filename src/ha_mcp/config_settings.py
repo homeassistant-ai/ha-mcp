@@ -440,10 +440,10 @@ class Settings(BaseSettings):
         str, Setting(surface="advanced", section="beta_yamlkeys")
     ] = Field("", alias="HA_MCP_EXTRA_YAML_KEYS")
 
-    # Developer mode (issue #1775) — registers the hidden ha_dev_* tools
-    # (server update/restart, direct settings editing). Deliberately NOT a
-    # beta flag: it is a development aid, not a feature preview, and must
-    # not ride the beta master gate. The toggle renders in its own
+    # Developer mode (issue #1775) — registers the hidden
+    # ha_dev_manage_mcp_server (server restart, direct settings editing).
+    # Deliberately NOT a beta flag: it is a development aid, not a feature
+    # preview, and must not ride the beta master gate. The toggle renders in its own
     # "Developer" section at the very bottom of the web UI's Server
     # Settings tab; it is intentionally not an app option, so it stays out
     # of the add-on Configuration page. Dev-mode tools register at
@@ -459,8 +459,8 @@ class Settings(BaseSettings):
     # approve/deny of queued approvals, and set/reset of
     # enable_tool_security_policies — are refused while it is off, so a
     # connected agent cannot rewrite the rules that gate it nor click
-    # "accept" on its own gated calls. The guard reads env var + override
-    # file fresh per call (NOT this cached Settings object), so a change
+    # "accept" on its own gated calls. The guard loads the settings
+    # afresh per call (NOT the cached Settings object), so a change
     # applies live without a restart even in stdio mode, where the web
     # settings UI runs in a detached sidecar process whose POST cannot
     # reset this process' settings singleton. Editable
@@ -904,7 +904,9 @@ class Settings(BaseSettings):
     @field_validator("homeassistant_token")
     @classmethod
     def validate_homeassistant_token(cls, v: str) -> str:
-        """Require a token for the configured Home Assistant instance."""
+        """Require a token, without the line break an env or secret file can add:
+        the error for a header that cannot be sent quotes the token."""
+        v = v.strip()
         # Allow OAuth mode placeholder
         if v == OAUTH_MODE_TOKEN:
             return v

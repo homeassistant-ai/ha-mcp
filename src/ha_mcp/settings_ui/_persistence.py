@@ -25,7 +25,12 @@ from typing import TYPE_CHECKING, Any
 
 from ..config import get_global_settings
 from ..llm_exposure import LLM_API_CONFIG_KEY
-from ..renamed_tools import current_tool_name, rename_retired_keys
+from ..renamed_tools import (
+    RENAMED_TOOLS,
+    current_tool_name,
+    granted_to_every_folded_name,
+    rename_retired_keys,
+)
 from ..runtime_config import atomic_write_json as _atomic_write_json
 from ..utils.data_paths import get_data_dir
 
@@ -150,13 +155,6 @@ def _more_restrictive_tool_state(first: Any, second: Any) -> Any:
     return second if rank_second < rank_first else first
 
 
-def _more_restrictive_exposure(first: Any, second: Any) -> Any:
-    # ``llm_api`` stores {tool: exposed}; not exposed is the restrictive side.
-    if isinstance(first, bool) and isinstance(second, bool):
-        return first and second
-    return first
-
-
 def load_tool_config(settings: Settings | None = None) -> dict[str, Any]:
     """Load persisted tool config, seeding from env vars if no file exists."""
     path = _get_config_path()
@@ -186,8 +184,9 @@ def load_tool_config(settings: Settings | None = None) -> dict[str, Any]:
             # stays in the file, keyed on a name nothing looks up, while the
             # tool falls through to its default, which for the app tools
             # means exposed to every conversation agent.
-            # Two retired names folded into one tool (#2329) can disagree;
-            # the more restrictive stored state wins.
+            # Names folded into one tool (#2329, #2632) can disagree; the
+            # more restrictive stored state wins. The next save writes only
+            # the current names.
             tools_states = result.get("tools")
             if isinstance(tools_states, dict):
                 result["tools"] = rename_retired_keys(
@@ -195,8 +194,17 @@ def load_tool_config(settings: Settings | None = None) -> dict[str, Any]:
                 )
             exposure_states = result.get(LLM_API_CONFIG_KEY)
             if isinstance(exposure_states, dict):
+                # An opt-in for one half of a fold says nothing about the other
+                # half: without both, the tool's default applies. The states
+                # left for one tool agree, so there is nothing to ``prefer``.
                 result[LLM_API_CONFIG_KEY] = rename_retired_keys(
-                    exposure_states, prefer=_more_restrictive_exposure
+                    {
+                        name: exposed
+                        for name, exposed in exposure_states.items()
+                        if name not in RENAMED_TOOLS
+                        or exposed is False
+                        or granted_to_every_folded_name(exposure_states, name)
+                    }
                 )
             return result
 

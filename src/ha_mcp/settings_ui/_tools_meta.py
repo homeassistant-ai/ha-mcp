@@ -113,8 +113,8 @@ MANDATORY_TOOLS: set[str] = {
 # install (``npx skills add homeassistant-ai/skills``) may disable the
 # tool whenever strict mode is off. Enforced in three places: here at
 # apply time (authoritative, covers env seeds and hand-edited config),
-# and in the two settings-UI save handlers (_save_tools /
-# _save_feature_flags) so each direction of the conflict gets an
+# and in apply_tool_config / apply_feature_flags, which the settings page
+# and the developer tool share, so each direction of the conflict gets an
 # actionable error.
 BPS_MANDATORY_TOOLS: set[str] = {
     SKILL_TOOL_NAME,

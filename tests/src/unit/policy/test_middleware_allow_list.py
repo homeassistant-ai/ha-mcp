@@ -87,7 +87,7 @@ async def test_empty_allow_list_leaves_approval_management_ungated() -> None:
     """An empty allow list gates everything except deciding the queue itself."""
     mw = gate(Policy(rule_effect="allow"), ApprovalQueue())
     call_next = AsyncMock(return_value="ok")
-    decide = tool_call("ha_dev_manage_server", {"action": "approve", "token": "t"})
+    decide = tool_call("ha_dev_manage_mcp_server", {"action": "approve", "token": "t"})
 
     assert await mw.on_call_tool(decide, call_next) == "ok"
     assert await mw.on_call_tool(tool_call("ha_search_tools"), call_next) == "ok"

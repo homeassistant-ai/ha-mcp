@@ -61,7 +61,7 @@ STRICT_BPS = os.environ.get("DEVENV_STRICT_BPS", "true") == "true"
 # server=oauth: the standalone server runs ha-mcp-oauth behind its tunnel.
 OAUTH = os.environ.get("DEVENV_OAUTH") == "1"
 _conftest_embedded._EMBEDDED_FEATURE_FLAGS["enable_strict_mandatory_bps"] = STRICT_BPS
-# Developer mode exposes ha_dev_manage_server, which reports the build the
+# Developer mode exposes ha_dev_manage_mcp_server, which reports the build the
 # server runs and restarts it, as on a developer's own instance.
 _conftest_embedded._EMBEDDED_FEATURE_FLAGS["enable_dev_mode"] = True
 

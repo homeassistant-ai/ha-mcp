@@ -88,7 +88,7 @@ def _load_dev_env_holder(monkeypatch: pytest.MonkeyPatch) -> object:
 def test_the_dev_env_runs_its_embedded_server_in_developer_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """docs/dev-ha-env.md updates the embedded server with ha_dev_manage_server,
+    """docs/dev-ha-env.md updates the embedded server with ha_dev_manage_mcp_server,
     which only a server in developer mode exposes."""
     from tests.src.e2e._conftest_embedded import _EMBEDDED_FEATURE_FLAGS as flags
 

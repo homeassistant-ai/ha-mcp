@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from starlette.requests import Request
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.config import Settings, get_global_settings
+from ha_mcp.config import Settings, get_global_settings, reset_global_settings
 from ha_mcp.settings_ui import (
     MANDATORY_TOOLS,
     apply_tool_visibility,
@@ -108,7 +108,8 @@ async def test_tools_api_roundtrip_does_not_conflict_or_persist_env_entries(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, env_disabled: bool
 ) -> None:
     if env_disabled:
-        monkeypatch.setattr(settings, "disabled_tools", "ha_manage_backup")
+        monkeypatch.setenv("DISABLED_TOOLS", "ha_manage_backup")
+        reset_global_settings()
     save_tool_config({"tools": {"ha_manage_backup": "disabled"}})
     dump_tool_metadata_cache([{"name": "ha_manage_backup"}])
 
@@ -140,7 +141,7 @@ async def test_tools_api_keeps_conservative_bps_lock_on_settings_lookup_failure(
     save_tool_config({"tools": {"ha_get_skill_guide": "disabled"}})
     dump_tool_metadata_cache([{"name": "ha_get_skill_guide"}])
     monkeypatch.setattr(
-        "ha_mcp.config.get_global_settings",
+        "ha_mcp.config.get_settings",
         MagicMock(side_effect=RuntimeError("settings unavailable")),
     )
 

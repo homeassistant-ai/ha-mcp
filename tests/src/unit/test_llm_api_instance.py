@@ -78,7 +78,7 @@ class TestFullMode:
                 "ha_get_state",
                 "ha_restart",
                 "ha_write_file",
-                "ha_dev_manage_server",
+                "ha_dev_manage_mcp_server",
             )
         ]
         async with serve(tools) as srv:

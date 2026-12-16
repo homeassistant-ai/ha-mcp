@@ -12,7 +12,6 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
 from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
@@ -380,12 +379,9 @@ class TestEmbeddedRestart:
     """The in-process server restarts by reloading its own config entry."""
 
     @pytest.fixture
-    async def embedded(
-        self, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
-    ) -> list[str]:
+    def embedded(self, embedded: None, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         """Embedded mode; returns the entries a deferred reload was scheduled for."""
         monkeypatch.setenv("HA_MCP_EMBEDDED", "1")
-        assert await async_setup_component(hass, "config", {})
         scheduled: list[str] = []
         monkeypatch.setattr(
             tools_dev,
@@ -408,7 +404,7 @@ class TestEmbeddedRestart:
         ) as http:
             return await http.post("/api/settings/restart")
 
-    async def test_restart_reloads_the_server_entry_and_closes_its_probe(
+    async def test_restart_reloads_the_server_entry(
         self,
         hass: HomeAssistant,
         component_core_client: HomeAssistantClient,
@@ -421,9 +417,6 @@ class TestEmbeddedRestart:
         assert resp.status_code == 200
         assert resp.json()["success"] is True
         assert embedded == [entry.entry_id]
-        assert (
-            hass.config_entries.options.async_progress_by_handler(entry.entry_id) == []
-        )
 
     async def test_no_server_entry_is_a_409(
         self, component_core_client: HomeAssistantClient, embedded: list[str]

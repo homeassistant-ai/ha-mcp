@@ -280,6 +280,25 @@ def test_import_errors_explain_next_action(
     assert message in result.status
 
 
+@pytest.mark.parametrize(
+    ("operation", "code"),
+    [("export", "export_failed"), ("import", "restore_failed")],
+)
+def test_a_supervisor_failure_shows_its_reason(operation: str, code: str) -> None:
+    action = (
+        _choose(_BUNDLE)
+        if operation == "import"
+        else "document.getElementById('transferExport').click();"
+    )
+    body = {"success": False, "error": code, "detail": "Could not reach <Supervisor>"}
+    result = _run(
+        action,
+        responses={_TRANSFER + operation: {"status": 500, "json": body}},
+    )
+    message = _EN[f"transfer.{code}"]
+    assert result.status == f"alert: {message} Could not reach <Supervisor>"
+
+
 @pytest.mark.parametrize("code", list(RefusalCode))
 def test_every_refusal_shows_its_own_message(code: RefusalCode) -> None:
     result = _run(
