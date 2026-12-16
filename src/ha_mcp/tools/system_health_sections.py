@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 # checks give up after 5 seconds.
 HEALTH_DEADLINE_SECONDS = 15.0
 MATTER_TOPOLOGY_LIMIT = 50
+ZWAVE_NODE_LIMIT = 50
 ZHA_SUMMARY_LIMIT = 50
 ZHA_FULL_LIMIT = 25
 DATABASE_USAGE_LIMIT = 50
@@ -360,17 +361,72 @@ async def read_supervisor(client: Any) -> dict[str, Any]:
     return section
 
 
-async def read_matter_network(ws_client: Any) -> dict[str, Any]:
+async def _first_enabled_entry(
+    client: Any, domain: str, section: dict[str, Any]
+) -> bool | None:
+    """Add the domain's first enabled, non-ignored entry to ``section``.
+
+    Core selects the entry through the component. Return whether the entry is
+    loaded, or None when no component answers.
+    """
+    radio = await radio_entries(client, domain, first_enabled=True)
+    if radio is None:
+        return None
+    if radio.warnings:
+        section["_warnings"] = radio.warnings
+    if radio.rows:
+        section["config_entry"] = radio.rows[0]
+    return bool(radio.loaded)
+
+
+def _refusal(exc: HomeAssistantError) -> dict[str, Any]:
+    fields: dict[str, Any] = {"error": str(exc)}
+    if isinstance(exc, HomeAssistantCommandError):
+        fields.update(exc.refusal_fields())
+    return fields
+
+
+def _matter_topology(graph: dict[str, Any]) -> dict[str, Any]:
+    nodes = graph.get("nodes") or []
+    connections = graph.get("connections") or []
+    topology = {
+        **graph,
+        "nodes": nodes[:MATTER_TOPOLOGY_LIMIT],
+        "connections": connections[:MATTER_TOPOLOGY_LIMIT],
+        "node_count": len(nodes),
+        "connection_count": len(connections),
+    }
+    if max(len(nodes), len(connections)) > MATTER_TOPOLOGY_LIMIT:
+        topology["truncated"] = True
+    return topology
+
+
+async def read_matter_health(client: Any, ws_client: Any) -> dict[str, Any]:
     """What the Matter panel reads: Core's Matter config entry and its
     ``matter/network_topology``, each as Core serves it.
 
-    The entry is the first enabled one that is not ignored, as on the panel.
-    It is read with ``config_entries/get``, not from the component's snapshot,
-    whose rows carry the identity fields only. Only ``nodes`` and
-    ``connections`` are replaced, each capped at ``MATTER_TOPOLOGY_LIMIT``,
-    with ``node_count`` and ``connection_count``
+    Only ``nodes`` and ``connections`` are replaced, each capped at
+    ``MATTER_TOPOLOGY_LIMIT``, with ``node_count`` and ``connection_count``
     giving the full sizes.
     """
+    section: dict[str, Any] = {}
+    loaded = await _first_enabled_entry(client, "matter", section)
+    if loaded is None:
+        return await _read_matter_network_directly(ws_client)
+    if not loaded:
+        return section
+    try:
+        reply = await ws_client.send_command("matter/network_topology")
+    except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
+        section["topology"] = _refusal(exc)
+        return section
+    section["topology"] = _matter_topology(reply.get("result") or {})
+    return section
+
+
+@no_component_only
+async def _read_matter_network_directly(ws_client: Any) -> dict[str, Any]:
+    """The Matter entry from ``config_entries/get`` and its topology."""
     try:
         entries = await ws_client.send_command("config_entries/get", domain="matter")
     except Exception as exc:  # noqa: BLE001
@@ -397,19 +453,90 @@ async def read_matter_network(ws_client: Any) -> dict[str, Any]:
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         section["topology"] = {"error": f"Matter network topology not available: {exc}"}
         return section
-    graph = reply.get("result") or {}
-    nodes = graph.get("nodes") or []
-    connections = graph.get("connections") or []
-    section["topology"] = {
-        **graph,
-        "nodes": nodes[:MATTER_TOPOLOGY_LIMIT],
-        "connections": connections[:MATTER_TOPOLOGY_LIMIT],
-        "node_count": len(nodes),
-        "connection_count": len(connections),
-    }
-    if max(len(nodes), len(connections)) > MATTER_TOPOLOGY_LIMIT:
-        section["topology"]["truncated"] = True
+    section["topology"] = _matter_topology(reply.get("result") or {})
     return section
+
+
+def _zwave_status(section: dict[str, Any], status: dict[str, Any]) -> None:
+    """Move the nodes out of Core's ``controller`` into a capped list."""
+    controller = dict(status.get("controller", {}))
+    nodes = controller.pop("nodes", [])
+    section["client"] = status.get("client", {})
+    section["controller"] = controller
+    section["nodes"] = nodes[:ZWAVE_NODE_LIMIT]
+    section["count"] = len(section["nodes"])
+    section["total_count"] = len(nodes)
+    if len(nodes) > ZWAVE_NODE_LIMIT:
+        section["truncated"] = True
+        section["hint"] = (
+            f"Showing {ZWAVE_NODE_LIMIT} of {len(nodes)} nodes. "
+            "Use ha_get_device(integration='zwave_js') for full device list."
+        )
+
+
+def _empty_zwave() -> dict[str, Any]:
+    return {"client": {}, "controller": {}, "nodes": [], "count": 0, "total_count": 0}
+
+
+async def read_zwave_health(client: Any, ws_client: Any) -> dict[str, Any]:
+    """Core's ``zwave_js/network_status`` for the first enabled entry.
+
+    Core's reply carries the server connection in ``client`` and every node's
+    status inside ``controller``; the nodes move out of ``controller`` into the
+    capped ``nodes`` list.
+    """
+    section = _empty_zwave()
+    loaded = await _first_enabled_entry(client, "zwave_js", section)
+    if loaded is None:
+        return await _read_zwave_network_directly(ws_client)
+    if not loaded:
+        return section
+    try:
+        reply = await ws_client.send_command(
+            "zwave_js/network_status", entry_id=section["config_entry"]["entry_id"]
+        )
+    except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
+        section.update(_refusal(exc))
+        return section
+    _zwave_status(section, reply.get("result") or {})
+    return section
+
+
+@no_component_only
+async def _read_zwave_network_directly(ws_client: Any) -> dict[str, Any]:
+    """The Z-Wave JS entry from ``config_entries/get`` and its network status."""
+    zwave_network = _empty_zwave()
+    try:
+        # The HA command is ``config_entries/get`` (underscore); the slash form
+        # is rejected as "Unknown command", which the outer except would mask as
+        # "Z-Wave JS integration not available".
+        entries_result = await ws_client.send_command("config_entries/get")
+        zwave_entry_id = None
+        if entries_result.get("success"):
+            for entry in entries_result.get("result", []):
+                if (
+                    entry.get("domain") == "zwave_js"
+                    and entry.get("disabled_by") is None
+                    and entry.get("source") != "ignore"
+                ):
+                    zwave_entry_id = entry.get("entry_id")
+                    break
+
+        if not zwave_entry_id:
+            zwave_network["error"] = "No enabled Z-Wave JS config entry found"
+            return zwave_network
+
+        network_result = await ws_client.send_command(
+            "zwave_js/network_status",
+            entry_id=zwave_entry_id,
+        )
+        if network_result.get("success"):
+            _zwave_status(zwave_network, network_result.get("result", {}))
+    except Exception as e:  # noqa: BLE001
+        reraise_if_fatal(e)
+        logger.warning("Failed to fetch Z-Wave network data: %s", e)
+        zwave_network["error"] = f"Z-Wave JS integration not available or error: {e}"
+    return zwave_network
 
 
 async def read_zha_network(
@@ -417,34 +544,16 @@ async def read_zha_network(
 ) -> dict[str, Any] | None:
     """Read the ZHA panel's entry and devices. None keeps the direct read."""
     section: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
-    radio = await radio_entries(client, "zha", first_enabled=True)
-    if radio is None:
+    loaded = await _first_enabled_entry(client, "zha", section)
+    if loaded is None:
         return None
-    warnings = list(radio.warnings)
-    if warnings:
-        section["_warnings"] = warnings
-    if not radio.rows:
-        section["error"] = "No enabled ZHA config entry found"
+    if not loaded:
         return section
-    entry = section["config_entry"] = radio.rows[0]
-    if not radio.loaded:
-        section["_warnings"] = [
-            *warnings,
-            (
-                "ZHA devices were not read because ZHA's config entry is in "
-                f"state '{entry.get('state')}'; they are read only once it is "
-                "loaded. config_entry.reason gives Home Assistant's reason."
-            ),
-        ]
-        return section
-
     try:
         reply = await ws_client.send_command("zha/devices")
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         logger.warning("Failed to fetch ZHA network data: %s", exc)
-        section["error"] = str(exc)
-        if isinstance(exc, HomeAssistantCommandError):
-            section.update(exc.refusal_fields())
+        section.update(_refusal(exc))
         return section
     devices = reply["result"]
     limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT

@@ -72,7 +72,7 @@ async def _section(client: HomeAssistantClient, name: str) -> dict[str, Any]:
 
 
 async def test_zwave_network_reports_the_client_and_moves_the_nodes_out(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     with zwave_js_server_connection(node_state([])) as server:
         await set_up_zwave_js(hass)
@@ -96,9 +96,10 @@ async def test_zwave_network_reports_the_client_and_moves_the_nodes_out(
             }
         }
 
-        zwave = await _section(core_client, "zwave_network")
+        zwave = await _section(component_core_client, "zwave_network")
 
     assert "error" not in zwave
+    assert zwave["config_entry"]["state"] == "loaded"
     assert zwave["client"]["state"] == "connected"
     assert "nodes" not in zwave["controller"]
     assert [node["node_id"] for node in zwave["nodes"]] == [NODE_ID]
@@ -106,16 +107,29 @@ async def test_zwave_network_reports_the_client_and_moves_the_nodes_out(
     assert (zwave["count"], zwave["total_count"]) == (1, 1)
 
 
-async def test_zwave_network_skips_a_disabled_entry(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+@pytest.mark.parametrize("disabled", [True, False])
+async def test_zwave_network_asks_for_no_status_once_its_entry_is_unloaded(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, disabled: bool
 ) -> None:
-    MockConfigEntry(
-        domain="zwave_js", disabled_by=ConfigEntryDisabler.USER
-    ).add_to_hass(hass)
+    """Core keeps the Z-Wave JS commands after the entry unloads, and refuses
+    them for an entry that is not loaded."""
+    with zwave_js_server_connection(node_state([])):
+        entry = await set_up_zwave_js(hass)
+        if disabled:
+            await hass.config_entries.async_set_disabled_by(
+                entry.entry_id, ConfigEntryDisabler.USER
+            )
+        else:
+            await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
 
-    zwave = await _section(core_client, "zwave_network")
+        with received(hass, "zwave_js/network_status") as calls:
+            zwave = await _section(component_core_client, "zwave_network")
 
-    assert zwave["error"] == "No enabled Z-Wave JS config entry found"
+    assert not calls["zwave_js/network_status"]
+    assert "error" not in zwave
+    assert ("config_entry" in zwave) is not disabled
+    assert (zwave["nodes"], zwave["count"], zwave["total_count"]) == ([], 0, 0)
 
 
 def _assert_no_mcp_warnings(caplog: pytest.LogCaptureFixture) -> None:
@@ -131,12 +145,7 @@ async def test_zha_network_is_quiet_on_a_home_without_zha(
 ) -> None:
     zha = await _section(component_core_client, "zha_network")
 
-    assert zha == {
-        "devices": [],
-        "count": 0,
-        "total_count": 0,
-        "error": "No enabled ZHA config entry found",
-    }
+    assert zha == {"devices": [], "count": 0, "total_count": 0}
     _assert_no_mcp_warnings(caplog)
 
 
@@ -158,7 +167,7 @@ async def test_zha_network_reads_no_devices_from_an_entry_that_is_not_loaded(
     assert zha["config_entry"]["state"] == "not_loaded"
     assert listing["entries"]["zha"] == [zha["config_entry"]]
     assert (zha["devices"], zha["count"], zha["total_count"]) == ([], 0, 0)
-    assert any("not_loaded" in warning for warning in result["warnings"])
+    assert "warnings" not in result
     _assert_no_mcp_warnings(caplog)
 
 
@@ -246,7 +255,7 @@ async def test_disabling_zha_leaves_its_device_command_registered_but_unused(
         )
 
     assert not calls["zha/devices"]
-    assert result["zha_network"]["error"] == "No enabled ZHA config entry found"
+    assert result["zha_network"] == {"devices": [], "count": 0, "total_count": 0}
     _assert_no_mcp_warnings(caplog)
 
 
@@ -383,12 +392,14 @@ def _topology(node_count: int) -> NetworkTopology:
 
 
 async def test_matter_network_forwards_the_entry_and_the_topology(
-    hass: HomeAssistant, core_client: HomeAssistantClient, matter_server: MagicMock
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    matter_server: MagicMock,
 ) -> None:
     entry = await _set_up_matter(hass)
     matter_server.get_network_topology = AsyncMock(return_value=_topology(3))
 
-    matter = await _section(core_client, "matter_network")
+    matter = await _section(component_core_client, "matter_network")
 
     assert matter["config_entry"]["entry_id"] == entry.entry_id
     assert matter["config_entry"]["state"] == "loaded"
@@ -402,13 +413,15 @@ async def test_matter_network_forwards_the_entry_and_the_topology(
 
 
 async def test_matter_network_caps_nodes_and_connections(
-    hass: HomeAssistant, core_client: HomeAssistantClient, matter_server: MagicMock
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    matter_server: MagicMock,
 ) -> None:
     await _set_up_matter(hass)
     total = MATTER_TOPOLOGY_LIMIT + 10
     matter_server.get_network_topology = AsyncMock(return_value=_topology(total))
 
-    topology = (await _section(core_client, "matter_network"))["topology"]
+    topology = (await _section(component_core_client, "matter_network"))["topology"]
 
     assert len(topology["nodes"]) == len(topology["connections"]) == 50
     assert (topology["node_count"], topology["connection_count"]) == (total, total - 1)
@@ -416,24 +429,26 @@ async def test_matter_network_caps_nodes_and_connections(
 
 
 async def test_matter_network_keeps_the_entry_when_the_server_has_no_topology(
-    hass: HomeAssistant, core_client: HomeAssistantClient, matter_server: MagicMock
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    matter_server: MagicMock,
 ) -> None:
     matter_server.server_info.schema_version = TOPOLOGY_SCHEMA_VERSION - 1
     entry = await _set_up_matter(hass)
 
-    matter = await _section(core_client, "matter_network")
+    matter = await _section(component_core_client, "matter_network")
 
     assert matter["config_entry"]["entry_id"] == entry.entry_id
     assert "does not support network topology" in matter["topology"]["error"]
 
 
 async def test_matter_network_skips_a_disabled_entry(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     MockConfigEntry(domain="matter", disabled_by=ConfigEntryDisabler.USER).add_to_hass(
         hass
     )
 
-    matter = await _section(core_client, "matter_network")
+    matter = await _section(component_core_client, "matter_network")
 
-    assert matter == {"error": "No enabled Matter config entry found"}
+    assert matter == {}

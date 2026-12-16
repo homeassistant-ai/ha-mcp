@@ -531,10 +531,10 @@ class TestSystemTools:
     async def test_zha_health_without_zha_returns_no_devices_and_the_reason(
         self, mcp_client, include
     ):
-        """A home without ZHA gets no devices and the reason, beside other sections.
+        """A home without ZHA gets an empty ZHA section beside the other sections.
 
-        The component answers from its entry check before ZHA's device command,
-        so Core's refusal of that command reaches the section only without it.
+        With the component, Core lists no ZHA entry and the device command is
+        not sent. Without it, the direct read carries Core's refusal of it.
         """
         async with MCPAssertions(mcp_client) as mcp:
             listing = await mcp.call_tool_success(
@@ -553,9 +553,11 @@ class TestSystemTools:
             assert "repairs" in data
         zha = data["zha_network"]
         assert (zha["devices"], zha["count"], zha["total_count"]) == ([], 0, 0)
-        assert zha["error"]
-        core_refusal = extract_error_message(refusal)
-        assert (core_refusal in zha["error"]) is not component_surface_available()
+        assert "config_entry" not in zha
+        if component_surface_available():
+            assert "error" not in zha
+        else:
+            assert extract_error_message(refusal) in zha["error"]
 
     @pytest.mark.asyncio
     async def test_get_system_health_with_zwave_network(self, mcp_client):
