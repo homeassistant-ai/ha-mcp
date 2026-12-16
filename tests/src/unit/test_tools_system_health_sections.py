@@ -11,8 +11,8 @@ open fails the plugin's leftover-task check.
 
 import asyncio
 import json
-import time
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -64,8 +64,9 @@ async def _set_up_zha(hass: HomeAssistant) -> None:
     await _set_up_config(hass)
     network = zigbee_network()
     # Without a packet timestamp, ZHA renders the time of each read as last_seen.
+    packet_time = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
     for device in network.devices.values():
-        device.last_seen = time.time()
+        device.last_seen = packet_time
     await set_up_zha(hass, network)
 
 
