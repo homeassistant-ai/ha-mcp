@@ -205,10 +205,15 @@ def test_an_embedded_run_follows_the_documented_ref_after_boot(
     assert switches == [(_START, _NEXT), (_NEXT, _LATER)]
 
 
-def test_a_failed_embedded_start_restores_the_previous_build(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [("invalid", ["working"]), ("broken", ["working", "broken", "working"])],
+    ids=["build fails before deployment", "webhook fails after deployment"],
+)
+def test_a_failed_switch_reinstalls_the_previous_bundle_only_if_replaced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str, expected: list[str]
 ) -> None:
-    """The bundle must follow the checkout on both the switch and the rollback."""
+    """A rejected build should leave the working Core process alone."""
     holder: Any = _load_dev_env_holder(monkeypatch)
     monkeypatch.setattr(holder, "SRC", tmp_path)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
@@ -219,7 +224,12 @@ def test_a_failed_embedded_start_restores_the_previous_build(
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     (scripts / "bundle_component.py").write_text(
-        "from shutil import copyfile\ncopyfile('source', 'built')\n", encoding="utf-8"
+        "from pathlib import Path\n"
+        "source = Path('source').read_text()\n"
+        "if source == 'invalid':\n"
+        "    raise SystemExit('invalid bundle')\n"
+        "Path('built').write_text(source)\n",
+        encoding="utf-8",
     )
 
     def commit(source: str) -> str:
@@ -229,8 +239,7 @@ def test_a_failed_embedded_start_restores_the_previous_build(
         return holder.git("rev-parse", "HEAD")
 
     current = commit("working")
-    wanted = commit("broken")
-    holder.git("checkout", "--quiet", "--detach", current)
+    wanted = commit(failure)
     inst = holder.Instance(
         {"backend": "embedded", "base_url": "http://localhost", "token": "test"}
     )
@@ -243,8 +252,11 @@ def test_a_failed_embedded_start_restores_the_previous_build(
             raise RuntimeError("webhook did not answer")
 
     monkeypatch.setattr(inst, "update_component", deploy)
+    monkeypatch.setattr(inst, "wait_server", lambda: None)
     monkeypatch.setattr(inst, "ha_log", lambda level, message: messages.append(message))
+    inst.run_commit(current)
     assert holder.switch_server(inst, current, wanted) == current
-    assert deployed == ["broken", "working"]
+    assert deployed == expected
+    assert holder.git("rev-parse", "HEAD") == current
     assert wanted in messages[-1] and current in messages[-1]
     assert "embedded" in messages[-1] and "server.log" not in messages[-1]
