@@ -265,16 +265,20 @@ async def _save_tools(
     # its own process) so neither loses the other's update.
     async with config_write_guard():
         # Read under the lock: a save this one waited for may turn strict mode on.
-        settings, _ = await _saved_settings_or_none(server)
+        settings, stale = await _saved_settings_or_none(server)
         return apply_tool_config(
             settings,
+            stale,
             _coerce_tool_states(raw_states),
             _coerce_llm_overrides(raw_llm_api),
         )
 
 
 def _refuse_mandatory_disable(
-    settings: Settings | None, states: dict[str, str], prior: dict[str, str]
+    settings: Settings | None,
+    stale: list[str],
+    states: dict[str, str],
+    prior: dict[str, str],
 ) -> JSONResponse | None:
     """Refuse to switch off a tool that the next start would keep on.
 
@@ -289,12 +293,16 @@ def _refuse_mandatory_disable(
     }
     bps_locked = sorted(newly_disabled.intersection(_bps_locked_tools(settings)))
     if bps_locked:
-        return _refusal(
+        message = (
             f"Refusing to disable {', '.join(bps_locked)} while "
             "strict best-practices mode "
             "(enable_strict_mandatory_bps) is on — strict mode "
             "publishes its acknowledgment key only through that "
-            "tool, so disabling it would block every gated write.",
+            "tool, so disabling it would block every gated write."
+        )
+        return _refusal(
+            # Strict mode may be saved as off since the last start.
+            " ".join([message, *stale]),
             "Turn off 'Strict best-practices mode' in the Server "
             "Settings tab first, then disable the tool.",
             bps_locked,
@@ -312,6 +320,7 @@ def _refuse_mandatory_disable(
 
 def apply_tool_config(
     settings: Settings | None,
+    stale: list[str],
     states: dict[str, str],
     llm_api: dict[str, bool],
     *,
@@ -322,8 +331,8 @@ def apply_tool_config(
     Shared by the settings page and the developer tool, so env-pinned and
     mandatory tools follow the same rules in both. The page sends the whole
     maps; with ``merge``, tools that are not named keep what is stored. The
-    caller holds both config write locks and has read ``settings`` under the
-    in-process one.
+    caller holds both config write locks and has read ``settings`` and
+    ``stale``, the answer of ``saved_settings``, under the in-process one.
     """
     # DISABLED_TOOLS / PINNED_TOOLS are operator-level constraints that cannot
     # be overridden here. Accept a no-op re-send: the JS posts the whole
@@ -350,7 +359,7 @@ def apply_tool_config(
     if merge:
         states = {**prior, **states}
         llm_api = {**(config.get(LLM_API_CONFIG_KEY) or {}), **llm_api}
-    refusal = _refuse_mandatory_disable(settings, states, prior)
+    refusal = _refuse_mandatory_disable(settings, stale, states, prior)
     if refusal is not None:
         return refusal
 

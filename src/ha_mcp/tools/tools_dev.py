@@ -52,6 +52,7 @@ from ..settings_ui._handlers_server import (
 )
 from ..settings_ui._handlers_tools import apply_tool_config, tools_payload
 from ..settings_ui._tools_meta import (
+    BPS_MANDATORY_TOOLS,
     MANDATORY_TOOLS,
     _get_tool_metadata,
     tool_config_warnings,
@@ -564,9 +565,11 @@ class DevTools:
         Raises when dev tools may not write it or no such setting exists.
         """
         _guard_security_policy_setting(setting)
-        data = (await self._list_settings())["data"]
-        flags = data["features"]["flags"]
-        rows = {r["field"]: r for r in data["advanced"]["fields"]} | flags
+        # No server, so no Supervisor request: that one only refreshes the
+        # values, and the callers use a row's type and origin.
+        flags = (await feature_flags_payload(None))["flags"]
+        advanced = await advanced_settings_payload(None)
+        rows = {row["field"]: row for row in advanced["fields"]} | flags
         if setting not in rows:
             raise_tool_error(
                 create_error_response(
@@ -589,7 +592,7 @@ class DevTools:
             # Lower case, so Python's "True" reads as a boolean too.
             parse = {"int": int, "float": float}.get(row["type"], json.loads)
             with contextlib.suppress(ValueError):
-                value = parse(value.lower())
+                value = parse(value.strip().lower())
         apply = apply_feature_flags if is_feature else apply_advanced_settings
         return settings_page_answer(await apply(self._server, {setting: value}))
 
@@ -753,7 +756,7 @@ class DevTools:
 
         async with get_config_write_lock():
             # Read under the lock: a save this one waited for may turn strict mode on.
-            settings, _ = await saved_settings(self._server)
+            settings, stale = await saved_settings(self._server)
             return await asyncio.to_thread(
                 run_with_file_lock,
                 self._write_tool_all,
@@ -762,6 +765,7 @@ class DevTools:
                 llm_api,
                 gated,
                 settings,
+                stale,
             )
 
     def _write_tool_all(
@@ -771,6 +775,7 @@ class DevTools:
         llm_api: bool | None,
         gated: bool | None,
         settings: Settings,
+        stale: list[str],
     ) -> dict[str, Any]:
         """Check every requested change, then write them.
 
@@ -789,6 +794,7 @@ class DevTools:
             saved = settings_page_answer(
                 apply_tool_config(
                     settings,
+                    stale,
                     {} if state is None else {tool: state},
                     {} if llm_api is None else {tool: llm_api},
                     merge=True,
@@ -797,6 +803,9 @@ class DevTools:
             data["restart_required"] = saved["data"]["restart_required"]
         if state is not None:
             data["state"] = state
+            if state == "disabled" and tool in BPS_MANDATORY_TOOLS:
+                # Strict mode may be saved as on since the last start.
+                warnings.extend(stale)
             warnings.extend(tool_config_warnings({"tools": {tool: state}}, settings))
         if llm_api is not None:
             data["llm_api"] = llm_api

@@ -7,6 +7,7 @@ save lands in the per-test data dir.
 
 import json
 from contextlib import nullcontext
+from functools import partial
 from typing import Any, Literal
 
 import pytest
@@ -201,6 +202,44 @@ class TestToolState:
             )
         saved = tool_config().get("tools", {}).get("ha_get_skill_guide")
         assert saved == ("disabled" if running else None)
+
+    @pytest.mark.parametrize("running", [True, False])
+    async def test_a_check_against_the_options_from_the_last_start_says_so(
+        self,
+        core_client: HomeAssistantClient,
+        supervisor: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        running: bool,
+    ) -> None:
+        """Strict mode decides whether the skill guide may go, and it may have
+        been saved the other way since the start. No other change depends on it."""
+        monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", str(running).lower())
+        reset_global_settings()
+        server = serve(monkeypatch, core_client)
+        dev = DevTools(core_client, server=server)
+        supervisor.info_refusal = "the Supervisor is restarting"
+
+        set_tool = partial(dev.ha_dev_manage_mcp_server, action="set_tool")
+        guide = "ha_get_skill_guide"
+        for unaffected in (
+            await set_tool(tool="ha_call_service", state="disabled"),
+            await set_tool(tool=guide, state="enabled"),
+        ):
+            assert "warnings" not in unaffected
+
+        if running:
+            with pytest.raises(ToolError) as refused:
+                await set_tool(tool=guide, state="disabled")
+            async with settings_http(server) as http:
+                page = await http.post(
+                    "/api/settings/tools", json={"states": {guide: "disabled"}}
+                )
+            answers = [str(refused.value), page.json()["error"]["message"]]
+        else:
+            answers = (await set_tool(tool=guide, state="disabled"))["warnings"]
+        for answer in answers:
+            assert "from the last start" in answer
+            assert supervisor.info_refusal in answer
 
     async def test_a_mandatory_tool_cannot_be_disabled(self, served: DevTools) -> None:
         """The web UI locks its row, and startup would silently re-enable it:

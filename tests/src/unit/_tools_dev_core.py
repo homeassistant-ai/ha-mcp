@@ -122,11 +122,13 @@ class Supervisor:
     def __init__(self) -> None:
         self.options: dict[str, Any] = {}
         self.saved: list[dict[str, Any]] = []
+        self.reads = 0
         self.restarts = 0
         self.refusal: str | None = None
         self.info_refusal: str | None = None
 
     async def info(self, request: web.Request) -> web.Response:
+        self.reads += 1
         if self.info_refusal is not None:
             return web.json_response(
                 {"result": "error", "message": self.info_refusal}, status=400

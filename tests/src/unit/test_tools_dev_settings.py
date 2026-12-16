@@ -198,7 +198,7 @@ class TestSettingsMatrix:
             )
         assert stored_overrides() == saved
 
-    @pytest.mark.parametrize("value", ["false", "False"])
+    @pytest.mark.parametrize("value", ["false", "False", "\u00a0false "])
     async def test_set_accepts_a_stringified_bool(
         self, dev_tools: DevTools, value: str
     ) -> None:
@@ -465,6 +465,15 @@ class TestAddonSettings:
             )
         assert supervisor.info_refusal in str(refused.value)
         assert supervisor.saved == []
+
+    async def test_set_asks_the_supervisor_nothing_about_a_setting_kept_in_the_file(
+        self, served: DevTools, supervisor: Supervisor
+    ) -> None:
+        await served.ha_dev_manage_mcp_server(
+            action="set", setting="fuzzy_threshold", value=61
+        )
+        assert stored_overrides() == {"fuzzy_threshold": 61}
+        assert supervisor.reads == 0
 
     @pytest.mark.parametrize("action", ["list", "list_tools"])
     async def test_a_list_says_when_the_saved_options_could_not_be_read(
