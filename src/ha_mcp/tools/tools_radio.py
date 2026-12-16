@@ -18,7 +18,6 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
-from .component_config_entries import fetch_config_entries
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -27,6 +26,8 @@ from .helpers import (
     register_tool_methods,
 )
 from .integration_ws_commands import list_ws_commands, send_integration_command
+from .no_component import no_component_only
+from .radio_entries import radio_entries
 from .tool_hints import write_hints
 from .util_helpers import router_without_credentials
 
@@ -49,18 +50,10 @@ async def _ws_read(client: Any, message: dict[str, Any]) -> Any:
     return result.get("result")
 
 
-async def _entries(client: Any, domain: str) -> list[dict[str, Any]]:
-    """The config entries of ``domain``, as Core serializes them.
-
-    Core filters by domain, through the component's ``config_entries`` read
-    or, without the component, ``config_entries/get``.
-    """
-    read = await fetch_config_entries(client, domain=domain)
-    rows = (
-        read.rows
-        if read is not None
-        else await _ws_read(client, {"type": "config_entries/get", "domain": domain})
-    )
+@no_component_only
+async def _public_entries(client: Any, domain: str) -> list[dict[str, Any]]:
+    """The listing's domain-scoped WebSocket read without the component."""
+    rows = await _ws_read(client, {"type": "config_entries/get", "domain": domain})
     return list(rows or [])
 
 
@@ -82,7 +75,13 @@ class RadioTools:
         }
         services = await _ws_read(self._client, {"type": "get_services"}) or {}
         for domain in _RADIO_DOMAINS[radio]:
-            out["entries"][domain] = await _entries(self._client, domain)
+            entries = await radio_entries(self._client, domain)
+            if entries is None:
+                out["entries"][domain] = await _public_entries(self._client, domain)
+            else:
+                out["entries"][domain] = entries.rows
+                if entries.warnings:
+                    out.setdefault("warnings", []).extend(entries.warnings)
             if domain in services:
                 out["services"][domain] = services[domain]
             listing = await list_ws_commands(self._client, domain)
