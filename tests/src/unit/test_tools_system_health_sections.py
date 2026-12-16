@@ -11,11 +11,11 @@ open fails the plugin's leftover-task check.
 
 import asyncio
 import json
+import time
 from collections.abc import Awaitable, Callable
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from freezegun import freeze_time
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -62,7 +62,11 @@ async def _set_up_thread(hass: HomeAssistant) -> None:
 
 async def _set_up_zha(hass: HomeAssistant) -> None:
     await _set_up_config(hass)
-    await set_up_zha(hass, zigbee_network())
+    network = zigbee_network()
+    # Without a packet timestamp, ZHA renders the time of each read as last_seen.
+    for device in network.devices.values():
+        device.last_seen = time.time()
+    await set_up_zha(hass, network)
 
 
 # Each WebSocket section, the integration that answers it and the command it
@@ -193,12 +197,9 @@ async def test_zha_network_full_returns_zhas_whole_device(
     await _set_up_zha(hass)
     tools = SystemTools(core_client)
 
+    native = await core_client.send_websocket_message({"type": "zha/devices"})
     summary = (await tools.ha_get_system_health(include="zha_network"))["zha_network"]
-    # ZHA gives devices it has never heard a last_seen of now on every read.
-    with freeze_time(real_asyncio=True):
-        native = await core_client.send_websocket_message({"type": "zha/devices"})
-        result = await tools.ha_get_system_health(include="zha_network_full")
-        full = result["zha_network"]
+    full = (await tools.ha_get_system_health(include="zha_network_full"))["zha_network"]
 
     assert full["devices"] == native["result"]
     assert full["config_entry"] == summary["config_entry"]
