@@ -55,7 +55,7 @@ import math
 import sys
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from typing import TYPE_CHECKING, Any, cast
@@ -87,7 +87,6 @@ from .llm_tool_metadata import (
 )
 
 if TYPE_CHECKING:
-    import httpx
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.util.json import JsonObjectType
     from mcp import types as mcp_types
@@ -353,19 +352,12 @@ _TOOL_SEARCH_PROMPT = (
 def _transport_error_leaves() -> tuple[type[BaseException], ...]:
     """Return the non-group exception classes a loopback exchange can raise.
 
-    OSError covers a refused/dropped loopback connect; TimeoutError comes
-    from our asyncio.timeout budget. HTTP-client errors and the protocol-level
-    MCP error can also escape a session call UNWRAPPED (HA core's mcp
-    integration catches both the same way); SDK 1.x raises ``httpx`` /
-    ``McpError``, 2.x raises ``httpx2`` / ``MCPError``. Read from ``sys.modules``:
-    the SDK already imported whichever it raised from, and this runs on the
-    event loop, where an import is a blocking call.
+    The SDK loads httpx2 and mcp on the executor. Read the already loaded
+    classes here so handling a failure never imports a module on Core's loop.
     """
     errors: list[type[BaseException]] = [TimeoutError, OSError]
     for module_name, attribute in (
-        ("httpx", "HTTPError"),
         ("httpx2", "HTTPError"),
-        ("mcp", "McpError"),
         ("mcp", "MCPError"),
     ):
         module = sys.modules.get(module_name)
@@ -434,51 +426,6 @@ async def async_probe_mcp_sdk(hass: HomeAssistant) -> bool:
     return True
 
 
-def _loopback_httpx_client_factory(
-    headers: dict[str, str] | None = None,
-    timeout: httpx.Timeout | None = None,
-    auth: httpx.Auth | None = None,
-) -> httpx.AsyncClient:
-    """``httpx_client_factory`` for the pre-rename SDK's ``streamablehttp_client``.
-
-    That deprecated entry point takes no ``http_client`` — it always builds
-    its own via this factory — but the factory itself IS overridable, so the
-    same ``verify=False`` / ``trust_env=False`` posture as the canonical path
-    in :func:`mcp_session` still applies: this fallback is loopback-only
-    too, so a real SSL context is pure waste and this call must never be
-    diverted through an environment proxy (which would also leak the URL's
-    embedded ``secret_path`` to it).
-
-    ``timeout`` mirrors ``create_mcp_http_client`` (the factory this
-    substitutes for): a ``None`` here means "no timeout was supplied", not
-    "disable timeouts" — the real ``streamablehttp_client`` caller always
-    passes an explicit ``httpx.Timeout``, but a bare ``None`` reaching
-    ``httpx.AsyncClient`` directly disables every timeout outright (review
-    finding), which is the wrong zero-argument default for a fallback aimed
-    at unknown old environments.
-
-    The substitute value is inlined rather than imported from
-    ``mcp.shared._httpx_utils``: this factory only ever runs on SDKs old
-    enough to lack ``streamable_http_client`` (the canonical name this
-    module tries first), and ``MCP_DEFAULT_TIMEOUT`` /
-    ``MCP_DEFAULT_SSE_READ_TIMEOUT`` don't exist before mcp 1.24 either — an
-    import would raise on every SDK version this fallback actually serves
-    (round-2 review finding: the first attempt at this fix broke the exact
-    path it was meant to harden). ``create_mcp_http_client``'s own ``None``
-    default on those older SDKs is this same flat ``httpx.Timeout(30.0)``,
-    with no separate read timeout (the ``read=300`` shape is itself a 1.24+
-    addition) — matched here rather than guessed at.
-    """
-    import httpx
-
-    if timeout is None:
-        timeout = httpx.Timeout(30.0)
-
-    return httpx.AsyncClient(
-        headers=headers, timeout=timeout, auth=auth, verify=False, trust_env=False
-    )
-
-
 @asynccontextmanager
 async def mcp_session(
     url: str,
@@ -487,92 +434,36 @@ async def mcp_session(
 ) -> AsyncIterator[tuple[ClientSession, mcp_types.InitializeResult]]:
     """Open an initialized MCP session against the loopback server.
 
-    Imports resolve from ``sys.modules`` — :func:`async_probe_mcp_sdk` did the
-    real (blocking) import on the executor before the API was registered.
+    The SDK uses the timeout on the client we supply. Give each session
+    its own client so Home Assistant's shared five-second read timeout
+    cannot cut a slow tool call short. The outer asyncio timeouts still
+    bound the entire exchange.
 
-    Builds a throwaway httpx client scoped to this one session rather than
-    reusing Home Assistant's shared one (``helpers.httpx_client.
-    get_async_client`` — the prior approach): the SDK applies NO timeout of
-    its own when a caller-provided client is passed, so whatever timeout
-    THAT client happens to carry becomes the real wire-level ceiling. HA's
-    shared client is built with no explicit ``timeout=``, so it silently
-    carries httpx's own hardcoded 5-second default — capping every tool call
-    at 5 seconds of read-idle no matter how generous
-    ``CALL_TOOL_TIMEOUT_SECONDS`` / ``LIST_TOOLS_TIMEOUT_SECONDS`` looked
-    (live-found investigating a ~60s Assist-pipeline hang: a real tool doing
-    real work never got anywhere near its own asyncio budget).
-
-    ``verify=False`` is not a security relaxation: ``url`` is always
-    ``http://127.0.0.1:<port>...`` (see ``async_register_llm_api``) — a
-    plain-HTTP loopback call that never negotiates TLS — so building a real
-    SSL context would be pure waste. It also keeps this loop-safe the same
-    way the shared client did: an SSL context built with ``verify=True``
-    loads the system CA bundle SYNCHRONOUSLY (live-found — HA's
-    blocking-call monitor flagged this exact line when the SDK built its own
-    default client), and skipping verification skips that load entirely.
-
-    ``trust_env=False`` for the same "this is loopback, not the network"
-    reason: httpx defaults to reading ``HTTP_PROXY``/``NO_PROXY`` from the
-    environment, and ``127.0.0.1`` is not exempt unless ``NO_PROXY``
-    explicitly lists it. Under an ``HTTP_PROXY`` that doesn't, this call
-    would leave the loopback listener entirely and go out through the
-    configured proxy instead — which also hands the proxy ``url``'s
-    embedded ``secret_path`` (the private endpoint credential). Disabling
-    env trust removes both failure modes; nothing here should ever consult
-    a proxy.
-
-    The client is entered on the exit stack so it closes with the rest of
-    the session.
+    The URL is always plain HTTP on 127.0.0.1. Skip loading a CA bundle on
+    Core's event loop and ignore environment proxies so the secret path
+    stays on loopback. The executor probe warms these imports before
+    registration.
     """
+    import httpx2
     from mcp.client.session import ClientSession
-
-    sdk_transport = importlib.import_module("mcp.client.streamable_http")
+    from mcp.client.streamable_http import streamable_http_client
 
     headers = {}
     if caller_platform is not None:
         headers["X-HA-MCP-LLM-Caller"] = (
             "mcp_server" if caller_platform == "mcp_server" else "llm_api"
         )
-    async with AsyncExitStack() as stack:
-        streamable_http_client = getattr(sdk_transport, "streamable_http_client", None)
-        if streamable_http_client is None:
-            # Pre-1.24 SDK (a third-party pin forcing the shared mcp below the
-            # manifest's floor): same call shape, deprecated name,
-            # and no http_client kwarg — but it does accept a factory for the
-            # client it builds internally, so _loopback_httpx_client_factory
-            # keeps this fallback on the same verify=False/trust_env=False
-            # posture as the canonical path below.
-            transport = sdk_transport.streamablehttp_client(
-                url=url,
-                headers=headers,
-                httpx_client_factory=_loopback_httpx_client_factory,
-            )
-        else:
-            # SDK 1.x takes an httpx client, 2.x an httpx2 one: use the library
-            # the transport module itself imported.
-            http_lib = getattr(sdk_transport, "httpx2", None) or getattr(
-                sdk_transport, "httpx", None
-            )
-            if http_lib is None:
-                http_lib = importlib.import_module("httpx")
-            http_client = await stack.enter_async_context(
-                http_lib.AsyncClient(
-                    headers=headers,
-                    verify=False,
-                    trust_env=False,
-                    timeout=http_lib.Timeout(CALL_TOOL_TIMEOUT_SECONDS),
-                )
-            )
-            transport = streamable_http_client(url=url, http_client=http_client)
-
-        # 1.x yields (read, write, get_session_id); 2.x yields (read, write).
-        streams = await stack.enter_async_context(transport)
-        read_stream, write_stream = streams[0], streams[1]
-        session = await stack.enter_async_context(
-            ClientSession(read_stream, write_stream)
-        )
-        init_result = await session.initialize()
-        yield session, init_result
+    async with (
+        httpx2.AsyncClient(
+            headers=headers,
+            verify=False,
+            trust_env=False,
+            timeout=httpx2.Timeout(CALL_TOOL_TIMEOUT_SECONDS),
+        ) as http_client,
+        streamable_http_client(url=url, http_client=http_client) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        yield session, await session.initialize()
 
 
 class HaMcpTool(llm.Tool):
@@ -663,14 +554,6 @@ async def _forward_tool_call(
     # failure via isError + structured error JSON, which the agent reads and
     # reacts to like any tool output.
     return forwarded_result(result)
-
-
-def _tool_input_schema(tool: Any) -> Any:
-    """``input_schema`` on SDK 2.x, ``inputSchema`` on 1.x."""
-    schema = getattr(tool, "input_schema", None)
-    if schema is None:
-        schema = getattr(tool, "inputSchema", None)
-    return schema
 
 
 class HaMcpCallTool(llm.Tool):
@@ -817,7 +700,7 @@ class HaMcpLlmApi(llm.API):
         """Mirror every exposed tool directly (full-catalog mode)."""
         tools: list[llm.Tool] = []
         for tool in exposed:
-            schema = _normalise_schema(_tool_input_schema(tool), tool.name)
+            schema = _normalise_schema(tool.input_schema, tool.name)
             parameters = self._convert_parameters(tool, schema)
             if parameters is None:
                 continue
@@ -844,7 +727,7 @@ class HaMcpLlmApi(llm.API):
             # recorded no mutating call at all. A
             # converter that wrote back would corrupt the catalog entry, so
             # re-check this before pointing the component at a third one.
-            schema = _normalise_schema(_tool_input_schema(tool), tool.name)
+            schema = _normalise_schema(tool.input_schema, tool.name)
             entry = {
                 "name": tool.name,
                 "description": tool.description or "",

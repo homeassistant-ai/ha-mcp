@@ -45,10 +45,9 @@ def tool_result(data: JsonObjectType, *, error: bool) -> llm.ToolResult:
 def forwarded_result(result: Any) -> JsonObjectType:
     """A server's ``CallToolResult`` as the agent gets it.
 
-    Dumped by alias (2.x fields are snake_case) with ``meta`` at its 1.x key,
-    so both SDK lines hand agents the same keys. A text block holding only
-    ``structuredContent``'s JSON is dropped: the agent would otherwise carry
-    the result twice through every later turn (#3249).
+    Keep the agent-facing keys ``structuredContent``, ``isError`` and ``meta``.
+    Drop a text block holding only ``structuredContent``'s JSON so the agent
+    carries the result just once through later turns (#3249).
     """
     dumped = result.model_dump(exclude_unset=True, exclude_none=True, by_alias=True)
     _meta_as_field_name(dumped)
@@ -90,7 +89,7 @@ def _canonical_json(value: Any) -> str:
 
 
 def tool_hints(tool: Any) -> dict[str, Any] | None:
-    """The tool's MCP annotations by wire name, on either SDK line."""
+    """The tool's MCP annotations by wire name."""
     annotations = getattr(tool, "annotations", None)
     if annotations is None:
         return None
