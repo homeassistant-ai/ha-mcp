@@ -20,6 +20,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from matter_server.common.const import SCHEMA_VERSION
 from matter_server.common.models import (
@@ -175,7 +176,9 @@ async def test_zha_reads_only_the_first_enabled_entry_even_if_another_is_loaded(
     first.add_to_hass(hass)
     await set_up_zha(hass, zigbee_network())
 
-    with received(hass, WS_CONFIG_ENTRIES, "config_entries/get", "zha/devices") as calls:
+    with received(
+        hass, WS_CONFIG_ENTRIES, "config_entries/get", "zha/devices"
+    ) as calls:
         zha = await _section(component_core_client, "zha_network")
 
     [request] = calls[WS_CONFIG_ENTRIES]
@@ -190,6 +193,10 @@ async def test_zha_reads_only_the_first_enabled_entry_even_if_another_is_loaded(
 async def test_zha_setup_retry_keeps_the_reason_but_withholds_option_values(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, redact_on: None
 ) -> None:
+    # Core gets supports_options from the registered flow handler. Adding an
+    # entry directly bypasses the normal import of ZHA's handler.
+    integration = await async_get_integration(hass, "zha")
+    await integration.async_get_platform("config_flow")
     MockConfigEntry(
         domain="zha",
         state=ConfigEntryState.SETUP_RETRY,
@@ -203,6 +210,7 @@ async def test_zha_setup_retry_keeps_the_reason_but_withholds_option_values(
     )
 
     [entry] = listing["entries"]["zha"]
+    assert entry["supports_options"] is True
     assert entry["options"] == {"default_transition": REDACTED_SET}
     assert result["zha_network"]["config_entry"] == entry
     assert entry["reason"] == "Radio disconnected"

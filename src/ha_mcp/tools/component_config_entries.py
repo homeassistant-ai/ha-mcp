@@ -110,6 +110,11 @@ async def fetch_config_entries(
         logger.warning("%s connection error: %r", WS_CONFIG_ENTRIES, exc)
         component_failed(WS_CONFIG_ENTRIES, f"not answered: {exc!r}", exc)
         return None
+    return _parse_entries(raw, first_enabled=first_enabled)
+
+
+def _parse_entries(raw: Any, *, first_enabled: bool) -> ComponentEntries | None:
+    """Check the component envelope without narrowing Core's entry fields."""
     result = raw.get("result") if isinstance(raw, dict) else None
     if not isinstance(result, dict):
         result = {}

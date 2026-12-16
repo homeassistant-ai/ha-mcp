@@ -528,7 +528,9 @@ class TestSystemTools:
     async def test_get_system_health_with_zha_network(self, mcp_client):
         """On the radio-less test HA, only the ZHA section reports the absence."""
         async with MCPAssertions(mcp_client) as mcp:
-            listing = await mcp.call_tool_success("ha_manage_radio", {"radio": "zigbee"})
+            listing = await mcp.call_tool_success(
+                "ha_manage_radio", {"radio": "zigbee"}
+            )
             data = await mcp.call_tool_success(
                 "ha_get_system_health", {"include": "zha_network"}
             )
