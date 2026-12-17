@@ -100,15 +100,18 @@ configuration:
       opzioni di app (add-on) e campi di integrazione contrassegnati come password,
       chiavi private nelle opzioni di app, i nomi delle opzioni di app elencati di
       seguito, gli ID dei webhook e la chiave di cifratura del backup di Home Assistant.
-      Nessun altro segreto viene rilevato. Una password o una chiave oscurata in questo
-      modo viene rimossa anche da ogni successiva risposta dello strumento (i valori
-      più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti
-      piccolissimi corromperebbe output non correlati). Gli strumenti di accesso diretto
-      ai file potrebbero non rispettare in modo coerente l''impostazione "Rimuovi
-      Segreti" o la visibilità delle entità, poiché sono considerati strumenti di
-      tipo via di fuga. La lettura di un file restituisce il testo del file così come
-      memorizzato, inclusi gli ID dei webhook, al netto delle password e delle chiavi
-      che il server ha già oscurato. Disattivato per impostazione predefinita.'
+      Nessun altro segreto viene rilevato. Le opzioni di integrazione che non sono
+      segreti possono essere sostituite a loro volta, con un avviso nella risposta,
+      quando il modulo che contrassegna i campi password non può essere letto in anticipo.
+      Una password o una chiave oscurata in questo modo viene rimossa anche da ogni
+      successiva risposta dello strumento (i valori più corti di 6 caratteri vengono
+      ignorati, poiché la sostituzione di frammenti piccolissimi corromperebbe output
+      non correlati). Gli strumenti di accesso diretto ai file potrebbero non rispettare
+      in modo coerente l''impostazione "Rimuovi Segreti" o la visibilità delle entità,
+      poiché sono considerati strumenti di tipo via di fuga. La lettura di un file
+      restituisce il testo del file così come memorizzato, inclusi gli ID dei webhook,
+      al netto delle password e delle chiavi che il server ha già oscurato. Disattivato
+      per impostazione predefinita.'
   redact_app_option_keys:
     name: Chiavi opzione app extra da oscurare
     description: Nomi di opzioni dell'app (add-on) da oscurare come i campi password,

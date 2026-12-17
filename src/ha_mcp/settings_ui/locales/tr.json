@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Salt Okunur Mod",
     "features.read_only_mode.help": "Tüm yazma araçlarını kapatır ve araçların herhangi bir yazma veya yıkıcı çağrı yapma yeteneğini kaldırır. Karışık okuma/yazma araçları — yedeklemeler, Apps (add-ons), enerji tercihleri, ses işlem hatları ve etkinken kod modu — yazma işlemleri engellenmiş olarak kullanılabilir durumda kalır. Web arayüzü [%key:tabs.tools%] sekmesiyle aynı anahtardır. Varsayılan olarak kapalıdır. Etkili olması için yeniden başlatma gerektirir.",
     "features.redact_secrets.label": "Gizli Bilgileri Maskele",
-    "features.redact_secrets.help": "Yapay zeka asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri (secrets) maskeler. Bunlar, bir dolu/boş işaretçisiyle değiştirilir (böylece \"bu kimlik bilgisi yapılandırılmış mı?\" sorusu yanıtlanabilir kalır): uygulama (eklenti) seçenekleri, parola olarak işaretlenmiş entegrasyon alanları, uygulama seçeneklerindeki özel anahtarlar, aşağıda listelenen uygulama seçeneği adları, webhook id'leri ve Home Assistant yedekleme şifreleme anahtarı. Başka hiçbir gizli bilgi algılanmaz. Bu şekilde maskelenen bir parola veya anahtar, sonraki her araç yanıtından da kaldırılır (küçük parçaları değiştirmek ilişkisiz çıktıyı boşa çıkaracağından, 6 karakterden kısa değerler atlanır). Doğrudan dosya erişim araçları kaçış kapısı (escape-hatch) tarzı araçlar olarak kabul edildiğinden, \"[%key:features.redact_secrets.label%]\" veya varlık görünürlüğünü tutarlı bir şekilde desteklemeyebilir. Dosya okuma, sunucunun zaten maskelediği parola ve anahtarlar hariç, webhook id'leri dahil olmak üzere depolandığı şekliyle dosya metnini döndürür. Varsayılan olarak kapalıdır.",
+    "features.redact_secrets.help": "Yapay zeka asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri (secrets) maskeler. Bunlar, bir dolu/boş işaretçisiyle değiştirilir (böylece \"bu kimlik bilgisi yapılandırılmış mı?\" sorusu yanıtlanabilir kalır): uygulama (eklenti) seçenekleri, parola olarak işaretlenmiş entegrasyon alanları, uygulama seçeneklerindeki özel anahtarlar, aşağıda listelenen uygulama seçeneği adları, webhook id'leri ve Home Assistant yedekleme şifreleme anahtarı. Başka hiçbir gizli bilgi algılanmaz. Şifre alanlarını belirten form önceden okunamadığında, gizli bilgi olmayan entegrasyon seçenekleri de yanıtta bir uyarı ile değiştirilebilir. Bu şekilde maskelenen bir parola veya anahtar, sonraki her araç yanıtından da kaldırılır (küçük parçaları değiştirmek ilişkisiz çıktıyı boşa çıkaracağından, 6 karakterden kısa değerler atlanır). Doğrudan dosya erişim araçları kaçış kapısı (escape-hatch) tarzı araçlar olarak kabul edildiğinden, \"[%key:features.redact_secrets.label%]\" veya varlık görünürlüğünü tutarlı bir şekilde desteklemeyebilir. Dosya okuma, sunucunun zaten maskelediği parola ve anahtarlar hariç, webhook id'leri dahil olmak üzere depolandığı şekliyle dosya metnini döndürür. Varsayılan olarak kapalıdır.",
     "features.legacy_component_fallback.label": "Eski bileşen yedeklemesi",
     "features.legacy_component_fallback.help": "Gerekli bir yetenek eksik olduğunda veya bir komut başarısız olduğunda ha_mcp_tools olmadan kullanılabilen kısıtlı özellikleri kullanın. Önceki davranışı korumak veya güncelleme yapamadığınız durumlarda bunu etkinleştirin. Başlangıç ​​sırasında araçlar yine de yeniden denemenizi ister. Varsayılan olarak kapalıdır. Yalnızca harici sunucular için geçerlidir.",
     "features.enable_mandatory_bps.label": "Yazma işlemlerinde en iyi uygulama kılavuzlarını ekle",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Gelişmiş ayarlar kullanılamıyor (HTTP {status}).",
     "advanced.errors.json": "Gelişmiş ayarlar yanıtı geçerli bir JSON değildi.",
     "advanced.sidecar.stdio_only": "Yalnızca stdio modunda kullanılabilir. Bu HTTP sunucusunun sabitlenecek bir ayar arayüzü yan birimi (sidecar) yok.",
-    "advanced.enable_dev_mode.confirm": "⚠ Geliştirici modu etkinleştirilsin mi?\n\nYeniden başladıktan sonra gizli geliştirici araçları bağlanan yapay zeka ajanlarına açılacaktır. Yalnızca geliştirme ve test için etkinleştirin.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Geliştirici araçlarının güvenlik politikalarını değiştirmesine izin verilsin mi?\n\nGeliştirici modu açıkken, bağlanan yapay zeka ajanları araç güvenlik politikalarını yeniden yazabilecek, araç başına onay kapıları ekleyebilecek veya kaldırabilecek ve bekleyen onayları (kendi sınırlı çağrıları dahil) onaylayabilecek veya reddedebilecektir. Yalnızca politikaları test ederken etkinleştirin.",
+    "advanced.enable_dev_mode.confirm": "⚠ Geliştirici modu etkinleştirilsin mi?\n\nYeniden başlatmanın ardından, bağlı AI ajanlarına gizli bir geliştirici aracı sunulacaktır. Bu araç sunucu ayarlarını değiştirebilir ve sunucuyu yeniden başlatabilir. Yalnızca geliştirme ve test amaçlı etkinleştirin.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Geliştirici aracının güvenlik politikalarını değiştirmesine izin verilsin mi?\n\nGeliştirici modu açıkken bağlı AI ajanları; araç güvenlik politikalarını yeniden yazabilecek, araç başına onay kapıları ekleyebilecek veya kaldırabilecek ve bekleyen onayları (kendi onay gerektiren çağrıları dahil) onaylayabilecek veya reddedebilecektir. Yalnızca politika testi sırasında etkinleştirin.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Kaydedilen araçların güncellemelerden sağ çıkması için uygulama (eklenti) modunda <code>/data/saved_tools.json</code> olarak sabit kodlanmıştır.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Boş bırakılırsa, özel araçlar yalnızca bellekte tutulur ve yeniden başlatmada kaybolur.",
     "policies.errors.conflict": "{operation} başarısız oldu: politika başka bir sekmede veya oturumda değiştirildi. Sayfayı yenileyip değişikliklerinizi yeniden uygulayın.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Ayarlar arayüzü sidecar bağlantı noktası",
     "advanced.sidecar_pin_port.help": "0, ilk başlatmada boş bir bağlantı noktası seçer ve sonraki yeniden başlatmalar için bunu korur; aralıktaki bir bağlantı noktası tercih edilen bir bağlantı noktasını sabitler (alınmışsa boş olana geri döner).",
     "advanced.enable_dev_mode.label": "Geliştirici modu",
-    "advanced.enable_dev_mode.help": "⚠ Ayarları değiştirebilen ve çalışan sunucunun yerini alabilen gizli araçları kaydeder. Ayrıca bazı varlık görünürlüğünü veya diğer sınırlamaları atlayabilir. Yalnızca geliştirme ve test etme amaçlıdır.",
+    "advanced.enable_dev_mode.help": "⚠ Ayarları değiştirebilen ve sunucuyu yeniden başlatabilen gizli bir araç kaydeder. Ayrıca bazı varlık görünürlüğü veya diğer sınırlamaları atlayabilir. Yalnızca geliştirme ve test amaçlıdır.",
     "advanced.dev_tools_security_policy_access.label": "Geliştirici araçları güvenlik politikası erişimi",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Geliştirici modu açıkken, geliştirici araçlarının araç güvenlik politikalarını yeniden yazmasına, araç başına onay kapıları eklemesine veya kaldırmasına ve bekleyen onayları sizin adınıza onaylamasına veya reddetmesine izin verir; bir AI ajanı kendi kapılı çağrılarını kabul edebilir. Yalnızca politika testi içindir. Yeniden başlatma gerekmeden geçerli olur.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Geliştirici modu açıkken, geliştirici aracının araç güvenlik politikalarını yeniden yazmasına, araç başına onay kapıları eklemesine veya kaldırmasına ve sizin adınıza bekleyen onayları onaylamasına veya reddetmesine izin verir; bir AI ajanı kendi onay gerektiren çağrılarını kabul edebilir. Yalnızca politika testi içindir. Yeniden başlatmaya gerek kalmadan geçerli olur.",
     "addon.secret_path.name": "Özel gizli yol",
     "addon.secret_path.description": "MCP sunucusu için isteğe bağlı özel HTTP yolu. Otomatik oluşturulan güvenli yolu kullanmak için boş bırakın.\n",
     "addon.enable_security_policy_tool.name": "Yapay zeka ajanlarının araç güvenlik politikalarını düzenlemesine izin ver",
@@ -782,13 +782,9 @@
       "title": "Dosyayı Sil",
       "description": "İzin verilen dizinlerden bir dosyayı silin."
     },
-    "ha_dev_manage_server": {
+    "ha_dev_manage_mcp_server": {
       "title": "MCP Sunucusunu Yönet (geliştirici)",
-      "description": "Çalışan ha-mcp sunucusunun kendisini yönetin (geliştirici modu)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Sunucu Ayarlarını Yönet (geliştirici)",
-      "description": "ha-mcp sunucu ayarlarını ve Araçlar/İlkeler/Yedeklemeler arayüzlerini yönetin (geliştirici modu)."
+      "description": "Çalışan ha-mcp sunucusunu ve ayarlarını yönetir (geliştirici modu)."
     },
     "ha_eval_template": {
       "title": "Şablonu Değerlendir",

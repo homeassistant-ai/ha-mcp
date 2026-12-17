@@ -90,9 +90,11 @@ configuration:
       alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők,
       az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállítási
       nevek, a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási
-      kulcsa. Egyéb titkos adat nem kerül felismerésre. Az így elrejtett jelszavak
-      vagy kulcsok minden későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél
-      rövidebb értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná
+      kulcsa. Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások
+      is cserélhetők (a válaszban szereplő figyelmeztetéssel), ha a jelszómezőket
+      jelölő űrlap nem olvasható előre. Az így elrejtett jelszavak vagy kulcsok minden
+      későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél rövidebb
+      értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná
       a nem kapcsolódó kimenetet). A közvetlen fájlelérési eszközök esetében előfordulhat,
       hogy nem veszik figyelembe következetesen a „Titkok elrejtése” vagy az entitás
       láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak.

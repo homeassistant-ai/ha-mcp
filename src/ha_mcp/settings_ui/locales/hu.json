@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Csak olvasható mód",
     "features.read_only_mode.help": "Az összes írási eszközt kikapcsolja, és eltávolítja az eszközök azon képességét, hogy bármilyen írási vagy romboló hívást végezzenek. A vegyes olvasási/írási eszközök – biztonsági mentések, alkalmazások (bővítmények), energiabeállítások, hangfolyamok és a kódmód, ha engedélyezve van – elérhetőek maradnak, de az írási műveleteik blokkolva vannak. Ugyanaz a kapcsoló, mint a webes felület [%key:tabs.tools%] lapján. Alapértelmezés szerint ki van kapcsolva. Az érvénybelépéshez újraindítás szükséges.",
     "features.redact_secrets.label": "Titkok elrejtése",
-    "features.redact_secrets.help": "Eltávolítja a titkos adatokat az eszközök válaszaiból, mielőtt azok elérnék az AI-asszisztenst. Ezeket egy beállítva/üres jelölő váltja fel (így a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad): az alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők, az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállítási nevek, a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási kulcsa. Egyéb titkos adat nem kerül felismerésre. Az így elrejtett jelszavak vagy kulcsok minden későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél rövidebb értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná a nem kapcsolódó kimenetet). A közvetlen fájlelérési eszközök esetében előfordulhat, hogy nem veszik figyelembe következetesen a „[%key:features.redact_secrets.label%]” vagy az entitás láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak. A fájlolvasás a tárolt formájában adja vissza a fájl szövegét, beleértve a webhook azonosítókat is, miközben levonja a szerver által már elrejtett jelszavakat és kulcsokat. Alapértelmezés szerint ki van kapcsolva.",
+    "features.redact_secrets.help": "Eltávolítja a titkos adatokat az eszközök válaszaiból, mielőtt azok elérnék az AI-asszisztenst. Ezeket egy beállítva/üres jelölő váltja fel (így a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad): az alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők, az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállítási nevek, a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási kulcsa. Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások is cserélhetők (a válaszban szereplő figyelmeztetéssel), ha a jelszómezőket jelölő űrlap nem olvasható előre. Az így elrejtett jelszavak vagy kulcsok minden későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél rövidebb értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná a nem kapcsolódó kimenetet). A közvetlen fájlelérési eszközök esetében előfordulhat, hogy nem veszik figyelembe következetesen a „[%key:features.redact_secrets.label%]” vagy az entitás láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak. A fájlolvasás a tárolt formájában adja vissza a fájl szövegét, beleértve a webhook azonosítókat is, miközben levonja a szerver által már elrejtett jelszavakat és kulcsokat. Alapértelmezés szerint ki van kapcsolva.",
     "features.legacy_component_fallback.label": "Örökölt komponens-visszaesés",
     "features.legacy_component_fallback.help": "Használja a korlátozott funkciókat, amelyek az ha_mcp_tools nélkül érhetők el, ha egy szükséges képesség hiányzik, vagy egy parancs meghiúsul. Engedélyezze ezt a korábbi viselkedés megőrzéséhez, vagy amíg nem tud frissíteni. Indításkor az eszközök továbbra is újrapróbálkozást kérnek. Alapértelmezés szerint ki van kapcsolva. Csak külső szerverekre vonatkozik.",
     "features.enable_mandatory_bps.label": "Legjobb gyakorlatokon alapuló útmutatók csatolása íráskor",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "A speciális beállítások nem érhetők el (HTTP {status}).",
     "advanced.errors.json": "A speciális beállítások válasza nem érvényes JSON volt.",
     "advanced.sidecar.stdio_only": "Csak stdio módban érhető el. Ez a HTTP-szerver nem rendelkezik rögzíthető beállítási UI-mellékprográmmal.",
-    "advanced.enable_dev_mode.confirm": "⚠ Engedélyezi a fejlesztői módot?\n\nAz újraindítás után rejtett fejlesztői eszközök válnak elérhetővé a csatlakoztatott AI-ügynökök számára. Csak fejlesztéshez és teszteléshez engedélyezze.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Engedélyezi, hogy a fejlesztői eszközök módosítsák a biztonsági házirendeket?\n\nA fejlesztői mód bekapcsolt állapotában a csatlakoztatott AI-ügynökök képesek lesznek átírni az eszközök biztonsági házirendjeit, eszközönkénti jóváhagyási korlátokat hozzáadni vagy eltávolítani, valamint jóváhagyni vagy elutasítani a függőben lévő jóváhagyásokat – beleértve a saját korlátozott hívásaikat is. Csak a házirendek tesztelése közben engedélyezze.",
+    "advanced.enable_dev_mode.confirm": "⚠ Engedélyezi a fejlesztői módot?\n\nAz újraindítás után egy rejtett fejlesztőeszköz válik elérhetővé a csatlakoztatott AI-ügynökök számára. Ez módosíthatja a kiszolgáló beállításait és újraindíthatja a kiszolgálót. Csak fejlesztéshez és teszteléshez engedélyezze.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Hagyja, hogy a fejlesztőeszköz módosítsa a biztonsági házirendeket?\n\nAmíg a fejlesztői mód be van kapcsolva, a csatlakoztatott AI-ügynökök átírhatják az eszközök biztonsági házirendjeit, eszközönkénti jóváhagyási korlátokat adhatnak hozzá vagy távolíthatnak el, valamint jóváhagyhatják vagy elutasíthatják a függőben lévő jóváhagyásokat – beleértve a saját korlátozott hívásaikat is. Csak a házirendek tesztelése közben engedélyezze.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Alkalmazás (bővítmény) módban a <code>/data/saved_tools.json</code> útvonalra van kódolva, hogy a mentett eszközök túléljék frissítéseket.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Ha üres, az egyéni eszközök csak a memóriában maradnak meg, és újraindításkor elvesznek.",
     "policies.errors.conflict": "A(z) {operation} sikertelen: a házirendet egy másik lapon vagy munkamenetben módosították. Töltse be újra, majd alkalmazza újra a módosításait.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Beállítások felület sidecar portja",
     "advanced.sidecar_pin_port.help": "A 0 szabad portot választ az első indításkor, és megőrzi a későbbi újraindításokhoz; egy adott tartománybeli port rögzít egy előnyben részesített portot (ha foglalt, szabadra vált vissza).",
     "advanced.enable_dev_mode.label": "Fejlesztői mód",
-    "advanced.enable_dev_mode.help": "⚠ Olyan rejtett eszközöket regisztrál, amelyek módosíthatják a beállításokat és lecserélhetik a futó szervert. Emellett megkerülhet bizonyos entitásláthatósági vagy egyéb korlátozásokat. Csak fejlesztési és tesztelési célra.",
+    "advanced.enable_dev_mode.help": "⚠ Regisztrál egy rejtett eszközt, amely módosíthatja a beállításokat és újraindíthatja a kiszolgálót. Ezenkívül megkerülhet bizonyos entitásláthatósági vagy egyéb korlátozásokat. Csak fejlesztéshez és teszteléshez.",
     "advanced.dev_tools_security_policy_access.label": "Fejlesztői eszközök biztonsági házirendjének elérése",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Amikor a fejlesztői mód be van van kapcsolva, lehetővé teszi a fejlesztői eszközök számára az eszközök biztonsági házirendjeinek átírását, eszközönkénti jóváhagyási korlátok hozzáadását vagy eltávolítását, valamint a függőben lévő jóváhagyások jóváhagyását vagy elutasítását az Ön nevében – egy AI-ügynök elfogadhatja a saját korlátozott hívásait. Csak házirendek tesztelésére. Újraindítás nélkül érvénybe lép.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Amíg a fejlesztői mód be van kapcsolva, lehetővé teszi, hogy a fejlesztőeszköz az Ön nevében átírja az eszközök biztonsági házirendjeit, eszközönkénti jóváhagyási korlátokat adjon hozzá vagy távolítson el, valamint jóváhagyja vagy elutasítsa a függőben lévő jóváhagyásokat – az AI-ügynök elfogadhatja a saját korlátozott hívásait. Csak házirendek teszteléséhez. Újraindítás nélkül érvénybe lép.",
     "addon.secret_path.name": "Titkos útvonal felülbírálása",
     "addon.secret_path.description": "Opcionális egyéni HTTP-útvonal az MCP-szerverhez. Hagyja üresen az automatikusan generált biztonságos útvonal használatához.\n",
     "addon.enable_security_policy_tool.name": "AI-ügynökök engedélyezése az eszközök biztonsági házirendjeinek szerkesztéséhez",
@@ -751,13 +751,9 @@
       "title": "Fájl törlése",
       "description": "Fájl törlése az engedélyezett könyvtárakból."
     },
-    "ha_dev_manage_server": {
-      "title": "MCP-szerver kezelése (fejlesztői)",
-      "description": "Futó ha-mcp szerver kezelése (fejlesztői mód)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Szerverbeállítások kezelése (fejlesztői)",
-      "description": "A ha-mcp szerver beállításainak, valamint az Eszközök/Szabályok/Biztonsági mentések felületeinek kezelése (fejlesztői mód)."
+    "ha_dev_manage_mcp_server": {
+      "title": "MCP-kiszolgáló kezelése (fejlesztői)",
+      "description": "A futó ha-mcp kiszolgáló és beállításainak kezelése (fejlesztői mód)."
     },
     "ha_eval_template": {
       "title": "Sablon kiértékelése",

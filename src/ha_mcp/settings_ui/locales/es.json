@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Modo de solo lectura",
     "features.read_only_mode.help": "Desactiva todas las herramientas de escritura y elimina la capacidad de las herramientas para realizar llamadas de escritura o destructivas. Las herramientas mixtas de lectura/escritura (copias de seguridad, Apps (add-ons), preferencias de energía, canales de voz y el modo de código cuando está habilitado) siguen estando disponibles con sus operaciones de escritura bloqueadas. Es el mismo conmutador que en la pestaña [%key:tabs.tools%] de la interfaz web. Desactivado por defecto. Requiere reiniciar para que surta efecto.",
     "features.redact_secrets.label": "Redactar secretos",
-    "features.redact_secrets.help": "Elimina los secretos de las respuestas de las herramientas antes de que lleguen al asistente de IA. Estos se reemplazan con un marcador de establecido/vacío (para que se pueda responder a \"¿está configurada esta credencial?\"): opciones de app (complemento) y campos de integración marcados como contraseñas, claves privadas en opciones de app, los nombres de opciones de app enumerados a continuación, ids de webhook y la clave de cifrado de la copia de seguridad de Home Assistant. No se detecta ningún otro secreto. Una contraseña o clave redactada de este modo también se elimina de todas las respuestas de herramientas posteriores (se omiten los valores de menos de 6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados no relacionados). Las herramientas de acceso directo a archivos pueden no respetar de manera consistente el ajuste \"[%key:features.redact_secrets.label%]\" o la visibilidad de entidades, ya que se consideran herramientas de tipo vía de escape. Una lectura de archivos devuelve el texto del archivo tal como está almacenado, incluidos los ids de webhook, menos las contraseñas y claves que el servidor ya haya redactado. Desactivado de manera predeterminada.",
+    "features.redact_secrets.help": "Elimina los secretos de las respuestas de las herramientas antes de que lleguen al asistente de IA. Estos se reemplazan con un marcador de establecido/vacío (para que se pueda responder a \"¿está configurada esta credencial?\"): opciones de app (complemento) y campos de integración marcados como contraseñas, claves privadas en opciones de app, los nombres de opciones de app enumerados a continuación, ids de webhook y la clave de cifrado de la copia de seguridad de Home Assistant. No se detecta ningún otro secreto. Las opciones de integración que no sean secretos también se pueden reemplazar, con una advertencia en la respuesta, cuando el formulario que marca los campos de contraseña no se pueda leer de antemano. Una contraseña o clave redactada de este modo también se elimina de todas las respuestas de herramientas posteriores (se omiten los valores de menos de 6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados no relacionados). Las herramientas de acceso directo a archivos pueden no respetar de manera consistente el ajuste \"[%key:features.redact_secrets.label%]\" o la visibilidad de entidades, ya que se consideran herramientas de tipo vía de escape. Una lectura de archivos devuelve el texto del archivo tal como está almacenado, incluidos los ids de webhook, menos las contraseñas y claves que el servidor ya haya redactado. Desactivado de manera predeterminada.",
     "features.legacy_component_fallback.label": "Alternativa para componentes heredados",
     "features.legacy_component_fallback.help": "Usa las funciones limitadas disponibles sin ha_mcp_tools si falta una capacidad necesaria o falla un comando. Actívalo para mantener el comportamiento anterior o mientras no puedas actualizar. Durante el inicio, las herramientas seguirán pidiéndote que reintentes. Desactivado por defecto. Se aplica solo a servidores externos.",
     "features.enable_mandatory_bps.label": "Adjuntar skills de buenas prácticas en las escrituras",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Los ajustes avanzados no están disponibles (HTTP {status}).",
     "advanced.errors.json": "La respuesta de los ajustes avanzados no era JSON válido.",
     "advanced.sidecar.stdio_only": "Solo disponible en modo stdio. Este servidor HTTP no tiene sidecar de interfaz de ajustes que fijar.",
-    "advanced.enable_dev_mode.confirm": "⚠ ¿Activar el modo de desarrollo?\n\nTras reiniciar, las herramientas ocultas de desarrollo quedarán expuestas a los agentes de IA conectados. Actívalo solo para desarrollo y pruebas.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ ¿Permitir que las herramientas de desarrollo cambien las políticas de seguridad?\n\nMientras el modo de desarrollador esté activado, los agentes de IA conectados podrán reescribir las políticas de seguridad de las herramientas, añadir o eliminar puertas de aprobación por herramienta y aprobar o denegar aprobaciones pendientes, incluidas sus propias llamadas restringidas. Habilítalo solo mientras pruebes las políticas.",
+    "advanced.enable_dev_mode.confirm": "⚠ ¿Activar el modo de desarrollador?\n\nTras reiniciar, se expondrá una herramienta de desarrollador oculta a los agentes de IA conectados. Puede cambiar la configuración del servidor y reiniciarlo. Actívalo solo para desarrollo y pruebas.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ ¿Permitir que la herramienta de desarrollador cambie las políticas de seguridad?\n\nMientras el modo de desarrollador esté activado, los agentes de IA conectados podrán reescribir las políticas de seguridad de las herramientas, añadir o eliminar controles de aprobación por herramienta, y aprobar o denegar aprobaciones pendientes, incluidas sus propias llamadas controladas. Actívalo solo mientras pruebes políticas.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Predeterminado en <code>/data/saved_tools.json</code> en el modo app (add-on) para que las herramientas guardadas sobrevivan a las actualizaciones.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Si se deja vacío, las herramientas personalizadas se guardan solo en memoria y se pierden al reiniciar.",
     "policies.errors.conflict": "{operation} ha fallado: la política se modificó en otra pestaña o sesión. Recarga y vuelve a aplicar tus cambios.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Puerto del sidecar de la interfaz de ajustes",
     "advanced.sidecar_pin_port.help": "0 selecciona un puerto libre en el primer inicio y lo mantiene para posteriores reinicios; un puerto dentro del rango fija un puerto preferido (recurre a uno libre si está ocupado).",
     "advanced.enable_dev_mode.label": "Modo de desarrollo",
-    "advanced.enable_dev_mode.help": "⚠ Registra herramientas ocultas que pueden cambiar la configuración y reemplazar el servidor en ejecución. También puede omitir algunas limitaciones de visibilidad de entidades u otras. Solo para desarrollo y pruebas.",
+    "advanced.enable_dev_mode.help": "⚠ Registra una herramienta oculta que puede cambiar la configuración y reiniciar el servidor. También puede omitir cierta visibilidad de entidades u otras limitaciones. Solo para desarrollo y pruebas.",
     "advanced.dev_tools_security_policy_access.label": "Acceso de las herramientas de desarrollo a las políticas de seguridad",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Mientras el modo de desarrollador esté activado, permite que las herramientas de desarrollo reescriban las políticas de seguridad de las herramientas, añadan o eliminen puertas de aprobación por herramienta y aprueben o denieguen aprobaciones pendientes en tu nombre; un agente de IA puede aceptar sus propias llamadas restringidas. Solo para pruebas de políticas. Se aplica sin reiniciar.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Mientras el modo de desarrollador esté activado, permite que la herramienta de desarrollador reescriba las políticas de seguridad de las herramientas, añada o elimine controles de aprobación por herramienta, y apruebe o deniegue aprobaciones pendientes en tu nombre; un agente de IA puede aceptar sus propias llamadas controladas. Solo para pruebas de políticas. Surte efecto sin reiniciar.",
     "addon.secret_path.name": "Ruta secreta personalizada",
     "addon.secret_path.description": "Ruta HTTP personalizada opcional para el servidor MCP. Déjala vacía para usar la ruta segura generada automáticamente.\n",
     "addon.enable_security_policy_tool.name": "Permitir que los agentes de IA editen las políticas de seguridad de la herramienta",
@@ -782,13 +782,9 @@
       "title": "Eliminar archivo",
       "description": "Elimina un archivo de los directorios permitidos de la configuración de Home Assistant."
     },
-    "ha_dev_manage_server": {
-      "title": "Gestionar servidor MCP (dev)",
-      "description": "Gestiona el propio servidor ha-mcp en ejecución (modo de desarrollo)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Gestionar ajustes del servidor (dev)",
-      "description": "Gestiona los ajustes del servidor ha-mcp y las superficies de Herramientas, Políticas y Copias de seguridad (modo de desarrollo)."
+    "ha_dev_manage_mcp_server": {
+      "title": "Gestionar servidor MCP (desarrollo)",
+      "description": "Gestiona el servidor ha-mcp en ejecución y su configuración (modo de desarrollador)."
     },
     "ha_eval_template": {
       "title": "Evaluar plantilla",

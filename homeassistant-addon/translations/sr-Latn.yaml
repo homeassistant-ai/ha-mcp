@@ -84,7 +84,9 @@ configuration:
       li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on)
       i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
       imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje
-      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Lozinka
+      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Opcije
+      integracije koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru,
+      kada se obrazac koji označava polja lozinki ne može pročitati unapred. Lozinka
       ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
       alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata
       oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće

@@ -84,15 +84,17 @@ configuration:
       geconfigureerd?" beantwoordbaar blijft): app-optie (add-on) en integratievelden
       die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
       vermelde app-optienamen, webhook-ids en de encryptiesleutel van de Home Assistant-back-up.
-      Er worden geen andere geheimen gedetecteerd. Een op deze manier verborgen wachtwoord
-      of sleutel wordt ook verwijderd uit elke latere toolrespons (waarden korter
-      dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten
-      niet-gerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang
-      respecteren "Geheimen redigeren" of zichtbaarheid van entiteiten mogelijk niet
-      consistent, aangezien ze worden beschouwd als tools in de stijl van een nooduitgang.
-      Een gelezen bestand retourneert de bestands-tekst zoals opgeslagen, inclusief
-      webhook-ids, minus de wachtwoorden en sleutels die de server al heeft verborgen.
-      Standaard uitgeschakeld.'
+      Er worden geen andere geheimen gedetecteerd. Integratieopties die geen geheimen
+      zijn, kunnen ook worden vervangen, met een waarschuwing in het antwoord, wanneer
+      het formulier dat de wachtwoordvelden markeert niet vooraf kan worden gelezen.
+      Een op deze manier verborgen wachtwoord of sleutel wordt ook verwijderd uit
+      elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen, omdat
+      het vervangen van kleine fragmenten niet-gerelateerde uitvoer zou beschadigen).
+      Tools voor directe bestandstoegang respecteren "Geheimen redigeren" of zichtbaarheid
+      van entiteiten mogelijk niet consistent, aangezien ze worden beschouwd als tools
+      in de stijl van een nooduitgang. Een gelezen bestand retourneert de bestands-tekst
+      zoals opgeslagen, inclusief webhook-ids, minus de wachtwoorden en sleutels die
+      de server al heeft verborgen. Standaard uitgeschakeld.'
   redact_app_option_keys:
     name: Extra app-optiesleutels om te verbergen
     description: Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden,

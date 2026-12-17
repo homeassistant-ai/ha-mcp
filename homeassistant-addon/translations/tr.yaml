@@ -85,14 +85,15 @@ configuration:
       (eklenti) seçenekleri, parola olarak işaretlenmiş entegrasyon alanları, uygulama
       seçeneklerindeki özel anahtarlar, aşağıda listelenen uygulama seçeneği adları,
       webhook id''leri ve Home Assistant yedekleme şifreleme anahtarı. Başka hiçbir
-      gizli bilgi algılanmaz. Bu şekilde maskelenen bir parola veya anahtar, sonraki
-      her araç yanıtından da kaldırılır (küçük parçaları değiştirmek ilişkisiz çıktıyı
-      boşa çıkaracağından, 6 karakterden kısa değerler atlanır). Doğrudan dosya erişim
-      araçları kaçış kapısı (escape-hatch) tarzı araçlar olarak kabul edildiğinden,
-      "Gizli Bilgileri Maskele" veya varlık görünürlüğünü tutarlı bir şekilde desteklemeyebilir.
-      Dosya okuma, sunucunun zaten maskelediği parola ve anahtarlar hariç, webhook
-      id''leri dahil olmak üzere depolandığı şekliyle dosya metnini döndürür. Varsayılan
-      olarak kapalıdır.'
+      gizli bilgi algılanmaz. Şifre alanlarını belirten form önceden okunamadığında,
+      gizli bilgi olmayan entegrasyon seçenekleri de yanıtta bir uyarı ile değiştirilebilir.
+      Bu şekilde maskelenen bir parola veya anahtar, sonraki her araç yanıtından da
+      kaldırılır (küçük parçaları değiştirmek ilişkisiz çıktıyı boşa çıkaracağından,
+      6 karakterden kısa değerler atlanır). Doğrudan dosya erişim araçları kaçış kapısı
+      (escape-hatch) tarzı araçlar olarak kabul edildiğinden, "Gizli Bilgileri Maskele"
+      veya varlık görünürlüğünü tutarlı bir şekilde desteklemeyebilir. Dosya okuma,
+      sunucunun zaten maskelediği parola ve anahtarlar hariç, webhook id''leri dahil
+      olmak üzere depolandığı şekliyle dosya metnini döndürür. Varsayılan olarak kapalıdır.'
   redact_app_option_keys:
     name: Gizlenecek ekstra uygulama seçenek anahtarları
     description: Şeması bir sırrı düz metin olarak saklayan uygulamalar için (örneğin

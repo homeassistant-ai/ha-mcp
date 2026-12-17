@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "唯讀模式",
     "features.read_only_mode.help": "將所有寫入工具關閉，並移除工具進行任何寫入或具破壞性呼叫的能力。混合讀取／寫入工具（備份、應用程式（附加元件）、能源偏好設定、語音管線，以及啟用時的程式碼模式）將保持可用，但其寫入操作會被封鎖。與網頁 UI「[%key:tabs.tools%]」分頁中的切換開關相同。預設為關閉。需要重新啟動才能生效。",
     "features.redact_secrets.label": "遮蔽機密資訊",
-    "features.redact_secrets.help": "在工具回應傳送至 AI 助理之前，將其中的機密資訊進行遮蔽。這些資訊將被替換為設定/空白標記（以便「是否已設定此憑證？」的問題依然可以回答）：應用程式（附加元件）選項、標記為密碼的整合欄位、應用程式選項中的私密金鑰、下方列出的應用程式選項名稱、webhook ids 以及 Home Assistant 備份加密金鑰。不會偵測其他機密。以此方式遮蔽的密碼或金鑰也會從所有後續的工具回應中移除（長度小於 6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「[%key:features.redact_secrets.label%]」或「實體可見性」，因為它們被視為逃生口風格的工具。檔案讀取會傳回儲存的檔案文字（包含 webhook ids），並扣除伺服器已經遮蔽的密碼和金鑰。預設為關閉。",
+    "features.redact_secrets.help": "在工具回應傳送至 AI 助理之前，將其中的機密資訊進行遮蔽。這些資訊將被替換為設定/空白標記（以便「是否已設定此憑證？」的問題依然可以回答）：應用程式（附加元件）選項、標記為密碼的整合欄位、應用程式選項中的私密金鑰、下方列出的應用程式選項名稱、webhook ids 以及 Home Assistant 備份加密金鑰。不會偵測其他機密。當無法預先讀取標記密碼欄位的表單時，非機密的整合選項也可能會被替換，並在回應中顯示警告。以此方式遮蔽的密碼或金鑰也會從所有後續的工具回應中移除（長度小於 6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「[%key:features.redact_secrets.label%]」或「實體可見性」，因為它們被視為逃生口風格的工具。檔案讀取會傳回儲存的檔案文字（包含 webhook ids），並扣除伺服器已經遮蔽的密碼和金鑰。預設為關閉。",
     "features.legacy_component_fallback.label": "舊版元件後備",
     "features.legacy_component_fallback.help": "若缺少必要功能或指令失敗，請使用在沒有 ha_mcp_tools 的情況下可用的有限功能。啟用此選項可保持先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。",
     "features.enable_mandatory_bps.label": "寫入時附加最佳實踐技能",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "進階設定無法使用 (HTTP {status})。",
     "advanced.errors.json": "進階設定回應不是有效的 JSON。",
     "advanced.sidecar.stdio_only": "僅在 stdio 模式下可用。此 HTTP 伺服器沒有可釘選的設定 UI sidecar。",
-    "advanced.enable_dev_mode.confirm": "⚠ 要啟用開發人員模式嗎？\n\n重新啟動後，隱藏的開發人員工具將會向連線的 AI 代理公開。請僅在開發與測試時啟用。",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ 要讓開發人員工具變更安全性策略嗎？\n\n當開發人員模式開啟時，連線的 AI 代理將能夠重寫工具安全性策略、新增或移除每個工具的核准閘道，以及核准或拒絕待處理的核准（包含其自身的閘道呼叫）。請僅在測試策略時啟用。",
+    "advanced.enable_dev_mode.confirm": "⚠ 要啟用開發者模式嗎？\n\n重新啟動後，將向連線的 AI 代理公開隱藏的開發者工具。它可以變更伺服器設定並重新啟動伺服器。請僅在開發和測試時啟用。",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ 要讓開發者工具變更安全性策略嗎？\n\n在開發者模式開啟時，連線的 AI 代理將能夠重寫工具安全性策略、新增或移除個別工具的核准閘道，以及核准或拒絕待處理的核准——包含它們自己的受控管呼叫。請僅在測試策略時啟用。",
     "advanced.code_mode_saved_tools_path.addon_locked": "在應用程式 (add-on) 模式下硬式編碼為 <code>/data/saved_tools.json</code>，以便已儲存的工具在更新後得以保留。",
     "advanced.code_mode_saved_tools_path.blank_warning": "若留空，自訂工具將僅保留在記憶體中，並在重新啟動時遺失。",
     "policies.errors.conflict": "{operation} 失敗：策略已在另一個分頁或會話中被修改。請重新載入並重新套用您的更改。",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "設定 UI sidecar 連接埠",
     "advanced.sidecar_pin_port.help": "0 會在首次啟動時挑選一個可用連接埠並保留給後續重新啟動使用；範圍內的連接埠會釘選偏好的連接埠（若已被佔用則會改用可用連接埠）。",
     "advanced.enable_dev_mode.label": "開發者模式",
-    "advanced.enable_dev_mode.help": "⚠ 註冊可變更設定並取代執行中伺服器的隱藏工具。它也可能會繞過某些實體可見性或其他限制。僅限開發與測試使用。",
+    "advanced.enable_dev_mode.help": "⚠ 註冊一個可以變更設定並重新啟動伺服器的隱藏工具。它也可能會繞過某些實體可見性或其他限制。僅限開發與測試使用。",
     "advanced.dev_tools_security_policy_access.label": "開發者工具安全性策略存取權",
-    "advanced.dev_tools_security_policy_access.help": "⚠ 當開發者模式開啟時，允許開發者工具重寫工具安全性策略、新增或移除每個工具的批准閘道，以及代表您批准或拒絕待處理的批准——AI 代理程式可以接受其自己的受閘道保護的呼叫。僅限策略測試。無需重新啟動即可生效。",
+    "advanced.dev_tools_security_policy_access.help": "⚠ 在開發者模式開啟時，允許開發者工具替您重寫工具安全性策略、新增或移除個別工具的核准閘道，以及核准或拒絕待處理的核准——AI 代理可以接受其自身的受控管呼叫。僅限策略測試使用。無需重新啟動即可生效。",
     "addon.secret_path.name": "密鑰路徑覆寫",
     "addon.secret_path.description": "MCP 伺服器的選用自訂 HTTP 路徑。保持空白以使用自動產生的安全路徑。\n",
     "addon.enable_security_policy_tool.name": "允許 AI 代理程式編輯工具安全性策略",
@@ -751,13 +751,9 @@
       "title": "刪除檔案",
       "description": "從允許的目錄中刪除檔案。"
     },
-    "ha_dev_manage_server": {
-      "title": "管理 MCP 伺服器 (開發)",
-      "description": "管理正在執行的 ha-mcp 伺服器本身（開發者模式）。"
-    },
-    "ha_dev_manage_settings": {
-      "title": "管理伺服器設定 (開發)",
-      "description": "管理 ha-mcp 伺服器設定以及工具/政策/備份介面（開發者模式）。"
+    "ha_dev_manage_mcp_server": {
+      "title": "管理 MCP 伺服器（開發）",
+      "description": "管理執行中的 ha-mcp 伺服器及其設定（開發者模式）。"
     },
     "ha_eval_template": {
       "title": "評估範本",

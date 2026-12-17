@@ -96,15 +96,18 @@ configuration:
       und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
       in Add-on-Optionen, die unten aufgeführten Namen von Add-on-Optionen, Webhook-IDs
       und der Verschlüsselungsschlüssel für Home Assistant-Backups. Es werden keine
-      anderen Geheimnisse erkannt. Ein auf diese Weise anonymisiertes Passwort oder
-      ein solcher Schlüssel wird auch aus jeder späteren Werkzeugantwort entfernt
-      (Werte, die kürzer als 6 Zeichen sind, werden übersprungen, da das Ersetzen
-      kleiner Fragmente andere Ausgaben beschädigen würde). Werkzeuge für den direkten
-      Dateizugriff berücksichtigen möglicherweise „Geheimnisse schwärzen“ oder die
-      Sichtbarkeit von Entitäten nicht konsistent, da sie als Werkzeuge im Notfallstil
-      gelten. Ein Dateilesevorgang gibt den Dateitext so zurück, wie er gespeichert
-      ist, einschließlich der Webhook-IDs, abzüglich der Passwörter und Schlüssel,
-      die der Server bereits entfernt hat. Standardmäßig deaktiviert.'
+      anderen Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse sind,
+      können ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn das
+      Formular, das die Passwortfelder markiert, nicht im Voraus gelesen werden kann.
+      Ein auf diese Weise anonymisiertes Passwort oder ein solcher Schlüssel wird
+      auch aus jeder späteren Werkzeugantwort entfernt (Werte, die kürzer als 6 Zeichen
+      sind, werden übersprungen, da das Ersetzen kleiner Fragmente andere Ausgaben
+      beschädigen würde). Werkzeuge für den direkten Dateizugriff berücksichtigen
+      möglicherweise „Geheimnisse schwärzen“ oder die Sichtbarkeit von Entitäten nicht
+      konsistent, da sie als Werkzeuge im Notfallstil gelten. Ein Dateilesevorgang
+      gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich der Webhook-IDs,
+      abzüglich der Passwörter und Schlüssel, die der Server bereits entfernt hat.
+      Standardmäßig deaktiviert.'
   redact_app_option_keys:
     name: Zusätzliche App-Optionsschlüssel zum Schwärzen
     description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,

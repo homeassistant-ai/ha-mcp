@@ -83,7 +83,9 @@ configuration:
       (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků
       (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech
       doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy
-      Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Heslo nebo klíč
+      Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Možnosti integrací,
+      které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud
+      nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč
       takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty
       kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by
       poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí

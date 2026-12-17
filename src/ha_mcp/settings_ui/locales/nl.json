@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Alleen-lezen modus",
     "features.read_only_mode.help": "Schakelt alle schrijftools uit en verwijdert de mogelijkheid voor tools om schrijf- of destructieve aanroepen te doen. Gemengde lees-/schrijftools — back-ups, apps (add-ons), energievoorkeuren, spraakpijplijnen en codemodus wanneer ingeschakeld — blijven beschikbaar waarbij hun schrijfoperaties worden geblokkeerd. Dezelfde schakelaar als het web-ui-tabblad [%key:tabs.tools%]. Standaard uit. Vereist herstart om van kracht te worden.",
     "features.redact_secrets.label": "Geheimen redigeren",
-    "features.redact_secrets.help": "Verbergt geheimen in toolresponsen voordat ze de AI-assistent bereiken. Deze worden vervangen door een ingesteld/leeg-markering (zodat \"is deze inloggegevens geconfigureerd?\" beantwoordbaar blijft): app-optie (add-on) en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder vermelde app-optienamen, webhook-ids en de encryptiesleutel van de Home Assistant-back-up. Er worden geen andere geheimen gedetecteerd. Een op deze manier verborgen wachtwoord of sleutel wordt ook verwijderd uit elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten niet-gerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren \"[%key:features.redact_secrets.label%]\" of zichtbaarheid van entiteiten mogelijk niet consistent, aangezien ze worden beschouwd als tools in de stijl van een nooduitgang. Een gelezen bestand retourneert de bestands-tekst zoals opgeslagen, inclusief webhook-ids, minus de wachtwoorden en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.",
+    "features.redact_secrets.help": "Verbergt geheimen in toolresponsen voordat ze de AI-assistent bereiken. Deze worden vervangen door een ingesteld/leeg-markering (zodat \"is deze inloggegevens geconfigureerd?\" beantwoordbaar blijft): app-optie (add-on) en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder vermelde app-optienamen, webhook-ids en de encryptiesleutel van de Home Assistant-back-up. Er worden geen andere geheimen gedetecteerd. Integratieopties die geen geheimen zijn, kunnen ook worden vervangen, met een waarschuwing in het antwoord, wanneer het formulier dat de wachtwoordvelden markeert niet vooraf kan worden gelezen. Een op deze manier verborgen wachtwoord of sleutel wordt ook verwijderd uit elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten niet-gerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren \"[%key:features.redact_secrets.label%]\" of zichtbaarheid van entiteiten mogelijk niet consistent, aangezien ze worden beschouwd als tools in de stijl van een nooduitgang. Een gelezen bestand retourneert de bestands-tekst zoals opgeslagen, inclusief webhook-ids, minus de wachtwoorden en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.",
     "features.legacy_component_fallback.label": "Terugvalmechanisme voor verouderde componenten",
     "features.legacy_component_fallback.help": "Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools als een vereiste functie ontbreekt of een commando mislukt. Schakel dit in om het vorige gedrag te behouden of zolang je niet kunt bijwerken. Tijdens het opstarten vragen tools je nog steeds om het opnieuw te proberen. Standaard uitgeschakeld. Is alleen van toepassing op externe servers.",
     "features.enable_mandatory_bps.label": "Koppel best-practice vaardigheden aan schrijfbewerkingen",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Geavanceerde instellingen niet beschikbaar (HTTP {status}).",
     "advanced.errors.json": "Antwoord van geavanceerde instellingen was geen geldige JSON.",
     "advanced.sidecar.stdio_only": "Alleen beschikbaar in stdio-modus. Deze HTTP-server heeft geen instellingen-UI sidecar om vast te pinnen.",
-    "advanced.enable_dev_mode.confirm": "⚠ Ontwikkelaarsmodus inschakelen?\n\nNa herstart worden verborgen ontwikkelaarstools blootgesteld aan verbonden AI-agenten. Alleen inschakelen voor ontwikkeling en testen.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Ontwikkelaarstools beveiligingsbeleid laten wijzigen?\n\nTerwijl de ontwikkelaarsmodus is ingeschakeld, kunnen verbonden AI-agenten het beveiligingsbeleid van tools herschrijven, goedkeuringspoorten per tool toevoegen of verwijderen, en lopende goedkeuringen goedkeuren of weigeren — inclusief hun eigen afgeschermde oproepen. Alleen inschakelen tijdens het testen van beleid.",
+    "advanced.enable_dev_mode.confirm": "⚠ Ontwikkelaarsmodus inschakelen?\n\nNa herstart wordt een verborgen ontwikkelaarstool blootgesteld aan verbonden AI-agenten. Hiermee kunnen serverinstellingen worden gewijzigd en kan de server worden herstart. Alleen inschakelen voor ontwikkeling en testen.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ De ontwikkelaarstool beveiligingsbeleid laten wijzigen?\n\nTijdens de ontwikkelaarsmodus kunnen verbonden AI-agenten toolbeveiligingsbeleid herschrijven, goedkeuringsvereisten per tool toevoegen of verwijderen en in afwachting zijnde goedkeuringen goedkeuren of weigeren — inclusief hun eigen beveiligde aanroepen. Alleen inschakelen tijdens het testen van beleid.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Vastgezet op <code>/data/saved_tools.json</code> in de app-modus (add-on) zodat opgeslagen tools updates overleven.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Indien leeg, worden aangepaste tools alleen in het geheugen bewaard en gaan ze verloren bij herstart.",
     "policies.errors.conflict": "{operation} mislukt: beleid is gewijzigd in een ander tabblad of sessie. Herlaad en pas uw wijzigingen opnieuw toe.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Instellingen UI sidecar-poort",
     "advanced.sidecar_pin_port.help": "0 kiest een vrije poort bij de eerste start en behoudt deze voor latere herstarts; een poort in het bereik zet een voorkeurspoort vast (valt terug op een vrije poort als deze bezet is).",
     "advanced.enable_dev_mode.label": "Ontwikkelaarsmodus",
-    "advanced.enable_dev_mode.help": "⚠ Registreert verborgen tools die instellingen kunnen wijzigen en de actieve server kunnen vervangen. Het kan ook sommige entiteitszichtbaarheid of andere beperkingen omzeilen. Alleen voor ontwikkeling en testen.",
+    "advanced.enable_dev_mode.help": "⚠ Registreert een verborgen tool die instellingen kan wijzigen en de server kan herstarten. Kan ook sommige entiteitzichtbaarheid of andere beperkingen omzeilen. Alleen voor ontwikkeling en testen.",
     "advanced.dev_tools_security_policy_access.label": "Toegang tot beveiligingsbeleid ontwikkelaarstools",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Terwijl de ontwikkelaarsmodus is ingeschakeld, laten de ontwikkelaarstools het beveiligingsbeleid van tools herschrijven, per-tool goedkeuringspoorten toevoegen of verwijderen, en openstaande goedkeuringen namens jou goedkeuren of weigeren — een AI-agent kan zijn eigen afgeschermde oproepen accepteren. Alleen voor beleidstesten. Wordt van kracht zonder herstart.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Laat de ontwikkelaarstool tijdens de ontwikkelaarsmodus toolbeveiligingsbeleid herschrijven, goedkeuringsvereisten per tool toevoegen of verwijderen en in afwachting zijnde goedkeuringen namens jou goedkeuren of weigeren — een AI-agent kan zijn eigen beveiligde aanroepen accepteren. Alleen voor beleidstesten. Wordt van kracht zonder een herstart.",
     "addon.secret_path.name": "Overschrijving van geheim pad",
     "addon.secret_path.description": "Optioneel aangepast HTTP-pad voor de MCP-server. Laat leeg om het automatisch gegenereerde veilige pad te gebruiken.\n",
     "addon.enable_security_policy_tool.name": "Laat AI-agenten het beveiligingsbeleid van tools bewerken",
@@ -751,13 +751,9 @@
       "title": "Verwijder Bestand",
       "description": "Verwijder een bestand uit toegestane mappen."
     },
-    "ha_dev_manage_server": {
-      "title": "Beheer MCP Server (dev)",
-      "description": "Beheer de draaiende ha-mcp server zelf (ontwikkelaarsmodus)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Beheer Serverinstellingen (dev)",
-      "description": "Beheer ha-mcp serverinstellingen en de Tools/Policies/Backups-oppervlakken (ontwikkelaarsmodus)."
+    "ha_dev_manage_mcp_server": {
+      "title": "MCP-server beheren (dev)",
+      "description": "Beheer de draaiende ha-mcp-server en de instellingen ervan (ontwikkelaarsmodus)."
     },
     "ha_eval_template": {
       "title": "Evalueer Sjabloon",

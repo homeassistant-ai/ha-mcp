@@ -90,15 +90,18 @@ configuration:
       (add-on) et les champs d''intégration marqués comme mots de passe, les clés
       privées dans les options d''app, les noms d''options d''app listés ci-dessous,
       les identifiants de webhook et la clé de chiffrement des sauvegardes Home Assistant.
-      Aucun autre secret n''est détecté. Un mot de passe ou une clé ainsi masqué est
-      également supprimé de toutes les réponses d''outils ultérieures (les valeurs
-      de moins de 6 caractères sont ignorées, car le remplacement de minuscules fragments
-      corromprait des sorties sans rapport). Les outils d''accès direct aux fichiers
-      peuvent ne pas respecter de manière cohérente le réglage "Masquer les secrets"
-      ou la visibilité des entités, car ils sont considérés comme des outils de type
-      porte de secours. Une lecture de fichier renvoie le texte du fichier tel qu''il
-      est stocké, identifiants de webhook compris, moins les mots de passe et les
-      clés que le serveur a déjà masqués. Désactivé par défaut.'
+      Aucun autre secret n''est détecté. Les options d''intégration qui ne sont pas
+      des secrets peuvent également être remplacées, avec un avertissement dans la
+      réponse, lorsque le formulaire marquant les champs de mot de passe ne peut pas
+      être lu à l''avance. Un mot de passe ou une clé ainsi masqué est également supprimé
+      de toutes les réponses d''outils ultérieures (les valeurs de moins de 6 caractères
+      sont ignorées, car le remplacement de minuscules fragments corromprait des sorties
+      sans rapport). Les outils d''accès direct aux fichiers peuvent ne pas respecter
+      de manière cohérente le réglage "Masquer les secrets" ou la visibilité des entités,
+      car ils sont considérés comme des outils de type porte de secours. Une lecture
+      de fichier renvoie le texte du fichier tel qu''il est stocké, identifiants de
+      webhook compris, moins les mots de passe et les clés que le serveur a déjà masqués.
+      Désactivé par défaut.'
   redact_app_option_keys:
     name: Clés d'options d'application supplémentaires à masquer
     description: Noms d'options de l'application (add-on) à masquer comme les champs

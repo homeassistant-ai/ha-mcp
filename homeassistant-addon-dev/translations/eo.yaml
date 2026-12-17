@@ -90,14 +90,16 @@ configuration:
       estas agordita?" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj
       kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de
       app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home
-      Assistant-sekurkopio. Neniu alia sekreto estas detektita. Pasvorto aŭ ŝlosilo
-      kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo (valoroj pli
-      mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn
-      difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne konsekvence
-      observas la agordon "Redakti Sekretojn" aŭ videblecon de entoj, ĉar ili estas
-      konsiderataj kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran tekston
-      kiel stokitan, inkluzive de webhook-identigiloj, minus la pasvortoj kaj ŝlosiloj
-      kiujn la servilo jam kaŝis. Malŝaltita defaŭlte.'
+      Assistant-sekurkopio. Neniu alia sekreto estas detektita. Integriĝaj opcioj,
+      kiuj ne estas sekretoj, povas esti anstataŭigitaj same, kun averto en la respondo,
+      kiam la formularo kiu markas la pasvortajn kampojn ne povas esti legata anticipe.
+      Pasvorto aŭ ŝlosilo kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo
+      (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn
+      fragmentojn difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne
+      konsekvence observas la agordon "Redakti Sekretojn" aŭ videblecon de entoj,
+      ĉar ili estas konsiderataj kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran
+      tekston kiel stokitan, inkluzive de webhook-identigiloj, minus la pasvortoj
+      kaj ŝlosiloj kiujn la servilo jam kaŝis. Malŝaltita defaŭlte.'
   redact_app_option_keys:
     name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
     description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,
