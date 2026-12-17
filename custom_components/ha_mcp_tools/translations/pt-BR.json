@@ -36,7 +36,7 @@
       "already_configured": "Esta entrada já está configurada.",
       "bundle_storage_unavailable": "O HA-MCP não pôde descompactar seus arquivos empacotados ({detail}). Libere espaço ou restaure o acesso de gravação no armazenamento temporário do Home Assistant e em `.cache/ha_mcp_tools` no diretório de configuração, e reinicie o Home Assistant.",
       "bundle_unavailable": "O HA-MCP não pôde carregar seus arquivos empacotados ({detail}). Baixe novamente a versão instalada do HA-MCP no Marketplace e reinicie o Home Assistant.",
-      "unsupported_home_assistant": "O servidor HA-MCP em processo requer Home Assistant {required} ou mais recente, mas esta instância está executando {installed}. Você ainda pode usar a entrada Ferramentas de Arquivo e YAML do HA-MCP deste componente com um servidor ha-mcp externo executando como um aplicativo (add-on) ou contêiner Docker."
+      "unsupported_home_assistant": "O servidor HA-MCP em processo requer Home Assistant {required} ou mais recente, mas esta instância está executando {installed}. Você ainda pode usar a entrada HA-MCP File & YAML Tools deste componente com um servidor ha-mcp externo executando como um aplicativo (add-on) ou contêiner Docker."
     },
     "error": {
       "invalid_token": "Home Assistant não reconhece este token. Copie o token inteiro ou crie um novo.",

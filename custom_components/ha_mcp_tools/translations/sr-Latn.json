@@ -36,7 +36,7 @@
       "already_configured": "Ova stavka je već podešena.",
       "bundle_storage_unavailable": "HA-MCP nije mogao da raspakuje svoje upakovane datoteke ({detail}). Oslobodite prostor ili vratite pristup pisanju u privremenom skladištu Home Assistant-a i u `.cache/ha_mcp_tools` u konfiguracionom direktorijumu, a zatim ponovo pokrenite Home Assistant.",
       "bundle_unavailable": "HA-MCP nije mogao da učita svoje upakovane datoteke ({detail}). Ponovo preuzmite instaliranu HA-MCP verziju sa prodavnice Marketplace, a zatim ponovo pokrenite Home Assistant.",
-      "unsupported_home_assistant": "Ugrađeni HA-MCP Server zahteva Home Assistant {required} ili noviji, ali ova instanca koristi {installed}. I dalje možete koristiti stavku HA-MCP Alati za datoteke i YAML ove komponente sa eksternim ha-mcp serverom koji radi kao app (add-on) ili Docker kontejner."
+      "unsupported_home_assistant": "Ugrađeni HA-MCP Server zahteva Home Assistant {required} ili noviji, ali ova instanca koristi {installed}. I dalje možete koristiti stavku HA-MCP File & YAML Tools ove komponente sa eksternim ha-mcp serverom koji radi kao app (add-on) ili Docker kontejner."
     },
     "error": {
       "invalid_token": "Home Assistant ne prepoznaje ovaj token. Kopirajte ceo token ili napravite novi.",

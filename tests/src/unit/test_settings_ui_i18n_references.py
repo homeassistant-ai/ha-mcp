@@ -108,8 +108,16 @@ def test_a_translation_english_no_longer_has_is_not_shown(tmp_path: Path) -> Non
             "placeholders",
         ),
         ({"stop": "Stop"}, {"stop": "[%key:stop] neu"}, "placeholders"),
+        ({"stop": "Stop", "hint": "Click [% key:stop]"}, {}, "damaged reference"),
     ],
-    ids=["unknown", "chained", "dropped", "damaged repeat", "damaged label"],
+    ids=[
+        "unknown",
+        "chained",
+        "dropped",
+        "damaged repeat",
+        "damaged label",
+        "damaged English",
+    ],
 )
 def test_a_broken_reference_is_refused_at_load(
     tmp_path: Path, english: dict[str, str], german: dict[str, str], reason: str

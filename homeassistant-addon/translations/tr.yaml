@@ -180,7 +180,7 @@ configuration:
       olduğu gibi, yapay zeka asistanlarının bu sunucunun ayarlar dosyasını indirmesine
       ve ha_manage_backup aracılığıyla bir dosya içe aktarmasına izin verin. İçeri
       aktarma, yalnızca insana özel ayarları korur ve güvenlik politikasını, varlık
-      görünürlüğünü veya Dosya ve YAML Araçları izinlerini değiştirmek ayrıca Geliştirici
+      görünürlüğünü veya File & YAML Tools izinlerini değiştirmek ayrıca Geliştirici
       araçları güvenlik politikası erişimi gerektirir. Dosyada belirtildiği gibi,
       içeri aktarma işlemi ayrıca geliştirici modunu, araçları ve özellikleri açabilir;
       gizli veri maskeleme, SSL doğrulaması ve IPv6 izin verilenler listesi gibi korumaları

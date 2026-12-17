@@ -36,7 +36,7 @@
       "already_configured": "Ова ставка је већ подешена.",
       "bundle_storage_unavailable": "HA-MCP није могао да распакује своје упаковане датотеке ({detail}). Ослободите простор или вратите приступ за писање у привременом складишту Home Assistant-а и у `.cache/ha_mcp_tools` у конфигурационом директоријуму, а затим поново покрените Home Assistant.",
       "bundle_unavailable": "HA-MCP није могао да учита своје упаковане датотеке ({detail}). Поново преузмите инсталирану верзију HA-MCP са Marketplace-а, а затим поново покрените Home Assistant.",
-      "unsupported_home_assistant": "Уграђени HA-MCP Server захтева Home Assistant {required} или новији, али ова инстанца користи {installed}. И даље можете користити ставку HA-MCP Алати за датотеке и YAML ове компоненте са екстерним ha-mcp сервером који ради као app (add-on) или Docker контејнер."
+      "unsupported_home_assistant": "Уграђени HA-MCP Server захтева Home Assistant {required} или новији, али ова инстанца користи {installed}. И даље можете користити ставку HA-MCP File & YAML Tools ове компоненте са екстерним ha-mcp сервером који ради као app (add-on) или Docker контејнер."
     },
     "error": {
       "invalid_token": "Home Assistant не препознаје овај токен. Копирајте цео токен или направите нови.",

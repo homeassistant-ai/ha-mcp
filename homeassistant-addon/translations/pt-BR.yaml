@@ -186,12 +186,12 @@ configuration:
       servidor e importem um por meio do ha_manage_backup, assim como os botões Exportar
       e Importar na aba Configurações do Servidor fazem. Uma importação mantém as
       configurações restritas a humanos, e alterar a política de segurança, a visibilidade
-      de entidades ou as permissões de Ferramentas de Arquivo e YAML também requer
-      acesso à política de segurança de ferramentas de desenvolvedor. Uma importação
-      também pode ativar o modo de desenvolvedor, ferramentas e recursos, e desativar
-      proteções como ocultação de segredos, verificação SSL e lista de permissões
-      de IPv6, conforme indicado pelo arquivo; portanto, verifique suas configurações
-      após a importação por um assistente de IA.
+      de entidades ou as permissões do File & YAML Tools também requer acesso à política
+      de segurança de ferramentas de desenvolvedor. Uma importação também pode ativar
+      o modo de desenvolvedor, ferramentas e recursos, e desativar proteções como
+      ocultação de segredos, verificação SSL e lista de permissões de IPv6, conforme
+      indicado pelo arquivo; portanto, verifique suas configurações após a importação
+      por um assistente de IA.
   enable_snapshot_delete:
     name: Permitir exclusão de instantâneos
     description: Permitir que ha_manage_backup exclua instantâneos completos do Home

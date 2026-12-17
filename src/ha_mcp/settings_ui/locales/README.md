@@ -170,8 +170,9 @@ is named):
   `python scripts/generate_locales.py` after touching any `addon.*`,
   `addon_stable.*`, `features.*`, `advanced.*` or `backup.fields.*` key.
 - A translation carries the same `{placeholders}` and `[%key:…%]` references as
-  its English, and every reference names an existing message. Both are checked
-  when the settings catalogs load.
+  its English, every reference names an existing message, and no message,
+  English included, keeps a damaged `[%` token. All three are checked when the
+  settings catalogs load.
 - English references a label in quotes or tags, and a tab name in front of the
   word “tab”, instead of copying it
   (`test_english_references_a_label_instead_of_copying_it`). It does not find a

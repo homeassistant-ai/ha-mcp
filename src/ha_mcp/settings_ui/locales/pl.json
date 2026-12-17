@@ -87,7 +87,7 @@
     "transfer.session": "Otwórz panel boczny HA-MCP jako administrator Home Assistant i spróbuj ponownie.",
     "transfer.restore_failed": "HA-MCP nie mógł ukończyć importu ustawień. Sprawdź ustawienia docelowe przed ponowną próbą.",
     "transfer.export_failed": "Nie udało się pobrać ustawień. Otwórz panel ponownie i spróbuj ponownie.",
-    "transfer.invalid_source_entries": "Bieżące ustawienia integracji nie mogą zostać przywrócone z pliku. Otwórz sekcję Konfiguruj dla serwera HA-MCP oraz narzędzi File & YAML Tools, jeśli są zainstalowane, sprawdź ustawienia połączenia i uprawnień, a następnie wyeksportuj ponownie.",
+    "transfer.invalid_source_entries": "Bieżące ustawienia integracji nie mogą zostać przywrócone z pliku. Otwórz sekcję Konfiguruj dla HA-MCP Server oraz File & YAML Tools, jeśli są zainstalowane, sprawdź ustawienia połączenia i uprawnień, a następnie wyeksportuj ponownie.",
     "transfer.invalid_server_settings": "HA-MCP nie mógł odczytać jednego ze swoich plików ustawień w tej instalacji. Logi Home Assistant wskazują nazwę pliku. Napraw go lub usuń, a następnie spróbuj ponownie.",
     "transfer.origin_denied": "Żądanie nie pochodziło z panelu bocznego HA-MCP pod tym adresem Home Assistant. Otwórz panel z paska bocznego. Serwer proxy musi przekazywać oryginalny nagłówek Host.",
     "transfer.read_failed": "Nie udało się odczytać wybranego pliku. Wybierz plik ponownie.",

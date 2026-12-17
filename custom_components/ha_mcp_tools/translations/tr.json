@@ -36,7 +36,7 @@
       "already_configured": "Bu kayıt zaten yapılandırılmış.",
       "bundle_storage_unavailable": "HA-MCP, paketlenmiş dosyalarını açamadı ({detail}). Home Assistant'ın geçici depolama alanında ve yapılandırma dizinindeki `.cache/ha_mcp_tools` içinde yer açın veya yazma erişimini geri yükleyin, ardından Home Assistant'ı yeniden başlatın.",
       "bundle_unavailable": "HA-MCP, paketlenmiş dosyalarını yükleyemedi ({detail}). Marketplace'ten kurulu HA-MCP sürümünü yeniden indirin, ardından Home Assistant'ı yeniden başlatın.",
-      "unsupported_home_assistant": "Süreç içi HA-MCP Sunucusu Home Assistant {required} veya daha yeni bir sürüm gerektirir; bu kurulumda {installed} çalışıyor. Uygulama (eklenti) veya Docker konteyneri olarak çalışan harici bir ha-mcp sunucusuyla bu bileşenin HA-MCP Dosya ve YAML Araçları kaydını yine de kullanabilirsiniz."
+      "unsupported_home_assistant": "Süreç içi HA-MCP Sunucusu Home Assistant {required} veya daha yeni bir sürüm gerektirir; bu kurulumda {installed} çalışıyor. Uygulama (eklenti) veya Docker konteyneri olarak çalışan harici bir ha-mcp sunucusuyla bu bileşenin HA-MCP File & YAML Tools kaydını yine de kullanabilirsiniz."
     },
     "error": {
       "invalid_token": "Home Assistant bu belirteci tanımıyor. Belirtecin tamamını kopyalayın veya yeni bir belirteç oluşturun.",

@@ -29,8 +29,8 @@ _SETTINGS_HTML = Path(__file__).parent / "settings.html"
 # their page shows, and no translator can spell it differently.
 _REFERENCE_RE = re.compile(r"\[%key:([a-z0-9_.]+)%\]")
 # What a translation has to carry over from English: {placeholders}, references.
-# The last branch finds a damaged reference, which no English text has, so the
-# same comparison refuses it.
+# The last branch finds a damaged reference, which no English text has
+# (resolve_references refuses one there), so the same comparison refuses it.
 PLACEHOLDER_RE = re.compile(r"\{[a-zA-Z_][a-zA-Z0-9_]*\}|\[%key:[a-z0-9_.]+%\]|\[%")
 
 
@@ -55,7 +55,15 @@ def resolve_references(
                 )
             return text
 
-        return _REFERENCE_RE.sub(label, messages[key])
+        resolved = _REFERENCE_RE.sub(label, messages[key])
+        # Parity refuses a damaged reference in a translation; English has no
+        # source to compare with, so it is refused here.
+        if "[%" in resolved:
+            raise ValueError(
+                f"Message {key!r}: a damaged reference remains; "
+                "write [%key:<message key>%]"
+            )
+        return resolved
 
     return {key: resolve(key) for key in messages}
 
