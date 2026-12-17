@@ -33,7 +33,7 @@ from ..utils.python_sandbox import (
 )
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_json_param
-from .component_advice import COMPONENT_INSTALL_HINT
+from .component_advice import component_remedy
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
@@ -1058,7 +1058,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 "up-to-date ha_mcp_tools component the server cannot check whether a scene "
                 "defined in YAML outside scenes.yaml already has this id; if one "
                 "does, Home Assistant now loads only one of the two. "
-                + COMPONENT_INSTALL_HINT
+                + component_remedy(self._client)
             )
 
         merge_validation_meta(result, references)

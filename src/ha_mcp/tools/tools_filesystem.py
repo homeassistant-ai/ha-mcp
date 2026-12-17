@@ -140,9 +140,9 @@ async def _bootstrap_service_state(client: Any) -> tuple[bool, bool]:
     ``get_caller_token`` bootstrap can be missing (#1996):
 
     - No ``ha_mcp_tools`` services at all — the component's "HA-MCP File &
-      YAML Tools" config entry was never added (the services register only in
-      that entry's setup), or the component isn't installed. An update
-      cannot fix this.
+      YAML Tools" config entry was never added, is disabled or failed to set up
+      (the services register only in that entry's setup), or the component
+      isn't installed. An update cannot fix this.
     - Domain services present but no ``get_caller_token`` — a genuinely old
       (<0.5.0) component that pre-dates the bootstrap service; the call would
       otherwise fail with an opaque 400 from HA. This one IS fixed by updating.
@@ -158,22 +158,27 @@ def _raise_tools_entry_not_set_up() -> NoReturn:
 
     Installing the HA-MCP integration is not enough for the file / YAML
     tools: they need the separate "HA-MCP File & YAML Tools" config entry,
-    which users routinely miss. Lead with the "Add entry" step; installing
-    the component is the fallback for one that isn't there at all.
+    which users routinely miss, and its services are just as missing while
+    that entry is disabled or failed. Adding it again is refused while it is
+    listed, so the advice covers both; installing the component is the
+    fallback for one that isn't there at all.
     """
     raise_tool_error(
         create_error_response(
             ErrorCode.COMPONENT_NOT_INSTALLED,
-            'The optional "HA-MCP File & YAML Tools" entry is not set up in '
-            "Home Assistant, so the file and YAML tools are unavailable. "
-            "Installing the HA-MCP integration alone is not enough — this "
-            "second entry must be added to it.",
+            'The optional "HA-MCP File & YAML Tools" entry is not set up or not '
+            "loaded in Home Assistant, so the file and YAML tools are "
+            "unavailable. Installing the HA-MCP integration alone is not "
+            "enough: this second entry has to be added and enabled.",
             suggestions=[
                 "In Home Assistant: Settings → Devices & Services → "
-                + '“HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” on older installs) → "Add entry" → choose '
+                + "“HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” on older installs). "
+                + 'If "HA-MCP File & YAML Tools" is not listed there: "Add entry" → choose '
                 + '"HA-MCP File & YAML Tools" (NOT '
                 + '"HA-MCP Server", which starts a second in-process server '
                 + "this ha-mcp server does not need)",
+                "If it is listed: enable it if it is disabled, or open its ⋮ menu "
+                + "→ Logs if it failed to set up",
                 *install_the_integration_step(),
                 "Then retry the operation",
             ],
@@ -209,8 +214,9 @@ async def _fetch_caller_token(client: Any) -> str:
     Three gates, pre-flighted via ``_bootstrap_service_state``:
 
     1. No ``ha_mcp_tools`` services registered at all — the "HA-MCP File &
-       YAML Tools" config entry was never added (or the component isn't
-       installed). Surface the "add the entry" error, NOT an update prompt:
+       YAML Tools" config entry was never added, is disabled or failed to set
+       up (or the component isn't installed). Surface the entry error, NOT an
+       update prompt:
        a current component in this state misled users into fruitless
        updates when the old code lumped it in with "too old" (#1996).
     2. Domain present but no ``get_caller_token`` — pre-0.5.0 components
@@ -420,7 +426,7 @@ async def _probe_tools_services(client: Any) -> bool:
     in front of each file read. Memoizing the verdict for
     ``LIVE_TOOLS_PROBE_TTL_S`` costs at most one probe per window instead.
 
-    A ``False`` verdict is memoized too: a user who adds the tools entry
+    A ``False`` verdict is memoized too: a user who adds or enables the tools entry
     mid-session waits at most the TTL for the tools to start working, which is
     the same self-healing bound the caps transient negative accepts, and far
     better than the restart the cached caps boolean would have required.
@@ -457,7 +463,8 @@ async def _assert_mcp_tools_available(client: Any) -> None:
     per gated call.
 
     A discovery error stops the call. Without a component the live probe
-    distinguishes a missing File & YAML Tools entry from a registered service.
+    distinguishes a File & YAML Tools entry that is missing, disabled or
+    failed from a registered service.
     """
     caps = await get_component_caps(client)
     if caps is not None:

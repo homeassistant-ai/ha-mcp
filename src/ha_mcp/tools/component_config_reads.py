@@ -68,6 +68,7 @@ from ..client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ..client.websocket_client import get_websocket_client
+from .component_advice import COMPONENT_INSTALL_HINT
 from .component_api import (
     component_failed,
     component_supports,
@@ -162,11 +163,6 @@ async def scenes_with_id(client: Any, scene_id: str) -> list[dict[str, Any]] | N
     return rows
 
 
-_INSTALL_HINT = (
-    "install the ha_mcp_tools component via the Marketplace and restart Home Assistant"
-)
-
-
 def _unavailable(error: str) -> dict[str, Any]:
     return {"status": "unavailable", "error": error}
 
@@ -224,8 +220,8 @@ async def fetch_config_references_via_component(
     if caps is None:
         return _unavailable(
             "references were not checked: Home Assistant checks them through the "
-            "ha_mcp_tools component, which is not installed or did not answer; "
-            + _INSTALL_HINT
+            "ha_mcp_tools component, which is not installed or did not answer. "
+            + COMPONENT_INSTALL_HINT
         )
     if not component_supports(caps, CONFIG_REFERENCES):
         return _unavailable(

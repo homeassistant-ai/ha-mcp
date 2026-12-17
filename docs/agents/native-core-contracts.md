@@ -75,8 +75,9 @@ that works only while the File & YAML Tools entry is present is a bug: that
 entry exists as the user's opt-in to filesystem and YAML access for the agent,
 only the privileged filesystem and YAML services are tools-entry-only, and
 nothing else belongs behind it. An installation "without the component" has
-neither entry: a standalone, Docker or app server on a Home Assistant where
-the integration is not installed.
+neither entry enabled: a standalone, Docker or app server on a Home Assistant
+where the integration is not installed, or where its entries were all disabled
+when Core started (Core then sets up no part of it).
 
 A change that does not touch the component is held to the same rule. Where a
 Core rule or value is copied by hand on the server side, the fix is a component
@@ -105,7 +106,8 @@ the component carries `no_component_only` (`tools/no_component.py`), which
 raises in embedded mode, and the unit suite fails a test in which such a
 function runs while the component is served. A standalone, Docker or app
 server takes that route only when no component answers at all, with the
-install warning; an installed component that is outdated or fails a command
+install warning (install the component, or add or enable its File & YAML
+Tools entry); an installed component that is outdated or fails a command
 is an error there too (see the
 [component guide](custom-component.md#compatibility)).
 

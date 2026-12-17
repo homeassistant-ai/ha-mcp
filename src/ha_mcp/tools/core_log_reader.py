@@ -10,7 +10,7 @@ from ..client.exceptions import HomeAssistantAPIError, HomeAssistantCommandNotSe
 from ..client.models import ErrorLogPage
 from ..client.rest_client import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
+from .component_advice import component_unusable_warning, raise_component_unusable
 from .component_api import ask_component, get_component_caps
 from .helpers import raise_tool_error
 from .supervisor_log_reader import component_journal_page, journal_fallback_warning
@@ -148,16 +148,11 @@ async def core_log_window(
         config = await client.get_config()
         if reason := (config.get("logging") or {}).get("log_file_disabled_reason"):
             return CoreLogWindow("", False, warning=warning, disabled_reason=reason)
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.COMPONENT_NOT_INSTALLED,
-                component_unusable_warning(
-                    await get_component_caps(client),
-                    "filtering raw logs by integration is unavailable"
-                    if integration
-                    else "structured and level-filtered reads require Core log records",
-                ),
-            )
+        raise_component_unusable(
+            await get_component_caps(client),
+            "filtering raw logs by integration is unavailable"
+            if integration
+            else "structured and level-filtered reads require Core log records",
         )
     return await core_api_log_window(
         client, lines if reply else (plain_lines or lines), offset, warning

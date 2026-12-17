@@ -9,6 +9,7 @@ from ..client.exceptions import (
     HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_remedy
 from .component_api import ask_component
 from .component_devices import fetch_device_via_component
 from .helpers import exception_to_structured_error, raise_tool_error
@@ -49,14 +50,16 @@ async def _core_states(client: Any, entity_ids: list[str]) -> list[dict[str, Any
     return states
 
 
-def _refuse_without_component(read: str, context: dict[str, Any]) -> NoReturn:
+def _refuse_without_component(
+    client: Any, read: str, context: dict[str, Any]
+) -> NoReturn:
     """capture_devices without the component's ``read``: nothing is written."""
     raise_tool_error(
         create_error_response(
             ErrorCode.COMPONENT_NOT_INSTALLED,
             f"capture_devices needs the ha_mcp_tools component's {read}. Nothing was written.",
             suggestions=[
-                "Install the ha_mcp_tools component",
+                component_remedy(client),
                 (
                     "Or capture the device's entities with capture_entities; "
                     "the scene editor then lists them as single entities"
@@ -81,6 +84,7 @@ async def _device_members(
     editor = await ask_component(client, "scene_ignored_domains")
     if editor is None:
         _refuse_without_component(
+            client,
             "read of the domains the scene editor ignores",
             {"device_ids": device_ids},
         )
@@ -90,7 +94,7 @@ async def _device_members(
             client, device_id, include_entities=True
         )
         if reply is None or not isinstance(reply.get("entities"), list):
-            _refuse_without_component("device read", {"device_id": device_id})
+            _refuse_without_component(client, "device read", {"device_id": device_id})
         if reply["device"] is None:
             problems.append(
                 create_error_response(
