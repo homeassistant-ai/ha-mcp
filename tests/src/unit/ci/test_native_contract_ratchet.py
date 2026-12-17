@@ -883,6 +883,25 @@ def test_calling_a_returned_object_reads_its_call_method(
     assert "new core-test-data " in _check(repo, base, capsys)
 
 
+def test_a_callable_returned_by_a_call_method_is_unknown(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``Formatter()()(...)`` calls what ``__call__`` returned, whose
+    parameters the scan cannot see."""
+    formatter = (
+        "class Formatter:\n"
+        "    def __init__(self, message=None):\n        pass\n\n"
+        "    def __call__(self, code=None):\n"
+        "        return lambda message: message\n"
+    )
+    head = "from ha_mcp.tools.tool_under_test import Formatter\n\n"
+    base = _base(repo, {TOOL: formatter, UNIT_TEST: head})
+    test = f"def test_x():\n    Formatter()()({NOT_FOUND!r})\n"
+    _write(repo, {UNIT_TEST: head + test})
+
+    assert _check(repo, base, capsys) == ""
+
+
 def test_a_function_defined_in_a_block_names_its_slot(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

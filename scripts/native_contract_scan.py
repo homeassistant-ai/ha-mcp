@@ -631,6 +631,9 @@ def _has_text(node: ast.AST) -> bool:
     )
 
 
+CALL = "__call__"
+
+
 def _call_chain(func: ast.expr) -> list[str]:
     """The names a call goes through: ``['m', 'f']`` for ``m.f()``,
     ``['Class', 'method']`` for ``Class(...).method()``,
@@ -642,9 +645,9 @@ def _call_chain(func: ast.expr) -> list[str]:
             parts.insert(0, func.attr)
             func = func.value
         elif isinstance(func, ast.Call):
-            if not parts:
+            if not parts or parts[0] == CALL:
                 # The object a call returned is called itself.
-                parts.insert(0, "__call__")
+                parts.insert(0, CALL)
             func = func.func
         else:
             return []
@@ -841,6 +844,12 @@ class _TestDataScanner(ast.NodeVisitor):
             module = f"{module}.{rest.pop(0)}"
         if not rest:
             return []
+        if CALL in rest:
+            # Only Class(...)(...) is known: what a method or __call__
+            # returns has parameters the scan cannot see.
+            if rest[1:] != [CALL]:
+                return []
+            return self.parameters.by_module.get((module, f"{rest[0]}.{CALL}"), [])
         found = self.parameters.by_module.get((module, ".".join(rest)))
         if found is not None:
             return found
