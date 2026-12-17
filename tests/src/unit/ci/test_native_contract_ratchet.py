@@ -852,6 +852,36 @@ def test_a_slot_is_read_from_the_function_the_test_imports(
     assert _check(repo, base, capsys) == ""
 
 
+def test_a_method_of_the_same_name_names_no_slot_of_the_function(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``Other.code_of(self, message)`` beside ``code_of(code)`` in one module
+    does not hide the function's slot."""
+    codes = CODES + "\n\nclass Other:\n    def code_of(self, message):\n        pass\n"
+    base = _base(repo, {TOOL: codes, UNIT_TEST: HEAD})
+    _write(repo, {UNIT_TEST: HEAD + f"def test_x():\n    code_of({NOT_FOUND!r})\n"})
+
+    assert "new core-test-data " in _check(repo, base, capsys)
+
+
+def test_a_call_through_the_full_module_path_finds_its_function(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``ha_mcp.tools.a.handle(...)`` is ``a``'s ``handle``, not any
+    ``handle``."""
+    other = "src/ha_mcp/tools/other_under_test.py"
+    files = {TOOL: CODES, other: "def handle(code):\n    return code\n"}
+    base = _base(repo, {**files, UNIT_TEST: "X = 1\n"})
+    test = (
+        "import ha_mcp.tools.other_under_test\n\n"
+        "def test_x():\n"
+        f"    ha_mcp.tools.other_under_test.handle({NOT_FOUND!r})\n"
+    )
+    _write(repo, {UNIT_TEST: test})
+
+    assert "new core-test-data " in _check(repo, base, capsys)
+
+
 def test_a_parametrize_row_naming_its_own_argument_ends(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

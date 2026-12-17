@@ -631,11 +631,26 @@ def _has_text(node: ast.AST) -> bool:
     )
 
 
+def _call_chain(func: ast.expr) -> list[str]:
+    """The names a call goes through: ``['m', 'f']`` for ``m.f()``,
+    ``['Class', 'method']`` for ``Class(...).method()``; empty when it starts
+    from anything else."""
+    parts: list[str] = []
+    while not isinstance(func, ast.Name):
+        if isinstance(func, ast.Attribute):
+            parts.insert(0, func.attr)
+            func = func.value
+        elif isinstance(func, ast.Call):
+            func = func.func
+        else:
+            return []
+    return [func.id, *parts]
+
+
 def _call_root(func: ast.expr) -> str | None:
     """The name a call starts from: ``f`` in ``f()`` and ``m.f()``."""
-    while isinstance(func, ast.Attribute):
-        func = func.value
-    return func.id if isinstance(func, ast.Name) else None
+    chain = _call_chain(func)
+    return chain[0] if chain else None
 
 
 def _parametrized(
@@ -698,30 +713,32 @@ def _positional_parameters(sources: dict[str, bytes]) -> _Parameters:
         if not path.startswith(CORE_VALUE_TREES) or not path.endswith(".py"):
             continue
         module = _module_of(path)
-        modules.add(module)
-        for node in ast.walk(ast.parse(content, path)):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                target, function = node.name, node
-            elif isinstance(node, ast.ClassDef):
-                init = next(
-                    (
-                        n
-                        for n in node.body
-                        if isinstance(n, ast.FunctionDef) and n.name == "__init__"
-                    ),
-                    None,
-                )
-                if init is None:
-                    continue
-                target, function = node.name, init
-            else:
-                continue
+        # The module and every package it sits in.
+        parts = module.split(".")
+        modules.update(".".join(parts[:n]) for n in range(1, len(parts) + 1))
+        for qualname, function in _definitions(ast.parse(content, path).body):
             names = [a.arg for a in (*function.args.posonlyargs, *function.args.args)]
             if names[:1] in (["self"], ["cls"]):
                 names = names[1:]
-            by_module.setdefault((module, target), []).append(names)
-            by_name.setdefault(target, []).append(names)
+            by_module.setdefault((module, qualname), []).append(names)
+            by_name.setdefault(qualname.rpartition(".")[2], []).append(names)
     return _Parameters(by_module, by_name, frozenset(modules))
+
+
+def _definitions(
+    body: list[ast.stmt], owner: str = ""
+) -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    """Each function under its owner (``f``, ``Class.method``) and each class
+    under its name, with its ``__init__``."""
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield f"{owner}{node.name}", node
+        elif isinstance(node, ast.ClassDef):
+            qualname = f"{owner}{node.name}"
+            for name, method in _definitions(node.body, f"{qualname}."):
+                yield name, method
+                if name == f"{qualname}.__init__":
+                    yield qualname, method
 
 
 class _TestDataScanner(ast.NodeVisitor):
@@ -801,22 +818,21 @@ class _TestDataScanner(ast.NodeVisitor):
 
     def _signatures(self, func: ast.expr) -> list[list[str]]:
         """The parameter lists of the HA-MCP function ``func`` calls."""
-        root = _call_root(func)
-        if root not in self.imported:
+        chain = _call_chain(func)
+        if not chain or chain[0] not in self.imported:
             return []
-        module, name = self.imported[root]
-        if isinstance(func, ast.Attribute):
-            # m.f(), Class.method(), Class(...).method(): f in m or Class's module.
-            module, name = (f"{module}.{name}" if name else module), func.attr
-            if module not in self.parameters.modules:
-                module = module.rpartition(".")[0]
-        if name is None:
+        module, name = self.imported[chain[0]]
+        rest = chain[1:] if name is None else [name, *chain[1:]]
+        # ha_mcp.tools.a.f(): walk the modules first, then f or Class.method.
+        while rest and f"{module}.{rest[0]}" in self.parameters.modules:
+            module = f"{module}.{rest.pop(0)}"
+        if not rest:
             return []
-        found = self.parameters.by_module.get((module, name))
+        found = self.parameters.by_module.get((module, ".".join(rest)))
         if found is not None:
             return found
         # Re-exported by a package: only when every definition agrees.
-        return self.parameters.by_name.get(name, [])
+        return self.parameters.by_name.get(rest[-1], [])
 
     def _fills_slot(self, call: ast.Call, position: int) -> bool:
         """Whether the ``position``-th argument fills a code parameter."""
