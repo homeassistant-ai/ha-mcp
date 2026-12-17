@@ -67,7 +67,7 @@ from .const import (
     YAML_KEY_DENYLIST,
 )
 from .core_log import read_allowlist_applies, read_log_tail_sync, read_target
-from .entry_device import async_register_entry_device
+from .entry_device import async_set_up_tools_device, async_unload_tools_device
 from .entry_migration import async_migrate_entry as async_migrate_entry
 from .extra_yaml_keys import (
     _HASS_DATA_EXTRA_YAML_KEYS_KEY,
@@ -3426,9 +3426,7 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
     if entry.title == TOOLS_ENTRY_LEGACY_TITLE:
         hass.config_entries.async_update_entry(entry, title=TOOLS_ENTRY_TITLE)
 
-    await async_register_entry_device(
-        hass, entry, name=TOOLS_ENTRY_TITLE, model="File & YAML editing services"
-    )
+    await async_set_up_tools_device(hass, entry)
 
     _LOGGER.info("HA-MCP File & YAML Tools initialized with file management services")
     return True
@@ -3436,6 +3434,8 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
 
 async def _async_unload_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the File & YAML services (tools entry) config entry."""
+    if not await async_unload_tools_device(hass, entry):
+        return False
     hass.services.async_remove(DOMAIN, SERVICE_EDIT_YAML_CONFIG)
     hass.services.async_remove(DOMAIN, SERVICE_LIST_FILES)
     hass.services.async_remove(DOMAIN, SERVICE_FIND_YAML_KEY)

@@ -246,7 +246,9 @@ async def test_tools_device_shows_the_installed_version_until_unload(
     await hass.async_block_till_done()
 
     (sensor,) = er.async_entries_for_config_entry(entity_registry, entry.entry_id)
-    device = device_registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    device = device_registry.async_get_device_by_identifier(
+        (DOMAIN, entry.entry_id), entry.entry_id
+    )
     assert device is not None
     assert sensor.device_id == device.id
     assert sensor.entity_category is EntityCategory.DIAGNOSTIC
