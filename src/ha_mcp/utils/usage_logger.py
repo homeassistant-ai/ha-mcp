@@ -20,6 +20,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
+from .._version import is_embedded
 from .data_paths import get_data_dir
 
 # The usage log records tool arguments and results, so it is created owner-only.
@@ -270,10 +271,36 @@ class StartupLogCollector(logging.Handler):
 _startup_collector: StartupLogCollector | None = None
 
 
+def _runs_inside_home_assistant() -> bool:
+    """Return True when this module is loaded into Home Assistant's own process.
+
+    ``is_embedded()`` reads ``HA_MCP_EMBEDDED``, which the component's worker
+    thread sets before its first ``ha_mcp`` import. The module name is checked
+    too: the component imports the bundled copy as
+    ``custom_components.ha_mcp_tools._bundled.ha_mcp...``, so an import that
+    happens before the variable is set is still recognised.
+    """
+    return is_embedded() or __name__.startswith("custom_components.")
+
+
 def _init_startup_collector() -> None:
-    """Initialize startup log collector and attach to root logger."""
+    """Initialize startup log collector and attach to root logger.
+
+    Not in embedded mode. There the root logger is Home Assistant's, and every
+    thread that logs would run ``emit`` while holding this handler's lock:
+    ``logging.Handler.handle`` takes ``self.lock`` around ``emit``, and
+    formatting a record runs third-party code (an entity's ``__repr__``
+    reaches its ``state`` property). A thread that formats while holding the
+    handler lock and waits for another lock, while the thread holding that
+    lock logs, deadlocks both. When one of them is the event loop, all of
+    Home Assistant freezes and no log line explains it. #2357 removed the
+    same-thread case; the cross-thread case remains for any handler that
+    formats under its lock. Home Assistant's own root handler overrides
+    ``handle`` so that it takes no handler lock. The embedded ``ha_report_issue`` already attaches Core's error log and the
+    component's log, so the startup log is not needed there.
+    """
     global _startup_collector
-    if _startup_collector is None:
+    if _startup_collector is None and not _runs_inside_home_assistant():
         _startup_collector = StartupLogCollector()
         _startup_collector.setLevel(logging.DEBUG)
         logging.getLogger().addHandler(_startup_collector)

@@ -12,6 +12,7 @@ held the same non-reentrant ``threading.Lock`` — a self-deadlock that froze al
 of Home Assistant (reported against tapo_control's ``latest_version`` property).
 """
 
+import importlib
 import logging
 import threading
 
@@ -165,3 +166,61 @@ class TestStartupLogCollectorReentrancy:
         # diagnostics are for.
         assert entries[0]["message"] == "entry 0"
         assert collector.is_active() is False
+
+
+def _collectors_on_root() -> list[logging.Handler]:
+    return [
+        h
+        for h in logging.getLogger().handlers
+        if type(h).__name__ == "StartupLogCollector"
+    ]
+
+
+class TestStartupLogCollectorInsideHomeAssistant:
+    """In embedded mode the collector must stay off Home Assistant's root logger.
+
+    ``logging.Handler.handle`` holds the handler lock around ``emit``, and
+    ``emit`` formats the record, which runs third-party ``__repr__`` code. When
+    one thread formats under that lock while it waits for a lock that a second
+    thread holds, and the second thread logs, both threads wait forever. Inside
+    Home Assistant one of them can be the event loop.
+    """
+
+    @pytest.fixture
+    def reload_usage_logger(self):
+        """Re-run the module's import-time setup; restore the root logger after."""
+        from ha_mcp.utils import usage_logger
+
+        root = logging.getLogger()
+        handlers = list(root.handlers)
+        # reload() rebinds the module's globals; put the originals back so the
+        # rest of the session sees the collector it imported.
+        namespace = vars(usage_logger)
+        saved = dict(namespace)
+        yield lambda: importlib.reload(usage_logger)
+        namespace.clear()
+        namespace.update(saved)
+        root.handlers[:] = handlers
+
+    def test_embedded_import_does_not_attach_to_root(
+        self, reload_usage_logger, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HA_MCP_EMBEDDED", "1")
+        before = _collectors_on_root()
+
+        module = reload_usage_logger()
+
+        assert _collectors_on_root() == before
+        assert module.get_startup_logs() == []
+
+    def test_standalone_import_still_attaches(
+        self, reload_usage_logger, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("HA_MCP_EMBEDDED", raising=False)
+        before = _collectors_on_root()
+
+        module = reload_usage_logger()
+        logging.getLogger("test_embedded_guard.standalone").warning("collected")
+
+        assert len(_collectors_on_root()) == len(before) + 1
+        assert any(e["message"] == "collected" for e in module.get_startup_logs())
