@@ -153,7 +153,9 @@ def test_a_right_to_left_page_mirrors_every_side_the_page_sets(page: str) -> Non
     physical = []
     for body in _rule_bodies(page):
         declared = {
-            prop.strip().lower(): value.strip().lower()
+            prop.strip().lower(): re.sub(
+                r"\s*!\s*important$", "", value.strip().lower()
+            )
             for prop, _, value in (d.partition(":") for d in body.split(";"))
             if value.strip()
         }
