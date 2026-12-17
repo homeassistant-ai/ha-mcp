@@ -236,11 +236,14 @@ fails a new or edited handwritten copy of a Home Assistant rule in
   when it hides or replaces that answer, or states Home Assistant behaviour
   that was not read from Home Assistant.
 - `core-test-data`: in `tests/src/unit/`, a Core error code or a key of
-  Core's own translated exceptions typed by hand into a `code`, `error_code`
-  or `translation_key` slot of HA-MCP's code: a keyword, a dict key, or a
-  positional parameter of that name, directly or through a `parametrize` row.
-  Make Core refuse in the test and hand on what it answered
-  ([tests/AGENTS.md](../../tests/AGENTS.md)).
+  Core's own translated exceptions typed by hand as a value in the arguments
+  of a call to HA-MCP's code, directly or through the `parametrize` row of a
+  name the arguments use. A call is HA-MCP's when it starts from a name
+  imported from `ha_mcp` or the component, or from a test parameter typed as
+  one of their classes (`core_client: HomeAssistantClient`). Make Core refuse
+  in the test and hand on what it answered
+  ([tests/AGENTS.md](../../tests/AGENTS.md)). A value compared with what the
+  call returned is not an argument and stays as it is.
 
 Copies that were already there are listed by file in
 `tests/src/unit/native_contract_baseline.json`; the entries not marked

@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_NOT_FOUND
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -84,7 +85,7 @@ async def test_an_expected_refusal_is_logged_quietly(
 
     with pytest.raises(HomeAssistantCommandError):
         await core_client.run_ws_command(
-            _DELETE_UNKNOWN, expected_error_codes=frozenset({"not_found"})
+            _DELETE_UNKNOWN, expected_error_codes=frozenset({ERR_NOT_FOUND})
         )
 
     (record,) = [

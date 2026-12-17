@@ -6501,6 +6501,16 @@ exceptions:
   symbol: VisibilityConfig
   expr: '[''diagnostic'', ''config'']'
   reason: Default of HA-MCP's own visibility setting.
+- path: tests/src/unit/registry/test_ha_floors_areas_component_routing.py
+  rule: core-test-data
+  symbol: _pooled_fails
+  expr: '''timeout'''
+  reason: Message text of the client's own no-answer exception, the one replacement tests/AGENTS.md allows; no Core code.
+- path: tests/src/unit/test_tool_error_ha_code.py
+  rule: core-test-data
+  symbol: test_a_body_without_a_string_code_has_none
+  expr: '''not_found'''
+  reason: 'A malformed HA-MCP tool-error body (a list where the object belongs): the word proves no code is read from it.'
 frozen_routes:
 - path: src/ha_mcp/tools/flow_steps_rest.py
   symbol: _outcome
