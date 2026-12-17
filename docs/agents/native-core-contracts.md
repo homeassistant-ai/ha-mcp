@@ -400,6 +400,11 @@ rejected by the wrapper because it requests timestamps without any values. Name 
 not Core validation rules. Generic native options must not override the entity,
 time or response-size inputs that the wrapper has already bounded.
 
+A safeguard protects a write, bounds a read's workload or enforces a
+permission. A check that refuses input Core accepts is not one for that
+reason alone: where no real client or installation reaches the case it guards,
+it is a handwritten rule, and it is deleted with its test.
+
 HA-MCP estimates recorder scans as a safety policy. Core aligns calendar
 periods inside its query and, since 2026.12, exposes per-entity and
 per-statistic row counts through `recorder/database_usage`: whole-table
@@ -437,5 +442,8 @@ edited handwritten Core value, string list, server-side refusal or result
 prose fails unless it is HA-MCP's own vocabulary or policy, or passes on or
 discloses what Core sent, with a reviewed reason; a pull request that changes
 a file converts every copy grandfathered in it, except in the frozen
-no-component routes. The
+no-component routes. What the check finds is replaced with what Home Assistant
+serves. Where Home Assistant serves nothing to replace it with, and it guards a
+case no real client or installation reaches, it is deleted with its test, not
+kept as an exception. The
 [development reference](development.md#code-quality) describes the lists.

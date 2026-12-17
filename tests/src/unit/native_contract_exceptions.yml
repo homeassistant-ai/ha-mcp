@@ -4,8 +4,11 @@
 # (path, rule, the definition around it, the expression as ast.unparse writes
 # it). Each is HA-MCP's own vocabulary or policy, or passes on or discloses
 # what Core sent (its error, its rejection, a read that did not complete); the
-# reason says which. Editing the expression makes it a new finding that needs
-# a fresh review here, and the check names every exception a pull request adds.
+# reason says which. A maintainer approves each entry before it is added; a
+# match that guards a case no real client or installation reaches is deleted
+# with its test, never listed. Editing the expression makes it a new finding
+# that needs a fresh review here, and the check names every exception a pull
+# request adds.
 #
 # frozen_routes: functions and classes that serve only installations without
 # the component and are not marked no_component_only, each with the call path
