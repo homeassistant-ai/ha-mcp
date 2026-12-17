@@ -14,7 +14,7 @@ them fail.
   (``disabled_by is None``); or a set, list or tuple, a ``Literal`` included,
   made up only of values from one Core vocabulary, where the fields of a
   registry entry, a storage collection and an automation or script config
-  count too.
+  count too. A ``Literal`` of a single Core value counts as well.
 - ``string-list``: a module or class constant holding a collection of strings,
   in the tool, client and component code.
 - ``refusal``: an error the server raises itself for input it judges invalid
@@ -22,7 +22,8 @@ them fail.
   before or instead of Core's answer.
 - ``result-prose``: text written into a result under ``error``, ``warning(s)``,
   ``hint(s)``, ``message`` or ``note(s)``, or as the message of an error the
-  server builds.
+  server builds; text joined with ``+`` or ``%`` or built with ``.format``
+  counts too.
 
 Code inside a function marked ``no_component_only`` is scanned too, and its
 findings are marked ``frozen``: the routes for installations without the

@@ -447,6 +447,7 @@ def test_newly_matched_code_on_master_is_listed_with_rebaseline(
     capsys.readouterr()
 
     assert _check(repo, base, capsys) == ""
+    assert ratchet.main(["--staged", "--check"], repo=repo) == 0
 
 
 def test_rebaseline_without_a_scan_or_core_change_fails(
@@ -679,19 +680,33 @@ def test_commit_hook_judges_the_staged_change_and_writes_nothing(
     assert (repo / ratchet.BASELINE_NAME).read_bytes() == before
 
 
+@pytest.mark.parametrize("lockfile", [False, True], ids=["alone", "with-lockfile"])
 def test_commit_hook_refuses_an_entry_the_last_commit_did_not_list(
-    repo: Path, capsys: pytest.CaptureFixture[str]
+    repo: Path, capsys: pytest.CaptureFixture[str], lockfile: bool
 ) -> None:
-    """A staged entry for a new copy in a frozen route grandfathers nothing;
-    a staged Core or scan change still lets --rebaseline list code."""
+    """A staged entry for a new copy in a frozen route grandfathers nothing,
+    also beside a staged Core change: the hook judges as CI does."""
     _base(repo, {TOOL: FROZEN})
     _grandfather(repo, {TOOL: FROZEN + "    raise create_validation_error('new')\n"})
+    if lockfile:
+        _write(repo, {"uv.lock": "homeassistant 2\n"})
 
     assert ratchet.main(["--staged", "--check"], repo=repo) == 1
-    assert "new refusal" in capsys.readouterr().err
+    assert "gained" in capsys.readouterr().err
 
-    _write(repo, {"uv.lock": "homeassistant 2\n"})
-    assert ratchet.main(["--staged", "--check"], repo=repo) == 0
+
+def test_commit_hook_refuses_a_removed_frozen_copy_back_before_the_sync(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A frozen copy removed in an earlier commit stays listed until the sync,
+    but that entry does not let it come back."""
+    _base(repo, {TOOL: FROZEN})
+    _write(repo, {TOOL: "@no_component_only\ndef legacy():\n    return None\n"})
+    commit(repo)
+    _write(repo, {TOOL: FROZEN})
+
+    assert ratchet.main(["--staged", "--check"], repo=repo) == 1
+    assert "new result-prose" in capsys.readouterr().err
 
 
 def test_rebaseline_refuses_check(repo: Path) -> None:

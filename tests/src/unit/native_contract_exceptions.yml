@@ -745,12 +745,12 @@ exceptions:
   rule: core-value
   symbol: <module>
   expr: Literal['text']
-  reason: MCP content block type `text`, not a Home Assistant selector.
+  reason: HA-MCP's own snapshot and diff kind marker, not a Home Assistant selector.
 - path: src/ha_mcp/backup_diff.py
   rule: core-value
   symbol: DiffResponseText
   expr: Literal['text']
-  reason: MCP content block type `text`, not a Home Assistant selector.
+  reason: HA-MCP's own snapshot and diff kind marker, not a Home Assistant selector.
 - path: src/ha_mcp/backup_entities.py
   rule: core-value
   symbol: _restore_in_process

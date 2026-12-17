@@ -31,9 +31,8 @@ vocabulary that the scan also matches are in
   the new scan or Core's new values match may be listed. ``--base`` refuses any
   other added entry.
 
-``--staged --check`` (the commit hook) reads the staged content and reports
-without writing; it also refuses a commit that stages a change to a file whose
-grandfathered copies are still there.
+``--staged --check`` (the commit hook) judges the staged content against
+``HEAD`` the way ``--base`` judges a pull request, and writes nothing.
 """
 
 from __future__ import annotations
@@ -297,16 +296,17 @@ def _changed(repo: Path, *args: str) -> set[str]:
     return set(out.decode("utf-8").split("\0")) - {""}
 
 
-def check_base(repo: Path, ref: str) -> list[str]:
-    """Compare the checkout with the base commit ``ref``."""
+def check_base(repo: Path, ref: str, staged: bool = False) -> list[str]:
+    """Compare the checkout, or with ``staged`` the index, with the commit
+    ``ref``."""
     module_size_ratchet._git(
         repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
     )
     vocabularies = scan.core_vocabularies()
     problems: list[str] = []
-    reviewed = Reviewed(_read(repo, EXCEPTIONS_NAME), problems)
-    head_baseline = load_baseline(_read(repo, BASELINE_NAME) or "{}")
-    changed = _changed(repo, ref)
+    reviewed = Reviewed(_read(repo, EXCEPTIONS_NAME, staged), problems)
+    head_baseline = load_baseline(_read(repo, BASELINE_NAME, staged) or "{}")
+    changed = _changed(repo, "--cached", ref) if staged else _changed(repo, ref)
     base_findings = scan.scan(_sources(repo, ref=ref), vocabularies)
     on_base = Counter(f.key for f in base_findings)
     base_text = _read(repo, BASELINE_NAME, ref=ref)
@@ -335,7 +335,7 @@ def check_base(repo: Path, ref: str) -> list[str]:
                     "(`--rebaseline`); remove the copy instead."
                 )
         _print_new_reviews(reviewed, base_reviewed)
-    findings = scan.scan(_sources(repo), vocabularies)
+    findings = scan.scan(_sources(repo, staged=staged), vocabularies)
     problems.extend(violations(findings, allowed, reviewed, changed, on_base))
     # The commit hook and the sync read the head's list: an entry dropped by
     # hand for a copy still there would fail both once this merges.
@@ -361,14 +361,13 @@ def _print_new_reviews(reviewed: Reviewed, base: Reviewed) -> None:
 
 def lower(repo: Path, staged: bool, check: bool) -> list[str]:
     """Drop the baseline entries whose copy is gone or now excepted (only
-    report with ``check``), and return what the lowered lists do not allow."""
+    report with ``check``), and return what the lowered lists do not allow.
+    The staged content is judged against ``HEAD`` as ``--base`` judges a
+    pull request, so the hook accepts no entry CI would refuse."""
+    if staged and check:
+        return check_base(repo, "HEAD", staged=True)
     problems: list[str] = []
     baseline = load_baseline(_read(repo, BASELINE_NAME, staged) or "{}")
-    changed = _changed(repo, "--cached", "HEAD") if staged else set()
-    committed = _read(repo, BASELINE_NAME, ref="HEAD") if staged else ""
-    if committed and not changed & RESCAN_FILES:
-        # A staged entry the last commit did not list grandfathers nothing.
-        baseline &= load_baseline(committed)
     reviewed = Reviewed(_read(repo, EXCEPTIONS_NAME, staged), problems)
     findings = scan.scan(_sources(repo, staged=staged))
     kept = lowered(baseline, findings, reviewed)
@@ -380,7 +379,9 @@ def lower(repo: Path, staged: bool, check: bool) -> list[str]:
             print(f"dropped {path}: {rule} `{expr}`")
         print(f"{len(kept)} entries remain")
     problems.extend(
-        violations(findings, Counter(f.key for f in kept), reviewed, changed)
+        check_base(repo, "HEAD", staged=True)
+        if staged
+        else violations(findings, Counter(f.key for f in kept), reviewed, set())
     )
     return problems
 
