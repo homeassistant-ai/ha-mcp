@@ -143,8 +143,10 @@ def _rule_bodies(page: str) -> list[str]:
     """The declaration blocks of the page's stylesheets and its style attributes."""
     sheets = re.findall(r"<style[^>]*>(.*?)</style>", page, re.S)
     css = re.sub(r"/\*.*?\*/", "", "".join(sheets), flags=re.S)
-    attributes = re.findall(r"""\sstyle\s*=\s*(["'])(.*?)\1""", page, re.S)
-    return re.findall(r"\{([^{}]*)\}", css) + [value for _, value in attributes]
+    attributes = re.findall(
+        r"""\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", page
+    )
+    return re.findall(r"\{([^{}]*)\}", css) + ["".join(forms) for forms in attributes]
 
 
 def test_a_right_to_left_page_mirrors_every_side_the_page_sets(page: str) -> None:
