@@ -17,9 +17,8 @@ from homeassistant.components.websocket_api.const import (
     ERR_UNAUTHORIZED,
 )
 
-from .test_native_contract_ratchet import TOOL, _base, _check, _write, repo
-
-__all__ = ["repo"]
+from ._native_contract_repo import TOOL, _base, _check, _write
+from ._native_contract_repo import repo as repo
 
 UNIT_TEST = "tests/src/unit/test_under_test.py"
 # HA-MCP code whose parameters name the slots a code fills.
