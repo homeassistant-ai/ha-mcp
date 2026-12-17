@@ -46,6 +46,9 @@ class Router:
         self.module = _load()
         self.module.Handler.state = self.module.State(with_dataset)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.module.Handler)
+        # server_close() waits only for request threads that are not daemons;
+        # a daemon one still finishing outlived the test.
+        self.server.daemon_threads = False
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
