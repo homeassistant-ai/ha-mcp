@@ -12,15 +12,20 @@ what is checked is what a user or the server can see:
    tools setup, in both directions.
 4. The shared ``ha_mcp_tools/*`` WebSocket commands are registered by the tools
    setup and survive its unload.
+5. The tools entry's device carries a version entity, unloaded with the entry.
 """
 
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntries, ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE, EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import WebSocketGenerator
 
@@ -229,6 +234,69 @@ async def test_server_entry_type_unloads_the_server_entry(
 
     server.teardown.assert_awaited_once()
     assert _registered_services(hass) == services
+
+
+async def test_tools_device_shows_the_installed_version_until_unload(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """A device with no entities reads as orphaned to device-health checks (#3385)."""
+    entry = _add_tools_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    await hass.async_block_till_done()
+
+    (sensor,) = er.async_entries_for_config_entry(entity_registry, entry.entry_id)
+    device = device_registry.async_get_device_by_identifier(
+        (DOMAIN, entry.entry_id), entry.entry_id
+    )
+    assert device is not None
+    assert sensor.device_id == device.id
+    # A translation key the catalog lacks leaves the entity with no name.
+    assert sensor.original_name
+    # Listed under the device page's Diagnostic section, not as a control.
+    assert sensor.entity_category is EntityCategory.DIAGNOSTIC
+    state = hass.states.get(sensor.entity_id)
+    assert state is not None
+    assert state.state == device.sw_version
+
+    assert await hass.config_entries.async_unload(entry.entry_id) is True
+
+    state = hass.states.get(sensor.entity_id)
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE
+
+
+async def test_a_sensor_platform_that_fails_to_load_leaves_no_file_services(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An entry in setup_error must not keep serving the privileged file services."""
+    monkeypatch.setattr(
+        ConfigEntries,
+        "async_forward_entry_setups",
+        AsyncMock(side_effect=ImportError("broken sensor platform")),
+    )
+    entry = _add_tools_entry(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id) is False
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert _registered_services(hass) == set()
+
+
+async def test_a_failed_sensor_unload_still_removes_the_file_services(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Disabling the entry must switch the privileged file services off."""
+    entry = _add_tools_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    monkeypatch.setattr(
+        ConfigEntries, "async_unload_platforms", AsyncMock(return_value=False)
+    )
+
+    assert await hass.config_entries.async_unload(entry.entry_id) is False
+
+    assert _registered_services(hass) == set()
 
 
 async def test_tools_setup_registers_the_ws_commands_and_unload_keeps_them(

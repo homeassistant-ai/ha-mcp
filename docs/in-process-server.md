@@ -249,8 +249,8 @@ uses **9583**, so an existing app install does not conflict.
 Open **Settings → Devices & Services → “HA-MCP — Manage Home Assistant with AI” → HA-MCP Server → Configure** to change these. Saving the options reloads the server to
 apply the changes. A change to the OAuth callback list alone applies to the
 next sign-in without a reload, and **Turn access off after a restart** applies at
-the next Home Assistant start. (The **HA-MCP File & YAML Tools** entry has no
-options; its Configure screen only says so.)
+the next Home Assistant start. (The **HA-MCP File & YAML Tools** entry's own
+Configure screen holds its extra file paths and extra YAML write keys.)
 
 | Option | Default | What it does |
 |--------|---------|--------------|
@@ -488,6 +488,8 @@ remove it at any time from the same **Add Integration** menu (choose **HA-MCP
 File & YAML Tools**); it changes nothing about how the in-process server runs.
 
 The File & YAML Tools entry can run on its own with an external server. A Tools-only install downloads no Python dependencies. The component ships the libraries it uses, and its manifest has an empty requirements list. Only the HA-MCP Server entry starts the bundled server.
+
+The File & YAML Tools device has one diagnostic **Version** sensor, the installed component version, so device-health checks do not report the device as having no entities.
 
 ## Troubleshooting
 
