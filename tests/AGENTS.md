@@ -274,6 +274,8 @@ guess of what Core does, and such guesses have shipped bugs (#2752):
   or to drop the connection; it never answers for it.
   `component_core_client` also registers the `ha_mcp_tools/*` commands. Data
   handed straight to a pure helper follows the same rule: get it from Core.
+  `scripts/native_contract_ratchet.py` fails a Core error code or translation
+  key typed by hand for HA-MCP's code (`core-test-data`).
 - What may be replaced: this repository's own collaborators that do not speak
   for Home Assistant (the in-process server, an upstream), an integration of a
   made-up domain through Core's `mock_integration` (see

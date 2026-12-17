@@ -87,6 +87,11 @@ FIX: dict[str, str] = {
         "beside Core's own warning or error are fine, but never in its place "
         "or claiming Home Assistant behaviour that was not read from it"
     ),
+    scan.CORE_TEST_DATA: (
+        "get the code from Core in the test: make Core refuse (a missing "
+        "action, an admin-only command on read_only_client, the integration's "
+        "own test kit) and hand on what it answered (tests/AGENTS.md)"
+    ),
 }
 if set(FIX) != set(scan.RULES):
     raise RuntimeError("every rule of native_contract_scan needs its FIX text")

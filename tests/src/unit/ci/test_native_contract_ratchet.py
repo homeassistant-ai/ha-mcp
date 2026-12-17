@@ -3,10 +3,10 @@
 #2632 moves the tools onto what Home Assistant serves. ``native_contract_scan``
 finds the copies a tool keeps by hand (a Core value compared or listed, a
 string-list constant, a refusal the server raises itself, prose written into a
-result); ``native_contract_ratchet`` grandfathers the ones already there and
-fails a new or edited one. Each test builds a small repository and runs the
-script's entry point against it, with Core's vocabularies read from the
-installed Core.
+result, a Core code a unit test types by hand); ``native_contract_ratchet``
+grandfathers the ones already there and fails a new or edited one. Each test
+builds a small repository and runs the script's entry point against it, with
+Core's vocabularies read from the installed Core.
 """
 
 from __future__ import annotations
@@ -19,8 +19,13 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import homeassistant.components
 import pytest
 import yaml
+from homeassistant.components.websocket_api.const import (
+    ERR_NOT_FOUND,
+    ERR_UNAUTHORIZED,
+)
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     SOURCE_RECONFIGURE,
@@ -728,6 +733,96 @@ def test_malformed_baseline_names_the_file(repo: Path) -> None:
 
 
 # The ast-grep rule against voluptuous in the server
+
+
+# core-test-data: Core codes typed by hand in the unit tests
+
+UNIT_TEST = "tests/src/unit/test_under_test.py"
+# HA-MCP code whose parameters name the slots a code fills.
+CODES = (
+    "def code_of(code, *, translation_key=None):\n    return code\n\n"
+    "def handle(reply):\n    return reply\n\n"
+    "class Timeout(Exception):\n    pass\n"
+)
+HEAD = "import pytest\nfrom ha_mcp.tools.tool_under_test import Timeout, code_of, handle\n\n"
+NOT_FOUND = ERR_NOT_FOUND
+SERVICE_NOT_FOUND = next(
+    key
+    for key in json.loads(
+        (
+            Path(homeassistant.components.__file__).parent
+            / "homeassistant"
+            / "strings.json"
+        ).read_text("utf-8")
+    )["exceptions"]
+    if key == "service_not_found"
+)
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        f"def test_x():\n    code_of({NOT_FOUND!r})\n",
+        f"def test_x():\n    code_of(None, translation_key={SERVICE_NOT_FOUND!r})\n",
+        f"def test_x():\n    handle({{'error_code': {ERR_UNAUTHORIZED!r}}})\n",
+        (
+            f"@pytest.mark.parametrize(('code', 'extra'), [({NOT_FOUND!r}, "
+            f"{{'translation_key': {SERVICE_NOT_FOUND!r}}})])\n"
+            "def test_x(code, extra):\n    code_of(code, **extra)\n"
+        ),
+    ],
+    ids=["positional", "keyword", "dict-key", "parametrize-row"],
+)
+def test_core_code_typed_into_a_code_slot_is_found(
+    repo: Path, capsys: pytest.CaptureFixture[str], test: str
+) -> None:
+    """tests/AGENTS.md: data handed to HA-MCP's code is got from Core."""
+    base = _base(repo, {TOOL: CODES, UNIT_TEST: HEAD})
+    _write(repo, {UNIT_TEST: HEAD + test})
+
+    assert "new core-test-data " in _check(repo, base, capsys)
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        "def test_x():\n    raise Timeout('timeout')\n",
+        "def test_x():\n    handle(**{'timeout': 1})\n",
+        "def test_x():\n    code_of('own_code')\n",
+        f"def test_x():\n    json.dumps({{'code': {NOT_FOUND!r}}})\n",
+    ],
+    ids=["exception-message", "option-name", "own-code", "not-ha-mcp-code"],
+)
+def test_words_outside_a_code_slot_are_not_test_data(
+    repo: Path, capsys: pytest.CaptureFixture[str], test: str
+) -> None:
+    """A message, an option name, HA-MCP's own code and a call to code that is
+    not HA-MCP's hold no Core code for HA-MCP."""
+    base = _base(repo, {TOOL: CODES, UNIT_TEST: HEAD})
+    _write(repo, {UNIT_TEST: HEAD + test})
+
+    assert _check(repo, base, capsys) == ""
+
+
+@pytest.mark.parametrize(
+    "compare",
+    [
+        f"err.code == {NOT_FOUND!r}",
+        f"reply.get('error_code') != {ERR_UNAUTHORIZED!r}",
+        f"reply.get('translation_key') == {SERVICE_NOT_FOUND!r}",
+        "reply.get('translation_domain') == 'homeassistant'",
+    ],
+    ids=["code", "error_code", "translation_key", "translation_domain"],
+)
+def test_routing_on_a_core_error_code_is_found(
+    repo: Path, capsys: pytest.CaptureFixture[str], compare: str
+) -> None:
+    """Core's error codes and translated errors are Core vocabularies too: a
+    new branch on one is reviewed like any other."""
+    base = _base(repo, {TOOL: "X = 1\n"})
+    _write(repo, {TOOL: f"def f(err, reply):\n    return {compare}\n"})
+
+    assert "new core-value " in _check(repo, base, capsys)
 
 
 @pytest.mark.parametrize(

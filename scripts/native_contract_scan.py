@@ -1,9 +1,10 @@
-"""Find handwritten copies of Home Assistant's own rules in the server and component.
+"""Find handwritten copies of Home Assistant's own rules in the server and
+component, and Core data typed by hand in the unit tests.
 
 #2632 moves every tool onto what Home Assistant serves: Core's registries,
 schemas, flows and errors, through the component, with Core's API as the
 fallback. A copy kept by hand drifts the day Core changes. This module finds
-four kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
+five kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
 them fail.
 
 - ``core-value``: a value from one of Core's vocabularies, read from the
@@ -24,6 +25,10 @@ them fail.
   ``hint(s)``, ``message`` or ``note(s)``, or as the message of an error the
   server builds; text joined with ``+`` or ``%`` or built with ``.format``
   counts too.
+- ``core-test-data``: in the unit tests, a Core error code or exception
+  translation key typed by hand and handed to a function of HA-MCP, directly
+  or through a ``parametrize`` row the test passes on to it. tests/AGENTS.md:
+  data handed straight to a pure helper is got from Core.
 
 Code inside a function marked ``no_component_only`` is scanned too, and its
 findings are marked ``frozen``: the routes for installations without the
@@ -40,26 +45,42 @@ from __future__ import annotations
 import ast
 import dataclasses
 import importlib
+import json
 import pkgutil
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
 from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 
 _string: Callable[[ast.AST], str | None] = literal_text
 
-type Rule = Literal["core-value", "string-list", "refusal", "result-prose"]
+type Rule = Literal[
+    "core-value", "string-list", "refusal", "result-prose", "core-test-data"
+]
 CORE_VALUE: Rule = "core-value"
 STRING_LIST: Rule = "string-list"
 REFUSAL: Rule = "refusal"
 RESULT_PROSE: Rule = "result-prose"
-RULES: tuple[Rule, ...] = (CORE_VALUE, STRING_LIST, REFUSAL, RESULT_PROSE)
+CORE_TEST_DATA: Rule = "core-test-data"
+RULES: tuple[Rule, ...] = (
+    CORE_VALUE,
+    STRING_LIST,
+    REFUSAL,
+    RESULT_PROSE,
+    CORE_TEST_DATA,
+)
 
 # core-value is scanned across both production trees; the other rules cover
 # the code that builds tool results: the tools, the clients and the component.
 CORE_VALUE_TREES = ("src/ha_mcp/", "custom_components/ha_mcp_tools/")
+# core-test-data: the unit tests, and the imports that name HA-MCP's code.
+TEST_DATA_TREES = ("tests/src/unit/",)
+HA_MCP_PACKAGES = ("ha_mcp", "custom_components")
+TEST_DATA_VOCABULARIES = ("Core error code", "Core exception translation key")
 RESULT_TREES = (
     "src/ha_mcp/tools/",
     "src/ha_mcp/client/",
@@ -104,9 +125,13 @@ ENUM_KEYS: dict[str, frozenset[str]] = {
     "EntityCategory": frozenset({"entity_category"}),
     "Selector": frozenset({"type", "selector"}),
     # Which integration is loaded (hass.config.components) or provides an
-    # entity (its platform). An entity's own domain is left out: tools route
-    # on it to pick Core's API for that domain.
-    "integration domain": frozenset({"components", "platform"}),
+    # entity (its platform), or owns an error's translation. An entity's own
+    # domain is left out: tools route on it to pick Core's API for that domain.
+    "integration domain": frozenset({"components", "platform", "translation_domain"}),
+    # The code of a WebSocket refusal, and the key of Core's own translated
+    # exception.
+    "Core error code": frozenset({"code", "error_code"}),
+    "Core exception translation key": frozenset({"translation_key"}),
 }
 # Keys whose None means something Core decides (enabled, visible, primary).
 NONE_KEYS = frozenset({"disabled_by", "hidden_by", "entity_category"})
@@ -200,6 +225,51 @@ def _integration_domains() -> frozenset[str]:
     )
 
 
+def _error_codes() -> frozenset[str]:
+    """The codes Core's WebSocket API refuses with: ``websocket_api``'s own,
+    and the ``ERR_``/``ERROR_`` codes of the integrations' WebSocket and API
+    modules (Matter's ``node_not_found``)."""
+    const = importlib.import_module("homeassistant.components.websocket_api.const")
+    codes = {
+        value
+        for name, value in vars(const).items()
+        if name.startswith("ERR_") and isinstance(value, str)
+    }
+    components = _components_dir()
+    for module in (
+        *components.glob("*/websocket_api.py"),
+        *components.glob("*/api.py"),
+    ):
+        for node in ast.parse(module.read_bytes()).body:
+            if not isinstance(node, ast.Assign):
+                continue
+            value = node.value
+            if (
+                isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+                and re.fullmatch(r"[a-z][a-z0-9_]*", value.value)
+                and any(
+                    isinstance(target, ast.Name)
+                    and target.id.startswith(("ERR_", "ERROR_"))
+                    for target in node.targets
+                )
+            ):
+                codes.add(value.value)
+    return frozenset(codes)
+
+
+def _components_dir() -> Path:
+    """The installed Core's ``homeassistant/components`` directory."""
+    components = importlib.import_module("homeassistant.components")
+    return Path(next(iter(components.__path__)))
+
+
+def _exception_translation_keys() -> frozenset[str]:
+    """The keys of Core's own translated exceptions (``service_not_found``)."""
+    strings = _components_dir() / "homeassistant" / "strings.json"
+    return frozenset(json.loads(strings.read_text("utf-8")).get("exceptions", {}))
+
+
 def core_vocabularies() -> Vocabularies:
     """Read Core's vocabularies from the installed Core."""
     config_entries = importlib.import_module("homeassistant.config_entries")
@@ -237,6 +307,8 @@ def core_vocabularies() -> Vocabularies:
         "EntityCategory": _enum_values(const.EntityCategory),
         "Selector": frozenset(str(name) for name in selector.SELECTORS),
         "integration domain": _integration_domains(),
+        "Core error code": _error_codes(),
+        "Core exception translation key": _exception_translation_keys(),
     }
     if set(enums) != set(ENUM_KEYS):
         raise RuntimeError(
@@ -556,8 +628,192 @@ def _has_text(node: ast.AST) -> bool:
     )
 
 
+def _call_root(func: ast.expr) -> str | None:
+    """The name a call starts from: ``f`` in ``f()`` and ``m.f()``."""
+    while isinstance(func, ast.Attribute):
+        func = func.value
+    return func.id if isinstance(func, ast.Name) else None
+
+
+def _parametrized(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> dict[str, list[ast.expr]]:
+    """Each ``pytest.mark.parametrize`` argument name with the values its
+    rows give it."""
+    values: dict[str, list[ast.expr]] = {}
+    for decorator in node.decorator_list:
+        if not (
+            isinstance(decorator, ast.Call)
+            and _decorator_name(decorator.func) == "parametrize"
+            and len(decorator.args) >= 2
+        ):
+            continue
+        names_node, rows = decorator.args[0], decorator.args[1]
+        names_text = _string(names_node)
+        if names_text is not None:
+            names = [name.strip() for name in names_text.split(",")]
+        elif isinstance(names_node, SEQUENCES):
+            names = [_string(element) or "" for element in names_node.elts]
+        else:
+            continue
+        for row in rows.elts if isinstance(rows, SEQUENCES) else []:
+            if isinstance(row, ast.Call) and _decorator_name(row.func) == "param":
+                cells = row.args
+            elif len(names) > 1 and isinstance(row, SEQUENCES):
+                cells = row.elts
+            else:
+                cells = [row]
+            for name, cell in zip(names, cells, strict=False):
+                values.setdefault(name, []).append(cell)
+    return values
+
+
+def _positional_parameters(sources: dict[str, bytes]) -> dict[str, list[list[str]]]:
+    """Each function, method and class of HA-MCP's code with the names of
+    its positional parameters (a class: its ``__init__``'s), so a test's
+    positional argument can be matched to the parameter it fills."""
+    index: dict[str, list[list[str]]] = {}
+    for path, content in sources.items():
+        if not path.startswith(CORE_VALUE_TREES) or not path.endswith(".py"):
+            continue
+        for node in ast.walk(ast.parse(content, path)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                target, function = node.name, node
+            elif isinstance(node, ast.ClassDef):
+                init = next(
+                    (
+                        n
+                        for n in node.body
+                        if isinstance(n, ast.FunctionDef) and n.name == "__init__"
+                    ),
+                    None,
+                )
+                if init is None:
+                    continue
+                target, function = node.name, init
+            else:
+                continue
+            names = [a.arg for a in (*function.args.posonlyargs, *function.args.args)]
+            if names[:1] in (["self"], ["cls"]):
+                names = names[1:]
+            index.setdefault(target, []).append(names)
+    return index
+
+
+class _TestDataScanner(ast.NodeVisitor):
+    """core-test-data: Core codes a unit test types by hand for HA-MCP's code.
+
+    A literal counts when it reaches a slot named like the key Core keeps the
+    code under (``code``, ``error_code``, ``translation_key``): a keyword, a
+    dict key, or a positional argument filling a parameter of that name,
+    directly or through a ``parametrize`` row. A word that is only text (an
+    exception's message, an option name) is not a code."""
+
+    def __init__(
+        self,
+        path: str,
+        vocabularies: Vocabularies,
+        parameters: dict[str, list[list[str]]],
+    ) -> None:
+        self.path = path
+        self.vocabulary = {
+            value: name
+            for name in TEST_DATA_VOCABULARIES
+            for value in vocabularies.enums[name]
+        }
+        self.slots = frozenset().union(*(ENUM_KEYS[n] for n in TEST_DATA_VOCABULARIES))
+        self.parameters = parameters
+        self.imported: dict[str, str] = {}
+        self.stack: list[str] = []
+        self.reported: set[int] = set()
+        self.findings: list[Finding] = []
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if node.level == 0 and (node.module or "").startswith(HA_MCP_PACKAGES):
+            self.imported.update(
+                (alias.asname or alias.name, alias.name) for alias in node.names
+            )
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.name.startswith(HA_MCP_PACKAGES):
+                name = alias.asname or alias.name.split(".")[0]
+                self.imported[name] = name
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.stack.append(node.name)
+        self.generic_visit(node)
+        self.stack.pop()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.stack.append(node.name)
+        rows = _parametrized(node)
+        for call in ast.walk(node):
+            if isinstance(call, ast.Call) and _call_root(call.func) in self.imported:
+                for literal in self._call_codes(call, rows):
+                    self._add(literal, ast.unparse(call.func))
+        self.stack.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def _fills_slot(self, call: ast.Call, position: int) -> bool:
+        """Whether the ``position``-th argument fills a code parameter."""
+        func = call.func
+        name = func.attr if isinstance(func, ast.Attribute) else _call_root(func)
+        name = self.imported.get(name or "", name)
+        return any(
+            position < len(names) and names[position] in self.slots
+            for names in self.parameters.get(name or "", [])
+        )
+
+    def _call_codes(
+        self, call: ast.Call, rows: dict[str, list[ast.expr]]
+    ) -> Iterator[ast.expr]:
+        for position, argument in enumerate(call.args):
+            yield from self._codes(argument, self._fills_slot(call, position), rows)
+        for keyword in call.keywords:
+            yield from self._codes(keyword.value, keyword.arg in self.slots, rows)
+
+    def _codes(
+        self, node: ast.expr, slot: bool, rows: dict[str, list[ast.expr]]
+    ) -> Iterator[ast.expr]:
+        """The Core codes ``node`` puts in a code slot."""
+        if slot and _string(node) in self.vocabulary:
+            yield node
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                in_slot = key is not None and _string(key) in self.slots
+                yield from self._codes(value, in_slot, rows)
+        elif isinstance(node, SEQUENCES):
+            for element in node.elts:
+                yield from self._codes(element, slot, rows)
+        elif isinstance(node, ast.Name):
+            for cell in rows.get(node.id, []):
+                yield from self._codes(cell, slot, rows)
+        elif isinstance(node, ast.Call):
+            yield from self._call_codes(node, rows)
+
+    def _add(self, literal: ast.expr, callee: str) -> None:
+        if id(literal) in self.reported:
+            return
+        self.reported.add(id(literal))
+        value = _string(literal) or ""
+        self.findings.append(
+            Finding(
+                path=self.path,
+                rule=CORE_TEST_DATA,
+                symbol=".".join(self.stack) or "<module>",
+                expr=ast.unparse(literal),
+                line=literal.lineno,
+                detail=f"a {self.vocabulary[value]} handed to {callee}",
+            )
+        )
+
+
 def in_scope(path: str) -> bool:
-    return path.endswith(".py") and path.startswith(CORE_VALUE_TREES)
+    return path.endswith(".py") and path.startswith(
+        (*CORE_VALUE_TREES, *TEST_DATA_TREES)
+    )
 
 
 def scan(
@@ -565,11 +821,16 @@ def scan(
 ) -> list[Finding]:
     """Every finding in ``sources`` (path to content), sorted."""
     vocabularies = vocabularies or core_vocabularies()
+    parameters = _positional_parameters(sources)
     findings: list[Finding] = []
     for path, content in sorted(sources.items()):
         if not in_scope(path):
             continue
-        scanner = _Scanner(path, vocabularies)
+        scanner: _Scanner | _TestDataScanner = (
+            _TestDataScanner(path, vocabularies, parameters)
+            if path.startswith(TEST_DATA_TREES)
+            else _Scanner(path, vocabularies)
+        )
         scanner.visit(ast.parse(content, path))
         findings.extend(scanner.findings)
     return sorted(findings, key=lambda f: (f.path, f.line, f.rule, f.expr))

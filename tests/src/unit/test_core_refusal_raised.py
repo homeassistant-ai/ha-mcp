@@ -8,6 +8,8 @@ refusal here is Core's own, from ``lovelace`` set up or left out.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -94,39 +96,91 @@ async def test_an_expected_refusal_is_logged_quietly(
     assert record.levelname == "DEBUG"
 
 
+_ENTITY_GET = {"type": "config/entity_registry/get", "entity_id": "light.nowhere"}
+
+
 # One row for each condition of ``core_error_code`` that decides a code (the
 # ``invalid_`` prefix, the ``service_validation_error``/``not_supported``
-# membership, the ``_not_found`` suffix), so a condition dropped from it fails
-# here. ``invalid_format`` and ``unknown_command`` are codes Core sent for a
-# real refusal; ``node_not_found`` is one the exception path coded
-# ``SERVICE_CALL_FAILED``; ``None`` is the only row that reaches the
-# ``code is not None`` guards.
+# membership, the service and entity ``not_found``), each a refusal Core sends
+# here, so a condition dropped from it fails here. Core's ``timeout`` and
+# Matter's ``node_not_found`` (the ``_not_found`` suffix) are coded from Core's
+# own refusal in test_tools_calendar_rrule.py and test_radio_management.py.
 @pytest.mark.parametrize(
-    ("code", "kwargs", "expected"),
+    ("message", "entity_id", "admin", "expected"),
     [
-        ("invalid_format", {}, ErrorCode.VALIDATION_INVALID_PARAMETER),
-        ("service_validation_error", {}, ErrorCode.VALIDATION_INVALID_PARAMETER),
-        ("timeout", {}, ErrorCode.TIMEOUT_OPERATION),
         (
-            "not_found",
+            {"type": "get_states", "unexpected": 1},
+            None,
+            True,
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+        ),
+        (
             {
-                "translation_domain": "homeassistant",
-                "translation_key": "service_not_found",
+                "type": "call_service",
+                "domain": "input_select",
+                "service": "select_option",
+                "target": {"entity_id": "input_select.choice"},
+                "service_data": {"option": "c"},
             },
+            None,
+            True,
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+        ),
+        (
+            {"type": "call_service", "domain": "light", "service": "no_such_action"},
+            None,
+            True,
             ErrorCode.SERVICE_NOT_FOUND,
         ),
-        ("not_found", {"entity_id": "light.x"}, ErrorCode.ENTITY_NOT_FOUND),
-        ("not_found", {}, ErrorCode.RESOURCE_NOT_FOUND),
-        ("node_not_found", {}, ErrorCode.RESOURCE_NOT_FOUND),
-        ("unauthorized", {}, ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS),
-        ("unknown_command", {}, ErrorCode.SERVICE_CALL_FAILED),
-        (None, {}, ErrorCode.SERVICE_CALL_FAILED),
+        (_ENTITY_GET, "light.nowhere", True, ErrorCode.ENTITY_NOT_FOUND),
+        (_ENTITY_GET, None, True, ErrorCode.RESOURCE_NOT_FOUND),
+        (
+            {"type": "config/auth/list"},
+            None,
+            False,
+            ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
+        ),
+        (_LIST, None, True, ErrorCode.SERVICE_CALL_FAILED),
+    ],
+    ids=[
+        "bad schema",
+        "service validation",
+        "missing action",
+        "unknown entity",
+        "unknown item",
+        "admin-only command",
+        "unknown command",
     ],
 )
-def test_one_mapping_codes_each_kind_of_core_refusal(
-    code: str | None, kwargs: dict[str, str], expected: ErrorCode
+async def test_one_mapping_codes_each_kind_of_core_refusal(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    read_only_client: HomeAssistantClient,
+    message: dict[str, Any],
+    entity_id: str | None,
+    admin: bool,
+    expected: ErrorCode,
 ) -> None:
-    assert core_error_code(code, **kwargs) is expected
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(
+        hass, "input_select", {"input_select": {"choice": {"options": ["a", "b"]}}}
+    )
+    client = core_client if admin else read_only_client
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await client.run_ws_command(message)
+
+    code = core_error_code(
+        refused.value.code,
+        translation_domain=refused.value.translation_domain,
+        translation_key=refused.value.translation_key,
+        entity_id=entity_id,
+    )
+    assert code is expected
+
+
+def test_a_refusal_without_a_code_is_a_failed_call() -> None:
+    """``None`` is the only value that reaches the ``code is not None`` guards."""
+    assert core_error_code(None) is ErrorCode.SERVICE_CALL_FAILED
 
 
 @pytest.mark.usefixtures("storage_mode")

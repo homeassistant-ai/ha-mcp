@@ -741,6 +741,16 @@ exceptions:
   symbol: HomeAssistantOAuthProvider.load_access_token
   expr: '[''homeassistant'', ''mcp'']'
   reason: OAuth scope names, not integration domains.
+- path: src/ha_mcp/backup_calendar.py
+  rule: core-value
+  symbol: _restore_calendar_event
+  expr: err.code == 'not_supported'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/backup_dashboards.py
+  rule: core-value
+  symbol: _recreate
+  expr: err.code != 'home_assistant_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/backup_diff.py
   rule: core-value
   symbol: <module>
@@ -771,6 +781,21 @@ exceptions:
   symbol: _write_hider
   expr: ('hidden_by', 'disabled_by')
   reason: The registry field the restore writes back (HA-MCP backup).
+- path: src/ha_mcp/backup_entities.py
+  rule: core-value
+  symbol: _write_hider
+  expr: err.code not in ('invalid_format', 'invalid_info')
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/backup_entities.py
+  rule: core-value
+  symbol: fetch_entity
+  expr: err.code != 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/backup_files.py
+  rule: core-value
+  symbol: _fetch_file
+  expr: code in {'not_found', 'not_a_file', 'binary_file'}
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/backup_integrations.py
   rule: core-value
   symbol: restore_integration
@@ -788,6 +813,11 @@ exceptions:
   reason: Restore re-enables an entry the snapshot saved as enabled (HA-MCP backup).
 - path: src/ha_mcp/backup_manager.py
   rule: core-value
+  symbol: _restore_dashboard_resource
+  expr: err.code != 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/backup_manager.py
+  rule: core-value
   symbol: _validate_snapshot_envelope
   expr: ('domain', 'entity_id')
   reason: Keys of HA-MCP's own snapshot envelope.
@@ -801,11 +831,36 @@ exceptions:
   symbol: <module>
   expr: '{''device'', ''entity''}'
   reason: HA-MCP's own backup kinds, not selector names.
+- path: src/ha_mcp/backup_todo.py
+  rule: core-value
+  symbol: list_items
+  expr: err.code == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/backup_zones.py
+  rule: core-value
+  symbol: restore_zone
+  expr: err.code != 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/client/config_entry_read.py
+  rule: core-value
+  symbol: read_config_entry
+  expr: frozenset({'not_found', 'unauthorized'})
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/client/config_entry_read.py
+  rule: core-value
+  symbol: read_config_entry
+  expr: reply.get('error_code') != 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/client/config_entry_read.py
+  rule: core-value
+  symbol: read_config_entry
+  expr: reply.get('error_code') == 'unauthorized'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/client/rest_client.py
-  rule: result-prose
-  symbol: HomeAssistantClient._handle_render_template
-  expr: '{''error'': ''Event timeout - template result not received''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+  rule: core-value
+  symbol: HomeAssistantClient._registry_entry
+  expr: frozenset({'not_found', 'invalid_format'})
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/client/rest_client.py
   rule: string-list
   symbol: <module>
@@ -816,6 +871,56 @@ exceptions:
   symbol: <module>
   expr: _SUBSCRIPTION_GONE_CODES = frozenset({'not_found'})
   reason: 'Core''s own error code: routing on the code.'
+- path: src/ha_mcp/client/ws_command.py
+  rule: result-prose
+  symbol: render_verdict
+  expr: '{''error'': ''Event timeout - template result not received''}'
+  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/client_error_responses.py
+  rule: core-value
+  symbol: core_error_code
+  expr: code == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/client_error_responses.py
+  rule: core-value
+  symbol: core_error_code
+  expr: code == 'timeout'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/client_error_responses.py
+  rule: core-value
+  symbol: core_error_code
+  expr: code == 'unauthorized'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/client_error_responses.py
+  rule: core-value
+  symbol: core_error_code
+  expr: code in ('service_validation_error', 'not_supported')
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/client_error_responses.py
+  rule: core-value
+  symbol: core_error_code
+  expr: translation_domain == 'homeassistant'
+  reason: Routes on the translation domain and key of the error Core answered.
+- path: src/ha_mcp/client_error_responses.py
+  rule: core-value
+  symbol: core_error_code
+  expr: translation_key == 'service_not_found'
+  reason: Routes on the translation domain and key of the error Core answered.
+- path: src/ha_mcp/error_wording.py
+  rule: core-value
+  symbol: service_call_unauthorized
+  expr: code == 'home_assistant_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/error_wording.py
+  rule: core-value
+  symbol: supervisor_unserved_endpoint
+  expr: reply.get('error_code') == 'unknown_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/hacs_auto_refresh.py
+  rule: core-value
+  symbol: _refresh_installed_candidates
+  expr: err.code == 'unknown_command'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/redaction_configs.py
   rule: core-value
   symbol: <module>
@@ -931,6 +1036,16 @@ exceptions:
   symbol: <module>
   expr: _TEXT_PARTS = ('changelog', 'documentation')
   reason: Part names of ha_get_app's own parameter.
+- path: src/ha_mcp/tools/app_supervisor_calls.py
+  rule: core-value
+  symbol: _generic_supervisor_refusal
+  expr: result.get('error_code') == 'unknown_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/app_supervisor_calls.py
+  rule: core-value
+  symbol: _supervisor_api_call_via_core
+  expr: result.get('error_code') == 'unknown_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/app_supervisor_calls.py
   rule: refusal
   symbol: _raise_supervisor_api_failure
@@ -1317,6 +1432,11 @@ exceptions:
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Home Assistant returned no substituted config for blueprint ''{path}''.", context={''domain'': domain, ''path'': path})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/blueprint_write.py
+  rule: core-value
+  symbol: _raise_save_failure
+  expr: code == 'invalid_format'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/blueprint_write.py
   rule: refusal
   symbol: _raise_incompatible
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, ''Blueprint failed validation: '' + ''; ''.join((str(e) for e in errors)), context={**context, ''validation_errors'': errors}, suggestions=[''The blueprint is not compatible with this Home Assistant installation'', "Update Home Assistant to satisfy the blueprint''s minimum version requirement"])'
@@ -1391,6 +1511,21 @@ exceptions:
   symbol: automation_describe
   expr: ('trigger', 'condition')
   reason: Picks which of Core's two description readers (triggers or conditions) the call reads.
+- path: src/ha_mcp/tools/component_dashboard_edit.py
+  rule: core-value
+  symbol: _handle_command_failure
+  expr: exc.code in {'unauthorized', 'invalid_format'}
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/component_helper_collections.py
+  rule: core-value
+  symbol: _not_found
+  expr: error.get('code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/component_helper_collections.py
+  rule: core-value
+  symbol: _write_outcome
+  expr: error.get('code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/component_helper_collections.py
   rule: result-prose
   symbol: _raise_outcome_unknown
@@ -1426,6 +1561,11 @@ exceptions:
   symbol: <module>
   expr: HELPER_CAPABILITIES = ('helper_schemas', 'helper_item', 'helper_write')
   reason: HA-MCP's own capability names (component handshake).
+- path: src/ha_mcp/tools/component_todo.py
+  rule: core-value
+  symbol: todo_item
+  expr: result.get('error_code') == 'unknown_command'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/component_todo.py
   rule: result-prose
   symbol: todo_call
@@ -1917,6 +2057,11 @@ exceptions:
   expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, ''Describing card types needs the ha_mcp_tools custom component with dashboard card support.'', context={''action'': ''describe'', ''card_type'': card_type})'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/dashboard_edit_errors.py
+  rule: core-value
+  symbol: raise_known_dashboard_save_rejection
+  expr: code in {'unauthorized', 'invalid_format'}
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/dashboard_edit_errors.py
   rule: result-prose
   symbol: raise_unverified_replacement
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, ''Cannot verify the current dashboard config before full replacement'', details=extract_tool_error_message(exc), suggestions=[''Retry the operation'', ''Read the dashboard with ha_config_get_dashboard first''], context={''action'': ''set'', ''url_path'': url_path, ''reason'': ''load_failed'', ''write_committed'': False, ''post_write_verified'': False})'
@@ -2131,6 +2276,11 @@ exceptions:
   symbol: fetch_integration_diagnostics
   expr: result['error'] = 'config_entry_id is required for diagnostics fetch. Use ha_get_integration() to find the config_entry_id for the integration.'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/energy_preferences.py
+  rule: core-value
+  symbol: get_energy_prefs
+  expr: result.get('error_code') != 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/entity_bulk_update.py
   rule: refusal
   symbol: bulk_update_entities
@@ -2236,6 +2386,16 @@ exceptions:
   symbol: set_registry_wide
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'expose_new_entities names no assistant; nothing to change.')
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/entity_removal.py
+  rule: core-value
+  symbol: _stored_helper_note
+  expr: entry.get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/entity_removal.py
+  rule: core-value
+  symbol: remove_registry_entries
+  expr: result.get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/entity_update_fields.py
   rule: refusal
   symbol: reject_name_with_use_device_name
@@ -2271,6 +2431,11 @@ exceptions:
   symbol: _parse_error_log_structured
   expr: result['warnings'] = [f'None of the {extracted.matched} parsed log entries matched the requested filters. The log itself parsed fine, so this reflects the filters, not a parse failure.']
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/event_call.py
+  rule: core-value
+  symbol: _fire_reply_payload
+  expr: raw.get('error_code') == 'unauthorized'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/event_call.py
   rule: refusal
   symbol: EventCallMixin._fire_event_rest
@@ -2336,6 +2501,11 @@ exceptions:
   symbol: search_integrations
   expr: create_error_response(code, f"catalog=True runs Home Assistant's own integration search through the ha_mcp_tools custom component, which {state}.")
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
+- path: src/ha_mcp/tools/flow_helper_lookup.py
+  rule: core-value
+  symbol: _read_registry_entry
+  expr: result.get('error_code') != 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: refusal
   symbol: _raise_platform_mismatch
@@ -2532,6 +2702,11 @@ exceptions:
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(SIMPLE_HELPER_TYPES)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types))])'
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
 - path: src/ha_mcp/tools/helpers.py
+  rule: core-value
+  symbol: raise_entity_refusal
+  expr: result.get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/helpers.py
   rule: refusal
   symbol: _parse_json_dict_param
   expr: 'create_validation_error(f''Invalid data parameter: {e}'', parameter=''data'', invalid_json=True)'
@@ -2560,6 +2735,11 @@ exceptions:
   rule: result-prose
   symbol: raise_core_refusal
   expr: 'create_error_response(ws_failure_code(result), f"{what}: {core_error_message(result.get(''error'', ''Unknown error''))}{suffix}", suggestions=suggestions, context={**(context or {}), ''ha_error_code'': result.get(''error_code'')})'
+  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/helpers.py
+  rule: result-prose
+  symbol: read_or_warn
+  expr: 'warnings.append(f"Could not read {what}: {core_error_message(err)} (Core code: {err.code or ''none''})")'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/history_coverage.py
   rule: result-prose
@@ -2712,6 +2892,11 @@ exceptions:
   expr: '{''message'': f''{target.domain} integration created''}'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/integration_ws_commands.py
+  rule: core-value
+  symbol: _refusal_suggestions
+  expr: result.get('error_code') == 'unknown_command'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/integration_ws_commands.py
   rule: refusal
   symbol: _refuse_own_matter_fabric
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, _OWN_FABRIC_REFUSAL.format(active), context={**context, ''active_fabric_index'': active}, suggestions=["Pass another controller''s fabric_index"])'
@@ -2817,6 +3002,11 @@ exceptions:
   expr: _WS_COMMAND_SERVICE_INVOKERS = frozenset({'call_service', 'execute_script'})
   reason: 'HA-MCP safeguard: commands that run services go through the service policy.'
 - path: src/ha_mcp/tools/loaded_config.py
+  rule: core-value
+  symbol: _from_component
+  expr: result.get('error_code') == 'unknown_command'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/loaded_config.py
   rule: result-prose
   symbol: _refusal
   expr: 'create_error_response(ErrorCode.CONFIG_NOT_FOUND, f"{noun} {definition.entity_id} is defined in YAML ({definition.where}), outside the storage Home Assistant''s config API edits, so ha_config_set_{domain} and ha_config_remove_{domain} cannot change or remove it." + (WITHHELD_WHY[definition.from_component] if definition.withheld else ''''), context={**context, ''source'': definition.source}, suggestions=[write, LEAVE_FILE_TO_USER] if definition.withheld else [read, write, LEAVE_FILE_TO_USER])'
@@ -2916,6 +3106,26 @@ exceptions:
   symbol: _raw_error_log_warnings
   expr: warnings.append(f'{subject} the tail of a record whose header could not be included because {gate}; they are returned as a partial record.')
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/log_sources_logbook.py
+  rule: core-value
+  symbol: LogbookLogSourceMixin._fetch_logbook_component
+  expr: response.get('error_code') == 'unknown_command'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/log_sources_logbook.py
+  rule: core-value
+  symbol: LogbookLogSourceMixin._raise_logbook_rejection
+  expr: error_code != 'unknown_command'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/log_sources_logbook.py
+  rule: core-value
+  symbol: LogbookLogSourceMixin._raise_logbook_rejection
+  expr: error_code == 'invalid_format'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/log_sources_logbook.py
+  rule: core-value
+  symbol: LogbookLogSourceMixin._raise_logbook_rejection
+  expr: error_code == 'unknown_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/log_sources_logbook.py
   rule: refusal
   symbol: LogbookLogSourceMixin._logbook_page_request
@@ -3116,6 +3326,11 @@ exceptions:
   symbol: raise_scene_not_storage_error
   expr: 'create_error_response(ErrorCode.CONFIG_NOT_FOUND, f"{_lead(core)}Scene ''{entity_id}'' {status} has no editable Home Assistant storage configuration.{platform_note}", suggestions=suggestions, context={''scene_id'': scene_id, ''platform'': platform})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/script_sequence_run.py
+  rule: core-value
+  symbol: run_script_sequence
+  expr: result.get('error_code') != 'unauthorized'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/script_sequence_run.py
   rule: refusal
   symbol: _guard_actions
@@ -3912,6 +4127,11 @@ exceptions:
   expr: ('area', 'floor')
   reason: Values of the tool's own kind parameter.
 - path: src/ha_mcp/tools/tools_areas.py
+  rule: core-value
+  symbol: AreaTools.ha_set_area_or_floor
+  expr: result.get('error_code') == 'unknown_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_areas.py
   rule: refusal
   symbol: _parse_projection_params
   expr: create_validation_error(str(exc), parameter='area_fields')
@@ -4262,6 +4482,11 @@ exceptions:
   expr: '_AUTOMATION_SKILL_FILES: tuple[str, ...] = (''references/triggers-and-conditions.md'', ''references/automation-actions.md'', ''references/template-guidelines.md'')'
   reason: HA-MCP's own skill files.
 - path: src/ha_mcp/tools/tools_config_dashboards.py
+  rule: core-value
+  symbol: DashboardConfigTools.ha_config_delete_dashboard
+  expr: response.get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: refusal
   symbol: DashboardConfigTools._apply_dashboard_python_transform
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, message, suggestions=suggestions, context={''action'': ''python_transform'', ''url_path'': url_path})'
@@ -4471,6 +4696,11 @@ exceptions:
   symbol: HelperConfigTools.ha_config_set_helper
   expr: 'create_error_response(ErrorCode.INTERNAL_ERROR, f''Unexpected action: {action}'')'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/tools_config_scenes.py
+  rule: core-value
+  symbol: ConfigSceneTools._delete_scene
+  expr: reply.get('translation_domain') == 'scene'
+  reason: Routes on the translation domain and key of the error Core answered.
 - path: src/ha_mcp/tools/tools_config_scenes.py
   rule: refusal
   symbol: ConfigSceneTools._activate_scene_only
@@ -4747,6 +4977,16 @@ exceptions:
   expr: '{''message'': ''Energy prefs updated.''}'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_entities.py
+  rule: core-value
+  symbol: EntityTools._fetch_entity
+  expr: result.get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_entities.py
+  rule: core-value
+  symbol: EntityTools.ha_remove_entity
+  expr: result.get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_entities.py
   rule: refusal
   symbol: EntityTools._bulk_remove_entities
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'All entity_id values must be strings')
@@ -4842,6 +5082,11 @@ exceptions:
   expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f"Entity ''{entity_id}'' not found in registry", context={''entity_id'': entity_id, ''ha_error_code'': ''not_found''}, suggestions=[''Use ha_search() to find valid entity IDs'', ''The entity may have already been removed''])'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_filesystem.py
+  rule: core-value
+  symbol: _is_unauthorized_response
+  expr: inner.get('error_code') == 'unauthorized'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_filesystem.py
   rule: refusal
   symbol: FilesystemTools.ha_delete_file
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''Deletion not confirmed. Set confirm=True to delete a file.'', suggestions=[f''Call ha_delete_file(path={json.dumps(path)}, confirm=True) to proceed''], context={''path'': path})'
@@ -4896,6 +5141,16 @@ exceptions:
   symbol: _raise_tools_entry_not_set_up
   expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, ''The optional "HA-MCP File & YAML Tools" entry is not set up in Home Assistant, so the file and YAML tools are unavailable. Installing the HA-MCP integration alone is not enough — this second entry must be added to it.'', suggestions=[''In Home Assistant: Settings → Devices & Services → '' + ''“HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” on older installs) → "Add entry" → choose '' + ''"HA-MCP File & YAML Tools" (NOT '' + ''"HA-MCP Server", which starts a second in-process server '' + ''this ha-mcp server does not need)'', *install_the_integration_step(), ''Then retry the operation''])'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/tools_groups.py
+  rule: core-value
+  symbol: GroupTools._call_group_service
+  expr: error_code == 'invalid_format'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_groups.py
+  rule: core-value
+  symbol: GroupTools._call_group_service
+  expr: error_code == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/tools_groups.py
   rule: result-prose
   symbol: GroupTools._call_group_service
@@ -4991,6 +5246,21 @@ exceptions:
   symbol: _validate_time_range
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, message, context={''start_time'': start_dt.isoformat(), ''end_time'': end_dt.isoformat()}, suggestions=suggestions)'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/tools_integrations.py
+  rule: core-value
+  symbol: IntegrationTools._delete_config_subentry
+  expr: error_code == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_integrations.py
+  rule: core-value
+  symbol: IntegrationTools._delete_simple_helper_fallback
+  expr: (registry_result or {}).get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_integrations.py
+  rule: core-value
+  symbol: IntegrationTools._registry_still_has_entry
+  expr: (reply or {}).get('error_code') in ('not_found', 'invalid_format')
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/tools_integrations.py
   rule: refusal
   symbol: IntegrationTools.ha_get_integration
@@ -5192,6 +5462,11 @@ exceptions:
   expr: warnings.append(f"Parameter 'top_n' only applies to source='error_log' with structured=True; {reason}")
   reason: Tells the caller which of the tool's own parameters were ignored.
 - path: src/ha_mcp/tools/tools_logs_manage.py
+  rule: core-value
+  symbol: LogsManageTools._send
+  expr: reply.get('error_code') == 'timeout'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_logs_manage.py
   rule: result-prose
   symbol: LogsManageTools._describe
   expr: 'create_error_response(ErrorCode.SERVICE_NOT_FOUND, f''Home Assistant has no {action} service; its integration is not loaded'', context={''action'': action})'
@@ -5247,6 +5522,11 @@ exceptions:
   expr: disabled_by is not None
   reason: 'A local: whether the caller passed the tool''s disabled_by parameter.'
 - path: src/ha_mcp/tools/tools_registry.py
+  rule: core-value
+  symbol: RegistryTools._update_device_internal
+  expr: result.get('error_code') == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_registry.py
   rule: refusal
   symbol: RegistryTools._update_device_internal
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''No updates specified'', suggestions=[''Provide at least one of: name, area_id, disabled_by, or labels''], context={''device_id'': device_id})'
@@ -5281,6 +5561,16 @@ exceptions:
   symbol: _resolve_device_id_via_legacy
   expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f"Entity ''{entity_id}'' not found or has no associated device", suggestions=[''Use ha_search() to find valid entity IDs''], context={''entity_id'': entity_id})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/tools_resources.py
+  rule: core-value
+  symbol: ResourceTools._raise_write_error
+  expr: code == 'not_found'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_resources.py
+  rule: core-value
+  symbol: ResourceTools._raise_write_error
+  expr: code == 'unknown_command'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/tools_resources.py
   rule: refusal
   symbol: ResourceTools._patch_inline_resource
@@ -5827,6 +6117,11 @@ exceptions:
   expr: _TRACE_METADATA_KEYS = frozenset({'success', 'run_id', 'domain', 'item_id', 'entity_id', 'warnings', 'logbook_entries', 'logbook_transport', 'logbook_total', 'logbook_total_lower_bound', 'logbook_truncated'})
   reason: HA-MCP's own result keys.
 - path: src/ha_mcp/tools/tools_updates.py
+  rule: core-value
+  symbol: <module>
+  expr: frozenset({'home_assistant_error', 'service_validation_error'})
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_updates.py
   rule: refusal
   symbol: UpdateTools._get_update_details
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "Invalid entity_id format. Must start with ''update.''", context={''entity_id'': entity_id})'
@@ -5916,6 +6211,16 @@ exceptions:
   symbol: <module>
   expr: _PROTECTED_UPDATE_CATEGORIES = ('core', 'os', 'supervisor')
   reason: The tool's own actions and categories; core, os and supervisor are kept out of a bulk install (safeguard).
+- path: src/ha_mcp/tools/tools_utility.py
+  rule: core-value
+  symbol: <module>
+  expr: frozenset({'invalid_format', 'home_assistant_error'})
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
+- path: src/ha_mcp/tools/tools_utility.py
+  rule: core-value
+  symbol: UtilityTools._raise_render_failure
+  expr: result.get('error_code') == 'template_error'
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/tools_utility.py
   rule: refusal
   symbol: UtilityTools.eval_template
@@ -6096,6 +6401,11 @@ exceptions:
   symbol: _raise_not_found
   expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f''Update entity not found: {entity_id}'', context={''entity_id'': entity_id}, suggestions=[''Use ha_manage_updates() without entity_ids to see all available updates''])'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/update_release_notes.py
+  rule: core-value
+  symbol: <module>
+  expr: frozenset({'not_supported', 'not_found'})
+  reason: Routes on the error code Core (or the component) answered, mapping it onto HA-MCP's own handling; Core's code itself is passed on.
 - path: src/ha_mcp/tools/update_release_notes.py
   rule: string-list
   symbol: <module>

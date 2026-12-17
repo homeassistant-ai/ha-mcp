@@ -217,8 +217,8 @@ a group has a new copy, so it cannot accept one.
 
 `scripts/native_contract_ratchet.py` (in the commit hook and Fast Checks)
 fails a new or edited handwritten copy of a Home Assistant rule in
-`src/ha_mcp` or the component (#2632). `scripts/native_contract_scan.py` finds
-four kinds:
+`src/ha_mcp` or the component, and Core data typed by hand in the unit tests
+(#2632). `scripts/native_contract_scan.py` finds five kinds:
 
 - `core-value`: a value from one of Core's vocabularies, read from the
   installed Core, compared with the key it is kept under; a Core key such as
@@ -235,6 +235,12 @@ four kinds:
   builds. A hint or pointer beside Core's own answer is fine; prose is a copy
   when it hides or replaces that answer, or states Home Assistant behaviour
   that was not read from Home Assistant.
+- `core-test-data`: in `tests/src/unit/`, a Core error code or a key of
+  Core's own translated exceptions typed by hand into a `code`, `error_code`
+  or `translation_key` slot of HA-MCP's code: a keyword, a dict key, or a
+  positional parameter of that name, directly or through a `parametrize` row.
+  Make Core refuse in the test and hand on what it answered
+  ([tests/AGENTS.md](../../tests/AGENTS.md)).
 
 Copies that were already there are listed by file in
 `tests/src/unit/native_contract_baseline.json`; the entries not marked
