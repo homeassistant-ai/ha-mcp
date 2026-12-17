@@ -70,8 +70,9 @@ configuration:
       da opção de Políticas de Segurança de Ferramentas acima: isso controla quem
       pode editar as regras, e não se elas são aplicadas. A ferramenta não pode ver
       ou decidir aprovações pendentes. Para manter um humano no processo, proteja
-      a ferramenta antes de ativá-la: ative "security gated" para Manage Security
-      Policy na aba Tools da interface web. Requer reinicialização para ter efeito.'
+      a ferramenta antes de ativá-la: ative "restrição de segurança" para Gerenciar
+      Política de Segurança na aba Ferramentas da interface web. Requer reinicialização
+      para ter efeito.'
   read_only_mode:
     name: Modo Somente Leitura
     description: Desativa todas as ferramentas de escrita e remove a capacidade das
@@ -82,22 +83,22 @@ configuration:
       Desativado por padrão. Requer reinício para ter efeito.
   redact_secrets:
     name: Ocultar Segredos
-    description: 'Oculta dados confidenciais das respostas das ferramentas antes que
-      cheguem ao assistente de IA. Eles são substituídos por um marcador de definido/vazio
-      (para que "esta credencial está configurada?" continue respondível): opções
-      do app (add-on) e campos de integração marcados como senhas, chaves privadas
-      nas opções do app, os nomes de opções do app listados abaixo, IDs de webhook
+    description: 'Oculta segredos nas respostas das ferramentas antes que cheguem
+      ao assistente de IA. Eles são substituídos por um marcador de definidos/vazios
+      (para que "esta credencial está configurada?" continue respondendo): opções
+      de app (add-on) e campos de integração marcados como senhas, chaves privadas
+      em opções de app, os nomes de opções de app listados abaixo, IDs de webhook
       e a chave de criptografia de backup do Home Assistant. Nenhum outro segredo
       é detectado. Opções de integração que não são segredos também podem ser substituídas,
       com um aviso na resposta, quando o formulário que marca os campos de senha não
       puder ser lido com antecedência. Uma senha ou chave ocultada dessa forma também
       é removida de todas as respostas de ferramentas posteriores (valores com menos
-      de 6 caracteres são ignorados, pois substituir fragmentos minúsculos corromperia
+      de 6 caracteres são ignorados, pois substituir pequenos fragmentos corromperia
       saídas não relacionadas). Ferramentas de acesso direto a arquivos podem não
-      respeitar a ocultação de segredos ou a visibilidade de entidades de forma consistente,
-      pois são consideradas ferramentas do tipo via de escape. A leitura de um arquivo
-      retorna o texto do arquivo conforme armazenado, incluindo IDs de webhook, menos
-      as senhas e chaves que o servidor já ocultou. Desativado por padrão.'
+      respeitar a opção "Ocultar Segredos" ou a visibilidade de entidades de forma
+      consistente, pois são consideradas ferramentas estilo válvula de escape. A leitura
+      de arquivos retorna o texto do arquivo como armazenado, incluindo IDs de webhook,
+      menos as senhas e chaves que o servidor já ocultou. Desativado por padrão.'
   redact_app_option_keys:
     name: Chaves de opção de aplicativo extras para ocultar
     description: Nomes de opções de aplicativo (add-on) para ocultar, como campos
@@ -145,7 +146,7 @@ configuration:
       habilidade de melhores práticas via ha_get_skill_guide e enviar de volta a chave
       de confirmação obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide
       é travada como ativada — ela é a única emissora da chave de confirmação. Dependente
-      da opção "Anexar habilidades de melhores práticas em gravações" acima e inerte
+      da opção "Anexar habilidades de melhores práticas em escritas" acima e inerte
       enquanto essa opção pai estiver desativada. Requer reinicialização para ter
       efeito.'
   enable_auto_backup:
@@ -169,9 +170,9 @@ configuration:
       Assistant por meio do ha_manage_backup e dos serviços e comandos de backup equivalentes
       em ha_call_service. Desativar isso bloqueia todas as ações de snapshot, incluindo
       listagem. A exclusão de snapshots está disponível apenas por meio do ha_manage_backup
-      e também exige Permitir exclusão de snapshot. A edição de backups e as ações
-      de backup realizadas por uma pessoa na interface de configurações web continuam
-      disponíveis.
+      e também exige "Permitir exclusão de instantâneos". A edição de backups e as
+      ações de backup realizadas por uma pessoa na interface de configurações web
+      continuam disponíveis.
   backup_read_only:
     name: Tornar o gerenciamento de backup somente leitura
     description: Permite que assistentes de IA listem, visualizem e comparem edições
@@ -187,12 +188,12 @@ configuration:
       servidor e importem um por meio do ha_manage_backup, assim como os botões Exportar
       e Importar na aba Configurações do Servidor fazem. Uma importação mantém as
       configurações restritas a humanos, e alterar a política de segurança, a visibilidade
-      de entidades ou as permissões de Ferramentas de Arquivo e YAML também requer
-      acesso à política de segurança de ferramentas de desenvolvedor. Uma importação
-      também pode ativar o modo de desenvolvedor, ferramentas e recursos, e desativar
-      proteções como ocultação de segredos, verificação SSL e lista de permissões
-      de IPv6, conforme indicado pelo arquivo; portanto, verifique suas configurações
-      após a importação por um assistente de IA.
+      de entidades ou as permissões do File & YAML Tools também requer acesso à política
+      de segurança de ferramentas de desenvolvedor. Uma importação também pode ativar
+      o modo de desenvolvedor, ferramentas e recursos, e desativar proteções como
+      ocultação de segredos, verificação SSL e lista de permissões de IPv6, conforme
+      indicado pelo arquivo; portanto, verifique suas configurações após a importação
+      por um assistente de IA.
   enable_snapshot_delete:
     name: Permitir exclusão de instantâneos
     description: Permitir que ha_manage_backup exclua instantâneos completos do Home

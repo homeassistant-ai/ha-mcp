@@ -67,7 +67,7 @@ configuration:
       Bezbednosne politike alata: ovo kontroliše ko može da uređuje pravila, a ne
       da li se ona sprovode. Alat ne može da vidi ili odlučuje o odobrenjima na čekanju.
       Da biste zadržali čoveka u petlji, zaključajte alat pre nego što ga omogućite:
-      uključite "security gated" za Upravljanje bezbednosnom politikom na kartici
+      uključite "sa bezbednosnom kapijom" za Upravljaj bezbednosnom politikom na kartici
       Alati u veb interfejsu. Zahteva ponovno pokretanje da bi stupilo na snagu.'
   read_only_mode:
     name: Režim samo za čitanje
@@ -79,29 +79,29 @@ configuration:
       Zahteva ponovno pokretanje da bi stupilo na snagu.
   redact_secrets:
     name: Cenzuriši tajne podatke
-    description: 'Uklanja podatke o tajnama iz odgovora alata pre nego što stignu
-      do AI asistenta. One se zamenjuju oznakom za postavljeno/prazno (tako da pitanje
-      „da li je ovaj akreditiv konfigurisan?” ostaje odgovorivo): opcije aplikacije
-      (dodatka) i polja integracije označena kao lozinke, privatni ključevi u opcijama
-      aplikacije, nazivi opcija aplikacije navedeni ispod, ID-jevi veb-hookova i ključ
-      za enkripciju rezervnih kopija za Home Assistant. Nijedna druga tajna se ne
-      detektuje. Opcije integracije koje nisu tajne takođe mogu biti zamenjene, uz
-      upozorenje u odgovoru, kada se obrazac koji označava polja lozinki ne može pročitati
-      unapred. Lozinka ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog
-      kasnijeg odgovora alata (vrednosti kraće od 6 znakova se preskaču, pošto bi
-      zamena sitnih fragmenata oštetila nepovezani izlaz). Alati za direktan pristup
-      datotekama možda neće dosledno poštovati uklanjanje tajni ili vidljivost entiteta,
-      pošto se tretiraju kao alati tipa izlaznih ventila. Čitanje datoteke vraća tekst
-      datoteke onako kako je sačuvan, uključujući ID-jeve veb-hookova, minus lozinke
-      i ključeve koje je server već uklonio. Isključeno po defaultu.'
+    description: 'Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
+      asistenta. Oni se zamenjuju oznakom za podešeno/prazno (tako da pitanje „da
+      li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on)
+      i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
+      imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje
+      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Opcije
+      integracije koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru,
+      kada se obrazac koji označava polja lozinki ne može pročitati unapred. Lozinka
+      ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
+      alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata
+      oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće
+      dosledno poštovati opciju „Cenzuriši tajne podatke” ili vidljivost entiteta,
+      jer se smatraju alatima tipa „izlaz u nuždi” (escape-hatch). Čitanje datoteke
+      vraća tekst datoteke kakav je uskladišten, uključujući ID-jeve webhook-ova,
+      minus lozinke i ključeve koje je server već uklonio. Isključeno po defaultu.'
   redact_app_option_keys:
     name: Dodatni ključevi opcija aplikacije za cenzurisanje
     description: Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja
       za lozinku, za aplikacije čija šema čuva tajnu kao običan tekst (na primer backup_password).
       Odvojite nazive zarezima ili novim redovima. Naziv se primenjuje na svaku aplikaciju;
       napišite app_slug:name da biste ga ograničili na jednu aplikaciju. Imenovanje
-      grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija Redact
-      Secrets uključena. Podrazumevano prazno.
+      grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija Cenzuriši
+      tajne podatke uključena. Podrazumevano prazno.
   legacy_component_fallback:
     name: Rezervna opcija za zastarelu komponentu
     description: Koristite ograničene funkcije dostupne bez ha_mcp_tools ako nedostaje
@@ -161,7 +161,7 @@ configuration:
       preko ha_manage_backup i ekvivalentnih usluga i komandi za rezervne kopije u
       ha_call_service. Isključivanje ovoga blokira svaku radnju sa snimcima, uključujući
       i prikazivanje liste. Brisanje snimaka je dostupno samo preko ha_manage_backup
-      i takođe zahteva dozvolu za brisanje snimaka. Rezervne kopije izmena i radnje
+      i takođe zahteva „Dozvoli brisanje snimaka”. Rezervne kopije izmena i radnje
       sa rezervnim kopijama koje korisnik obavlja u veb interfejsu podešavanja ostaju
       dostupne.
   backup_read_only:
@@ -176,13 +176,14 @@ configuration:
   enable_settings_transfer_actions:
     name: Dozvoli da ha_manage_backup izvozi i uvozi podešavanja
     description: Dozvolite AI asistentima da preuzmu datoteku podešavanja ovog servera
-      i uvezu je preko ha_manage_backup, kao što to rade dugmad Export i Import na
-      kartici Server Settings. Uvoz zadržava podešavanja samo za ljude, a promena
-      bezbednosne politike, vidljivosti entiteta ili dozvola za File & YAML Tools
-      takođe zahteva pristup bezbednosnoj politici razvojnih alata. Uvoz takođe može
-      da uključi režim za programere, alate i funkcije, i da isključi zaštite kao
-      što su sakrivanje tajni, SSL potvrda i IPv6 dozvoljena lista, kao što datoteka
-      kaže, zato proverite podešavanja nakon što AI asistent uveze jedno.
+      i uvezu je preko ha_manage_backup, kao što to rade dugmad „Preuzmi JSON sa podešavanjima”
+      i „Uvezi podešavanja” na kartici Podešavanja servera. Uvoz zadržava podešavanja
+      samo za ljude, a promena bezbednosne politike, vidljivosti entiteta ili dozvola
+      za File & YAML Tools takođe zahteva pristup bezbednosnoj politici razvojnih
+      alata. Uvoz takođe može da uključi režim za programere, alate i funkcije, i
+      da isključi zaštite kao što su sakrivanje tajni, SSL potvrda i IPv6 dozvoljena
+      lista, kao što datoteka kaže, zato proverite podešavanja nakon što AI asistent
+      uveze jedno.
   enable_snapshot_delete:
     name: Dozvoli brisanje snimaka
     description: Dozvolite ha_manage_backup da briše pune Home Assistant snimke. Snimak

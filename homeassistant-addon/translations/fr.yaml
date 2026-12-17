@@ -71,8 +71,9 @@ configuration:
       peut modifier les règles, et non si elles sont appliquées. L''outil ne peut
       pas voir ou décider des approbations en attente. Pour garder un humain dans
       la boucle, soumettez l''outil à une approbation avant de l''activer : activez
-      « soumis à la sécurité » pour Gérer la politique de sécurité dans l''onglet
-      Outils de l''interface web. Nécessite un redémarrage pour prendre effet.'
+      « soumis au contrôle de sécurité » pour Gérer la politique de sécurité dans
+      l''onglet Outils de l''interface web. Nécessite un redémarrage pour prendre
+      effet.'
   read_only_mode:
     name: Mode lecture seule
     description: Désactive tous les outils d'écriture et supprime la capacité des
@@ -84,23 +85,23 @@ configuration:
   redact_secrets:
     name: Masquer les secrets
     description: 'Masque les secrets des réponses des outils avant qu''ils n''atteignent
-      l''assistant IA. Ils sont remplacés par un marqueur défini/vide (afin que «
-      cette information d''identification est-elle configurée ? » reste évaluable)
-      : les options d''app (add-on) et les champs d''intégration marqués comme mots
-      de passe, les clés privées dans les options d''app, les noms d''options d''app
-      listés ci-dessous, les identifiants de webhook et la clé de chiffrement des
-      sauvegardes Home Assistant. Aucun autre secret n''est détecté. Les options d''intégration
-      qui ne sont pas des secrets peuvent également être remplacées, avec un avertissement
-      dans la réponse, lorsque le formulaire marquant les champs de mot de passe ne
-      peut pas être lu à l''avance. Un mot de passe ou une clé ainsi masqué est également
-      supprimé de toutes les réponses d''outils ultérieures (les valeurs de moins
-      de 6 caractères sont ignorées, car le remplacement de minuscules fragments corromprait
-      des sorties non-concernées). Les outils d''accès direct aux fichiers peuvent
-      ne pas respecter systématiquement la fonctionnalité Redact Secrets ou la visibilité
-      des entité, car ils sont considérés comme des outils de type porte de secours.
-      Une lecture de fichier renvoie le texte du fichier tel qu''il est stocké, identifiants
-      de webhook compris, moins les mots de passe et les clés que le serveur a déjà
-      masqués. Désactivé par défaut.'
+      l''assistant IA. Ceux-ci sont remplacés par un marqueur défini/vide (afin que
+      « ce mot de passe est-il configuré ? » reste traitable) : les options d''app
+      (add-on) et les champs d''intégration marqués comme mots de passe, les clés
+      privées dans les options d''app, les noms d''options d''app listés ci-dessous,
+      les identifiants de webhook et la clé de chiffrement des sauvegardes Home Assistant.
+      Aucun autre secret n''est détecté. Les options d''intégration qui ne sont pas
+      des secrets peuvent également être remplacées, avec un avertissement dans la
+      réponse, lorsque le formulaire marquant les champs de mot de passe ne peut pas
+      être lu à l''avance. Un mot de passe ou une clé ainsi masqué est également supprimé
+      de toutes les réponses d''outils ultérieures (les valeurs de moins de 6 caractères
+      sont ignorées, car le remplacement de minuscules fragments corromprait des sorties
+      sans rapport). Les outils d''accès direct aux fichiers peuvent ne pas respecter
+      de manière cohérente le réglage "Masquer les secrets" ou la visibilité des entités,
+      car ils sont considérés comme des outils de type porte de secours. Une lecture
+      de fichier renvoie le texte du fichier tel qu''il est stocké, identifiants de
+      webhook compris, moins les mots de passe et les clés que le serveur a déjà masqués.
+      Désactivé par défaut.'
   redact_app_option_keys:
     name: Clés d'options d'application supplémentaires à masquer
     description: Noms d'options de l'application (add-on) à masquer comme les champs
@@ -176,8 +177,8 @@ configuration:
       Assistant via ha_manage_backup et les services et commandes de sauvegarde équivalents
       dans ha_call_service. Désactiver cette option bloque toutes les actions d'instantané,
       y compris le listage. La suppression d'instantanés n'est disponible que via
-      ha_manage_backup et nécessite également l'autorisation de suppression d'instantanés.
-      La modification des sauvegardes et les actions de sauvegarde effectuées par
+      ha_manage_backup et nécessite également « Autoriser la suppression d'instantanés
+      ». La modification des sauvegardes et les actions de sauvegarde effectuées par
       une personne dans l'interface des paramètres web restent disponibles.
   backup_read_only:
     name: Rendre la gestion des sauvegardes en lecture seule
@@ -195,12 +196,12 @@ configuration:
       de ce serveur et d'en importer un via ha_manage_backup, comme le font les boutons
       Exporter et Importer de l'onglet Paramètres du serveur. Une importation conserve
       les paramètres réservés aux humains, et la modification de la politique de sécurité,
-      de la visibilité des entités ou des autorisations des outils de fichiers et
-      YAML nécessite également un accès à la politique de sécurité des outils de développement.
-      Une importation peut également activer le mode développeur, les outils et les
-      fonctionnalités, et désactiver des protections telles que le masquage des secrets,
-      la vérification SSL et la liste blanche IPv6, tel qu'indiqué dans le fichier.
-      Vérifiez donc vos paramètres après qu'un assistant IA en a importé un.
+      de la visibilité des entités ou des autorisations de File & YAML Tools nécessite
+      également un accès à la politique de sécurité des outils de développement. Une
+      importation peut également activer le mode développeur, les outils et les fonctionnalités,
+      et désactiver des protections telles que le masquage des secrets, la vérification
+      SSL et la liste blanche IPv6, tel qu'indiqué dans le fichier. Vérifiez donc
+      vos paramètres après qu'un assistant IA en a importé un.
   enable_snapshot_delete:
     name: Autoriser la suppression d'instantanés
     description: Permet à ha_manage_backup de supprimer des instantanés complets de

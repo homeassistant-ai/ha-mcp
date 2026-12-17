@@ -38,7 +38,7 @@ configuration:
       beállítások felhasználói felületén is megjelenik a „Béta funkciók (veszélyes)”
       alatt — az újraindításkor bármelyik felület tükrözi a másikat.
   enable_tool_search:
-    name: Ezközkeresés engedélyezése
+    name: Eszközkeresés engedélyezése
     description: 'A teljes eszközkatalógus cseréje keresésalapú felderítésre. Körülbelül
       90%-kal, mintegy 5K tokenre csökkenti a tétlen kontextust. ⚠️ NE engedélyezze
       ezt olyan kliensekben, amelyek saját beépített eszközkereséssel / halasztott
@@ -55,7 +55,7 @@ configuration:
       találhatók meg, és kategorizált proxykon (olvasás/írás/törlés) keresztül hajthatók
       végre. Az érvénybelépéshez újraindítás szükséges.'
   tool_search_max_results:
-    name: Ezközkeresési max. találatok
+    name: Eszközkeresési max. találatok
     description: 'A ha_search_tools hívásonként visszaadott rejtett eszközök maximális
       száma, ha az eszközkeresés engedélyezve van; az első számok közé sorolt rögzített
       eszköz ezen felül egy rövid, csak névvel rendelkező bejegyzésként kerül hozzáadásra.
@@ -65,10 +65,10 @@ configuration:
     name: Eszközbiztonsági házirendek engedélyezése (speciális)
     description: A kockázatos eszközhívások (zár-/riasztásvezérlés, automatizálás
       írása stb.) korlátozása felhasználói jóváhagyás mögé. Egy védett eszköz hívásakor
-      az ügynök felszólítja a felhasználót, hogy nyissa meg az Eszközbiztonsági házirendek
-      lapot a webes felületen, és kattintson a Jóváhagyás gombra, mielőtt a hívás
-      folytatódna. Az opcionális argumentumfeltételekkel rendelkező eszközönkénti
-      szabályok az Eszközbiztonsági házirendek lapon konfigurálhatók. Alapértelmezés
+      az ügynök felszólítja a felhasználót, hogy nyissa meg a(z) „Eszközbiztonsági
+      házirendek” lapot a webes felületen, és kattintson a Jóváhagyás gombra, mielőtt
+      a hívás folytatódna. Az opcionális argumentumfeltételekkel rendelkező eszközönkénti
+      szabályok a(z) „Eszközbiztonsági házirendek” lapon konfigurálhatók. Alapértelmezés
       szerint ki van kapcsolva. Az érvénybelépéshez újraindítás szükséges.
   enable_security_policy_tool:
     name: AI-ügynökök engedélyezése az eszközök biztonsági házirendjeinek szerkesztéséhez
@@ -79,16 +79,16 @@ configuration:
       ez azt szabályozza, hogy ki szerkesztheti a szabályokat, nem pedig azt, hogy
       azok érvényben vannak-e. Az eszköz nem láthatja és nem bírálhatja el a függőben
       lévő jóváhagyásokat. Annak érdekében, hogy az ember a folyamatban maradjon,
-      korlátozza az eszközt az engedélyezése előtt: kapcsolja be a "biztonsági korlátozás"
-      opciót a Manage Security Policy számára a webes felhasználói felület Eszközök
-      lapján. Az érvénybe lépéshez újraindítás szükséges.'
+      korlátozza az eszközt az engedélyezése előtt: kapcsolja be a "biztonsági korlátozással
+      ellátva" opciót a Biztonsági házirend kezelése számára a webes felhasználói
+      felület Eszközök lapján. Az érvénybe lépéshez újraindítás szükséges.'
   read_only_mode:
     name: Csak olvasható mód
     description: Az összes írási eszközt kikapcsolja, és eltávolítja az eszközök azon
       képességét, hogy bármilyen írási vagy romboló hívást végezzenek. A vegyes olvasási/írási
       eszközök – biztonsági mentések, alkalmazások (bővítmények), energiabeállítások,
       hangfolyamok és a kódmód, ha engedélyezve van – elérhetőek maradnak, de az írási
-      műveleteik blokkolva vannak. Ugyanaz a kapcsoló, mint a webes felület Ezközök
+      műveleteik blokkolva vannak. Ugyanaz a kapcsoló, mint a webes felület Eszközök
       lapján. Alapértelmezés szerint ki van kapcsolva. Az érvénybelépéshez újraindítás
       szükséges.
   redact_secrets:
@@ -97,19 +97,19 @@ configuration:
       elérnék az AI-asszisztenst. Ezeket egy beállítva/üres jelölő váltja fel (így
       a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad): az
       alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők,
-      az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállításnevek,
-      a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási kulcsa.
-      Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások
+      az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállítási
+      nevek, a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási
+      kulcsa. Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások
       is cserélhetők (a válaszban szereplő figyelmeztetéssel), ha a jelszómezőket
-      jelölő űrlap nem olvasható előre. Az így eltávolított jelszó vagy kulcs minden
-      későbbi eszközválaszból is törlésre kerül (a 6 karakternél rövidebb értékek
-      kihagyásra kerülnek, mivel az apró töredékek cseréje károsítaná a nem kapcsolódó
-      kimeneteket). A közvetlen fájleléréshez használt eszközök nem feltétlenül tartják
-      be következetesen a titkos adatok eltávolítását vagy az entitások láthatóságát,
-      mivel ezek „menekülőútvonal” jellegű eszközök. A fájlolvasás a tárolt formájában
-      adja vissza a fájl szövegét, beleértve a webhook azonosítókat is, leszámítva
-      a kiszolgáló által már elrejtett jelszavakat és kulcsokat. Alapértelmezés szerint
-      ki van kapcsolva.'
+      jelölő űrlap nem olvasható előre. Az így elrejtett jelszavak vagy kulcsok minden
+      későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél rövidebb
+      értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná
+      a nem kapcsolódó kimenetet). A közvetlen fájlelérési eszközök esetében előfordulhat,
+      hogy nem veszik figyelembe következetesen a „Titkok elrejtése” vagy az entitás
+      láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak.
+      A fájlolvasás a tárolt formájában adja vissza a fájl szövegét, beleértve a webhook
+      azonosítókat is, miközben levonja a szerver által már elrejtett jelszavakat
+      és kulcsokat. Alapértelmezés szerint ki van kapcsolva.'
   redact_app_option_keys:
     name: További elrejtendő alkalmazásbeállítási kulcsok
     description: Alkalmazásbővítmény (add-on) beállításnevek, amelyeket jelszómezőkként
@@ -117,8 +117,8 @@ configuration:
       titkokat (például backup_password). Vesszővel vagy új sorral válassza el a neveket.
       A név minden alkalmazásra érvényes; írja be az app_slug:name formátumot, ha
       egyetlen alkalmazásra szeretné korlátozni. Beállításcsoport megnevezése az abban
-      lévő összes beállításra kiterjed. Csak a Titkok elrejtése (Redact Secrets) bekapcsolt
-      állapotában használatos. Alapértelmezés szerint üres.
+      lévő összes beállításra kiterjed. Csak a Titkok elrejtése bekapcsolt állapotában
+      használatos. Alapértelmezés szerint üres.
   legacy_component_fallback:
     name: Örökölt komponens-visszaesés
     description: Használja a korlátozott funkciókat, amelyek az ha_mcp_tools nélkül
@@ -177,10 +177,11 @@ configuration:
       a docs/beta.md fájlt. Ha elérhetők dedikált eszközök (automatizálások, szkriptek,
       jelenetek, segédek, sablonérzékelők), azokat kell előnyben részesíteni. A közvetlen
       fájlelérési eszközök nem feltétlenül tartják be következetesen a titkok kitakarását
-      (Redact Secrets) vagy az entitások láthatóságát, mivel ezek menekülőútvonal
+      („Titkok elrejtése”) vagy az entitások láthatóságát, mivel ezek menekülőútvonal
       jellegű eszközöknek számítanak. IGÉNYLI a fenti (és a webes felületen lévő)
-      „Enable beta features” főkapcsoló bekapcsolt állapotát — enélkül ez az aljelölő
-      futásidőben figyelmen kívül marad, függetlenül az itteni értékétől.
+      „Béta funkciók engedélyezése (főkapcsoló)” főkapcsoló bekapcsolt állapotát —
+      enélkül ez az aljelölő futásidőben figyelmen kívül marad, függetlenül az itteni
+      értékétől.
   enable_yaml_edit_confirm:
     name: Megerősítés szükséges a YAML-szerkesztésekhez (eltérés-előnézet)
     description: A YAML-konfiguráció szerkesztésének alkapcsolója, alapértelmezés
@@ -197,21 +198,24 @@ configuration:
       a ha_config_set_yaml elfogadja a yaml_path='automation' paramétert a csomagfájlokon
       belül. Ha ki van kapcsolva, a hívás elutasításra kerül. A tárolómódú eszközre
       (ha_config_set_automation) nincs hatással. Alapértelmezés szerint KI; csak akkor
-      lép életbe, ha a fenti „Enable YAML config editing” is be van kapcsolva.
+      lép életbe, ha a fenti „YAML-konfiguráció szerkesztésének engedélyezése (béta)”
+      is be van kapcsolva.
   enable_yaml_packages_script:
     name: Szkript engedélyezése a csomagfájlokban
     description: A YAML-konfiguráció szerkesztésének alkapcsolója. Ha be van kapcsolva,
       a ha_config_set_yaml elfogadja a yaml_path='script' paramétert a csomagfájlokon
       belül. Ha ki van kapcsolva, a hívás elutasításra kerül. A tárolómódú eszközre
       (ha_config_set_script) nincs hatással. Alapértelmezés szerint KI; csak akkor
-      lép életbe, ha a fenti „Enable YAML config editing” is be van kapcsolva.
+      lép életbe, ha a fenti „YAML-konfiguráció szerkesztésének engedélyezése (béta)”
+      is be van kapcsolva.
   enable_yaml_packages_scene:
     name: Jelenet engedélyezése a csomagfájlokban
     description: A YAML-konfiguráció szerkesztésének alkapcsolója. Ha be van kapcsolva,
       a ha_config_set_yaml elfogadja a yaml_path='scene' paramétert a csomagfájlokon
       belül. Ha ki van kapcsolva, a hívás elutasításra kerül. A tárolómódú eszközre
       (ha_config_set_scene) nincs hatással. Alapértelmezés szerint KI; csak akkor
-      lép életbe, ha a fenti „Enable YAML config editing” is be van kapcsolva.
+      lép életbe, ha a fenti „YAML-konfiguráció szerkesztésének engedélyezése (béta)”
+      is be van kapcsolva.
   enable_lite_docstrings:
     name: Egyszerűsített eszköz-dokumentációsztringek engedélyezése (béta)
     description: 'Béta funkció. Lecseréli a dokumentációsztringeket 15 nagy méretű
@@ -228,8 +232,8 @@ configuration:
       az extra eszközhívást, és kevesebb útmutatást kapnak, mint korábban). Legjobban
       olyan klienssel párosítható, amely támogatja az MCP-erőforrásokat, vagy az enable_tool_search
       beállítással. Az életbe lépéshez újraindítás szükséges. IGÉNYLI a fenti (és
-      a webes felületen található) „Béta funkciók engedélyezése” mesterkapcsolót —
-      ellenkező esetben ez az aljelző futásidőben figyelmen kívül lesz hagyva, függetlenül
+      a webes felületen található) „Béta funkciók engedélyezése (főkapcsoló)” mesterkapcsolót
+      — ellenkező esetben ez az aljelző futásidőben figyelmen kívül lesz hagyva, függetlenül
       az itteni értékétől.'
   enable_filesystem_tools:
     name: Fájlrendszer-eszközök engedélyezése (béta)
@@ -238,31 +242,32 @@ configuration:
       FIGYELMEZTETÉS: Ez érzékeny közvetlen fájlelérést biztosít az MCP szerver számára
       a rendszeréhez. Csak akkor engedélyezze, ha megbízik az AI-asszisztensben a
       fájlműveletek terén. A közvetlen fájlelérési eszközök esetében előfordulhat,
-      hogy nem veszik figyelembe következetesen a Titkok elrejtése vagy az entitás
+      hogy nem veszik figyelembe következetesen a „Titkok elrejtése” vagy az entitás
       láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak.
       Az életbe lépéshez újraindítás szükséges. SZÜKSÉGES hozzá, hogy a fenti (és
-      a webes felületen lévő) „Béta funkciók engedélyezése” fő kapcsoló be legyen
-      kapcsolva – ellenkező esetben ez az al-jelölő futásidőben figyelmen kívül lesz
-      hagyva, függetlenül az itt megadott értékétől.'
+      a webes felületen lévő) „Béta funkciók engedélyezése (főkapcsoló)” fő kapcsoló
+      be legyen kapcsolva – ellenkező esetben ez az al-jelölő futásidőben figyelmen
+      kívül lesz hagyva, függetlenül az itt megadott értékétől.'
   enable_code_mode:
     name: Egyéni eszközök homokozójának engedélyezése (béta)
-    description: 'Béta funkció: megköveteli az „Enable beta features” fő kapcsoló
-      bekapcsolását, és egy újraindítást a hatálybalépéshez. Engedélyezi a ha_manage_custom_tool
-      eszközt, amely lehetővé teszi az AI-asszisztensek számára egyéni Python-eszközök
-      létrehozását, futtatását, mentését és törlését, ha egyetlen beépített eszköz
-      sem képes kezelni a kérést. A kód egy korlátozott, biztonságos homokozóban fut,
-      saját fájlrendszer- vagy hálózati hozzáférés nélkül. Maguk az eszközök ugyanazzal
-      a hozzáféréssel rendelkeznek, amellyel maga a HA-MCP is rendelkezik a HA REST
-      API-hoz (api_get/api_post), a WebSocket-parancsokhoz (ws_send) és a meglévő
-      MCP-eszközökhöz (call_tool), valamint eltávolíthatnak egy mentett eszközt (delete_saved_tool).
-      A mentett eszközök alapértelmezés szerint megmaradnak (az alkalmazásban a /data/saved_tools.json
-      fájlban, a folyamaton belüli szerver esetén pedig a Home Assistant konfigurációs
-      könyvtárában lévő .ha_mcp/saved_tools.json fájlban), és láthatók minden csatlakozni
-      képes kliens számára. FIGYELMEZTETÉS: Ez az eszköz szándékosan tágan értelmezett,
-      menekülőútként való működésre tervezték. Szinte mindent megtehet, amit egy adminisztrátor
-      megtehet a Home Assistant felületén, beleértve a HA-MCP beállítások módosítását
-      is. Nem felügyelet nélküli használatra szánták. Az ismert korlátozásokat lásd
-      a docs/beta.md fájlban.'
+    description: 'Béta funkció: megköveteli az „Béta funkciók engedélyezése (főkapcsoló)”
+      fő kapcsoló bekapcsolását, és egy újraindítást a hatálybalépéshez. Engedélyezi
+      a ha_manage_custom_tool eszközt, amely lehetővé teszi az AI-asszisztensek számára
+      egyéni Python-eszközök létrehozását, futtatását, mentését és törlését, ha egyetlen
+      beépített eszköz sem képes kezelni a kérést. A kód egy korlátozott, biztonságos
+      homokozóban fut, saját fájlrendszer- vagy hálózati hozzáférés nélkül. Maguk
+      az eszközök ugyanazzal a hozzáféréssel rendelkeznek, amellyel maga a HA-MCP
+      is rendelkezik a HA REST API-hoz (api_get/api_post), a WebSocket-parancsokhoz
+      (ws_send) és a meglévő MCP-eszközökhöz (call_tool), valamint eltávolíthatnak
+      egy mentett eszközt (delete_saved_tool). A mentett eszközök alapértelmezés szerint
+      megmaradnak (az alkalmazásban a /data/saved_tools.json fájlban, a folyamaton
+      belüli szerver esetén pedig a Home Assistant konfigurációs könyvtárában lévő
+      .ha_mcp/saved_tools.json fájlban), és láthatók minden csatlakozni képes kliens
+      számára. FIGYELMEZTETÉS: Ez az eszköz szándékosan tágan értelmezett, menekülőútként
+      való működésre tervezték. Szinte mindent megtehet, amit egy adminisztrátor megtehet
+      a Home Assistant felületén, beleértve a HA-MCP beállítások módosítását is. Nem
+      felügyelet nélküli használatra szánták. Az ismert korlátozásokat lásd a docs/beta.md
+      fájlban.'
   enable_dashboard_screenshot:
     name: Vezérlőpult-képernyőkép mód engedélyezése (béta)
     description: 'Béta funkció — alapértelmezés szerint letiltva. Hozzáadja a ha_get_dashboard_screenshot
@@ -276,9 +281,9 @@ configuration:
       telepítések oldalkocsiként (sidecar) futtatják, és beállítják a HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL
       környezeti változót. Semmi nehéz elem nem települ, amíg ezt engedélyezi és nem
       telepít egy motort. Az életbe lépéshez újraindítás szükséges. IGÉNYLI a fenti
-      (és a webes felületen található) „Béta funkciók engedélyezése” mesterkapcsolót
-      — ellenkező esetben ez az aljelző futásidőben figyelmen kívül lesz hagyva, függetlenül
-      az itteni értékétől.'
+      (és a webes felületen található) „Béta funkciók engedélyezése (főkapcsoló)”
+      mesterkapcsolót — ellenkező esetben ez az aljelző futásidőben figyelmen kívül
+      lesz hagyva, függetlenül az itteni értékétől.'
   enable_auto_backup:
     name: Szerkesztések automatikus biztonsági mentése
     description: Pillanatkép mentése egy entitásról minden olyan írási vagy törlési
@@ -321,15 +326,15 @@ configuration:
     name: A ha_manage_backup engedélyezése a beállítások exportálásához és importálásához
     description: Lehetővé teszi a mesterséges intelligencia asszisztensek számára,
       hogy letöltsék a szerver beállításfájlját, és a ha_manage_backup segítségével
-      importáljanak egyet, ahogyan a Szerverbeállítások fül Exportálás és Importálás
+      importáljanak egyet, ahogyan a Kiszolgáló beállításai fül Exportálás és Importálás
       gombjai is teszik. Az importálás megőrzi a kizárólag emberi használatra szánt
-      beállításokat, és a biztonsági házirend, az entitások láthatósága vagy a Fájl-
-      és YAML-eszközök engedélyeinek módosításához szintén szükség van a Fejlesztői
-      eszközök biztonsági házirendjének hozzáférésére. Az importálás bekapcsolhatja
-      a fejlesztői módot, az eszközöket és a funkciókat, valamint kikapcsolhatja az
-      olyan védelmeket, mint a titkos adatok elrejtése, az SSL-ellenőrzés és az IPv6
-      engedélyezési lista (a fájl utasításai szerint), ezért ellenőrizze a beállításokat,
-      miután egy mesterséges intelligencia asszisztens importált egyet.
+      beállításokat, és a biztonsági házirend, az entitások láthatósága vagy a File
+      & YAML Tools engedélyeinek módosításához szintén szükség van a Fejlesztői eszközök
+      biztonsági házirendjének hozzáférésére. Az importálás bekapcsolhatja a fejlesztői
+      módot, az eszközöket és a funkciókat, valamint kikapcsolhatja az olyan védelmeket,
+      mint a titkos adatok elrejtése, az SSL-ellenőrzés és az IPv6 engedélyezési lista
+      (a fájl utasításai szerint), ezért ellenőrizze a beállításokat, miután egy mesterséges
+      intelligencia asszisztens importált egyet.
   enable_snapshot_delete:
     name: Pillanatkép törlésének engedélyezése
     description: Lehetővé teszi a ha_manage_backup számára a teljes Home Assistant
@@ -345,7 +350,7 @@ configuration:
   disabled_tools:
     name: Letiltott eszközök (vesszővel elválasztva)
     description: Az itt felsorolt eszközök kényszerítve ki vannak kapcsolva és zárolva
-      a webes beállítások felhasználói felületén (Ezközök lap) – ott nem engedélyezhetők
+      a webes beállítások felhasználói felületén (Eszközök lap) – ott nem engedélyezhetők
       újra anélkül, hogy először törölné ezt az opciót. A kötelező eszközök egy kis
       halmaza (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup)
       nem tiltható le, és továbbra is fut, még akkor is, ha itt szerepelnek. A ha_get_skill_guide

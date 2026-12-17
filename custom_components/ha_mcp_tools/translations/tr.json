@@ -26,8 +26,8 @@
         "data_description": {
           "remote_access": "MCP istemcilerinin, Home Assistant'ın erişilebilir olduğu her yerde (Nabu Casa dahil) çalışan bir Home Assistant webhooks üzerinden bağlanmasını sağlar. Home Assistant oturum açma: claude.ai gibi istemciler bir Home Assistant yönetici hesabı ile oturum açar. Eski OAuth: Bir Client ID ve Secret gerektiren istemcilere yapıştırılacak kimlik bilgileri. Gizli URL: Webhook bağlantısının kendisi tek kimlik bilgisidir; ona sahip olan herkes her aracı kullanabilir. Claude Code, localhost veya 127.0.0.1 dışındaki herhangi bir adreste (LAN IP'si veya ana bilgisayar adı dahil) Home Assistant oturum açma (ha_auth) için HTTPS gerektirir. Webhook URL'niz http:// ile başlıyorsa ve güvenilen bir LAN üzerindenseniz Secret URL'yi seçin. Home Assistant oturum açma istiyorsanız HTTPS webhook URL'si kullanın.",
           "bind_host": "Sunucunun kendi portuna doğrudan kimlerin bağlanabileceğini belirler. Yalnızca bu makine güvenli varsayılandır. Yerel ağ seçeneği, ağınızdaki diğer cihazların Yapılandır ekranında gösterilen gizli doğrudan erişim URL'si ile bağlanmasına izin verir.",
-          "admin_token": "Bir yönetici hesabının uzun ömürlü erişim belirteci. Kendi belirteciniz de çalışır: profilinizi açın (kenar çubuğunun altındaki adınız), Güvenlik sekmesini seçin ve Uzun ömürlü erişim belirteçleri altında Belirteç oluştur'a tıklayın. Sızması durumunda kendi belirteciniz ev ağınızın dışından da çalışır ve Home Assistant sunucu değişikliklerini sizin adınıza kaydeder. Daha güvenli yol: yalnızca HA-MCP için oluşturulmuş, Yalnızca yerel erişim açık bir hesap kullanmaktır (aşağıdaki alanlara bakın).",
-          "admin_username": "Yalnızca Ayarlar → Kişiler → Kişi ekle altında Oturum açmaya izin ver, Yalnızca yerel erişim ve Yönetici seçenekleri açık olarak HA-MCP için oluşturduğunuz hesap içindir. Buraya asla kendi kullanıcı adınızı girmeyin: kendi hesabınızı kullanmak için yukarıya belirtecini yapıştırın. HA-MCP bu hesabın belirtecini (HA-MCP Server adıyla) oluşturur ve parolayı saklamaz. Belirteç yalnızca yerel ağınızdan çalışır ve değişiklikler bu hesap altında kaydedilir.",
+          "admin_token": "Bir yönetici hesabının uzun ömürlü erişim belirteci. Kendi belirteciniz de çalışır: profilinizi açın (kenar çubuğunun altındaki adınız), Güvenlik sekmesini seçin ve Uzun ömürlü erişim anahtarları altında Jeton oluştur'a tıklayın. Sızması durumunda kendi belirteciniz ev ağınızın dışından da çalışır ve Home Assistant sunucu değişikliklerini sizin adınıza kaydeder. Daha güvenli yol: yalnızca HA-MCP için oluşturulmuş, Yalnızca yerel erişim açık bir hesap kullanmaktır (aşağıdaki alanlara bakın).",
+          "admin_username": "Yalnızca Ayarlar → Kişiler → Kişi ekle altında Girişe izin ver, Yalnızca yerel erişim ve Yönetici seçenekleri açık olarak HA-MCP için oluşturduğunuz hesap içindir. Buraya asla kendi kullanıcı adınızı girmeyin: kendi hesabınızı kullanmak için yukarıya belirtecini yapıştırın. HA-MCP bu hesabın belirtecini (HA-MCP Server adıyla) oluşturur ve parolayı saklamaz. Belirteç yalnızca yerel ağınızdan çalışır ve değişiklikler bu hesap altında kaydedilir.",
           "admin_password": "Belirteci oluşturmak için yalnızca bir kez kullanılır. Asla kendi parolanızı girmeyin."
         }
       }
@@ -36,7 +36,7 @@
       "already_configured": "Bu kayıt zaten yapılandırılmış.",
       "bundle_storage_unavailable": "HA-MCP, paketlenmiş dosyalarını açamadı ({detail}). Home Assistant'ın geçici depolama alanında ve yapılandırma dizinindeki `.cache/ha_mcp_tools` içinde yer açın veya yazma erişimini geri yükleyin, ardından Home Assistant'ı yeniden başlatın.",
       "bundle_unavailable": "HA-MCP, paketlenmiş dosyalarını yükleyemedi ({detail}). Marketplace'ten kurulu HA-MCP sürümünü yeniden indirin, ardından Home Assistant'ı yeniden başlatın.",
-      "unsupported_home_assistant": "Süreç içi HA-MCP Sunucusu Home Assistant {required} veya daha yeni bir sürüm gerektirir; bu kurulumda {installed} çalışıyor. Uygulama (eklenti) veya Docker konteyneri olarak çalışan harici bir ha-mcp sunucusuyla bu bileşenin HA-MCP Dosya ve YAML Araçları kaydını yine de kullanabilirsiniz."
+      "unsupported_home_assistant": "Süreç içi HA-MCP Sunucusu Home Assistant {required} veya daha yeni bir sürüm gerektirir; bu kurulumda {installed} çalışıyor. Uygulama (eklenti) veya Docker konteyneri olarak çalışan harici bir ha-mcp sunucusuyla bu bileşenin HA-MCP File & YAML Tools kaydını yine de kullanabilirsiniz."
     },
     "error": {
       "invalid_token": "Home Assistant bu belirteci tanımıyor. Belirtecin tamamını kopyalayın veya yeni bir belirteç oluşturun.",
@@ -117,8 +117,8 @@
           "enable_sidebar_panel": "Kenar çubuğunda HA-MCP ayar panelini gösterir (yalnızca yöneticiler). Kenar çubuğu girişini kaldırmak için kapatın; sunucu seçenekleri bu ekranda kalır.",
           "access_off_after_restart": "Sunucunun Erişim anahtarı normalde Home Assistant yeniden başlatıldığında son durumunu korur. Her yeniden başlatmadan sonra erişimin kapalı başlaması için bunu açın. Önce anahtarı etkinleştirin (varsayılan olarak devre dışıdır).",
           "oauth_redirect_allowlist": "Yalnızca kimlik doğrulama modu Gizli webhook URL'si iken kullanılır. Bir istemci OAuth ile giriş yaptığında HA-MCP oturumu yalnızca bu listedeki bir geri çağırma URL'sine döndürür. Her URL'yi istemcinin gönderdiği şekilde girin. http:// loopback geri çağırmaları (127.0.0.1, [::1] veya localhost) herhangi bir portta eşleşir. Yeniden başlatma olmadan uygulanır.",
-          "admin_token_replacement": "Mevcut erişimi korumak için boş bırakın; değiştirdiğinizde sunucu yeniden başlar. Bir yönetici hesabının uzun ömürlü erişim belirtecidir. Daha güvenli yol: yalnızca HA-MCP için oluşturulmuş, Yalnızca yerel erişim açık bir hesap kullanmaktır (aşağıdaki alanlara bakın).",
-          "admin_username": "Yalnızca Ayarlar → Kişiler → Kişi ekle altında Oturum açmaya izin ver, Yalnızca yerel erişim ve Yönetici seçenekleri açık olarak HA-MCP için oluşturduğunuz hesap içindir. Buraya asla kendi kullanıcı adınızı girmeyin; kendi hesabınız için yukarıya belirtecini yapıştırın. HA-MCP bu hesabın belirtecini (HA-MCP Server adıyla) oluşturur ve parolayı saklamaz.",
+          "admin_token_replacement": "Mevcut erişimi korumak için boş bırakın; değiştirdiğinizde sunucu yeniden başlar. Bir yönetici hesabının uzun ömürlü erişim belirteci. Kendi belirteciniz de çalışır: profilinizi açın (kenar çubuğunun altındaki adınız), Güvenlik sekmesini seçin ve Uzun ömürlü erişim anahtarları altında Jeton oluştur'a tıklayın. Sızması durumunda kendi belirteciniz ev ağınızın dışından da çalışır ve Home Assistant sunucu değişikliklerini sizin adınıza kaydeder. Daha güvenli yol: yalnızca HA-MCP için oluşturulmuş, Yalnızca yerel erişim açık bir hesap kullanmaktır (aşağıdaki alanlara bakın).",
+          "admin_username": "Yalnızca Ayarlar → Kişiler → Kişi ekle altında Girişe izin ver, Yalnızca yerel erişim ve Yönetici seçenekleri açık olarak HA-MCP için oluşturduğunuz hesap içindir. Buraya asla kendi kullanıcı adınızı girmeyin: kendi hesabınızı kullanmak için yukarıya belirtecini yapıştırın. HA-MCP bu hesabın belirtecini (HA-MCP Server adıyla) oluşturur ve parolayı saklamaz. Belirteç yalnızca yerel ağınızdan çalışır ve değişiklikler bu hesap altında kaydedilir.",
           "admin_password": "Belirteci oluşturmak için yalnızca bir kez kullanılır. Asla kendi parolanızı girmeyin.",
           "oauth_allow_any_callback": "Yalnızca kimlik doğrulama modu Gizli webhook URL'si iken kullanılır. Yukarıdaki liste yerine herhangi bir https:// veya 127.0.0.1, [::1], localhost üzerindeki http:// geri çağırmasını kabul eder. Bedeli: Home Assistant adresiniz hazırlanmış bir oturum açma bağlantısını herhangi bir web sitesine yönlendirebilir ve kimlik avı (phishing) için kötüye kullanılabilir. Yeniden başlatma olmadan uygulanır."
         }
@@ -236,17 +236,19 @@
   },
   "common": {
     "connect_direct_access": "Home Assistant makinesinden doğrudan erişim: {url}",
-    "connect_local_lan": "Yerel/LAN (Ağ erişimi \"Local network\" / Yerel ağ olduğunda): {url}",
+    "network_access_loopback": "Yalnızca bu makine (loopback)",
+    "network_access_lan": "Yerel ağ",
+    "connect_local_lan": "Yerel/LAN (Ağ erişimi \"{option}\" olduğunda): {url}",
     "connect_remote_url": "Uzaktan bağlantı URL'si: {url}",
     "connect_urls_label": "Bağlantı URL'leri:",
     "connect_urls_pending": "Sunucu başladıktan sonra bağlantı URL'leri burada görünür.",
     "connect_webhook_disabled": "Webhook üzerinden uzaktan erişim devre dışı (yalnızca yerel mod).",
     "oauth_creds_pending": "Sunucu başladıktan sonra Client ID ve Client Secret burada görünür.",
     "oauth_not_serving": "Eski OAuth bunları henüz sunmuyor; etkinleştirmek için istendiğinde Home Assistant'ı yeniden başlatın.",
-    "oauth_select_legacy_mode": "Modern OAuth desteklemeyen istemciler için kimlik ve gizli anahtar üretmek üzere modu Eski OAuth olarak değiştirin. \"Home Assistant ile oturum aç\" seçiliyken bağlanmakta sorun yaşıyorsanız, Eski OAuth denemeden önce bağlantıyı test etmek için \"Gizli webhook URL'si\" seçeneğine geçmenizi öneririz.",
+    "oauth_select_legacy_mode": "Modern OAuth desteklemeyen istemciler için kimlik ve gizli anahtar üretmek üzere modu Eski OAuth olarak değiştirin. \"{sign_in_mode}\" seçiliyken bağlanmakta sorun yaşıyorsanız, Eski OAuth denemeden önce bağlantıyı test etmek için \"{secret_url_mode}\" seçeneğine geçmenizi öneririz.",
     "panel_hint": "Araç yönetimi ve sunucu ayarları için [HA-MCP ayar panelini](/ha-mcp) açın.",
     "tools_module_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu",
-    "tools_module_not_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu değil — eklemek için bu entegrasyonun sayfasında \"Kayıt ekle\"ye basıp \"HA-MCP File & YAML Tools\" seçeneğini seçin",
+    "tools_module_not_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu değil — eklemek için bu entegrasyonun sayfasında \"Giriş ekle\"ye basıp \"HA-MCP Dosya ve YAML Araçları (isteğe bağlı)\" (HA-MCP File & YAML Tools) seçeneğini seçin",
     "tools_module_not_loaded": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu ancak yüklü değil — bu entegrasyonun sayfasında \"HA-MCP File & YAML Tools\" kaydını etkinleştirin veya yeniden yükleyin",
     "component_version_line": "Bileşen {component_version}"
   },

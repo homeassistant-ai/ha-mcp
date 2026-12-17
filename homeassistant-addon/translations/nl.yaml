@@ -55,19 +55,19 @@ configuration:
     description: Beveilig risicovolle tool-aanroepen (vergrendelings-/alarmbediening,
       automatiseringsschrijvingen, enz.) achter gebruikersgoedkeuring. Wanneer een
       beveiligde tool wordt aangeroepen, instrueert de agent de gebruiker om het tabblad
-      'Tool Security Policies' in de web-UI te openen en op 'Goedkeuren' te klikken
+      'Toolbeveiligingsbeleid' in de web-UI te openen en op 'Goedkeuren' te klikken
       voordat de aanroep doorgaat. Per-tool regels met optionele argumentcondities
-      worden geconfigureerd in het tabblad 'Tool Security Policies'. Standaard uitgeschakeld.
+      worden geconfigureerd in het tabblad 'Toolbeveiligingsbeleid'. Standaard uitgeschakeld.
       Vereist een herstart om van kracht te worden.
   enable_security_policy_tool:
     name: Laat AI-agenten het beveiligingsbeleid van tools bewerken
     description: 'Registreert de ha_manage_security_policy tool, waarmee verbonden
       AI-agenten het beveiligingsbeleid van tools kunnen lezen en herschrijven — inclusief
       het verwijderen van goedkeuringspoorten. Standaard uitgeschakeld. Onafhankelijk
-      van de optie ''Tool Security Policies'' hierboven: dit bepaalt wie de regels
+      van de optie ''Toolbeveiligingsbeleid'' hierboven: dit bepaalt wie de regels
       kan bewerken, niet of ze worden afgedwongen. De tool kan openstaande goedkeuringen
       niet zien of beslissen. Om een mens in de lus te houden, sluit de tool af voordat
-      je deze inschakelt: schakel "security gated" in voor ''Manage Security Policy''
+      je deze inschakelt: schakel "beveiligd" in voor ''Beveiligingsbeleid Beheren''
       op het tabblad ''Tools'' van de web-UI. Vereist herstart om van kracht te worden.'
   read_only_mode:
     name: Alleen-lezen modus
@@ -79,22 +79,22 @@ configuration:
       Vereist herstart om van kracht te worden.
   redact_secrets:
     name: Geheimen redigeren
-    description: 'Verbergt geheimen uit toolantwoorden voordat ze de AI-assistent
-      bereiken. Deze worden vervangen door een ingesteld/leeg-markering (zodat "is
-      deze inloggegevens geconfigureerd?" beantwoordbaar blijft): app-optie (add-on)
-      en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties,
-      de hieronder vermelde app-optienamen, webhook-ids en de encryptiesleutel van
-      de Home Assistant-reservekopie. Er worden geen andere geheimen gedetecteerd.
-      Integratieopties die geen geheimen zijn, kunnen ook worden vervangen, met een
-      waarschuwing in het antwoord, wanneer het formulier dat de wachtwoordvelden
-      markeert niet vooraf kan worden gelezen. Een op deze manier verborgen wachtwoord
-      of sleutel wordt ook verwijderd uit elk latere toolantwoord (waarden korter
-      dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten
-      niet-gerelateerde uitvoer zou beschadigen). Directe bestandsstoegangstools respecteren
-      Redact Secrets of entiteitzichtbaarheid mogelijk niet consistent, omdat ze worden
-      beschouwd als tools in ontsnappingsstijl. Een bestandslezing retourneert de
-      bestandsgrootte zoals opgeslagen, inclusief webhook-ids, minus de wachtwoorden
-      en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.'
+    description: 'Verbergt geheimen in toolresponsen voordat ze de AI-assistent bereiken.
+      Deze worden vervangen door een ingesteld/leeg-markering (zodat "is deze inloggegevens
+      geconfigureerd?" beantwoordbaar blijft): app-optie (add-on) en integratievelden
+      die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
+      vermelde app-optienamen, webhook-ids en de encryptiesleutel van de Home Assistant-back-up.
+      Er worden geen andere geheimen gedetecteerd. Integratieopties die geen geheimen
+      zijn, kunnen ook worden vervangen, met een waarschuwing in het antwoord, wanneer
+      het formulier dat de wachtwoordvelden markeert niet vooraf kan worden gelezen.
+      Een op deze manier verborgen wachtwoord of sleutel wordt ook verwijderd uit
+      elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen, omdat
+      het vervangen van kleine fragmenten niet-gerelateerde uitvoer zou beschadigen).
+      Tools voor directe bestandstoegang respecteren "Geheimen redigeren" of zichtbaarheid
+      van entiteiten mogelijk niet consistent, aangezien ze worden beschouwd als tools
+      in de stijl van een nooduitgang. Een gelezen bestand retourneert de bestands-tekst
+      zoals opgeslagen, inclusief webhook-ids, minus de wachtwoorden en sleutels die
+      de server al heeft verborgen. Standaard uitgeschakeld.'
   redact_app_option_keys:
     name: Extra app-optiesleutels om te verbergen
     description: Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden,
@@ -102,7 +102,7 @@ configuration:
       backup_password). Scheid namen met komma's of nieuwe regels. Een naam is van
       toepassing op elke app; schrijf app_slug:name om het te beperken tot één app.
       Het benoemen van een optiegroep dekt elke optie daarin. Alleen gebruikt wanneer
-      Verberg geheimen aan staat. Standaard leeg.
+      "Geheimen redigeren" aan staat. Standaard leeg.
   legacy_component_fallback:
     name: Terugvalmechanisme voor verouderde componenten
     description: Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools
@@ -166,7 +166,7 @@ configuration:
       via ha_manage_backup en de equivalente back-upservices en -commando's in ha_call_service.
       Dit uitschakelen blokkeert elke snapshotactie, inclusief het weergeven van een
       lijst. Het verwijderen van snapshots is alleen beschikbaar via ha_manage_backup
-      en vereist ook Sta het verwijderen van snapshots toe. Back-ups bewerken en de
+      en vereist ook "Momentopname verwijdering toestaan". Back-ups bewerken en de
       back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.
   backup_read_only:
     name: Beheer van back-ups alleen-lezen maken

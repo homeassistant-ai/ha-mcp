@@ -37,7 +37,7 @@ Any reachable HA instance works for `HOMEASSISTANT_URL` / `HOMEASSISTANT_TOKEN`.
 - `settings.html` — the page markup. `__HA_MCP_CSS__` and `__HA_MCP_JS__` are filled once at import. `__HA_MCP_THEME_PREFS__`, `__HA_MCP_I18N__`, `__HA_MCP_LANG__`, and `__HA_MCP_DIR__` are filled per request by `render_settings_html()`.
 - `settings_js/*.js` — the client script, split at top-level statement boundaries into numbered parts. `__init__.py` joins them in file-name order and injects the result into `<script>__HA_MCP_JS__</script>`. Not served as a separate asset. A new part needs a number that puts it where its code must run, because the parts share one script scope and run top to bottom.
 - `settings.css` — the stylesheet, injected into `<style>__HA_MCP_CSS__</style>`.
-- `i18n.py` and `locales/*.json` — auto-discovered translation catalogs. [`locales/README.md`](locales/README.md) owns the four-surface procedure, fallback rules, generated projections, CI gates, and the best-effort `tlh` exception.
+- `i18n.py` and `locales/*.json` — auto-discovered translation catalogs. [`locales/README.md`](locales/README.md) owns the procedure for a new language, the writing rules, references between messages, generated projections, CI gates, and the best-effort `tlh` exception.
 - Packaging declarations include locale files by pattern; keep those patterns intact, but a new catalog needs no separate packaging registration.
 
 ## Gotchas (read before editing)

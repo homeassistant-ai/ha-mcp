@@ -69,8 +69,8 @@ configuration:
       narzędzi powyżej: to kontroluje, kto może edytować zasady, a nie to, czy są
       one egzekwowane. Narzędzie nie może widzieć ani decydować o oczekujących zatwierdzeniach.
       Aby utrzymać człowieka w pętli, ustaw bramkę dla narzędzia przed jego włączeniem:
-      włącz „security gated” dla Manage Security Policy w zakładce Narzędzia interfejsu
-      webowego. Wymaga ponownego uruchomienia, aby zmiany weszły w życie.'
+      włącz „zabezpieczone” dla Zarządzaj polityką bezpieczeństwa w zakładce Narzędzia
+      interfejsu webowego. Wymaga ponownego uruchomienia, aby zmiany weszły w życie.'
   read_only_mode:
     name: Tryb tylko do odczytu
     description: Wyłącza wszystkie narzędzia zapisujące oraz usuwa możliwość wykonywania
@@ -82,22 +82,22 @@ configuration:
       zacząć obowiązywać.
   redact_secrets:
     name: Redaguj sekrety
-    description: 'Usuwa poufne dane z odpowiedzi narzędzi, zanim dotrą do asystenta
+    description: 'Usuwa dane poufne z odpowiedzi narzędzi, zanim dotrą one do asystentów
       AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu
-      na pytanie „czy ten poświadczenie jest skonfigurowane?” nadal można odpowiedzieć):
-      opcje dodatku (add-on) i pola integracji oznaczone jako hasła, klucze prywatne
-      w opcjach dodatku, wymienione poniżej nazwy opcji dodatku, identyfikator webhooka
-      oraz klucz szyfrowania kopii zapasowej Home Assistant. Żadne inne poufne dane
-      nie są wykrywane. Opcje integracji, które nie są poufnymi danymi, mogą być również
-      zastępowane (z ostrzeżeniem w odpowiedzi), gdy formularz oznaczający pola haseł
-      nie może zostać odczytany z góry. Hasło lub klucz usunięte w ten sposób są również
-      usuwane z każdej późniejszej odpowiedzi narzędzia (wartości krótsze niż 6 znaków
-      są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić niezwiązane
-      z nimi dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie
-      uwzględniać konsekwentnie funkcji usuwania poufnych danych ani widoczności encji,
-      ponieważ są uważane za narzędzia typu „awaryjnego”. Odczyt pliku zwraca tekst
-      pliku w stanie, w jakim jest przechowywany, w tym identyfikatory webhooków,
-      pomniejszony o hasła i klucze, które serwer już usunął. Domyślnie wyłączone.'
+      pytanie „czy ten poświadczenie jest skonfigurowane?” pozostaje aktualne): opcje
+      aplikacji (dodatku) i pola integracji oznaczone jako hasła, klucze prywatne
+      w opcjach aplikacji, wymienione poniżej nazwy opcji aplikacji, identyfikatory
+      webhooków oraz klucz szyfrowania kopii zapasowych Home Assistant. Żadne inne
+      dane poufne nie są wykrywane. Opcje integracji, które nie są poufnymi danymi,
+      mogą być również zastępowane (z ostrzeżeniem w odpowiedzi), gdy formularz oznaczający
+      pola haseł nie może zostać odczytany z góry. Hasło lub klucz ukryte w ten sposób
+      są również usuwane z każdej późniejszej odpowiedzi narzędzia (wartości krótsze
+      niż 6 znaków są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić
+      powiązane dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie
+      uwzględniać konsekwentnie ustawienia „Redaguj sekrety” lub widoczności encji,
+      ponieważ są uważane za narzędzia typu awaryjnego. Odczyt pliku zwraca jego treść
+      w zapisanej formie, uwzględniając identyfikatory webhooków, z pominięciem haseł
+      i kluczy, które serwer już ukrył. Domyślnie wyłączone.'
   redact_app_option_keys:
     name: Dodatkowe klucze opcji aplikacji do ukrycia
     description: Nazwy opcji aplikacji (dodatku) do ukrycia, tak jak pola haseł, dla
@@ -105,7 +105,7 @@ configuration:
       backup_password). Rozdziel nazwy przecinkami lub nowymi liniami. Nazwa dotyczy
       każdej aplikacji; wpisz app_slug:name, aby ograniczyć ją do jednej aplikacji.
       Podanie nazwy grupy opcji obejmuje każdą opcję w niej zawartą. Używane tylko
-      wtedy, gdy funkcja ukrywania sekretów jest włączona. Domyślnie puste.
+      wtedy, gdy opcja „Redaguj sekrety” jest włączona. Domyślnie puste.
   legacy_component_fallback:
     name: Awaryjne przejście na starszy komponent
     description: Użyj ograniczonych funkcji dostępnych bez ha_mcp_tools, jeśli brakuje
@@ -206,7 +206,7 @@ configuration:
   disabled_tools:
     name: Wyłączone narzędzia (oddzielone przecinkami)
     description: Narzędzia wymienione tutaj są wymuszone na wyłączone i zablokowane
-      w interfejsie użytkownika Ustawień (zakładka Tools) — nie można ich ponownie
+      w interfejsie użytkownika Ustawień (zakładka Narzędzia) — nie można ich ponownie
       włączyć bez wcześniejszego wyłączenia tej opcji. Niewielki zestaw obowiązkowych
       narzędzi (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup)
       nie może zostać wyłączony i działa nadal, nawet jeśli jest tutaj wymieniony.

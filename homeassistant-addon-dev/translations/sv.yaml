@@ -72,7 +72,7 @@ configuration:
       bort godkännandegrindar. Avstängt som standard. Oberoende av alternativet Verktygssäkerhetspolicyer
       ovan: detta styr vem som kan redigera reglerna, inte om de verkställs. Verktyget
       kan inte se eller besluta om väntande godkännanden. För att behålla en människa
-      i loopen, grinda verktyget innan du aktiverar det: slå på "säkerhetsgrindad"
+      i loopen, grinda verktyget innan du aktiverar det: slå på "säkerhetsspärrad"
       för Hantera säkerhetspolicy under fliken Verktyg i webbgränssnittet. Kräver
       omstart för att träda i kraft.'
   read_only_mode:
@@ -81,32 +81,32 @@ configuration:
       att göra några skrivningar eller destruktiva anrop. Blandade läs-/skrivverktyg
       – säkerhetskopior, appar (tillägg), energipreferenser, röstpipeliner och kodläge
       när det är aktiverat – förblir tillgängliga men med sina skrivåtgärder blockerade.
-      Samma reglage som på fliken Tools i webbgränssnittet. Av som standard. Kräver
+      Samma reglage som på fliken Verktyg i webbgränssnittet. Av som standard. Kräver
       omstart för att träda i kraft.
   redact_secrets:
     name: Redigera hemligheter
     description: 'Döljer hemligheter i verktygssvar innan de når AI-assistenten. Dessa
-      ersätts med en markör för satt/tom (så att "är denna inloggningsuppgift konfigurerad?"
-      kan besvaras): tilläggsalternativ och integrationsfält som markerats som lösenord,
+      ersätts med en markör för satt/tom (så att "är denna angiivelse konfigurerad?"
+      kan besvaras): tilläggsalternativ och integreringsfält markerade som lösenord,
       privata nycklar i tilläggsalternativ, de tilläggsalternativ som listas nedan,
       webhook-id:n och krypteringsnyckeln för Home Assistant-säkerhetskopior. Inga
       andra hemligheter upptäcks. Integrationsalternativ som inte är hemligheter kan
       också ersättas, med en varning i svaret, när formuläret som markerar lösenordsfälten
       inte kan läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt
       tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas
-      över, eftersom ersättning av små fragment skulle skada orelaterad utdata). Verktyg
-      för direkt filåtkomst kanske inte följer Redact Secrets eller enheters synlighet
-      konsekvent, eftersom de betraktas som verktyg av typen "flyktväg". En filinläsning
-      returnerar filtexten som den är lagrad, inklusive webhook-id:n, minus de lösenord
-      och nycklar som servern redan har döljt. Av som standard.'
+      över, eftersom ersättning av små fragment skulle förstöra orelaterad utdata).
+      Verktyg för direkt filåtkomst kanske inte följer "Redigera hemligheter" eller
+      entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen utväg.
+      En filavläsning returnerar filtext som den är lagrad, inklusive webhook-id:n,
+      minus de lösenord och nycklar som servern redan har döljt. Av som standard.'
   redact_app_option_keys:
     name: Extra appalternativnycklar att dölja
     description: Appalternativnamn (tillägg) att dölja som lösenordsfält, för appar
       vars schema lagrar en hemlighet som klartext (till exempel backup_password).
       Separera namn med kommatecken eller nya rader. Ett namn gäller för varje app;
       skriv app_slug:name för att begränsa det till en app. Att namnge en alternativgrupp
-      täcker varje alternativ i den. Används endast när Dölj hemligheter är aktiverat.
-      Tom som standard.
+      täcker varje alternativ i den. Används endast när "Redigera hemligheter" är
+      aktiverat. Tom som standard.
   legacy_component_fallback:
     name: Återgång till äldre komponent
     description: Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools
@@ -159,10 +159,10 @@ configuration:
       som saknar detta kräver en fullständig HA-omstart. Se docs/beta.md för kända
       begränsningar. Dedikerade verktyg (automatiseringar, skript, scener, hjälpare,
       mallssensorer) bör föredras när de finns tillgängliga. Verktyg för direkt filåtkomst
-      kanske inte hanterar döljning av hemligheter eller entiteters synlighet konsekvent,
-      eftersom de anses vara verktyg av typen "utväg". KRÄVER att huvudreglaget "Enable
-      beta features" ovan (och i webbgränssnittet) är aktiverat – annars ignoreras
-      denna underordnade flagga vid körning oavsett dess värde här.
+      kanske inte hanterar "Redigera hemligheter" eller entiteters synlighet konsekvent,
+      eftersom de anses vara verktyg av typen "utväg". KRÄVER att huvudreglaget "Aktivera
+      beta-funktioner (huvud)" ovan (och i webbgränssnittet) är aktiverat – annars
+      ignoreras denna underordnade flagga vid körning oavsett dess värde här.
   enable_yaml_edit_confirm:
     name: Kräv bekräftelse för YAML-redigeringar (diff-förhandsvisning)
     description: 'Underbrytare för YAML-konfigurationsredigering, PÅ som standard
@@ -177,22 +177,22 @@ configuration:
     description: Underreglage för YAML-konfigurationsredigering. När det är aktiverat
       accepterar ha_config_set_yaml yaml_path='automation' i paketfiler. När det är
       inaktiverat avvisas anropet. Verktyget för lagringsläge (ha_config_set_automation)
-      påverkas inte. Standard är AV; träder endast i kraft när "Enable YAML config
-      editing" ovan också är aktiverat.
+      påverkas inte. Standard är AV; träder endast i kraft när "Aktivera redigering
+      av YAML-konfiguration (beta)" ovan också är aktiverat.
   enable_yaml_packages_script:
     name: Tillåt skript i paketfiler
     description: Underreglage för YAML-konfigurationsredigering. När det är aktiverat
       accepterar ha_config_set_yaml yaml_path='script' i paketfiler. När det är inaktiverat
       avvisas anropet. Verktyget för lagringsläge (ha_config_set_script) påverkas
-      inte. Standard är AV; träder endast i kraft när "Enable YAML config editing"
-      ovan också är aktiverat.
+      inte. Standard är AV; träder endast i kraft när "Aktivera redigering av YAML-konfiguration
+      (beta)" ovan också är aktiverat.
   enable_yaml_packages_scene:
     name: Tillåt scen i paketfiler
     description: Underreglage för YAML-konfigurationsredigering. När det är aktiverat
       accepterar ha_config_set_yaml yaml_path='scene' i paketfiler. När det är inaktiverat
       avvisas anropet. Verktyget för lagringsläge (ha_config_set_scene) påverkas inte.
-      Standard är AV; träder endast i kraft när "Enable YAML config editing" ovan
-      också är aktiverat.
+      Standard är AV; träder endast i kraft när "Aktivera redigering av YAML-konfiguration
+      (beta)" ovan också är aktiverat.
   enable_lite_docstrings:
     name: Aktivera lätta verktygsdocstrings (beta)
     description: 'Betafunktion. Ersätter dokumentationssträngarna på 15 tunga ha-mcp-verktyg
@@ -208,24 +208,24 @@ configuration:
       vilket inte är garanterat (vissa modeller hoppar över det extra verktygsanropet
       och slutar med mindre vägledning än tidigare). Passar bäst med en klient som
       stöder MCP-resurser eller med enable_tool_search. Kräver omstart för att träda
-      i kraft. KRÄVER att huvudreglaget "Enable beta features" ovan (och i webbgränssnittet)
-      är aktiverat – annars ignoreras denna underordnade flagga vid körning oavsett
-      dess värde här.'
+      i kraft. KRÄVER att huvudreglaget "Aktivera beta-funktioner (huvud)" ovan (och
+      i webbgränssnittet) är aktiverat – annars ignoreras denna underordnade flagga
+      vid körning oavsett dess värde här.'
   enable_filesystem_tools:
     name: Aktivera filsystemverktyg (beta)
     description: 'Ställer in HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiverar direkt
       läs- och skrivåtkomst till filsystemet i Home Assistant. VARNING: Detta ger
       MCP-servern känslig direkt filåtkomst till ditt system. Aktivera endast om du
       litar på AI-assistenten med filåtgärder. Verktyg för direkt filåtkomst kanske
-      inte följer Redigera hemligheter eller entitetssynlighet konsekvent, eftersom
+      inte följer "Redigera hemligheter" eller entitetssynlighet konsekvent, eftersom
       de anses vara verktyg av typen utväg. Kräver omstart för att träda i kraft.
-      KRÄVER att huvudreglaget "Aktivera betafunktioner" ovan (och i webbgränssnittet)
+      KRÄVER att huvudreglaget "Aktivera beta-funktioner (huvud)" ovan (och i webbgränssnittet)
       är på — annars ignoreras denna underordnade flagga vid körning oavsett dess
       värde här.'
   enable_code_mode:
     name: Aktivera sandlåda för anpassade verktyg (beta)
-    description: 'Betafunktion: kräver att huvudreglaget "Aktivera betafunktioner"
-      är på och en omstart för att träda i kraft. Aktiverar verktyget ha_manage_custom_tool,
+    description: 'Betafunktion: kräver att huvudreglaget "Aktivera beta-funktioner
+      (huvud)" är på och en omstart för att träda i kraft. Aktiverar verktyget ha_manage_custom_tool,
       som låter AI-assistenter skapa, köra, spara och ta bort anpassade Python-verktyg
       när inget inbyggt verktyg kan hantera begäran. Koden körs i en begränsad, säker
       sandlåda utan egen åtkomst till filsystem eller nätverk. Själva verktygen har
@@ -250,7 +250,7 @@ configuration:
       via Supervisor; Docker-/Container-distributioner kör den som en sidecar och
       anger HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL. Inget tungt installeras om du inte
       aktiverar detta och installerar en motor. Kräver omstart för att träda i kraft.
-      KRÄVER att huvudreglaget "Aktivera betafunktioner" ovan (och i webbgränssnittet)
+      KRÄVER att huvudreglaget "Aktivera beta-funktioner (huvud)" ovan (och i webbgränssnittet)
       är på — annars ignoreras denna underordnade flagga vid körning oavsett dess
       värde här.'
   enable_auto_backup:

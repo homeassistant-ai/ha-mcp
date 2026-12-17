@@ -66,32 +66,34 @@ configuration:
       zabezpečení nástrojů“ výše: toto řídí, kdo může pravidla upravovat, nikoli zda
       jsou vynucována. Nástroj nemůže vidět ani rozhodovat o čekajících schváleních.
       Chcete-li zachovat lidskou kontrolu, zablokujte nástroj před jeho povolením:
-      zapněte „security gated“ pro „Manage Security Policy“ na kartě Nástroje ve webovém
-      uživatelském rozhraní. Vyžaduje restart, aby se projevilo.'
+      zapněte „zabezpečeno“ pro „Spravovat bezpečnostní politiku“ na kartě Nástroje
+      ve webovém uživatelském rozhraní. Vyžaduje restart, aby se projevilo.'
   read_only_mode:
     name: Režim pouze pro čtení
     description: Vypne všechny nástroje pro zápis a odstraní schopnost nástrojů provádět
       jakékoli zápisy nebo destruktivní volání. Smíšené nástroje pro čtení/zápis –
       zálohy, aplikace (doplňky), preference energie, hlasové pipelines a režim kódu,
       pokud je povolen – zůstávají k dispozici se zablokovanými operacemi zápisu.
-      Stejný přepínač jako na kartě Tools ve webovém rozhraní. Ve výchozím nastavení
+      Stejný přepínač jako na kartě Nástroje ve webovém rozhraní. Ve výchozím nastavení
       vypnuto. K projevům změn je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: 'Skrývá citlivé údaje z odpovědí nástrojů předtím, než dorazí k AI
-      asistentovi. Jsou nahrazeny značkou nastaveno/prázdno (aby zůstalo možné zodpovědět
-      otázku „je tento údaj konfigurován?“): možnosti doplňků a pole integrací označená
-      jako hesla, soukromé klíče v možnostech doplňků, názvy možností doplňků uvedené
-      níže, ID webhooků a šifrovací klíč zálohy Home Assistant. Žádné jiné tajné údaje
-      nejsou detekovány. Možnosti integrací, které nejsou tajné, mohou být také nahrazeny
-      (s varováním v odpovědi), pokud nelze předem přečíst formulář, který označuje
-      pole pro hesla. Heslo nebo klíč takto skrytý je rovněž odstraněn z každé pozdější
-      odpovědi nástroje (hodnoty kratší než 6 znaků jsou vynechány, protože nahrazování
-      malých fragmentů by poškodilo nesouvisející výstup. Nástroje pro přímý přístup
-      k souborům nemusí funkci skrytí tajných údajů nebo viditelnost entit dodržovat
-      důsledně, protože jsou považovány za nástroje typu únikové cesty. Čtení souboru
-      vrátí text souboru tak, jak je uložen, včetně ID webhooků, mínus hesla a klíče,
-      které server již skrýval. Ve výchozím nastavení vypnuto.'
+    description: 'Skrývá citlivé údaje (secrets) z odpovědí nástrojů předtím, než
+      se dostanou k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno
+      (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků
+      (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech
+      doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy
+      Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Možnosti integrací,
+      které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud
+      nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč
+      takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty
+      kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by
+      poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí
+      konzistentně dodržovat skrývání citlivých údajů ("Redigovat tajemství") ani
+      viditelnost entit, protože jsou považovány za nástroje typu únikového východu
+      (escape-hatch). Čtení souborů vrací text souboru v uloženém stavu, včetně ID
+      webhooků, mínus hesla a klíče, které již server skryl. Ve výchozím nastavení
+      vypnuto.'
   redact_app_option_keys:
     name: Další klíče možností aplikace k utajení
     description: Názvy možností aplikace (doplňku), které se mají utajit podobně jako
@@ -99,7 +101,7 @@ configuration:
       (například backup_password). Názvy oddělte čárkami nebo novými řádky. Název
       platí pro každou aplikaci; zápisem app_slug:name jej omezíte na jednu aplikaci.
       Pojmenování skupiny možností zahrnuje každou možnost v ní. Používá se pouze
-      tehdy, když je zapnuto Skrýt tajné údaje. Ve výchozím nastavení prázdné.
+      tehdy, když je zapnuto „Redigovat tajemství“. Ve výchozím nastavení prázdné.
   legacy_component_fallback:
     name: Záložní řešení pro starší komponentu
     description: Použijte omezené funkce dostupné bez ha_mcp_tools, pokud chybí požadovaná
@@ -161,7 +163,7 @@ configuration:
       ha_manage_backup a odpovídajících zálohovacích služeb a příkazů v ha_call_service.
       Vypnutím této možnosti zablokujete všechny akce se zálohami, včetně výpisu.
       Smazání zálohy je k dispozici pouze prostřednictvím ha_manage_backup a vyžaduje
-      také povolení smazání zálohy. Úpravy záloh a akce se zálohami, které uživatel
+      také „Povolit smazání snímků“. Úpravy záloh a akce se zálohami, které uživatel
       provádí v uživatelském rozhraní nastavení webu, zůstávají k dispozici.
   backup_read_only:
     name: Nastavit správu záloh jako jen pro čtení

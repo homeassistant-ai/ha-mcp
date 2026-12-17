@@ -25,7 +25,7 @@ configuration:
       semmit hozzáadni. Újraindítást igényel; a kliensek az újrakapcsolódáskor látják
       a változást.
   enable_tool_search:
-    name: Ezközkeresés engedélyezése
+    name: Eszközkeresés engedélyezése
     description: 'Cserélje le a teljes eszközkatalógust a keresésalapú felderítésre.
       Körülbelül 90%-kal csökkenti az üresjárati kontextust, körülbelül 5 ezer tokenre.
       ⚠️ NE engedélyezze ezt olyan kliensekben, amelyek saját beépített eszközkeresővel
@@ -46,7 +46,7 @@ configuration:
       újraindítása NEM frissíti a kliens gyorsítótárazott eszközlistáját; ez az itt
       megadott beállítások módosítása után lép érvénybe.'
   tool_search_max_results:
-    name: Ezközkeresési max. találatok
+    name: Eszközkeresési max. találatok
     description: 'A ha_search_tools hívásonként visszaadott rejtett eszközök maximális
       száma, ha az eszközkeresés engedélyezve van; az első számok közé sorolt rögzített
       eszköz ezen felül egy rövid, csak névvel rendelkező bejegyzésként kerül hozzáadásra.
@@ -56,10 +56,10 @@ configuration:
     name: Eszközbiztonsági házirendek engedélyezése (speciális)
     description: A kockázatos eszközhívások (zár-/riasztásvezérlés, automatizálás
       írása stb.) korlátozása felhasználói jóváhagyás mögé. Egy védett eszköz hívásakor
-      az ügynök felszólítja a felhasználót, hogy nyissa meg az Eszközbiztonsági házirendek
-      lapot a webes felületen, és kattintson a Jóváhagyás gombra, mielőtt a hívás
-      folytatódna. Az opcionális argumentumfeltételekkel rendelkező eszközönkénti
-      szabályok az Eszközbiztonsági házirendek lapon konfigurálhatók. Alapértelmezés
+      az ügynök felszólítja a felhasználót, hogy nyissa meg a(z) „Eszközbiztonsági
+      házirendek” lapot a webes felületen, és kattintson a Jóváhagyás gombra, mielőtt
+      a hívás folytatódna. Az opcionális argumentumfeltételekkel rendelkező eszközönkénti
+      szabályok a(z) „Eszközbiztonsági házirendek” lapon konfigurálhatók. Alapértelmezés
       szerint ki van kapcsolva. Az érvénybelépéshez újraindítás szükséges.
   enable_security_policy_tool:
     name: AI-ügynökök engedélyezése az eszközök biztonsági házirendjeinek szerkesztéséhez
@@ -70,16 +70,16 @@ configuration:
       ez azt szabályozza, hogy ki szerkesztheti a szabályokat, nem pedig azt, hogy
       azok érvényben vannak-e. Az eszköz nem láthatja és nem bírálhatja el a függőben
       lévő jóváhagyásokat. Annak érdekében, hogy az ember a folyamatban maradjon,
-      korlátozza az eszközt az engedélyezése előtt: kapcsolja be a "biztonsági korlátozás"
-      opciót a Manage Security Policy számára a webes felhasználói felület Eszközök
-      lapján. Az érvénybe lépéshez újraindítás szükséges.'
+      korlátozza az eszközt az engedélyezése előtt: kapcsolja be a "biztonsági korlátozással
+      ellátva" opciót a Biztonsági házirend kezelése számára a webes felhasználói
+      felület Eszközök lapján. Az érvénybe lépéshez újraindítás szükséges.'
   read_only_mode:
     name: Csak olvasható mód
     description: Az összes írási eszközt kikapcsolja, és eltávolítja az eszközök azon
       képességét, hogy bármilyen írási vagy romboló hívást végezzenek. A vegyes olvasási/írási
       eszközök – biztonsági mentések, alkalmazások (bővítmények), energiabeállítások,
       hangfolyamok és a kódmód, ha engedélyezve van – elérhetőek maradnak, de az írási
-      műveleteik blokkolva vannak. Ugyanaz a kapcsoló, mint a webes felület Ezközök
+      műveleteik blokkolva vannak. Ugyanaz a kapcsoló, mint a webes felület Eszközök
       lapján. Alapértelmezés szerint ki van kapcsolva. Az érvénybelépéshez újraindítás
       szükséges.
   redact_secrets:
@@ -88,19 +88,19 @@ configuration:
       elérnék az AI-asszisztenst. Ezeket egy beállítva/üres jelölő váltja fel (így
       a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad): az
       alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők,
-      az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállításnevek,
-      a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási kulcsa.
-      Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások
+      az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállítási
+      nevek, a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási
+      kulcsa. Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások
       is cserélhetők (a válaszban szereplő figyelmeztetéssel), ha a jelszómezőket
-      jelölő űrlap nem olvasható előre. Az így eltávolított jelszó vagy kulcs minden
-      későbbi eszközválaszból is törlésre kerül (a 6 karakternél rövidebb értékek
-      kihagyásra kerülnek, mivel az apró töredékek cseréje károsítaná a nem kapcsolódó
-      kimeneteket). A közvetlen fájleléréshez használt eszközök nem feltétlenül tartják
-      be következetesen a titkos adatok eltávolítását vagy az entitások láthatóságát,
-      mivel ezek „menekülőútvonal” jellegű eszközök. A fájlolvasás a tárolt formájában
-      adja vissza a fájl szövegét, beleértve a webhook azonosítókat is, leszámítva
-      a kiszolgáló által már elrejtett jelszavakat és kulcsokat. Alapértelmezés szerint
-      ki van kapcsolva.'
+      jelölő űrlap nem olvasható előre. Az így elrejtett jelszavak vagy kulcsok minden
+      későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél rövidebb
+      értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná
+      a nem kapcsolódó kimenetet). A közvetlen fájlelérési eszközök esetében előfordulhat,
+      hogy nem veszik figyelembe következetesen a „Titkok elrejtése” vagy az entitás
+      láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak.
+      A fájlolvasás a tárolt formájában adja vissza a fájl szövegét, beleértve a webhook
+      azonosítókat is, miközben levonja a szerver által már elrejtett jelszavakat
+      és kulcsokat. Alapértelmezés szerint ki van kapcsolva.'
   redact_app_option_keys:
     name: További elrejtendő alkalmazásbeállítási kulcsok
     description: Alkalmazásbővítmény (add-on) beállításnevek, amelyeket jelszómezőkként
@@ -108,8 +108,8 @@ configuration:
       titkokat (például backup_password). Vesszővel vagy új sorral válassza el a neveket.
       A név minden alkalmazásra érvényes; írja be az app_slug:name formátumot, ha
       egyetlen alkalmazásra szeretné korlátozni. Beállításcsoport megnevezése az abban
-      lévő összes beállításra kiterjed. Csak a Titkok elrejtése (Redact Secrets) bekapcsolt
-      állapotában használatos. Alapértelmezés szerint üres.
+      lévő összes beállításra kiterjed. Csak a Titkok elrejtése bekapcsolt állapotában
+      használatos. Alapértelmezés szerint üres.
   legacy_component_fallback:
     name: Örökölt komponens-visszaesés
     description: Használja a korlátozott funkciókat, amelyek az ha_mcp_tools nélkül
@@ -196,15 +196,15 @@ configuration:
     name: A ha_manage_backup engedélyezése a beállítások exportálásához és importálásához
     description: Lehetővé teszi a mesterséges intelligencia asszisztensek számára,
       hogy letöltsék a szerver beállításfájlját, és a ha_manage_backup segítségével
-      importáljanak egyet, ahogyan a Szerverbeállítások fül Exportálás és Importálás
+      importáljanak egyet, ahogyan a Kiszolgáló beállításai fül Exportálás és Importálás
       gombjai is teszik. Az importálás megőrzi a kizárólag emberi használatra szánt
-      beállításokat, és a biztonsági házirend, az entitások láthatósága vagy a Fájl-
-      és YAML-eszközök engedélyeinek módosításához szintén szükség van a Fejlesztői
-      eszközök biztonsági házirendjének hozzáférésére. Az importálás bekapcsolhatja
-      a fejlesztői módot, az eszközöket és a funkciókat, valamint kikapcsolhatja az
-      olyan védelmeket, mint a titkos adatok elrejtése, az SSL-ellenőrzés és az IPv6
-      engedélyezési lista (a fájl utasításai szerint), ezért ellenőrizze a beállításokat,
-      miután egy mesterséges intelligencia asszisztens importált egyet.
+      beállításokat, és a biztonsági házirend, az entitások láthatósága vagy a File
+      & YAML Tools engedélyeinek módosításához szintén szükség van a Fejlesztői eszközök
+      biztonsági házirendjének hozzáférésére. Az importálás bekapcsolhatja a fejlesztői
+      módot, az eszközöket és a funkciókat, valamint kikapcsolhatja az olyan védelmeket,
+      mint a titkos adatok elrejtése, az SSL-ellenőrzés és az IPv6 engedélyezési lista
+      (a fájl utasításai szerint), ezért ellenőrizze a beállításokat, miután egy mesterséges
+      intelligencia asszisztens importált egyet.
   enable_snapshot_delete:
     name: Pillanatkép törlésének engedélyezése
     description: Lehetővé teszi a ha_manage_backup számára a teljes Home Assistant
@@ -220,7 +220,7 @@ configuration:
   disabled_tools:
     name: Letiltott eszközök (vesszővel elválasztva)
     description: Az itt felsorolt eszközök kényszerítve ki vannak kapcsolva és zárolva
-      a webes beállítások felhasználói felületén (Ezközök lap) – ott nem engedélyezhetők
+      a webes beállítások felhasználói felületén (Eszközök lap) – ott nem engedélyezhetők
       újra anélkül, hogy először törölné ezt az opciót. A kötelező eszközök egy kis
       halmaza (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup)
       nem tiltható le, és továbbra is fut, még akkor is, ha itt szerepelnek. A ha_get_skill_guide

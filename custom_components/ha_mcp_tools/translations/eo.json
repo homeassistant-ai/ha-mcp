@@ -19,16 +19,16 @@
         "data": {
           "remote_access": "Fora aliro per Home Assistant",
           "bind_host": "Reta aliro",
-          "admin_token": "Administranta alirtono",
+          "admin_token": "Administranta alira ĵetono",
           "admin_username": "Aŭ: salutnomo de nur-loka konto kreita por HA-MCP",
           "admin_password": "La pasvorto de tiu konto"
         },
         "data_description": {
           "remote_access": "Permisas al MCP-klientoj konektiĝi per Home Assistant-retkokono, kiu funkcias ie ajn kie Home Assistant estas atingebla (inkluzive de Nabu Casa). Ensaluto de Home Assistant: klientoj kiel claude.ai ensalutas per Home Assistant-administranta konto. Legacy OAuth: Klienta ID kaj Sekreto por englui en klientojn kiuj bezonas ilin. Sekreta URL: la retkokona ligilo mem estas la sola akreditaĵo - iu ajn kiu havas ĝin povas uzi ĉiun ilon. Claude Code postulas HTTPS por Home Assistant-ensaluto (ha_auth) sur iu ajn adreso krom localhost aŭ 127.0.0.1, inkluzive de LAN-IP aŭ gastignomo. Se via retkokona URL komenciĝas per http:// kaj vi estas en fidinda LAN, elektu Sekretan URL. Se vi volas Home Assistant-ensaluton, uzu HTTPS-retkokonan URL.",
           "bind_host": "Kiu povas konektiĝi rekte al la propra pordo de la servilo. Nur ĉi tiu maŝino estas la sekura defaŭlto. Loka reto ebligas al aliaj aparatoj en via reto konektiĝi per la sekreta rekt-alira URL montrata sur la agorda ekrano.",
-          "admin_token": "Longdaŭra alirtono de administranta konto. Via propra funkcias: malfermu vian profilon (via nomo ĉe la sudo de la flanka panelo), elektu la langeton Sekureco, kaj sub Longdaŭraj alirtonoj elektu Krei tonon. Via propra tono ankaŭ funkcias de ekster via hejma reto se ĝi iam elfluas, kaj Home Assistant registras la ŝanĝojn de la servilo sub via nomo. Pli sekure: konto kreita nur por HA-MCP, kun nur Loka aliro ŝaltita (vidu la kampojn sube).",
-          "admin_username": "Nur por konto, kiun vi kreis nur por HA-MCP, sub Agordoj → Personoj → Aldoni personon kun Permesi ensaluton, Nur loka aliro kaj Administranto ŝaltitaj. Neniam enigu vian propran ensaluton ĉi tie: por uzi vian propran konton, aliflanke engluu ĝian tonon supre. HA-MCP kreas la tonon de ĉi tiu konto (nomitan HA-MCP Server), do neniu devas ensaluti kiel ĝi, kaj la pasvorto ne estas konservita. Ĝia tono funkcias nur de via loka reto, kie la servilo rulas, kaj Home Assistant registras la ŝanĝojn de la servilo sub ĉi tiu konto.",
-          "admin_password": "Uzata unue, por krei la tonon. Neniam via propra pasvorto."
+          "admin_token": "Longdaŭra alira ĵetono de administranta konto. Via propra funkcias: malfermu vian profilon (via nomo ĉe la sudo de la flanka panelo), elektu la langeton Security, kaj sub Long-lived access tokens elektu Create token. Via propra ĵetono ankaŭ funkcias de ekster via hejma reto se ĝi iam elfluas, kaj Home Assistant registras la ŝanĝojn de la servilo sub via nomo. Pli sekure: konto kreita nur por HA-MCP, kun Local access only ŝaltita (vidu la kampojn sube).",
+          "admin_username": "Nur por konto, kiun vi kreis nur por HA-MCP, sub Agordoj → People → Add person kun Allow login, Local access only kaj Administrator ŝaltitaj. Neniam enigu vian propran ensaluton ĉi tie: por uzi vian propran konton, aliflanke engluu ĝian ĵetonon supre. HA-MCP kreas la ĵetonon de ĉi tiu konto (nomitan HA-MCP Server), do neniu devas ensaluti kiel ĝi, kaj la pasvorto ne estas konservita. Ĝia ĵetono funkcias nur de via loka reto, kie la servilo rulas, kaj Home Assistant registras la ŝanĝojn de la servilo sub ĉi tiu konto.",
+          "admin_password": "Uzata unufoje, por krei la ĵetonon. Neniam via propra pasvorto."
         }
       }
     },
@@ -39,11 +39,11 @@
       "unsupported_home_assistant": "La enproceza HA-MCP Server postulas Home Assistant {required} aŭ pli novan, sed ĉi tiu instanco rulas {installed}. Vi ankoraŭ povas uzi la eniron HA-MCP File & YAML Tools de ĉi tiu kompenento kun ekstera ha-mcp servilo rulanta kiel apo (aldonaĵo) aŭ Docker-ujo."
     },
     "error": {
-      "invalid_token": "Home Assistant ne rekonas ĉi tiun tonon. Kopiu la tutan tonon, aŭ kreu novan.",
-      "token_not_long_lived": "Ĉi tio estas provizora ensaluta tono, kiu eksvalidiĝas. Anstataŭe kreu longdaŭran alirtonon.",
-      "token_not_admin": "Ĉi tiu tono apartenas al konto, kiu ne estas aktiva administranto.",
+      "invalid_token": "Home Assistant ne rekonas ĉi tiun ĵetonon. Kopiu la tutan ĵetonon, aŭ kreu novan.",
+      "token_not_long_lived": "Ĉi tio estas provizora ensaluta ĵetono, kiu eksvalidiĝas. Anstataŭe kreu longdaŭran aliran ĵetonon.",
+      "token_not_admin": "Ĉi tiu ĵetono apartenas al konto, kiu ne estas aktiva administranto.",
       "invalid_login": "Enigu la salutnomon kaj pasvorton de nur-loka administranta konto kreita por HA-MCP.",
-      "credentials_needed": "Enigu la salutnomon kaj pasvorton de administranta konto, aŭ engluu alirtonon."
+      "credentials_needed": "Enigu la salutnomon kaj pasvorton de administranta konto, aŭ engluu aliran ĵetonon."
     }
   },
   "options": {
@@ -52,11 +52,11 @@
       "invalid_webhook_id": "Webhook-identigiloj ne devas enhavi oblikvon (/).",
       "invalid_oauth_callback": "Ĉiu reagreso devas esti https:// URL, aŭ http:// URL ĉe 127.0.0.1, [::1] aŭ localhost, sen salutnomo, pasvorto aŭ #fragment, kaj maksimume 2048 signojn longa. Solvo: {invalid_callbacks}",
       "too_many_oauth_callbacks": "Listigu maksimume {max_callbacks} reagresojn.",
-      "invalid_token": "Home Assistant ne rekonas ĉi tiun tonon. Kopiu la tutan tonon, aŭ kreu novan.",
-      "token_not_long_lived": "Ĉi tio estas provizora ensaluta tono, kiu eksvalidiĝas. Anstataŭe kreu longdaŭran alirtonon.",
-      "token_not_admin": "Ĉi tiu tono apartenas al konto, kiu ne estas aktiva administranto.",
+      "invalid_token": "Home Assistant ne rekonas ĉi tiun ĵetonon. Kopiu la tutan ĵetonon, aŭ kreu novan.",
+      "token_not_long_lived": "Ĉi tio estas provizora ensaluta ĵetono, kiu eksvalidiĝas. Anstataŭe kreu longdaŭran aliran ĵetonon.",
+      "token_not_admin": "Ĉi tiu ĵetono apartenas al konto, kiu ne estas aktiva administranto.",
       "invalid_login": "Enigu la salutnomon kaj pasvorton de nur-loka administranta konto kreita por HA-MCP.",
-      "credentials_needed": "Enigu la salutnomon kaj pasvorton de administranta konto, aŭ engluu alirtonon."
+      "credentials_needed": "Enigu la salutnomon kaj pasvorton de administranta konto, aŭ engluu aliran ĵetonon."
     },
     "step": {
       "tools_info": {
@@ -93,7 +93,7 @@
           "enable_sidebar_panel": "Flankbreta agorda panelo",
           "access_off_after_restart": "Malŝalti aliron post rekomenco",
           "oauth_redirect_allowlist": "Permesitaj OAuth-retrekomencaj URL-oj",
-          "admin_token_replacement": "Anstataŭigi la administrantan alirtonon (laŭvola)",
+          "admin_token_replacement": "Anstataŭigi la administrantan aliran ĵetonon (laŭvola)",
           "admin_username": "Aŭ ŝalti al nur-loka konto kreita por HA-MCP: salutnomo (laŭvola)",
           "admin_password": "La pasvorto de tiu konto",
           "oauth_allow_any_callback": "Permesi iun ajn OAuth-redirektan URL-on (malŝaltas la supran liston)"
@@ -117,9 +117,9 @@
           "enable_sidebar_panel": "Montru la agordan panelon de HA-MCP en la flanka kolumno (nur por administrantoj). Malŝaltu por forigi la flankan eniron — servilaj opcioj restas disponeblaj sur ĉi tiu ekrano.",
           "access_off_after_restart": "La alira ŝaltilo de la servilo kutime konservas sian lastan staton trans Home Assistant rekomenco. Ŝaltu ĉi tion por havi aliron malŝaltita post ĉiu rekomenco; ĝi restas malŝaltita ĝis ĝi estas ŝaltita. Unue ebligu la ŝaltilon (ĝi estas malvalidigita defaŭlte): dum ĝi estas malvalidigita, nenio povas ree ŝalti aliron.",
           "oauth_redirect_allowlist": "Uzata nur dum la Aŭtentiga reĝimo estas la sekreta retmesaĝa ligilo (webhook URL). Kiam kliento ensalutas per OAuth, HA-MCP resendas la ensaluton nur al redirekta URL en ĉi tiu listo; ĉiu alia estas rifuzita per paĝo klariganta kiel aldoni ĝin. Enigu ĉiun redirekton ekzakte kiel la kliento sendas ĝin. http://-enbukla (loopback) redirekto (127.0.0.1, [::1] aŭ localhost) ankaŭ kongruas kun ajna pordo. Kliento kiu konektiĝas sen OAuth-ensaluto bezonas neniun eniron. Ekvalidas sen rekomenco.",
-          "admin_token_replacement": "Lasu malplena por konservi la nunan aliron; la servilo rekomencas kiam vi ŝaltas. Longdaŭra alirtono de administranta konto. Via propra funkcias: malfermu vian profilon (via nomo ĉe la sudo de la flanka panelo), elektu la langeton Sekureco, kaj sub Longdaŭraj alirtonoj elektu Krei tonon. Via propra tono ankaŭ funkcias de ekster via hejma reto se ĝi iam elfluas, kaj Home Assistant registras la ŝanĝojn de la servilo sub via nomo. Pli sekure: konto kreita nur por HA-MCP, kun nur Loka aliro ŝaltita (vidu la kampojn sube).",
-          "admin_username": "Nur por konto, kiun vi kreis nur por HA-MCP, sub Agordoj → Homoj → Aldoni personon kun Permesi ensaluton, Loka aliro nur kaj Administranto ŝaltitaj. Neniam enigu vian propran ensaluton ĉi tie: por uzi vian propran konton, algluu ties valortokenon supre anstataŭe. HA-MCP kreas la valortokenon de ĉi tiu konto (nomita HA-MCP Server), do neniu devas ensaluti kiel ĝi, kaj la pasvorto ne estas konservata. Ties valortokeno funkcias nur de via loka reto, kie la servilo rulas, kaj Home Assistant registras la ŝanĝojn de la servilo sub ĉi tiu konto.",
-          "admin_password": "Uzita unufoje, por krei la valortokenon. Neniam via propra pasvorto.",
+          "admin_token_replacement": "Lasu malplena por konservi la nunan aliron; la servilo rekomencas kiam vi ŝaltas. Longdaŭra alira ĵetono de administranta konto. Via propra funkcias: malfermu vian profilon (via nomo ĉe la sudo de la flanka panelo), elektu la langeton Security, kaj sub Long-lived access tokens elektu Create token. Via propra ĵetono ankaŭ funkcias de ekster via hejma reto se ĝi iam elfluas, kaj Home Assistant registras la ŝanĝojn de la servilo sub via nomo. Pli sekure: konto kreita nur por HA-MCP, kun Local access only ŝaltita (vidu la kampojn sube).",
+          "admin_username": "Nur por konto, kiun vi kreis nur por HA-MCP, sub Agordoj → People → Add person kun Allow login, Local access only kaj Administrator ŝaltitaj. Neniam enigu vian propran ensaluton ĉi tie: por uzi vian propran konton, aliflanke engluu ĝian ĵetonon supre. HA-MCP kreas la ĵetonon de ĉi tiu konto (nomitan HA-MCP Server), do neniu devas ensaluti kiel ĝi, kaj la pasvorto ne estas konservita. Ĝia ĵetono funkcias nur de via loka reto, kie la servilo rulas, kaj Home Assistant registras la ŝanĝojn de la servilo sub ĉi tiu konto.",
+          "admin_password": "Uzata unufoje, por krei la ĵetonon. Neniam via propra pasvorto.",
           "oauth_allow_any_callback": "Uzata nur dum la Aŭtentiga reĝimo estas la sekreta retmesaĝa ligilo (webhook URL). Akceptas OAuth-ensaluton al ajna https://-redirekto, aŭ http:// ĉe 127.0.0.1, [::1] aŭ localhost, anstataŭ nur la supre listigitaj, do vi neniam bezonas aldoni klienton. La prezo: via Home Assistant-adreso tiam plusendas prilaboritan ensalutligilon al ajna retejo kiun ĝi nomas, kiun fiŝkapta ligilo (phishing) povas uzi por aspekti kvazaŭ ĝi devenas de via Home Assistant. Ekvalidas sen rekomenco."
         }
       }
@@ -236,17 +236,19 @@
   },
   "common": {
     "connect_direct_access": "Rekta aliro el la maŝino de Home Assistant: {url}",
-    "connect_local_lan": "Loka/LAN (kiam Reto-aliro estas \"Local network\"): {url}",
+    "network_access_loopback": "Nur ĉi tiu maŝino (loopback)",
+    "network_access_lan": "Loka reto",
+    "connect_local_lan": "Loka/LAN (kiam Reta aliro estas \"{option}\"): {url}",
     "connect_remote_url": "Fora konekta URL: {url}",
     "connect_urls_label": "Konektaj URL(j):",
     "connect_urls_pending": "La konektaj URL-oj aperas ĉi tie kiam la servilo startis.",
     "connect_webhook_disabled": "Fora aliro per retkroĉo estas malŝaltita (nur-loka reĝimo).",
     "oauth_creds_pending": "La Klienta ID kaj Klienta Sekreto aperos ĉi tie post kiam la servilo startos.",
     "oauth_not_serving": "Legacy OAuth ankoraŭ ne liveras ilin — rekomencu Home Assistant, kiam ĝi petas vin pri tio, por aktivigi ilin.",
-    "oauth_select_legacy_mode": "Por klientoj kiuj ne subtenas modernan OAuth, ŝanĝu la reĝimon al hereda OAuth por generi ID-on kaj sekretan ŝlosilon. Se vi havas problemojn pri konektado kiam agordite al \"Sign in with Home Assistant\", tiam ni rekomendas ŝanĝi al \"Secret webhook URL\" por testi vian konekton unue antaŭ ol provi hereda OAuth.",
+    "oauth_select_legacy_mode": "Por klientoj kiuj ne subtenas modernan OAuth, ŝanĝu la reĝimon al hereda OAuth por generi ID-on kaj sekretan ŝlosilon. Se vi havas problemojn pri konektado kiam agordite al \"{sign_in_mode}\", tiam ni rekomendas ŝanĝi al \"{secret_url_mode}\" por testi vian konekton unue antaŭ ol provi hereda OAuth.",
     "panel_hint": "Malfermu la [agordan panelon de HA-MCP](/ha-mcp) por ilo-administrado kaj servilaj agordoj.",
     "tools_module_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Instalita",
-    "tools_module_not_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Ne instalita — premu \"Aldoni eniron\" sur la paĝo de ĉi tiu integriĝo kaj elektu \"HA-MCP File & YAML Tools\" por aldoni ĝin",
+    "tools_module_not_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Ne instalita — premu \"Add entry\" sur la paĝo de ĉi tiu integriĝo kaj elektu \"HA-MCP Dosieraj & YAML Iloj (laŭvola)\" (HA-MCP File & YAML Tools) por aldoni ĝin",
     "tools_module_not_loaded": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Instalita sed ne ŝargita — ebligu aŭ reŝarĝu la eniron \"HA-MCP File & YAML Tools\" sur la paĝo de ĉi tiu integriĝo",
     "component_version_line": "Komponento {component_version}"
   },

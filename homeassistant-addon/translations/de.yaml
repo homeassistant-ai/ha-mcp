@@ -69,8 +69,8 @@ configuration:
       wer die Regeln bearbeiten kann, nicht ob sie erzwungen werden. Das Tool kann
       ausstehende Genehmigungen nicht sehen oder entscheiden. Um einen Menschen in
       der Schleife zu halten, schütze das Tool, bevor du es aktivierst: Aktiviere
-      „security gated“ für „Manage Security Policy“ auf dem Tab „Tools“ der Web-UI.
-      Erfordert einen Neustart, um wirksam zu werden.'
+      „Sicherheitsfreigabe“ für „Sicherheitsrichtlinie verwalten“ auf dem Tab „Tools“
+      der Web-UI. Erfordert einen Neustart, um wirksam zu werden.'
   read_only_mode:
     name: Nur-Lese-Modus
     description: Schaltet alle Schreib-Tools aus und entzieht Tools die Fähigkeit,
@@ -81,23 +81,24 @@ configuration:
       einen Neustart, um wirksam zu werden.
   redact_secrets:
     name: Geheimnisse schwärzen
-    description: 'Entfernt Geheimnisse aus Tool-Antworten, bevor sie den KI-Assistenten
-      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (damit
-      "ist diese Zugangsdatum konfiguriert?" beantwortbar bleibt): App-(Add-on-)Optionen
+    description: 'Entfernt Geheimnisse aus Werkzeugantworten, bevor sie den KI-Assistenten
+      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (sodass
+      „Sind diese Zugangsdaten konfiguriert?“ beantwortbar bleibt): Add-on-Optionen
       und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
-      in App-Optionen, die unten aufgeführten App-Optionsnamen, Webhook-IDs und der
-      Verschlüsselungsschlüssel für Home-Assistant-Backups. Es werden keine anderen
-      Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse sind, können
-      ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn das Formular,
-      das die Passwortfelder markiert, nicht im Voraus gelesen werden kann. Ein auf
-      diese Weise zensiertes Passwort oder ein solcher Schlüssel wird auch aus jeder
-      späteren Tool-Antwort entfernt (Werte, die kürzer als 6 Zeichen sind, werden
-      übersprungen, da das Ersetzen winziger Fragmente unrelated output beschädigen
-      würde). Tools für den direkten Dateizugriff berücksichtigen die Geheimniszensierung
-      oder Entitätssichtbarkeit möglicherweise nicht konsistent, da sie als Notfall-Tools
-      (Escape-Hatch) gelten. Ein Dateilesevorgang gibt den Dateitext wie gespeichert
-      zurück, einschließlich Webhook-IDs, abzüglich der Passwörter und Schlüssel,
-      die der Server bereits zensiert hat. Standardmäßig deaktiviert.'
+      in Add-on-Optionen, die unten aufgeführten Namen von Add-on-Optionen, Webhook-IDs
+      und der Verschlüsselungsschlüssel für Home Assistant-Backups. Es werden keine
+      anderen Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse sind,
+      können ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn das
+      Formular, das die Passwortfelder markiert, nicht im Voraus gelesen werden kann.
+      Ein auf diese Weise anonymisiertes Passwort oder ein solcher Schlüssel wird
+      auch aus jeder späteren Werkzeugantwort entfernt (Werte, die kürzer als 6 Zeichen
+      sind, werden übersprungen, da das Ersetzen kleiner Fragmente andere Ausgaben
+      beschädigen würde). Werkzeuge für den direkten Dateizugriff berücksichtigen
+      möglicherweise „Geheimnisse schwärzen“ oder die Sichtbarkeit von Entitäten nicht
+      konsistent, da sie als Werkzeuge im Notfallstil gelten. Ein Dateilesevorgang
+      gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich der Webhook-IDs,
+      abzüglich der Passwörter und Schlüssel, die der Server bereits entfernt hat.
+      Standardmäßig deaktiviert.'
   redact_app_option_keys:
     name: Zusätzliche App-Optionsschlüssel zum Schwärzen
     description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,
@@ -168,7 +169,7 @@ configuration:
       über ha_manage_backup sowie die entsprechenden Backup-Dienste und Befehle in
       ha_call_service zu verwalten. Das Deaktivieren blockiert jede Schnappschuss-Aktion,
       einschließlich des Auflistens. Das Löschen von Schnappschüssen ist nur über
-      ha_manage_backup verfügbar und erfordert zudem „Schnappschuss-Löschung erlauben“.
+      ha_manage_backup verfügbar und erfordert zudem „Snapshot-Löschung erlauben“.
       Das Bearbeiten von Backups und die Backup-Aktionen, die eine Person in der Weboberfläche
       der Einstellungen vornimmt, bleiben verfügbar.
   backup_read_only:
@@ -184,8 +185,8 @@ configuration:
     name: Erlaube ha_manage_backup das Exportieren und Importieren von Einstellungen
     description: Erlaube KI-Assistenten, die Einstellungsdatei dieses Servers herunterzuladen
       und über ha_manage_backup zu importieren, so wie es die Schaltflächen Exportieren
-      und Importieren auf dem Tab Servereinstellungen tun. Ein Import behält die Einstellungen
-      bei, die nur für Menschen bestimmt sind, und das Ändern der Sicherheitsrichtlinie,
+      und Importieren auf dem Tab Server-Einstellungen tun. Ein Import behält die
+      Einstellungen bei, die nur für Menschen bestimmt sind, und das Ändern der Sicherheitsrichtlinie,
       der Entitätssichtbarkeit oder der Berechtigungen für File & YAML Tools erfordert
       zudem Zugriff auf die Entwicklerwerkzeuge für Sicherheitsrichtlinien. Ein Import
       kann auch den Entwicklermodus, Tools und Funktionen einschalten sowie Schutzmaßnahmen

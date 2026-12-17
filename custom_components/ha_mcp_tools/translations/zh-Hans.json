@@ -26,8 +26,8 @@
         "data_description": {
           "remote_access": "允许 MCP 客户端通过 Home Assistant webhook 连接，该功能适用于任何可访问 Home Assistant 的地方（包括 Nabu Casa）。Home Assistant 登录：诸如 claude.ai 等客户端使用 Home Assistant 管理员账户登录。旧版 OAuth：用于粘贴到需要它的客户端中的客户端 ID 和密钥。密钥 URL：webhook 链接本身就是唯一的凭据——任何拥有它的人都可以使用所有工具。对于 localhost 或 127.0.0.1 以外的任何地址（包括局域网 IP 或主机名），Claude Code 要求通过 HTTPS 进行 Home Assistant 登录 (ha_auth)。如果您的 webhook URL 以 http:// 开头且您处于受信任的局域网中，请选择“密钥 URL”。如果您希望使用 Home Assistant 登录，请使用 HTTPS webhook URL。",
           "bind_host": "谁可以直接连接到服务器自身的端口。仅此机器是安全的默认设置。本地网络允许您网络上的其他设备使用“配置”屏幕上显示的机密直接访问 URL 进行连接。",
-          "admin_token": "管理员账户的长期访问令牌。您自己的令牌也可以：打开您的个人资料（侧边栏底部的您的名字），选择“安全性”选项卡，并在“长期访问令牌”下选择“创建令牌”。如果您的令牌发生泄漏，它也可以从您的家庭网络之外工作，并且 Home Assistant 会以您的名义记录服务器的更改。更安全的方式是：创建一个专为 HA-MCP 制作的账户，并开启“仅本地访问”（参见下方的字段）。",
-          "admin_username": "仅适用于您专门为 HA-MCP 创建的账户，位于“设置”→“人员”→“添加人员”，并启用“允许登录”、“仅本地访问”和“管理员”。切勿在此处输入您自己的登录信息：若要使用您自己的账户，请在上方粘贴其令牌。HA-MCP 会创建此账户的令牌（名为 HA-MCP Server），因此无需以其身份登录，且密码不会被保存。其令牌仅在运行服务器的本地网络中有效，并且 Home Assistant 会以此账户名义记录服务器的更改。",
+          "admin_token": "管理员账户的长期访问令牌。您自己的令牌也可以：打开您的个人资料（侧边栏底部的您的名字），选择“安全”选项卡，并在“长期访问令牌”下选择“创建令牌”。如果您的令牌发生泄漏，它也可以从您的家庭网络之外工作，并且 Home Assistant 会以您的名义记录服务器的更改。更安全的方式是：创建一个专为 HA-MCP 制作的账户，并开启“仅限本地访问”（参见下方的字段）。",
+          "admin_username": "仅适用于您专门为 HA-MCP 创建的账户，位于“设置”→“人员”→“添加人员”，并启用“允许登录”、“仅限本地访问”和“管理员”。切勿在此处输入您自己的登录信息：若要使用您自己的账户，请在上方粘贴其令牌。HA-MCP 会创建此账户的令牌（名为 HA-MCP Server），因此无需以其身份登录，且密码不会被保存。其令牌仅在运行服务器的本地网络中有效，并且 Home Assistant 会以此账户名义记录服务器的更改。",
           "admin_password": "仅使用一次，用于创建令牌。切勿使用您自己的密码。"
         }
       }
@@ -117,8 +117,8 @@
           "enable_sidebar_panel": "在侧边栏中显示 HA-MCP 设置面板（仅管理员）。关闭则移除侧边栏条目——服务器选项仍可在此界面中使用。",
           "access_off_after_restart": "服务器的“Access”开关通常在 Home Assistant 重启后保持其最后的状态。启用此选项可在每次重启后使访问权限默认关闭；它将保持关闭状态，直到被手动开启。请先启用该开关（默认情况下它是禁用的）：在禁用状态下，任何操作都无法重新开启访问权限。",
           "oauth_redirect_allowlist": "仅在认证模式为“保密 Webhook URL”时使用。当客户端使用 OAuth 登录时，HA-MCP 仅将登录重定向回此列表中的回调 URL；任何其他 URL 都将被拒绝，并显示一个解释如何添加它的页面。请准确按照客户端发送的格式输入每个回调。http:// 环回回调（127.0.0.1、[::1] 或 localhost）也匹配任意端口。无需 OAuth 登录即可连接的客户端不需要条目。无需重启即可生效。",
-          "admin_token_replacement": "留空以保留当前访问权限；切换时服务器会重启。管理员账户的长期访问令牌。您自己的令牌也可以：打开您的个人资料（侧边栏底部的您的名字），选择“安全性”选项卡，并在“长期访问令牌”下选择“创建令牌”。如果您的令牌发生泄漏，它也可以从您的家庭网络之外工作，并且 Home Assistant 会以您的名义记录服务器的更改。更安全的方式是：创建一个专为 HA-MCP 制作的账户，并开启“仅本地访问”（参见下方的字段）。",
-          "admin_username": "仅用于您专门为 HA-MCP 创建的账户，可在 “设置” → “人员” → “添加人员” 中设置，并开启“允许登录”、“仅限本地访问”和“管理员”。切勿在此输入您自己的登录名：若要使用您自己的账户，请改为在上方粘贴其令牌。HA-MCP 会创建此账户的令牌（名为 HA-MCP Server），因此无需以该账户身份登录，且密码不会被保存。该令牌仅在服务器运行的本地网络中有效，并且 Home Assistant 会在此账户下记录服务器的更改。",
+          "admin_token_replacement": "留空以保留当前访问权限；切换时服务器会重启。管理员账户的长期访问令牌。您自己的令牌也可以：打开您的个人资料（侧边栏底部的您的名字），选择“安全”选项卡，并在“长期访问令牌”下选择“创建令牌”。如果您的令牌发生泄漏，它也可以从您的家庭网络之外工作，并且 Home Assistant 会以您的名义记录服务器的更改。更安全的方式是：创建一个专为 HA-MCP 制作的账户，并开启“仅限本地访问”（参见下方的字段）。",
+          "admin_username": "仅适用于您专门为 HA-MCP 创建的账户，位于“设置”→“人员”→“添加人员”，并启用“允许登录”、“仅限本地访问”和“管理员”。切勿在此处输入您自己的登录信息：若要使用您自己的账户，请在上方粘贴其令牌。HA-MCP 会创建此账户的令牌（名为 HA-MCP Server），因此无需以其身份登录，且密码不会被保存。其令牌仅在运行服务器的本地网络中有效，并且 Home Assistant 会以此账户名义记录服务器的更改。",
           "admin_password": "仅使用一次，用于创建令牌。切勿使用您自己的密码。",
           "oauth_allow_any_callback": "仅在认证模式为“保密 Webhook URL”时使用。接受任何 https:// 回调的 OAuth 登录，或者 127.0.0.1、[::1] 或 localhost 上的 http:// 登录，而不局限于上方的列表，因此您永远不需要手动添加客户端。代价是：您的 Home Assistant 地址随后会将精心构造的登录链接转发给它指定的任何网站，钓鱼链接可能会利用这一点伪装成来自您的 Home Assistant。无需重启即可生效。"
         }
@@ -236,17 +236,19 @@
   },
   "common": {
     "connect_direct_access": "从 Home Assistant 所在主机直接访问：{url}",
-    "connect_local_lan": "本地/局域网（当网络访问为“Local network”时）：{url}",
+    "network_access_loopback": "仅此机器（loopback）",
+    "network_access_lan": "本地网络",
+    "connect_local_lan": "本地/局域网（当网络访问为“{option}”时）：{url}",
     "connect_remote_url": "远程连接 URL：{url}",
     "connect_urls_label": "连接 URL：",
     "connect_urls_pending": "服务器启动后，连接 URL 将显示在此处。",
     "connect_webhook_disabled": "通过 Webhook 远程访问已关闭（仅本地模式）。",
     "oauth_creds_pending": "服务器启动后，Client ID 和 Client Secret 将显示在此处。",
     "oauth_not_serving": "旧版 OAuth 尚未启用这些凭据——请在 Home Assistant 提示时重启以激活它们。",
-    "oauth_select_legacy_mode": "对于不支持现代 OAuth 的客户端，请将模式更改为 legacy OAuth 以生成 ID 和密钥。如果在设置为“Sign in with Home Assistant”时连接遇到问题，建议先切换到“Secret webhook URL”测试连接，然后再尝试 legacy OAuth。",
+    "oauth_select_legacy_mode": "对于不支持现代 OAuth 的客户端，请将模式更改为 legacy OAuth 以生成 ID 和密钥。如果在设置为“{sign_in_mode}”时连接遇到问题，建议先切换到“{secret_url_mode}”测试连接，然后再尝试 legacy OAuth。",
     "panel_hint": "打开 [HA-MCP 设置面板](/ha-mcp) 以管理工具和服务器设置。",
     "tools_module_installed": "Beta/高级文件与 YAML 工具模块（可选）：已安装",
-    "tools_module_not_installed": "Beta/高级文件与 YAML 工具模块（可选）：未安装——请在此集成页面上点击“添加条目”并选择“HA-MCP File & YAML Tools”",
+    "tools_module_not_installed": "Beta/高级文件与 YAML 工具模块（可选）：未安装——请在此集成页面上点击“添加条目”并选择“HA-MCP 文件与 YAML 工具（可选）”（HA-MCP File & YAML Tools）",
     "tools_module_not_loaded": "Beta/高级文件与 YAML 工具模块（可选）：已安装但未加载——请在此集成页面上启用或重新加载“HA-MCP File & YAML Tools”条目",
     "component_version_line": "组件 {component_version}"
   },

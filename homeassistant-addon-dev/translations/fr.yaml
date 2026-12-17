@@ -81,8 +81,9 @@ configuration:
       peut modifier les règles, et non si elles sont appliquées. L''outil ne peut
       pas voir ou décider des approbations en attente. Pour garder un humain dans
       la boucle, soumettez l''outil à une approbation avant de l''activer : activez
-      « soumis à la sécurité » pour Gérer la politique de sécurité dans l''onglet
-      Outils de l''interface web. Nécessite un redémarrage pour prendre effet.'
+      « soumis au contrôle de sécurité » pour Gérer la politique de sécurité dans
+      l''onglet Outils de l''interface web. Nécessite un redémarrage pour prendre
+      effet.'
   read_only_mode:
     name: Mode lecture seule
     description: Désactive tous les outils d'écriture et supprime la capacité des
@@ -94,23 +95,23 @@ configuration:
   redact_secrets:
     name: Masquer les secrets
     description: 'Masque les secrets des réponses des outils avant qu''ils n''atteignent
-      l''assistant IA. Ils sont remplacés par un marqueur défini/vide (afin que «
-      cette information d''identification est-elle configurée ? » reste évaluable)
-      : les options d''app (add-on) et les champs d''intégration marqués comme mots
-      de passe, les clés privées dans les options d''app, les noms d''options d''app
-      listés ci-dessous, les identifiants de webhook et la clé de chiffrement des
-      sauvegardes Home Assistant. Aucun autre secret n''est détecté. Les options d''intégration
-      qui ne sont pas des secrets peuvent également être remplacées, avec un avertissement
-      dans la réponse, lorsque le formulaire marquant les champs de mot de passe ne
-      peut pas être lu à l''avance. Un mot de passe ou une clé ainsi masqué est également
-      supprimé de toutes les réponses d''outils ultérieures (les valeurs de moins
-      de 6 caractères sont ignorées, car le remplacement de minuscules fragments corromprait
-      des sorties non-concernées). Les outils d''accès direct aux fichiers peuvent
-      ne pas respecter systématiquement la fonctionnalité Redact Secrets ou la visibilité
-      des entité, car ils sont considérés comme des outils de type porte de secours.
-      Une lecture de fichier renvoie le texte du fichier tel qu''il est stocké, identifiants
-      de webhook compris, moins les mots de passe et les clés que le serveur a déjà
-      masqués. Désactivé par défaut.'
+      l''assistant IA. Ceux-ci sont remplacés par un marqueur défini/vide (afin que
+      « ce mot de passe est-il configuré ? » reste traitable) : les options d''app
+      (add-on) et les champs d''intégration marqués comme mots de passe, les clés
+      privées dans les options d''app, les noms d''options d''app listés ci-dessous,
+      les identifiants de webhook et la clé de chiffrement des sauvegardes Home Assistant.
+      Aucun autre secret n''est détecté. Les options d''intégration qui ne sont pas
+      des secrets peuvent également être remplacées, avec un avertissement dans la
+      réponse, lorsque le formulaire marquant les champs de mot de passe ne peut pas
+      être lu à l''avance. Un mot de passe ou une clé ainsi masqué est également supprimé
+      de toutes les réponses d''outils ultérieures (les valeurs de moins de 6 caractères
+      sont ignorées, car le remplacement de minuscules fragments corromprait des sorties
+      sans rapport). Les outils d''accès direct aux fichiers peuvent ne pas respecter
+      de manière cohérente le réglage "Masquer les secrets" ou la visibilité des entités,
+      car ils sont considérés comme des outils de type porte de secours. Une lecture
+      de fichier renvoie le texte du fichier tel qu''il est stocké, identifiants de
+      webhook compris, moins les mots de passe et les clés que le serveur a déjà masqués.
+      Désactivé par défaut.'
   redact_app_option_keys:
     name: Clés d'options d'application supplémentaires à masquer
     description: Noms d'options de l'application (add-on) à masquer comme les champs
@@ -177,11 +178,11 @@ configuration:
       pour connaître les limitations connues. Les outils dédiés (automations, scripts,
       scenes, helpers, template sensors) doivent être privilégiés lorsqu'ils sont
       disponibles. Les outils d'accès direct aux fichiers peuvent ne pas respecter
-      de manière cohérente la masquage des secrets ou la visibilité des entités, car
-      ils sont considérés comme des outils de secours. NÉCESSITE que l'interrupteur
-      principal "Enable beta features" ci-dessus (et dans l'interface web) soit activé
-      — sinon, ce sous-indicateur est ignoré à l'exécution quelle que soit sa valeur
-      ici.
+      de manière cohérente le réglage "Masquer les secrets" ou la visibilité des entités,
+      car ils sont considérés comme des outils de secours. NÉCESSITE que l'interrupteur
+      principal "Activer les fonctionnalités bêta (principal)" ci-dessus (et dans
+      l'interface web) soit activé — sinon, ce sous-indicateur est ignoré à l'exécution
+      quelle que soit sa valeur ici.
   enable_yaml_edit_confirm:
     name: Exiger une confirmation pour les modifications YAML (aperçu des différences)
     description: 'Sous-bouton de l''édition de configuration YAML, ACTIVÉ par défaut
@@ -197,21 +198,22 @@ configuration:
       activé, ha_config_set_yaml accepte yaml_path='automation' dans les fichiers
       de paquets. Lorsqu'il est désactivé, l'appel est rejeté. L'outil en mode stockage
       (ha_config_set_automation) n'est pas affecté. Désactivé par défaut ; ne prend
-      effet que lorsque "Enable YAML config editing" ci-dessus est également activé.
+      effet que lorsque "Activer l'édition de configuration YAML (bêta)" ci-dessus
+      est également activé.
   enable_yaml_packages_script:
     name: Autoriser les scripts dans les fichiers de paquets
     description: Sous-interrupteur de l'édition de configuration YAML. Lorsqu'il est
       activé, ha_config_set_yaml accepte yaml_path='script' dans les fichiers de paquets.
       Lorsqu'il est désactivé, l'appel est rejeté. L'outil en mode stockage (ha_config_set_script)
-      n'est pas affecté. Désactivé par défaut ; ne prend effet que lorsque "Enable
-      YAML config editing" ci-dessus est également activé.
+      n'est pas affecté. Désactivé par défaut ; ne prend effet que lorsque "Activer
+      l'édition de configuration YAML (bêta)" ci-dessus est également activé.
   enable_yaml_packages_scene:
     name: Autoriser les scènes dans les fichiers de paquets
     description: Sous-interrupteur de l'édition de configuration YAML. Lorsqu'il est
       activé, ha_config_set_yaml accepte yaml_path='scene' dans les fichiers de paquets.
       Lorsqu'il est désactivé, l'appel est rejeté. L'outil en mode stockage (ha_config_set_scene)
-      n'est pas affecté. Désactivé par défaut ; ne prend effet que lorsque "Enable
-      YAML config editing" ci-dessus est également activé.
+      n'est pas affecté. Désactivé par défaut ; ne prend effet que lorsque "Activer
+      l'édition de configuration YAML (bêta)" ci-dessus est également activé.
   enable_lite_docstrings:
     name: Activer les docstrings allégées des outils (bêta)
     description: 'Fonctionnalité bêta. Remplace les chaînes de documentation (docstrings)
@@ -229,9 +231,9 @@ configuration:
       l''appel d''outil supplémentaire et se retrouveront avec moins de conseils qu''auparavant).
       Idéalement associé à un client qui prend en charge les ressources MCP ou avec
       enable_tool_search. Nécessite un redémarrage pour prendre effet. NÉCESSITE que
-      le bouton principal « Enable beta features » ci-dessus (et dans l''interface
-      web) soit activé — sinon, ce sous-indicateur est ignoré à l''exécution, quelle
-      que soit sa valeur ici.'
+      le bouton principal « Activer les fonctionnalités bêta (principal) » ci-dessus
+      (et dans l''interface web) soit activé — sinon, ce sous-indicateur est ignoré
+      à l''exécution, quelle que soit sa valeur ici.'
   enable_filesystem_tools:
     name: Activer les outils de système de fichiers (bêta)
     description: 'Définit HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Active l''accès direct
@@ -239,18 +241,18 @@ configuration:
       AVERTISSEMENT : cela donne au serveur MCP un accès direct sensible aux fichiers
       de votre système. À n''activer que si vous faites confiance à l''assistant IA
       pour les opérations sur les fichiers. Les outils d''accès direct aux fichiers
-      peuvent ne pas respecter de manière cohérente le masquage des secrets ou la
-      visibilité des entités, car ils sont considérés comme des outils de type porte
-      de secours. Nécessite un redémarrage pour prendre effet. NÉCESSITE que le commutateur
-      principal « Activer les fonctionnalités bêta » ci-dessus (et dans l''interface
-      web) soit activé — sinon, ce sous-indicateur est ignoré à l''exécution quelle
-      que soit sa valeur ici.'
+      peuvent ne pas respecter de manière cohérente le réglage "Masquer les secrets"
+      ou la visibilité des entités, car ils sont considérés comme des outils de type
+      porte de secours. Nécessite un redémarrage pour prendre effet. NÉCESSITE que
+      le commutateur principal « Activer les fonctionnalités bêta (principal) » ci-dessus
+      (et dans l''interface web) soit activé — sinon, ce sous-indicateur est ignoré
+      à l''exécution quelle que soit sa valeur ici.'
   enable_code_mode:
     name: Activer le bac à sable d'outils personnalisés (bêta)
     description: 'Fonctionnalité bêta : nécessite l''activation de l''interrupteur
-      principal "Activer les fonctionnalités bêta" et un redémarrage pour prendre
-      effet. Active l''outil ha_manage_custom_tool, qui permet aux assistants IA de
-      créer, d''exécuter, d''enregistrer et de supprimer des outils Python personnalisés
+      principal "Activer les fonctionnalités bêta (principal)" et un redémarrage pour
+      prendre effet. Active l''outil ha_manage_custom_tool, qui permet aux assistants
+      IA de créer, d''exécuter, d''enregistrer et de supprimer des outils Python personnalisés
       lorsqu''aucun outil intégré ne peut traiter la demande. Le code s''exécute dans
       un bac à sable sécurisé et limité, sans accès direct au système de fichiers
       ou au réseau. Les outils eux-mêmes disposent du même accès que HA-MCP à l''API
@@ -278,9 +280,9 @@ configuration:
       Docker/Container l''exécutent en tant que sidecar et définissent HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL.
       Aucun composant lourd n''est installé à moins d''activer cette option et d''installer
       un moteur. Nécessite un redémarrage pour prendre effet. NÉCESSITE que l''interrupteur
-      principal « Activer les fonctionnalités bêta » ci-dessus (et dans l''interface
-      web) soit activé — sinon, ce sous-drapeau est ignoré à l''exécution quelle que
-      soit sa valeur ici.'
+      principal « Activer les fonctionnalités bêta (principal) » ci-dessus (et dans
+      l''interface web) soit activé — sinon, ce sous-drapeau est ignoré à l''exécution
+      quelle que soit sa valeur ici.'
   enable_auto_backup:
     name: Sauvegardes automatiques des modifications
     description: Enregistre un instantané d'une entité avant que chaque appel d'outil
@@ -303,8 +305,8 @@ configuration:
       Assistant via ha_manage_backup et les services et commandes de sauvegarde équivalents
       dans ha_call_service. Désactiver cette option bloque toutes les actions d'instantané,
       y compris le listage. La suppression d'instantanés n'est disponible que via
-      ha_manage_backup et nécessite également l'autorisation de suppression d'instantanés.
-      La modification des sauvegardes et les actions de sauvegarde effectuées par
+      ha_manage_backup et nécessite également « Autoriser la suppression d'instantanés
+      ». La modification des sauvegardes et les actions de sauvegarde effectuées par
       une personne dans l'interface des paramètres web restent disponibles.
   backup_read_only:
     name: Rendre la gestion des sauvegardes en lecture seule
@@ -322,12 +324,12 @@ configuration:
       de ce serveur et d'en importer un via ha_manage_backup, comme le font les boutons
       Exporter et Importer de l'onglet Paramètres du serveur. Une importation conserve
       les paramètres réservés aux humains, et la modification de la politique de sécurité,
-      de la visibilité des entités ou des autorisations des outils de fichiers et
-      YAML nécessite également un accès à la politique de sécurité des outils de développement.
-      Une importation peut également activer le mode développeur, les outils et les
-      fonctionnalités, et désactiver des protections telles que le masquage des secrets,
-      la vérification SSL et la liste blanche IPv6, tel qu'indiqué dans le fichier.
-      Vérifiez donc vos paramètres après qu'un assistant IA en a importé un.
+      de la visibilité des entités ou des autorisations de File & YAML Tools nécessite
+      également un accès à la politique de sécurité des outils de développement. Une
+      importation peut également activer le mode développeur, les outils et les fonctionnalités,
+      et désactiver des protections telles que le masquage des secrets, la vérification
+      SSL et la liste blanche IPv6, tel qu'indiqué dans le fichier. Vérifiez donc
+      vos paramètres après qu'un assistant IA en a importé un.
   enable_snapshot_delete:
     name: Autoriser la suppression d'instantanés
     description: Permet à ha_manage_backup de supprimer des instantanés complets de

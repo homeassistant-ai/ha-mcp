@@ -21,6 +21,7 @@ from homeassistant.helpers import translation
 
 from custom_components.ha_mcp_tools import embedded_setup
 from custom_components.ha_mcp_tools.const import (
+    BIND_HOST_ALL,
     BIND_HOST_LOOPBACK,
     DATA_OAUTH_CLIENT_ID,
     DATA_OAUTH_CLIENT_SECRET,
@@ -28,6 +29,7 @@ from custom_components.ha_mcp_tools.const import (
     DATA_SECRET_PATH,
     DATA_WEBHOOK_ID,
     DOMAIN,
+    ENTRY_TYPE_SERVER,
     OPT_BIND_HOST,
     OPT_ENABLE_WEBHOOK,
     OPT_WEBHOOK_AUTH,
@@ -36,12 +38,16 @@ from custom_components.ha_mcp_tools.const import (
 
 from ._config_flow_core import (
     GERMAN_COMMON,
+    GERMAN_SIGN_IN_MODES,
     MANIFEST_VERSION,
     STRINGS_COMMON,
+    STRINGS_SIGN_IN_MODES,
     WEBHOOK_ID,
     add_tools_entry,
     open_options_form,
     placeholders,
+    schema_validators,
+    start_entry_type_flow,
 )
 
 PREFIX = f"component.{DOMAIN}.common."
@@ -286,7 +292,42 @@ async def test_connect_and_oauth_prose_follow_the_catalog(
     prefix = GERMAN_COMMON["connect_remote_url"].split("{url}")[0]
     assert shown["connect_url"].startswith(prefix)
     assert f"/api/webhook/{WEBHOOK_ID}" in shown["connect_url"]
-    assert shown["oauth_creds"] == GERMAN_COMMON["oauth_select_legacy_mode"]
+    assert shown["oauth_creds"] == GERMAN_COMMON["oauth_select_legacy_mode"].format(
+        **GERMAN_SIGN_IN_MODES
+    )
+
+
+GERMAN_NETWORK_ACCESS = [
+    {"value": BIND_HOST_LOOPBACK, "label": GERMAN_COMMON["network_access_loopback"]},
+    {"value": BIND_HOST_ALL, "label": GERMAN_COMMON["network_access_lan"]},
+]
+
+
+async def test_the_setup_form_shows_network_access_in_the_system_language(
+    hass: HomeAssistant,
+) -> None:
+    hass.config.language = "de"
+
+    form = await start_entry_type_flow(hass, ENTRY_TYPE_SERVER)
+
+    options = schema_validators(form)[OPT_BIND_HOST].config["options"]
+    assert options == GERMAN_NETWORK_ACCESS
+
+
+async def test_network_access_shows_the_options_the_connect_hint_names(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hint tells the reader which option to pick, so both show one name."""
+    monkeypatch.setattr(embedded_setup, "build_connect_urls", lambda *a, **k: [])
+    hass.config.language = "de"
+
+    form = await open_options_form(hass, data=WITH_SECRET)
+
+    options = schema_validators(form)[OPT_BIND_HOST].config["options"]
+    assert options == GERMAN_NETWORK_ACCESS
+    assert (
+        f"„{GERMAN_COMMON['network_access_lan']}“" in placeholders(form)["connect_url"]
+    )
 
 
 class Scenario(NamedTuple):
@@ -310,6 +351,8 @@ SCENARIOS = [
             "tools_module_not_installed",
             "connect_urls_label",
             "oauth_select_legacy_mode",
+            "network_access_loopback",
+            "network_access_lan",
         ),
         WITH_SECRET,
         {},
@@ -381,7 +424,13 @@ async def test_failed_lookup_shows_the_strings_json_english(
 
     form = await open_options_form(hass, data=scenario.data, options=scenario.options)
 
-    shown = "\n".join(placeholders(form).values())
+    options = schema_validators(form)[OPT_BIND_HOST].config["options"]
+    labels = [option["label"] for option in options]
+    shown = "\n".join([*placeholders(form).values(), *labels])
+    names = {**STRINGS_SIGN_IN_MODES, "option": STRINGS_COMMON["network_access_lan"]}
     for key in scenario.keys:
-        pattern = re.sub(r"\\\{\w+\\\}", ".+", re.escape(STRINGS_COMMON[key]))
+        english = STRINGS_COMMON[key]
+        for name, label in names.items():
+            english = english.replace(f"{{{name}}}", label)
+        pattern = re.sub(r"\\\{\w+\\\}", ".+", re.escape(english))
         assert re.search(pattern, shown, re.DOTALL), f"{key} is not shown:\n{shown}"

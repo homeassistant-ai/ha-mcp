@@ -161,7 +161,7 @@
 
   /* ── SKIP LINK ───────────────────────────────────────────────────────── */
   .skip-link {
-    position: absolute; left: 8px; top: -56px; z-index: 200;
+    position: absolute; inset-inline-start: 8px; top: -56px; z-index: 200;
     padding: 8px 16px; border-radius: 4px; font-size: 0.875rem; font-weight: 500;
     background: var(--surface); color: var(--text); border: 1px solid var(--border);
     transition: top 0.15s;
@@ -237,12 +237,12 @@
      left the copy cramped around the inline <code>/<strong> bits). */
   .readonly-notice, .pin-notice, .restart-notice {
     position: relative;
-    padding: 10px 16px 10px 48px;
+    padding: 10px 16px; padding-inline-start: 48px;
     border: 0; border-radius: 8px;
     font-size: 0.875rem; line-height: 1.5; color: var(--text);
   }
   .readonly-notice::before, .pin-notice::before, .restart-notice::before {
-    content: ""; position: absolute; left: 14px; top: 11px;
+    content: ""; position: absolute; inset-inline-start: 14px; top: 11px;
     width: 22px; height: 22px;
     -webkit-mask: no-repeat center / contain; mask: no-repeat center / contain;
   }
@@ -354,11 +354,23 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 
+  /* ── RIGHT TO LEFT ───────────────────────────────────────────────────── */
+  /* The layout mirrors through logical properties; these are the rest. */
+  /* A path or entity ID keeps its own order: "/config", not "config/". */
+  code { direction: ltr; unicode-bidi: isolate; }
+  input[type="text"], textarea { unicode-bidi: plaintext; }
+  [dir="rtl"] .group-chevron:not(.open) { transform: rotate(180deg); }
+  [dir="rtl"] input:checked + .slider::before {
+    transform: translateX(calc(-1 * (var(--switch-w) - var(--switch-thumb) - 6px)));
+  }
+  /* Spacing tears the joined letters of Arabic script apart. */
+  [dir="rtl"] .group-name, [dir="rtl"] .adv-section-title { letter-spacing: 0; }
+
   /* ── BADGES ──────────────────────────────────────────────────────────── */
   .badge {
     display: inline-block; font-size: 0.7rem;
     padding: 1px 6px; border-radius: 4px;
-    margin-left: 6px; font-weight: 500;
+    margin-inline-start: 6px; font-weight: 500;
   }
   .badge.readonly  { background: var(--badge-readonly-bg);     color: var(--badge-readonly-text); }
   .badge.write     { background: var(--badge-write-bg);        color: var(--badge-write-text); }
@@ -393,7 +405,7 @@
     /* 2px inset, not 3px: the ::before is measured from the track's padding
        edge (inside its 1px border), so on a 24px track an 18px thumb centers
        at (24 - 2*1border - 18)/2 = 2px. 3px would sit 1px high. */
-    left: 2px; top: 2px;
+    inset-inline-start: 2px; top: 2px;
     background: var(--switch-thumb-off); border-radius: 50%;
     transition: transform 0.2s, background 0.2s;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -539,17 +551,17 @@
      redacted app option keys under redact_secrets). */
   .feature-row.beta-sub,
   .feature-row.mandatory-bps-sub,
-  .feature-row.redact-sub { padding-left: 32px; }
+  .feature-row.redact-sub { padding-inline-start: 32px; }
   .feature-row.beta-sub::before,
   .feature-row.mandatory-bps-sub::before,
-  .feature-row.redact-sub::before { left: 12px; }
+  .feature-row.redact-sub::before { inset-inline-start: 12px; }
 
   /* Depth 2 — nested under a beta-sub parent (yaml packages under
      enable_yaml_config_editing; code-mode numerics under enable_code_mode). */
   .feature-row.codemode-sub,
-  .feature-row.yaml-packages-sub { padding-left: 56px; }
+  .feature-row.yaml-packages-sub { padding-inline-start: 56px; }
   .feature-row.codemode-sub::before,
-  .feature-row.yaml-packages-sub::before { left: 36px; }
+  .feature-row.yaml-packages-sub::before { inset-inline-start: 36px; }
 
   .list-editor { flex-direction: column; align-items: stretch; }
   .list-editor .feature-control { width: 100%; flex-direction: column; align-items: stretch; }
@@ -575,8 +587,8 @@
     padding-top: 16px; border-top: 1px solid rgba(255, 179, 71, 0.3);
   }
   .adv-save-note {
-    background: var(--save-note-bg); border-left: 3px solid var(--warning);
-    border-radius: 0 4px 4px 0; padding: 10px 14px; margin: 12px 0;
+    background: var(--save-note-bg); border-inline-start: 3px solid var(--warning);
+    border-start-end-radius: 4px; border-end-end-radius: 4px; padding: 10px 14px; margin: 12px 0;
     color: var(--text); font-size: 0.875rem; line-height: 1.5;
   }
   .adv-save-note strong { color: var(--warning); }
@@ -686,7 +698,7 @@
     background: var(--field-locked-bg); color: var(--field-locked-text);
     font-size: 0.75rem; padding: 2px 8px; border-radius: 12px;
   }
-  .backup-field-help { font-size: 0.75rem; color: var(--text-secondary); flex-basis: 100%; margin-left: 200px; }
+  .backup-field-help { font-size: 0.75rem; color: var(--text-secondary); flex-basis: 100%; margin-inline-start: 200px; }
   .backup-config-actions {
     display: flex; align-items: center; gap: 12px;
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
@@ -774,12 +786,12 @@
   /* ha-alert warning look, sized to sit inside a condition row. */
   .policy-condition-warning {
     position: relative; flex-basis: 100%;
-    padding: 4px 10px 4px 32px; border-radius: 6px;
+    padding: 4px 10px; padding-inline-start: 32px; border-radius: 6px;
     font-size: 0.78rem; line-height: 1.4; color: var(--text);
     background: color-mix(in srgb, var(--warning) 14%, transparent);
   }
   .policy-condition-warning::before {
-    content: ""; position: absolute; left: 8px; top: 5px; width: 16px; height: 16px;
+    content: ""; position: absolute; inset-inline-start: 8px; top: 5px; width: 16px; height: 16px;
     background-color: var(--warning);
     -webkit-mask: var(--icon-warning) no-repeat center / contain;
     mask: var(--icon-warning) no-repeat center / contain;
@@ -804,14 +816,14 @@
   }
   .policy-predicate-form input.policy-predicate-path-custom { min-width: 200px; }
   .policy-predicate-form input.policy-predicate-value { min-width: 220px; font-family: 'Roboto Mono', 'Courier New', monospace; }
-  .policy-predicate-form .policy-form-hint { font-size: 0.75rem; color: var(--text-secondary); padding-left: 96px; margin-top: -4px; }
+  .policy-predicate-form .policy-form-hint { font-size: 0.75rem; color: var(--text-secondary); padding-inline-start: 96px; margin-top: -4px; }
   .policy-predicate-form-error { color: var(--danger); font-size: 0.78rem; width: 100%; margin-top: 4px; }
   .policy-rule-lifetime { margin: 10px 0; font-size: 0.875rem; color: var(--text-secondary); }
   .policy-rule-lifetime input {
     width: 64px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--border);
     border-radius: 4px; color: var(--text); font-size: 0.875rem; font-family: inherit; margin: 0 6px;
   }
-  .policy-save-status { margin-left: 10px; font-size: 0.8rem; color: var(--text-secondary); }
+  .policy-save-status { margin-inline-start: 10px; font-size: 0.8rem; color: var(--text-secondary); }
 
   /* ── ACCESSIBILITY TAB ───────────────────────────────────────────────── */
   .a11y-section {
@@ -1021,10 +1033,10 @@
     .backup-row { flex-direction: column; align-items: stretch; }
     .backup-row-actions { flex-wrap: wrap; }
     .backup-field-label { min-width: 0; }
-    .backup-field-help { margin-left: 0; }
+    .backup-field-help { margin-inline-start: 0; }
 
     /* Policy predicate form: the desktop hint indent has no room here. */
-    .policy-predicate-form .policy-form-hint { padding-left: 0; }
+    .policy-predicate-form .policy-form-hint { padding-inline-start: 0; }
 
     /* Modal fills the small viewport instead of floating in a sliver. */
     .modal { max-height: 94vh; }

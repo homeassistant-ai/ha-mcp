@@ -54,10 +54,10 @@ configuration:
     name: Ebligi Ilo-Sekurecajn Politikojn (altnivela)
     description: Gardu alt-riskajn ilo-vokojn (seruro/alarmo-kontrolo, aŭtomatigo-skriboj,
       ktp.) malantaŭ uzant-aprobo. Kiam gardita ilo estas vokita, la agento diras
-      al la uzanto malfermi la langeton Ilo-Sekurecaj Politikoj en la TTT-UI kaj klaki
-      Aprobi antaŭ ol la voko daŭras. Reguloj por ĉiu ilo kun laŭvolaj argumentaj
-      kondiĉoj estas agorditaj en la langeto Ilo-Sekurecaj Politikoj. Malŝaltita defaŭlte.
-      Postulas restartigon por ekvalidi.
+      al la uzanto malfermi la langeton Sekurecaj Politikoj de Iloj en la TTT-UI kaj
+      klaki Aprobi antaŭ ol la voko daŭras. Reguloj por ĉiu ilo kun laŭvolaj argumentaj
+      kondiĉoj estas agorditaj en la langeto Sekurecaj Politikoj de Iloj. Malŝaltita
+      defaŭlte. Postulas restartigon por ekvalidi.
   enable_security_policy_tool:
     name: Permesi al AI-agentoj redakti ilajn sekurecajn politikojn
     description: 'Registras la ilon ha_manage_security_policy, kiu permesas al konektitaj
@@ -65,7 +65,7 @@ configuration:
       de aprobo-pordoj. Malŝaltita defaŭlte. Sendepende de la opcio ''Iloj Sekurecaj
       Politikoj'' supre: ĉi tio regas, kiu povas redakti la regulojn, ne ĉu ili estas
       plenumitaj. La ilo ne povas vidi aŭ decidi atendajn aprobojn. Por konservi homon
-      en la procezo, pordigu la ilon antaŭ ol ebligi ĝin: ŝaltu "sekurece pordigita"
+      en la procezo, pordigu la ilon antaŭ ol ebligi ĝin: ŝaltu "sekurece barita"
       por ''Administri Sekurecan Politikon'' en la langeto ''Iloj'' de la reta UI.
       Postulas restartigon por efektiviĝi.'
   read_only_mode:
@@ -77,29 +77,28 @@ configuration:
       Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: 'Censuras sekretojn el la respondoj de iloj antaŭ ol ili atingas
-      la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per markilo pri difinita/malplena
-      valoro (tiel ke la demando "ĉu ĉi tiu akreditaĵo estas agordita?" restas respondecstuka):
-      opcioj de app (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj
-      ŝlosiloj en app-opcioj, la sube listigitaj nomoj de app-opcioj, identigiloj
-      de webhook kaj la ĉifra ŝlosilo de la sekurkopio de Home Assistant. Neniu alia
-      sekreto estas detektita. Integriĝaj opcioj, kiuj ne estas sekretoj, povas esti
-      anstataŭigitaj same, kun averto en la respondo, kiam la formularo kiu markas
-      la pasvortajn kampojn ne povas esti legata anticipe. Pasvorto aŭ ŝlosilo cenzurita
-      tiel estas ankaŭ forigita el ĉiu posta respondo de ilo (valoroj pli mallongaj
-      ol 6 signoj estas preterpasataj, ĉar anstataŭigi etajn fragmentojn koruptus
-      nerilatan eliron). Iloj por rekta dosieralireso eble ne konsekvence observas
-      la cenzuradon de sekretoj aŭ la videblecon de entoj, ĉar ili estas konsiderataj
-      iloj de tipo de savkesto. Dosierlegaĵo liveras la dosiertekston kiel ĝi estas
-      konservita, inkluzive de webhook-identigiloj, malpli la pasvortoj kaj ŝlosiloj
-      kiujn la servilo jam cenzuris. Malŝaltita defaŭlte.'
+    description: 'Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
+      Ĉi tiuj estas anstataŭigitaj per agordita/malplena indikilo (do "ĉu ĉi tiu akreditaĵo
+      estas agordita?" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj
+      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de
+      app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home
+      Assistant-sekurkopio. Neniu alia sekreto estas detektita. Integriĝaj opcioj,
+      kiuj ne estas sekretoj, povas esti anstataŭigitaj same, kun averto en la respondo,
+      kiam la formularo kiu markas la pasvortajn kampojn ne povas esti legata anticipe.
+      Pasvorto aŭ ŝlosilo kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo
+      (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn
+      fragmentojn difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne
+      konsekvence observas la agordon "Redakti Sekretojn" aŭ videblecon de entoj,
+      ĉar ili estas konsiderataj kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran
+      tekston kiel stokitan, inkluzive de webhook-identigiloj, minus la pasvortoj
+      kaj ŝlosiloj kiujn la servilo jam kaŝis. Malŝaltita defaŭlte.'
   redact_app_option_keys:
     name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
     description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,
       por aplikaĵoj kies skemo konservas sekreton kiel plata teksto (ekzemple backup_password).
       Disigu nomojn per komoj aŭ novaj linioj. Nomo aplikiĝas al ĉiu aplikaĵo; skribu
       app_slug:name por limigi ĝin al unu aplikaĵo. Nomi opciogrupon kovras ĉiun opcion
-      en ĝi. Uzata nur dum "Redact Secrets" estas ŝaltita. Malplena defaŭlte.
+      en ĝi. Uzata nur dum "Redakti Sekretojn" estas ŝaltita. Malplena defaŭlte.
   legacy_component_fallback:
     name: Rezerva solvo por malnovaj komponantoj
     description: Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se mankas
@@ -173,7 +172,7 @@ configuration:
     name: Permesi al ha_manage_backup eksporti kaj importi agordojn
     description: Permesi al AI-asistantoj elŝuti la agordan dosieron de ĉi tiu servilo
       kaj importi unu per ha_manage_backup, kiel la butonoj Eksporti kaj Importi en
-      la langeto Servilaj agordoj faras. Importado konservas la agordojn nur por homoj,
+      la langeto Servilaj Agordoj faras. Importado konservas la agordojn nur por homoj,
       kaj ŝanĝi la sekurecan politikon, entan videblecon aŭ permesojn de File & YAML
       Tools ankaŭ postulas aliron al la sekureca politiko de programilaj iloj. Importado
       ankaŭ povas ŝalti programilan reĝimon, ilojn kaj funkciojn, kaj malŝalti protektojn

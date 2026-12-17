@@ -77,7 +77,7 @@ configuration:
       Bezbednosne politike alata: ovo kontroliše ko može da uređuje pravila, a ne
       da li se ona sprovode. Alat ne može da vidi ili odlučuje o odobrenjima na čekanju.
       Da biste zadržali čoveka u petlji, zaključajte alat pre nego što ga omogućite:
-      uključite "security gated" za Upravljanje bezbednosnom politikom na kartici
+      uključite "sa bezbednosnom kapijom" za Upravljaj bezbednosnom politikom na kartici
       Alati u veb interfejsu. Zahteva ponovno pokretanje da bi stupilo na snagu.'
   read_only_mode:
     name: Režim samo za čitanje
@@ -89,29 +89,29 @@ configuration:
       Zahteva ponovno pokretanje da bi stupilo na snagu.
   redact_secrets:
     name: Cenzuriši tajne podatke
-    description: 'Uklanja podatke o tajnama iz odgovora alata pre nego što stignu
-      do AI asistenta. One se zamenjuju oznakom za postavljeno/prazno (tako da pitanje
-      „da li je ovaj akreditiv konfigurisan?” ostaje odgovorivo): opcije aplikacije
-      (dodatka) i polja integracije označena kao lozinke, privatni ključevi u opcijama
-      aplikacije, nazivi opcija aplikacije navedeni ispod, ID-jevi veb-hookova i ključ
-      za enkripciju rezervnih kopija za Home Assistant. Nijedna druga tajna se ne
-      detektuje. Opcije integracije koje nisu tajne takođe mogu biti zamenjene, uz
-      upozorenje u odgovoru, kada se obrazac koji označava polja lozinki ne može pročitati
-      unapred. Lozinka ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog
-      kasnijeg odgovora alata (vrednosti kraće od 6 znakova se preskaču, pošto bi
-      zamena sitnih fragmenata oštetila nepovezani izlaz). Alati za direktan pristup
-      datotekama možda neće dosledno poštovati uklanjanje tajni ili vidljivost entiteta,
-      pošto se tretiraju kao alati tipa izlaznih ventila. Čitanje datoteke vraća tekst
-      datoteke onako kako je sačuvan, uključujući ID-jeve veb-hookova, minus lozinke
-      i ključeve koje je server već uklonio. Isključeno po defaultu.'
+    description: 'Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
+      asistenta. Oni se zamenjuju oznakom za podešeno/prazno (tako da pitanje „da
+      li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on)
+      i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
+      imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje
+      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Opcije
+      integracije koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru,
+      kada se obrazac koji označava polja lozinki ne može pročitati unapred. Lozinka
+      ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
+      alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata
+      oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće
+      dosledno poštovati opciju „Cenzuriši tajne podatke” ili vidljivost entiteta,
+      jer se smatraju alatima tipa „izlaz u nuždi” (escape-hatch). Čitanje datoteke
+      vraća tekst datoteke kakav je uskladišten, uključujući ID-jeve webhook-ova,
+      minus lozinke i ključeve koje je server već uklonio. Isključeno po defaultu.'
   redact_app_option_keys:
     name: Dodatni ključevi opcija aplikacije za cenzurisanje
     description: Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja
       za lozinku, za aplikacije čija šema čuva tajnu kao običan tekst (na primer backup_password).
       Odvojite nazive zarezima ili novim redovima. Naziv se primenjuje na svaku aplikaciju;
       napišite app_slug:name da biste ga ograničili na jednu aplikaciju. Imenovanje
-      grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija Redact
-      Secrets uključena. Podrazumevano prazno.
+      grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija Cenzuriši
+      tajne podatke uključena. Podrazumevano prazno.
   legacy_component_fallback:
     name: Rezervna opcija za zastarelu komponentu
     description: Koristite ograničene funkcije dostupne bez ha_mcp_tools ako nedostaje
@@ -162,11 +162,11 @@ configuration:
       ključ; ključ koji ih nema zahteva potpuno ponovno pokretanje za HA. Pogledajte
       docs/beta.md za poznata ograničenja. Namenski alati (automatizacije, skripte,
       scene, pomoćnici, senzori šablona) treba da imaju prednost kada su dostupni.
-      Alati za direktan pristup fajlovima možda neće dosledno poštovati sakrivanje
-      tajni (Redact Secrets) ili vidljivost entiteta, pošto se smatraju alatima u
-      stilu izlaza u nuždi. ZAHTEVA da glavni prekidač „Omogući beta funkcije” iznad
-      (i u veb interfejsu) bude uključen — u suprotnom se ovaj podprekidač ignoriše
-      u toku izvršavanja bez obzira na vrednost ovde.
+      Alati za direktan pristup fajlovima možda neće dosledno poštovati opciju „Cenzuriši
+      tajne podatke” ili vidljivost entiteta, pošto se smatraju alatima u stilu izlaza
+      u nuždi. ZAHTEVA da glavni prekidač „Omogući beta funkcije (glavno)” iznad (i
+      u veb interfejsu) bude uključen — u suprotnom se ovaj podprekidač ignoriše u
+      toku izvršavanja bez obzira na vrednost ovde.
   enable_yaml_edit_confirm:
     name: Zahtevaj potvrdu za YAML izmene (pregled razlika)
     description: 'Podprekidač za uređivanje YAML konfiguracije, UKLJUČENO podrazumevano
@@ -182,21 +182,21 @@ configuration:
       prihvata yaml_path='automation' unutar paketskih fajlova. Kada je isključen,
       poziv se odbija. Alat režima skladištenja (ha_config_set_automation) nije pogođen.
       Podrazumevano ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje
-      YAML konfiguracije” iznad takođe uključeno.
+      YAML konfiguracije (beta)” iznad takođe uključeno.
   enable_yaml_packages_script:
     name: Dozvoli skriptu u paketskim fajlovima
     description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
       prihvata yaml_path='script' unutar paketskih fajlova. Kada je isključen, poziv
       se odbija. Alat režima skladištenja (ha_config_set_script) nije pogođen. Podrazumevano
-      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije”
-      iznad takođe uključeno.
+      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije
+      (beta)” iznad takođe uključeno.
   enable_yaml_packages_scene:
     name: Dozvoli scenu u paketskim fajlovima
     description: Podprekidač za uređivanje YAML konfiguracije. Kada je uključen, ha_config_set_yaml
       prihvata yaml_path='scene' unutar paketskih fajlova. Kada je isključen, poziv
       se odbija. Alat režima skladištenja (ha_config_set_scene) nije pogođen. Podrazumevano
-      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije”
-      iznad takođe uključeno.
+      ISKLJUČENO; stupa na snagu samo kada je i „Omogući uređivanje YAML konfiguracije
+      (beta)” iznad takođe uključeno.
   enable_lite_docstrings:
     name: Omogući lake docstring-ove alata (beta)
     description: 'Beta funkcija. Zamenjuje docstring-ove na 15 teških ha-mcp alata
@@ -212,7 +212,7 @@ configuration:
       zagarantovano (neki modeli će preskočiti dodatni poziv alata i završiti sa manje
       smernica nego ranije). Najbolje se kombinuje sa klijentom koji podržava MCP
       resurse ili sa enable_tool_search. Zahteva restartovanje da bi stupilo na snagu.
-      ZAHTEVA da glavni prekidač "Enable beta features" iznad (i u veb interfejsu)
+      ZAHTEVA da glavni prekidač "Omogući beta funkcije (glavno)" iznad (i u veb interfejsu)
       bude uključen — u suprotnom se ovaj pod-flaj ignoriše u toku izvršavanja bez
       obzira na njegovu vrednost ovde.'
   enable_filesystem_tools:
@@ -221,22 +221,22 @@ configuration:
       pristup čitanju/pisanju datoteka u sistem datoteka vašeg Home Assistant-a. UPOZORENJE:
       Ovo daje MCP serveru osetljiv direktan pristup datotekama vašeg sistema. Omogućite
       samo ako imate poverenja u AI asistenta kada su u pitanju operacije sa datotekama.
-      Alati za direktan pristup datotekama možda neće dosledno poštovati opciju „Redact
-      Secrets” ili vidljivost entiteta, jer se smatraju alatima tipa „izlaz u nuždi”
-      (escape-hatch). Zahteva ponovno pokretanje da bi stupilo na snagu. ZAHTEVA da
-      glavni prekidač „Enable beta features” iznad (i u veb interfejsu) bude uključen
-      — u suprotnom se ova podopcija ignoriše u radu bez obzira na njenu vrednost
-      ovde.'
+      Alati za direktan pristup datotekama možda neće dosledno poštovati opciju „Cenzuriši
+      tajne podatke” ili vidljivost entiteta, jer se smatraju alatima tipa „izlaz
+      u nuždi” (escape-hatch). Zahteva ponovno pokretanje da bi stupilo na snagu.
+      ZAHTEVA da glavni prekidač „Omogući beta funkcije (glavno)” iznad (i u veb interfejsu)
+      bude uključen — u suprotnom se ova podopcija ignoriše u radu bez obzira na njenu
+      vrednost ovde.'
   enable_code_mode:
     name: Omogući prilagođeno okruženje alata (sandbox) (beta)
-    description: 'Beta funkcija: zahteva da glavni prekidač „Enable beta features”
-      bude uključen, kao i ponovno pokretanje da bi stupila na snagu. Omogućava alatku
-      ha_manage_custom_tool, koja omogućava AI asistentima da kreiraju, pokreću, čuvaju
-      i brišu prilagođene Python alate kada nijedan ugrađeni alat ne može da obradi
-      zahtev. Kod se izvršava u ograničenom, bezbednom okruženju (sandbox) bez sopstvenog
-      pristupa sistemu datoteka ili mreži. Sami alati imaju isti pristup koji HA-MCP
-      ima ka HA REST API-ju (api_get/api_post), WebSocket komandama (ws_send) i postojećim
-      MCP alatima (call_tool), i mogu da uklone sačuvani alat (delete_saved_tool).
+    description: 'Beta funkcija: zahteva da glavni prekidač „Omogući beta funkcije
+      (glavno)” bude uključen, kao i ponovno pokretanje da bi stupila na snagu. Omogućava
+      alatku ha_manage_custom_tool, koja omogućava AI asistentima da kreiraju, pokreću,
+      čuvaju i brišu prilagođene Python alate kada nijedan ugrađeni alat ne može da
+      obradi zahtev. Kod se izvršava u ograničenom, bezbednom okruženju (sandbox)
+      bez sopstvenog pristupa sistemu datoteka ili mreži. Sami alati imaju isti pristup
+      koji HA-MCP ima ka HA REST API-ju (api_get/api_post), WebSocket komandama (ws_send)
+      i postojećim MCP alatima (call_tool), i mogu da uklone sačuvani alat (delete_saved_tool).
       Sačuvani alati se podrazumevano čuvaju (u /data/saved_tools.json u aplikaciji,
       i u .ha_mcp/saved_tools.json u direktorijumu Home Assistant konfiguracije za
       server unutar procesa) i vidljivi su svakom klijentu koji može da se poveže.
@@ -256,9 +256,10 @@ configuration:
       / Supervised otkriva pokrenuti endžin preko Supervisor-a; Docker/Container primene
       ga pokreću kao sidecar i postavljaju HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL.
       Ništa teško se ne instalira osim ako ovo ne omogućite i instalirate endžin.
-      Zahteva restartovanje da bi stupilo na snagu. ZAHTEVA da glavni prekidač "Enable
-      beta features" iznad (i u veb interfejsu) bude uključen — u suprotnom se ovaj
-      pod-flaj ignoriše u toku izvršavanja bez obzira na njegovu vrednost ovde.'
+      Zahteva restartovanje da bi stupilo na snagu. ZAHTEVA da glavni prekidač "Omogući
+      beta funkcije (glavno)" iznad (i u veb interfejsu) bude uključen — u suprotnom
+      se ovaj pod-flaj ignoriše u toku izvršavanja bez obzira na njegovu vrednost
+      ovde.'
   enable_auto_backup:
     name: Automatsko pravljenje rezervnih kopija izmena
     description: Sačuvajte snimak entiteta pre nego što ga izmeni poziv alata za upis
@@ -279,7 +280,7 @@ configuration:
       preko ha_manage_backup i ekvivalentnih usluga i komandi za rezervne kopije u
       ha_call_service. Isključivanje ovoga blokira svaku radnju sa snimcima, uključujući
       i prikazivanje liste. Brisanje snimaka je dostupno samo preko ha_manage_backup
-      i takođe zahteva dozvolu za brisanje snimaka. Rezervne kopije izmena i radnje
+      i takođe zahteva „Dozvoli brisanje snimaka”. Rezervne kopije izmena i radnje
       sa rezervnim kopijama koje korisnik obavlja u veb interfejsu podešavanja ostaju
       dostupne.
   backup_read_only:
@@ -294,13 +295,14 @@ configuration:
   enable_settings_transfer_actions:
     name: Dozvoli da ha_manage_backup izvozi i uvozi podešavanja
     description: Dozvolite AI asistentima da preuzmu datoteku podešavanja ovog servera
-      i uvezu je preko ha_manage_backup, kao što to rade dugmad Export i Import na
-      kartici Server Settings. Uvoz zadržava podešavanja samo za ljude, a promena
-      bezbednosne politike, vidljivosti entiteta ili dozvola za File & YAML Tools
-      takođe zahteva pristup bezbednosnoj politici razvojnih alata. Uvoz takođe može
-      da uključi režim za programere, alate i funkcije, i da isključi zaštite kao
-      što su sakrivanje tajni, SSL potvrda i IPv6 dozvoljena lista, kao što datoteka
-      kaže, zato proverite podešavanja nakon što AI asistent uveze jedno.
+      i uvezu je preko ha_manage_backup, kao što to rade dugmad „Preuzmi JSON sa podešavanjima”
+      i „Uvezi podešavanja” na kartici Podešavanja servera. Uvoz zadržava podešavanja
+      samo za ljude, a promena bezbednosne politike, vidljivosti entiteta ili dozvola
+      za File & YAML Tools takođe zahteva pristup bezbednosnoj politici razvojnih
+      alata. Uvoz takođe može da uključi režim za programere, alate i funkcije, i
+      da isključi zaštite kao što su sakrivanje tajni, SSL potvrda i IPv6 dozvoljena
+      lista, kao što datoteka kaže, zato proverite podešavanja nakon što AI asistent
+      uveze jedno.
   enable_snapshot_delete:
     name: Dozvoli brisanje snimaka
     description: Dozvolite ha_manage_backup da briše pune Home Assistant snimke. Snimak

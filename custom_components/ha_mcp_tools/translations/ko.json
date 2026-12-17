@@ -26,9 +26,9 @@
         "data_description": {
           "remote_access": "MCP 클라이언트가 Home Assistant 웹훅을 통해 연결할 수 있도록 허용합니다. Nabu Casa를 포함하여 Home Assistant에 접근할 수 있는 모든 곳에서 작동합니다. Home Assistant 로그인: claude.ai 같은 클라이언트가 Home Assistant 관리자 계정으로 로그인합니다. 레거시 OAuth: 클라이언트에 입력할 Client ID와 Secret입니다. Secret URL: 웹훅 링크 자체가 유일한 자격 증명이므로, 링크를 가진 누구나 모든 도구를 사용할 수 있습니다. Claude Code는 localhost나 127.0.0.1이 아닌 LAN IP나 호스트 이름을 포함한 모든 주소에서 Home Assistant 로그인(ha_auth)을 위해 HTTPS를 요구합니다. 웹훅 URL이 http://로 시작하고 신뢰할 수 있는 LAN 환경인 경우 Secret URL을 선택하세요. Home Assistant 로그인을 원하시면 HTTPS 웹훅 URL을 사용하세요.",
           "bind_host": "서버 자체 포트에 직접 연결할 수 있는 대상을 설정합니다. '이 머신만'이 안전한 기본값입니다. 로컬 네트워크를 선택하면 구성 화면에 표시되는 비밀 직접 접근 URL을 통해 네트워크상의 다른 기기들이 연결할 수 있습니다.",
-          "admin_token": "관리자 계정의 장기 액세스 토큰입니다. 본인의 토큰을 사용할 수 있습니다: 프로필을 열고(사이드바 하단의 이름) 보안 탭을 선택한 다음, 장기 액세스 토큰 아래에서 토큰 생성을 선택하세요. 본인의 토큰은 홈 네트워크 외부에서도 유출 시 작동할 수 있으며, Home Assistant는 서버의 변경 사항을 사용자 이름으로 기록합니다. 더 안전한 방법: 아래 필드를 참고하여 로컬 접근만 허용된, HA-MCP 전용 계정을 사용하는 것입니다.",
-          "admin_username": "설정 → 사용자 → 로그인 허용, 로컬 접근만 허용, 관리자가 체크된 상태로 HA-MCP 전용으로 생성한 계정에만 사용됩니다. 여기에 자신의 로그인을 입력하지 마세요. 자신의 계정을 사용하려면 대신 위에 해당 토큰을 붙여넣으세요. HA-MCP가 이 계정의 토큰(이름: HA-MCP Server)을 생성하므로 아무도 이 계정으로 로그인할 필요가 없으며, 비밀번호는 저장되지 않습니다. 이 토큰은 서버가 실행되는 로컬 네트워크에서만 작동하며, Home Assistant는 서버의 변경 사항을 이 계정으로 기록합니다.",
-          "admin_password": "토큰을 생성하기 위해 한 번 사용되며, 자신의 비밀번호가 아닙니다."
+          "admin_token": "관리자 계정의 장기 액세스 토큰입니다. 본인의 토큰을 사용할 수 있습니다: 프로필을 열고(사이드바 하단의 이름) 보안 탭을 선택한 다음, 장기 액세스 토큰 아래에서 토큰 생성을 선택하세요. 본인의 토큰은 홈 네트워크 외부에서도 유출 시 작동할 수 있으며, Home Assistant는 서버의 변경 사항을 사용자 이름으로 기록합니다. 더 안전한 방법: 아래 필드를 참고하여 로컬 네트워크 접속만 허용을 켠 HA-MCP 전용 계정을 사용하는 것입니다.",
+          "admin_username": "설정 → 구성원 → 구성원 추가에서 로그인 허용, 로컬 네트워크 접속만 허용, 관리자를 켠 상태로 HA-MCP 전용으로 생성한 계정에만 사용됩니다. 여기에 자신의 로그인을 절대 입력하지 마세요. 자신의 계정을 사용하려면 대신 위에 해당 토큰을 붙여넣으세요. HA-MCP가 이 계정의 토큰(이름: HA-MCP Server)을 생성하므로 아무도 이 계정으로 로그인할 필요가 없으며, 비밀번호는 저장되지 않습니다. 이 토큰은 서버가 실행되는 로컬 네트워크에서만 작동하며, Home Assistant는 서버의 변경 사항을 이 계정으로 기록합니다.",
+          "admin_password": "토큰을 생성하기 위해 한 번 사용됩니다. 자신의 비밀번호는 절대 입력하지 마세요."
         }
       }
     },
@@ -36,7 +36,7 @@
       "already_configured": "이 항목은 이미 설정되어 있습니다.",
       "bundle_storage_unavailable": "HA-MCP가 번들 파일의 압축을 해제하지 못했습니다 ({detail}). Home Assistant의 임시 저장소 및 설정 디렉터리의 `.cache/ha_mcp_tools`에 공간을 확보하거나 쓰기 권한을 복원한 후, Home Assistant를 다시 시작하세요.",
       "bundle_unavailable": "HA-MCP가 번들 파일을 불러오지 못했습니다 ({detail}). Marketplace에서 설치된 HA-MCP 버전을 다시 다운로드한 후, Home Assistant를 다시 시작하세요.",
-      "unsupported_home_assistant": "프로세스 내 HA-MCP 서버는 Home Assistant {required} 이상이 필요하지만 이 인스턴스는 {installed}을(를) 실행 중입니다. 앱(애드온)이나 도커 컨테이너로 실행 중인 외부 ha-mcp 서버와 함께라면 이 구성요소의 HA-MCP 파일 및 YAML 도구 항목은 계속 사용할 수 있습니다."
+      "unsupported_home_assistant": "프로세스 내 HA-MCP 서버는 Home Assistant {required} 이상이 필요하지만 이 인스턴스는 {installed}을(를) 실행 중입니다. 앱(애드온)이나 도커 컨테이너로 실행 중인 외부 ha-mcp 서버와 함께라면 이 구성요소의 HA-MCP File & YAML Tools 항목은 계속 사용할 수 있습니다."
     },
     "error": {
       "invalid_token": "Home Assistant가 이 토큰을 인식하지 못합니다. 전체 토큰을 복사하거나 새 토큰을 만드세요.",
@@ -117,8 +117,8 @@
           "enable_sidebar_panel": "사이드바에 HA-MCP 설정 패널을 표시합니다(관리자 전용). 사이드바 항목을 없애려면 끄세요. 서버 옵션은 이 화면에서 계속 사용할 수 있습니다.",
           "access_off_after_restart": "서버의 Access 스위치는 일반적으로 Home Assistant 재시작 후에도 이전 상태를 유지합니다. 재시작할 때마다 접근이 꺼진 상태로 시작되도록 하려면 이 기능을 켜세요. 스위치를 켤 때까지 꺼진 상태가 유지됩니다. 먼저 스위치를 활성화하세요(기본적으로 비활성화되어 있음). 비활성화된 상태에서는 무엇으로도 접근을 다시 켤 수 없습니다.",
           "oauth_redirect_allowlist": "인증 모드가 비밀 웹훅 URL일 때만 사용됩니다. 클라이언트가 OAuth로 로그인할 때 HA-MCP는 이 목록에 있는 콜백 URL로만 로그인을 반환하며, 그 외의 URL은 추가 방법을 설명하는 페이지와 함께 거부됩니다. 각 콜백은 클라이언트가 보내는 그대로 입력하세요. http:// 루프백 콜백(127.0.0.1, [::1] 또는 localhost)은 포트와 상관없이 일치합니다. OAuth 로그인 없이 연결하는 클라이언트는 항목이 필요 없습니다. 다시 시작하지 않아도 적용됩니다.",
-          "admin_token_replacement": "현재 액세스를 유지하려면 비워 두세요. 전환 시 서버가 다시 시작됩니다. 관리자 계정의 장기 액세스 토큰입니다. 본인의 토큰을 사용할 수 있습니다: 프로필을 열고(사이드바 하단의 이름) 보안 탭을 선택한 다음, 장기 액세스 토큰 아래에서 토큰 생성을 선택하세요. 본인의 토큰은 홈 네트워크 외부에서도 유출 시 작동할 수 있으며, Home Assistant는 서버의 변경 사항을 사용자 이름으로 기록합니다. 더 안전한 방법: 아래 필드를 참고하여 로컬 접근만 허용된, HA-MCP 전용 계정을 사용하는 것입니다.",
-          "admin_username": "설정 → 사람 → 로그인 허용, 로컬 액세스 전용, 관리자 권한을 켜고 HA-MCP만을 위해 생성한 계정에만 사용하세요. 자신의 로그인을 여기에 절대 입력하지 마세요. 자신의 계정을 사용하려면 대신 위에 토큰을 붙여넣으세요. HA-MCP가 이 계정의 토큰(이름: HA-MCP Server)을 생성하므로 아무도 이 계정으로 로그인할 필요가 없으며 비밀번호는 저장되지 않습니다. 이 토큰은 서버가 실행되는 로컬 네트워크에서만 작동하며, Home Assistant는 서버의 변경 사항을 이 계정으로 기록합니다.",
+          "admin_token_replacement": "현재 액세스를 유지하려면 비워 두세요. 전환 시 서버가 다시 시작됩니다. 관리자 계정의 장기 액세스 토큰입니다. 본인의 토큰을 사용할 수 있습니다: 프로필을 열고(사이드바 하단의 이름) 보안 탭을 선택한 다음, 장기 액세스 토큰 아래에서 토큰 생성을 선택하세요. 본인의 토큰은 홈 네트워크 외부에서도 유출 시 작동할 수 있으며, Home Assistant는 서버의 변경 사항을 사용자 이름으로 기록합니다. 더 안전한 방법: 아래 필드를 참고하여 로컬 네트워크 접속만 허용을 켠 HA-MCP 전용 계정을 사용하는 것입니다.",
+          "admin_username": "설정 → 구성원 → 구성원 추가에서 로그인 허용, 로컬 네트워크 접속만 허용, 관리자를 켠 상태로 HA-MCP 전용으로 생성한 계정에만 사용됩니다. 여기에 자신의 로그인을 절대 입력하지 마세요. 자신의 계정을 사용하려면 대신 위에 해당 토큰을 붙여넣으세요. HA-MCP가 이 계정의 토큰(이름: HA-MCP Server)을 생성하므로 아무도 이 계정으로 로그인할 필요가 없으며, 비밀번호는 저장되지 않습니다. 이 토큰은 서버가 실행되는 로컬 네트워크에서만 작동하며, Home Assistant는 서버의 변경 사항을 이 계정으로 기록합니다.",
           "admin_password": "토큰을 생성하기 위해 한 번 사용됩니다. 자신의 비밀번호는 절대 입력하지 마세요.",
           "oauth_allow_any_callback": "인증 모드가 비밀 웹훅 URL일 때만 사용됩니다. 위의 목록 대신 모든 https:// 콜백 또는 127.0.0.1, [::1], localhost의 http:// 콜백을 통한 OAuth 로그인을 허용하므로 클라이언트를 추가할 필요가 없습니다. 단점: Home Assistant 주소가 지정하는 모든 웹사이트로 조작된 로그인 링크를 전달하게 되며, 피싱 링크가 이를 악용해 Home Assistant에서 온 것처럼 보이게 만들 수 있습니다. 다시 시작하지 않아도 적용됩니다."
         }
@@ -236,17 +236,19 @@
   },
   "common": {
     "connect_direct_access": "Home Assistant 머신에서 직접 접속: {url}",
-    "connect_local_lan": "로컬/LAN(네트워크 접근 범위가 \"Local network\"일 때): {url}",
+    "network_access_loopback": "이 머신만(loopback)",
+    "network_access_lan": "로컬 네트워크",
+    "connect_local_lan": "로컬/LAN(네트워크 접근 범위가 \"{option}\"일 때): {url}",
     "connect_remote_url": "원격 접속 URL: {url}",
     "connect_urls_label": "접속 URL:",
     "connect_urls_pending": "서버가 시작되면 여기에 연결 URL이 표시됩니다.",
     "connect_webhook_disabled": "웹훅을 통한 원격 접속이 꺼져 있습니다(로컬 전용 모드).",
     "oauth_creds_pending": "서버가 시작되면 클라이언트 ID와 클라이언트 시크릿이 여기에 표시됩니다.",
     "oauth_not_serving": "레거시 OAuth가 아직 이 값들을 제공하지 않습니다 — 안내가 나오면 Home Assistant를 다시 시작해 활성화하세요.",
-    "oauth_select_legacy_mode": "최신 OAuth를 지원하지 않는 클라이언트의 경우, 모드를 레거시 OAuth로 변경하여 ID와 비밀번호(secret)를 생성하세요. \"Sign in with Home Assistant\"로 설정했을 때 연결에 문제가 있다면, 레거시 OAuth를 시도하기 전에 \"Secret webhook URL\"로 전환하여 먼저 연결을 테스트하는 것을 권장합니다.",
+    "oauth_select_legacy_mode": "최신 OAuth를 지원하지 않는 클라이언트의 경우, 모드를 레거시 OAuth로 변경하여 ID와 비밀번호(secret)를 생성하세요. \"{sign_in_mode}\"로 설정했을 때 연결에 문제가 있다면, 레거시 OAuth를 시도하기 전에 \"{secret_url_mode}\"로 전환하여 먼저 연결을 테스트하는 것을 권장합니다.",
     "panel_hint": "도구 관리와 서버 설정은 [HA-MCP 설정 패널](/ha-mcp)에서 할 수 있습니다.",
     "tools_module_installed": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치됨",
-    "tools_module_not_installed": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치되지 않음 — 이 통합 구성요소 페이지에서 \"항목 추가\"를 누르고 \"HA-MCP 파일 및 YAML 도구(HA-MCP File & YAML Tools)\"를 선택해 추가하세요",
+    "tools_module_not_installed": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치되지 않음 — 이 통합 구성요소 페이지에서 \"항목 추가\"를 누르고 \"HA-MCP 파일 및 YAML 도구(선택)\" (HA-MCP File & YAML Tools)를 선택해 추가하세요",
     "tools_module_not_loaded": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치되었지만 불러오지 않음 — 이 통합 구성요소 페이지에서 \"HA-MCP 파일 및 YAML 도구(HA-MCP File & YAML Tools)\" 항목을 활성화하거나 다시 불러오세요",
     "component_version_line": "구성 요소 {component_version}"
   },

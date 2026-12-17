@@ -137,12 +137,33 @@ class TestValidate:
             ("Hello {name}", "Hallo", False),  # dropped {name}
             ("Hello", "Hallo {name}", False),  # invented {name}
             ("Hello {name}", "Hallo {name}", True),
+            ("Stop", "[%key:stop] neu", False),  # a damaged reference
         ],
     )
     def test_rejects_placeholder_drift_both_directions(
         self, repo: LocaleRepo, english: str, translated: str, accepted: bool
     ) -> None:
         _expect(repo, english, translated, accepted=accepted)
+
+    def test_rejects_a_translation_that_lost_the_reference(
+        self, repo: LocaleRepo
+    ) -> None:
+        repo.write_settings(
+            "en",
+            {"button": "Stop", "greeting": "Click [%key:button%]"},
+            native_name="English",
+            tools=False,
+        )
+        repo.write_settings("de", {"button": "Stopp"}, native_name="Deutsch")
+        repo.engine.reply = lambda request: answer(
+            dict.fromkeys(request.strings, "Klicke")
+        )
+
+        run = repo.run()
+
+        assert run.code == 2, run
+        assert "de/messages/greeting: " in run.err, run.err
+        assert "greeting" not in repo.settings("de")["messages"]
 
     @pytest.mark.parametrize(
         ("translated", "accepted"),
@@ -241,38 +262,21 @@ class TestValidate:
         _expect(repo, english, translated, accepted=accepted)
 
 
-class TestHardcodedOptionLabels:
-    """Python hardcodes a handful of on-screen names — selector labels and the
-    titles of the config entries themselves — so Home Assistant shows them in
-    English whatever the reader's language is. A catalog that localises one
-    sends the reader looking for something that is not on the screen: the
-    failure that stopped a whole sync run, since the engine only had a prose
-    rule telling it not to.
+class TestHardcodedEntryTitles:
+    """Python hardcodes the titles of the config entries themselves, so Home
+    Assistant shows them in English whatever the reader's language is. A catalog
+    that localises one sends the reader looking for something that is not on the
+    screen: the failure that stopped a whole sync run, since the engine only had
+    a prose rule telling it not to.
 
-    The names are read from the sources, so an empty name set would accept
-    every translation and still report a clean run. A selector label and a
-    config-entry title are each covered below, because either source pattern
-    can stop matching on its own."""
+    The titles are read from the sources, so a source pattern that stops
+    matching would accept every translation and still report a clean run."""
 
-    @pytest.mark.parametrize(
-        ("translated", "accepted"),
-        [
-            ('Lokaal/LAN (wanneer Netwerktoegang "Lokaal netwerk" is): {url}', False),
-            ('Lokaal/LAN (wanneer Netwerktoegang "Local network" is): {url}', True),
-        ],
-    )
-    def test_rejects_a_localised_hardcoded_label(
-        self, repo: LocaleRepo, translated: str, accepted: bool
-    ) -> None:
-        english = 'Local/LAN (when Network access is "Local network"): {url}'
-        written = _translate(repo, english, translated, section="component")
-        assert written == (translated if accepted else None)
-
-    def test_reads_the_label_through_typographic_quotes(self, repo: LocaleRepo) -> None:
+    def test_reads_the_title_through_typographic_quotes(self, repo: LocaleRepo) -> None:
         # Shipped English already quotes both ways, so which mark an author
-        # reached for must not decide whether the label is protected.
-        english = "Local/LAN (when Network access is “Local network”): {url}"
-        localised = 'Lokaal/LAN (wanneer Netwerktoegang "Lokaal netwerk" is): {url}'
+        # reached for must not decide whether the title is protected.
+        english = "Reload the “HA-MCP Server” entry"
+        localised = 'Laad het item "HA-MCP-servant" opnieuw'
         assert _translate(repo, english, localised, section="component") is None
 
     @pytest.mark.parametrize(

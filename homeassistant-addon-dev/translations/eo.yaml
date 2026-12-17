@@ -33,7 +33,7 @@ configuration:
       ĉi tion, kaj neniam ebligu en produktado sen unu. Ĉefa pordo por la eksperimentaj
       sub-flagoj sube; sub-flagoj estas ignoritaj dum rultempo dum ĉi tiu ĉefa estas
       malŝaltita, eĉ kiam eksplicite agordita al true. La sama ŝaltilo ankaŭ aperas
-      en la retaj agordoj sub "Beta features (dangerous)" — ambaŭ surfacoj reflektas
+      en la retaj agordoj sub "Beta-funkcioj (danĝeraj)" — ambaŭ surfacoj reflektas
       unu la alian post restartigo.
   enable_tool_search:
     name: Ebligi ilo-serĉon
@@ -62,10 +62,10 @@ configuration:
     name: Ebligi Ilo-Sekurecajn Politikojn (altnivela)
     description: Gardu alt-riskajn ilo-vokojn (seruro/alarmo-kontrolo, aŭtomatigo-skriboj,
       ktp.) malantaŭ uzant-aprobo. Kiam gardita ilo estas vokita, la agento diras
-      al la uzanto malfermi la langeton Ilo-Sekurecaj Politikoj en la TTT-UI kaj klaki
-      Aprobi antaŭ ol la voko daŭras. Reguloj por ĉiu ilo kun laŭvolaj argumentaj
-      kondiĉoj estas agorditaj en la langeto Ilo-Sekurecaj Politikoj. Malŝaltita defaŭlte.
-      Postulas restartigon por ekvalidi.
+      al la uzanto malfermi la langeton Sekurecaj Politikoj de Iloj en la TTT-UI kaj
+      klaki Aprobi antaŭ ol la voko daŭras. Reguloj por ĉiu ilo kun laŭvolaj argumentaj
+      kondiĉoj estas agorditaj en la langeto Sekurecaj Politikoj de Iloj. Malŝaltita
+      defaŭlte. Postulas restartigon por ekvalidi.
   enable_security_policy_tool:
     name: Permesi al AI-agentoj redakti ilajn sekurecajn politikojn
     description: 'Registras la ilon ha_manage_security_policy, kiu permesas al konektitaj
@@ -73,7 +73,7 @@ configuration:
       de aprobo-pordoj. Malŝaltita defaŭlte. Sendepende de la opcio ''Iloj Sekurecaj
       Politikoj'' supre: ĉi tio regas, kiu povas redakti la regulojn, ne ĉu ili estas
       plenumitaj. La ilo ne povas vidi aŭ decidi atendajn aprobojn. Por konservi homon
-      en la procezo, pordigu la ilon antaŭ ol ebligi ĝin: ŝaltu "sekurece pordigita"
+      en la procezo, pordigu la ilon antaŭ ol ebligi ĝin: ŝaltu "sekurece barita"
       por ''Administri Sekurecan Politikon'' en la langeto ''Iloj'' de la reta UI.
       Postulas restartigon por efektiviĝi.'
   read_only_mode:
@@ -85,29 +85,28 @@ configuration:
       Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: 'Censuras sekretojn el la respondoj de iloj antaŭ ol ili atingas
-      la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per markilo pri difinita/malplena
-      valoro (tiel ke la demando "ĉu ĉi tiu akreditaĵo estas agordita?" restas respondecstuka):
-      opcioj de app (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj
-      ŝlosiloj en app-opcioj, la sube listigitaj nomoj de app-opcioj, identigiloj
-      de webhook kaj la ĉifra ŝlosilo de la sekurkopio de Home Assistant. Neniu alia
-      sekreto estas detektita. Integriĝaj opcioj, kiuj ne estas sekretoj, povas esti
-      anstataŭigitaj same, kun averto en la respondo, kiam la formularo kiu markas
-      la pasvortajn kampojn ne povas esti legata anticipe. Pasvorto aŭ ŝlosilo cenzurita
-      tiel estas ankaŭ forigita el ĉiu posta respondo de ilo (valoroj pli mallongaj
-      ol 6 signoj estas preterpasataj, ĉar anstataŭigi etajn fragmentojn koruptus
-      nerilatan eliron). Iloj por rekta dosieralireso eble ne konsekvence observas
-      la cenzuradon de sekretoj aŭ la videblecon de entoj, ĉar ili estas konsiderataj
-      iloj de tipo de savkesto. Dosierlegaĵo liveras la dosiertekston kiel ĝi estas
-      konservita, inkluzive de webhook-identigiloj, malpli la pasvortoj kaj ŝlosiloj
-      kiujn la servilo jam cenzuris. Malŝaltita defaŭlte.'
+    description: 'Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
+      Ĉi tiuj estas anstataŭigitaj per agordita/malplena indikilo (do "ĉu ĉi tiu akreditaĵo
+      estas agordita?" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj
+      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de
+      app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home
+      Assistant-sekurkopio. Neniu alia sekreto estas detektita. Integriĝaj opcioj,
+      kiuj ne estas sekretoj, povas esti anstataŭigitaj same, kun averto en la respondo,
+      kiam la formularo kiu markas la pasvortajn kampojn ne povas esti legata anticipe.
+      Pasvorto aŭ ŝlosilo kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo
+      (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn
+      fragmentojn difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne
+      konsekvence observas la agordon "Redakti Sekretojn" aŭ videblecon de entoj,
+      ĉar ili estas konsiderataj kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran
+      tekston kiel stokitan, inkluzive de webhook-identigiloj, minus la pasvortoj
+      kaj ŝlosiloj kiujn la servilo jam kaŝis. Malŝaltita defaŭlte.'
   redact_app_option_keys:
     name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
     description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,
       por aplikaĵoj kies skemo konservas sekreton kiel plata teksto (ekzemple backup_password).
       Disigu nomojn per komoj aŭ novaj linioj. Nomo aplikiĝas al ĉiu aplikaĵo; skribu
       app_slug:name por limigi ĝin al unu aplikaĵo. Nomi opciogrupon kovras ĉiun opcion
-      en ĝi. Uzata nur dum "Redact Secrets" estas ŝaltita. Malplena defaŭlte.
+      en ĝi. Uzata nur dum "Redakti Sekretojn" estas ŝaltita. Malplena defaŭlte.
   legacy_component_fallback:
     name: Rezerva solvo por malnovaj komponantoj
     description: Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se mankas
@@ -158,9 +157,9 @@ configuration:
       sen tia bezonas plenan HA-restarton. Vidu docs/beta.md pri konataj limigoj.
       Specialaj iloj (aŭtomatigoj, skriptoj, scenoj, helpantoj, ŝablonaj sensiloj)
       devus esti preferataj kiam ili disponeblas. Iloj por rekta dosieraliro eble
-      ne konsekvence observas la kaŝadon de sekretoj (Redact Secrets) aŭ la videblecon
+      ne konsekvence observas la kaŝadon de sekretoj ("Redakti Sekretojn") aŭ la videblecon
       de entoj, ĉar ili estas konsiderataj kiel eskapsej-stilaj iloj. POSTULAS ke
-      la ĉefa ŝaltilo "Enable beta features" supre (kaj en la reta uzanto-interfaco)
+      la ĉefa ŝaltilo "Ebligi beta-funkciojn (majstra)" supre (kaj en la reta uzanto-interfaco)
       estu enŝaltita — alie ĉi tiu sub-flago estas ignorata dum rultempo sendepende
       de sia valoro ĉi tie.
   enable_yaml_edit_confirm:
@@ -176,20 +175,22 @@ configuration:
     description: Sub-ŝaltilo de YAML-agorda redaktado. Kiam enŝaltite, ha_config_set_yaml
       akceptas yaml_path='automation' ene de pakaĵdosieroj. Kiam elŝaltite, la voko
       estas rifuzita. La stokejreĝima ilo (ha_config_set_automation) ne estas afektita.
-      Defaŭlte ELŜALTITA; efikas nur kiam "Enable YAML config editing" supre estas
-      ankaŭ enŝaltita.
+      Defaŭlte ELŜALTITA; efikas nur kiam "Ebligi redaktadon de YAML-agordo (beta)"
+      supre estas ankaŭ enŝaltita.
   enable_yaml_packages_script:
     name: Permesi skripton en pakaĵdosieroj
     description: Sub-ŝaltilo de YAML-agorda redaktado. Kiam enŝaltite, ha_config_set_yaml
       akceptas yaml_path='script' ene de pakaĵdosieroj. Kiam elŝaltite, la voko estas
       rifuzita. La stokejreĝima ilo (ha_config_set_script) ne estas afektita. Defaŭlte
-      ELŜALTITA; efikas nur kiam "Enable YAML config editing" supre estas ankaŭ enŝaltita.
+      ELŜALTITA; efikas nur kiam "Ebligi redaktadon de YAML-agordo (beta)" supre estas
+      ankaŭ enŝaltita.
   enable_yaml_packages_scene:
     name: Permesi scenon en pakaĵdosieroj
     description: Sub-ŝaltilo de YAML-agorda redaktado. Kiam enŝaltite, ha_config_set_yaml
       akceptas yaml_path='scene' ene de pakaĵdosieroj. Kiam elŝaltite, la voko estas
       rifuzita. La stokejreĝima ilo (ha_config_set_scene) ne estas afektita. Defaŭlte
-      ELŜALTITA; efikas nur kiam "Enable YAML config editing" supre estas ankaŭ enŝaltita.
+      ELŜALTITA; efikas nur kiam "Ebligi redaktadon de YAML-agordo (beta)" supre estas
+      ankaŭ enŝaltita.
   enable_lite_docstrings:
     name: Ebligi malpezajn ilajn dokumentŝnurojn (beta)
     description: 'Beta-funkcio. Anstataŭigas la dokumentajn ĉenojn (docstrings) ĉe
@@ -205,23 +206,24 @@ configuration:
       ilon aŭ legas la kapablan risurcon por detaloj, kio ne estas garantiita (kelkaj
       modeloj preterlasos la ekstran ilovokon kaj finos kun malpli da gvidado ol antaŭe).
       Plej bone parigite kun kliento kiu subtenas MCP-risurcojn aŭ kun enable_tool_search.
-      Postulas restartigon por efiki. POSTULAS ke la ĉefa ŝaltilo "Enable beta features"
-      supre (kaj en la reta interfaco) estu ŝaltita — alie ĉi tiu sub-flago estas
-      ignorata dum rultempo negrave de sia valoro ĉi tie.'
+      Postulas restartigon por efiki. POSTULAS ke la ĉefa ŝaltilo "Ebligi beta-funkciojn
+      (majstra)" supre (kaj en la reta interfaco) estu ŝaltita — alie ĉi tiu sub-flago
+      estas ignorata dum rultempo negrave de sia valoro ĉi tie.'
   enable_filesystem_tools:
     name: Ebligi dosiersistemajn ilojn (beta)
     description: 'Agordas HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Ebligas rektan dosierlegan/skriban
       aliron al via Home Assistant-dosiersistemo. ⚠ ATENTO: Ĉi tio donas al la MCP-servilo
       sentemajn rektan dosieraliro al via sistemo. Ŝaltu nur se vi fidas la AI-asistanton
       pri dosieraj operacioj. Iloj por rekta dosieralireso eble ne konsekvence observas
-      kaŝadon de sekretoj aŭ videblecon de entoj, ĉar ili estas konsiderataj kiel
-      eskapvojaj iloj. Postulas restartigon por ekvalidi. POSTULAS ke la ĉefa ŝaltilo
-      "Enable beta features" supre (kaj en la reta interfaco) estu ŝaltita — alie
-      ĉi tiu sub-flago estas ignorata dum rultempo sendepende de sia valoro ĉi tie.'
+      la agordon "Redakti Sekretojn" aŭ videblecon de entoj, ĉar ili estas konsiderataj
+      kiel eskapvojaj iloj. Postulas restartigon por ekvalidi. POSTULAS ke la ĉefa
+      ŝaltilo "Ebligi beta-funkciojn (majstra)" supre (kaj en la reta interfaco) estu
+      ŝaltita — alie ĉi tiu sub-flago estas ignorata dum rultempo sendepende de sia
+      valoro ĉi tie.'
   enable_code_mode:
     name: Ebligi kutiman ilon sandbokson (beta)
-    description: 'Beta-funkcio: postulas, ke la ĉefa ŝaltilo "Enable beta features"
-      estu ŝaltita, kaj restartigon por ekvalidi. Ĝi ebligas la ilon ha_manage_custom_tool,
+    description: 'Beta-funkcio: postulas, ke la ĉefa ŝaltilo "Ebligi beta-funkciojn
+      (majstra)" estu ŝaltita, kaj restartigon por ekvalidi. Ĝi ebligas la ilon ha_manage_custom_tool,
       kiu permesas al AI-asistantoj krei, ruli, konservi kaj forigi proprajn Python-ilojn
       kiam neniu enkonstruita ilo povas trakti la peton. La kodo ruliĝas en limigita,
       sekura sablokesto sen propra aliro al la dosiersistemo aŭ reto. La iloj mem
@@ -246,9 +248,9 @@ configuration:
       funkciantan motoron tra Supervisor; Docker/Container deplojoj rulas ĝin kiel
       kromprogramon (sidecar) kaj agordas HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL. Neniopeza
       estas instalita krom se vi ebligas tion kaj instalas motoron. Postulas restartigon
-      por ekvalidi. POSTULAS ke la ĉefa ŝaltilo "Enable beta features" supre (kaj
-      en la reta interfaco) estu ŝaltita — alie ĉi tiu subflago estas ignorata dum
-      la rulado negrave de ĝia valoro ĉi tie.'
+      por ekvalidi. POSTULAS ke la ĉefa ŝaltilo "Ebligi beta-funkciojn (majstra)"
+      supre (kaj en la reta interfaco) estu ŝaltita — alie ĉi tiu subflago estas ignorata
+      dum la rulado negrave de ĝia valoro ĉi tie.'
   enable_auto_backup:
     name: Aŭtomataj sekurkopioj de redaktoj
     description: Konservi momentfoton de ento antaŭ ol ĉiu skriba aŭ foriga ilvoko
@@ -283,7 +285,7 @@ configuration:
     name: Permesi al ha_manage_backup eksporti kaj importi agordojn
     description: Permesi al AI-asistantoj elŝuti la agordan dosieron de ĉi tiu servilo
       kaj importi unu per ha_manage_backup, kiel la butonoj Eksporti kaj Importi en
-      la langeto Servilaj agordoj faras. Importado konservas la agordojn nur por homoj,
+      la langeto Servilaj Agordoj faras. Importado konservas la agordojn nur por homoj,
       kaj ŝanĝi la sekurecan politikon, entan videblecon aŭ permesojn de File & YAML
       Tools ankaŭ postulas aliron al la sekureca politiko de programilaj iloj. Importado
       ankaŭ povas ŝalti programilan reĝimon, ilojn kaj funkciojn, kaj malŝalti protektojn

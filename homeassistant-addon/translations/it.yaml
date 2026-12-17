@@ -72,8 +72,8 @@ configuration:
       sopra: questo controlla chi può modificare le regole, non se vengono applicate.
       Lo strumento non può vedere o decidere le approvazioni in sospeso. Per mantenere
       un essere umano nel ciclo, proteggi lo strumento prima di abilitarlo: attiva
-      "protetto da sicurezza" per Gestisci Policy di Sicurezza nella scheda Strumenti
-      dell''interfaccia web. Richiede un riavvio per avere effetto.'
+      "sottoposto a controllo di sicurezza" per Gestisci Policy di Sicurezza nella
+      scheda Strumenti dell''interfaccia web. Richiede un riavvio per avere effetto.'
   read_only_mode:
     name: Modalità di sola lettura
     description: Disattiva tutti gli strumenti di scrittura e rimuove la capacità
@@ -81,28 +81,28 @@ configuration:
       misti di lettura/scrittura — backup, applicazioni (add-on), preferenze energetiche,
       pipeline vocali e la modalità codice quando abilitata — rimangono disponibili
       con le loro operazioni di scrittura bloccate. Stesso interruttore della scheda
-      Tools dell'interfaccia web. Disattivato per impostazione predefinita. Richiede
+      Strumenti dell'interfaccia web. Disattivato per impostazione predefinita. Richiede
       il riavvio per avere effetto.
   redact_secrets:
     name: Rimuovi Segreti
-    description: 'Nasconde le informazioni riservate dalle risposte degli strumenti
-      prima che raggiungano l''assistente IA. Queste vengono sostituite con un indicatore
-      impostato/vuoto (in modo che "queste credenziali sono configurate?" rimanga
-      rispondibile): opzioni dell''app (add-on) e campi di integrazione contrassegnati
-      come password, chiavi private nelle opzioni dell''app, i nomi delle opzioni
-      dell''app elencati di seguito, gli ID dei webhook e la chiave di cifratura del
-      backup di Home Assistant. Nessun altro segreto viene rilevato. Le opzioni di
-      integrazione che non sono segreti possono essere sostituite a loro volta, con
-      un avviso nella risposta, quando il modulo che contrassegna i campi password
-      non può essere letto in anticipo. Una password o una chiave nascosta in questo
-      modo viene anche rimossa da ogni risposta successiva dello strumento (i valori
-      più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti
-      minuscoli corromperebbe output non correlati). Gli strumenti di accesso diretto
-      ai file potrebbero non rispettare in modo coerente la funzionalità Redact Secrets
-      o la visibilità delle entità, poiché sono considerati strumenti di tipo via
-      di fuga. La lettura di un file restituisce il testo del file così come memorizzato,
-      inclusi gli ID dei webhook, al netto delle password e delle chiavi che il server
-      ha già nascosto. Disattivato per impostazione predefinita.'
+    description: 'Rimuove i dati sensibili dalle risposte degli strumenti prima che
+      raggiungano l''assistente IA. Questi vengono sostituiti con un marcatore di
+      impostato/vuoto (in modo che "questa credenziale è configurata?" rimanga verificabile):
+      opzioni di app (add-on) e campi di integrazione contrassegnati come password,
+      chiavi private nelle opzioni di app, i nomi delle opzioni di app elencati di
+      seguito, gli ID dei webhook e la chiave di cifratura del backup di Home Assistant.
+      Nessun altro segreto viene rilevato. Le opzioni di integrazione che non sono
+      segreti possono essere sostituite a loro volta, con un avviso nella risposta,
+      quando il modulo che contrassegna i campi password non può essere letto in anticipo.
+      Una password o una chiave oscurata in questo modo viene rimossa anche da ogni
+      successiva risposta dello strumento (i valori più corti di 6 caratteri vengono
+      ignorati, poiché la sostituzione di frammenti piccolissimi corromperebbe output
+      non correlati). Gli strumenti di accesso diretto ai file potrebbero non rispettare
+      in modo coerente l''impostazione "Rimuovi Segreti" o la visibilità delle entità,
+      poiché sono considerati strumenti di tipo via di fuga. La lettura di un file
+      restituisce il testo del file così come memorizzato, inclusi gli ID dei webhook,
+      al netto delle password e delle chiavi che il server ha già oscurato. Disattivato
+      per impostazione predefinita.'
   redact_app_option_keys:
     name: Chiavi opzione app extra da oscurare
     description: Nomi di opzioni dell'app (add-on) da oscurare come i campi password,
@@ -110,7 +110,7 @@ configuration:
       backup_password). Separa i nomi con virgole o nuove righe. Un nome si applica
       a ogni app; scrivi app_slug:name per limitarlo a una singola app. Denominare
       un gruppo di opzioni copre ogni opzione al suo interno. Utilizzato solo quando
-      l'opzione Rimuovi dati sensibili è attiva. Vuoto per impostazione predefinita.
+      l'opzione "Rimuovi Segreti" è attiva. Vuoto per impostazione predefinita.
   legacy_component_fallback:
     name: Fallback per componenti legacy
     description: Usa le funzionalità limitate disponibili senza ha_mcp_tools se manca
@@ -176,8 +176,8 @@ configuration:
       Assistant tramite ha_manage_backup e i servizi e comandi di backup equivalenti
       in ha_call_service. Disattivare questa opzione blocca qualsiasi azione di istantanea,
       inclusa la visualizzazione dell'elenco. L'eliminazione delle istantanee è disponibile
-      solo tramite ha_manage_backup e richiede anche Consenti l'eliminazione delle
-      istantanee. La modifica dei backup e le azioni di backup eseguite da una persona
+      solo tramite ha_manage_backup e richiede anche "Consenti l'eliminazione degli
+      snapshot". La modifica dei backup e le azioni di backup eseguite da una persona
       nell'interfaccia utente delle impostazioni web rimangono disponibili.
   backup_read_only:
     name: Rendi la gestione dei backup di sola lettura
@@ -192,7 +192,7 @@ configuration:
     name: Consenti a ha_manage_backup di esportare e importare le impostazioni
     description: Consenti agli assistenti IA di scaricare il file delle impostazioni
       di questo server e di importarne uno tramite ha_manage_backup, come fanno i
-      pulsanti Esporta e Importa nella scheda Impostazioni server. Un'importazione
+      pulsanti Esporta e Importa nella scheda Impostazioni del server. Un'importazione
       mantiene le impostazioni riservate agli utenti umani e la modifica del criterio
       di sicurezza, della visibilità delle entità o delle autorizzazioni File & YAML
       Tools richiede anche l'accesso ai criteri di sicurezza degli Strumenti di sviluppo.

@@ -69,9 +69,9 @@ configuration:
       Cuando se llama a una herramienta protegida, el agente indica al usuario que
       abra la pestaña Políticas de seguridad de herramientas en la interfaz web y
       pulse Aprobar antes de que la llamada continúe. Las reglas por herramienta,
-      con condiciones opcionales sobre los argumentos, se configuran en esa misma
-      pestaña. Desactivado de forma predeterminada. Requiere reiniciar para que surta
-      efecto.
+      con condiciones opcionales sobre los argumentos, se configuran en la pestaña
+      Políticas de seguridad de herramientas. Desactivado de forma predeterminada.
+      Requiere reiniciar para que surta efecto.
   enable_security_policy_tool:
     name: Permitir que los agentes de IA editen las políticas de seguridad de la herramienta
     description: 'Registra la herramienta ha_manage_security_policy, que permite a
@@ -80,9 +80,9 @@ configuration:
       por defecto. Independiente de la opción Políticas de seguridad de la herramienta
       de arriba: esto controla quién puede editar las reglas, no si se aplican. La
       herramienta no puede ver ni decidir aprobaciones pendientes. Para mantener a
-      un humano en el bucle, protege la herramienta antes de habilitarla: activa "security
-      gated" para Manage Security Policy en la pestaña Herramientas de la interfaz
-      de usuario web. Requiere un reinicio para que surta efecto.'
+      un humano en el bucle, protege la herramienta antes de habilitarla: activa "bajo
+      control de seguridad" para Gestionar política de seguridad en la pestaña Herramientas
+      de la interfaz de usuario web. Requiere un reinicio para que surta efecto.'
   read_only_mode:
     name: Modo de solo lectura
     description: Desactiva todas las herramientas de escritura y elimina la capacidad
@@ -90,28 +90,28 @@ configuration:
       herramientas mixtas de lectura/escritura (copias de seguridad, Apps (add-ons),
       preferencias de energía, canales de voz y el modo de código cuando está habilitado)
       siguen estando disponibles con sus operaciones de escritura bloqueadas. Es el
-      mismo conmutador que en la pestaña Tools de la interfaz web. Desactivado por
-      defecto. Requiere reiniciar para que surta efecto.
+      mismo conmutador que en la pestaña Herramientas de la interfaz web. Desactivado
+      por defecto. Requiere reiniciar para que surta efecto.
   redact_secrets:
     name: Redactar secretos
-    description: 'Oculta los secretos en las respuestas de las herramientas antes
-      de que lleguen al asistente de IA. Estos se reemplazan por un marcador de establecido/vacío
-      (para que "¿está configurada esta credencial?" siga pudiendo responderse): opciones
+    description: 'Elimina los secretos de las respuestas de las herramientas antes
+      de que lleguen al asistente de IA. Estos se reemplazan con un marcador de establecido/vacío
+      (para que se pueda responder a "¿está configurada esta credencial?"): opciones
       de app (complemento) y campos de integración marcados como contraseñas, claves
-      privadas en opciones de app, los nombres de opciones de app listados abajo,
-      IDs de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
+      privadas en opciones de app, los nombres de opciones de app enumerados a continuación,
+      ids de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
       No se detecta ningún otro secreto. Las opciones de integración que no sean secretos
       también se pueden reemplazar, con una advertencia en la respuesta, cuando el
       formulario que marca los campos de contraseña no se pueda leer de antemano.
-      Una contraseña o clave ocultada de este modo también se elimina de todas las
-      respuestas posteriores de las herramientas (se omiten los valores de menos de
-      6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados
-      no relacionados). Las herramientas de acceso directo a archivos pueden no respetar
-      de forma coherente la ocultación de secretos o la visibilidad de entidades,
+      Una contraseña o clave redactada de este modo también se elimina de todas las
+      respuestas de herramientas posteriores (se omiten los valores de menos de 6
+      caracteres, ya que reemplazar fragmentos diminutos corrompería resultados no
+      relacionados). Las herramientas de acceso directo a archivos pueden no respetar
+      de manera consistente el ajuste "Redactar secretos" o la visibilidad de entidades,
       ya que se consideran herramientas de tipo vía de escape. Una lectura de archivos
-      devuelve el texto del archivo tal como está almacenado, incluidos los IDs de
-      webhook, menos las contraseñas y claves que el servidor ya haya ocultado. Desactivado
-      por defecto.'
+      devuelve el texto del archivo tal como está almacenado, incluidos los ids de
+      webhook, menos las contraseñas y claves que el servidor ya haya redactado. Desactivado
+      de manera predeterminada.'
   redact_app_option_keys:
     name: Claves adicionales de opciones de aplicación para ocultar
     description: Nombres de opciones de la aplicación (complemento) para ocultar como
@@ -178,11 +178,11 @@ configuration:
       conocidas. Se deben preferir las herramientas dedicadas (automations, scripts,
       scenes, helpers, template sensors) cuando estén disponibles. Es posible que
       las herramientas de acceso directo a archivos no respeten de forma coherente
-      la ocultación de secretos (Redact Secrets) o la visibilidad de las entidades,
+      la ocultación de secretos ("Redactar secretos") o la visibilidad de las entidades,
       ya que se consideran herramientas de tipo vía de escape (escape-hatch). REQUIERE
-      que el interruptor principal "Enable beta features" de arriba (y en la interfaz
-      web) esté encendido; de lo contrario, este subindicador se ignorará en tiempo
-      de ejecución independientemente de su valor aquí.
+      que el interruptor principal "Activar las funciones beta (principal)" de arriba
+      (y en la interfaz web) esté encendido; de lo contrario, este subindicador se
+      ignorará en tiempo de ejecución independientemente de su valor aquí.
   enable_yaml_edit_confirm:
     name: Exigir confirmación en las ediciones YAML (vista previa del diff)
     description: 'Subopción de la edición de configuración YAML, activada de forma
@@ -198,21 +198,24 @@ configuration:
       ha_config_set_yaml acepta yaml_path='automation' dentro de los archivos de paquetes.
       Cuando está desactivado, la llamada se rechaza. La herramienta de modo de almacenamiento
       (ha_config_set_automation) no se ve afectada. Desactivado por defecto; solo
-      surte efecto cuando "Enable YAML config editing" de arriba también está activado.
+      surte efecto cuando "Activar la edición de la configuración YAML (beta)" de
+      arriba también está activado.
   enable_yaml_packages_script:
     name: Permitir script en archivos de paquetes
     description: Subinterruptor de la edición de configuración YAML. Cuando está activado,
       ha_config_set_yaml acepta yaml_path='script' dentro de los archivos de paquetes.
       Cuando está desactivado, la llamada se rechaza. La herramienta de modo de almacenamiento
       (ha_config_set_script) no se ve afectada. Desactivado por defecto; solo surte
-      efecto cuando "Enable YAML config editing" de arriba también está activado.
+      efecto cuando "Activar la edición de la configuración YAML (beta)" de arriba
+      también está activado.
   enable_yaml_packages_scene:
     name: Permitir escena en archivos de paquetes
     description: Subinterruptor de la edición de configuración YAML. Cuando está activado,
       ha_config_set_yaml acepta yaml_path='scene' dentro de los archivos de paquetes.
       Cuando está desactivado, la llamada se rechaza. La herramienta de modo de almacenamiento
       (ha_config_set_scene) no se ve afectada. Desactivado por defecto; solo surte
-      efecto cuando "Enable YAML config editing" de arriba también está activado.
+      efecto cuando "Activar la edición de la configuración YAML (beta)" de arriba
+      también está activado.
   enable_lite_docstrings:
     name: Activar descripciones de herramientas reducidas (beta)
     description: 'Función beta. Reemplaza las cadenas de documentación en 15 herramientas
@@ -229,9 +232,9 @@ configuration:
       no está garantizado (algunos modelos omitirán la llamada a herramienta adicional
       y terminarán con menos orientación que antes). Se combina mejor con un cliente
       que admita recursos MCP o con enable_tool_search. Requiere reiniciar para surtir
-      efecto. REQUIERE que el interruptor principal "Enable beta features" de arriba
-      (y en la interfaz web) esté activado; de lo contrario, este subindicador se
-      ignorará en tiempo de ejecución independientemente de su valor aquí.'
+      efecto. REQUIERE que el interruptor principal "Activar las funciones beta (principal)"
+      de arriba (y en la interfaz web) esté activado; de lo contrario, este subindicador
+      se ignorará en tiempo de ejecución independientemente de su valor aquí.'
   enable_filesystem_tools:
     name: Activar las herramientas de sistema de archivos (beta)
     description: 'Establece HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Habilita el acceso
@@ -239,32 +242,32 @@ configuration:
       Assistant. ADVERTENCIA: Esto otorga al servidor MCP acceso directo y confidencial
       a los archivos de tu sistema. Habilítalo únicamente si confías en el asistente
       de IA para las operaciones con archivos. Las herramientas de acceso directo
-      a archivos pueden no respetar de manera consistente la ocultación de secretos
+      a archivos pueden no respetar de manera consistente el ajuste "Redactar secretos"
       o la visibilidad de entidades, ya que se consideran herramientas de tipo vía
       de escape. Requiere reiniciar para surtir efecto. REQUIERE que el interruptor
-      maestro "Enable beta features" de arriba (y en la interfaz web) esté activado;
-      de lo contrario, este subindicador se ignora en tiempo de ejecución independientemente
-      de su valor aquí.'
+      maestro "Activar las funciones beta (principal)" de arriba (y en la interfaz
+      web) esté activado; de lo contrario, este subindicador se ignora en tiempo de
+      ejecución independientemente de su valor aquí.'
   enable_code_mode:
     name: Activar el entorno aislado de herramientas personalizadas (beta)
-    description: 'Función beta: requiere que el interruptor maestro "Enable beta features"
-      esté activado y un reinicio para que surta efecto. Habilita la herramienta ha_manage_custom_tool,
-      que permite a los asistentes de IA crear, ejecutar, guardar y eliminar herramientas
-      de Python personalizadas cuando ninguna herramienta integrada pueda resolver
-      la solicitud. El código se ejecuta en un espacio aislado (sandbox) limitado
-      y seguro, sin acceso propio al sistema de archivos ni a la red. Las herramientas
-      en sí tienen el mismo acceso que HA-MCP tiene a la API REST de HA (api_get/api_post),
-      a los comandos de WebSocket (ws_send) y a las herramientas de MCP existentes
-      (call_tool), y pueden eliminar una herramienta guardada (delete_saved_tool).
-      Las herramientas guardadas persisten de forma predeterminada (en /data/saved_tools.json
-      en la aplicación y en .ha_mcp/saved_tools.json en el directorio de configuración
-      de Home Assistant para el servidor en proceso) y son visibles para cualquier
-      cliente que pueda conectarse. ⚠️ ADVERTENCIA: Esta herramienta es deliberadamente
-      amplia y está diseñada para funcionar como una salida de emergencia. Puede hacer
-      casi cualquier cosa que un administrador pueda hacer en la interfaz de usuario
-      de Home Assistant, incluido cambiar la configuración de HA-MCP. No está diseñada
-      para usarse sin supervisión. Consulta docs/beta.md para conocer las limitaciones
-      conocidas.'
+    description: 'Función beta: requiere que el interruptor maestro "Activar las funciones
+      beta (principal)" esté activado y un reinicio para que surta efecto. Habilita
+      la herramienta ha_manage_custom_tool, que permite a los asistentes de IA crear,
+      ejecutar, guardar y eliminar herramientas de Python personalizadas cuando ninguna
+      herramienta integrada pueda resolver la solicitud. El código se ejecuta en un
+      espacio aislado (sandbox) limitado y seguro, sin acceso propio al sistema de
+      archivos ni a la red. Las herramientas en sí tienen el mismo acceso que HA-MCP
+      tiene a la API REST de HA (api_get/api_post), a los comandos de WebSocket (ws_send)
+      y a las herramientas de MCP existentes (call_tool), y pueden eliminar una herramienta
+      guardada (delete_saved_tool). Las herramientas guardadas persisten de forma
+      predeterminada (en /data/saved_tools.json en la aplicación y en .ha_mcp/saved_tools.json
+      en el directorio de configuración de Home Assistant para el servidor en proceso)
+      y son visibles para cualquier cliente que pueda conectarse. ⚠️ ADVERTENCIA:
+      Esta herramienta es deliberadamente amplia y está diseñada para funcionar como
+      una salida de emergencia. Puede hacer casi cualquier cosa que un administrador
+      pueda hacer en la interfaz de usuario de Home Assistant, incluido cambiar la
+      configuración de HA-MCP. No está diseñada para usarse sin supervisión. Consulta
+      docs/beta.md para conocer las limitaciones conocidas.'
   enable_dashboard_screenshot:
     name: Activar el modo de captura de pantalla de paneles (beta)
     description: 'Función beta — desactivada por defecto. Añade la herramienta ha_get_dashboard_screenshot
@@ -278,10 +281,10 @@ configuration:
       a través de Supervisor; los despliegues en Docker/Container lo ejecutan como
       un sidecar y configuran HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL. No se instala
       nada pesado a menos que habilites esto e instales un motor. Requiere reiniciar
-      para aplicar los cambios. REQUIERE que el interruptor principal "Enable beta
-      features" de arriba (y en la interfaz web) esté activado; de lo contrario, esta
-      subopción se ignorará en tiempo de ejecución sin importar el valor que tenga
-      aquí.'
+      para aplicar los cambios. REQUIERE que el interruptor principal "Activar las
+      funciones beta (principal)" de arriba (y en la interfaz web) esté activado;
+      de lo contrario, esta subopción se ignorará en tiempo de ejecución sin importar
+      el valor que tenga aquí.'
   enable_auto_backup:
     name: Copia automática de las ediciones
     description: Guarda una copia de seguridad de una entidad antes de que cada llamada
@@ -305,9 +308,9 @@ configuration:
       de seguridad equivalentes en ha_call_service. Desactivar esto bloquea todas
       las acciones de copias de seguridad, incluido el listado. La eliminación de
       copias de seguridad solo está disponible a través de ha_manage_backup y también
-      requiere Permitir la eliminación de copias de seguridad. La edición de copias
-      de seguridad y las acciones de copias de seguridad que una persona realiza en
-      la interfaz de usuario de configuración web siguen estando disponibles.
+      requiere «Permitir la eliminación de instantáneas». La edición de copias de
+      seguridad y las acciones de copias de seguridad que una persona realiza en la
+      interfaz de usuario de configuración web siguen estando disponibles.
   backup_read_only:
     name: Hacer que la gestión de copias de seguridad sea de solo lectura
     description: Permitir que los asistentes de IA listen, vean y comparen (diff)

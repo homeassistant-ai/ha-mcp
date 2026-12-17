@@ -18,7 +18,7 @@ configuration:
     name: 啟用測試版功能 (master)
     description: ⚠ 危險 —— 這些工具可能會永久損壞您的 Home Assistant 安裝。它們會寫入您的 YAML 設定、檔案系統、安裝自訂元件、執行任意沙盒
       Python，以及編輯 AI 看到的工具說明字串。沒有保固且不保證支援 —— 您需自行承擔啟用的風險。啟用前請先建立 Home Assistant 備份，且在沒有備份的情況下切勿在生產環境中啟用。下方實驗性子旗標的主開關；當此主開關關閉時，子旗標在執行階段將被忽略，即使明確設定為
-      true 也是如此。相同的切換開關也顯示在網頁設定 UI 的「Beta features (dangerous)」下方 —— 重新啟動後，任一介面都會反映另一個介面的狀態。
+      true 也是如此。相同的切換開關也顯示在網頁設定 UI 的「測試版功能（具風險）」下方 —— 重新啟動後，任一介面都會反映另一個介面的狀態。
   enable_tool_search:
     name: 啟用工具搜尋
     description: 以基於搜尋的探索取代完整的工具目錄。可將閒置上下文減少約 90%，降至約 5K 個 Token。⚠️ 請勿在具有內建工具搜尋／延遲工具功能的用戶端（claude.ai、Claude
@@ -36,21 +36,21 @@ configuration:
   enable_security_policy_tool:
     name: 允許 AI 代理程式編輯工具安全性策略
     description: 註冊 ha_manage_security_policy 工具，該工具允許連線的 AI 代理程式讀取和重寫工具安全性策略，包括移除批准閘道。預設為關閉。與上方的「工具安全性策略」選項獨立：這控制誰可以編輯規則，而不是是否強制執行它們。該工具無法看到或決定待處理的批准。若要將人類納入控制流程中，請在啟用該工具之前加上閘道：在網頁
-      UI 的「工具」分頁中，將「Manage Security Policy」切換為「security gated」。需要重新啟動才能生效。
+      UI 的「工具」分頁中，將「管理安全性政策」切換為「已受安全性管制」。需要重新啟動才能生效。
   read_only_mode:
     name: 唯讀模式
     description: 將所有寫入工具關閉，並移除工具進行任何寫入或具破壞性呼叫的能力。混合讀取／寫入工具（備份、應用程式（附加元件）、能源偏好設定、語音管線，以及啟用時的程式碼模式）將保持可用，但其寫入操作會被封鎖。與網頁
       UI「工具」分頁中的切換開關相同。預設為關閉。需要重新啟動才能生效。
   redact_secrets:
     name: 遮蔽機密資訊
-    description: 在工具回應到達 AI 助理之前，將其中的密碼與機密資訊進行遮蔽。這些資訊將被替換為設定/空白標記（以便「此憑證是否已設定？」保持可回答）：應用程式（附加元件）選項以及被標記為密碼的整合欄位、應用程式選項中的私密金鑰、下方列出的應用程式選項名稱、webhook
-      id 以及 Home Assistant 備份加密金鑰。不會偵測其他機密。當無法預先讀取標記密碼欄位的表單時，非機密的整合選項也可能會被替換，並在回應中顯示警告。以這種方式遮蔽的密碼或金鑰也會從所有後續的工具回應中移除（長度短於
-      6 個字元的數值會被略過，因為替換微小的片段會破壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「遮蔽機密」或實體可見性設定，因為它們被視為逃生口（escape-hatch）類型的工具。檔案讀取會傳回儲存時的檔案文字，包含
-      webhook id，但不包含伺服器已經遮蔽的密碼與金鑰。預設為關閉。
+    description: 在工具回應傳送至 AI 助理之前，將其中的機密資訊進行遮蔽。這些資訊將被替換為設定/空白標記（以便「是否已設定此憑證？」的問題依然可以回答）：應用程式（附加元件）選項、標記為密碼的整合欄位、應用程式選項中的私密金鑰、下方列出的應用程式選項名稱、webhook
+      ids 以及 Home Assistant 備份加密金鑰。不會偵測其他機密。當無法預先讀取標記密碼欄位的表單時，非機密的整合選項也可能會被替換，並在回應中顯示警告。以此方式遮蔽的密碼或金鑰也會從所有後續的工具回應中移除（長度小於
+      6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「遮蔽機密資訊」或「實體可見性」，因為它們被視為逃生口風格的工具。檔案讀取會傳回儲存的檔案文字（包含
+      webhook ids），並扣除伺服器已經遮蔽的密碼和金鑰。預設為關閉。
   redact_app_option_keys:
     name: 要修訂的額外應用程式選項金鑰
     description: 針對其結構描述將機密儲存為純文字（例如 backup_password）的應用程式，指定要像密碼欄位一樣進行修訂的應用程式（附加元件）選項名稱。多個名稱請用逗號或新行分隔。名稱適用於所有應用程式；若要限制為單一應用程式，請寫成
-      app_slug:name。命名選項群組會涵蓋其中的所有選項。僅在啟用「修訂機密」時使用。預設為空白。
+      app_slug:name。命名選項群組會涵蓋其中的所有選項。僅在啟用「遮蔽機密資訊」時使用。預設為空白。
   legacy_component_fallback:
     name: 舊版元件後備
     description: 若缺少必要功能或指令失敗，請使用在沒有 ha_mcp_tools 的情況下可用的有限功能。啟用此選項可保持先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。
@@ -69,14 +69,14 @@ configuration:
     name: 嚴格最佳實踐模式
     description: 嚴格模式：防止用戶端在證明其已閱讀最佳做法之前使用該工具。啟用後，六個最佳做法寫入工具（automations、scripts、scenes、helpers、dashboards、raw
       YAML）將被封鎖並傳回錯誤，指示用戶端透過 ha_get_skill_guide 閱讀最佳做法技能並傳回其在該處獲得的確認金鑰。啟用後，ha_get_skill_guide
-      工具將被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「Attach best-practice skills on writes」選項的子選項，當該父選項關閉時處於非作用中狀態。需要重新啟動才能生效。
+      工具將被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「寫入時附加最佳實踐技能」選項的子選項，當該父選項關閉時處於非作用中狀態。需要重新啟動才能生效。
   enable_yaml_config_editing:
     name: 啟用 YAML 設定編輯 (beta)
     description: 測試版功能。允許 AI 助理在 configuration.yaml 與套件檔案中新增、替換或移除頂層金鑰。僅允許白名單中的金鑰（例如
       template、sensor、command_line、mqtt、knx）；諸如 homeassistant 與 http 等核心金鑰會被封鎖。每次編輯都會驗證
       YAML 語法、執行設定檢查並建立自動備份。每次寫入都會執行 Home Assistant 針對該金鑰提供的重新載入；沒有此功能的金鑰需要完全重新啟動
-      HA。已知限制請參閱 docs/beta.md。當可用時，應優先使用專用工具（自動化、腳本、場景、輔助程式、範本感測器）。直接檔案存取工具可能無法一致地遵守「隱藏機密」或實體可見性，因為它們被視為緊急逃生口風格的工具。需要開啟上方（以及網頁
-      UI 中）的主開關「啟用測試版功能」——否則此子旗標在執行階段將被忽略，不論其在此處的值為何。
+      HA。已知限制請參閱 docs/beta.md。當可用時，應優先使用專用工具（自動化、腳本、場景、輔助程式、範本感測器）。直接檔案存取工具可能無法一致地遵守「遮蔽機密資訊」或實體可見性，因為它們被視為緊急逃生口風格的工具。需要開啟上方（以及網頁
+      UI 中）的主開關「啟用測試版功能 (master)」——否則此子旗標在執行階段將被忽略，不論其在此處的值為何。
   enable_yaml_edit_confirm:
     name: 要求確認 YAML 編輯（差異預覽）
     description: 'YAML 設定編輯的子切換開關，預設為開啟（建議）。第一次 ha_config_set_yaml 呼叫會傳回磁碟上實際變更內容的統一差異（unified
@@ -85,30 +85,30 @@ configuration:
   enable_yaml_packages_automation:
     name: 允許套件檔案中的自動化
     description: YAML 設定編輯的子開關。開啟時，ha_config_set_yaml 接受套件檔案內的 yaml_path='automation'。關閉時，呼叫將被拒絕。儲存模式工具
-      (ha_config_set_automation) 不受影響。預設為關閉；只有在同時開啟上方的「啟用 YAML 設定編輯」時才會生效。
+      (ha_config_set_automation) 不受影響。預設為關閉；只有在同時開啟上方的「啟用 YAML 設定編輯 (beta)」時才會生效。
   enable_yaml_packages_script:
     name: 允許套件檔案中的腳本
     description: YAML 設定編輯的子開關。開啟時，ha_config_set_yaml 接受套件檔案內的 yaml_path='script'。關閉時，呼叫將被拒絕。儲存模式工具
-      (ha_config_set_script) 不受影響。預設為關閉；只有在同時開啟上方的「啟用 YAML 設定編輯」時才會生效。
+      (ha_config_set_script) 不受影響。預設為關閉；只有在同時開啟上方的「啟用 YAML 設定編輯 (beta)」時才會生效。
   enable_yaml_packages_scene:
     name: 允許套件檔案中的場景
     description: YAML 設定編輯的子開關。開啟時，ha_config_set_yaml 接受套件檔案內的 yaml_path='scene'。關閉時，呼叫將被拒絕。儲存模式工具
-      (ha_config_set_scene) 不受影響。預設為關閉；只有在同時開啟上方的「啟用 YAML 設定編輯」時才會生效。
+      (ha_config_set_scene) 不受影響。預設為關閉；只有在同時開啟上方的「啟用 YAML 設定編輯 (beta)」時才會生效。
   enable_lite_docstrings:
     name: 啟用精簡工具說明字串 (beta)
     description: Beta 功能。將 15 個大型 ha-mcp 工具（ha_config_get_automation、ha_config_set_automation、ha_config_get_script、ha_config_set_script、ha_config_get_scene、ha_config_set_scene、ha_config_list_helpers、ha_config_set_helper、ha_config_get_dashboard、ha_config_set_dashboard、ha_call_service、ha_config_set_yaml、ha_search、ha_manage_backup、ha_report_issue）上的說明字串（docstrings）替換為較短的變體，將結構描述和範例詳細資訊延遲至
       ha_get_skill_guide 工具（或其 skill:// 資源）。有一個例外：ha_report_issue 改為延遲至其自身回應的 instructions
       欄位。警告：這會減少閒置 Token 的使用量，但可能會降低 LLM 的效能 — 經裁剪的描述依賴 LLM 實際呼叫技能工具或讀取技能資源來取得詳細資訊，這並無法保證（有些模型會略過額外的工具呼叫，導致獲得的指引比以前少）。最適合與支援
-      MCP 資源或啟用 enable_tool_search 的客戶端搭配使用。需要重新啟動才能生效。需要開啟上方（以及網頁 UI 中）的主開關「啟用 Beta
-      功能」— 否則此子旗標在執行階段將被忽略，無論此處的值為何。
+      MCP 資源或啟用 enable_tool_search 的客戶端搭配使用。需要重新啟動才能生效。需要開啟上方（以及網頁 UI 中）的主開關「啟用測試版功能
+      (master)」— 否則此子旗標在執行階段將被忽略，無論此處的值為何。
   enable_filesystem_tools:
     name: 啟用檔案系統工具 (beta)
     description: 設定 HAMCP_ENABLE_FILESYSTEM_TOOLS=true。啟用對 Home Assistant 檔案系統的直接檔案讀/寫存取。警告：這會賦予
-      MCP 伺服器對您系統的敏感直接檔案存取權限。僅在您信任 AI 助理進行檔案操作時才啟用。直接檔案存取工具可能無法一致地遵守「遮蔽機密」或「實體可見性」，因為它們被視為逃生口風格的工具。需要重新啟動才能生效。需要開啟上方（以及網頁
-      UI 中）的主「啟用 Beta 功能」切換開關，否則此子旗標在執行時將被忽略，不論此處的值為何。
+      MCP 伺服器對您系統的敏感直接檔案存取權限。僅在您信任 AI 助理進行檔案操作時才啟用。直接檔案存取工具可能無法一致地遵守「遮蔽機密資訊」或「實體可見性」，因為它們被視為逃生口風格的工具。需要重新啟動才能生效。需要開啟上方（以及網頁
+      UI 中）的主「啟用測試版功能 (master)」切換開關，否則此子旗標在執行時將被忽略，不論此處的值為何。
   enable_code_mode:
     name: 啟用自訂工具沙盒 (beta)
-    description: Beta 功能：需要開啟主「啟用 beta 功能」切換開關，並重新啟動才能生效。啟用 ha_manage_custom_tool
+    description: Beta 功能：需要開啟主「啟用測試版功能 (master)」切換開關，並重新啟動才能生效。啟用 ha_manage_custom_tool
       工具，讓 AI 助理在沒有內建工具能處理請求時，能夠建立、執行、儲存和刪除自訂 Python 工具。程式碼會在有限且安全的沙箱中執行，本身無法存取檔案系統或網路。工具本身擁有與
       HA-MCP 相同的權限，可存取 Home Assistant REST API (api_get/api_post)、WebSocket 指令 (ws_send)
       與現有的 MCP 工具 (call_tool)，並可移除已儲存的工具 (delete_saved_tool)。已儲存的工具預設會持久化（應用程式中的 /data/saved_tools.json，以及行程內伺服器的
@@ -120,8 +120,8 @@ configuration:
       / return_screenshot 選項，讓 AI 助理能夠檢視響應式 Lovelace 影像。支援穩定的具體檢視、手機/平板/桌面批次處理，以及
       PNG/JPEG/WebP/BMP 輸出。渲染作業會在獨立應用程式中執行：balloob 的 Puppet 或 WPE Screenshot Engine。請安裝並設定一個具有專屬
       Home Assistant 長期存取權杖的引擎。HA OS / Supervised 會透過 Supervisor 自動探索已啟動的引擎；Docker/Container
-      部署則將其作為 sidecar 執行並設定 HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL。除非您啟用此功能並安裝引擎，否則不會安裝任何大型元件。需要重新啟動才能生效。要求必須開啟上方的主要「啟用測試版功能」切換開關（以及在網頁
-      UI 中）— 否則此子旗標在執行階段將被忽略，無論在此處的值為何。
+      部署則將其作為 sidecar 執行並設定 HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL。除非您啟用此功能並安裝引擎，否則不會安裝任何大型元件。需要重新啟動才能生效。要求必須開啟上方的主要「啟用測試版功能
+      (master)」切換開關（以及在網頁 UI 中）— 否則此子旗標在執行階段將被忽略，無論在此處的值為何。
   enable_auto_backup:
     name: 自動備份編輯
     description: 在每次寫入或刪除工具呼叫變更實體之前，儲存實體的快照。當此功能關閉時，檔案與原始 YAML 工具（ha_write_file、ha_delete_file、ha_config_set_yaml）將拒絕寫入。

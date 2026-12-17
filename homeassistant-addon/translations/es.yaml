@@ -61,9 +61,9 @@ configuration:
       Cuando se llama a una herramienta protegida, el agente indica al usuario que
       abra la pestaña Políticas de seguridad de herramientas en la interfaz web y
       pulse Aprobar antes de que la llamada continúe. Las reglas por herramienta,
-      con condiciones opcionales sobre los argumentos, se configuran en esa misma
-      pestaña. Desactivado de forma predeterminada. Requiere reiniciar para que surta
-      efecto.
+      con condiciones opcionales sobre los argumentos, se configuran en la pestaña
+      Políticas de seguridad de herramientas. Desactivado de forma predeterminada.
+      Requiere reiniciar para que surta efecto.
   enable_security_policy_tool:
     name: Permitir que los agentes de IA editen las políticas de seguridad de la herramienta
     description: 'Registra la herramienta ha_manage_security_policy, que permite a
@@ -72,9 +72,9 @@ configuration:
       por defecto. Independiente de la opción Políticas de seguridad de la herramienta
       de arriba: esto controla quién puede editar las reglas, no si se aplican. La
       herramienta no puede ver ni decidir aprobaciones pendientes. Para mantener a
-      un humano en el bucle, protege la herramienta antes de habilitarla: activa "security
-      gated" para Manage Security Policy en la pestaña Herramientas de la interfaz
-      de usuario web. Requiere un reinicio para que surta efecto.'
+      un humano en el bucle, protege la herramienta antes de habilitarla: activa "bajo
+      control de seguridad" para Gestionar política de seguridad en la pestaña Herramientas
+      de la interfaz de usuario web. Requiere un reinicio para que surta efecto.'
   read_only_mode:
     name: Modo de solo lectura
     description: Desactiva todas las herramientas de escritura y elimina la capacidad
@@ -82,28 +82,28 @@ configuration:
       herramientas mixtas de lectura/escritura (copias de seguridad, Apps (add-ons),
       preferencias de energía, canales de voz y el modo de código cuando está habilitado)
       siguen estando disponibles con sus operaciones de escritura bloqueadas. Es el
-      mismo conmutador que en la pestaña Tools de la interfaz web. Desactivado por
-      defecto. Requiere reiniciar para que surta efecto.
+      mismo conmutador que en la pestaña Herramientas de la interfaz web. Desactivado
+      por defecto. Requiere reiniciar para que surta efecto.
   redact_secrets:
     name: Redactar secretos
-    description: 'Oculta los secretos en las respuestas de las herramientas antes
-      de que lleguen al asistente de IA. Estos se reemplazan por un marcador de establecido/vacío
-      (para que "¿está configurada esta credencial?" siga pudiendo responderse): opciones
+    description: 'Elimina los secretos de las respuestas de las herramientas antes
+      de que lleguen al asistente de IA. Estos se reemplazan con un marcador de establecido/vacío
+      (para que se pueda responder a "¿está configurada esta credencial?"): opciones
       de app (complemento) y campos de integración marcados como contraseñas, claves
-      privadas en opciones de app, los nombres de opciones de app listados abajo,
-      IDs de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
+      privadas en opciones de app, los nombres de opciones de app enumerados a continuación,
+      ids de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
       No se detecta ningún otro secreto. Las opciones de integración que no sean secretos
       también se pueden reemplazar, con una advertencia en la respuesta, cuando el
       formulario que marca los campos de contraseña no se pueda leer de antemano.
-      Una contraseña o clave ocultada de este modo también se elimina de todas las
-      respuestas posteriores de las herramientas (se omiten los valores de menos de
-      6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados
-      no relacionados). Las herramientas de acceso directo a archivos pueden no respetar
-      de forma coherente la ocultación de secretos o la visibilidad de entidades,
+      Una contraseña o clave redactada de este modo también se elimina de todas las
+      respuestas de herramientas posteriores (se omiten los valores de menos de 6
+      caracteres, ya que reemplazar fragmentos diminutos corrompería resultados no
+      relacionados). Las herramientas de acceso directo a archivos pueden no respetar
+      de manera consistente el ajuste "Redactar secretos" o la visibilidad de entidades,
       ya que se consideran herramientas de tipo vía de escape. Una lectura de archivos
-      devuelve el texto del archivo tal como está almacenado, incluidos los IDs de
-      webhook, menos las contraseñas y claves que el servidor ya haya ocultado. Desactivado
-      por defecto.'
+      devuelve el texto del archivo tal como está almacenado, incluidos los ids de
+      webhook, menos las contraseñas y claves que el servidor ya haya redactado. Desactivado
+      de manera predeterminada.'
   redact_app_option_keys:
     name: Claves adicionales de opciones de aplicación para ocultar
     description: Nombres de opciones de la aplicación (complemento) para ocultar como
@@ -180,9 +180,9 @@ configuration:
       de seguridad equivalentes en ha_call_service. Desactivar esto bloquea todas
       las acciones de copias de seguridad, incluido el listado. La eliminación de
       copias de seguridad solo está disponible a través de ha_manage_backup y también
-      requiere Permitir la eliminación de copias de seguridad. La edición de copias
-      de seguridad y las acciones de copias de seguridad que una persona realiza en
-      la interfaz de usuario de configuración web siguen estando disponibles.
+      requiere «Permitir la eliminación de instantáneas». La edición de copias de
+      seguridad y las acciones de copias de seguridad que una persona realiza en la
+      interfaz de usuario de configuración web siguen estando disponibles.
   backup_read_only:
     name: Hacer que la gestión de copias de seguridad sea de solo lectura
     description: Permitir que los asistentes de IA listen, vean y comparen (diff)

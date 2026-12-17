@@ -78,8 +78,8 @@ configuration:
       wer die Regeln bearbeiten kann, nicht ob sie erzwungen werden. Das Tool kann
       ausstehende Genehmigungen nicht sehen oder entscheiden. Um einen Menschen in
       der Schleife zu halten, schütze das Tool, bevor du es aktivierst: Aktiviere
-      „security gated“ für „Manage Security Policy“ auf dem Tab „Tools“ der Web-UI.
-      Erfordert einen Neustart, um wirksam zu werden.'
+      „Sicherheitsfreigabe“ für „Sicherheitsrichtlinie verwalten“ auf dem Tab „Tools“
+      der Web-UI. Erfordert einen Neustart, um wirksam zu werden.'
   read_only_mode:
     name: Nur-Lese-Modus
     description: Schaltet alle Schreib-Tools aus und entzieht Tools die Fähigkeit,
@@ -90,23 +90,24 @@ configuration:
       einen Neustart, um wirksam zu werden.
   redact_secrets:
     name: Geheimnisse schwärzen
-    description: 'Entfernt Geheimnisse aus Tool-Antworten, bevor sie den KI-Assistenten
-      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (damit
-      "ist diese Zugangsdatum konfiguriert?" beantwortbar bleibt): App-(Add-on-)Optionen
+    description: 'Entfernt Geheimnisse aus Werkzeugantworten, bevor sie den KI-Assistenten
+      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (sodass
+      „Sind diese Zugangsdaten konfiguriert?“ beantwortbar bleibt): Add-on-Optionen
       und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
-      in App-Optionen, die unten aufgeführten App-Optionsnamen, Webhook-IDs und der
-      Verschlüsselungsschlüssel für Home-Assistant-Backups. Es werden keine anderen
-      Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse sind, können
-      ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn das Formular,
-      das die Passwortfelder markiert, nicht im Voraus gelesen werden kann. Ein auf
-      diese Weise zensiertes Passwort oder ein solcher Schlüssel wird auch aus jeder
-      späteren Tool-Antwort entfernt (Werte, die kürzer als 6 Zeichen sind, werden
-      übersprungen, da das Ersetzen winziger Fragmente unrelated output beschädigen
-      würde). Tools für den direkten Dateizugriff berücksichtigen die Geheimniszensierung
-      oder Entitätssichtbarkeit möglicherweise nicht konsistent, da sie als Notfall-Tools
-      (Escape-Hatch) gelten. Ein Dateilesevorgang gibt den Dateitext wie gespeichert
-      zurück, einschließlich Webhook-IDs, abzüglich der Passwörter und Schlüssel,
-      die der Server bereits zensiert hat. Standardmäßig deaktiviert.'
+      in Add-on-Optionen, die unten aufgeführten Namen von Add-on-Optionen, Webhook-IDs
+      und der Verschlüsselungsschlüssel für Home Assistant-Backups. Es werden keine
+      anderen Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse sind,
+      können ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn das
+      Formular, das die Passwortfelder markiert, nicht im Voraus gelesen werden kann.
+      Ein auf diese Weise anonymisiertes Passwort oder ein solcher Schlüssel wird
+      auch aus jeder späteren Werkzeugantwort entfernt (Werte, die kürzer als 6 Zeichen
+      sind, werden übersprungen, da das Ersetzen kleiner Fragmente andere Ausgaben
+      beschädigen würde). Werkzeuge für den direkten Dateizugriff berücksichtigen
+      möglicherweise „Geheimnisse schwärzen“ oder die Sichtbarkeit von Entitäten nicht
+      konsistent, da sie als Werkzeuge im Notfallstil gelten. Ein Dateilesevorgang
+      gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich der Webhook-IDs,
+      abzüglich der Passwörter und Schlüssel, die der Server bereits entfernt hat.
+      Standardmäßig deaktiviert.'
   redact_app_option_keys:
     name: Zusätzliche App-Optionsschlüssel zum Schwärzen
     description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,
@@ -168,11 +169,11 @@ configuration:
       solchen erfordert einen vollständigen HA-Neustart. Siehe docs/beta.md für bekannte
       Einschränkungen. Spezifische Tools (Automatisierungen, Skripte, Szenen, Helfer,
       Vorlagensensoren) sollten bevorzugt werden, sofern sie verfügbar sind. Tools
-      für direkten Dateizugriff berücksichtigen möglicherweise Redact Secrets oder
-      die Entitätssichtbarkeit nicht konsistent, da sie als Notfall-Tools („Escape-Hatch“-Stil)
-      gelten. ERFORDERLICHT, dass der Hauptschalter „Beta-Funktionen aktivieren“ oben
-      (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag zur
-      Laufzeit unabhängig von seinem Wert hier ignoriert.
+      für direkten Dateizugriff berücksichtigen möglicherweise „Geheimnisse schwärzen“
+      oder die Entitätssichtbarkeit nicht konsistent, da sie als Notfall-Tools („Escape-Hatch“-Stil)
+      gelten. ERFORDERLICHT, dass der Hauptschalter „Beta-Funktionen aktivieren (Master)“
+      oben (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag
+      zur Laufzeit unabhängig von seinem Wert hier ignoriert.
   enable_yaml_edit_confirm:
     name: Bestätigung für YAML-Bearbeitungen erfordern (Diff-Vorschau)
     description: 'Unter-Toggle der YAML-Konfigurationsbearbeitung, standardmäßig EIN
@@ -187,22 +188,22 @@ configuration:
     description: Unter-Schalter für die YAML-Konfigurationsbearbeitung. Wenn aktiv,
       akzeptiert ha_config_set_yaml yaml_path='automation' in Paketdateien. Wenn inaktiv,
       wird der Aufruf abgelehnt. Das Speichermodus-Tool (ha_config_set_automation)
-      ist davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurationsbearbeitung
-      aktivieren“ oben ebenfalls eingeschaltet ist.
+      ist davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurations-Bearbeitung
+      aktivieren (Beta)“ oben ebenfalls eingeschaltet ist.
   enable_yaml_packages_script:
     name: Skripte in Paketdateien erlauben
     description: Unter-Schalter für die YAML-Konfigurationsbearbeitung. Wenn aktiv,
       akzeptiert ha_config_set_yaml yaml_path='script' in Paketdateien. Wenn inaktiv,
       wird der Aufruf abgelehnt. Das Speichermodus-Tool (ha_config_set_script) ist
-      davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurationsbearbeitung
-      aktivieren“ oben ebenfalls eingeschaltet ist.
+      davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurations-Bearbeitung
+      aktivieren (Beta)“ oben ebenfalls eingeschaltet ist.
   enable_yaml_packages_scene:
     name: Szenen in Paketdateien erlauben
     description: Unter-Schalter für die YAML-Konfigurationsbearbeitung. Wenn aktiv,
       akzeptiert ha_config_set_yaml yaml_path='scene' in Paketdateien. Wenn inaktiv,
       wird der Aufruf abgelehnt. Das Speichermodus-Tool (ha_config_set_scene) ist
-      davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurationsbearbeitung
-      aktivieren“ oben ebenfalls eingeschaltet ist.
+      davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurations-Bearbeitung
+      aktivieren (Beta)“ oben ebenfalls eingeschaltet ist.
   enable_lite_docstrings:
     name: Lite-Tool-Docstrings aktivieren (Beta)
     description: 'Beta-Funktion. Ersetzt die Docstrings von 15 umfangreichen ha-mcp-Tools
@@ -219,26 +220,26 @@ configuration:
       zusätzlichen Tool-Aufruf und erhalten dadurch weniger Anleitung als zuvor).
       Lässt sich am besten mit einem Client kombinieren, der MCP-Ressourcen unterstützt
       oder enable_tool_search nutzt. Erfordert einen Neustart, um wirksam zu werden.
-      ERFORDERT, dass der Hauptschalter „Enable beta features“ oben (und in der Web-UI)
-      eingeschaltet ist – andernfalls wird dieses Unter-Flag zur Laufzeit unabhängig
-      von seinem Wert hier ignoriert.'
+      ERFORDERT, dass der Hauptschalter „Beta-Funktionen aktivieren (Master)“ oben
+      (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag zur
+      Laufzeit unabhängig von seinem Wert hier ignoriert.'
   enable_filesystem_tools:
     name: Dateisystem-Tools aktivieren (Beta)
     description: 'Setzt HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiviert den direkten
       Lese-/Schreibzugriff auf dein Home Assistant-Dateisystem. WARNUNG: Dies gibt
       dem MCP-Server einen sensiblen direkten Dateizugriff auf dein System. Aktiviere
       dies nur, wenn du dem KI-Assistenten bei Dateioperationen vertraust. Werkzeuge
-      für den direkten Dateizugriff berücksichtigen möglicherweise Redact Secrets
+      für den direkten Dateizugriff berücksichtigen möglicherweise „Geheimnisse schwärzen“
       oder die Sichtbarkeit von Entitäten nicht konsistent, da sie als Werkzeuge im
       Notfallstil gelten. Erfordert einen Neustart, um wirksam zu werden. ERFORDERLICHE
-      Voraussetzung ist, dass der Hauptschalter „Enable beta features“ oben (und in
-      der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag zur Laufzeit
-      unabhängig von seinem Wert hier ignoriert.'
+      Voraussetzung ist, dass der Hauptschalter „Beta-Funktionen aktivieren (Master)“
+      oben (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag
+      zur Laufzeit unabhängig von seinem Wert hier ignoriert.'
   enable_code_mode:
     name: Benutzerdefinierte Tool-Sandbox aktivieren (Beta)
     description: 'Beta-Funktion: Erfordert, dass der Master-Schalter „Beta-Funktionen
-      aktivieren“ eingeschaltet ist, und einen Neustart, um wirksam zu werden. Aktiviert
-      das ha_manage_custom_tool-Werkzeug, mit dem KI-Assistenten benutzerdefinierte
+      aktivieren (Master)“ eingeschaltet ist, und einen Neustart, um wirksam zu werden.
+      Aktiviert das ha_manage_custom_tool-Werkzeug, mit dem KI-Assistenten benutzerdefinierte
       Python-Werkzeuge erstellen, ausführen, speichern und löschen können, wenn kein
       integriertes Werkzeug die Anfrage bearbeiten kann. Der Code läuft in einer eingeschränkten,
       sicheren Sandbox ohne eigenen Dateisystem- oder Netzzugriff. Die Werkzeuge selbst
@@ -266,9 +267,9 @@ configuration:
       sie als Sidecar aus und legen HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL fest. Es
       wird nichts Schweres installiert, es sei denn, du aktivierst dies und installierst
       eine Engine. Erfordert einen Neustart, um wirksam zu werden. ERFORDERT, dass
-      der Master-Schalter „Beta-Funktionen aktivieren“ oben (und in der Web-UI) eingeschaltet
-      ist — andernfalls wird dieses Unter-Flag zur Laufzeit unabhängig von seinem
-      Wert hier ignoriert.'
+      der Master-Schalter „Beta-Funktionen aktivieren (Master)“ oben (und in der Web-UI)
+      eingeschaltet ist — andernfalls wird dieses Unter-Flag zur Laufzeit unabhängig
+      von seinem Wert hier ignoriert.'
   enable_auto_backup:
     name: Automatische Backup-Bearbeitungen
     description: Speichere einen Schnappschuss einer Entität, bevor ein Schreib- oder
@@ -290,7 +291,7 @@ configuration:
       über ha_manage_backup sowie die entsprechenden Backup-Dienste und Befehle in
       ha_call_service zu verwalten. Das Deaktivieren blockiert jede Schnappschuss-Aktion,
       einschließlich des Auflistens. Das Löschen von Schnappschüssen ist nur über
-      ha_manage_backup verfügbar und erfordert zudem „Schnappschuss-Löschung erlauben“.
+      ha_manage_backup verfügbar und erfordert zudem „Snapshot-Löschung erlauben“.
       Das Bearbeiten von Backups und die Backup-Aktionen, die eine Person in der Weboberfläche
       der Einstellungen vornimmt, bleiben verfügbar.
   backup_read_only:
@@ -306,8 +307,8 @@ configuration:
     name: Erlaube ha_manage_backup das Exportieren und Importieren von Einstellungen
     description: Erlaube KI-Assistenten, die Einstellungsdatei dieses Servers herunterzuladen
       und über ha_manage_backup zu importieren, so wie es die Schaltflächen Exportieren
-      und Importieren auf dem Tab Servereinstellungen tun. Ein Import behält die Einstellungen
-      bei, die nur für Menschen bestimmt sind, und das Ändern der Sicherheitsrichtlinie,
+      und Importieren auf dem Tab Server-Einstellungen tun. Ein Import behält die
+      Einstellungen bei, die nur für Menschen bestimmt sind, und das Ändern der Sicherheitsrichtlinie,
       der Entitätssichtbarkeit oder der Berechtigungen für File & YAML Tools erfordert
       zudem Zugriff auf die Entwicklerwerkzeuge für Sicherheitsrichtlinien. Ein Import
       kann auch den Entwicklermodus, Tools und Funktionen einschalten sowie Schutzmaßnahmen
