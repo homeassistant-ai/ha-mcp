@@ -329,7 +329,7 @@ def _wait_for_haos_tools_entry_loaded(
     """Wait until the ha_mcp_tools File & YAML Tools entry is loaded.
 
     The suite used to start in the same second the entry finished setting up.
-    A server probe that lands first caches "no component" (300 s) and "no tools
+    A server probe that lands first caches "no component" (30 s) and "no tools
     services" (30 s) by design, so every component-backed test on that worker
     failed inside those windows. Unlike the sun/light waits this one fails: a
     missing entry fails those tests anyway, with a less useful error.

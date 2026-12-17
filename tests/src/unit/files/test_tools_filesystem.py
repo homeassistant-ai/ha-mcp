@@ -152,7 +152,8 @@ async def test_without_the_component_a_file_tool_says_how_to_install_it(
     core_client: HomeAssistantClient, call: Call
 ) -> None:
     """The recipe names the default catalog and the entry to add (#1853), not
-    an update: nothing is installed to update (#1996)."""
+    an update: nothing is installed to update (#1996). Adding the entry is
+    refused while it is listed, so it also covers enabling a disabled one."""
     with pytest.raises(ToolError) as exc:
         await call(FilesystemTools(core_client))
 
@@ -161,6 +162,7 @@ async def test_without_the_component_a_file_tool_says_how_to_install_it(
     assert error["code"] == "COMPONENT_NOT_INSTALLED"
     assert ENTRY_NAME in recipe
     assert 'repository_id="homeassistant-ai/ha-mcp"' in recipe
+    assert "enable it" in recipe
     assert "too old" not in error["message"]
 
 
