@@ -1,10 +1,19 @@
 name: Sync Ratchet Baselines
 
-# Pull requests only check the module-size and duplicate-code ratchets against
-# their baselines and never edit them: every pull request touching a listed
-# file would otherwise rewrite the same two files and conflict with the next.
-# After a merge this lowers the size baseline and rewrites the duplicate-code
-# baseline to master's files, and commits them.
+# Pull requests only check the module-size, duplicate-code and native-contract
+# ratchets against their baselines and never edit them: every pull request
+# touching a listed file would otherwise rewrite the same files and conflict
+# with the next. After a merge this lowers the size baseline, rewrites the
+# duplicate-code baseline to master's files, drops the native-contract entries
+# whose copy is gone or now excepted, and commits them.
+#
+# Two jobs on purpose, as blast-radius reduction (the locale-sync.yml split):
+# the compute job runs `uv sync` and the ratchet scripts, which import Home
+# Assistant Core and its dependencies, and holds no credential. The push job
+# runs on a fresh clone, executes only git (no hooks or project code), and
+# refuses a patch that touches anything but the three baseline files, so a
+# compromised dependency can at most corrupt those files and never reach the
+# ruleset-bypassing push credential.
 on:
   push:
     branches: [master]
@@ -16,38 +25,95 @@ on:
       - '**/*.astro'
       # Its ruff extend-exclude decides which files the ratchets count.
       - 'pyproject.toml'
+      # The native-contract scan reads the Core this pins.
+      - 'uv.lock'
+      - 'tests/src/unit/native_contract_exceptions.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Shared group for every workflow that pushes to master (semver-release,
-# addon-publish-dev, locale-sync, sync-tool-docs): a push landing while
-# semantic-release is mid-run aborts the release un-retryably ("Upstream
-# branch ... has changed"), so master writers must not overlap. This also
-# keeps sync runs from overlapping each other. cancel-in-progress must be
-# false: a running release must never be cancelled by a baseline sync.
-concurrency:
-  group: master-write
-  cancel-in-progress: false
-  # queue: max keeps every queued run waiting FIFO. The default single-slot
-  # queue evicts the OLDER pending run when a new one queues, which could
-  # silently drop a queued release behind a bot push.
-  queue: max
-
 jobs:
-  sync-ratchet-baselines:
-    name: Lower the ratchet baselines
+  compute:
+    name: Compute the lowered ratchet baselines
     # Post-merge maintenance of this repository only. A fork with Actions
     # enabled (the dev environment needs that) receives the same push to its
-    # master, and without this guard the job commits the recomputed baselines
+    # master, and without this guard the sync commits the recomputed baselines
     # to the fork's master, so the fork diverges and every later sync becomes a
     # merge commit that a branch cut from it then drags into a pull request.
     if: github.repository == 'homeassistant-ai/ha-mcp'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    # uv sync --dev installs Core for the native-contract scan.
+    timeout-minutes: 15
+    outputs:
+      have_patch: ${{ steps.export.outputs.have_patch }}
+      base: ${{ steps.export.outputs.base }}
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        # renovate: datasource=github-releases depName=astral-sh/uv
+        version: "0.13.11"
+
+    - name: Install dependencies
+      run: uv sync --dev
+
+    - name: Lower the baselines
+      run: |
+        status=0
+        uv run python scripts/module_size_ratchet.py || status=1
+        uv run python scripts/duplicate_code_ratchet.py || status=1
+        uv run python scripts/native_contract_ratchet.py || status=1
+        if [ "$status" -ne 0 ]; then
+          echo "::error::A ratchet script failed: master breaks a ratchet, or the script crashed (see the output above). Nothing synced."
+          exit 1
+        fi
+
+    - name: Export the baselines as a patch
+      id: export
+      run: |
+        echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        git add tests/src/unit/module_size_baseline.json tests/src/unit/duplicate_code_baseline.json tests/src/unit/native_contract_baseline.json
+        if git diff --staged --quiet; then
+          echo "No baseline changes to sync."
+          echo "have_patch=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        git diff --staged --binary --no-renames > "$RUNNER_TEMP/ratchet-baselines.patch"
+        echo "have_patch=true" >> "$GITHUB_OUTPUT"
+
+    - name: Upload patch
+      if: steps.export.outputs.have_patch == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: ratchet-baselines-patch
+        path: ${{ runner.temp }}/ratchet-baselines.patch
+        retention-days: 1
+
+  push:
+    name: Push the lowered baselines to master
+    needs: compute
+    if: needs.compute.outputs.have_patch == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Shared group for every workflow that pushes to master (semver-release,
+    # addon-publish-dev, locale-sync, sync-tool-docs): a push landing while
+    # semantic-release is mid-run aborts the release un-retryably ("Upstream
+    # branch ... has changed"), so master writers must not overlap. On this
+    # short job only; the compute job never writes. cancel-in-progress must be
+    # false: a running release must never be cancelled by a baseline sync.
+    concurrency:
+      group: master-write
+      cancel-in-progress: false
+      # queue: max keeps every queued run waiting FIFO. The default
+      # single-slot queue evicts the OLDER pending run when a new one queues,
+      # which could silently drop a queued release behind a bot push.
+      queue: max
 
     steps:
     - name: Generate GitHub App token
@@ -59,59 +125,81 @@ jobs:
         permission-contents: write
       continue-on-error: true
 
-    - name: Warn when the App token is unavailable
-      if: steps.app-token.outcome == 'failure'
-      run: echo "::warning::GitHub App token unavailable; falling back to RELEASE_TOKEN or GITHUB_TOKEN, which may not be allowed past branch protection."
+    - name: Ensure push credential
+      # This job's permissions are contents: read, so the default
+      # GITHUB_TOKEN cannot push at all: an App/PAT credential is required.
+      env:
+        APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      run: |
+        if [ -z "$APP_TOKEN" ] && [ -z "$RELEASE_TOKEN" ]; then
+          echo "::error::No push credential: the release App token could not be minted and RELEASE_TOKEN is unset. Configure RELEASE_APP_ID/RELEASE_APP_PRIVATE_KEY or RELEASE_TOKEN."
+          exit 1
+        fi
 
+    # The commit the compute job read, so the patch applies to exactly the
+    # files it was computed from.
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        # Use app token to bypass branch protection ruleset
-        token: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+        ref: ${{ needs.compute.outputs.base }}
+        persist-credentials: false
 
-    - name: Set up Python
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+    - name: Download patch
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
-        python-version: '3.14'
+        name: ratchet-baselines-patch
+        path: ${{ runner.temp }}
 
-    # Both scripts use only the standard library. A push rejected as a
-    # non-fast-forward means another merge landed after this checkout: its
-    # files can be larger than the entries computed here while staying under
-    # the entries it merged against, and the sync never raises an entry. So
-    # each retry resets to the latest master and recomputes both baselines
-    # from its files, rather than rebasing values computed from an older tree.
-    - name: Lower the baselines, commit and push
+    - name: Verify, apply, commit, push
+      # Runs only git and coreutils on a fresh clone: no project code, no
+      # hooks. Values computed from an older tree must never land on a newer
+      # one (a file there can be larger than an entry lowered here), so a
+      # moved master is not rebased onto: the next sync on master redoes it.
+      env:
+        PUSH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
       run: |
+        patch="$RUNNER_TEMP/ratchet-baselines.patch"
+        # Patch forms that hide a path from every listing: rename/copy
+        # records name only their destination, and a headerless rename has
+        # differing a/ and b/ sides. The export step's --no-renames never
+        # writes either.
+        if git apply --summary "$patch" | grep -qE '^ *(rename|copy) '; then
+          echo "::error::patch contains rename/copy records; refusing."
+          exit 1
+        fi
+        if grep '^diff --git ' "$patch" | grep -qvE '^diff --git a/(.+) b/\1$'; then
+          echo "::error::patch has a diff header whose a/ and b/ sides differ (disguised rename); refusing."
+          exit 1
+        fi
+        git apply --index "$patch"
+        # The authoritative allowlist runs after apply, where git has resolved
+        # both sides of every change.
+        git diff --staged --name-only --no-renames > /tmp/staged-files
+        while IFS= read -r f; do
+          case "$f" in
+            tests/src/unit/module_size_baseline.json) ;;
+            tests/src/unit/duplicate_code_baseline.json) ;;
+            tests/src/unit/native_contract_baseline.json) ;;
+            *)
+              echo "::error::patch touches a path outside the baseline allowlist: $f"
+              exit 1
+              ;;
+          esac
+        done < /tmp/staged-files
+        git diff --staged --raw --no-renames | awk '$2 != "100644" && $2 != "000000" {bad=1} END {exit bad}'
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
-        for attempt in 1 2 3 4 5; do
-          status=0
-          python scripts/module_size_ratchet.py || status=1
-          python scripts/duplicate_code_ratchet.py || status=1
-          if [ "$status" -ne 0 ]; then
-            echo "::error::A ratchet script failed: master breaks a ratchet, or the script crashed (see the output above). Nothing synced."
-            exit 1
-          fi
-          git add tests/src/unit/module_size_baseline.json tests/src/unit/duplicate_code_baseline.json
-          if git diff --staged --quiet; then
-            echo "No baseline changes to sync."
-            exit 0
-          fi
-          git commit -m "chore(internal): sync ratchet baselines after merge [skip ci]"
-          if out=$(git push 2>&1); then
-            echo "$out"
-            echo "Synced ratchet baselines (attempt ${attempt})."
-            exit 0
-          fi
-          echo "$out" >&2
-          # Only master moving is worth a retry; a permission, ruleset or
-          # network failure would fail the same way five times.
-          if ! grep -qE 'non-fast-forward|fetch first' <<<"$out"; then
-            echo "::error::Push failed for a reason other than master moving; not retrying."
-            exit 1
-          fi
-          echo "Push rejected on attempt ${attempt}; recomputing on the latest master."
-          git fetch origin master
-          git reset --hard origin/master
-        done
-        echo "::error::Could not push the ratchet baseline sync after 5 attempts."
+        git commit -m "chore(internal): sync ratchet baselines after merge [skip ci]"
+        remote="https://x-access-token:${PUSH_TOKEN}@github.com/${{ github.repository }}.git"
+        if out=$(git push "$remote" HEAD:master 2>&1); then
+          echo "$out"
+          echo "Synced ratchet baselines."
+          exit 0
+        fi
+        echo "$out" >&2
+        if grep -qE 'non-fast-forward|fetch first' <<<"$out"; then
+          echo "::warning::master moved after the baselines were computed; the next sync on master lowers them from its own files."
+          exit 0
+        fi
+        echo "::error::Push failed for a reason other than master moving."
         exit 1

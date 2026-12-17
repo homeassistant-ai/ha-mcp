@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from typing import Any, NoReturn
 
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
-    _NO_ANSWER_ERRORS,
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
@@ -207,7 +207,7 @@ async def send_settings_write(
         result: dict[str, Any] = await client.send_websocket_message(message)
     except HomeAssistantCommandNotSent:
         raise
-    except (TimeoutError, *_NO_ANSWER_ERRORS) as exc:
+    except (TimeoutError, *NO_ANSWER_ERRORS) as exc:
         _raise_no_answer(exc, message["type"], context)
     return result
 

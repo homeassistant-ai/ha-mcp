@@ -14,8 +14,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..backup_helper_target import stored_target
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
-    _NO_ANSWER_ERRORS,
     HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantCommandError,
@@ -403,7 +403,7 @@ class ZoneTools:
                 component_failed("ha_mcp_tools/states", "malformed payload")
             # A raw socket reset reaches here unwrapped (send_command keeps
             # writes at-most-once), and every state is still readable.
-            except (HomeAssistantCommandError, *_NO_ANSWER_ERRORS) as exc:
+            except (HomeAssistantCommandError, *NO_ANSWER_ERRORS) as exc:
                 if is_unknown_command(exc):
                     invalidate_caps(self._client)
                 component_failed("ha_mcp_tools/states", repr(exc), exc)

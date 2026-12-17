@@ -30,6 +30,7 @@ from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
+    read_or_warn,
     register_tool_methods,
     validate_identifier_not_empty,
     ws_failure_code,
@@ -160,6 +161,10 @@ def _detect_ha_config_yaml(content: str) -> str | None:
     return None
 
 
+# Read apart so a test can swap in a command Core refuses.
+RESOURCE_MODE_COMMAND: dict[str, Any] = {"type": "lovelace/info"}
+
+
 class ResourceTools:
     """Dashboard resource hosting tools for Home Assistant."""
 
@@ -230,17 +235,8 @@ class ResourceTools:
         API access works regardless of UI availability.
         """
         try:
-            result = await self._client.send_websocket_message(
-                {"type": "lovelace/resources"}
-            )
-
-            # Handle WebSocket response format
-            if isinstance(result, dict) and "result" in result:
-                resources = result["result"]
-            elif isinstance(result, list):
-                resources = result
-            else:
-                resources = []
+            result = await self._client.run_ws_command({"type": "lovelace/resources"})
+            resources = result if isinstance(result, list) else []
 
             by_type_counts, inline_count, decoded_by_index = summarize_resources(
                 resources, offset, offset + limit
@@ -272,11 +268,14 @@ class ResourceTools:
                 )
             if any(r.get("_legacy_worker") for r in paginated):
                 response["migration_hint"] = _LEGACY_MIGRATION_HINT
-            resource_mode = await self._resource_mode()
+            warnings: list[str] = []
+            resource_mode = await self._resource_mode(warnings)
             if resource_mode:
                 response["resource_mode"] = resource_mode
                 if resource_mode == "yaml":
                     response["note"] = _YAML_MODE_MESSAGE
+            if warnings:
+                response["warnings"] = warnings
             return response
         except ToolError:
             raise
@@ -773,16 +772,19 @@ class ResourceTools:
             # Unreachable (exception_to_structured_error is NoReturn).
             raise
 
-    async def _resource_mode(self) -> str | None:
-        """Core's lovelace ``resource_mode`` ('storage'/'yaml'), None if unreadable."""
+    async def _resource_mode(self, warnings: list[str] | None = None) -> str | None:
+        """Core's lovelace ``resource_mode`` ('storage'/'yaml'), None if unreadable;
+        a refusal of the read is added to ``warnings`` when the caller passes them."""
         try:
-            result = await self._client.send_websocket_message(
-                {"type": "lovelace/info"}
+            info = await read_or_warn(
+                self._client.run_ws_command(RESOURCE_MODE_COMMAND),
+                None,
+                [] if warnings is None else warnings,
+                "Lovelace's resource mode",
             )
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Could not read lovelace/info: {e}")
             return None
-        info = result.get("result") if isinstance(result, dict) else None
         mode = info.get("resource_mode") if isinstance(info, dict) else None
         return mode if isinstance(mode, str) else None
 

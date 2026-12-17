@@ -135,6 +135,43 @@ class TestInlinedFiles:
         assert "__HA_MCP_" not in page
 
 
+_SIDES = {"left": "right", "right": "left"}
+_SIDE_RE = re.compile(r"(?<![a-z])(left|right)(?![a-z])")
+
+
+def _rule_bodies(page: str) -> list[str]:
+    """The declaration blocks of the page's stylesheets and its style attributes."""
+    sheets = re.findall(r"<style[^>]*>(.*?)</style>", page, re.S)
+    css = re.sub(r"/\*.*?\*/", "", "".join(sheets), flags=re.S)
+    attributes = re.findall(
+        r"""\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", page
+    )
+    return re.findall(r"\{([^{}]*)\}", css) + ["".join(forms) for forms in attributes]
+
+
+def test_a_right_to_left_page_mirrors_every_side_the_page_sets(page: str) -> None:
+    """A side named left or right stays put in Hebrew, so a knob, an indent or
+    an icon lands on the wrong side; start and end follow the text direction.
+    ``left: 0; right: 0`` names both sides alike and mirrors itself."""
+    physical = []
+    for body in _rule_bodies(page):
+        declared = {
+            prop.strip().lower(): re.sub(
+                r"\s*!\s*important$", "", value.strip().lower()
+            )
+            for prop, _, value in (d.partition(":") for d in body.split(";"))
+            if value.strip()
+        }
+        for prop, value in declared.items():
+            if _SIDE_RE.search(prop):
+                mirror = _SIDE_RE.sub(lambda m: _SIDES[m[1]], prop)
+                if declared.get(mirror) != value:
+                    physical.append(f"{prop}: {value}")
+            elif prop in ("float", "clear", "text-align") and value in _SIDES:
+                physical.append(f"{prop}: {value}")
+    assert physical == []
+
+
 class TestPolicyScopeNotice:
     """#2515: a rule gates one tool, not a capability another tool also reaches."""
 

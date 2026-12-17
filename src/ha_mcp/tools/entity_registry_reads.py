@@ -10,7 +10,7 @@ import asyncio
 import logging
 from typing import Any
 
-from ..client.rest_client import _NO_ANSWER_ERRORS
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
 from .component_api import (
@@ -145,7 +145,7 @@ async def read_enrichment(
         chunk = entity_ids[i : i + GET_ENTRIES_CHUNK_SIZE]
         try:
             reply = await ask_component(client, "entity_enrich", entity_ids=chunk)
-        except _NO_ANSWER_ERRORS as exc:
+        except NO_ANSWER_ERRORS as exc:
             component_failed(WS_ENTITY_ENRICH, f"not answered: {exc!r}", exc)
             reply = None
         if reply is not None and not isinstance(reply.get("entities"), dict):

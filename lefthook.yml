@@ -48,6 +48,19 @@ pre-commit:
       glob: "**/*.py"
       run: uv run python scripts/duplicate_code_ratchet.py --staged --check
 
+    # Fails on a new or edited handwritten copy of a Home Assistant rule
+    # (#2632), and on a staged change to a file whose grandfathered copies
+    # are still there: convert them in the same commit. Same --staged --check
+    # mode as the jobs above.
+    - name: native-contract-baseline
+      glob:
+        - "src/ha_mcp/*.py"
+        - "src/ha_mcp/**/*.py"
+        - "custom_components/ha_mcp_tools/*.py"
+        - "custom_components/ha_mcp_tools/**/*.py"
+        - "tests/src/unit/native_contract_*"
+      run: uv run python scripts/native_contract_ratchet.py --staged --check
+
     - group:
         parallel: true
         jobs:

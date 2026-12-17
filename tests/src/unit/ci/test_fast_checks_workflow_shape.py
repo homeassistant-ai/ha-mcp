@@ -223,6 +223,7 @@ _REPOSITORY_CHECKS = (
     "scripts/test_only_public_names.py",
     'scripts/module_size_ratchet.py --base "$BASE_SHA"',
     'scripts/duplicate_code_ratchet.py --base "$BASE_SHA"',
+    'scripts/native_contract_ratchet.py --base "$BASE_SHA"',
 )
 
 
