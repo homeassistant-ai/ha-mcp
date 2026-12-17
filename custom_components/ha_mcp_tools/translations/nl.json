@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "Voor clients die geen moderne OAuth ondersteunen, wijzig je de modus naar legacy OAuth om een ID en secret te genereren. Als je verbindingsproblemen ondervindt bij de instelling \"{sign_in_mode}\", raden we aan te schakelen naar \"{secret_url_mode}\" om eerst je verbinding te testen voordat je legacy OAuth probeert.",
     "panel_hint": "Open het [HA-MCP instellingenpaneel](/ha-mcp) voor toolbeheer en serverinstellingen.",
     "tools_module_installed": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Geïnstalleerd",
-    "tools_module_not_installed": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Niet geïnstalleerd — druk op \"Item toevoegen\" op de pagina van deze integratie en kies \"HA-MCP File & YAML Tools\" om deze toe te voegen",
+    "tools_module_not_installed": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Niet geïnstalleerd — druk op \"Item toevoegen\" op de pagina van deze integratie en kies \"HA-MCP Bestands- & YAML-hulpmiddelen (optioneel)\" (HA-MCP File & YAML Tools) om deze toe te voegen",
     "tools_module_not_loaded": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Geïnstalleerd maar niet geladen — schakel het \"HA-MCP File & YAML Tools\" item op de pagina van deze integratie in of herlaad het",
     "component_version_line": "Component {component_version}"
   },

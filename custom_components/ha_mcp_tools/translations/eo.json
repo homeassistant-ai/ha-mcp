@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "Por klientoj kiuj ne subtenas modernan OAuth, ŝanĝu la reĝimon al hereda OAuth por generi ID-on kaj sekretan ŝlosilon. Se vi havas problemojn pri konektado kiam agordite al \"{sign_in_mode}\", tiam ni rekomendas ŝanĝi al \"{secret_url_mode}\" por testi vian konekton unue antaŭ ol provi hereda OAuth.",
     "panel_hint": "Malfermu la [agordan panelon de HA-MCP](/ha-mcp) por ilo-administrado kaj servilaj agordoj.",
     "tools_module_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Instalita",
-    "tools_module_not_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Ne instalita — premu \"Add entry\" sur la paĝo de ĉi tiu integriĝo kaj elektu \"HA-MCP File & YAML Tools\" por aldoni ĝin",
+    "tools_module_not_installed": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Ne instalita — premu \"Add entry\" sur la paĝo de ĉi tiu integriĝo kaj elektu \"HA-MCP Dosieraj & YAML Iloj (laŭvola)\" (HA-MCP File & YAML Tools) por aldoni ĝin",
     "tools_module_not_loaded": "Beta/altnivela modulo de dosieraj & YAML-iloj (laŭvola): Instalita sed ne ŝargita — ebligu aŭ reŝarĝu la eniron \"HA-MCP File & YAML Tools\" sur la paĝo de ĉi tiu integriĝo",
     "component_version_line": "Komponento {component_version}"
   },

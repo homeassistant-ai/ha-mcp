@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "Modern OAuth desteklemeyen istemciler için kimlik ve gizli anahtar üretmek üzere modu Eski OAuth olarak değiştirin. \"{sign_in_mode}\" seçiliyken bağlanmakta sorun yaşıyorsanız, Eski OAuth denemeden önce bağlantıyı test etmek için \"{secret_url_mode}\" seçeneğine geçmenizi öneririz.",
     "panel_hint": "Araç yönetimi ve sunucu ayarları için [HA-MCP ayar panelini](/ha-mcp) açın.",
     "tools_module_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu",
-    "tools_module_not_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu değil — eklemek için bu entegrasyonun sayfasında \"Giriş ekle\"ye basıp \"HA-MCP File & YAML Tools\" seçeneğini seçin",
+    "tools_module_not_installed": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu değil — eklemek için bu entegrasyonun sayfasında \"Giriş ekle\"ye basıp \"HA-MCP Dosya ve YAML Araçları (isteğe bağlı)\" (HA-MCP File & YAML Tools) seçeneğini seçin",
     "tools_module_not_loaded": "Beta/gelişmiş dosya ve YAML araçları modülü (isteğe bağlı): Kurulu ancak yüklü değil — bu entegrasyonun sayfasında \"HA-MCP File & YAML Tools\" kaydını etkinleştirin veya yeniden yükleyin",
     "component_version_line": "Bileşen {component_version}"
   },

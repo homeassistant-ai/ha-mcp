@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "최신 OAuth를 지원하지 않는 클라이언트의 경우, 모드를 레거시 OAuth로 변경하여 ID와 비밀번호(secret)를 생성하세요. \"{sign_in_mode}\"로 설정했을 때 연결에 문제가 있다면, 레거시 OAuth를 시도하기 전에 \"{secret_url_mode}\"로 전환하여 먼저 연결을 테스트하는 것을 권장합니다.",
     "panel_hint": "도구 관리와 서버 설정은 [HA-MCP 설정 패널](/ha-mcp)에서 할 수 있습니다.",
     "tools_module_installed": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치됨",
-    "tools_module_not_installed": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치되지 않음 — 이 통합 구성요소 페이지에서 \"항목 추가\"를 누르고 \"HA-MCP 파일 및 YAML 도구(HA-MCP File & YAML Tools)\"를 선택해 추가하세요",
+    "tools_module_not_installed": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치되지 않음 — 이 통합 구성요소 페이지에서 \"항목 추가\"를 누르고 \"HA-MCP 파일 및 YAML 도구(선택)\" (HA-MCP File & YAML Tools)를 선택해 추가하세요",
     "tools_module_not_loaded": "베타/고급 파일 및 YAML 도구 모듈(선택): 설치되었지만 불러오지 않음 — 이 통합 구성요소 페이지에서 \"HA-MCP 파일 및 YAML 도구(HA-MCP File & YAML Tools)\" 항목을 활성화하거나 다시 불러오세요",
     "component_version_line": "구성 요소 {component_version}"
   },

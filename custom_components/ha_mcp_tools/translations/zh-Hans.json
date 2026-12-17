@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "对于不支持现代 OAuth 的客户端，请将模式更改为 legacy OAuth 以生成 ID 和密钥。如果在设置为“{sign_in_mode}”时连接遇到问题，建议先切换到“{secret_url_mode}”测试连接，然后再尝试 legacy OAuth。",
     "panel_hint": "打开 [HA-MCP 设置面板](/ha-mcp) 以管理工具和服务器设置。",
     "tools_module_installed": "Beta/高级文件与 YAML 工具模块（可选）：已安装",
-    "tools_module_not_installed": "Beta/高级文件与 YAML 工具模块（可选）：未安装——请在此集成页面上点击“添加条目”并选择“HA-MCP File & YAML Tools”",
+    "tools_module_not_installed": "Beta/高级文件与 YAML 工具模块（可选）：未安装——请在此集成页面上点击“添加条目”并选择“HA-MCP 文件与 YAML 工具（可选）”（HA-MCP File & YAML Tools）",
     "tools_module_not_loaded": "Beta/高级文件与 YAML 工具模块（可选）：已安装但未加载——请在此集成页面上启用或重新加载“HA-MCP File & YAML Tools”条目",
     "component_version_line": "组件 {component_version}"
   },

@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "W przypadku klientów, które nie obsługują nowoczesnego OAuth, zmień tryb na starszy OAuth, aby wygenerować identyfikator i sekret. Jeśli masz problemy z połączeniem przy ustawieniu „{sign_in_mode}”, zalecamy przełączenie na „{secret_url_mode}”, aby najpierw przetestować połączenie przed wypróbowaniem starszego OAuth.",
     "panel_hint": "Otwórz [panel ustawień HA-MCP](/ha-mcp) do zarządzania narzędziami i ustawieniami serwera.",
     "tools_module_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Zainstalowany",
-    "tools_module_not_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Niezainstalowany — naciśnij „Dodaj wpis” na stronie tej integracji i wybierz „HA-MCP File & YAML Tools”, aby go dodać",
+    "tools_module_not_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Niezainstalowany — naciśnij „Dodaj wpis” na stronie tej integracji i wybierz „Narzędzia plików i YAML HA-MCP (opcjonalne)” (HA-MCP File & YAML Tools), aby go dodać",
     "tools_module_not_loaded": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Zainstalowany, ale niezaładowany — włącz lub przeładuj wpis „HA-MCP File & YAML Tools” na stronie tej integracji",
     "component_version_line": "Komponent {component_version}"
   },

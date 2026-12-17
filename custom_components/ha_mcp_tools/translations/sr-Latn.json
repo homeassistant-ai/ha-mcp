@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "Za klijente koji ne podržavaju moderni OAuth, promenite režim na stari OAuth da biste generisali ID i tajnu. Ako imate problema sa povezivanjem kada je podešeno na \"{sign_in_mode}\", preporučujemo da se prvo prebacite na \"{secret_url_mode}\" da biste testirali vezu pre nego što isprobate stari OAuth.",
     "panel_hint": "Otvorite [HA-MCP panel podešavanja](/ha-mcp) za upravljanje alatima i podešavanjima servera.",
     "tools_module_installed": "Beta/napredni modul alata za datoteke i YAML (opciono): Instaliran",
-    "tools_module_not_installed": "Beta/napredni modul alata za datoteke i YAML (opciono): Nije instaliran — pritisnite \"Dodaj unos\" na stranici ove integracije i izaberite \"HA-MCP File & YAML Tools\" da biste ga dodali",
+    "tools_module_not_installed": "Beta/napredni modul alata za datoteke i YAML (opciono): Nije instaliran — pritisnite \"Dodaj unos\" na stranici ove integracije i izaberite \"HA-MCP Alati za datoteke i YAML (opciono)\" (HA-MCP File & YAML Tools) da biste ga dodali",
     "tools_module_not_loaded": "Beta/napredni modul alata za datoteke i YAML (opciono): Instaliran, ali nije učitan — omogućite ili ponovo učitajte stavku \"HA-MCP File & YAML Tools\" na stranici ove integracije",
     "component_version_line": "Komponenta {component_version}"
   },

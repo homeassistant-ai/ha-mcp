@@ -248,7 +248,7 @@
     "oauth_select_legacy_mode": "Pour les clients qui ne prennent pas en charge l'OAuth moderne, passez au mode OAuth hérité pour générer un ID et un secret. Si vous rencontrez des problèmes de connexion avec le mode « {sign_in_mode} », nous vous recommandons de basculer vers « {secret_url_mode} » pour tester d'abord votre connexion avant d'essayer l'OAuth hérité.",
     "panel_hint": "Ouvrez le [panneau de réglages HA-MCP](/ha-mcp) pour la gestion des outils et les réglages du serveur.",
     "tools_module_installed": "Module bêta/avancé d'outils fichiers & YAML (facultatif) : Installé",
-    "tools_module_not_installed": "Module bêta/avancé d'outils fichiers & YAML (facultatif) : Non installé — appuyez sur « Ajouter une entrée » sur la page de cette intégration et choisissez « HA-MCP File & YAML Tools »",
+    "tools_module_not_installed": "Module bêta/avancé d'outils fichiers & YAML (facultatif) : Non installé — appuyez sur « Ajouter une entrée » sur la page de cette intégration et choisissez « Outils Fichier & YAML HA-MCP (optionnel) » (HA-MCP File & YAML Tools)",
     "tools_module_not_loaded": "Module bêta/avancé d'outils fichiers & YAML (facultatif) : Installé mais non chargé — activez ou rechargez l'entrée « HA-MCP File & YAML Tools » sur la page de cette intégration",
     "component_version_line": "Composant {component_version}"
   },
