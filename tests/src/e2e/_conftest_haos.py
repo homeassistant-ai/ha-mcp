@@ -4,6 +4,7 @@ import itertools
 import json
 import logging
 import os
+import ssl
 import subprocess
 import sys
 import time
@@ -480,6 +481,10 @@ def _bringup_haos_out_of_process_server(
     return addon_mcp_url, embedded_webhook_url
 
 
+# The workflows upload this directory as the HAOS diagnostics artifact.
+HAOS_DIAGNOSTICS_DIR = Path("/tmp/haos-diagnostics")
+
+
 def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     """Pull HA Core + Supervisor (+ addon) logs before QEMU shutdown."""
     # Pull HA Core's runtime log + Supervisor's own log via the
@@ -497,9 +502,7 @@ def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     # supervisor would stall session teardown forever.
     # One directory per xdist worker, each of which boots its own VM: a shared
     # file name kept only the last worker's logs, not the failing one's.
-    log_dest = Path("/tmp/haos-diagnostics") / os.environ.get(
-        "PYTEST_XDIST_WORKER", "master"
-    )
+    log_dest = HAOS_DIAGNOSTICS_DIR / os.environ.get("PYTEST_XDIST_WORKER", "master")
     log_dest.mkdir(parents=True, exist_ok=True)
     log_endpoints = [
         (
@@ -544,19 +547,31 @@ def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     # from a future refactor) should propagate instead of being
     # misreported as "Failed to dump". Per-endpoint network
     # failures are still per-mortem and shouldn't kill teardown.
+    # A Core a test left on TLS answers only over HTTPS, on the same port.
+    tls = ssl.create_default_context()
+    tls.check_hostname = False
+    tls.verify_mode = ssl.CERT_NONE
     for name, url in log_endpoints:
-        try:
-            req = urllib.request.Request(
-                url,
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                (log_dest / name).write_bytes(resp.read())
-            logger.info("Dumped %s via supervisor", name)
-        except (
-            OSError,
-            urllib.error.URLError,
-            urllib.error.HTTPError,
-            TimeoutError,
-        ) as exc:
-            logger.warning("Failed to dump %s: %s", name, exc)
+        failures = []
+        for target, context in (
+            (url, None),
+            (url.replace("http://", "https://", 1), tls),
+        ):
+            try:
+                req = urllib.request.Request(
+                    target,
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                with urllib.request.urlopen(req, timeout=60, context=context) as resp:
+                    (log_dest / name).write_bytes(resp.read())
+                logger.info("Dumped %s via supervisor (%s)", name, target)
+                break
+            except (
+                OSError,
+                urllib.error.URLError,
+                urllib.error.HTTPError,
+                TimeoutError,
+            ) as exc:
+                failures.append(exc)
+        else:
+            logger.warning("Failed to dump %s: %s", name, failures)
