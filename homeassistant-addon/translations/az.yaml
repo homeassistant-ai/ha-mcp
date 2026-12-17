@@ -86,17 +86,19 @@ configuration:
   redact_secrets:
     name: Məxfi məlumatları gizlət
     description: 'Süni intellekt köməkçisinə çatmazdan əvvəl alət cavablarındakı məxfi
-      məlumatları gizlədir. Bunlar təyin edilmiş/boş marker ilə əvəz olunur (buna
-      görə də "bu etimadnamə konfiqurasiya edilibmi?" sualına cavab vermək mümkündür):
-      tətbiq (əlavə) seçimləri və şifrə kimi işarələnmiş inteqrasiya sahələri, tətbiq
-      seçimlərindəki şəxsi açarlar, aşağıda sadalanan tətbiq seçimi adları, veb-qarmaq
-      id-ləri və Home Assistant ehtiyat nüsxəsinin şifrələmə açarı. Başqa heç bir
-      sirr aşkar edilmir. Bu üsulla gizlədilmiş şifrə və ya açar həmçinin hər bir
-      sonrakı alət cavabından silinir (6 simvoldan qısa dəyərlər ötürülür, çünki kiçik
-      fraqmentlərin əvəzlənməsi əlaqəsiz çıxışı zədələyə bilər). Birbaşa fayl giriş
-      alətləri qaçış yolu tipli alətlər hesab edildiyi üçün Redact Secrets və ya obyektin
-      görünməsini ardıcıl olaraq yerinə yetirməyə bilər. Fayl oxunması serverin artıq
-      gizlətdiyi şifrələr və açarlar çıxılmaqla, veb-qarmaq id-ləri daxil olmaqla,
+      məlumatları gizlədir. Bunlar təyin edilmiş/boş işarə ilə əvəz olunur (beləliklə,
+      "bu etimadnamə konfiqurasiya edilibmi?" sualına cavab vermək mümkündür): tətbiq
+      (əlavə) seçimləri və şifrə kimi işarələnmiş inteqrasiya sahələri, tətbiq seçimlərindəki
+      şəxsi açırlar, aşağıda sadalanan tətbiq seçimi adları, veb-qarmaq (webhook)
+      İD-ləri və Home Assistant ehtiyat nüsxə şifrələmə açarı. Digər məxfi məlumatlar
+      aşkar edilmir. Şifrə sahələrini qabaqcadan oxumaq mümkün olmadıqda, heç bir
+      məxfi məlumat olmayan inteqrasiya seçimləri də cavabda xəbərdarlıqla əvəz oluna
+      bilər. Bu üsulla gizlədilmiş şifrə və ya açar həmçinin hər sonrakı alət cavabından
+      silinir (6 simvoldan qısa qiymətlər ötürülür, ஏünki kiçik fraqmentlərin əvəzlənməsi
+      əlaqəsiz çıxışı zədələyə bilər). Birbaşa fayl giriş alətləri qaçış üsulu (escape-hatch)
+      tipli alətlər hesab edildiyindən, məxfi məlumatların gizlədilməsi və ya obyektin
+      görünməsi qaydalarına ardıcıl olaraq əməl etməyə bilər. Fayl oxunması serverin
+      artıq gizlətdiyi şifrələr və açarlar çıxılmaqla, veb-qarmaq İD-ləri daxil olmaqla,
       saxlanıldığı kimi fayl mətnini qaytarır. Defolt olaraq söndürüldür.'
   redact_app_option_keys:
     name: Gizlədiləcək əlavə tətbiq seçim açarları

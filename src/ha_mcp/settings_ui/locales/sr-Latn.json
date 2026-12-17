@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Režim samo za čitanje",
     "features.read_only_mode.help": "Isključuje sve alate za pisanje i uklanja mogućnost alatima da prave bilo kakve pozive za pisanje ili destruktivne pozive. Mešani alati za čitanje/pisanje — rezervne kopije, aplikacije (dodaci), energetske preference, glasovni cevovodi i režim koda kada je omogućen — ostaju dostupni sa blokiranim operacijama pisanja. Isti prekidač kao na kartici Alati u veb interfejsu. Isključeno podrazumevano. Zahteva ponovno pokretanje da bi stupilo na snagu.",
     "features.redact_secrets.label": "Cenzuriši tajne podatke",
-    "features.redact_secrets.help": "Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI asistenta. Oni se zamenjuju oznakom za podešeno/prazno (tako da pitanje „da li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on) i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije, imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Lozinka ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće dosledno poštovati opciju „Redact Secrets” ili vidljivost entiteta, jer se smatraju alatima tipa „izlaz u nuždi” (escape-hatch). Čitanje datoteke vraća tekst datoteke kakav je uskladišten, uključujući ID-jeve webhook-ova, minus lozinke i ključeve koje je server već uklonio. Isključeno po defaultu.",
+    "features.redact_secrets.help": "Uklanja podatke o tajnama iz odgovora alata pre nego što stignu do AI asistenta. One se zamenjuju oznakom za postavljeno/prazno (tako da pitanje „da li je ovaj akreditiv konfigurisan?” ostaje odgovorivo): opcije aplikacije (dodatka) i polja integracije označena kao lozinke, privatni ključevi u opcijama aplikacije, nazivi opcija aplikacije navedeni ispod, ID-jevi veb-hookova i ključ za enkripciju rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Opcije integracije koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru, kada se obrazac koji označava polja lozinki ne može pročitati unapred. Lozinka ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora alata (vrednosti kraće od 6 znakova se preskaču, pošto bi zamena sitnih fragmenata oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće dosledno poštovati uklanjanje tajni ili vidljivost entiteta, pošto se tretiraju kao alati tipa izlaznih ventila. Čitanje datoteke vraća tekst datoteke onako kako je sačuvan, uključujući ID-jeve veb-hookova, minus lozinke i ključeve koje je server već uklonio. Isključeno po defaultu.",
     "features.legacy_component_fallback.label": "Rezervna opcija za zastarelu komponentu",
     "features.legacy_component_fallback.help": "Koristite ograničene funkcije dostupne bez ha_mcp_tools ako nedostaje neophodna mogućnost ili komanda ne uspe. Omogućite ovo da biste zadržali prethodno ponašanje ili dok ne možete da ažurirate. Tokom pokretanja, alati i dalje traže da pokušate ponovo. Isključeno po defaultu. Primenjuje se samo na spoljne servere.",
     "features.enable_mandatory_bps.label": "Priloži veštine najbolje prakse pri upisima",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Napredna podešavanja nisu dostupna (HTTP {status}).",
     "advanced.errors.json": "Odgovor naprednih podešavanja nije bio važeći JSON.",
     "advanced.sidecar.stdio_only": "Dostupno samo u stdio režimu. Ovaj HTTP server nema pomoćni program sa korisničkim interfejsom za podešavanja koji bi se zakačio.",
-    "advanced.enable_dev_mode.confirm": "⚠ Omogućiti režim za programere?\n\nNakon ponovnog pokretanja, skrivene alatke za programere biće izložene povezanim AI agentima. Omogućite samo za razvoj i testiranje.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Dozvoliti alatkama za programere da menjaju bezbednosne politike?\n\nDok je režim za programere uključen, povezani AI agenti moći će da prepisuju bezbednosne politike alatki, dodaju ili uklanjaju kapije za odobravanje po alatki, i odobravaju ili odbijaju čeking odobrenja — uključujući i sopstvene zaključane pozive. Omogućite samo tokom testiranja politika.",
+    "advanced.enable_dev_mode.confirm": "⚠ Omogući razvojni režim?\n\nNakon ponovnog pokretanja, skriveni razvojni alat biće izložen povezanim AI agentima. On može da menja podešavanja servera i ponovo pokrene server. Omogućite samo radi razvoja i testiranja.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Dozvoliti razvojnom alatu da menja bezbednosne politike?\n\nDok je razvojni režim uključen, povezani AI agenti moći će da prepisuju bezbednosne politike alata, dodaju ili uklanjaju kapije odobrenja po alatu, i odobravaju ili odbijaju odobrenja na čekanju — uključujući i sopstvene pozive sa kapijom. Omogućite samo tokom testiranja politika.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Fiksirano na <code>/data/saved_tools.json</code> u režimu aplikacije (add-on) tako da sačuvane alatke prežive ažuriranja.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Ako je prazno, prilagođene alatke se čuvaju samo u memoriji i gube se pri ponovnom pokretanju.",
     "policies.errors.conflict": "{operation} nije uspelo: politika je izmenjena na drugoj kartici ili u drugoj sesiji. Ponovo učitajte i primenite izmene.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Port sidecar-a korisničkog interfejsa podešavanja",
     "advanced.sidecar_pin_port.help": "0 bira slobodan port pri prvom pokretanju i čuva ga za kasnija ponovna pokretanja; port u opsegu fiksira željeni port (vraća se na slobodan ako je zauzet).",
     "advanced.enable_dev_mode.label": "Režim za programere",
-    "advanced.enable_dev_mode.help": "⚠ Registruje skrivene alate koji mogu da menjaju podešavanja i zamene server koji je u pokretanju. Takođe može da zaobiđe neku vidljivost entiteta ili druga ograničenja. Samo za razvoj i testiranje.",
+    "advanced.enable_dev_mode.help": "⚠ Registruje skriveni alat koji može da menja podešavanja i ponovo pokrene server. Takođe može da zaobiđe neku vidljivost entiteta ili druga ograničenja. Samo za razvoj i testiranje.",
     "advanced.dev_tools_security_policy_access.label": "Pristup bezbednosnoj politici razvojnih alata",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Dok je režim za programere uključen, omogućava razvojnim alatima da prepisuju bezbednosne politike alata, dodaju ili uklanjaju kapije za odobravanje po alatu, i odobravaju ili odbijaju čekaća odobrenja u vaše ime — AI agent može da prihvati sopstvene pozive sa kapijom. Samo za testiranje politika. Stupa na snagu bez ponovnog pokretanja.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Dok je razvojni režim uključen, omogućava razvojnom alatu da prepisuje bezbednosne politike alata, dodaje ili uklanja kapije odobrenja po alatu, i odobrava ili odbija odobrenja na čekanju u vaše ime — AI agent može da prihvati sopstvene pozive sa kapijom. Samo za testiranje politika. Stupa na snagu bez ponovnog pokretanja.",
     "addon.secret_path.name": "Zamena bezbednosne putanje",
     "addon.secret_path.description": "Opciona prilagođena HTTP putanja za MCP server. Ostavite prazno da biste koristili automatski generisanu bezbednu putanju.\n",
     "addon.enable_security_policy_tool.name": "Dozvoli AI agentima da uređuju bezbednosne politike alata",
@@ -751,13 +751,9 @@
       "title": "Obriši fajl",
       "description": "Obrišite fajl iz dozvoljenih direktorijuma."
     },
-    "ha_dev_manage_server": {
-      "title": "Upravljaj MCP serverom (razvojno)",
-      "description": "Upravljajte samim pokrenutim ha-mcp serverom (režim za programere)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Upravljaj postavkama servera (razvojno)",
-      "description": "Upravljajte postavkama ha-mcp servera i interfejsima za alate/politike/rezervne kopije (režim za programere)."
+    "ha_dev_manage_mcp_server": {
+      "title": "Upravljaj MCP serverom (dev)",
+      "description": "Upravljajte pokrenutim ha-mcp serverom i njegovim podešavanjima (razvojni režim)."
     },
     "ha_eval_template": {
       "title": "Izvrši šablon",

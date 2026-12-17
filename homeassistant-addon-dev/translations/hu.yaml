@@ -97,17 +97,19 @@ configuration:
       elérnék az AI-asszisztenst. Ezeket egy beállítva/üres jelölő váltja fel (így
       a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad): az
       alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők,
-      az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállítási
-      nevek, a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási
-      kulcsa. Egyéb titkos adat nem kerül felismerésre. Az így elrejtett jelszavak
-      vagy kulcsok minden későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél
-      rövidebb értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná
-      a nem kapcsolódó kimenetet). A közvetlen fájlelérési eszközök esetében előfordulhat,
-      hogy nem veszik figyelembe következetesen a Titkok elrejtése vagy az entitás
-      láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak.
-      A fájlolvasás a tárolt formájában adja vissza a fájl szövegét, beleértve a webhook
-      azonosítókat is, miközben levonja a szerver által már elrejtett jelszavakat
-      és kulcsokat. Alapértelmezés szerint ki van kapcsolva.'
+      az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállításnevek,
+      a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási kulcsa.
+      Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások
+      is cserélhetők (a válaszban szereplő figyelmeztetéssel), ha a jelszómezőket
+      jelölő űrlap nem olvasható előre. Az így eltávolított jelszó vagy kulcs minden
+      későbbi eszközválaszból is törlésre kerül (a 6 karakternél rövidebb értékek
+      kihagyásra kerülnek, mivel az apró töredékek cseréje károsítaná a nem kapcsolódó
+      kimeneteket). A közvetlen fájleléréshez használt eszközök nem feltétlenül tartják
+      be következetesen a titkos adatok eltávolítását vagy az entitások láthatóságát,
+      mivel ezek „menekülőútvonal” jellegű eszközök. A fájlolvasás a tárolt formájában
+      adja vissza a fájl szövegét, beleértve a webhook azonosítókat is, leszámítva
+      a kiszolgáló által már elrejtett jelszavakat és kulcsokat. Alapértelmezés szerint
+      ki van kapcsolva.'
   redact_app_option_keys:
     name: További elrejtendő alkalmazásbeállítási kulcsok
     description: Alkalmazásbővítmény (add-on) beállításnevek, amelyeket jelszómezőkként

@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Modalità di sola lettura",
     "features.read_only_mode.help": "Disattiva tutti gli strumenti di scrittura e rimuove la capacità degli strumenti di effettuare chiamate di scrittura o distruttive. Gli strumenti misti di lettura/scrittura — backup, applicazioni (add-on), preferenze energetiche, pipeline vocali e la modalità codice quando abilitata — rimangono disponibili con le loro operazioni di scrittura bloccate. Stesso interruttore della scheda Tools dell'interfaccia web. Disattivato per impostazione predefinita. Richiede il riavvio per avere effetto.",
     "features.redact_secrets.label": "Rimuovi Segreti",
-    "features.redact_secrets.help": "Rimuove i dati sensibili dalle risposte degli strumenti prima che raggiungano l'assistente IA. Questi vengono sostituiti con un marcatore di impostato/vuoto (in modo che \"questa credenziale è configurata?\" rimanga verificabile): opzioni di app (add-on) e campi di integrazione contrassegnati come password, chiavi private nelle opzioni di app, i nomi delle opzioni di app elencati di seguito, gli ID dei webhook e la chiave di cifratura del backup di Home Assistant. Nessun altro segreto viene rilevato. Una password o una chiave oscurata in questo modo viene rimossa anche da ogni successiva risposta dello strumento (i valori più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti piccolissimi corromperebbe output non correlati). Gli strumenti di accesso diretto ai file potrebbero non rispettare in modo coerente la rimozione dei dati sensibili o la visibilità delle entità, poiché sono considerati strumenti di tipo via di fuga. La lettura di un file restituisce il testo del file così come memorizzato, inclusi gli ID dei webhook, al netto delle password e delle chiavi che il server ha già oscurato. Disattivato per impostazione predefinita.",
+    "features.redact_secrets.help": "Nasconde le informazioni riservate dalle risposte degli strumenti prima che raggiungano l'assistente IA. Queste vengono sostituite con un indicatore impostato/vuoto (in modo che \"queste credenziali sono configurate?\" rimanga rispondibile): opzioni dell'app (add-on) e campi di integrazione contrassegnati come password, chiavi private nelle opzioni dell'app, i nomi delle opzioni dell'app elencati di seguito, gli ID dei webhook e la chiave di cifratura del backup di Home Assistant. Nessun altro segreto viene rilevato. Le opzioni di integrazione che non sono segreti possono essere sostituite a loro volta, con un avviso nella risposta, quando il modulo che contrassegna i campi password non può essere letto in anticipo. Una password o una chiave nascosta in questo modo viene anche rimossa da ogni risposta successiva dello strumento (i valori più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti minuscoli corromperebbe output non correlati). Gli strumenti di accesso diretto ai file potrebbero non rispettare in modo coerente la funzionalità Redact Secrets o la visibilità delle entità, poiché sono considerati strumenti di tipo via di fuga. La lettura di un file restituisce il testo del file così come memorizzato, inclusi gli ID dei webhook, al netto delle password e delle chiavi che il server ha già nascosto. Disattivato per impostazione predefinita.",
     "features.legacy_component_fallback.label": "Fallback per componenti legacy",
     "features.legacy_component_fallback.help": "Usa le funzionalità limitate disponibili senza ha_mcp_tools se manca una capacità richiesta o se un comando fallisce. Abilita questa opzione per mantenere il comportamento precedente o se non puoi aggiornare. All'avvio, gli strumenti chiederanno comunque di riprovare. Disattivata per impostazione predefinita. Si applica solo ai server esterni.",
     "features.enable_mandatory_bps.label": "Allega le skill di buone pratiche alle scritture",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Impostazioni avanzate non disponibili (HTTP {status}).",
     "advanced.errors.json": "La risposta con le impostazioni avanzate non era JSON valido.",
     "advanced.sidecar.stdio_only": "Disponibile solo in modalità stdio. Questo server HTTP non ha un sidecar dell'interfaccia delle impostazioni da fissare.",
-    "advanced.enable_dev_mode.confirm": "⚠ Attivare la modalità sviluppatore?\n\nDopo il riavvio gli strumenti nascosti per gli sviluppatori saranno esposti agli agenti di IA collegati. Attivala solo per lo sviluppo e il collaudo.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Consentire agli strumenti per sviluppatori di modificare le politiche di sicurezza?\n\nMentre la modalità sviluppatore è attiva, gli agenti IA connessi potranno riscrivere le politiche di sicurezza degli strumenti, aggiungere o rimuovere gate di approvazione per strumento e approvare o negare approvazioni in sospeso — incluse le proprie chiamate con gate. Abilitare solo durante il test delle politiche.",
+    "advanced.enable_dev_mode.confirm": "⚠ Abilitare la modalità sviluppatore?\n\nDopo il riavvio, verrà esposto uno strumento di sviluppo nascosto agli agenti IA connessi. Può modificare le impostazioni del server e riavviare il server. Abilitalo solo per scopi di sviluppo e test.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Consentire allo strumento per sviluppatori di modificare le politiche di sicurezza?\n\nMentre la modalità sviluppatore è attiva, gli agenti IA connessi saranno in grado di riscrivere le politiche di sicurezza degli strumenti, aggiungere o rimuovere i controlli di approvazione per singolo strumento e approvare o rifiutare le approvazioni in sospeso, incluse le proprie chiamate protette. Abilita solo durante il test delle politiche.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Fissato a <code>/data/saved_tools.json</code> nella modalità app (componente aggiuntivo) in modo che gli strumenti salvati sopravvivano agli aggiornamenti.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Se il campo è vuoto, gli strumenti personalizzati restano solo in memoria e vanno persi al riavvio.",
     "policies.errors.conflict": "{operation} non è riuscito: il criterio è stato modificato in un'altra scheda o sessione. Ricarica la pagina e riapplica le tue modifiche.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Porta del sidecar dell'interfaccia delle impostazioni",
     "advanced.sidecar_pin_port.help": "0 sceglie una porta libera al primo avvio e la mantiene per i riavvii successivi; una porta nell'intervallo fissa una porta preferita (passa a una libera se occupata).",
     "advanced.enable_dev_mode.label": "Modalità sviluppatore",
-    "advanced.enable_dev_mode.help": "⚠ Registra strumenti nascosti che possono modificare le impostazioni e sostituire il server in esecuzione. Inoltre, potrebbe aggirare alcune limitazioni di visibilità delle entità o di altro tipo. Solo per sviluppo e test.",
+    "advanced.enable_dev_mode.help": "⚠ Registra uno strumento nascosto in grado di modificare le impostazioni e riavviare il server. Può anche aggirare alcune limitazioni sulla visibilità delle entità o altre limitazioni. Solo per sviluppo e test.",
     "advanced.dev_tools_security_policy_access.label": "Accesso alle politiche di sicurezza degli strumenti per sviluppatori",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Mentre la modalità sviluppatore è attiva, consente agli strumenti per sviluppatori di riscrivere le politiche di sicurezza degli strumenti, aggiungere o rimuovere gate di approvazione per strumento e approvare o negare approvazioni in sospeso per tuo conto — un agente IA può accettare le proprie chiamate con gate. Solo per il test delle politiche. Ha effetto senza riavvio.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Mentre la modalità sviluppatore è attiva, consente allo strumento per sviluppatori di riscrivere le politiche di sicurezza degli strumenti, aggiungere o rimuovere i controlli di approvazione per singolo strumento e approvare o rifiutare le approvazioni in sospeso per tuo conto: un agente IA può accettare le proprie chiamate protette. Solo per il test delle politiche. Ha effetto senza riavvio.",
     "addon.secret_path.name": "Percorso segreto personalizzato",
     "addon.secret_path.description": "Percorso HTTP personalizzato facoltativo per il server MCP. Lascialo vuoto per usare il percorso sicuro generato automaticamente.\n",
     "addon.enable_security_policy_tool.name": "Consenti agli agenti IA di modificare le policy di sicurezza degli strumenti",
@@ -782,13 +782,9 @@
       "title": "Elimina un file",
       "description": "Elimina un file dalle cartelle consentite nella configurazione di Home Assistant."
     },
-    "ha_dev_manage_server": {
-      "title": "Gestisci il server MCP (dev)",
-      "description": "Gestisce il server ha-mcp in esecuzione (modalità sviluppatore)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Gestisci le impostazioni del server (dev)",
-      "description": "Gestisce le impostazioni del server ha-mcp e le sezioni Strumenti/Criteri/Backup (modalità sviluppatore)."
+    "ha_dev_manage_mcp_server": {
+      "title": "Gestisci server MCP (sviluppo)",
+      "description": "Gestisci il server ha-mcp in esecuzione e le sue impostazioni (modalità sviluppatore)."
     },
     "ha_eval_template": {
       "title": "Valuta un template",

@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Skrivskyddat läge",
     "features.read_only_mode.help": "Stänger av alla skrivverktyg och tar bort möjligheten för verktyg att göra några skrivningar eller destruktiva anrop. Blandade läs-/skrivverktyg – säkerhetskopior, appar (tillägg), energipreferenser, röstpipeliner och kodläge när det är aktiverat – förblir tillgängliga men med sina skrivåtgärder blockerade. Samma reglage som på fliken Tools i webbgränssnittet. Av som standard. Kräver omstart för att träda i kraft.",
     "features.redact_secrets.label": "Redigera hemligheter",
-    "features.redact_secrets.help": "Döljer hemligheter i verktygssvar innan de når AI-assistenten. Dessa ersätts med en markör för satt/tom (så att \"är denna angiivelse konfigurerad?\" kan besvaras): tilläggsalternativ och integreringsfält markerade som lösenord, privata nycklar i tilläggsalternativ, de tilläggsalternativ som listas nedan, webhook-id:n och krypteringsnyckeln för Home Assistant-säkerhetskopior. Inga andra hemligheter upptäcks. Ett lösenord eller en nyckel som döljs på detta sätt tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över, eftersom ersättning av små fragment skulle förstöra orelaterad utdata). Verktyg för direkt filåtkomst kanske inte följer Redigera hemligheter eller entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen utväg. En filavläsning returnerar filtext som den är lagrad, inklusive webhook-id:n, minus de lösenord och nycklar som servern redan har döljt. Av som standard.",
+    "features.redact_secrets.help": "Döljer hemligheter i verktygssvar innan de når AI-assistenten. Dessa ersätts med en markör för satt/tom (så att \"är denna inloggningsuppgift konfigurerad?\" kan besvaras): tilläggsalternativ och integrationsfält som markerats som lösenord, privata nycklar i tilläggsalternativ, de tilläggsalternativ som listas nedan, webhook-id:n och krypteringsnyckeln för Home Assistant-säkerhetskopior. Inga andra hemligheter upptäcks. Integrationsalternativ som inte är hemligheter kan också ersättas, med en varning i svaret, när formuläret som markerar lösenordsfälten inte kan läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över, eftersom ersättning av små fragment skulle skada orelaterad utdata). Verktyg för direkt filåtkomst kanske inte följer Redact Secrets eller enheters synlighet konsekvent, eftersom de betraktas som verktyg av typen \"flyktväg\". En filinläsning returnerar filtexten som den är lagrad, inklusive webhook-id:n, minus de lösenord och nycklar som servern redan har döljt. Av som standard.",
     "features.legacy_component_fallback.label": "Återgång till äldre komponent",
     "features.legacy_component_fallback.help": "Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools om en nödvändig funktion saknas eller om ett kommando misslyckas. Aktivera detta för att behålla det tidigare beteendet eller medan du inte kan uppdatera. Under uppstarten uppmanar verktyg dig fortfarande att försöka igen. Av som standard. Gäller endast externa servrar.",
     "features.enable_mandatory_bps.label": "Bifoga bästa praxis-färdigheter vid skrivningar",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Avancerade inställningar otillgängliga (HTTP {status}).",
     "advanced.errors.json": "Svar från avancerade inställningar var inte giltig JSON.",
     "advanced.sidecar.stdio_only": "Endast tillgänglig i stdio-läge. Denna HTTP-server har ingen inställnings-UI-sidovagn att fästa.",
-    "advanced.enable_dev_mode.confirm": "⚠ Aktivera utvecklarläge?\n\nEfter omstart kommer dolda utvecklarverktyg att exponeras för anslutna AI-agenter. Aktivera endast för utveckling och testning.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Låt utvecklarverktyg ändra säkerhetspolicyer?\n\nMedan utvecklarläget är aktiverat kommer anslutna AI-agenter att kunna skriva om verktygens säkerhetspolicyer, lägga till eller ta bort godkännandeportar per verktyg, och godkänna eller neka väntande godkännanden – inklusive deras egna portade anrop. Aktivera endast vid testning av policyer.",
+    "advanced.enable_dev_mode.confirm": "⚠ Aktivera utvecklarläge?\n\nEfter omstart exponeras ett dolt utvecklarverktyg för anslutna AI-agenter. Det kan ändra serverinställningar och starta om servern. Aktivera endast för utveckling och testning.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Låta utvecklarverktyget ändra säkerhetspolicys?\n\nMedan utvecklarläget är aktiverat kommer anslutna AI-agenter att kunna skriva om verktygens säkerhetspolicys, lägga till eller ta bort godkännandespärrar per verktyg samt godkänna eller neka väntande godkännanden – inklusive sina egna spärrade anrop. Aktivera endast under policytestning.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Hårdkodad till <code>/data/saved_tools.json</code> i app-läge (tilläggsläge) så att sparade verktyg överlever uppdateringar.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Om tom, sparas anpassade verktyg endast i minnet och förloras vid omstart.",
     "policies.errors.conflict": "{operation} misslyckades: policyn ändrades i en annan flik eller session. Ladda om och tillämpa dina ändringar igen.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Inställnings-UI sidovagnsport",
     "advanced.sidecar_pin_port.help": "0 väljer en ledig port vid första start och behåller den för senare omstarter; en port i intervallet låser fast en föredragen port (återgår till en ledig om den är upptagen).",
     "advanced.enable_dev_mode.label": "Utvecklarläge",
-    "advanced.enable_dev_mode.help": "⚠ Registrerar dolda verktyg som kan ändra inställningar och ersätta den körande servern. Det kan också kringgå vissa begränsningar för entitetssynlighet eller annat. Endast för utveckling och testning.",
+    "advanced.enable_dev_mode.help": "⚠ Registrerar ett dolt verktyg som kan ändra inställningar och starta om servern. Det kan också kringgå vissa begränsningar för enheters synlighet eller annat. Endast för utveckling och testning.",
     "advanced.dev_tools_security_policy_access.label": "Åtkomst till säkerhetspolicy för utvecklarverktyg",
-    "advanced.dev_tools_security_policy_access.help": "⚠ När utvecklarläget är aktiverat låter det utvecklarverktygen skriva om verktygens säkerhetspolicyer, lägga till eller ta bort godkännandegrindar per verktyg, och godkänna eller neka väntande godkännanden å dina vägnar – en AI-agent kan acceptera sina egna grindade anrop. Endast för policytestning. Träder i kraft utan omstart.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Medan utvecklarläget är aktiverat, låter det utvecklarverktyget skriva om verktygens säkerhetspolicys, lägga till eller ta bort godkännandespärrar per verktyg samt godkänna eller neka väntande godkännanden för din räkning – en AI-agent kan godkänna sina egna spärrade anrop. Endast för policytestning. Träder i kraft utan omstart.",
     "addon.secret_path.name": "Åsidosättning av hemlig sökväg",
     "addon.secret_path.description": "Valfri anpassad HTTP-sökväg för MCP-servern. Lämna tom för att använda den automatiskt genererade säkra sökvägen.\n",
     "addon.enable_security_policy_tool.name": "Låt AI-agenter redigera verktygens säkerhetspolicyer",
@@ -751,13 +751,9 @@
       "title": "Ta bort Fil",
       "description": "Ta bort en fil från tillåtna kataloger."
     },
-    "ha_dev_manage_server": {
+    "ha_dev_manage_mcp_server": {
       "title": "Hantera MCP-server (dev)",
-      "description": "Hantera den körande ha-mcp-servern själv (utvecklarläge)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Hantera Serverinställningar (dev)",
-      "description": "Hantera ha-mcp-serverinställningar och ytorna Verktyg/Policyer/Säkerhetskopior (utvecklarläge)."
+      "description": "Hantera den körande ha-mcp-servern och dess inställningar (utvecklarläge)."
     },
     "ha_eval_template": {
       "title": "Utvärdera Mall",

@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Nur-lega Reĝimo",
     "features.read_only_mode.help": "Malŝaltas ĉiujn skribilojn, kaj forigas la kapablon por iloj fari skribajn aŭ detruajn vokojn. Miksitaj leg-skribaj iloj — savkopioj, Apoj (aldonaĵoj), energiaj preferoj, voĉaj duktoj, kaj koda reĝimo kiam ebligite — restas haveblaj kun siaj skribaj operacioj blokitaj. Sama ŝaltilo kiel la TTT-interfaca langeto Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.",
     "features.redact_secrets.label": "Redakti Sekretojn",
-    "features.redact_secrets.help": "Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per agordita/malplena indikilo (do \"ĉu ĉi tiu akreditaĵo estas agordita?\" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home Assistant-sekurkopio. Neniu alia sekreto estas detektita. Pasvorto aŭ ŝlosilo kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne konsekvence observas kaŝadon de sekretoj aŭ videblecon de entoj, ĉar ili estas konsiderataj kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran tekston kiel stokitan, inkluzive de webhook-identigiloj, minus la pasvortoj kaj ŝlosiloj kiujn la servilo jam kaŝis. Malŝaltita defaŭlte.",
+    "features.redact_secrets.help": "Censuras sekretojn el la respondoj de iloj antaŭ ol ili atingas la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per markilo pri difinita/malplena valoro (tiel ke la demando \"ĉu ĉi tiu akreditaĵo estas agordita?\" restas respondecstuka): opcioj de app (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la sube listigitaj nomoj de app-opcioj, identigiloj de webhook kaj la ĉifra ŝlosilo de la sekurkopio de Home Assistant. Neniu alia sekreto estas detektita. Integriĝaj opcioj, kiuj ne estas sekretoj, povas esti anstataŭigitaj same, kun averto en la respondo, kiam la formularo kiu markas la pasvortajn kampojn ne povas esti legata anticipe. Pasvorto aŭ ŝlosilo cenzurita tiel estas ankaŭ forigita el ĉiu posta respondo de ilo (valoroj pli mallongaj ol 6 signoj estas preterpasataj, ĉar anstataŭigi etajn fragmentojn koruptus nerilatan eliron). Iloj por rekta dosieralireso eble ne konsekvence observas la cenzuradon de sekretoj aŭ la videblecon de entoj, ĉar ili estas konsiderataj iloj de tipo de savkesto. Dosierlegaĵo liveras la dosiertekston kiel ĝi estas konservita, inkluzive de webhook-identigiloj, malpli la pasvortoj kaj ŝlosiloj kiujn la servilo jam cenzuris. Malŝaltita defaŭlte.",
     "features.legacy_component_fallback.label": "Rezerva solvo por malnovaj komponantoj",
     "features.legacy_component_fallback.help": "Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se mankas postulata kapablo aŭ komando malsukcesas. Ebligu ĉi tion por konservi la antaŭan konduton aŭ dum vi ne povas ĝisdatigi. Dum la pravalorizado, iloj ankoraŭ petas vin reprovi. Malŝaltita defaŭlte. Aplikiĝas nur al eksteraj serviloj.",
     "features.enable_mandatory_bps.label": "Aligi plejbonajn praktikajn kapablojn ĉe skriboj",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Altnivelaj agordoj neatingeblaj (HTTP {status}).",
     "advanced.errors.json": "Respondo de altnivelaj agordoj ne estis valida JSON.",
     "advanced.sidecar.stdio_only": "Disponebla nur en stdio-reĝimo. Ĉi tiu HTTP-servilo ne havas flankan agordan UI-komponenton por fiksi.",
-    "advanced.enable_dev_mode.confirm": "⚠ Ĉu ebligi programistan reĝimon?\n\nPost restartigo, kaŝitaj programistaj iloj estos elmontritaj al konektitaj AI-agentoj. Ebligu nur por disvolviĝo kaj testado.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Ĉu permesi al programistaj iloj ŝanĝi sekurecajn politikojn?\n\nDum programista reĝimo estas aktiva, konektitaj AI-agentoj povos reverki ilajn sekurecajn politikojn, aldoni aŭ forigi il-specifajn aprobo-pordojn, kaj aprobi aŭ nei atendajn aprobojn — inkluzive de siaj propraj pordigitaj vokoj. Ebligu nur dum testado de politikoj.",
+    "advanced.enable_dev_mode.confirm": "⚠ Ĉu ebligi programistan reĝimon?\n\nPost rekomenco, kaŝita programista ilo estos elmetita al konektitaj AI-agentoj. Ĝi povas ŝanĝi servilajn agordojn kaj rekomenci la servilon. Ebligu nur por programado kaj testado.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Ĉu permesi ke la programista ilo ŝanĝu sekurecajn politikojn?\n\nDum la programista reĝimo estas ŝaltita, konektitaj AI-agentoj povos reverki la sekurecajn politikojn de iloj, aldoni aŭ forigi aprobgordojn por ĉiu ilo, kaj aprobi aŭ malaprobi pendantajn aprobojn — inkluzive de siaj propraj regitaj vokoj. Ebligu nur dum testado de politikoj.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Fiksita al <code>/data/saved_tools.json</code> en la reĝimo de programo (aldonaĵo) por ke konservitaj iloj postvivu ĝisdatigojn.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Se malplena, propraj iloj estas konservitaj nur en memoro kaj perdiĝas post restartigo.",
     "policies.errors.conflict": "{operation} malsukcesis: politiko estis modifita en alia langeto aŭ seanco. Reŝargu kaj reapliku viajn ŝanĝojn.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Flankveturila pordo de Agorda UI",
     "advanced.sidecar_pin_port.help": "0 elektas liberan pordon ĉe unua komenco kaj konservas ĝin por postaj restartigoj; pordo en la intervalo pinglas preferatan pordon (falas al libera se okupata).",
     "advanced.enable_dev_mode.label": "Disvolva reĝimo",
-    "advanced.enable_dev_mode.help": "⚠ Registras kaŝitajn ilojn kiuj povas ŝanĝi agordojn kaj anstataŭigi la rulumantan servilon. Ĝi ankaŭ eble preterpasas iujn vidindecajn aŭ aliajn limigojn de entoj. Nur por evoluigo kaj testado.",
+    "advanced.enable_dev_mode.help": "⚠ Registras kaŝitan ilon kiu povas ŝanĝi agordojn kaj rekomenci la servilon. Ĝi ankaŭ povas preterpasi iujn videblecojn de entoj aŭ aliajn limigojn. Nur por programado kaj testado.",
     "advanced.dev_tools_security_policy_access.label": "Aliro al sekureca politiko de disvolvaj iloj",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Dum la disvolva reĝimo estas ŝaltita, permesas al la disvolvaj iloj reverki ilajn sekurecajn politikojn, aldoni aŭ forigi aprobo-pordojn por ĉiu ilo, kaj aprobi aŭ nei atendajn aprobojn je via nomo — AI-agento povas akcepti siajn proprajn porditajn vokojn. Nur por testado de politikoj. Efektiviĝas sen restartigo.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Dum la programista reĝimo estas ŝaltita, permesas al la programista ilo reverki la sekurecajn politikojn de iloj, aldoni aŭ forigi aprobgordojn por ĉiu ilo, kaj aprobi aŭ malaprobi pendantajn aprobojn nome de vi — AI-agento povas akcepti siajn proprajn regitajn vokojn. Nur por testado de politikoj. Ekvaloras sen bezono de rekomenco.",
     "addon.secret_path.name": "Anstataŭigo de sekreta vojo",
     "addon.secret_path.description": "Laŭvola kutima HTTP-vojo por la MCP-servilo. Lasu malplena por uzi la aŭtomate generitan sekuran vojon.\n",
     "addon.enable_security_policy_tool.name": "Permesi al AI-agentoj redakti ilajn sekurecajn politikojn",
@@ -751,13 +751,9 @@
       "title": "Forigi Dosieron",
       "description": "Forigu dosieron el permesitaj dosierujoj."
     },
-    "ha_dev_manage_server": {
-      "title": "Administri MCP-Servilon (dev)",
-      "description": "Administri la rulan ha-mcp servilon mem (programista reĝimo)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Administri Servilajn Agordojn (dev)",
-      "description": "Administri ha-mcp servilajn agordojn kaj la surfacojn Iloj/Politikoj/Rezervoj (programista reĝimo)."
+    "ha_dev_manage_mcp_server": {
+      "title": "Mastrumi MCP-Servilon (prog)",
+      "description": "Mastrumi la rulantan ha-mcp-servilon kaj ĝiajn agordojn (programista reĝimo)."
     },
     "ha_eval_template": {
       "title": "Taksi Ŝablonon",

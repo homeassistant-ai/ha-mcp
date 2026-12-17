@@ -78,19 +78,20 @@ configuration:
       vypnuto. K projevům změn je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: 'Skrývá citlivé údaje (secrets) z odpovědí nástrojů předtím, než
-      se dostanou k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno
-      (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků
-      (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech
-      doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy
-      Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Heslo nebo klíč
-      takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty
-      kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by
-      poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí
-      konzistentně dodržovat skrývání citlivých údajů (Redact Secrets) ani viditelnost
-      entit, protože jsou považovány za nástroje typu únikového východu (escape-hatch).
-      Čtení souborů vrací text souboru v uloženém stavu, včetně ID webhooků, mínus
-      hesla a klíče, které již server skryl. Ve výchozím nastavení vypnuto.'
+    description: 'Skrývá citlivé údaje z odpovědí nástrojů předtím, než dorazí k AI
+      asistentovi. Jsou nahrazeny značkou nastaveno/prázdno (aby zůstalo možné zodpovědět
+      otázku „je tento údaj konfigurován?“): možnosti doplňků a pole integrací označená
+      jako hesla, soukromé klíče v možnostech doplňků, názvy možností doplňků uvedené
+      níže, ID webhooků a šifrovací klíč zálohy Home Assistant. Žádné jiné tajné údaje
+      nejsou detekovány. Možnosti integrací, které nejsou tajné, mohou být také nahrazeny
+      (s varováním v odpovědi), pokud nelze předem přečíst formulář, který označuje
+      pole pro hesla. Heslo nebo klíč takto skrytý je rovněž odstraněn z každé pozdější
+      odpovědi nástroje (hodnoty kratší než 6 znaků jsou vynechány, protože nahrazování
+      malých fragmentů by poškodilo nesouvisející výstup. Nástroje pro přímý přístup
+      k souborům nemusí funkci skrytí tajných údajů nebo viditelnost entit dodržovat
+      důsledně, protože jsou považovány za nástroje typu únikové cesty. Čtení souboru
+      vrátí text souboru tak, jak je uložen, včetně ID webhooků, mínus hesla a klíče,
+      které server již skrýval. Ve výchozím nastavení vypnuto.'
   redact_app_option_keys:
     name: Další klíče možností aplikace k utajení
     description: Názvy možností aplikace (doplňku), které se mají utajit podobně jako

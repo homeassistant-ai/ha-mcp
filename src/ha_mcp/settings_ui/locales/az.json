@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Yalnız oxuma rejimi",
     "features.read_only_mode.help": "Bütün yazma alətlərini söndürür və alətlərin hər hansı yazma və ya dağıdıcı əməliyyat çağırışı etmə imkanını aradan qaldırır. Həm oxuma, həm də yazma funksiyası olan alətlər — ehtiyat nüsxələr, tətbiqlər (əlavələr), enerji tərcihləri, səs emalı ardıcıllıqları və aktiv olduqda kod rejimi — yazma əməliyyatları bloklanmaqla istifadəyə açıq qalır. Veb interfeysin Alətlər bölməsindəki seçimlə eynidir. Standart olaraq deaktivdir. Qüvvəyə minməsi üçün yenidən başlatma tələb olunur.",
     "features.redact_secrets.label": "Məxfi məlumatları gizlət",
-    "features.redact_secrets.help": "Süni intellekt köməkçisinə çatmazdan əvvəl alət cavablarındakı məxfi məlumatları gizlədir. Bunlar təyin edilmiş/boş marker ilə əvəz olunur (buna görə də \"bu etimadnamə konfiqurasiya edilibmi?\" sualına cavab vermək mümkündür): tətbiq (əlavə) seçimləri və şifrə kimi işarələnmiş inteqrasiya sahələri, tətbiq seçimlərindəki şəxsi açarlar, aşağıda sadalanan tətbiq seçimi adları, veb-qarmaq id-ləri və Home Assistant ehtiyat nüsxəsinin şifrələmə açarı. Başqa heç bir sirr aşkar edilmir. Bu üsulla gizlədilmiş şifrə və ya açar həmçinin hər bir sonrakı alət cavabından silinir (6 simvoldan qısa dəyərlər ötürülür, çünki kiçik fraqmentlərin əvəzlənməsi əlaqəsiz çıxışı zədələyə bilər). Birbaşa fayl giriş alətləri qaçış yolu tipli alətlər hesab edildiyi üçün Redact Secrets və ya obyektin görünməsini ardıcıl olaraq yerinə yetirməyə bilər. Fayl oxunması serverin artıq gizlətdiyi şifrələr və açarlar çıxılmaqla, veb-qarmaq id-ləri daxil olmaqla, saxlanıldığı kimi fayl mətnini qaytarır. Defolt olaraq söndürüldür.",
+    "features.redact_secrets.help": "Süni intellekt köməkçisinə çatmazdan əvvəl alət cavablarındakı məxfi məlumatları gizlədir. Bunlar təyin edilmiş/boş işarə ilə əvəz olunur (beləliklə, \"bu etimadnamə konfiqurasiya edilibmi?\" sualına cavab vermək mümkündür): tətbiq (əlavə) seçimləri və şifrə kimi işarələnmiş inteqrasiya sahələri, tətbiq seçimlərindəki şəxsi açırlar, aşağıda sadalanan tətbiq seçimi adları, veb-qarmaq (webhook) İD-ləri və Home Assistant ehtiyat nüsxə şifrələmə açarı. Digər məxfi məlumatlar aşkar edilmir. Şifrə sahələrini qabaqcadan oxumaq mümkün olmadıqda, heç bir məxfi məlumat olmayan inteqrasiya seçimləri də cavabda xəbərdarlıqla əvəz oluna bilər. Bu üsulla gizlədilmiş şifrə və ya açar həmçinin hər sonrakı alət cavabından silinir (6 simvoldan qısa qiymətlər ötürülür, ஏünki kiçik fraqmentlərin əvəzlənməsi əlaqəsiz çıxışı zədələyə bilər). Birbaşa fayl giriş alətləri qaçış üsulu (escape-hatch) tipli alətlər hesab edildiyindən, məxfi məlumatların gizlədilməsi və ya obyektin görünməsi qaydalarına ardıcıl olaraq əməl etməyə bilər. Fayl oxunması serverin artıq gizlətdiyi şifrələr və açarlar çıxılmaqla, veb-qarmaq İD-ləri daxil olmaqla, saxlanıldığı kimi fayl mətnini qaytarır. Defolt olaraq söndürüldür.",
     "features.legacy_component_fallback.label": "Köhnəlmiş komponent ehtiyat nüsxəsi",
     "features.legacy_component_fallback.help": "Tələb olunan imkan çatışmadıqda və ya əmr uğursuz olduqda ha_mcp_tools olmadan mövcud olan məhdud xüsusiyyətlərdən istifadə edin. Əvvəlki davranışı qorumaq və ya yeniləyə bilmədiyiniz müddətdə bunu aktivləşdirin. Başlanğıc zamanı alətlər yenidən cəhd etməyinizi tələb etməyə davam edir. Varsayılan olaraq söndürülsün. Yalnız xarici serverlərə tətbiq olunur.",
     "features.enable_mandatory_bps.label": "Yazma zamanı ən yaxşı təcrübələr üzrə bacarıq təlimatlarını əlavə et",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Qabaqcıl parametrlər əlçatan deyil (HTTP {status}).",
     "advanced.errors.json": "Qabaqcıl parametrlərin cavabı etibarlı JSON formatında deyildi.",
     "advanced.sidecar.stdio_only": "Yalnız stdio rejimində əlçatandır. Bu HTTP serverində portu sabitlənə bilən ayrıca parametr interfeysi prosesi yoxdur.",
-    "advanced.enable_dev_mode.confirm": "⚠ Proqramçı rejimi aktivləşdirilsin?\n\nYenidən başladıqdan sonra gizli proqramçı alətləri qoşulmuş AI agentlərinə təqdim olunacaq. Yalnız proqramlaşdırma və sınaq üçün aktivləşdirin.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Proqramçı alətlərinə təhlükəsizlik siyasətlərini dəyişdirməyə icazə verilsin?\n\nProqramçı rejimi aktiv olduqda qoşulmuş AI agentləri alətlərin təhlükəsizlik siyasətlərini yenidən yaza, ayrı-ayrı alətlər üçün təsdiq tələbləri əlavə edə və ya onları çıxara, gözləyən təsdiq sorğularını təsdiqləyə və ya rədd edə biləcəklər — öz təsdiq tələb edən çağırışları da daxil olmaqla. Yalnız siyasətləri sınaqdan keçirərkən aktivləşdirin.",
+    "advanced.enable_dev_mode.confirm": "⚠ Tərtibatçı rejimi aktivləşdirilsin?\n\nYenidən başladıqdan sonra qoşulmuş süni intellekt agentlərinə gizli tərtibatçı aləti təqdim olunacaq. O, server ayarlarını dəyişə və serveri yenidən başlada bilər. Yalnız inkişaf və sınaq məqsədilə aktivləşdirin.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Tərtibatçı alətinə təhlükəsizlik siyasətlərini dəyişməyə icazə verilsin?\n\nTərtibatçı rejimi aktiv olduqda, qoşulmuş süni intellekt agentləri alət təhlükəsizlik siyasətlərini yenidən yaza, hər alət üçün təsdiq baryerləri əlavə edə və ya silə, eləcə də gözlənilən təsdiqləri — o cümlədən özlərinin məhdudlaşdırılmış zənglərini təsdiq edə və ya rədd edə biləcəklər. Yalnız siyasətləri sınayarkən aktivləşdirin.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Yadda saxlanmış alətlərin yeniləmələrdən sonra qorunması üçün tətbiq (əlavə) rejimində <code>/data/saved_tools.json</code> yolu kodda sabit təyin edilib.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Boş olarsa, fərdi alətlər yalnız yaddaşda saxlanılır və yenidən başladıqda itir.",
     "policies.errors.conflict": "{operation} əməliyyatı alınmadı: siyasət başqa vərəqdə və ya sessiyada dəyişdirilib. Səhifəni yenidən yükləyin və dəyişikliklərinizi təkrar tətbiq edin.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Parametrlər interfeysinin köməkçi proses portu",
     "advanced.sidecar_pin_port.help": "0 ilk işə salınmada boş port seçir və sonrakı yenidən başlatmalar üçün onu saxlayır; aralıqdakı port üstünlük verilən portu sabitləyir (tutulubsa boş olanına keçir).",
     "advanced.enable_dev_mode.label": "Proqramçı rejimi",
-    "advanced.enable_dev_mode.help": "⚠ Parametrləri dəyişə və işləyən serveri əvəz edə bilən gizli alətləri qeydiyyatdan keçirir. O, həmçinin bəzi obyektin görünməliyini və ya digər məhdudiyyətləri yan keçə bilər. Yalnız inkişaf və sınaq məqsədləri üçündür.",
+    "advanced.enable_dev_mode.help": "⚠ Ayarları dəyişə və serveri yenidən başlada bilən gizli alət qeydiyyatdan keçirir. O, həmçinin bəzi obyektin görünməsini və ya digər məhdudiyyətləri yan keçə bilər. Yalnız inkişaf və sınaq üçün.",
     "advanced.dev_tools_security_policy_access.label": "Proqramçı alətlərinin təhlükəsizlik siyasətlərinə girişi",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Proqramçı rejimi aktiv olduqda proqramçı alətlərinə alətlərin təhlükəsizlik siyasətlərini yenidən yazmağa, ayrı-ayrı alətlər üçün təsdiq tələbləri əlavə etməyə və ya onları çıxarmağa, gözləyən təsdiq sorğularını sizin adınızdan təsdiqləməyə və ya rədd etməyə imkan verir — AI agenti öz təsdiq tələb edən çağırışlarını qəbul edə bilər. Yalnız siyasətlərin sınağı üçün. Yenidən başlatmadan qüvvəyə minir.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Tərtibatçı rejimi aktiv olduqda, tərtibatçı alətinə alətin təhlükəsizlik siyasətlərini yenidən yazmağa, hər alət üçün təsdiq baryerləri əlavə etməyə və ya silməyə, həmçinin gözlənilən təsdiqləri sizin adınızdan təsdiq etməyə və ya rədd etməyə icazə verir — süni intellekt agenti öz məhdudlaşdırılmış zənglərini qəbul edə bilər. Yalnız siyasət sınağı üçün. Yenidən başlatmadan qüvvəyə minir.",
     "addon.secret_path.name": "Gizli yolun əvəzlənməsi",
     "addon.secret_path.description": "MCP serveri üçün istəyə bağlı fərdi HTTP yolu. Avtomatik yaradılmış təhlükəsiz yoldan istifadə etmək üçün boş saxlayın.\n",
     "addon.enable_security_policy_tool.name": "AI agentlərinə alətlərin təhlükəsizlik siyasətlərini redaktə etməyə icazə ver",
@@ -782,13 +782,9 @@
       "title": "Faylı sil",
       "description": "İcazə verilən qovluqlardan fayl silin."
     },
-    "ha_dev_manage_server": {
-      "title": "MCP serverini idarə et (proqramçı)",
-      "description": "İşləyən ha-mcp serverinin özünü idarə edin (proqramçı rejimi)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Server parametrlərini idarə et (proqramçı)",
-      "description": "ha-mcp serverinin parametrlərini və alətlər, siyasətlər, ehtiyat nüsxələr bölmələrini idarə edin (proqramçı rejimi)."
+    "ha_dev_manage_mcp_server": {
+      "title": "MCP Serverini İdarə Et (dev)",
+      "description": "İşləyən ha-mcp serverini və onun ayarlarını idarə edin (tərtibatçı rejimi)."
     },
     "ha_eval_template": {
       "title": "Şablonu emal et",

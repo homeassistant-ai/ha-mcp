@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Režim pouze pro čtení",
     "features.read_only_mode.help": "Vypne všechny nástroje pro zápis a odstraní schopnost nástrojů provádět jakékoli zápisy nebo destruktivní volání. Smíšené nástroje pro čtení/zápis – zálohy, aplikace (doplňky), preference energie, hlasové pipelines a režim kódu, pokud je povolen – zůstávají k dispozici se zablokovanými operacemi zápisu. Stejný přepínač jako na kartě Tools ve webovém rozhraní. Ve výchozím nastavení vypnuto. K projevům změn je vyžadován restart.",
     "features.redact_secrets.label": "Redigovat tajemství",
-    "features.redact_secrets.help": "Skrývá citlivé údaje (secrets) z odpovědí nástrojů předtím, než se dostanou k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Heslo nebo klíč takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí konzistentně dodržovat skrývání citlivých údajů (Redact Secrets) ani viditelnost entit, protože jsou považovány za nástroje typu únikového východu (escape-hatch). Čtení souborů vrací text souboru v uloženém stavu, včetně ID webhooků, mínus hesla a klíče, které již server skryl. Ve výchozím nastavení vypnuto.",
+    "features.redact_secrets.help": "Skrývá citlivé údaje z odpovědí nástrojů předtím, než dorazí k AI asistentovi. Jsou nahrazeny značkou nastaveno/prázdno (aby zůstalo možné zodpovědět otázku „je tento údaj konfigurován?“): možnosti doplňků a pole integrací označená jako hesla, soukromé klíče v možnostech doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy Home Assistant. Žádné jiné tajné údaje nejsou detekovány. Možnosti integrací, které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč takto skrytý je rovněž odstraněn z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků jsou vynechány, protože nahrazování malých fragmentů by poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí funkci skrytí tajných údajů nebo viditelnost entit dodržovat důsledně, protože jsou považovány za nástroje typu únikové cesty. Čtení souboru vrátí text souboru tak, jak je uložen, včetně ID webhooků, mínus hesla a klíče, které server již skrýval. Ve výchozím nastavení vypnuto.",
     "features.legacy_component_fallback.label": "Záložní řešení pro starší komponentu",
     "features.legacy_component_fallback.help": "Použijte omezené funkce dostupné bez ha_mcp_tools, pokud chybí požadovaná schopnost nebo selže příkaz. Zapněte toto nastavení pro zachování předchozího chování nebo v případě, že nemůžete provést aktualizaci. Během spouštění vás nástroje stále budou žádat o opakování. Ve výchozím nastavení vypnuto. Vztahuje se pouze na externí servery.",
     "features.enable_mandatory_bps.label": "Připojit dovednosti osvědčených postupů při zápisu",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Pokročilá nastavení nedostupná (HTTP {status}).",
     "advanced.errors.json": "Odpověď pokročilých nastavení nebyla platný JSON.",
     "advanced.sidecar.stdio_only": "Dostupné pouze v režimu stdio. Tento HTTP server nemá žádný sidecar uživatelského rozhraní nastavení k připnutí.",
-    "advanced.enable_dev_mode.confirm": "⚠ Povolit režim vývojáře?\n\nPo restartu budou skryté vývojářské nástroje zpřístupněny připojeným AI agentům. Povolte pouze pro vývoj a testování.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Povolit vývojářským nástrojům měnit bezpečnostní zásady?\n\nZatímco je režim vývojáře zapnutý, připojení AI agenti budou moci přepisovat bezpečnostní zásady nástrojů, přidávat nebo odebírat brány schválení pro jednotlivé nástroje a schvalovat nebo zamítat čekající schválení – včetně jejich vlastních řízených volání. Povolte pouze při testování zásad.",
+    "advanced.enable_dev_mode.confirm": "⚠ Povolit vývojářský režim?\n\nPo restartu bude připojeným AI agentům zpřístupněn skrytý vývojářský nástroj. Může měnit nastavení serveru a restartovat server. Povolujte pouze pro účely vývoje a testování.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Umožnit vývojářskému nástroji měnit bezpečnostní politiky?\n\nZatímco je vývojářský režim zapnutý, připojení AI agenti budou moci přepisovat bezpečnostní politiky nástrojů, přidávat nebo odebírat schvalovací brány pro jednotlivé nástroje a schvalovat nebo zamítat čekající schválení – včetně jejich vlastních schvalovaných volání. Povolujte pouze při testování politik.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Pevně nastaveno na <code>/data/saved_tools.json</code> v režimu aplikace (doplněku), aby uložené nástroje přežily aktualizace.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Pokud je prázdné, vlastní nástroje jsou uchovávány pouze v paměti a ztraceny po restartu.",
     "policies.errors.conflict": "{operation} selhalo: zásada byla upravena na jiné kartě nebo v jiné relaci. Znovu načtěte a znovu použijte své změny.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Port sidecaru uživatelského rozhraní nastavení",
     "advanced.sidecar_pin_port.help": "Hodnota 0 vybere volný port při prvním spuštění a ponechá si ho pro pozdější restarty; port v zadaném rozsahu zafixuje preferovaný port (pokud je obsazen, přejde na volný).",
     "advanced.enable_dev_mode.label": "Režim vývojáře",
-    "advanced.enable_dev_mode.help": "⚠ Registruje skryté nástroje, které mohou měnit nastavení a nahradit běžící server. Může také obejít některá omezení viditelnosti entit nebo jiná omezení. Pouze pro vývoj a testování.",
+    "advanced.enable_dev_mode.help": "⚠ Zaregistruje skrytý nástroj, který může měnit nastavení a restartovat server. Může také obejít některá omezení viditelnosti entit nebo jiná omezení. Pouze pro vývoj a testování.",
     "advanced.dev_tools_security_policy_access.label": "Přístup k bezpečnostním zásadám vývojářských nástrojů",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Zatímco je zapnutý režim vývojáře, umožňuje vývojářským nástrojům přepisovat bezpečnostní zásady nástrojů, přidávat nebo odebírat brány schválení pro jednotlivé nástroje a schvalovat nebo zamítat čekající schválení vaším jménem — agent AI může přijímat svá vlastní řízená volání. Pouze pro testování zásad. Projeví se bez restartu.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Zatímco je vývojářský režim zapnutý, umožní vývojářskému nástroji přepisovat bezpečnostní politiky nástrojů, přidávat nebo odebírat schvalovací brány pro jednotlivé nástroje a schvalovat nebo zamítat čekající schválení vaším jménem – AI agent může přijmout vlastní schvalovaná volání. Pouze pro testování politik. Projeví se bez nutnosti restartu.",
     "addon.secret_path.name": "Přepsání tajné cesty",
     "addon.secret_path.description": "Volitelná vlastní HTTP cesta pro server MCP. Ponechte prázdné pro použití automaticky generované zabezpečené cesty.\n",
     "addon.enable_security_policy_tool.name": "Povolit agentům AI upravovat bezpečnostní zásady nástrojů",
@@ -751,13 +751,9 @@
       "title": "Smazat soubor",
       "description": "Smazat soubor z povolených adresářů."
     },
-    "ha_dev_manage_server": {
-      "title": "Spravovat server MCP (vývoj)",
-      "description": "Spravovat samotný běžící server ha-mcp (režim vývojáře)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Spravovat nastavení serveru (vývoj)",
-      "description": "Spravovat nastavení serveru ha-mcp a rozhraní Nástroje/Zásady/Zálohy (režim vývojáře)."
+    "ha_dev_manage_mcp_server": {
+      "title": "Správa MCP serveru (vývojářské)",
+      "description": "Spravuje spuštěný ha-mcp server a jeho nastavení (vývojářský režim)."
     },
     "ha_eval_template": {
       "title": "Vyhodnotit šablonu",

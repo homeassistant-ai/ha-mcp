@@ -79,19 +79,21 @@ configuration:
       Zahteva ponovno pokretanje da bi stupilo na snagu.
   redact_secrets:
     name: Cenzuriši tajne podatke
-    description: 'Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
-      asistenta. Oni se zamenjuju oznakom za podešeno/prazno (tako da pitanje „da
-      li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on)
-      i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
-      imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje
-      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Lozinka
-      ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
-      alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata
-      oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće
-      dosledno poštovati opciju „Redact Secrets” ili vidljivost entiteta, jer se smatraju
-      alatima tipa „izlaz u nuždi” (escape-hatch). Čitanje datoteke vraća tekst datoteke
-      kakav je uskladišten, uključujući ID-jeve webhook-ova, minus lozinke i ključeve
-      koje je server već uklonio. Isključeno po defaultu.'
+    description: 'Uklanja podatke o tajnama iz odgovora alata pre nego što stignu
+      do AI asistenta. One se zamenjuju oznakom za postavljeno/prazno (tako da pitanje
+      „da li je ovaj akreditiv konfigurisan?” ostaje odgovorivo): opcije aplikacije
+      (dodatka) i polja integracije označena kao lozinke, privatni ključevi u opcijama
+      aplikacije, nazivi opcija aplikacije navedeni ispod, ID-jevi veb-hookova i ključ
+      za enkripciju rezervnih kopija za Home Assistant. Nijedna druga tajna se ne
+      detektuje. Opcije integracije koje nisu tajne takođe mogu biti zamenjene, uz
+      upozorenje u odgovoru, kada se obrazac koji označava polja lozinki ne može pročitati
+      unapred. Lozinka ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog
+      kasnijeg odgovora alata (vrednosti kraće od 6 znakova se preskaču, pošto bi
+      zamena sitnih fragmenata oštetila nepovezani izlaz). Alati za direktan pristup
+      datotekama možda neće dosledno poštovati uklanjanje tajni ili vidljivost entiteta,
+      pošto se tretiraju kao alati tipa izlaznih ventila. Čitanje datoteke vraća tekst
+      datoteke onako kako je sačuvan, uključujući ID-jeve veb-hookova, minus lozinke
+      i ključeve koje je server već uklonio. Isključeno po defaultu.'
   redact_app_option_keys:
     name: Dodatni ključevi opcija aplikacije za cenzurisanje
     description: Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja

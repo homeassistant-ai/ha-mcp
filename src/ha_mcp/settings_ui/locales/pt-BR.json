@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Modo Somente Leitura",
     "features.read_only_mode.help": "Desativa todas as ferramentas de escrita e remove a capacidade das ferramentas de fazer chamadas de escrita ou destrutivas. Ferramentas mistas de leitura/escrita — backups, Apps (add-ons), preferências de energia, pipelines de voz e modo de código quando ativado — permanecem disponíveis com suas operações de escrita bloqueadas. Mesma alternância da aba Ferramentas da interface web. Desativado por padrão. Requer reinício para ter efeito.",
     "features.redact_secrets.label": "Ocultar Segredos",
-    "features.redact_secrets.help": "Oculta segredos nas respostas das ferramentas antes que cheguem ao assistente de IA. Eles são substituídos por um marcador de definidos/vazios (para que \"esta credencial está configurada?\" continue respondendo): opções de app (add-on) e campos de integração marcados como senhas, chaves privadas em opções de app, os nomes de opções de app listados abaixo, IDs de webhook e a chave de criptografia de backup do Home Assistant. Nenhum outro segredo é detectado. Uma senha ou chave ocultada dessa forma também é removida de todas as respostas de ferramentas posteriores (valores com menos de 6 caracteres são ignorados, pois substituir pequenos fragmentos corromperia saídas não relacionadas). Ferramentas de acesso direto a arquivos podem não respeitar a Ocultação de Segredos ou a visibilidade de entidades de forma consistente, pois são consideradas ferramentas estilo válvula de escape. A leitura de arquivos retorna o texto do arquivo como armazenado, incluindo IDs de webhook, menos as senhas e chaves que o servidor já ocultou. Desativado por padrão.",
+    "features.redact_secrets.help": "Oculta dados confidenciais das respostas das ferramentas antes que cheguem ao assistente de IA. Eles são substituídos por um marcador de definido/vazio (para que \"esta credencial está configurada?\" continue respondível): opções do app (add-on) e campos de integração marcados como senhas, chaves privadas nas opções do app, os nomes de opções do app listados abaixo, IDs de webhook e a chave de criptografia de backup do Home Assistant. Nenhum outro segredo é detectado. Opções de integração que não são segredos também podem ser substituídas, com um aviso na resposta, quando o formulário que marca os campos de senha não puder ser lido com antecedência. Uma senha ou chave ocultada dessa forma também é removida de todas as respostas de ferramentas posteriores (valores com menos de 6 caracteres são ignorados, pois substituir fragmentos minúsculos corromperia saídas não relacionadas). Ferramentas de acesso direto a arquivos podem não respeitar a ocultação de segredos ou a visibilidade de entidades de forma consistente, pois são consideradas ferramentas do tipo via de escape. A leitura de um arquivo retorna o texto do arquivo conforme armazenado, incluindo IDs de webhook, menos as senhas e chaves que o servidor já ocultou. Desativado por padrão.",
     "features.legacy_component_fallback.label": "Fallback de componente legado",
     "features.legacy_component_fallback.help": "Use os recursos limitados disponíveis sem ha_mcp_tools se faltar um recurso necessário ou se um comando falhar. Ative isto para manter o comportamento anterior ou enquanto não puder atualizar. Durante a inicialização, as ferramentas ainda pedem para você tentar novamente. Desativado por padrão. Aplica-se apenas a servidores externos.",
     "features.enable_mandatory_bps.label": "Anexar habilidades de melhores práticas em escritas",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Configurações avançadas indisponíveis (HTTP {status}).",
     "advanced.errors.json": "A resposta das configurações avançadas não era um JSON válido.",
     "advanced.sidecar.stdio_only": "Disponível apenas no modo stdio. Este servidor HTTP não possui um sidecar de UI de configurações para fixar.",
-    "advanced.enable_dev_mode.confirm": "⚠ Ativar modo de desenvolvedor?\n\nApós reiniciar, ferramentas de desenvolvedor ocultas serão expostas a agentes de IA conectados. Ative somente para desenvolvimento e testes.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Permitir que ferramentas de desenvolvedor alterem políticas de segurança?\n\nEnquanto o modo de desenvolvedor estiver ativado, agentes de IA conectados poderão reescrever políticas de segurança de ferramentas, adicionar ou remover portões de aprovação por ferramenta e aprovar ou negar aprovações pendentes — incluindo suas próprias chamadas controladas. Ative somente durante o teste de políticas.",
+    "advanced.enable_dev_mode.confirm": "⚠ Ativar o modo de desenvolvedor?\n\nApós a reinicialização, uma ferramenta de desenvolvedor oculta será exposta aos agentes de IA conectados. Ela pode alterar as configurações do servidor e reiniciar o servidor. Ative apenas para desenvolvimento e testes.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Permitir que a ferramenta de desenvolvedor altere as políticas de segurança?\n\nEnquanto o modo de desenvolvedor estiver ativado, os agentes de IA conectados poderão reescrever as políticas de segurança de ferramentas, adicionar ou remover barreiras de aprovação por ferramenta e aprovar یا rejeitar aprovações pendentes — incluindo suas próprias chamadas restritas. Ative apenas ao testar políticas.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Codificado para <code>/data/saved_tools.json</code> no modo de aplicativo (add-on) para que as ferramentas salvas sobrevivam às atualizações.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Se em branco, as ferramentas personalizadas são mantidas apenas na memória e perdidas ao reiniciar.",
     "policies.errors.conflict": "{operation} falhou: a política foi modificada em outra aba ou sessão. Recarregue e reaplique suas alterações.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Porta sidecar da interface de configurações",
     "advanced.sidecar_pin_port.help": "0 escolhe uma porta livre na primeira inicialização e a mantém para reinícios posteriores; uma porta no intervalo fixa uma porta preferida (retorna a uma livre se estiver ocupada).",
     "advanced.enable_dev_mode.label": "Modo desenvolvedor",
-    "advanced.enable_dev_mode.help": "⚠ Registra ferramentas ocultas que podem alterar as configurações e substituir o servidor em execução. Também pode ignorar algumas visibilidades de entidade ou outras limitações. Apenas para desenvolvimento e testes.",
+    "advanced.enable_dev_mode.help": "⚠ Registra uma ferramenta oculta que pode alterar configurações e reiniciar o servidor. Ela também pode contornar algumas limitações de visibilidade de entidades ou outras. Apenas para desenvolvimento e testes.",
     "advanced.dev_tools_security_policy_access.label": "Acesso à política de segurança das ferramentas de desenvolvimento",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Enquanto o modo desenvolvedor estiver ativado, permite que as ferramentas de desenvolvimento reescrevam as políticas de segurança das ferramentas, adicionem ou removam portões de aprovação por ferramenta, e aprovem ou neguem aprovações pendentes em seu nome — um agente de IA pode aceitar suas próprias chamadas restritas. Apenas para teste de política. Entra em vigor sem reiniciar.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Enquanto o modo de desenvolvedor estiver ativado, permite que a ferramenta de desenvolvedor reescreva as políticas de segurança de ferramentas, adicione ou remova barreiras de aprovação por ferramenta e aprove ou rejeite aprovações pendentes em seu nome — um agente de IA pode aceitar suas próprias chamadas restritas. Apenas para teste de políticas. Entra em vigor sem a necessidade de reinicialização.",
     "addon.secret_path.name": "Substituição do caminho secreto",
     "addon.secret_path.description": "Caminho HTTP personalizado opcional para o servidor MCP. Deixe vazio para usar o caminho seguro gerado automaticamente.",
     "addon.enable_security_policy_tool.name": "Permitir que agentes de IA editem políticas de segurança de ferramentas",
@@ -782,13 +782,9 @@
       "title": "Excluir Arquivo",
       "description": "Exclua um arquivo de diretórios permitidos."
     },
-    "ha_dev_manage_server": {
-      "title": "Gerenciar Servidor MCP (desenvolvimento)",
-      "description": "Gerencie o próprio servidor HA-MCP em execução (modo de desenvolvedor)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Gerenciar Configurações do Servidor (desenvolvimento)",
-      "description": "Gerencie as configurações do servidor HA-MCP e as superfícies de Ferramentas/Políticas/Backups (modo de desenvolvedor)."
+    "ha_dev_manage_mcp_server": {
+      "title": "Gerenciar Servidor MCP (dev)",
+      "description": "Gerencia o servidor ha-mcp em execução e suas configurações (modo de desenvolvedor)."
     },
     "ha_eval_template": {
       "title": "Avaliar Template",

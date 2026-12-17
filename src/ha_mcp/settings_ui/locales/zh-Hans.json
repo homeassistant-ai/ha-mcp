@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "只读模式",
     "features.read_only_mode.help": "关闭所有写入工具，并移除工具执行任何写入或破坏性调用的能力。混合读写工具（备份、应用（附加组件）、能源偏好设置、语音管道，以及启用时的代码模式）在保持可用的同时，其写入操作会被阻止。与网页端 UI 的“工具”标签页使用相同的开关。默认关闭。需要重启才能生效。",
     "features.redact_secrets.label": "遮盖密文",
-    "features.redact_secrets.help": "在工具响应到达 AI 助手之前对其敏感信息进行脱敏处理。这些信息将被替换为设置/空标记（以便“此凭据是否已配置？”依然可以回答）：应用（加载项）选项以及标记为密码的集成字段、应用选项中的私钥、下方列出的应用选项名称、webhook id 以及 Home Assistant 备份加密密钥。不会检测其他敏感信息。以这种方式脱敏的密码或密钥也会从后续所有工具响应中移除（长度小于 6 个字符的值将被跳过，因为替换微小片段会损坏无关的输出）。直接文件访问工具可能无法持续遵循“红线脱敏”或实体可见性，因为它们被视为逃生舱风格的工具。文件读取操作会返回存储的原始文件文本（包含 webhook id），并去除了服务器已脱敏的密码和密钥。默认关闭。",
+    "features.redact_secrets.help": "在工具响应到达 AI 助手之前对其敏感信息进行脱敏处理。这些信息将被替换为已设置/空值标记（以便“此凭据是否已配置？”保持可回答）：插件（add-on）选项和被标记为密码的集成字段、插件选项中的私钥、下方列出的插件选项名称、webhook id 以及 Home Assistant 备份加密密钥。不会检测其他敏感信息。当无法提前读取标记密码字段的表单时，非敏感信息的集成选项也可能会被替换，并在响应中给出警告。以这种方式脱敏的密码或密钥也会从所有后续的工具响应中移除（长度小于 6 个字符的值将被跳过，因为替换微小片段会损坏不相关的输出）。直接文件访问工具可能无法一致地遵守脱敏或实体可见性规则，因为它们被视为紧急逃生通道风格的工具。文件读取将按原样返回文件文本（包含 webhook id），但已去除服务器预先脱敏的密码和密钥。默认关闭。",
     "features.legacy_component_fallback.label": "传统组件回退",
     "features.legacy_component_fallback.help": "如果缺少所需功能或命令失败，请使用在没有 ha_mcp_tools 的情况下可用的有限功能。启用此项以保持先前的行为或在您无法更新时使用。在启动期间，工具仍会要求您重试。默认关闭。仅适用于外部服务器。",
     "features.enable_mandatory_bps.label": "写入时附加最佳实践技能",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "高级设置不可用（HTTP {status}）。",
     "advanced.errors.json": "高级设置响应不是有效的 JSON。",
     "advanced.sidecar.stdio_only": "仅在 stdio 模式下可用。此 HTTP 服务器没有可固定的设置界面旁路服务。",
-    "advanced.enable_dev_mode.confirm": "⚠ 启用开发者模式？\n\n重启后，隐藏的开发者工具将暴露给已连接的 AI 智能体。仅用于开发和测试。",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ 允许开发者工具更改安全策略吗？\n\n在开发者模式开启时，连接的 AI 代理将能够重写工具安全策略、添加或移除每个工具的审批门，以及批准或拒绝待处理的审批——包括它们自己的受门控调用。仅在测试策略时启用。",
+    "advanced.enable_dev_mode.confirm": "⚠ 启用开发者模式？\n\n重启后，将向已连接的 AI 代理公开一个隐藏的开发者工具。它可以更改服务器设置并重启服务器。仅限开发和测试时启用。",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ 允许开发者工具更改安全策略？\n\n在开发者模式开启时，已连接的 AI 代理将能够重写工具安全策略、添加或移除每个工具的审批关卡、批准或拒绝挂起的审批——包括它们自己的受限调用。仅限测试策略时启用。",
     "advanced.code_mode_saved_tools_path.addon_locked": "在应用（add-on）模式下硬编码为 <code>/data/saved_tools.json</code>，以确保保存的工具在更新后不会丢失。",
     "advanced.code_mode_saved_tools_path.blank_warning": "如果留空，自定义工具仅保留在内存中，重启后丢失。",
     "policies.errors.conflict": "{operation}失败：策略已在另一个标签页或会话中被修改。请重新加载并重新应用您的更改。",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "设置界面旁路服务端口",
     "advanced.sidecar_pin_port.help": "0 会在首次启动时选择一个空闲端口并在后续重启中保留；范围内的端口会固定一个首选端口（若被占用则回退到空闲端口）。",
     "advanced.enable_dev_mode.label": "开发者模式",
-    "advanced.enable_dev_mode.help": "⚠ 注册可更改设置并替换运行中服务器的隐藏工具。它还可能会绕过某些实体可见性或其他限制。仅供开发和测试使用。",
+    "advanced.enable_dev_mode.help": "⚠ 注册一个可以更改设置并重启服务器的隐藏工具。它还可能会绕过某些实体可见性或其他限制。仅限开发和测试使用。",
     "advanced.dev_tools_security_policy_access.label": "开发者工具安全策略访问",
-    "advanced.dev_tools_security_policy_access.help": "⚠ 在开发者模式开启时，允许开发者工具重写工具安全策略、添加或移除每个工具的审批门，并代表您批准或拒绝待处理的审批——AI 代理可以接受其自己的受门控调用。仅用于策略测试。无需重启即可生效。",
+    "advanced.dev_tools_security_policy_access.help": "⚠ 在开发者模式开启时，允许开发者工具代您重写工具安全策略、添加或移除每个工具的审批关卡、以及批准或拒绝挂起的审批——AI 代理可以接受其自身的受限调用。仅限策略测试使用。无需重启即可生效。",
     "addon.secret_path.name": "密钥路径覆盖",
     "addon.secret_path.description": "MCP 服务器的可选自定义 HTTP 路径。留空则使用自动生成的安全路径。\n",
     "addon.enable_security_policy_tool.name": "允许 AI 代理编辑工具安全策略",
@@ -782,13 +782,9 @@
       "title": "删除文件",
       "description": "从 Home Assistant 配置中允许的目录删除文件。"
     },
-    "ha_dev_manage_server": {
-      "title": "管理 MCP 服务器（开发者）",
-      "description": "管理正在运行的 ha-mcp 服务器本身（开发者模式）。"
-    },
-    "ha_dev_manage_settings": {
-      "title": "管理服务器设置（开发者）",
-      "description": "管理 ha-mcp 服务器设置以及“工具”/“工具安全策略”/“备份”页面（开发者模式）。"
+    "ha_dev_manage_mcp_server": {
+      "title": "管理 MCP 服务器 (dev)",
+      "description": "管理正在运行的 ha-mcp 服务器及其设置（开发者模式）。"
     },
     "ha_eval_template": {
       "title": "评估模板",

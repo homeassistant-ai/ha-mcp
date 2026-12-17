@@ -85,19 +85,22 @@ configuration:
       Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: 'Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
-      Ĉi tiuj estas anstataŭigitaj per agordita/malplena indikilo (do "ĉu ĉi tiu akreditaĵo
-      estas agordita?" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj
-      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de
-      app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home
-      Assistant-sekurkopio. Neniu alia sekreto estas detektita. Pasvorto aŭ ŝlosilo
-      kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo (valoroj pli
-      mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn
-      difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne konsekvence
-      observas kaŝadon de sekretoj aŭ videblecon de entoj, ĉar ili estas konsiderataj
-      kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran tekston kiel stokitan,
-      inkluzive de webhook-identigiloj, minus la pasvortoj kaj ŝlosiloj kiujn la servilo
-      jam kaŝis. Malŝaltita defaŭlte.'
+    description: 'Censuras sekretojn el la respondoj de iloj antaŭ ol ili atingas
+      la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per markilo pri difinita/malplena
+      valoro (tiel ke la demando "ĉu ĉi tiu akreditaĵo estas agordita?" restas respondecstuka):
+      opcioj de app (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj
+      ŝlosiloj en app-opcioj, la sube listigitaj nomoj de app-opcioj, identigiloj
+      de webhook kaj la ĉifra ŝlosilo de la sekurkopio de Home Assistant. Neniu alia
+      sekreto estas detektita. Integriĝaj opcioj, kiuj ne estas sekretoj, povas esti
+      anstataŭigitaj same, kun averto en la respondo, kiam la formularo kiu markas
+      la pasvortajn kampojn ne povas esti legata anticipe. Pasvorto aŭ ŝlosilo cenzurita
+      tiel estas ankaŭ forigita el ĉiu posta respondo de ilo (valoroj pli mallongaj
+      ol 6 signoj estas preterpasataj, ĉar anstataŭigi etajn fragmentojn koruptus
+      nerilatan eliron). Iloj por rekta dosieralireso eble ne konsekvence observas
+      la cenzuradon de sekretoj aŭ la videblecon de entoj, ĉar ili estas konsiderataj
+      iloj de tipo de savkesto. Dosierlegaĵo liveras la dosiertekston kiel ĝi estas
+      konservita, inkluzive de webhook-identigiloj, malpli la pasvortoj kaj ŝlosiloj
+      kiujn la servilo jam cenzuris. Malŝaltita defaŭlte.'
   redact_app_option_keys:
     name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
     description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,

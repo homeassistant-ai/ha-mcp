@@ -89,20 +89,22 @@ configuration:
       Vereist herstart om van kracht te worden.
   redact_secrets:
     name: Geheimen redigeren
-    description: 'Verbergt geheimen in toolresponsen voordat ze de AI-assistent bereiken.
-      Deze worden vervangen door een ingesteld/leeg-markering (zodat "is deze inloggegevens
-      geconfigureerd?" beantwoordbaar blijft): app-optie (add-on) en integratievelden
-      die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
-      vermelde app-optienamen, webhook-ids en de encryptiesleutel van de Home Assistant-back-up.
-      Er worden geen andere geheimen gedetecteerd. Een op deze manier verborgen wachtwoord
-      of sleutel wordt ook verwijderd uit elke latere toolrespons (waarden korter
+    description: 'Verbergt geheimen uit toolantwoorden voordat ze de AI-assistent
+      bereiken. Deze worden vervangen door een ingesteld/leeg-markering (zodat "is
+      deze inloggegevens geconfigureerd?" beantwoordbaar blijft): app-optie (add-on)
+      en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties,
+      de hieronder vermelde app-optienamen, webhook-ids en de encryptiesleutel van
+      de Home Assistant-reservekopie. Er worden geen andere geheimen gedetecteerd.
+      Integratieopties die geen geheimen zijn, kunnen ook worden vervangen, met een
+      waarschuwing in het antwoord, wanneer het formulier dat de wachtwoordvelden
+      markeert niet vooraf kan worden gelezen. Een op deze manier verborgen wachtwoord
+      of sleutel wordt ook verwijderd uit elk latere toolantwoord (waarden korter
       dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten
-      niet-gerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang
-      respecteren "Redact Secrets" of zichtbaarheid van entiteiten mogelijk niet consistent,
-      aangezien ze worden beschouwd als tools in de stijl van een nooduitgang. Een
-      gelezen bestand retourneert de bestands-tekst zoals opgeslagen, inclusief webhook-ids,
-      minus de wachtwoorden en sleutels die de server al heeft verborgen. Standaard
-      uitgeschakeld.'
+      niet-gerelateerde uitvoer zou beschadigen). Directe bestandsstoegangstools respecteren
+      Redact Secrets of entiteitzichtbaarheid mogelijk niet consistent, omdat ze worden
+      beschouwd als tools in ontsnappingsstijl. Een bestandslezing retourneert de
+      bestandsgrootte zoals opgeslagen, inclusief webhook-ids, minus de wachtwoorden
+      en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.'
   redact_app_option_keys:
     name: Extra app-optiesleutels om te verbergen
     description: Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden,

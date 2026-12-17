@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Tryb tylko do odczytu",
     "features.read_only_mode.help": "Wyłącza wszystkie narzędzia zapisujące oraz usuwa możliwość wykonywania przez narzędzia jakichkolwiek wywołań zapisujących lub destrukcyjnych. Mieszane narzędzia do odczytu i zapisu — kopie zapasowe, aplikacje (dodatki), preferencje energii, potoki głosowe oraz tryb kodu, gdy jest włączony — pozostają dostępne z zablokowanymi operacjami zapisu. Ten sam przełącznik co na karcie Narzędzia w interfejsie webowym. Domyślnie wyłączony. Wymaga ponownego uruchomienia, aby zacząć obowiązywać.",
     "features.redact_secrets.label": "Redaguj sekrety",
-    "features.redact_secrets.help": "Usuwa dane poufne z odpowiedzi narzędzi, zanim dotrą one do asystentów AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu pytanie „czy ten poświadczenie jest skonfigurowane?” pozostaje aktualne): opcje aplikacji (dodatku) i pola integracji oznaczone jako hasła, klucze prywatne w opcjach aplikacji, wymienione poniżej nazwy opcji aplikacji, identyfikatory webhooków oraz klucz szyfrowania kopii zapasowych Home Assistant. Żadne inne dane poufne nie są wykrywane. Hasło lub klucz ukryte w ten sposób są również usuwane z każdej późniejszej odpowiedzi narzędzia (wartości krótsze niż 6 znaków są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić powiązane dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie uwzględniać konsekwentnie ukrywania sekretów lub widoczności encji, ponieważ są uważane za narzędzia typu awaryjnego. Odczyt pliku zwraca jego treść w zapisanej formie, uwzględniając identyfikatory webhooków, z pominięciem haseł i kluczy, które serwer już ukrył. Domyślnie wyłączone.",
+    "features.redact_secrets.help": "Usuwa poufne dane z odpowiedzi narzędzi, zanim dotrą do asystenta AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu na pytanie „czy ten poświadczenie jest skonfigurowane?” nadal można odpowiedzieć): opcje dodatku (add-on) i pola integracji oznaczone jako hasła, klucze prywatne w opcjach dodatku, wymienione poniżej nazwy opcji dodatku, identyfikator webhooka oraz klucz szyfrowania kopii zapasowej Home Assistant. Żadne inne poufne dane nie są wykrywane. Opcje integracji, które nie są poufnymi danymi, mogą być również zastępowane (z ostrzeżeniem w odpowiedzi), gdy formularz oznaczający pola haseł nie może zostać odczytany z góry. Hasło lub klucz usunięte w ten sposób są również usuwane z każdej późniejszej odpowiedzi narzędzia (wartości krótsze niż 6 znaków są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić niezwiązane z nimi dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie uwzględniać konsekwentnie funkcji usuwania poufnych danych ani widoczności encji, ponieważ są uważane za narzędzia typu „awaryjnego”. Odczyt pliku zwraca tekst pliku w stanie, w jakim jest przechowywany, w tym identyfikatory webhooków, pomniejszony o hasła i klucze, które serwer już usunął. Domyślnie wyłączone.",
     "features.legacy_component_fallback.label": "Awaryjne przejście na starszy komponent",
     "features.legacy_component_fallback.help": "Użyj ograniczonych funkcji dostępnych bez ha_mcp_tools, jeśli brakuje wymaganej zdolności lub polecenie się nie powiedzie. Włącz to, aby zachować poprzednie zachowanie lub na czas, gdy nie możesz zaktualizować systemu. Podczas uruchamiania narzędzia nadal będą prosić o ponowienie próby. Domyślnie wyłączone. Dotyczy tylko serwerów zewnętrznych.",
     "features.enable_mandatory_bps.label": "Dołącz umiejętności najlepszych praktyk przy zapisach",
@@ -405,8 +405,8 @@
     "advanced.errors.http": "Ustawienia zaawansowane niedostępne (HTTP {status}).",
     "advanced.errors.json": "Odpowiedź ustawień zaawansowanych nie była prawidłowym JSON-em.",
     "advanced.sidecar.stdio_only": "Dostępne tylko w trybie stdio. Ten serwer HTTP nie ma sidecara interfejsu użytkownika ustawień do przypięcia.",
-    "advanced.enable_dev_mode.confirm": "⚠ Włączyć tryb deweloperski?\n\nPo ponownym uruchomieniu ukryte narzędzia deweloperskie zostaną udostępnione połączonym agentom AI. Włącz tylko do celów programistycznych i testowych.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Zezwolić narzędziom deweloperskim na zmianę zasad bezpieczeństwa?\n\nGdy tryb deweloperski jest włączony, połączeni agenci AI będą mogli przepisywać zasady bezpieczeństwa narzędzi, dodawać lub usuwać bramki zatwierdzania dla poszczególnych narzędzi oraz zatwierdzać lub odrzucać oczekujące zatwierdzenia — w tym własne wywołania z bramkami. Włącz tylko podczas testowania zasad.",
+    "advanced.enable_dev_mode.confirm": "⚠ Włączyć tryb deweloperski?\n\nPo ponownym uruchomieniu podłączonym agentom AI zostanie udostępnione ukryte narzędzie deweloperskie. Może ono zmieniać ustawienia serwera i go restartować. Włączaj tylko do celów programistycznych i testowych.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Pozwolić narzędziu deweloperskiemu na zmianę zasad bezpieczeństwa?\n\nGdy tryb deweloperski jest włączony, podłączeni agenci AI będą mogli przepisywać zasady bezpieczeństwa narzędzi, dodawać lub usuwać progi zatwierdzania dla poszczególnych narzędzi oraz zatwierdzać lub odrzucać oczekujące zatwierdzenia – w tym własne wywołania wymagające zgody. Włączaj tylko podczas testowania zasad.",
     "advanced.code_mode_saved_tools_path.addon_locked": "W trybie aplikacji (dodatku) ścieżka jest na stałe ustawiona na <code>/data/saved_tools.json</code>, aby zapisane narzędzia przetrwały aktualizacje.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Jeśli puste, niestandardowe narzędzia są przechowywane tylko w pamięci i tracone po ponownym uruchomieniu.",
     "policies.errors.conflict": "{operation} nie powiodła się: zasada została zmodyfikowana w innej zakładce lub sesji. Odśwież i ponownie zastosuj swoje zmiany.",
@@ -571,9 +571,9 @@
     "advanced.sidecar_pin_port.label": "Port sidecar interfejsu ustawień",
     "advanced.sidecar_pin_port.help": "Wartość 0 wybiera wolny port przy pierwszym uruchomieniu i zachowuje go na kolejne restarty; port z podanego zakresu przypisuje preferowany port (w razie zajętości następuje powrót do wolnego portu).",
     "advanced.enable_dev_mode.label": "Tryb dewelopera",
-    "advanced.enable_dev_mode.help": "⚠ Rejestruje ukryte narzędzia, które mogą zmieniać ustawienia i zastępować działający serwer. Może również omijać niektóre ograniczenia widoczności encji lub inne ograniczenia. Wyłącznie do celów programistycznych i testowych.",
+    "advanced.enable_dev_mode.help": "⚠ Rejestruje ukryte narzędzie, które może zmieniać ustawienia i restartować serwer. Może również omijać niektóre ograniczenia widoczności encji lub inne ograniczenia. Wyłącznie do celów programistycznych i testowych.",
     "advanced.dev_tools_security_policy_access.label": "Dostęp do zasad bezpieczeństwa narzędzi deweloperskich",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Gdy tryb dewelopera jest włączony, umożliwia narzędziom deweloperskim przepisywanie zasad bezpieczeństwa narzędzi, dodawanie lub usuwanie bramek zatwierdzających dla poszczególnych narzędzi oraz zatwierdzanie lub odrzucanie oczekujących zatwierdzeń w Twoim imieniu — agent AI może akceptować własne wywołania z bramkami. Tylko do testowania zasad. Wchodzi w życie bez ponownego uruchomienia.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Gdy tryb deweloperski jest włączony, pozwala narzędziu deweloperskiemu przepisywać zasady bezpieczeństwa narzędzi, dodawać lub usuwać progi zatwierdzania dla poszczególnych narzędzi oraz zatwierdzać lub odrzucać oczekujące zatwierdzenia w Twoim imieniu – agent AI może zaakceptować własne wywołania wymagające zgody. Tylko do testowania zasad. Wchodzi w życie bez ponownego uruchamiania.",
     "addon.secret_path.name": "Nadpisanie tajnej ścieżki",
     "addon.secret_path.description": "Opcjonalna niestandardowa ścieżka HTTP dla serwera MCP. Pozostaw puste, aby użyć automatycznie generowanej bezpiecznej ścieżki.\n",
     "addon.enable_security_policy_tool.name": "Zezwól agentom AI na edycję zasad bezpieczeństwa narzędzi",
@@ -751,13 +751,9 @@
       "title": "Usuń plik",
       "description": "Usuń plik z dozwolonych katalogów."
     },
-    "ha_dev_manage_server": {
-      "title": "Zarządzaj serwerem MCP (dev)",
-      "description": "Zarządzaj samym działającym serwerem ha-mcp (tryb deweloperski)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Zarządzaj ustawieniami serwera (dev)",
-      "description": "Zarządzaj ustawieniami serwera ha-mcp oraz interfejsami Narzędzia/Zasady/Kopie zapasowe (tryb deweloperski)."
+    "ha_dev_manage_mcp_server": {
+      "title": "Zarządzaj serwerem MCP (deweloperskie)",
+      "description": "Zarządzaj działającym serwerem ha-mcp i jego ustawieniami (tryb deweloperski)."
     },
     "ha_eval_template": {
       "title": "Oceń szablon",
