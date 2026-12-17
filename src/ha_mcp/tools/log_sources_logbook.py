@@ -530,7 +530,7 @@ class LogbookLogSourceMixin:
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     "HA-MCP limits native Logbook reads to 24 hours; the "
                     "ha_mcp_tools component serves longer windows. "
-                    + component_remedy(self._client),
+                    + component_remedy(),
                     suggestions=[
                         "Read a longer span in 24-hour steps by moving end_time back"
                     ],

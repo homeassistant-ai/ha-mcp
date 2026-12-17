@@ -99,7 +99,7 @@ async def fetch_entity_lookup_via_component(
     domain, config_entry_id, categories, disabled_by, hidden_by, loaded}``;
     ``loaded`` says whether Core loaded it), optionally narrowed by the entity's
     own ``domain`` and its ``platform``, or by ``config_scene`` to the scenes
-    Core's scene editor manages. Multiple matches (one ``unique_id``
+    of the ``homeassistant`` platform. Multiple matches (one ``unique_id``
     across platforms) are all returned — the caller picks. An AUTHORITATIVE empty
     list (no registry entry with that unique_id) is kept distinct from the
     ``None`` miss (component unavailable → legacy).
@@ -156,12 +156,10 @@ async def fetch_entity_lookup_via_component(
 
 
 async def scenes_with_id(client: Any, scene_id: str) -> list[dict[str, Any]] | None:
-    """The scene-editor scenes Core registered under ``scene_id``, each
+    """The ``homeassistant`` scenes Core registered under ``scene_id``, each
     with ``loaded``; None when no component answers or a scene row lacks
     ``loaded``."""
-    rows = await fetch_entity_lookup_via_component(
-        client, scene_id, domain="scene", config_scene=True
-    )
+    rows = await fetch_entity_lookup_via_component(client, scene_id, config_scene=True)
     if rows is None:
         return None
     if any("loaded" not in m for m in rows):

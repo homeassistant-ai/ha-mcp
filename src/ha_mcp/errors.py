@@ -253,8 +253,8 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
             '& YAML Tools" entry, or add that entry if it is missing'
         ),
         (
-            "If not, install it via the Marketplace and restart Home Assistant, "
-            "then add that entry"
+            "If not, install it via the Marketplace and restart Home Assistant. "
+            "Then add that entry"
         ),
     ],
     ErrorCode.COMPONENT_OUTDATED: [

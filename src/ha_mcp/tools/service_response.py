@@ -61,7 +61,7 @@ async def response_call_failed_hint(client: Any, return_response: bool) -> str |
         return RESPONSE_CALL_FAILED_HINT
     return (
         f"{RESPONSE_CALL_FAILED_HINT} The ha_mcp_tools component reports a "
-        f"refused response as such. {component_remedy(client)}"
+        f"refused response as such. {component_remedy()}"
     )
 
 

@@ -924,7 +924,7 @@ exceptions:
 - path: src/ha_mcp/tools/app_reads.py
   rule: result-prose
   symbol: get_addon_details
-  expr: warnings.append(f"{', '.join(parts)} need the ha_mcp_tools component, which did not serve them. {component_remedy(client)}")
+  expr: warnings.append(f"{', '.join(parts)} need the ha_mcp_tools component, which did not serve them. {component_remedy()}")
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/app_reads.py
   rule: string-list
@@ -1594,7 +1594,7 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/describe.py
   rule: result-prose
   symbol: _describe_simple
-  expr: '{''note'': f"Home Assistant''s field list for {helper_type} is read through the ha_mcp_tools component, which is not installed or does not serve it. Send the fields under Home Assistant''s own names: it validates the write, and its error names a wrong or missing field. {component_remedy(client)}"}'
+  expr: '{''note'': f"Home Assistant''s field list for {helper_type} is read through the ha_mcp_tools component, which is not installed or does not serve it. Send the fields under Home Assistant''s own names: it validates the write, and its error names a wrong or missing field. {component_remedy()}"}'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/config_helpers/flow.py
   rule: refusal
@@ -2934,7 +2934,7 @@ exceptions:
 - path: src/ha_mcp/tools/log_sources_logbook.py
   rule: refusal
   symbol: LogbookLogSourceMixin._native_page
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'HA-MCP limits native Logbook reads to 24 hours; the ha_mcp_tools component serves longer windows. ' + component_remedy(self._client), suggestions=['Read a longer span in 24-hour steps by moving end_time back'])
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'HA-MCP limits native Logbook reads to 24 hours; the ha_mcp_tools component serves longer windows. ' + component_remedy(), suggestions=['Read a longer span in 24-hour steps by moving end_time back'])
   reason: HA-MCP workload bound (native-core-contracts.md, Preserve independent safeguards).
 - path: src/ha_mcp/tools/log_sources_logbook.py
   rule: refusal
@@ -3079,7 +3079,7 @@ exceptions:
 - path: src/ha_mcp/tools/scene_capture.py
   rule: result-prose
   symbol: _refuse_without_component
-  expr: create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"capture_devices needs the ha_mcp_tools component's {read}. Nothing was written.", suggestions=[component_remedy(client), "Or capture the device's entities with capture_entities; the scene editor then lists them as single entities"], context=context)
+  expr: create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"capture_devices needs the ha_mcp_tools component's {read}. Nothing was written.", suggestions=[component_remedy(), "Or capture the device's entities with capture_entities; the scene editor then lists them as single entities"], context=context)
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/scene_capture.py
   rule: result-prose
@@ -4895,7 +4895,7 @@ exceptions:
   rule: result-prose
   symbol: _raise_tools_entry_not_set_up
   expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, ''The optional "HA-MCP File & YAML Tools" entry is not set up or not loaded in Home Assistant, so the file and YAML tools are unavailable. Installing the HA-MCP integration alone is not enough: this second entry has to be added and enabled.'', suggestions=[''In Home Assistant: Settings → Devices & Services → '' + ''“HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” on older installs). '' + ''If "HA-MCP File & YAML Tools" is not listed there: "Add entry" → choose '' + ''"HA-MCP File & YAML Tools" (NOT '' + ''"HA-MCP Server", which starts a second in-process server '' + ''this ha-mcp server does not need)'', ''If it is listed: enable it if it is disabled, or open its ⋮ menu '' + ''→ Logs if it failed to set up'', *install_the_integration_step(), ''Then retry the operation''])'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+  reason: HA-MCP's own setup steps for its File & YAML Tools entry (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/tools_groups.py
   rule: result-prose
   symbol: GroupTools._call_group_service

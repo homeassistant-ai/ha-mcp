@@ -199,10 +199,9 @@ CAPABILITIES: list[str] = [
     # A flag on entity_lookup: each match carries ``loaded``, whether the
     # domain's entity component holds the entity.
     "entity_lookup_loaded",
-    # A flag on entity_lookup: ``config_scene`` narrows to the scenes Core's
-    # scene editor manages.
+    # A flag on entity_lookup: ``config_scene`` narrows to the scenes of the
+    # ``homeassistant`` platform.
     "entity_lookup_config_scene",
-    # The automations and scripts Core finds referencing an entity.
     "entity_users",
     "registries",
     "registry_fields",

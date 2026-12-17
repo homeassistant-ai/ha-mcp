@@ -5,41 +5,44 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
-
 from .component_advice import component_remedy
 from .component_api import ask_component
+from .no_component import no_component_only
 from .util_helpers import search_related
 
 
 @dataclass(frozen=True)
 class SceneUsers:
-    """Who still references a scene, read before it is deleted."""
+    """Who still references a scene, read before it is deleted. One field is
+    set: which, says how far the read got."""
 
-    users: dict[str, list[str]]
+    # The automations and scripts the component found, by Core's item type.
+    users: dict[str, list[str]] | None = None
     # Core's whole related answer, where no component names the users.
-    related: dict[str, Any] | None
-    failed: list[str]
+    related: dict[str, Any] | None = None
+    # Why Core's related search gave no answer.
+    unread: str | None = None
 
 
 async def read_scene_users(client: Any, entity_id: str) -> SceneUsers:
-    """Core's automations and scripts referencing ``entity_id``. A failed read
-    only warns: it must not keep the scene alive."""
-    failed: list[str] = []
-    try:
-        found = await ask_component(client, "entity_users", entity_id=entity_id)
-    except ToolError as exc:
-        failed.append(str(exc))
-        found = {}
-    related = None
+    """The automations and scripts Core finds referencing ``entity_id``,
+    through the component; where none answers, Core's whole related set."""
+    found = await ask_component(client, "entity_users", entity_id=entity_id)
     if found is None:
-        related = await search_related(client, "scene", entity_id, failed)
-    users = {k: v for k, v in (found or {}).items() if v}
-    return SceneUsers(users, related, failed)
+        return await _related_without_component(client, entity_id)
+    return SceneUsers(users={k: v for k, v in found.items() if v})
+
+
+@no_component_only
+async def _related_without_component(client: Any, entity_id: str) -> SceneUsers:
+    """A failed search only warns: it must not keep the scene alive."""
+    failed: list[str] = []
+    related = await search_related(client, "scene", entity_id, failed)
+    return SceneUsers(related=related, unread=failed[0] if failed else None)
 
 
 def report_scene_users(
-    client: Any, entity_id: str, found: SceneUsers, result: dict[str, Any]
+    entity_id: str, found: SceneUsers, result: dict[str, Any]
 ) -> None:
     """Add what still references the deleted scene to ``result``."""
     if found.users:
@@ -52,12 +55,13 @@ def report_scene_users(
     elif found.related:
         result["related"] = found.related
         result.setdefault("warnings", []).append(
-            f"related is Home Assistant's whole related set for {entity_id}; "
-            "the ha_mcp_tools component narrows it to the automations and "
-            f"scripts that still reference the scene. {component_remedy(client)}"
+            f"related is Home Assistant's related set for {entity_id}: any "
+            "automation or script in it still references the deleted scene. "
+            "The ha_mcp_tools component lists those alone, as referenced_by. "
+            f"{component_remedy()}"
         )
-    elif found.failed:
+    elif found.unread:
         result.setdefault("warnings", []).append(
             "Could not check which automations and scripts use "
-            f"{entity_id} ({found.failed[0]})"
+            f"{entity_id} ({found.unread})"
         )

@@ -244,15 +244,11 @@ class CoreLogSourcesMixin:
                     create_error_response(ErrorCode.RESOURCE_NOT_FOUND, reply["error"])
                 )
             return reply["entries"], None
-        warning = component_unusable_warning(
-            await get_component_caps(self._client),
-            "system log integration attribution is unavailable",
-        )
+        caps = await get_component_caps(self._client)
+        without = "system log integration attribution is unavailable"
         if integration:
-            raise_component_unusable(
-                await get_component_caps(self._client),
-                "system log integration attribution is unavailable",
-            )
+            raise_component_unusable(caps, without)
+        warning = component_unusable_warning(caps, without)
         return await self._core_system_entries(warning), warning
 
     @no_component_only

@@ -19,11 +19,9 @@ WITHOUT_COMPONENT_DATA = "Without data from ha_mcp_tools"
 # Said wherever a response is poorer because no component answered. Core sets
 # up no integration whose entries are all disabled, so after a restart such an
 # installed component does not answer either. An external server needs only
-# the File & YAML Tools entry.
+# the File & YAML Tools entry. One text with the error code's own suggestions.
 COMPONENT_INSTALL_HINT = (
-    "If the ha_mcp_tools component is installed, enable its "
-    '"HA-MCP File & YAML Tools" entry, or add that entry if it is missing. '
-    f"If not, install it {COMPONENT_VIA_MARKETPLACE} Then add that entry."
+    ". ".join(DEFAULT_SUGGESTIONS[ErrorCode.COMPONENT_NOT_INSTALLED]) + "."
 )
 
 
@@ -34,9 +32,9 @@ def install_hint_if_absent(client: Any) -> str:
     return f" {COMPONENT_INSTALL_HINT}" if component_absent(client) else ""
 
 
-def component_remedy(client: Any) -> str:
-    """What to do about a component that did not serve a call: install it, or
-    add or enable its entry. Nothing in the embedded server, which ships with
+def component_remedy() -> str:
+    """The no-component advice: enable or add the File & YAML Tools entry, or
+    install the component. Nothing in the embedded server, which ships with
     its component."""
     if is_embedded_mode():
         return ""
@@ -83,15 +81,15 @@ def component_unusable_warning(caps: ComponentCaps | None, without: str) -> str:
 
 
 def raise_component_unusable(caps: ComponentCaps | None, without: str) -> NoReturn:
-    """Refuse a read the component would serve. The message already says what
-    to do, so the suggestions do not repeat it in other words."""
+    """Refuse a read the component would serve. Where the message says what to
+    do, the suggestions do not repeat it in other words."""
     from .helpers import raise_tool_error
 
     raise_tool_error(
         create_error_response(
             ErrorCode.COMPONENT_NOT_INSTALLED,
             component_unusable_warning(caps, without),
-            suggestions=["Then retry the call"],
+            suggestions=["Retry the call once the component answers"],
         )
     )
 

@@ -24,6 +24,7 @@ from uuid import uuid4
 import pytest
 
 from ...utilities.assertions import MCPAssertions, safe_call_tool
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import _POLLING_TRANSIENT_ERRORS
 
 logging.basicConfig(level=logging.INFO)
@@ -305,12 +306,13 @@ class TestSceneLifecycle:
             mcp_client, "ha_config_remove_scene", {"scene_id": scene_id, "wait": False}
         )
 
+    @pytest.mark.component_topology
     async def test_remove_names_the_automation_using_the_scene(
         self, mcp_client, cleanup_tracker
     ):
-        """Core's related search finds the automation that turns the scene on;
-        the scene is removed anyway, with a warning naming it. The unit tests
-        set ``search`` up themselves; this one proves a real install has it."""
+        """The scene is removed although an automation turns it on. With the
+        component the automation is named in ``referenced_by``; without it,
+        Core's related set holds it, on a real install's own ``search``."""
         scene_id = f"related_e2e_{uuid4().hex[:8]}"
         automation = f"uses_{scene_id}"
         cleanup_tracker.track("scene", f"scene.{scene_id}")
@@ -349,8 +351,12 @@ class TestSceneLifecycle:
             )
             # Checked before the cleanup below could remove it a second time.
             automation_id = created["automation_id"]
-            assert removed["referenced_by"] == {"automation": [automation_id]}
-            assert any(automation_id in w for w in removed["warnings"])
+            if component_surface_available():
+                assert removed["referenced_by"] == {"automation": [automation_id]}
+                assert any(automation_id in w for w in removed["warnings"])
+            else:
+                assert "referenced_by" not in removed, removed
+                assert removed["related"]["automation"] == [automation_id]
             assert await _wait_for_scene_removed(
                 mcp_client, scene_id, f"scene.{scene_id}"
             )

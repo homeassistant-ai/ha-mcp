@@ -103,7 +103,7 @@ async def get_addon_details(
     if reply is None:
         warnings.append(
             f"{', '.join(parts)} need the ha_mcp_tools component, which did not "
-            f"serve them. {component_remedy(client)}"
+            f"serve them. {component_remedy()}"
         )
     elif reply.get("unavailable"):
         warnings.append("Home Assistant reports no Supervisor to read them from")

@@ -1058,7 +1058,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 "up-to-date ha_mcp_tools component the server cannot check whether a scene "
                 "defined in YAML outside scenes.yaml already has this id; if one "
                 "does, Home Assistant now loads only one of the two. "
-                + component_remedy(self._client)
+                + component_remedy()
             )
 
         merge_validation_meta(result, references)
@@ -1123,8 +1123,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         by an integration is CONFIG_NOT_FOUND.
 
         The scene is deleted even when automations or scripts reference it;
-        the ones Home Assistant's related search finds are listed in
-        ``referenced_by``, with a warning.
+        they are listed in ``referenced_by``, with a warning. Without the
+        ha_mcp_tools component the result carries Home Assistant's whole
+        ``related`` set instead.
         """
         try:
             # Issue #1168 R6 blocker 16: empty ``scene_id`` pre-flight before
@@ -1163,7 +1164,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 entity_id = scene_id
             found = await read_scene_users(self._client, entity_id)
             result = await self._delete_scene(scene_id, target)
-            report_scene_users(self._client, entity_id, found, result)
+            report_scene_users(entity_id, found, result)
 
             if wait:
                 await verify_entity_removed(self._client, entity_id, result)

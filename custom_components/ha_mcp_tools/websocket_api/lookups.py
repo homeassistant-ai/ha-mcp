@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import yaml  # type: ignore[import-untyped]
+from homeassistant.components import automation, script
 from homeassistant.components.blueprint.const import DOMAIN as BLUEPRINT_DOMAIN
 from homeassistant.components.homeassistant.const import DOMAIN as HA_DOMAIN
+from homeassistant.components.scene import DOMAIN as SCENE_DOMAIN
 from homeassistant.components.search import ItemType
 from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.core import HomeAssistant
@@ -456,7 +458,9 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     one a reload is re-adding. Scans the entity registry for every
     entry whose ``unique_id`` equals the requested one, optionally narrowed by
     ``domain`` (the entity's own domain, from its entity_id) and ``platform``
-    (the owning integration). Multiple matches across platforms are all returned
+    (the owning integration); ``config_scene`` sets both, to the scenes of the
+    ``homeassistant`` platform (the scene editor's, and any YAML scene with an
+    ``id``). Multiple matches across platforms are all returned
     — the server picks. ``categories`` mirrors ``as_partial_dict``'s
     ``dict(entry.categories)``; ``disabled_by`` / ``hidden_by`` are unwrapped to
     their wire strings. In-process, so the read is authoritative immediately (no
@@ -469,8 +473,10 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     """
     unique_id = params.get("unique_id")
     domain = params.get("domain")
-    # The scene editor's scenes are the homeassistant integration's platform.
-    platform = HA_DOMAIN if params.get("config_scene") else params.get("platform")
+    platform = params.get("platform")
+    if params.get("config_scene"):
+        # As Core's scene config view looks a scene up by its key.
+        domain, platform = SCENE_DOMAIN, HA_DOMAIN
     view = _resolve_registries(hass)
     if view.entity is None:
         raise _substrate_unavailable("entity registry")
@@ -509,8 +515,6 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
 def _do_entity_users(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     """The automations and scripts referencing ``entity_id``, keyed as Core's
     ``search/related`` keys them: the same reads its search makes for a scene."""
-    from homeassistant.components import automation, script
-
     entity_id = params["entity_id"]
     return {
         ItemType.AUTOMATION: sorted(

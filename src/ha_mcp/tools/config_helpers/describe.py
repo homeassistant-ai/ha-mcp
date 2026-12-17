@@ -135,7 +135,7 @@ async def _describe_simple(
                 "through the ha_mcp_tools component, which is not installed "
                 "or does not serve it. Send the fields under Home "
                 "Assistant's own names: it validates the write, and its "
-                f"error names a wrong or missing field. {component_remedy(client)}"
+                f"error names a wrong or missing field. {component_remedy()}"
             ),
         }
     if helper_id:

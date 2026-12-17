@@ -297,7 +297,8 @@ the info handshake carries no capability entry:
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.
 * ``ha_mcp_tools/entity_lookup`` — registry entries whose ``unique_id`` matches
   (optionally narrowed by ``domain`` / ``platform``, or by ``config_scene``
-  to the scenes Core's scene editor manages), returned as
+  to the ``homeassistant`` platform's scenes, flag
+  ``entity_lookup_config_scene``), returned as
   ``{matches: [{entity_id, unique_id, platform, domain, config_entry_id,
   categories, disabled_by, hidden_by, loaded}]}``, ``loaded`` whether the
   domain's entity component holds the entity (flag ``entity_lookup_loaded``).

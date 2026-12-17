@@ -77,7 +77,8 @@ only the privileged filesystem and YAML services are tools-entry-only, and
 nothing else belongs behind it. An installation "without the component" has
 neither entry enabled: a standalone, Docker or app server on a Home Assistant
 where the integration is not installed, or where its entries were all disabled
-when Core started (Core then sets up no part of it).
+when Core started and none has been enabled since (Core then sets up no part
+of it).
 
 A change that does not touch the component is held to the same rule. Where a
 Core rule or value is copied by hand on the server side, the fix is a component

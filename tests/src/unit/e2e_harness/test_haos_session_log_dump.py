@@ -2,8 +2,8 @@
 
 Core's own ``hassio`` integration serves ``/api/hassio/core/logs`` in front of
 the Supervisor ``aioclient_mock`` answers (``_supervisor_logs_core``), and
-``tls_core`` serves that Core over TLS, as the Core TLS scenario leaves it when
-it fails to restore HTTP.
+``tls_core`` serves that Core over TLS, as ``haos_only/test_zz_manage_app_tls.py``
+leaves it when it fails to restore HTTP.
 """
 
 from __future__ import annotations

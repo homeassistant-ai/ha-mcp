@@ -263,6 +263,7 @@ class TestRemove:
 
         result = await tools.ha_config_remove_scene(scene_id="test_scene")
 
+        assert "referenced_by" not in result
         assert result["related"]["automation"] == ["automation.movie_time"]
         assert result["related"]["script"] == ["script.movie"]
         assert any(COMPONENT_INSTALL_HINT in w for w in result["warnings"])
@@ -281,12 +282,20 @@ class TestRemove:
             [scene("night_light_led_desk_strip", "LED Desk Strip")],
         )
 
+        related = await core_client.send_websocket_message(
+            {
+                "type": "search/related",
+                "item_type": "scene",
+                "item_id": "scene.led_desk_strip",
+            }
+        )
+
         result = await tools.ha_config_remove_scene(scene_id="scene.led_desk_strip")
 
         assert result["scene_id"] == "night_light_led_desk_strip"
         assert result["operation"] == "deleted"
-        # Core answered the related search: the scene's one member.
-        assert result["related"] == {"entity": ["input_boolean.tv"]}
+        # Core's related search answered, and its answer is passed on whole.
+        assert result["related"] == related["result"]
         assert await stored_scenes(hass) == []
         assert hass.states.get("scene.led_desk_strip") is None
 
