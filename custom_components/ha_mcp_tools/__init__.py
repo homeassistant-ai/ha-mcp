@@ -3342,6 +3342,18 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
                 err,
             )
 
+    # Pick up the #1853 rename on existing installs and give the tools entry its
+    # device and version entity before any service exists, so a sensor platform
+    # that fails to load fails the setup without leaving the services registered.
+    # Retitle an entry still carrying the pre-rename default; a user-customized
+    # title is left untouched (only the exact old default migrates). The tools
+    # entry registers no update listener, so this async_update_entry cannot
+    # trigger a reload loop — and the guard is idempotent regardless (the title
+    # no longer matches on the next setup).
+    if entry.title == TOOLS_ENTRY_LEGACY_TITLE:
+        hass.config_entries.async_update_entry(entry, title=TOOLS_ENTRY_TITLE)
+    await async_set_up_tools_device(hass, entry)
+
     # Every service registered below is admin-only; calls without a user context
     # pass Core's check.
     register_find_yaml_key(hass, _caller_token_ok, _unauthorized_response)
@@ -3414,28 +3426,12 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
     # install has it as well; on a dual-entry install both entries register it
     # and the second registration simply overwrites the first.
     async_register_commands(hass)
-    # Entry-level finalization: pick up the #1853 rename on existing installs and
-    # give the tools entry a device. Both are cosmetic to the integration's core
-    # value; the device's manifest version read degrades rather than blocking
-    # setup.
-    # Retitle an entry still carrying the pre-rename default; a user-customized
-    # title is left untouched (only the exact old default migrates). The tools
-    # entry registers no update listener, so this async_update_entry cannot
-    # trigger a reload loop — and the guard is idempotent regardless (the title
-    # no longer matches on the next setup).
-    if entry.title == TOOLS_ENTRY_LEGACY_TITLE:
-        hass.config_entries.async_update_entry(entry, title=TOOLS_ENTRY_TITLE)
-
-    await async_set_up_tools_device(hass, entry)
-
     _LOGGER.info("HA-MCP File & YAML Tools initialized with file management services")
     return True
 
 
 async def _async_unload_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the File & YAML services (tools entry) config entry."""
-    if not await async_unload_tools_device(hass, entry):
-        return False
     hass.services.async_remove(DOMAIN, SERVICE_EDIT_YAML_CONFIG)
     hass.services.async_remove(DOMAIN, SERVICE_LIST_FILES)
     hass.services.async_remove(DOMAIN, SERVICE_FIND_YAML_KEY)
@@ -3461,4 +3457,5 @@ async def _async_unload_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> 
         domain_data.pop(_HASS_DATA_TOKEN_KEY, None)
         domain_data.pop(_HASS_DATA_ALLOWED_PATHS_KEY, None)
         domain_data.pop(_HASS_DATA_EXTRA_YAML_KEYS_KEY, None)
-    return True
+    # After the services are gone, so a failed sensor unload cannot keep them.
+    return await async_unload_tools_device(hass, entry)

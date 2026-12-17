@@ -1,7 +1,7 @@
 """The File & YAML Tools device's version entity (#3385).
 
 Without an entity the tools entry's device reads as orphaned to device-health
-checks. A diagnostic entity is not exposed to Assist by default.
+checks. Diagnostic, so the device page lists it apart from its controls.
 """
 
 from __future__ import annotations

@@ -23,23 +23,20 @@ _TOOLS_PLATFORMS = [Platform.SENSOR]
 
 
 async def async_installed_version(hass: HomeAssistant) -> str:
-    """The manifest's version, or the compiled-in one when it cannot be read.
-
-    Same source as the options-form version line; a manifest hiccup never
-    breaks setup.
-    """
+    """The manifest's version, or the compiled-in COMPONENT_VERSION when it
+    cannot be read, so a manifest hiccup never breaks setup."""
     try:
         integration = await async_get_integration(hass, DOMAIN)
         if integration.version is None:
             # A manifest without a version reads as None rather than raising,
-            # and ``str()`` would put the literal "None" on the device.
+            # and ``str()`` would report the literal "None".
             raise ValueError("the manifest carries no version")
         return str(integration.version)
-    except Exception as err:  # noqa: BLE001
+    except Exception:
         _LOGGER.debug(
-            "Could not read the component version, using the compiled-in %s: %s",
+            "Could not read the component version, using the compiled-in %s",
             COMPONENT_VERSION,
-            err,
+            exc_info=True,
         )
         return COMPONENT_VERSION
 
