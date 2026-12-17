@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, NamedTuple
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 import voluptuous as vol
@@ -36,18 +36,23 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.diagnostics_helpers import fetch_integration_diagnostics
 from ha_mcp.tools.tools_integrations import (
     IntegrationTools,
     fetch_entry_options_with_status,
 )
 
-from .._mock_flow_integration import mock_flow_integration, options_only_config_flow
+from .._mock_flow_integration import (
+    mock_flow_integration,
+    open_flow_ids,
+    options_only_config_flow,
+)
 from .._tool_errors import rejected_call_body
 
 DUMPED = "dumped_entry"
 PROBED = "probed_options"
+_INTROSPECT_LOG = "ha_mcp.tools.config_entry_flow_introspect"
 
 
 class Dumped(NamedTuple):
@@ -116,7 +121,21 @@ async def test_include_diagnostics_attaches_the_entrys_dump(
 
     assert result["diagnostics"]["config_entry_id"] == dumped.entry.entry_id
     assert result["diagnostics"]["data"]["data"] == {"bridge": {"ip": "10.0.0.5"}}
-    assert "warnings" not in result
+    # Without the component the options are unread; nothing else is wrong.
+    assert [w for w in result["warnings"] if "ha_mcp_tools" not in w] == []
+
+
+async def test_a_missing_dump_is_explained_for_the_entrys_integration(
+    hass: HomeAssistant, tools: IntegrationTools, dumped: Dumped
+) -> None:
+    entry = MockConfigEntry(domain="undiagnosed")
+    entry.add_to_hass(hass)
+
+    result = await tools.ha_get_integration(
+        entry_id=entry.entry_id, include_diagnostics=True
+    )
+
+    assert "diagnostics/get for undiagnosed: " in result["diagnostics"]["error"]
 
 
 async def test_a_dump_slower_than_the_timeout_is_reported_as_timed_out(
@@ -126,7 +145,7 @@ async def test_a_dump_slower_than_the_timeout_is_reported_as_timed_out(
     dumped.held_by.append(released)
     try:
         result = await fetch_integration_diagnostics(
-            core_client, dumped.entry.entry_id, timeout_seconds=0.2
+            core_client, dumped.entry.entry_id, domain=DUMPED, timeout_seconds=0.2
         )
     finally:
         released.set()
@@ -157,7 +176,8 @@ async def test_an_entry_read_without_include_diagnostics_fetches_no_dump(
     result = await tools.ha_get_integration(entry_id=dumped.entry.entry_id)
 
     assert "diagnostics" not in result
-    assert "warnings" not in result
+    # Without the component the options are unread; nothing else is wrong.
+    assert [w for w in result["warnings"] if "ha_mcp_tools" not in w] == []
 
 
 async def test_device_id_without_include_diagnostics_is_ignored_with_a_warning(
@@ -247,6 +267,22 @@ async def test_a_non_string_data_path_is_refused_as_an_invalid_parameter(
 
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
     assert "diagnostics_data_path" in body["error"]["message"]
+
+
+# --- a search without the catalog -----------------------------------------------------
+
+
+@pytest.mark.parametrize("query", ["kitchen", ""])
+async def test_a_query_without_catalog_is_refused(
+    tools: IntegrationTools, query: str
+) -> None:
+    """Core has no query on its entry reads; the whole list would read as the
+    search's result."""
+    body = await rejected_call_body(tools.ha_get_integration(query=query))
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "query" in body["error"]["message"]
+    assert "catalog=True" in body["error"]["message"]
 
 
 # --- the options-flow probe ---------------------------------------------------------
@@ -419,3 +455,54 @@ async def test_an_options_flow_core_cannot_start_is_an_unread_probe(
 
     assert read == ({}, False)
     abort.assert_not_awaited()
+
+
+class _AbortsAtOnce(OptionsFlow):
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_abort(reason="not_supported")
+
+
+async def test_the_probe_closes_a_flow_core_already_closed_quietly(
+    core_client: HomeAssistantClient,
+    probe_entry: ProbeEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A flow that aborts at once is gone: Core answers its abort with 404."""
+    entry = probe_entry(_AbortsAtOnce, {})
+
+    with (
+        caplog.at_level("DEBUG", logger=_INTROSPECT_LOG),
+        patch.object(
+            core_client, "abort_options_flow", wraps=core_client.abort_options_flow
+        ) as abort,
+    ):
+        read = await fetch_entry_options_with_status(core_client, entry.entry_id)
+
+    assert read == ({}, False)
+    abort.assert_awaited_once()
+    assert [
+        r.levelname
+        for r in caplog.records
+        if r.name == _INTROSPECT_LOG and "abort" in r.getMessage()
+    ] == ["DEBUG"]
+
+
+async def test_the_probe_keeps_its_read_when_the_abort_gets_no_answer(
+    hass: HomeAssistant, core_client: HomeAssistantClient, probe_entry: ProbeEntry
+) -> None:
+    entry = probe_entry(
+        _form_flow(vol.Schema({vol.Required("host"): str})), {"host": "h"}
+    )
+
+    with patch.object(
+        core_client,
+        "abort_options_flow",
+        AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
+    ) as lost:
+        read = await fetch_entry_options_with_status(core_client, entry.entry_id)
+
+    (flow_id,) = open_flow_ids(hass)
+    lost.assert_awaited_once_with(flow_id)
+    assert read == ({"host": "h"}, True)

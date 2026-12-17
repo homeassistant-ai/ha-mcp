@@ -2772,7 +2772,7 @@
   {
     "name": "ha_get_integration",
     "title": "Get Integration",
-    "description": "Get integration (config entry) information with pagination.\n\nWithout an entry_id: Lists all configured integrations with optional filters.\nWith an entry_id: Returns detailed information including full\noptions/configuration, the integration's manifest, and\nflows_in_progress: the flows Home Assistant opened for the entry,\nsuch as a re-authentication request.\n\nWHEN NOT TO USE:\n- Changing an entry, or a setup form or a form behind a menu: use\n  ha_set_integration (without config it returns the step). Config\n  subentries are created and edited with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n\nEXAMPLES:\n- List / search: ha_get_integration(query=\"zigbee\")\n- An entry's options form: ha_get_integration(entry_id=\"abc123\", include_flow=\"options\")\n- Diagnostics dump, paged along a list-valued path: ha_get_integration(entry_id=\"abc123\", include_diagnostics=True, diagnostics_data_path=\"<list-valued path>\", diagnostics_data_limit=10, diagnostics_data_offset=20)\n- A subentry's reconfigure form: ha_get_integration(entry_id=\"abc123\", include_flow=\"subentry\", subentry_type=\"conversation\", subentry_id=\"sub123\")\n- List template entries with their options: ha_get_integration(domain=\"template\")\n- Only service integrations: ha_get_integration(integration_type=\"service\")\n- Integrations that can be set up: ha_get_integration(catalog=True, query=\"weather\")\n- An entry's panel commands: ha_get_integration(entry_id=\"abc123\", include_ws_commands=True)\n\nOPTIONS: with the component, ``options`` are the stored mapping as-is,\nso a field never set may be absent and a section's fields stay nested\nunder the section key (e.g. a template helper's ``additional_options``);\nvalues that match a ``secrets.yaml`` entry are returned as\n``\"**redacted**\"``. Without it, include_flow=\"options\" reads\n``options`` from the options form: unset fields at their schema\ndefault, a section's fields at the top level. With redact_secrets on,\nevery option value of an entry that has an options flow is redacted\nunless include_flow=\"options\" reads the form that names the password\nfields; an entry without an options flow has no such form, so its\noption values come back as stored.\n\nEach entry carries ``log_level``: the canonical Python logger level name\n(``DEBUG``/``INFO``/``WARNING``/``ERROR``/``CRITICAL``) when the\nintegration has a log-level override (set one with\n``ha_set_integration(log_level=...)``), or ``\"DEFAULT\"``\n(uppercase sentinel) when no override is set; and ``log_level_raw``: the\noriginal numeric level (e.g. ``10`` for DEBUG) when HA returned an int,\n``None`` otherwise. This is distinct from the app side, where\n``ha_get_app`` returns Supervisor's lowercase ``\"default\"`` literal — do\nnot cross-compare.",
+    "description": "Get integration (config entry) information with pagination.\n\nWithout an entry_id: Lists all configured integrations with optional filters.\nWith an entry_id: Returns that entry and the integration's manifest.\n\nWHEN NOT TO USE:\n- Changing an entry: ha_set_integration without config starts the flow\n  and returns Home Assistant's step (the options form, or with\n  reconfigure=True the reconfigure form). Config subentries are\n  created and edited with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n\nEXAMPLES:\n- Diagnostics dump, paged along a list-valued path: ha_get_integration(entry_id=\"abc123\", include_diagnostics=True, diagnostics_data_path=\"<list-valued path>\", diagnostics_data_limit=10, diagnostics_data_offset=20)\n- List template entries with their options: ha_get_integration(domain=\"template\")\n- Integrations that can be set up: ha_get_integration(catalog=True, query=\"weather\")\n- An entry's panel commands: ha_get_integration(entry_id=\"abc123\", include_ws_commands=True)\n\nOPTIONS are the stored mapping as-is, so a field never set may be\nabsent and a section's fields stay nested under the section key; values\nthat match a ``secrets.yaml`` entry are returned as ``\"**redacted**\"``.\nWith redact_secrets on, a value is redacted when a form the integration\ndeclares marks its field as a password. Where a form cannot be read\nwithout starting a flow, options no other form names are redacted too,\nand a warning says so; an entry with neither declared forms nor an\noptions flow is returned as stored.\n\n``config_flow_loaded: false`` on an entry (a disabled one, for example)\nmeans Home Assistant has not loaded the integration's config flow, so\n``supports_options``, ``supports_reconfigure`` and\n``supported_subentry_types`` are no answer.\n\n``log_level`` is the level Home Assistant reports for the integration,\nwith ``log_level_raw`` its number; both are absent when it reports\nnone. Set one with ``ha_set_integration(domain=..., log_level=...)``.",
     "inputSchema": {
       "properties": {
         "entry_id": {
@@ -2782,48 +2782,33 @@
         },
         "query": {
           "type": "str | None",
-          "description": "When listing, search by domain or title.",
+          "description": "catalog only: text to search for.",
           "default": null
         },
         "domain": {
           "type": "str | None",
-          "description": "Filter by integration domain (e.g. 'template', 'group'). When set, includes the full options/configuration for each entry.",
+          "description": "Filter by integration domain.",
           "default": null
         },
         "integration_type": {
           "type": "str | None",
-          "description": "When listing, keep only entries whose integration has this type, matched by Home Assistant itself (the manifest's integration_type, e.g. 'device', 'hub', 'service', 'helper'). Home Assistant does not reject an unknown type: for any type but 'helper' it also keeps entries whose integration it cannot find (e.g. a removed custom integration), so an unknown type returns only those.",
+          "description": "When listing, keep only entries whose integration has this integration_type (a field of its manifest), matched by Home Assistant itself, which does not reject an unknown type.",
           "default": null
         },
         "include_options": {
           "type": "bool",
-          "description": "Include the options object for each entry. Automatically enabled when domain filter is set. For UI-created flow-based helpers (template, group, utility_meter, derivative, ...), the current config — template body, group members, source entity, etc. — is here. Read through the ha_mcp_tools custom component; without it an entry that has an options flow comes back without options and a warning, and only include_flow='options' on that entry reads them.",
+          "description": "Include the options object for each entry. Automatically enabled when domain filter is set, and always on with entry_id. A helper created through a flow keeps its config here. Read through the ha_mcp_tools custom component; without it entries come back without options, and a warning says so.",
           "default": false
         },
-        "include_flow": {
-          "type": "Literal['options', 'reconfigure', 'subentry'] | None",
-          "description": "When entry_id is set, preview one of the entry's flows: start it, return Home Assistant's first step as flow_preview (a form's fields with the values it suggests, a menu's options, or an abort with its reason), and abort it. 'subentry' takes subentry_type, and subentry_id for an existing subentry's reconfigure flow. Starting a flow runs the integration's own flow code, and some integrations act there (Sonoff LAN signs in to its cloud); a read without include_flow starts none.",
-          "default": null
+        "include_options_form": {
+          "type": "bool",
+          "description": "When entry_id is set, add options_form: the steps of the entry's options flow as the integration declares them, read without starting the flow; a warning says when that is not possible. A helper with a form per type (template) returns them all. A form that is built while the flow runs is marked fields_depend_on_answers; ha_set_integration(entry_id=...) without config shows it. Needs the ha_mcp_tools custom component.",
+          "default": false
         },
         "include_subentries": {
           "type": "bool",
           "description": "When entry_id is set, include config subentries for the integration entry.",
           "default": false
-        },
-        "subentry_type": {
-          "type": "str | None",
-          "description": "With include_flow='subentry': the integration-defined subentry type whose flow to preview.",
-          "default": null
-        },
-        "subentry_id": {
-          "type": "str | None",
-          "description": "With include_flow='subentry': the existing subentry whose reconfigure flow to preview.",
-          "default": null
-        },
-        "exact_match": {
-          "type": "bool",
-          "description": "Use exact substring matching for query filter. Set to False for fuzzy matching when the query may contain typos.",
-          "default": true
         },
         "limit": {
           "type": "int",
@@ -2844,7 +2829,7 @@
         },
         "include_diagnostics": {
           "type": "bool",
-          "description": "When entry_id is set, also fetch the integration's diagnostics dump — integration-defined JSON (commonly includes redacted config, device list, state snapshots; exact top-level keys vary by integration), the same artifact as the UI's 'Download diagnostics'. Payloads can be large (Hue ~290 KB, ZHA/MQTT/ESPHome several MB) — pair with diagnostics_fields or diagnostics_truncate_at_bytes.",
+          "description": "When entry_id is set, also fetch the integration's diagnostics dump, the same JSON as the UI's 'Download diagnostics'. It can be several MB: pair with diagnostics_fields or diagnostics_truncate_at_bytes. When Home Assistant answers 404, handlers says which of config_entry and device the integration can dump; without handlers, error says why.",
           "default": false
         },
         "include_ws_commands": {
@@ -2893,27 +2878,27 @@
         },
         "catalog": {
           "type": "bool",
-          "description": "Instead of configured entries, list the integrations that can be set up (Home Assistant's Add integration dialog), each with its domain, name and categories; query matches the domain or name, as in list mode. Set one up with ha_set_integration(domain=...). Helper types are listed by ha_config_list_helpers(catalog=True).",
+          "description": "Instead of configured entries, search what can be set up through a config flow, with Home Assistant's own search. Takes query, category and offset, and returns Home Assistant's answer. Set an integration up with ha_set_integration(domain=...), a helper with ha_config_set_helper(helper_type=...); ha_config_list_helpers('all', catalog=True) lists every helper type. Needs the ha_mcp_tools custom component.",
           "default": false
         },
         "category": {
           "type": "str | None",
-          "description": "catalog only: keep the integrations in this Home Assistant category or its subcategories, e.g. 'energy', 'local_services'.",
+          "description": "catalog only: a Home Assistant integration category. Home Assistant validates it.",
           "default": null
         },
         "include_flows": {
           "type": "bool",
-          "description": "When listing, also return flows_in_progress: the config flows Home Assistant has open that no user started, such as discovered devices and re-authentication requests (handler, step_id, context with source, entry_id and title_placeholders). domain filters them to that integration. A discovered flow continues with ha_set_integration(domain=<handler>, flow_id=...) or is ignored with its ignore; a reauth flow continues with entry_id=<context.entry_id> and flow_id.",
+          "description": "When listing, also return flows_in_progress: the config flows Home Assistant has open that no user started, such as discovered devices and re-authentication requests (always on with entry_id, for that entry). domain filters them to that integration. A discovered flow continues with ha_set_integration(domain=<handler>, flow_id=...) or is ignored with its ignore; a reauth flow continues with entry_id=<context.entry_id> and flow_id.",
           "default": false
         },
         "include_related": {
           "type": "bool",
-          "description": "When entry_id is set, add related: Home Assistant's search/related answer for the entry (its devices and entities, plus the areas, automations, scripts and other items that refer to them, as the entry's Related list shows).",
+          "description": "When entry_id is set, add related: Home Assistant's search/related answer for the entry, as its Related list shows.",
           "default": false
         },
         "include_health": {
           "type": "bool",
-          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog: its state, enabled entities that are unavailable, Repairs issues, log errors and warnings, flows needing attention and setup time. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
+          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
           "default": false
         }
       }
@@ -2932,7 +2917,7 @@
   {
     "name": "ha_get_system_health",
     "title": "Get System Health (incl. ZHA/Z-Wave/Thread/Matter networks)",
-    "description": "Get Home Assistant system health, including Zigbee (ZHA), Z-Wave JS, Thread and Matter networks.\n\nReturns health check results from integrations, system resources, and\nconnectivity; available information varies by installation type and\nloaded integrations. Each domain carries the ``name`` and key ``labels``\nthe System information dialog shows. Checks that Home Assistant runs in\nthe background are awaited up to a deadline; one still running shows as\npending, with a warning. Optional sections are selected with `include`.\n\nNot for one integration's diagnostics: use\nha_get_integration(include_diagnostics=True). Not for themes: use\nha_manage_theme(action='list'). Not for a single device's radio state:\nuse ha_get_device. Use this tool for the state of the whole\ninstallation: health checks, repairs, radio networks, Supervisor,\nstartup times and the configuration check.\n\nThe result may include ``ha_mcp_update`` ``{current, latest,\nupdate_available}``. When update_available is true, tell the user a newer\nha-mcp release is available (with ``python_required``, give ``upgrade_command``).\n\nEXAMPLES:\n- ha_get_system_health(include=\"repairs,zha_network,zwave_network,config_check\")\n- ha_get_system_health(include=\"supervisor,integration_startup\")",
+    "description": "Get Home Assistant system health, including Zigbee (ZHA), Z-Wave JS, Thread and Matter networks.\n\nReturns health check results from integrations, system resources, and\nconnectivity; available information varies by installation type and\nloaded integrations. Each domain carries the ``name`` and key ``labels``\nthe System information dialog shows. Checks that Home Assistant runs in\nthe background are awaited up to a deadline; one still running shows as\npending, with a warning. Optional sections are selected with `include`.\n\nNot for one integration's diagnostics: use\nha_get_integration(entry_id=..., include_diagnostics=True). Not for themes: use\nha_manage_theme(action='list'). Not for a single device's radio state:\nuse ha_get_device. Use this tool for the state of the whole\ninstallation: health checks, repairs, radio networks, Supervisor,\nstartup times and the configuration check.\n\nThe result may include ``ha_mcp_update`` ``{current, latest,\nupdate_available}``. When update_available is true, tell the user a newer\nha-mcp release is available (with ``python_required``, give ``upgrade_command``).\n\nEXAMPLES:\n- ha_get_system_health(include=\"repairs,zha_network,zwave_network,config_check\")\n- ha_get_system_health(include=\"supervisor,integration_startup\")",
     "inputSchema": {
       "properties": {
         "include": {
@@ -2971,7 +2956,7 @@
   {
     "name": "ha_set_integration",
     "title": "Set Integration",
-    "description": "Manage an integration (config entry): enable/disable, add, update options, reconfigure, or send its own commands.\n\nModes (pick one):\n- Enable/disable: entry_id + enabled.\n- Add integration: domain (+ menu_choice, + config): the domain's\n  config flow.\n- Update options: entry_id (+ menu_choice, + config): the entry's\n  options flow (the HA UI's \"Configure\").\n- Reconfigure: entry_id + reconfigure=True: the entry's reconfigure\n  flow (connection settings such as host, port, credentials).\n- Re-authenticate: entry_id + the reauth flow's flow_id\n  (ha_get_integration(entry_id=...) lists it in flows_in_progress).\n- Log level: log_level + domain (or entry_id); read it back with\n  ha_get_integration's log_level.\n- Integration command: entry_id + ws_command (+ ws_data, ws_listen,\n  ws_timeout, confirm): what the integration's panel sends (KNX\n  project, entities, telegrams). Home Assistant marks none of these\n  commands as read-only, so a read such as knx/get_knx_project goes\n  through this tool too.\n- Entry settings: entry_id (+ subentry_id) + entry_settings.\n- Discovered flow: domain + flow_id, as a setup flow; + ignore to\n  ignore it.\n\nFlows run one step per call, as the HA UI's dialog runs them: a call\nreturns Home Assistant's step with its flow_id, whatever its type (a\nform with its fields, a menu, a progress step, or the end of the\nflow). Answer with flow_id and config (a form) or menu_choice (a\nmenu). What Home Assistant refuses is an error with its text, and the\nflow stays open to correct it.\n\nWHEN NOT TO USE:\n- Helpers (template, group, utility_meter, ...): use\n  ha_config_set_helper. `otp` is the user's to set up in the HA UI: its\n  secret is a credential enrolled in an authenticator app; do not create it.\n- Config subentries: create and reconfigure them with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n- Removing an entry: use ha_remove_helpers_integrations.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) with\n  ha_dev_manage_mcp_server.\n\nUse ha_get_integration() to find entry IDs; its supports_options and\nsupports_reconfigure say which flows an entry has, and\nha_get_integration(entry_id=..., include_ws_commands=True) lists the\ncommands ws_command accepts with their schemas.\n\nCaveats: adding an integration runs its config flow exactly as the HA\nUI would (may pair devices, scan the network, create entities).\nReconfigure edits the settings a live integration connects with: a\nwrong host or credential takes it offline, and there is no automatic\nrollback. A reconfigure or reauth flow that ends reports the entry's\nstate after the reload Home Assistant runs (entry_state) and whether\nthe entry changed (entry_updated); both are read through the\nha_mcp_tools component.\n\nEXAMPLES:\n- Add: ha_set_integration(domain=\"local_calendar\", config={\"calendar_name\": \"Chores\"})\n- Add in two steps: ha_set_integration(domain=\"knx\", config={\"connection_type\": \"routing\"}) returns the routing form and flow_id, then ha_set_integration(domain=\"knx\", flow_id=\"...\", config={})\n- Answer a menu: ha_set_integration(domain=\"...\", flow_id=\"...\", menu_choice=\"<one of menu_options>\")\n- See the setup form first: ha_set_integration(domain=\"workday\")\n- Update options: ha_set_integration(entry_id=\"abc123\", config={\"scan_interval\": 30})\n- Reconfigure: ha_set_integration(entry_id=\"abc123\", reconfigure=True), then ha_set_integration(entry_id=\"abc123\", reconfigure=True, flow_id=\"...\", config={\"host\": \"10.0.0.5\"})\n- Cancel a flow: ha_set_integration(domain=\"knx\", flow_id=\"...\", abort=True)\n- Debug logging: ha_set_integration(domain=\"zha\", log_level=\"DEBUG\"), then log_level=\"DEFAULT\" to stop\n- KNX project: ha_set_integration(entry_id=\"abc123\", ws_command=\"knx/get_knx_project\")\n- Rename, stop polling: ha_set_integration(entry_id=\"abc123\", entry_settings={\"title\": \"Garage\", \"pref_disable_polling\": True})\n- Ignore a discovered device: ha_set_integration(domain=\"matter\", flow_id=\"...\", ignore=\"Matter\")",
+    "description": "Manage an integration (config entry): enable/disable, add, update options, reconfigure, or send its own commands.\n\nModes (pick one):\n- Enable/disable: entry_id + enabled.\n- Add integration: domain (+ menu_choice, + config): the domain's\n  config flow.\n- Update options: entry_id (+ menu_choice, + config): the entry's\n  options flow (the HA UI's \"Configure\").\n- Reconfigure: entry_id + reconfigure=True: the entry's reconfigure\n  flow (connection settings such as host, port, credentials).\n- Re-authenticate: entry_id + the reauth flow's flow_id\n  (ha_get_integration(entry_id=...) lists it in flows_in_progress).\n- Log level: log_level + domain (or entry_id); read it back with\n  ha_get_integration's log_level.\n- Integration command: entry_id + ws_command (+ ws_data, ws_listen,\n  ws_timeout, confirm): what the integration's panel sends (KNX\n  project, entities, telegrams). Home Assistant marks none of these\n  commands as read-only, so a read such as knx/get_knx_project goes\n  through this tool too.\n- Entry settings: entry_id (+ subentry_id) + entry_settings.\n- Discovered flow: domain + flow_id, as a setup flow; + ignore to\n  ignore it.\n\nFlows run one step per call, as the HA UI's dialog runs them: a call\nreturns Home Assistant's step with its flow_id, whatever its type (a\nform with its fields, a menu, a progress step, or the end of the\nflow). Answer with flow_id and config (a form) or menu_choice (a\nmenu). What Home Assistant refuses is an error with its text, and the\nflow stays open to correct it.\n\nWHEN NOT TO USE:\n- Helpers (template, group, utility_meter, ...): use\n  ha_config_set_helper. `otp` is the user's to set up in the HA UI: its\n  secret is a credential enrolled in an authenticator app; do not create it.\n- Config subentries: create and reconfigure them with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n- Removing an entry: use ha_remove_helpers_integrations.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) with\n  ha_dev_manage_mcp_server.\n\nUse ha_get_integration() to find entry IDs; its supports_options and\nsupports_reconfigure say which flows an entry has unless it carries\nconfig_flow_loaded: false (none is started for an entry with source\n\"ignore\"), and\nha_get_integration(entry_id=..., include_ws_commands=True) lists the\ncommands ws_command accepts with their schemas.\n\nCaveats: adding an integration runs its config flow exactly as the HA\nUI would (may pair devices, scan the network, create entities).\nReconfigure edits the settings a live integration connects with: a\nwrong host or credential takes it offline, and there is no automatic\nrollback. A reconfigure or reauth flow that ends reports the entry's\nstate after the reload Home Assistant runs (entry_state) and whether\nthe entry changed (entry_updated); both are read through the\nha_mcp_tools component.\n\nEXAMPLES:\n- Add: ha_set_integration(domain=\"local_calendar\", config={\"calendar_name\": \"Chores\"})\n- Add in two steps: ha_set_integration(domain=\"knx\", config={\"connection_type\": \"routing\"}) returns the routing form and flow_id, then ha_set_integration(domain=\"knx\", flow_id=\"...\", config={})\n- Answer a menu: ha_set_integration(domain=\"...\", flow_id=\"...\", menu_choice=\"<one of menu_options>\")\n- See the setup form first: ha_set_integration(domain=\"workday\")\n- Update options: ha_set_integration(entry_id=\"abc123\", config={\"scan_interval\": 30})\n- Reconfigure: ha_set_integration(entry_id=\"abc123\", reconfigure=True), then ha_set_integration(entry_id=\"abc123\", reconfigure=True, flow_id=\"...\", config={\"host\": \"10.0.0.5\"})\n- Cancel a flow: ha_set_integration(domain=\"knx\", flow_id=\"...\", abort=True)\n- Debug logging: ha_set_integration(domain=\"zha\", log_level=\"DEBUG\"), then log_level=\"DEFAULT\" to stop\n- KNX project: ha_set_integration(entry_id=\"abc123\", ws_command=\"knx/get_knx_project\")\n- Rename, stop polling: ha_set_integration(entry_id=\"abc123\", entry_settings={\"title\": \"Garage\", \"pref_disable_polling\": True})\n- Ignore a discovered device: ha_set_integration(domain=\"matter\", flow_id=\"...\", ignore=\"Matter\")",
     "inputSchema": {
       "properties": {
         "entry_id": {

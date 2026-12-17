@@ -608,7 +608,7 @@
     "messages.features.legacy_component_fallback.label": "eacfb746275d50f7",
     "messages.features.read_only_mode.help": "9935f8fdb4598c04",
     "messages.features.read_only_mode.label": "635c0563c0ab1eee",
-    "messages.features.redact_secrets.help": "d1207cc14c53dc95",
+    "messages.features.redact_secrets.help": "acc0b65cab408f6b",
     "messages.features.redact_secrets.label": "0bf81accb0119334",
     "messages.features.tool_search_max_results.help": "72c05ef4c0e1eb04",
     "messages.features.tool_search_max_results.label": "8d44cca7f87827f5",

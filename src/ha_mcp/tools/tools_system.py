@@ -545,7 +545,7 @@ class SystemTools:
         pending, with a warning. Optional sections are selected with `include`.
 
         Not for one integration's diagnostics: use
-        ha_get_integration(include_diagnostics=True). Not for themes: use
+        ha_get_integration(entry_id=..., include_diagnostics=True). Not for themes: use
         ha_manage_theme(action='list'). Not for a single device's radio state:
         use ha_get_device. Use this tool for the state of the whole
         installation: health checks, repairs, radio networks, Supervisor,

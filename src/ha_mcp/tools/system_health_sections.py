@@ -670,7 +670,7 @@ def warn_unknown_includes(result: dict[str, Any], includes: set[str]) -> None:
             f"Unknown include sections ignored: {', '.join(sorted(unknown))}"
         )
     for section, replacement in (
-        ("diagnostics", "ha_get_integration(include_diagnostics=True)"),
+        ("diagnostics", "ha_get_integration(entry_id=..., include_diagnostics=True)"),
         ("themes", "ha_manage_theme(action='list')"),
     ):
         if section in unknown:

@@ -3,7 +3,7 @@
 Core shows the stored options in the form's ``suggested_value``s, and only
 the form marks which fields are secret. The forms are test integrations'
 options flows, run by Core and read through the server's own client, as
-``ha_get_integration`` and ``ha_set_integration`` read them.
+``ha_set_integration`` and, without the component, ``ha_search`` read them.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from typing import Any, cast
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -24,34 +23,23 @@ from ha_mcp.redaction import (
     is_password_flow_field,
     known_secret_values,
     redact_flow_schema,
-    redact_options_by_flow_schema,
 )
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations import (
+    IntegrationTools,
+    fetch_entry_options_with_status,
+)
 
-from .._mock_flow_integration import loaded
 from .._redaction_registry import clean_registry as clean_registry
 from .._tool_errors import error_body
 from ._redaction_forms_core import (
-    EMPTY,
-    MENU,
     PIN_DEFAULT,
-    STORED,
+    SECRET_DEFAULTS,
     STORED_SECRETS,
     add_entry,
     field_named,
     options_form,
 )
 from ._redaction_forms_core import redaction_core as redaction_core
-from ._redaction_forms_core import redaction_flows as redaction_flows
-
-#: STORED as an options form redacts it: every secret field, nested ones too.
-REDACTED_STORED = {
-    "name": "Kitchen hub",
-    "api_key": REDACTED_SET,
-    "password": REDACTED_SET,
-    "tokens": [REDACTED_SET, REDACTED_EMPTY],
-    "advanced": {"inner_token": REDACTED_SET},
-}
 
 
 @pytest.fixture
@@ -71,12 +59,6 @@ async def form(hass: HomeAssistant, client: HomeAssistantClient) -> list[Any]:
     """The fields of a stored entry's options form, as Core serializes them."""
     step = await options_form(client, add_entry(hass))
     return cast("list[Any]", step["data_schema"])
-
-
-async def _get(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
-    return cast(
-        "dict[str, Any]", await IntegrationTools(client).ha_get_integration(**kwargs)
-    )
 
 
 def _inner(fields: list[Any], section: str, name: str) -> dict[str, Any]:
@@ -107,16 +89,19 @@ async def test_a_redacted_form_shows_no_stored_secret_or_secret_default(
 
     shown = {
         name: field_named(out, name)["description"]["suggested_value"]
-        for name in ("api_key", "password", "tokens")
+        for name in ("api_key", "password", "tokens", "accounts")
     }
     assert shown == {
         "api_key": REDACTED_SET,
         "password": REDACTED_SET,
         "tokens": [REDACTED_SET, REDACTED_EMPTY],
+        "accounts": [{"user": "ada", "pin": REDACTED_SET}],
     }
     assert field_named(out, "pin_code")["default"] == REDACTED_SET
     inner = _inner(out, "advanced", "inner_token")
     assert inner["description"]["suggested_value"] == REDACTED_SET
+    shown_text = json.dumps(out)
+    assert not [s for s in STORED_SECRETS | SECRET_DEFAULTS if s in shown_text]
 
 
 async def test_a_redacted_form_keeps_ordinary_values_and_the_original_form(
@@ -135,40 +120,10 @@ async def test_the_secrets_a_form_showed_are_scrubbed_from_every_later_response(
 ) -> None:
     redact_flow_schema(form)
 
-    assert {*STORED_SECRETS, PIN_DEFAULT} <= set(known_secret_values())
+    assert set(known_secret_values()) >= STORED_SECRETS | SECRET_DEFAULTS
 
 
-# --- stored options redacted by their form ---------------------------------------------
-
-
-async def test_stored_options_hide_every_field_the_form_marks_secret(
-    form: list[Any],
-) -> None:
-    out = redact_options_by_flow_schema({**STORED, "extra": "kept"}, form)
-
-    assert out == {**REDACTED_STORED, "extra": "kept"}
-    assert set(known_secret_values()) >= STORED_SECRETS
-
-
-async def test_a_secret_stored_before_its_field_moved_into_a_section_is_hidden(
-    form: list[Any],
-) -> None:
-    """Core keeps stored options as they were saved, so an entry saved before
-    an update moved ``inner_token`` into ``advanced`` still holds it at the
-    top."""
-    out = redact_options_by_flow_schema({"inner_token": "tok-OLDPLACE"}, form)
-
-    assert out == {"inner_token": REDACTED_SET}
-
-
-async def test_redacting_redacted_options_again_changes_nothing(
-    form: list[Any],
-) -> None:
-    once = redact_options_by_flow_schema(STORED, form)
-    assert redact_options_by_flow_schema(once, form) == once
-
-
-# --- ha_get_integration without the component: options read from the form ------------
+# --- options read from the form, without the component ---------------------------------
 
 
 async def test_options_read_from_the_form_hide_the_secret_fields(
@@ -176,15 +131,16 @@ async def test_options_read_from_the_form_hide_the_secret_fields(
 ) -> None:
     entry = add_entry(hass)
 
-    resp = await _get(client, entry_id=entry.entry_id, include_flow="options")
+    options, _ = await fetch_entry_options_with_status(client, entry.entry_id)
 
-    assert resp["entry"]["options"] == {
+    assert options == {
         "name": "Kitchen hub",
         "api_key": REDACTED_SET,
         "password": REDACTED_SET,
         "pin_code": REDACTED_SET,
         "tokens": [REDACTED_SET, REDACTED_EMPTY],
         "inner_token": REDACTED_SET,
+        "accounts": [{"user": "ada", "pin": REDACTED_SET}],
     }
     assert {*STORED_SECRETS, PIN_DEFAULT} <= set(known_secret_values())
 
@@ -194,87 +150,13 @@ async def test_with_redaction_off_options_read_from_the_form_are_the_stored_valu
 ) -> None:
     entry = add_entry(hass)
 
-    resp = await _get(client, entry_id=entry.entry_id, include_flow="options")
+    options, _ = await fetch_entry_options_with_status(client, entry.entry_id)
 
-    options = resp["entry"]["options"]
     assert (options["api_key"], options["pin_code"]) == (
         "sk-LIVEFLOWSECRET",
         PIN_DEFAULT,
     )
     assert known_secret_values() == ()
-
-
-# --- ha_get_integration through the component: stored options and the form ----------
-
-
-@pytest.fixture
-async def component_client(
-    hass: HomeAssistant,
-    client: HomeAssistantClient,
-    component_core_client: HomeAssistantClient,
-) -> HomeAssistantClient:
-    """The client with the component; ``llm`` serves Core's own flow tools."""
-    assert await async_setup_component(hass, "llm", {})
-    return component_core_client
-
-
-async def test_an_options_preview_hides_the_secrets_in_the_options_and_the_form(
-    hass: HomeAssistant, component_client: HomeAssistantClient, redact_on: None
-) -> None:
-    entry = await loaded(hass, add_entry(hass))
-
-    resp = await _get(component_client, entry_id=entry.entry_id, include_flow="options")
-
-    assert resp["entry"]["options"] == REDACTED_STORED
-    fields = resp["flow_preview"]["fields"]
-    assert field_named(fields, "api_key")["suggested_value"] == REDACTED_SET
-    assert field_named(fields, "name")["suggested_value"] == "Kitchen hub"
-    advanced = field_named(fields, "advanced")["schema"]
-    assert field_named(advanced, "inner_token")["suggested_value"] == REDACTED_SET
-    assert "warnings" not in resp
-
-
-_UNREADABLE = "redact_secrets: no options form readable"
-
-
-@pytest.mark.parametrize("domain", [MENU, EMPTY])
-async def test_without_a_readable_form_every_option_is_withheld_with_a_warning(
-    hass: HomeAssistant,
-    component_client: HomeAssistantClient,
-    redact_on: None,
-    domain: str,
-) -> None:
-    """A menu or a form without fields marks no field, so no stored value
-    can be told safe."""
-    entry = await loaded(
-        hass,
-        add_entry(
-            hass,
-            domain,
-            {"name": "Kitchen hub", "maybe_pw": "hunter2secret", "empty": ""},
-        ),
-    )
-
-    resp = await _get(component_client, entry_id=entry.entry_id, include_flow="options")
-
-    assert resp["entry"]["options"] == {
-        "name": REDACTED_SET,
-        "maybe_pw": REDACTED_SET,
-        "empty": REDACTED_EMPTY,
-    }
-    (withheld,) = [w for w in resp["warnings"] if w.startswith(_UNREADABLE)]
-    assert entry.entry_id in withheld
-
-
-async def test_an_entry_without_options_needs_no_withheld_warning(
-    hass: HomeAssistant, component_client: HomeAssistantClient, redact_on: None
-) -> None:
-    entry = await loaded(hass, add_entry(hass, EMPTY, {}))
-
-    resp = await _get(component_client, entry_id=entry.entry_id, include_flow="options")
-
-    assert resp["entry"]["options"] == {}
-    assert not [w for w in resp.get("warnings", []) if w.startswith(_UNREADABLE)]
 
 
 # --- a rejected options submit -----------------------------------------------------

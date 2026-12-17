@@ -154,8 +154,9 @@ build the server wheel and private-import overlay from the checkout, including
 the skills submodule. Neither archive is committed: a checkout holds them only
 after `uv run --locked python scripts/bundle_component.py --check --archives build`. Stable and dev
 release jobs build and verify them after stamping their versions and ship them
-in the release ZIP; a branch is loaded on a dev environment from a snapshot
-branch ([dev environment guide](../dev-ha-env.md)). Native wheels target CPython 3.14 on musl x86-64 and ARM64.
+in the release ZIP. The [dev environment](../dev-ha-env.md) builds the
+archives on its runner when the embedded server's switch ref moves.
+Native wheels target CPython 3.14 on musl x86-64 and ARM64.
 The scheduled compatibility workflow boots the released and master components
 on both the stable and beta images and checks every preinstalled distribution
 against its version before Core loaded the integration.

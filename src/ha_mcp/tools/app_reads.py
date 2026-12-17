@@ -133,9 +133,7 @@ def _extract_addon_log_level(addon: dict[str, Any]) -> str | None:
     log_level option without a value still surface ``"default"``. Returns
     ``None`` when the app exposes no log_level option at all.
 
-    The lower-case ``"default"`` is the literal Supervisor sentinel; the
-    integration path uses ``"DEFAULT"`` (uppercase) — these are distinct values
-    by design and should not be cross-compared.
+    The lower-case ``"default"`` is the literal Supervisor sentinel.
     """
     options = addon.get("options")
     if isinstance(options, dict):

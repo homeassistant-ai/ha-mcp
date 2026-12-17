@@ -534,15 +534,14 @@ def _ensure_legacy_oauth_secrets(data: dict, options: dict) -> bool:
             changed = True
         # Consume the OAuth override fields once applied. entry.options is
         # readable through the server's own tools
-        # (ha_get_integration(include_options=True) rebuilds it from the
-        # options-form suggested_values), so a rotated client_secret left here
-        # in cleartext would let a pre-restart old-identity token holder read
-        # the NEW secret that way — the exact party the rotation evicts, and
-        # the same leak the startup log withholds. The resolved values live in
-        # entry.data and on the admin-only Configure screen
-        # (config_flow._oauth_creds_hint), so nothing is lost. Cleared even
-        # when the override matched the current value: the cleartext must not
-        # linger regardless of whether it changed data.
+        # (ha_get_integration returns an entry's stored options), so a rotated
+        # client_secret left here in cleartext would let a pre-restart
+        # old-identity token holder read the NEW secret that way — the exact
+        # party the rotation evicts, and the same leak the startup log withholds.
+        # The resolved values live in entry.data and on the admin-only
+        # Configure screen (config_flow._oauth_creds_hint), so nothing is lost.
+        # Cleared even when the override matched the current value: the
+        # cleartext must not linger regardless of whether it changed data.
         #
         # DELIBERATE divergence from the webhook_id / secret_path overrides
         # above, which persist. Three reasons the OAuth secret is different:

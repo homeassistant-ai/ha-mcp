@@ -757,6 +757,7 @@ class TestBlueprintManagement:
         finally:
             served.cleanup()
 
+    @pytest.mark.component_topology
     @pytest.mark.slow
     async def test_save_without_extension_overwrites_the_installed_file(
         self, mcp_client, local_blueprint_server
@@ -776,13 +777,10 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
-                # Core's copy means the component can read the file to snapshot.
-                faithful_copy_available = detail["data"].get("yaml_source") in (
-                    "core",
-                    "file",
-                    "component",
-                    "tools_entry",
-                )
+                installed_copy = component_surface_available()
+                assert detail["data"].get("yaml_source") == (
+                    "core" if installed_copy else "source_url"
+                ), detail
                 edited = detail["data"]["yaml"].replace(served.marker, edited_marker)
                 saved = await mcp.call_tool_success(
                     "ha_manage_blueprints",
@@ -824,7 +822,7 @@ class TestBlueprintManagement:
                     if b.get("entity_id") == path
                     and b.get("domain") == "blueprint_automation"
                 ]
-                if faithful_copy_available:
+                if installed_copy:
                     assert matching, (
                         f"no pre-save snapshot under the path core wrote ({path}): "
                         f"{data}"
@@ -1165,6 +1163,7 @@ class TestBlueprintManagement:
                 )
             served.cleanup()
 
+    @pytest.mark.component_topology
     @pytest.mark.slow
     async def test_delete_blueprint_writes_auto_backup(
         self, mcp_client, local_blueprint_server
@@ -1183,12 +1182,10 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
-                faithful_copy_available = detail["data"].get("yaml_source") in (
-                    "core",
-                    "file",
-                    "component",
-                    "tools_entry",
-                )
+                installed_copy = component_surface_available()
+                assert detail["data"].get("yaml_source") == (
+                    "core" if installed_copy else "source_url"
+                ), detail
                 await served.delete(mcp, path)
                 backups = await mcp.call_tool_success(
                     "ha_manage_backup",
@@ -1212,7 +1209,7 @@ class TestBlueprintManagement:
                     if b.get("entity_id") == path
                     and b.get("domain") == "blueprint_automation"
                 ]
-                if faithful_copy_available:
+                if installed_copy:
                     assert matching, f"no pre-delete snapshot for {path}: {data}"
                 else:
                     assert not matching, (

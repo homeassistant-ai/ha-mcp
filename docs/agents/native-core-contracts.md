@@ -283,15 +283,12 @@ passes Core's error through instead of validating first.
 A config entry's `options` are read through the component's `config_entries`
 command, which returns Core's entry row with the stored mapping. Core's REST
 and WebSocket entry reads carry no `options` and Core has no read API for
-them, so without the component `ha_get_integration` returns an entry that has
-an options flow without `options` and says so in `warnings`.
-`ha_get_integration` opens an entry's options flow only when the caller asks
-for its form (`include_flow="options"`), as the frontend opens it only when the user
-chooses Configure: the flow's first step is the integration's own code and may
-act (#2987). Only that form marks which fields are passwords, so under
-`redact_secrets` a read that does not ask for it withholds every option value
-of an entry that has an options flow. That is an HA-MCP policy, not a Core
-rule. On an installation without the component, `ha_search` reads a flow
+them, so without the component `ha_get_integration` returns entries without
+`options` and, where options were asked for, says so in `warnings`. It opens no
+flow: an options flow's first step is the integration's own code and may act
+(#2987), so `ha_set_integration` opens the form, as the frontend does when the
+user chooses Configure.
+On an installation without the component, `ha_search` reads a flow
 helper's config through its options flow only for Home Assistant's own helper
 flows, the `core.helper` domains of `integration/descriptions`; a custom helper
 integration's entry is matched on its title, its config is withheld as

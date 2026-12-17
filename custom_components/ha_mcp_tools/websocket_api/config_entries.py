@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import HANDLERS, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import json_bytes
 
@@ -28,8 +28,9 @@ def _do_config_entries(
     """Return config entries as Core's ``config_entries/get`` rows, extended.
 
     Each row is Core's ``ConfigEntry.as_json_fragment`` plus ``unique_id``,
-    ``options`` and ``subentries`` (see :func:`_config_entry_row`). Filtered by
-    ``domain`` and by the ids Core's own ``type_filter`` match kept
+    ``options`` and ``subentries``, and ``config_flow_loaded: false`` on a row
+    whose config flow Core has not loaded (see :func:`_config_entry_row`).
+    Filtered by ``domain`` and by the ids Core's own ``type_filter`` match kept
     (``type_matched_ids``, from :func:`_config_entries_prep`) when given, or the
     single entry by ``entry_id`` (``hass.config_entries.async_get_entry``).
     With ``first_enabled``, keep only the first entry Core lists as enabled and
@@ -163,7 +164,15 @@ def _config_entry_row(
     reaches the caller unchanged; a ``supports_*`` property that raises fails
     Core's own ``config_entries/get`` the same way. Core withholds ``unique_id``
     from every config-entry endpoint.
+
+    ``config_flow_loaded: false`` marks an entry whose integration's config flow
+    Core has not loaded: Core's ``supports_options``, ``supports_reconfigure``
+    and ``supported_subentry_types`` ask that flow and are ``false`` or empty
+    until then. It is not loaded here, since Core skips the integration's
+    dependencies when it later starts a flow that is already loaded.
     """
+    # Core keeps a row it built before the integration's config flow was loaded.
+    entry.clear_state_cache()
     # An ``orjson.Fragment`` exposes no bytes; serializing it yields them.
     row: dict[str, Any] = json.loads(json_bytes(entry.as_json_fragment))
     raw_options = getattr(entry, "options", None)
@@ -173,6 +182,8 @@ def _config_entry_row(
     row["subentries"] = _config_subentries(
         entry, secret_values if include_subentry_data else None
     )
+    if row["domain"] not in HANDLERS:
+        row["config_flow_loaded"] = False
     return row
 
 

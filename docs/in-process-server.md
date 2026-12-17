@@ -285,7 +285,7 @@ this before it became optional keep it on.
 **Pre-release** switch of the HA-MCP repository (on its Marketplace device,
 where the entity starts disabled). Turn the switch off to receive the next stable release.
 
-A branch or pull request has no release. To try one, use the [dev environment](dev-ha-env.md), which builds it from source and loads later commits from a snapshot branch.
+A branch or pull request has no release. The [dev environment](dev-ha-env.md) builds it from source and follows a switch ref for later commits. Use a snapshot branch to test a Marketplace install or update.
 
 ### Upgrading from component 2.x
 

@@ -145,6 +145,9 @@ the info handshake carries no capability entry:
   user, with full ids and the texts Core's formatter does not present (submit
   label, menu option descriptions, select option and object field labels).
   See ``flow_step.py``.
+* ``ha_mcp_tools/integration_search`` — Core's own search of the integrations
+  and helpers that can be set up (``config__search_integrations``), its
+  arguments and answer passed through. See ``core_tool.py``.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,
@@ -268,11 +271,15 @@ the info handshake carries no capability entry:
 * ``ha_mcp_tools/config_entries`` — config entries as Core's
   ``config_entries/get`` rows (``ConfigEntry.as_json_fragment``) plus
   ``unique_id``, ``options`` and ``subentries``, filtered by ``domain`` and
-  ``type_filter`` (Core's own integration-type match) or fetched by ``entry_id``. ``entry.data`` (integration credentials) is
-  NEVER read; ``options`` is passed through a resolved-``!secret`` scrub (an
-  options leaf equal to a ``secrets.yaml`` value becomes ``"**redacted**"``,
-  loaded off the loop by :func:`_config_entries_prep`) — data minimization
-  parity with the flow-helper indexing.
+  ``type_filter`` (Core's own integration-type match) or fetched by ``entry_id``.
+  A row whose config flow Core has not loaded carries
+  ``config_flow_loaded: false``: its ``supports_options``,
+  ``supports_reconfigure`` and ``supported_subentry_types`` are no answer then.
+  ``entry.data`` (integration credentials) is NEVER read; ``options`` is
+  passed through a resolved-``!secret`` scrub (an options leaf equal to a
+  ``secrets.yaml`` value becomes ``"**redacted**"``, loaded off the loop by
+  :func:`_config_entries_prep`) — data minimization parity with the
+  flow-helper indexing.
 * ``ha_mcp_tools/registry_lookup`` — entity-registry rows
   (``RegistryEntry.as_partial_dict``, the ``config/entity_registry/list`` shape,
   disabled entities included) for either a set of ``entity_ids`` (missing ids in
@@ -386,6 +393,7 @@ from .. import (
     core_contract,
     core_log_records,
     core_log_window,
+    core_tool,
     dashboard_cards_ws,
     energy_suggestions,
     entity_restore,
@@ -583,6 +591,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *update_entities.command_specs(vol),
         *flow_outline.command_specs(vol),
         *flow_step.command_specs(vol),
+        *core_tool.command_specs(vol),
         *scene_editor.command_specs(vol),
         *config_keys.command_specs(vol),
         *energy_suggestions.command_specs(vol),

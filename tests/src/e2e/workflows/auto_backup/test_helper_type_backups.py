@@ -19,7 +19,7 @@ import pytest
 from ha_mcp._vendor.fastmcp import Client
 
 from ...utilities.assertions import MCPAssertions, assert_mcp_success, safe_call_tool
-from ...utilities.forecast_solar import create_forecast_solar_entry
+from ...utilities.forecast_solar import forecast_solar_entry
 from ...utilities.topology import component_surface_available
 from .test_capture_and_restore import (
     _HA_PROPAGATION_SETTLE_SECONDS,
@@ -250,6 +250,10 @@ async def test_person_edit_is_backed_up_and_restored(mcp_client: Client) -> None
             )
 
 
+_PLANE = {"declination": 30, "azimuth": 180, "modules_power": 1000}
+_PLANE_TITLE = "30° / 180° / 1000W"
+
+
 async def _plane_titles(mcp: MCPAssertions, entry_id: str) -> dict[str, str]:
     listed = await mcp.call_tool_success(
         "ha_get_integration", {"entry_id": entry_id, "include_subentries": True}
@@ -284,19 +288,21 @@ async def _subentry_backup(
 async def solar_plane(
     mcp_client: Client, ha_client: Any
 ) -> AsyncIterator[tuple[str, str]]:
-    """A Forecast.Solar entry with one plane subentry."""
-    done = await create_forecast_solar_entry(ha_client)
-    entry_id = done["result"]["entry_id"]
-    try:
+    """A Forecast.Solar entry and its plane subentry with fixed angles.
+
+    The entry's first plane stays: it keeps the setup off the Forecast.Solar API.
+    """
+    async with forecast_solar_entry(ha_client, more_planes=True) as entry_id:
+        step = await ha_client.start_config_subentry_flow(entry_id, "plane")
+        for answers in ({}, _PLANE):
+            step = await ha_client.submit_config_subentry_flow_step(
+                step["flow_id"], answers
+            )
+        assert step.get("type") == "create_entry", step
         async with MCPAssertions(mcp_client) as mcp:
-            (subentry_id,) = await _plane_titles(mcp, entry_id)
+            titles = await _plane_titles(mcp, entry_id)
+        (subentry_id,) = [sid for sid, t in titles.items() if t == _PLANE_TITLE]
         yield entry_id, subentry_id
-    finally:
-        await safe_call_tool(
-            mcp_client,
-            "ha_remove_helpers_integrations",
-            {"target": entry_id, "confirm": True},
-        )
 
 
 @pytest.mark.component_topology
@@ -358,7 +364,10 @@ async def test_deleted_subentry_is_backed_up_and_created_again(
             {"scope": "edits", "action": "restore", "backup_name": backup_name},
         )
         new_id = restored["data"]["result"]["subentry_id"]
-        assert (await _plane_titles(mcp, entry_id)) == {new_id: "30° / 180° / 1000W"}
+        titles = await _plane_titles(mcp, entry_id)
+        assert subentry_id not in titles
+        assert titles[new_id] == _PLANE_TITLE
+        assert len(titles) == 2, titles
 
 
 @pytest.mark.cleanup
