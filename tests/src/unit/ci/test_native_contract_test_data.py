@@ -122,6 +122,24 @@ def test_a_helper_imported_inside_the_test_is_checked_too(
     assert "new core-test-data " in _check(repo, base, capsys)
 
 
+def test_an_import_inside_a_nested_function_stays_there(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A nested function's import does not rebind the name in the test."""
+    other = "src/ha_mcp/tools/other_under_test.py"
+    files = {TOOL: CODES, other: "def handle(code):\n    return code\n"}
+    base = _base(repo, {**files, UNIT_TEST: HEAD})
+    test = (
+        "def test_x():\n"
+        "    def unused():\n"
+        "        from ha_mcp.tools.other_under_test import handle\n"
+        f"    handle({NOT_FOUND!r})\n"
+    )
+    _write(repo, {UNIT_TEST: HEAD + test})
+
+    assert _check(repo, base, capsys) == ""
+
+
 def test_a_slot_is_read_from_the_function_the_test_imports(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

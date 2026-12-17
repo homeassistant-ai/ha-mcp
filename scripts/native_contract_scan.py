@@ -757,6 +757,24 @@ def _definitions(
             yield from _definitions(nested, owner)
 
 
+def _scope(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> tuple[list[ast.AST], list[ast.stmt]]:
+    """The nodes of a function's own scope, and the functions and classes
+    defined in it, whose bodies are scopes of their own."""
+    own: list[ast.AST] = []
+    nested: list[ast.stmt] = []
+    todo = list(ast.iter_child_nodes(node))
+    while todo:
+        child = todo.pop()
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            nested.append(child)
+        else:
+            own.append(child)
+            todo.extend(ast.iter_child_nodes(child))
+    return own, nested
+
+
 class _TestDataScanner(ast.NodeVisitor):
     """core-test-data: Core codes a unit test types by hand for HA-MCP's code.
 
@@ -782,6 +800,7 @@ class _TestDataScanner(ast.NodeVisitor):
         self.imported: dict[str, tuple[str, str | None]] = {}
         self.stack: list[str] = []
         self.reported: set[int] = set()
+        self.rows: dict[str, list[ast.expr]] = {}
         self.findings: list[Finding] = []
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
@@ -810,17 +829,23 @@ class _TestDataScanner(ast.NodeVisitor):
         self.stack.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        """Check the calls of one function scope: its own imports count, a
+        nested function's do not; a nested function sees the enclosing
+        ``parametrize`` rows it closes over."""
         self.stack.append(node.name)
-        module_imports = dict(self.imported)
-        for statement in ast.walk(node):
+        outer_imports, outer_rows = dict(self.imported), self.rows
+        self.rows = {**outer_rows, **_parametrized(node)}
+        own, nested = _scope(node)
+        for statement in own:
             if isinstance(statement, (ast.Import, ast.ImportFrom)):
                 self.visit(statement)
-        rows = _parametrized(node)
-        for call in ast.walk(node):
+        for call in own:
             if isinstance(call, ast.Call) and _call_root(call.func) in self.imported:
-                for literal in self._call_codes(call, rows, frozenset()):
+                for literal in self._call_codes(call, self.rows, frozenset()):
                     self._add(literal, ast.unparse(call.func))
-        self.imported = module_imports
+        for definition in nested:
+            self.visit(definition)
+        self.imported, self.rows = outer_imports, outer_rows
         self.stack.pop()
 
     visit_AsyncFunctionDef = visit_FunctionDef
