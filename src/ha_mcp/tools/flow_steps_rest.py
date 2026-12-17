@@ -16,8 +16,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any, NoReturn
 
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
-    _NO_ANSWER_ERRORS,
     _RETRYABLE_GATEWAY_STATUS,
     HomeAssistantAPIError,
 )
@@ -157,7 +157,7 @@ class RestFlowRoute:
             if err.status_code in (400, 404, 422):
                 _raise_refusal(err, flow_id)
             raise
-        except (TimeoutError, *_NO_ANSWER_ERRORS) as lost:
+        except (TimeoutError, *NO_ANSWER_ERRORS) as lost:
             if auth_caused(lost):
                 raise
             raise_no_answer(lost, flow_id=flow_id, submitted=submitted)
