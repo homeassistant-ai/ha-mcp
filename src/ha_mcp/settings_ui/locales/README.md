@@ -68,12 +68,14 @@ as `{}`. The smallest settings catalog CI accepts has:
   access only) use the words Home Assistant shows in that language, not your own
   translation. The `hass_frontend` package has them under `static/translations/`,
   in the files that start with the language code. Where Home Assistant shows
-  English, write English.
+  English, write English. A name you cannot find there stays English too.
 - **Do not translate** what a reader types, copies or finds on disk: tool names,
   option keys, file paths, URLs, `<code>` contents, product names, and the entry
   titles `HA-MCP Server` and `HA-MCP File & YAML Tools`.
 - **Keep the strength of a statement.** “Never”, “only”, “must”, “by default”
-  and every warning are security information. Keep numbers, in Western digits.
+  and every warning are security information. Keep numbers, in Western digits,
+  and the percent sign after the number (`90%` or `90 %`); only Turkish may put
+  it first.
 - **Right to left:** set `meta.dir` to `rtl`; the page mirrors itself. An arrow
   in a menu path points in reading direction (`←`). Between two `{placeholders}`
   it stays `→`, because entity IDs always read left to right. Put a path that
