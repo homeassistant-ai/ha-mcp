@@ -864,6 +864,38 @@ def test_a_method_of_the_same_name_names_no_slot_of_the_function(
     assert "new core-test-data " in _check(repo, base, capsys)
 
 
+def test_calling_a_returned_object_reads_its_call_method(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``Formatter()(...)`` fills ``__call__``'s parameters, not the
+    constructor's; ``Formatter(...)`` fills the constructor's."""
+    formatter = (
+        "class Formatter:\n"
+        "    def __init__(self, code=None):\n        pass\n\n"
+        "    def __call__(self, message):\n        return message\n"
+    )
+    head = "from ha_mcp.tools.tool_under_test import Formatter\n\n"
+    base = _base(repo, {TOOL: formatter, UNIT_TEST: head})
+    _write(repo, {UNIT_TEST: head + f"def test_x():\n    Formatter()({NOT_FOUND!r})\n"})
+    assert _check(repo, base, capsys) == ""
+
+    _write(repo, {UNIT_TEST: head + f"def test_x():\n    Formatter({NOT_FOUND!r})\n"})
+    assert "new core-test-data " in _check(repo, base, capsys)
+
+
+def test_a_function_defined_in_a_block_names_its_slot(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A definition under ``if`` or ``try`` is HA-MCP's function all the same."""
+    guarded = "try:\n    pass\nexcept ImportError:\n    pass\nif True:\n"
+    guarded += "    def code_of(code):\n        return code\n"
+    head = "from ha_mcp.tools.tool_under_test import code_of\n\n"
+    base = _base(repo, {TOOL: guarded, UNIT_TEST: head})
+    _write(repo, {UNIT_TEST: head + f"def test_x():\n    code_of({NOT_FOUND!r})\n"})
+
+    assert "new core-test-data " in _check(repo, base, capsys)
+
+
 def test_a_call_through_the_full_module_path_finds_its_function(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

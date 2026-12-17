@@ -633,7 +633,8 @@ def _has_text(node: ast.AST) -> bool:
 
 def _call_chain(func: ast.expr) -> list[str]:
     """The names a call goes through: ``['m', 'f']`` for ``m.f()``,
-    ``['Class', 'method']`` for ``Class(...).method()``; empty when it starts
+    ``['Class', 'method']`` for ``Class(...).method()``,
+    ``['Class', '__call__']`` for ``Class(...)(...)``; empty when it starts
     from anything else."""
     parts: list[str] = []
     while not isinstance(func, ast.Name):
@@ -641,6 +642,9 @@ def _call_chain(func: ast.expr) -> list[str]:
             parts.insert(0, func.attr)
             func = func.value
         elif isinstance(func, ast.Call):
+            if not parts:
+                # The object a call returned is called itself.
+                parts.insert(0, "__call__")
             func = func.func
         else:
             return []
@@ -729,7 +733,8 @@ def _definitions(
     body: list[ast.stmt], owner: str = ""
 ) -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
     """Each function under its owner (``f``, ``Class.method``) and each class
-    under its name, with its ``__init__``."""
+    under its name, with its ``__init__``; a definition under ``if``, ``try``
+    or another block keeps the owner around the block."""
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield f"{owner}{node.name}", node
@@ -739,6 +744,14 @@ def _definitions(
                 yield name, method
                 if name == f"{qualname}.__init__":
                     yield qualname, method
+        else:
+            nested: list[ast.stmt] = []
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.stmt):
+                    nested.append(child)
+                elif isinstance(child, (ast.ExceptHandler, ast.match_case)):
+                    nested.extend(child.body)
+            yield from _definitions(nested, owner)
 
 
 class _TestDataScanner(ast.NodeVisitor):
