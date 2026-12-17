@@ -578,6 +578,7 @@ class TestErrorHandling:
             f"{invalid_action_data.get('successful_commands')} succeeded"
         )
 
+    @pytest.mark.component_topology
     async def test_bulk_operation_error_scenarios(self, mcp_client):
         """
         Test: Bulk operation error scenarios
@@ -675,8 +676,7 @@ class TestErrorHandling:
                 f"{len(operation_ids)} operation ids"
             )
 
-            # REST route only: dispatched operations get polling handles;
-            # the assert above pins that count.
+            # REST route only: dispatched operations get polling handles.
             if operation_ids:
                 await self._assert_dispatched_status_contract(mcp_client, operation_ids)
 

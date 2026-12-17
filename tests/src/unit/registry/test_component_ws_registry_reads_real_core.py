@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import nullcontext
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryState, OptionsFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
@@ -25,7 +26,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.json import json_bytes, json_dumps
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, mock_config_flow
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools.websocket_api.constants import (
@@ -39,6 +40,7 @@ from custom_components.ha_mcp_tools.websocket_api.constants import (
 from .._component_core import ws_call, ws_result
 from .._core_setup import write_secrets
 from .._executor_spy import executor_jobs, jobs_from
+from .._mock_flow_integration import options_only_config_flow
 
 _SECRET = "s3cr3toptionvalue"
 _COMPONENT_LOGGER = "custom_components.ha_mcp_tools.websocket_api"
@@ -83,15 +85,24 @@ async def _entries(ws: MockHAClientWebSocket, **params: Any) -> Any:
 
 
 # --- config_entries ---------------------------------------------------------
-async def test_a_config_entry_row_is_cores_row_plus_three_fields(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+@pytest.mark.parametrize(
+    "loaded", [True, False], ids=["flow_loaded", "flow_not_loaded"]
+)
+async def test_a_config_entry_row_is_cores_row_plus_its_own_fields(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, loaded: bool
 ) -> None:
     """Every field Core's ``config_entries/get`` sends, unchanged, plus the
-    ``unique_id`` Core withholds, ``options`` and the subentry identities."""
-    entry = _mosquitto(hass)
+    ``unique_id`` Core withholds, ``options`` and the subentry identities, and
+    ``config_flow_loaded: false`` while Core has not loaded the config flow
+    that its ``supports_options``, ``supports_reconfigure`` and
+    ``supported_subentry_types`` ask."""
+    entry = _mosquitto(hass, domain="made_up")
 
-    (row,) = await _entries(component_ws, domain="mqtt")
+    flow = mock_config_flow("made_up", options_only_config_flow(OptionsFlow))
+    with flow if loaded else nullcontext():
+        (row,) = await _entries(component_ws, domain="made_up")
 
+    assert row["supports_options"] is loaded
     assert row == {
         **json.loads(json_bytes(entry.as_json_fragment)),
         "unique_id": "mqtt-unique-1",
@@ -104,6 +115,7 @@ async def test_a_config_entry_row_is_cores_row_plus_three_fields(
                 "unique_id": "u1",
             }
         ],
+        **({} if loaded else {"config_flow_loaded": False}),
     }
 
 

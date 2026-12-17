@@ -3,8 +3,10 @@
 Core never sets an ignored entry up, so its flows can raise (#2927), while
 Core's ``supports_options`` and ``supports_reconfigure`` ask only the domain's
 flow handler, never ``source``. The frontend lists ignored entries apart, with
-only a stop-ignoring action. The reads report neither the options nor the
-reconfigure flow, and the writes refuse to start either.
+only a stop-ignoring action. ``ha_get_integration`` returns Core's row as it is;
+``ha_search`` opens no options flow of an ignored entry. Core's own flow tools
+refuse to start either flow; its REST endpoints do not, so the writes that use
+those refuse it here.
 """
 
 from typing import Any
@@ -28,7 +30,7 @@ def refuse_ignored_entry(entry: dict[str, Any], *, action: str, entry_id: str) -
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             f"Cannot {action} config entry '{entry_id}': it is ignored, so "
-            "Home Assistant never set it up and starts no flow for it.",
+            "Home Assistant never set it up, and ha-mcp starts no flow for it.",
             suggestions=[
                 (
                     "Stop ignoring it in the Home Assistant UI (Settings > Devices "

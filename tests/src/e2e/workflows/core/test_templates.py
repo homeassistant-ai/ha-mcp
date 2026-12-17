@@ -14,6 +14,7 @@ from ...utilities.assertions import (
     assert_mcp_success,
     parse_mcp_result,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -559,19 +560,6 @@ class TestEvalTrigger:
         assert data["variables"]["trigger"]["platform"] == "time_pattern"
 
 
-async def _component_diagnoses(ha_client) -> bool:
-    """Whether this lane's ha_mcp_tools component can name a template line.
-
-    The component is absent on the no-component lanes and present, with the
-    same WebSocket surface, on every other one, including the embedded
-    server-entry-only lane.
-    """
-    info = await ha_client.send_websocket_message({"type": "ha_mcp_tools/info"})
-    if info.get("success") is not True:
-        return False
-    return "template_diagnose" in info["result"]["capabilities"]
-
-
 @pytest.mark.asyncio
 @pytest.mark.core
 class TestEvalTemplateErrorLocation:
@@ -584,45 +572,47 @@ class TestEvalTemplateErrorLocation:
                 "ha_eval_template", args, expected_error=expected_error
             )
 
-    async def test_runtime_error_line(self, mcp_client, ha_client):
+    @pytest.mark.component_topology
+    async def test_runtime_error_line(self, mcp_client):
         template = "line one\n{% set d = {'a': 1} %}\n{{ d.split('-') }}\nline four"
         data = await self._failure(
             mcp_client, {"template": template}, "has no attribute 'split'"
         )
-        if await _component_diagnoses(ha_client):
+        if component_surface_available():
             assert data.get("line") == 3, data
             assert data.get("source_line") == "{{ d.split('-') }}", data
         else:
             assert "line" not in data, data
 
-    async def test_leading_blank_lines_keep_the_callers_numbering(
-        self, mcp_client, ha_client
-    ):
+    @pytest.mark.component_topology
+    async def test_leading_blank_lines_keep_the_callers_numbering(self, mcp_client):
         """Core strips the template; the line still points at the caller's text."""
         template = "\n\nline three\n{{ 1/0 }}\n"
         data = await self._failure(
             mcp_client, {"template": template}, "division by zero"
         )
-        if await _component_diagnoses(ha_client):
+        if component_surface_available():
             assert data.get("line") == 4, data
             assert data.get("source_line") == "{{ 1/0 }}", data
         else:
             assert "line" not in data, data
 
-    async def test_syntax_error_line(self, mcp_client, ha_client):
+    @pytest.mark.component_topology
+    async def test_syntax_error_line(self, mcp_client):
         data = await self._failure(
             mcp_client,
             {"template": "line one\n{% set x = 1 %}\n{% if x == %}\nline four"},
             "TemplateSyntaxError",
         )
-        if await _component_diagnoses(ha_client):
+        if component_surface_available():
             assert data.get("line") == 3, data
         else:
             assert "line" not in data, data
 
-    async def test_report_errors_false(self, mcp_client, ha_client):
+    @pytest.mark.component_topology
+    async def test_report_errors_false(self, mcp_client):
         """HA only logs this failure; the component render recovers it."""
-        if await _component_diagnoses(ha_client):
+        if component_surface_available():
             data = await self._failure(
                 mcp_client,
                 {"template": "{{ 1/0 }}", "report_errors": False},

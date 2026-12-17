@@ -4,13 +4,8 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
-from ..redaction import redaction_enabled
 from .component_config_entries import SCRUB_DEGRADED_WARNING, fetch_config_entries
-from .integration_schema import (
-    entry_count,
-    options_withheld_warning,
-    withhold_component_options,
-)
+from .integration_schema import redact_component_options
 
 
 class RadioEntries(NamedTuple):
@@ -27,7 +22,8 @@ async def radio_entries(
     """Read the domain's entries through the component.
 
     Return None when no component answers, so the caller takes its own read.
-    With redact_secrets on, option values are withheld in the returned rows.
+    With redact_secrets on, the options go through
+    :func:`redact_component_options`.
     """
     read = await fetch_config_entries(
         client, domain=domain, first_enabled=first_enabled
@@ -38,8 +34,5 @@ async def radio_entries(
     warnings = []
     if read.secret_scrub_degraded and read.rows:
         warnings.append(SCRUB_DEGRADED_WARNING)
-    if redaction_enabled():
-        withheld = sum(withhold_component_options(row) for row in read.rows)
-        if withheld:
-            warnings.append(options_withheld_warning(entry_count(withheld)))
+    warnings += await redact_component_options(client, read.rows)
     return RadioEntries(read.rows, warnings, read.loaded)

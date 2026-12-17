@@ -1,11 +1,10 @@
 """Routing of ``ha_get_integration`` over the ``ha_mcp_tools`` component.
 
 When the component advertises ``config_entries``, one frame serves an entry's
-identity, options and subentries: no REST read and no options flow. Every miss
-of the component falls back to Core's REST list or single-entry read; a socket
-that cannot be opened falls back too, since those reads do not use it. A read
-never opens an options flow unless ``include_flow="options"`` asks for it
-(#2987), and never one of an ignored entry (#2927).
+identity and options: no REST read and no options flow. Every miss of the
+component falls back to Core's REST list or single-entry read; a socket that
+cannot be opened falls back too, since those reads do not use it. A read never
+opens an options flow (#2987).
 
 The server's own client runs on a real ``hass``. The entries are
 ``MockConfigEntry`` rows of mock integrations whose config and options flows are
@@ -24,9 +23,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import voluptuous as vol
+from homeassistant import loader
 from homeassistant.config_entries import (
+    HANDLERS,
     SOURCE_IGNORE,
+    SOURCE_USER,
     ConfigEntry,
+    ConfigEntryDisabler,
     ConfigFlow,
     ConfigFlowResult,
     ConfigSubentryDataWithId,
@@ -60,12 +63,11 @@ from ha_mcp.tools.component_config_entries import (
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._client_spies import sent_commands
-from .._mock_flow_integration import answer_translations, loaded
+from .._mock_flow_integration import answer_translations
 from .._routing_core import held_command, invalidations, pooled_socket, sent_frames
 from .._tool_errors import error_of, rejected_call_body
 
 OPTIONS = "flow_opts"  # an options flow that shows the stored options
-STALE = "flow_stale"  # an options flow whose form suggests discovery=False
 PLAIN = "flow_plain"  # no options flow
 SERVICE = "flow_service"  # a "service" integration without an options flow
 _ENTRY_LIST = ("GET", "/config/config_entries/entry")
@@ -93,18 +95,6 @@ class _StoredOptions(OptionsFlow):
         )
 
 
-class _StaleOptions(OptionsFlow):
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        return self.async_show_form(
-            step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Optional("discovery"): bool}), {"discovery": False}
-            ),
-        )
-
-
 class _OptionsFlow(ConfigFlow):
     VERSION = 1
 
@@ -112,15 +102,6 @@ class _OptionsFlow(ConfigFlow):
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         return _StoredOptions()
-
-
-class _StaleFlow(ConfigFlow):
-    VERSION = 1
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return _StaleOptions()
 
 
 class _PlainFlow(ConfigFlow):
@@ -132,7 +113,6 @@ class Spies(NamedTuple):
     single: AsyncMock
     start_flow: AsyncMock
     abort_flow: MagicMock
-    subentries: AsyncMock
 
     def rest_lists(self) -> list[dict[str, Any] | None]:
         """The ``params`` of every REST entry-list read the tool made (the
@@ -153,7 +133,6 @@ def integrations(
     monkeypatch.chdir(tmp_path)
     for domain, integration_type in (
         (OPTIONS, "hub"),
-        (STALE, "hub"),
         (PLAIN, "hub"),
         (SERVICE, "service"),
     ):
@@ -168,7 +147,6 @@ def integrations(
         mock_platform(hass, f"{domain}.config_flow", None)
     with (
         mock_config_flow(OPTIONS, _OptionsFlow),
-        mock_config_flow(STALE, _StaleFlow),
         mock_config_flow(PLAIN, _PlainFlow),
         mock_config_flow(SERVICE, _PlainFlow),
     ):
@@ -220,13 +198,8 @@ def _spies(client: HomeAssistantClient, hass: HomeAssistant) -> Iterator[Spies]:
         patch.object(
             options, "async_abort", MagicMock(wraps=options.async_abort)
         ) as abort_flow,
-        patch.object(
-            client,
-            "list_config_subentries",
-            AsyncMock(wraps=client.list_config_subentries),
-        ) as subentries,
     ):
-        yield Spies(rest, single, start_flow, abort_flow, subentries)
+        yield Spies(rest, single, start_flow, abort_flow)
 
 
 async def _get(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
@@ -267,52 +240,6 @@ async def test_one_entry_is_one_component_frame_and_opens_no_options_flow(
     assert sent_frames(sent, WS_CONFIG_ENTRIES) == [{"entry_id": entry.entry_id}]
 
 
-async def test_an_entrys_subentries_come_from_the_component_frame(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    entry = _entry(
-        hass,
-        subentries_data=[
-            ConfigSubentryDataWithId(
-                data={},
-                subentry_id="sub1",
-                subentry_type="device",
-                title="Sub One",
-                unique_id="u1",
-            )
-        ],
-    )
-
-    with _spies(client, hass) as spies:
-        resp = await _get(client, entry_id=entry.entry_id, include_subentries=True)
-
-    assert resp["subentry_count"] == 1
-    (sub,) = resp["subentries"]
-    assert (sub["subentry_id"], sub["subentry_type"], sub["title"]) == (
-        "sub1",
-        "device",
-        "Sub One",
-    )
-    spies.subentries.assert_not_awaited()
-    spies.start_flow.assert_not_awaited()
-
-
-async def test_an_options_preview_keeps_the_component_options(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    """The previewed form's suggested value must not replace the stored
-    options the component returned."""
-    entry = await loaded(hass, _entry(hass, domain=STALE))
-
-    with _spies(client, hass) as spies:
-        resp = await _get(client, entry_id=entry.entry_id, include_flow="options")
-
-    assert resp["entry"]["options"] == {"discovery": True}
-    (field,) = resp["flow_preview"]["fields"]
-    assert (field["name"], field["suggested_value"]) == ("discovery", False)
-    assert (spies.start_flow.await_count, spies.abort_flow.call_count) == (1, 1)
-
-
 async def test_an_entry_the_component_does_not_have_is_not_found(
     hass: HomeAssistant,
     client: HomeAssistantClient,
@@ -341,21 +268,17 @@ async def test_an_empty_entry_id_is_not_found_never_the_first_entry(
     spies.single.assert_not_awaited()
 
 
-async def test_without_the_component_an_entry_comes_from_core_and_its_form(
+async def test_without_the_component_an_entry_is_cores_own_row(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:
-    """include_flow="options" reads the options from the options form."""
-    entry = _entry(hass)
+    entry = _entry(hass, domain=PLAIN)
     socket = await pooled_socket(core_client)
 
-    with _spies(core_client, hass) as spies, sent_commands(socket) as sent:
-        resp = await _get(core_client, entry_id=entry.entry_id, include_flow="options")
+    with sent_commands(socket) as sent:
+        resp = await _get(core_client, entry_id=entry.entry_id)
 
-    assert resp["entry"]["entry_id"] == entry.entry_id
-    assert resp["entry"]["options"]["discovery"] is True
-    spies.single.assert_awaited()
-    # Only the note that Core's raw step lacks what the component adds.
-    assert all("ha_mcp_tools" in w for w in resp["warnings"])
+    row = await core_client.get_config_entry(entry.entry_id)
+    assert resp["entry"] == row
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 
@@ -541,8 +464,8 @@ async def test_a_blank_filter_is_rejected_before_any_read(
     param: str,
     component: bool,
 ) -> None:
-    """A blank domain is no filter to Core, so it would list and probe every
-    entry; a blank type matches no integration."""
+    """A blank domain is no filter to Core, so it would list every entry; a
+    blank type matches no integration."""
     if component:
         component_ws_api.async_register_commands(hass)
     _entry(hass)
@@ -625,85 +548,18 @@ async def test_the_integration_type_is_ignored_with_a_warning_for_one_entry(
     assert any("integration_type" in w for w in resp.get("warnings", []))
 
 
-# --- ignored entries (#2927) ---------------------------------------------------------
-# Core never sets up an ignored entry, so its options flow has nothing to read and
-# several integrations' flows raise. Core's supports_options asks only the flow
-# handler, never the source, so the tool keys on the source.
-
-
-def _ignored(hass: HomeAssistant) -> MockConfigEntry:
-    return _entry(hass, source=SOURCE_IGNORE, options={})
-
-
-async def test_an_ignored_entry_without_the_component_is_not_probed(
-    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
-) -> None:
-    entry = _ignored(hass)
-
-    with _spies(core_client, hass) as spies:
-        resp = await _get(core_client, entry_id=entry.entry_id)
-
-    spies.start_flow.assert_not_awaited()
-    assert resp["entry"]["supports_options"] is False
-    assert resp["entry"]["options"] == {}
-    assert "warnings" not in resp
-
-
-async def test_a_not_loaded_entry_that_is_not_ignored_keeps_its_options_preview(
-    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
-) -> None:
-    """The gate keys on the source, not the state: a not-loaded user entry's
-    options form is still read."""
-    entry = _entry(hass)
-    assert entry.state.value == "not_loaded"
-
-    with _spies(core_client, hass) as spies:
-        resp = await _get(core_client, entry_id=entry.entry_id, include_flow="options")
-
-    assert spies.start_flow.await_count == 1
-    assert resp["entry"]["supports_options"] is True
-
-
-async def test_ignored_entries_in_a_legacy_list_are_not_probed(
-    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
-) -> None:
-    _ignored(hass)
-    _ignored(hass)
-
-    with _spies(core_client, hass) as spies:
-        resp = await _get(core_client, include_options=True)
-
-    spies.start_flow.assert_not_awaited()
-    assert [e["supports_options"] for e in resp["entries"]] == [False, False]
-    assert [e["options"] for e in resp["entries"]] == [{}, {}]
-    assert "warnings" not in resp
-
-
-@pytest.mark.parametrize("component", [False, True], ids=["core", "component"])
-async def test_an_ignored_entrys_options_preview_is_refused_and_opens_no_flow(
-    hass: HomeAssistant, core: None, core_client: HomeAssistantClient, component: bool
-) -> None:
-    if component:
-        component_ws_api.async_register_commands(hass)
-    entry = _ignored(hass)
-
-    with _spies(core_client, hass) as spies, pytest.raises(ToolError) as exc:
-        await _get(core_client, entry_id=entry.entry_id, include_flow="options")
-
-    spies.start_flow.assert_not_awaited()
-    assert "ignored" in error_of(exc)["message"]
-
-
 # --- a read opens no options flow (#2987) --------------------------------------------
 # An options flow's first step is the integration's own code and may act: Sonoff
 # LAN logs in to its cloud there, which ends the session the integration runs on.
-# Only include_flow="options", which asks for the form, opens one.
+# An ignored entry was never set up, and several integrations' flows raise for it
+# (#2927).
 
 
+@pytest.mark.parametrize("source", [SOURCE_USER, SOURCE_IGNORE])
 async def test_reading_an_entry_without_the_component_opens_no_options_flow(
-    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
+    hass: HomeAssistant, core: None, core_client: HomeAssistantClient, source: str
 ) -> None:
-    entry = _entry(hass)
+    entry = _entry(hass, source=source)
 
     with _spies(core_client, hass) as spies:
         resp = await _get(core_client, entry_id=entry.entry_id)
@@ -713,19 +569,47 @@ async def test_reading_an_entry_without_the_component_opens_no_options_flow(
     assert "ha_mcp_tools" in resp["warnings"][0]
 
 
+@pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
+async def test_options_core_does_not_send_are_not_reported_as_empty(
+    hass: HomeAssistant, core: None, core_client: HomeAssistantClient, single: bool
+) -> None:
+    """An entry without an options flow can store options too (Core's webmin
+    keeps its whole config there), and Core's own reads leave them out."""
+    entry = _entry(hass, domain=PLAIN, options={"host": "1.2.3.4"})
+    call: dict[str, Any] = (
+        {"entry_id": entry.entry_id} if single else {"include_options": True}
+    )
+
+    resp = await _get(core_client, **call)
+
+    shown = resp["entry"] if single else resp["entries"][0]
+    assert shown["supports_options"] is False
+    assert "options" not in shown
+    assert any("ha_mcp_tools" in w for w in resp["warnings"])
+
+
 async def test_listing_options_without_the_component_opens_no_options_flow(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:
     _entry(hass)
-    _entry(hass)
+    _entry(hass, source=SOURCE_IGNORE)
 
     with _spies(core_client, hass) as spies:
         resp = await _get(core_client, domain=OPTIONS)
 
     spies.start_flow.assert_not_awaited()
     assert all("options" not in entry for entry in resp["entries"])
-    assert len(resp["warnings"]) == 1
-    assert "ha_mcp_tools" in resp["warnings"][0]
+    (warning,) = resp["warnings"]
+    assert "ha_mcp_tools" in warning
+    assert "2 entries" in warning
+
+
+async def test_a_list_that_asked_for_no_options_has_no_warning_about_them(
+    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
+) -> None:
+    _entry(hass)
+
+    assert "warnings" not in await _get(core_client)
 
 
 @pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
@@ -749,8 +633,8 @@ async def test_redact_secrets_withholds_options_without_opening_the_options_flow
 async def test_redact_secrets_leaves_the_options_of_an_entry_without_a_flow(
     hass: HomeAssistant, client: HomeAssistantClient, redact_on: None
 ) -> None:
-    """Only an options flow's form marks password fields, so an entry without
-    one has nothing to withhold; the warning counts the entries that had."""
+    """Nothing marks a password in an entry with neither an options flow nor
+    declared forms; the warning counts the entries with withheld values."""
     with_flow = _entry(hass, options={"api_key": "sk-LIVEFLOWSECRET"})
     plain = _entry(hass, domain=PLAIN, options={"discovery": True})
 
@@ -762,20 +646,68 @@ async def test_redact_secrets_leaves_the_options_of_an_entry_without_a_flow(
     assert "1 entry" in resp["warnings"][0]
 
 
-async def test_an_options_preview_under_redact_secrets_opens_the_flow_once(
-    hass: HomeAssistant, client: HomeAssistantClient, redact_on: None
+@pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
+async def test_redact_secrets_withholds_options_while_the_config_flow_is_not_loaded(
+    hass: HomeAssistant, client: HomeAssistantClient, redact_on: None, single: bool
 ) -> None:
-    """The flow's first step may act, so the form that is described is also
-    the one that names the password fields."""
-    entry = await loaded(
-        hass, _entry(hass, options={"api_key": "sk-LIVEFLOWSECRET", "host": "1.2.3.4"})
+    """Whether a form marks password fields is unknown then, so the options
+    are treated as if it did."""
+    entry = _entry(hass, domain="flow_removed", options={"api_key": "sk-LIVESECRET"})
+    call: dict[str, Any] = (
+        {"entry_id": entry.entry_id} if single else {"include_options": True}
     )
 
-    with _spies(client, hass) as spies:
-        resp = await _get(client, entry_id=entry.entry_id, include_flow="options")
+    resp = await _get(client, **call)
 
-    assert spies.start_flow.await_count == 1
-    assert resp["entry"]["options"] == {"api_key": REDACTED_SET, "host": "1.2.3.4"}
+    shown = resp["entry"] if single else resp["entries"][0]
+    assert shown["config_flow_loaded"] is False
+    assert shown["options"] == {"api_key": REDACTED_SET}
+    assert "sk-LIVESECRET" not in str(resp)
+
+
+async def test_redact_secrets_withholds_options_once_the_config_flow_is_loaded(
+    hass: HomeAssistant, client: HomeAssistantClient, redact_on: None
+) -> None:
+    """Core keeps the row it built before that, which says there is no
+    options flow; the options must not slip through on it."""
+    entry = _entry(hass, options={"api_key": "sk-LIVEFLOWSECRET"})
+    with patch.dict(HANDLERS):
+        del HANDLERS[OPTIONS]
+        before = await client.get_config_entry(entry.entry_id)
+    assert before["supports_options"] is False
+
+    resp = await _get(client, entry_id=entry.entry_id)
+
+    assert resp["entry"]["supports_options"] is True
+    assert "config_flow_loaded" not in resp["entry"]
+    assert resp["entry"]["options"] == {"api_key": REDACTED_SET}
+
+
+async def test_a_read_leaves_loading_the_config_flow_to_core(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    """Core sets an integration's dependencies up when it loads the config flow
+    to start it, and skips that once the flow is loaded into ``hass``."""
+    entry = _entry(
+        hass,
+        domain="generic_thermostat",
+        options={"heater": "switch.x"},
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+
+    # Another test in this process may have registered the flow already.
+    with patch.dict(HANDLERS):
+        HANDLERS.pop("generic_thermostat", None)
+        await _get(client, entry_id=entry.entry_id)
+        await _get(client, include_options=True)
+    assert not loader.is_component_module_loaded(hass, "generic_thermostat.config_flow")
+    assert "switch" not in hass.config.components
+
+    await hass.config_entries.flow.async_init(
+        "generic_thermostat", context={"source": SOURCE_USER}
+    )
+
+    assert "switch" in hass.config.components
 
 
 # --- a degraded secrets scrub is surfaced, not passed off as scrubbed ----------------

@@ -10,6 +10,7 @@ cap run on that dump.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from ipaddress import ip_address
 from typing import Any, NamedTuple
@@ -29,7 +30,11 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-from ha_mcp.client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantClient
+from ha_mcp.client.rest_client import (
+    NON_ADMIN_TOKEN_WARNING,
+    HomeAssistantClient,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.diagnostics_helpers import fetch_integration_diagnostics
 
 DOMAIN = "diagnosed"
@@ -98,8 +103,19 @@ async def _fetch(
     client: HomeAssistantClient, diagnosed: Diagnosed, **kwargs: Any
 ) -> dict[str, Any]:
     return await fetch_integration_diagnostics(
-        client, diagnosed.entry.entry_id, **kwargs
+        client, diagnosed.entry.entry_id, domain=DOMAIN, **kwargs
     )
+
+
+async def _assert_is_cores_refusal(
+    client: HomeAssistantClient, error: str, target: str, status: int
+) -> None:
+    """``error`` carries Core's status and text for the same download."""
+    answer = await client.guarded_request("GET", f"/diagnostics/config_entry/{target}")
+    assert answer.status_code == status
+    assert f"{status} - {answer.text.strip() or answer.reason_phrase}" in error
+    # Not the last-resort text for a failure nothing else named.
+    assert not error.startswith("Diagnostics fetch failed")
 
 
 class TestFetch:
@@ -153,7 +169,7 @@ class TestFetch:
         hass.states.async_set("light.a", "on")
 
         result = await fetch_integration_diagnostics(
-            core_client, entry_id or diagnosed.entry.entry_id, device_id
+            core_client, entry_id or diagnosed.entry.entry_id, device_id, domain=DOMAIN
         )
 
         assert "data" not in result
@@ -167,7 +183,9 @@ class TestFetch:
         with patch.object(
             core_client, "guarded_request", wraps=core_client.guarded_request
         ) as sent:
-            result = await fetch_integration_diagnostics(core_client, entry_id)
+            result = await fetch_integration_diagnostics(
+                core_client, entry_id, domain=DOMAIN
+            )
 
         assert result["config_entry_id"] == entry_id
         assert "config_entry_id is required" in result["error"]
@@ -176,49 +194,110 @@ class TestFetch:
 
 
 class TestRefusals:
-    async def test_unknown_entry_is_unavailable(
+    """``error`` is Core's own answer, its HTTP status included."""
+
+    async def test_unknown_entry_is_cores_404(
         self, core_client: HomeAssistantClient, diagnosed: Diagnosed
     ) -> None:
-        result = await fetch_integration_diagnostics(core_client, "missing_entry")
+        result = await fetch_integration_diagnostics(
+            core_client, "missing_entry", domain=DOMAIN
+        )
 
         assert result["config_entry_id"] == "missing_entry"
-        assert "Diagnostics not available" in result["error"]
-        assert "config entry" in result["error"]
-        assert "ha_get_integration" in result["error"]
+        await _assert_is_cores_refusal(
+            core_client, result["error"], "missing_entry", 404
+        )
+        assert "data" not in result
 
-    async def test_unknown_device_names_the_device(
+    async def test_unknown_device_is_cores_404(
         self, core_client: HomeAssistantClient, diagnosed: Diagnosed
     ) -> None:
+        entry_id = diagnosed.entry.entry_id
+
         result = await _fetch(core_client, diagnosed, device_id="dev_xyz")
 
-        assert "Diagnostics not available for this device" in result["error"]
+        await _assert_is_cores_refusal(
+            core_client, result["error"], f"{entry_id}/device/dev_xyz", 404
+        )
+        # The integration has device dumps, so it is the device Core lacks.
+        assert result["handlers"] == {"config_entry": True, "device": True}
 
-    async def test_banned_host_names_proxy_or_ip_ban(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    async def test_a_domain_without_diagnostics_is_named_beside_cores_404(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        diagnosed: Diagnosed,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """Core's http.ban answers a banned address with 403."""
+        """Core's 404 does not say that the integration has no diagnostics;
+        its ``diagnostics/get`` does. Neither is a fault worth a log line."""
+        entry = MockConfigEntry(domain="undiagnosed")
+        entry.add_to_hass(hass)
+
+        result = await fetch_integration_diagnostics(
+            core_client, entry.entry_id, domain="undiagnosed"
+        )
+
+        await _assert_is_cores_refusal(
+            core_client, result["error"], entry.entry_id, 404
+        )
+        assert result["error"].endswith(
+            "; diagnostics/get for undiagnosed: Domain not supported"
+        )
+        assert "handlers" not in result
+        assert not [
+            record
+            for record in caplog.records
+            if record.name.startswith("ha_mcp") and record.levelno >= logging.WARNING
+        ]
+
+    async def test_a_socket_lost_after_cores_404_is_named_beside_it(
+        self, core_client: HomeAssistantClient, diagnosed: Diagnosed
+    ) -> None:
+        with patch.object(
+            core_client,
+            "send_websocket_message",
+            side_effect=HomeAssistantConnectionError("socket down"),
+        ):
+            result = await fetch_integration_diagnostics(
+                core_client, "missing_entry", domain=DOMAIN
+            )
+
+        await _assert_is_cores_refusal(
+            core_client, result["error"], "missing_entry", 404
+        )
+        assert result["error"].endswith(f"; diagnostics/get for {DOMAIN}: socket down")
+
+    async def test_banned_host_is_cores_403(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Core's http.ban answers a banned address with 403, which says nothing
+        about the integration's diagnostics."""
         await hass.http.app[KEY_BAN_MANAGER].async_add_ban(ip_address("127.0.0.1"))
 
-        result = await fetch_integration_diagnostics(core_client, "entry_abc")
+        result = await fetch_integration_diagnostics(
+            core_client, "entry_abc", domain=DOMAIN
+        )
 
-        assert "HTTP 403" in result["error"]
-        assert "http.ban" in result["error"]
+        await _assert_is_cores_refusal(core_client, result["error"], "entry_abc", 403)
+        assert "diagnostics/get" not in result["error"]
+        assert "Diagnostics fetch failed" in caplog.text
 
     # Core closes the socket whose token it refused; the client's close reply
     # re-arms aiohttp's heartbeat timer on that closed server socket, which
     # nothing cancels (as in test_dashboard_write_not_sent.py).
     @pytest.mark.parametrize("expected_lingering_timers", [True])
-    async def test_rejected_token_names_token_validity(
+    async def test_rejected_token_is_the_clients_authentication_error(
         self, invalid_token_client: HomeAssistantClient, diagnosed: Diagnosed
     ) -> None:
-        """Core answers 401 for an invalid token, and for a non-admin one past
-        an inconclusive admin probe (``@require_admin``)."""
         result = await _fetch(invalid_token_client, diagnosed)
 
-        assert "HTTP 401" in result["error"]
-        assert "invalid or expired" in result["error"]
-        assert "non-admin" in result["error"]
-        assert "long-lived access token" in result["error"]
+        assert "401" in result["error"]
+        assert "the token is invalid" in result["error"]
+        assert not result["error"].startswith("Diagnostics fetch failed")
 
     async def test_non_admin_token_names_the_unsupported_token(
         self,
@@ -250,14 +329,15 @@ class TestRefusals:
             await hass.async_block_till_done()
 
         assert "timed out after 0.5s" in result["error"]
-        assert "ZHA" in result["error"]
 
     async def test_refused_connection_is_not_a_timeout(
         self, unreachable_client: HomeAssistantClient
     ) -> None:
-        result = await fetch_integration_diagnostics(unreachable_client, "entry_abc")
+        result = await fetch_integration_diagnostics(
+            unreachable_client, "entry_abc", domain=DOMAIN
+        )
 
-        assert "connection failed" in result["error"]
+        assert "Failed to connect" in result["error"]
         assert "timed out" not in result["error"]
 
     async def test_server_error_names_the_status(
@@ -268,7 +348,9 @@ class TestRefusals:
 
         result = await _fetch(core_client, diagnosed)
 
-        assert "HTTP 500" in result["error"]
+        await _assert_is_cores_refusal(
+            core_client, result["error"], diagnosed.entry.entry_id, 500
+        )
 
 
 class TestFieldsAndCap:
@@ -310,7 +392,10 @@ class TestFieldsAndCap:
         self, core_client: HomeAssistantClient, diagnosed: Diagnosed
     ) -> None:
         result = await fetch_integration_diagnostics(
-            core_client, "missing_entry", fields=["home_assistant", "issues"]
+            core_client,
+            "missing_entry",
+            domain=DOMAIN,
+            fields=["home_assistant", "issues"],
         )
 
         assert "error" in result

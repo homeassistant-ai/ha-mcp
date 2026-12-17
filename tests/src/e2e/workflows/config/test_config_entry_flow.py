@@ -15,6 +15,7 @@ import logging
 import pytest
 
 from ...utilities.assertions import MCPAssertions, safe_call_tool
+from ...utilities.entry_options import stored_options
 from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
@@ -216,25 +217,9 @@ class TestConfigEntryFlow:
 
         try:
             async with MCPAssertions(mcp_client) as mcp:
-                if component:
-                    read = await mcp.call_tool_success(
-                        "ha_get_integration",
-                        {"entry_id": entry_id, "include_options": True},
-                    )
-                    stored = read["entry"]["options"]["polynomial_config"]
-                    assert stored["data_points"] == points, read
-                else:
-                    read = await mcp.call_tool_success(
-                        "ha_get_integration",
-                        {"entry_id": entry_id, "include_flow": "options"},
-                    )
-                    shown = _field(
-                        _field(
-                            read["flow_preview"]["data_schema"], "polynomial_config"
-                        )["schema"],
-                        "data_points",
-                    )
-                    assert shown["description"]["suggested_value"] == points, read
+                options = await stored_options(mcp, entry_id)
+            section = options.get("polynomial_config", options)
+            assert section["data_points"] == points, options
         finally:
             await safe_call_tool(
                 mcp_client,
@@ -371,11 +356,7 @@ class TestConfigEntryFlow:
                 assert len(skipped) == 1 and "unknown_command" in skipped[0]
 
             async with MCPAssertions(mcp_client) as mcp:
-                integration_data = await mcp.call_tool_success(
-                    "ha_get_integration",
-                    {"entry_id": entry_id, "include_flow": "options"},
-                )
-            options = (integration_data.get("entry") or {}).get("options") or {}
+                options = await stored_options(mcp, entry_id)
             # Stored options keep the section nested; the options-form read
             # (no custom component) lists its fields at the top level.
             section = options.get("additional_options", options)
@@ -457,6 +438,7 @@ class TestConfigEntryFlow:
                 {"target": entry_id, "confirm": True},
             )
 
+    @pytest.mark.component_topology
     async def test_get_entity_config_entry_id_and_options_optimal_path(
         self, mcp_client
     ):
@@ -468,8 +450,8 @@ class TestConfigEntryFlow:
 
         ``ha_get_entity`` surfaces ``config_entry_id`` and the entry read
         surfaces a UI template helper's body. Without the custom component
-        that read opens no options flow (#2987): it warns, and
-        ``include_flow="options"`` reads the body from the options form.
+        that read carries no options and says so (#2987); the options form
+        ``ha_set_integration`` opens shows the body.
         """
         body_marker = "optimalpathtemplatebody8829"
         name = "e2e optimal path template"
@@ -507,13 +489,12 @@ class TestConfigEntryFlow:
                     "ha_get_integration",
                     {"entry_id": entry_id, "include_options": True},
                 )
-                if "options" not in gi_data["entry"]:
+                if component_surface_available():
+                    options = gi_data["entry"]["options"]
+                else:
                     assert "ha_mcp_tools" in gi_data["warnings"][0], gi_data
-                    gi_data = await mcp.call_tool_success(
-                        "ha_get_integration",
-                        {"entry_id": entry_id, "include_flow": "options"},
-                    )
-            assert body_marker in str(gi_data["entry"]["options"]), (
+                    options = await stored_options(mcp, entry_id)
+            assert body_marker in str(options), (
                 "the entry read should surface the template body for a "
                 "UI-created template helper"
             )
@@ -548,11 +529,7 @@ class TestConfigEntryFlow:
         )
         try:
             async with MCPAssertions(mcp_client) as mcp:
-                gi_data = await mcp.call_tool_success(
-                    "ha_get_integration",
-                    {"entry_id": entry_id, "include_flow": "options"},
-                )
-            options = (gi_data.get("entry") or {}).get("options") or {}
+                options = await stored_options(mcp, entry_id)
             assert options.get("hide_members") is True, (
                 "the entry read must report the stored hide_members=True, "
                 f"not the schema default False (issue #1575); got {options!r}"
@@ -604,48 +581,6 @@ class TestConfigEntryFlow:
                 "ha_remove_helpers_integrations",
                 {"target": entry_id, "confirm": True},
             )
-
-    async def test_get_integration_include_flow_options(self, mcp_client, ha_client):
-        """include_flow="options" previews the options form as Core gives it.
-
-        The demo entry's options flow opens with form ``options_1``. Where
-        Core's own flow tool formats it (through the component), a field
-        carries Core's ``data`` label and its ``data_description`` help text
-        where Core has one, read here from Core's translations.
-        """
-        translations = await ha_client.send_websocket_message(
-            {
-                "type": "frontend/get_translations",
-                "language": "en",
-                "category": "options",
-                "integration": ["demo"],
-            }
-        )
-        resources = translations["result"]["resources"]
-        step = "component.demo.options.step.options_1"
-        label = resources.get(f"{step}.data.bool")
-        assert label, "Core serves a label for the demo options field"
-
-        async with MCPAssertions(mcp_client) as mcp:
-            list_data = await mcp.call_tool_success(
-                "ha_get_integration", {"domain": "demo"}
-            )
-            entry = next(e for e in list_data["entries"] if e.get("supports_options"))
-            data = await mcp.call_tool_success(
-                "ha_get_integration",
-                {"entry_id": entry["entry_id"], "include_flow": "options"},
-            )
-
-        preview = data["flow_preview"]
-        assert (preview["type"], preview["step_id"]) == ("form", "options_1")
-        if not component_surface_available():
-            assert "bool" in {f["name"] for f in preview["data_schema"]}
-            return
-        fields = {f["name"]: f for f in preview["fields"]}
-        assert fields["bool"]["label"] == label
-        assert fields["bool"].get("description") == resources.get(
-            f"{step}.data_description.bool"
-        )
 
     async def test_create_group_helper_missing_menu_selection(self, mcp_client):
         """Answering a group helper's menu with config is refused by Home

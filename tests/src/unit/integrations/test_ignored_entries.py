@@ -1,4 +1,4 @@
-"""Ignored config entries: no options or reconfigure flow, read or written.
+"""Ignored config entries: ``ha_search`` and the writes start no flow for them.
 
 Core never sets an ignored entry up, so its flows can raise, while Core's
 ``supports_options`` and ``supports_reconfigure`` never look at ``source``.
@@ -30,7 +30,11 @@ from ha_mcp.tools.config_entry_flow import (
     restore_config_entry_options,
 )
 from ha_mcp.tools.ignored_entries import normalize_ignored_entry
-from ha_mcp.tools.integration_flow_steps import options_target
+from ha_mcp.tools.integration_flow_steps import (
+    advance_flow,
+    options_target,
+    subentry_target,
+)
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 _FLAGS = {"supports_options": True, "supports_reconfigure": True}
@@ -102,6 +106,31 @@ async def test_reconfigure_of_an_ignored_entry_is_refused(
     error = json.loads(str(exc_info.value))["error"]
     assert error["code"] == "VALIDATION_INVALID_PARAMETER"
     assert "ignored" in error["message"]
+
+
+@pytest.mark.usefixtures("flow_domain")
+@pytest.mark.parametrize("kind", ["options", "reconfigure", "subentry"])
+async def test_with_the_component_the_refusal_is_cores(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, kind: str
+) -> None:
+    """Core's flow tools refuse an ignored entry, in the words of the same
+    refusal for a disabled one."""
+    assert await async_setup_component(hass, "llm", {})
+    entry = _add_entry(hass, config_entries.SOURCE_IGNORE)
+
+    with pytest.raises(ToolError) as exc_info:
+        if kind == "subentry":
+            target = await subentry_target(
+                component_core_client, entry.entry_id, "device"
+            )
+            await advance_flow(component_core_client, target)
+        else:
+            await IntegrationTools(component_core_client).ha_set_integration(
+                entry_id=entry.entry_id, reconfigure=kind == "reconfigure"
+            )
+
+    message = json.loads(str(exc_info.value))["error"]["message"]
+    assert "cannot be configured because it is ignored" in message
 
 
 @pytest.mark.usefixtures("flow_domain")

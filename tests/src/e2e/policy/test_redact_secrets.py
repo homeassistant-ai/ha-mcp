@@ -4,15 +4,14 @@ Boots a fresh in-process ha-mcp server with ``REDACT_SECRETS=true`` against
 the testcontainer HA (function-scoped — the session-scoped ``mcp_client``
 boots without the flag) and verifies the deployable contract:
 
-- reads keep working with the flag on: a plain read opens no options flow, so
-  it withholds every option value of an entry that has one, and
-  ``include_flow="options"`` returns options with no password markers
-  unredacted (no false redaction);
+- reads keep working with the flag on: option values that no password field
+  holds come back as stored, and a value only a running options flow could
+  name is withheld;
 - a config-entry flow write carrying a redaction sentinel is rejected with
   a structured validation error — with the flag ON and with it OFF (the
   round-trip guard is deliberately unconditional).
 
-- a stored integration secret stays out of the options form reads: Core's
+- a stored integration secret stays out of the options form: Core's
   own ``mjpeg`` options form marks its password secret, so a change in how
   Core serializes that marker fails here (#3002).
 
@@ -37,7 +36,8 @@ from ha_mcp.redaction import REDACTED_SET, clear_known_secret_values, is_sentine
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.utils.data_paths import get_data_dir
 
-from ..utilities.assertions import MCPAssertions, parse_mcp_result, safe_call_tool
+from ..utilities.assertions import MCPAssertions, safe_call_tool
+from ..utilities.topology import component_surface_available
 
 
 async def _build_redacting_server(container_info, monkeypatch, tmp_path):
@@ -76,74 +76,57 @@ async def redacting_mcp(ha_container_with_fresh_config, monkeypatch, tmp_path):
     get_data_dir.cache_clear()
 
 
-def _assert_no_false_redaction(options) -> None:
-    """No option value on the secret-free test container may be a sentinel."""
-    if not isinstance(options, dict):
-        return
-    for value in options.values():
-        assert not is_sentinel(value), options
+async def _assert_options(client, entry_id, stored) -> None:
+    """The read returns ``stored``, or says that only the component reads it."""
+    async with MCPAssertions(client) as mcp:
+        body = await mcp.call_tool_success("ha_get_integration", {"entry_id": entry_id})
+    warnings = body.get("warnings") or []
+    if component_surface_available():
+        assert body["entry"]["options"].items() >= stored.items(), body
+        assert not any("redact_secrets" in w for w in warnings), body
+    else:
+        assert "options" not in body["entry"], body
+        assert any("ha_mcp_tools" in w for w in warnings), body
 
 
 @pytest.mark.asyncio
-async def test_list_read_works_and_leaves_flowless_options_alone(redacting_mcp):
-    """With the flag on, the list read succeeds and an entry without an options
-    flow keeps its options unredacted (no false redaction)."""
-    client, _server = redacting_mcp
-    result = await client.call_tool(
-        "ha_get_integration", {"include_options": True, "limit": 10}
-    )
-    body = parse_mcp_result(result)
-    assert body.get("success") is True, body
-    entries = body.get("entries") or []
-    assert entries, body
-    for entry in entries:
-        if not entry.get("supports_options"):
-            _assert_no_false_redaction(entry.get("options"))
-
-
-@pytest.mark.asyncio
-async def test_options_are_withheld_until_the_options_form_is_asked_for(
+@pytest.mark.component_topology
+async def test_options_of_an_entry_without_an_options_flow_are_not_redacted(
     redacting_mcp,
 ):
-    """A plain read opens no options flow (#2987), so it cannot tell the
-    password fields apart and returns no option value; include_flow="options"
-    previews the form and returns options with no password markers as stored."""
+    """The seeded filesize entry stores an option though filesize has no options
+    flow and no password field."""
     client, _server = redacting_mcp
-    created = parse_mcp_result(
-        await client.call_tool(
+    async with MCPAssertions(client) as mcp:
+        listed = await mcp.call_tool_success(
+            "ha_get_integration", {"domain": "filesize"}
+        )
+    [entry] = listed["entries"]
+    assert entry["supports_options"] is False
+    await _assert_options(
+        client, entry["entry_id"], {"seeded": "stored without an options flow"}
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.component_topology
+async def test_options_whose_forms_mark_no_password_are_shown(redacting_mcp):
+    """Core's tod declares its forms, so a read knows that none of its fields is
+    a password without starting the options flow."""
+    client, _server = redacting_mcp
+    times = {"after_time": "08:00:00", "before_time": "17:00:00"}
+    async with MCPAssertions(client) as mcp:
+        created = await mcp.call_tool_success(
             "ha_config_set_helper",
             {
                 "helper_type": "tod",
                 "name": "redact e2e tod",
-                "config": {
-                    "name": "redact e2e tod",
-                    "after_time": "08:00:00",
-                    "before_time": "17:00:00",
-                },
+                "config": {"name": "redact e2e tod", **times},
             },
         )
-    )
     entry_id = created["entry_id"]
     try:
-        plain = parse_mcp_result(
-            await client.call_tool("ha_get_integration", {"entry_id": entry_id})
-        )
-        assert plain.get("success") is True, plain
-        warnings = plain.get("warnings") or []
-        if "options" in plain["entry"]:
-            # The component served the options; every value is withheld.
-            assert all(is_sentinel(v) for v in plain["entry"]["options"].values())
-            assert any("redact_secrets" in w for w in warnings), plain
-        else:
-            # Without the component nothing was read.
-            assert any("ha_mcp_tools" in w for w in warnings), plain
-
-        described = parse_mcp_result(
-            await client.call_tool(
-                "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
-            )
-        )
-        assert described["entry"]["options"]["after_time"] == "08:00:00", described
+        await _assert_options(client, entry_id, times)
     finally:
         await safe_call_tool(
             client,
@@ -153,6 +136,7 @@ async def test_options_are_withheld_until_the_options_form_is_asked_for(
 
 
 @pytest.mark.asyncio
+@pytest.mark.component_topology
 async def test_stored_integration_secret_stays_out_of_options_form_reads(
     redacting_mcp,
 ):
@@ -199,16 +183,13 @@ async def test_stored_integration_secret_stays_out_of_options_form_reads(
             # The form read above recognised the field; start from nothing again.
             clear_known_secret_values()
             described = await mcp.call_tool_success(
-                "ha_get_integration", {"entry_id": entry_id, "include_flow": "options"}
+                "ha_get_integration", {"entry_id": entry_id}
             )
             assert password not in json.dumps(described), described
-            preview = described["flow_preview"]
-            shown = next(
-                f
-                for f in preview.get("fields", preview.get("data_schema"))
-                if f["name"] == "password"
-            )
-            assert shown["default"] == REDACTED_SET, shown
+            if component_surface_available():
+                # mjpeg builds its options form while the flow runs.
+                options = described["entry"]["options"]
+                assert options and all(map(is_sentinel, options.values())), described
         finally:
             if flow_id:
                 target = {"entry_id": entry_id} if entry_id else {"domain": "mjpeg"}
