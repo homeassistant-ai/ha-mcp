@@ -241,9 +241,12 @@ def _error_codes() -> frozenset[str]:
         *components.glob("*/api.py"),
     ):
         for node in ast.parse(module.read_bytes()).body:
-            if not isinstance(node, ast.Assign):
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                targets, value = [node.target], node.value
+            else:
                 continue
-            value = node.value
             if (
                 isinstance(value, ast.Constant)
                 and isinstance(value.value, str)
@@ -251,7 +254,7 @@ def _error_codes() -> frozenset[str]:
                 and any(
                     isinstance(target, ast.Name)
                     and target.id.startswith(("ERR_", "ERROR_"))
-                    for target in node.targets
+                    for target in targets
                 )
             ):
                 codes.add(value.value)
@@ -668,14 +671,34 @@ def _parametrized(
     return values
 
 
-def _positional_parameters(sources: dict[str, bytes]) -> dict[str, list[list[str]]]:
-    """Each function, method and class of HA-MCP's code with the names of
-    its positional parameters (a class: its ``__init__``'s), so a test's
-    positional argument can be matched to the parameter it fills."""
-    index: dict[str, list[list[str]]] = {}
+def _module_of(path: str) -> str:
+    """``src/ha_mcp/tools/x.py`` -> ``ha_mcp.tools.x``; a package's
+    ``__init__.py`` names the package."""
+    module = path.removeprefix("src/").removesuffix(".py").replace("/", ".")
+    return module.removesuffix(".__init__")
+
+
+class _Parameters(NamedTuple):
+    """The positional parameter names of HA-MCP's functions, methods and
+    classes (a class: its ``__init__``'s), by module and name, and by name
+    alone for a name a package re-exports."""
+
+    by_module: dict[tuple[str, str], list[list[str]]]
+    by_name: dict[str, list[list[str]]]
+    modules: frozenset[str]
+
+
+def _positional_parameters(sources: dict[str, bytes]) -> _Parameters:
+    """Index HA-MCP's code so a test's positional argument can be matched to
+    the parameter it fills."""
+    by_module: dict[tuple[str, str], list[list[str]]] = {}
+    by_name: dict[str, list[list[str]]] = {}
+    modules: set[str] = set()
     for path, content in sources.items():
         if not path.startswith(CORE_VALUE_TREES) or not path.endswith(".py"):
             continue
+        module = _module_of(path)
+        modules.add(module)
         for node in ast.walk(ast.parse(content, path)):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 target, function = node.name, node
@@ -696,8 +719,9 @@ def _positional_parameters(sources: dict[str, bytes]) -> dict[str, list[list[str
             names = [a.arg for a in (*function.args.posonlyargs, *function.args.args)]
             if names[:1] in (["self"], ["cls"]):
                 names = names[1:]
-            index.setdefault(target, []).append(names)
-    return index
+            by_module.setdefault((module, target), []).append(names)
+            by_name.setdefault(target, []).append(names)
+    return _Parameters(by_module, by_name, frozenset(modules))
 
 
 class _TestDataScanner(ast.NodeVisitor):
@@ -705,15 +729,13 @@ class _TestDataScanner(ast.NodeVisitor):
 
     A literal counts when it reaches a slot named like the key Core keeps the
     code under (``code``, ``error_code``, ``translation_key``): a keyword, a
-    dict key, or a positional argument filling a parameter of that name,
-    directly or through a ``parametrize`` row. A word that is only text (an
-    exception's message, an option name) is not a code."""
+    dict key, or a positional argument filling a parameter of that name in the
+    function the test imports, directly or through a ``parametrize`` row. A
+    word that is only text (an exception's message, an option name) is not a
+    code."""
 
     def __init__(
-        self,
-        path: str,
-        vocabularies: Vocabularies,
-        parameters: dict[str, list[list[str]]],
+        self, path: str, vocabularies: Vocabularies, parameters: _Parameters
     ) -> None:
         self.path = path
         self.vocabulary = {
@@ -723,22 +745,31 @@ class _TestDataScanner(ast.NodeVisitor):
         }
         self.slots = frozenset().union(*(ENUM_KEYS[n] for n in TEST_DATA_VOCABULARIES))
         self.parameters = parameters
-        self.imported: dict[str, str] = {}
+        # Local name -> (module, name); name is None for an imported module.
+        self.imported: dict[str, tuple[str, str | None]] = {}
         self.stack: list[str] = []
         self.reported: set[int] = set()
         self.findings: list[Finding] = []
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        if node.level == 0 and (node.module or "").startswith(HA_MCP_PACKAGES):
-            self.imported.update(
-                (alias.asname or alias.name, alias.name) for alias in node.names
-            )
+        module = node.module or ""
+        if node.level == 0 and module.startswith(HA_MCP_PACKAGES):
+            for alias in node.names:
+                submodule = f"{module}.{alias.name}"
+                self.imported[alias.asname or alias.name] = (
+                    (submodule, None)
+                    if submodule in self.parameters.modules
+                    else (module, alias.name)
+                )
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             if alias.name.startswith(HA_MCP_PACKAGES):
-                name = alias.asname or alias.name.split(".")[0]
-                self.imported[name] = name
+                if alias.asname:
+                    self.imported[alias.asname] = (alias.name, None)
+                else:
+                    root = alias.name.split(".")[0]
+                    self.imported[root] = (root, None)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self.stack.append(node.name)
@@ -747,51 +778,107 @@ class _TestDataScanner(ast.NodeVisitor):
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self.stack.append(node.name)
+        module_imports = dict(self.imported)
+        for statement in ast.walk(node):
+            if isinstance(statement, (ast.Import, ast.ImportFrom)):
+                self.visit(statement)
         rows = _parametrized(node)
         for call in ast.walk(node):
             if isinstance(call, ast.Call) and _call_root(call.func) in self.imported:
-                for literal in self._call_codes(call, rows):
+                for literal in self._call_codes(call, rows, frozenset()):
                     self._add(literal, ast.unparse(call.func))
+        self.imported = module_imports
         self.stack.pop()
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
+    def visit_Call(self, node: ast.Call) -> None:
+        """A call outside any function: a table of cases, a module value."""
+        if _call_root(node.func) in self.imported:
+            for literal in self._call_codes(node, {}, frozenset()):
+                self._add(literal, ast.unparse(node.func))
+        self.generic_visit(node)
+
+    def _signatures(self, func: ast.expr) -> list[list[str]]:
+        """The parameter lists of the HA-MCP function ``func`` calls."""
+        root = _call_root(func)
+        if root not in self.imported:
+            return []
+        module, name = self.imported[root]
+        if isinstance(func, ast.Attribute):
+            # m.f(), Class.method(), Class(...).method(): f in m or Class's module.
+            module, name = (f"{module}.{name}" if name else module), func.attr
+            if module not in self.parameters.modules:
+                module = module.rpartition(".")[0]
+        if name is None:
+            return []
+        found = self.parameters.by_module.get((module, name))
+        if found is not None:
+            return found
+        # Re-exported by a package: only when every definition agrees.
+        return self.parameters.by_name.get(name, [])
+
     def _fills_slot(self, call: ast.Call, position: int) -> bool:
         """Whether the ``position``-th argument fills a code parameter."""
-        func = call.func
-        name = func.attr if isinstance(func, ast.Attribute) else _call_root(func)
-        name = self.imported.get(name or "", name)
-        return any(
+        signatures = self._signatures(call.func)
+        return bool(signatures) and all(
             position < len(names) and names[position] in self.slots
-            for names in self.parameters.get(name or "", [])
+            for names in signatures
         )
 
     def _call_codes(
-        self, call: ast.Call, rows: dict[str, list[ast.expr]]
+        self,
+        call: ast.Call,
+        rows: dict[str, list[ast.expr]],
+        expanding: frozenset[str],
     ) -> Iterator[ast.expr]:
         for position, argument in enumerate(call.args):
-            yield from self._codes(argument, self._fills_slot(call, position), rows)
+            slot = self._fills_slot(call, position)
+            yield from self._codes(argument, slot, rows, expanding)
         for keyword in call.keywords:
-            yield from self._codes(keyword.value, keyword.arg in self.slots, rows)
+            slot = keyword.arg in self.slots
+            yield from self._codes(keyword.value, slot, rows, expanding)
 
     def _codes(
-        self, node: ast.expr, slot: bool, rows: dict[str, list[ast.expr]]
+        self,
+        node: ast.expr,
+        slot: bool,
+        rows: dict[str, list[ast.expr]],
+        expanding: frozenset[str],
     ) -> Iterator[ast.expr]:
-        """The Core codes ``node`` puts in a code slot."""
+        """The Core codes ``node`` puts in a code slot. ``expanding`` holds the
+        parametrize names being read, so a row that names its own argument
+        (a module value of the same name) ends."""
         if slot and _string(node) in self.vocabulary:
             yield node
         elif isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values, strict=True):
                 in_slot = key is not None and _string(key) in self.slots
-                yield from self._codes(value, in_slot, rows)
+                yield from self._codes(value, in_slot, rows, expanding)
         elif isinstance(node, SEQUENCES):
             for element in node.elts:
-                yield from self._codes(element, slot, rows)
-        elif isinstance(node, ast.Name):
+                yield from self._codes(element, slot, rows, expanding)
+        elif isinstance(node, ast.Name) and node.id not in expanding:
             for cell in rows.get(node.id, []):
-                yield from self._codes(cell, slot, rows)
+                yield from self._codes(cell, slot, rows, expanding | {node.id})
         elif isinstance(node, ast.Call):
-            yield from self._call_codes(node, rows)
+            yield from self._dict_codes(node, rows, expanding)
+
+    def _dict_codes(
+        self,
+        call: ast.Call,
+        rows: dict[str, list[ast.expr]],
+        expanding: frozenset[str],
+    ) -> Iterator[ast.expr]:
+        """``dict(code=...)`` is a payload; any other call is HA-MCP's, checked
+        on its own, or makes something else of its arguments (``str()``)."""
+        if _decorator_name(call.func) != "dict":
+            return
+        for keyword in call.keywords:
+            slot = keyword.arg in self.slots
+            yield from self._codes(keyword.value, slot, rows, expanding)
+        for argument in call.args:
+            yield from self._codes(argument, False, rows, expanding)
 
     def _add(self, literal: ast.expr, callee: str) -> None:
         if id(literal) in self.reported:

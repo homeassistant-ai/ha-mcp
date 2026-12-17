@@ -22,6 +22,7 @@ from typing import Any
 import homeassistant.components
 import pytest
 import yaml
+from homeassistant.components.http.websocket_api import ERR_BIND_FAILED
 from homeassistant.components.websocket_api.const import (
     ERR_NOT_FOUND,
     ERR_UNAUTHORIZED,
@@ -790,8 +791,15 @@ def test_core_code_typed_into_a_code_slot_is_found(
         "def test_x():\n    handle(**{'timeout': 1})\n",
         "def test_x():\n    code_of('own_code')\n",
         f"def test_x():\n    json.dumps({{'code': {NOT_FOUND!r}}})\n",
+        f"def test_x():\n    raise Timeout(str({{'code': {NOT_FOUND!r}}}))\n",
     ],
-    ids=["exception-message", "option-name", "own-code", "not-ha-mcp-code"],
+    ids=[
+        "exception-message",
+        "option-name",
+        "own-code",
+        "not-ha-mcp-code",
+        "text-made-of-a-dict",
+    ],
 )
 def test_words_outside_a_code_slot_are_not_test_data(
     repo: Path, capsys: pytest.CaptureFixture[str], test: str
@@ -802,6 +810,76 @@ def test_words_outside_a_code_slot_are_not_test_data(
     _write(repo, {UNIT_TEST: HEAD + test})
 
     assert _check(repo, base, capsys) == ""
+
+
+def test_a_call_in_a_module_table_is_checked_too(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Storing the call in a table the tests read does not hide its code."""
+    base = _base(repo, {TOOL: CODES, UNIT_TEST: HEAD})
+    _write(repo, {UNIT_TEST: HEAD + f"CASES = [code_of({NOT_FOUND!r})]\n"})
+
+    assert "new core-test-data " in _check(repo, base, capsys)
+
+
+def test_a_helper_imported_inside_the_test_is_checked_too(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = _base(repo, {TOOL: CODES, UNIT_TEST: "X = 1\n"})
+    _write(
+        repo,
+        {
+            UNIT_TEST: (
+                "def test_x():\n"
+                "    from ha_mcp.tools.tool_under_test import code_of\n"
+                f"    code_of({NOT_FOUND!r})\n"
+            )
+        },
+    )
+
+    assert "new core-test-data " in _check(repo, base, capsys)
+
+
+def test_a_slot_is_read_from_the_function_the_test_imports(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Another module's function of the same name names no slot of this one."""
+    other = "src/ha_mcp/tools/other_under_test.py"
+    files = {TOOL: CODES, other: "def handle(code):\n    return code\n"}
+    base = _base(repo, {**files, UNIT_TEST: HEAD})
+    _write(repo, {UNIT_TEST: HEAD + f"def test_x():\n    handle({NOT_FOUND!r})\n"})
+
+    assert _check(repo, base, capsys) == ""
+
+
+def test_a_parametrize_row_naming_its_own_argument_ends(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A row that holds Core's own constant under the argument's name is no
+    loop and no typed code."""
+    base = _base(repo, {TOOL: CODES, UNIT_TEST: HEAD})
+    test = (
+        "from homeassistant.components.websocket_api.const import "
+        "ERR_NOT_FOUND as code\n\n"
+        "@pytest.mark.parametrize('code', [code])\n"
+        "def test_x(code):\n    code_of(code)\n"
+    )
+    _write(repo, {UNIT_TEST: HEAD + test})
+
+    assert _check(repo, base, capsys) == ""
+
+
+def test_an_annotated_core_error_code_is_in_the_vocabulary(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``ERR_BIND_FAILED: Final = ...`` is a code like an unannotated one."""
+    base = _base(repo, {TOOL: CODES, UNIT_TEST: HEAD})
+    _write(
+        repo,
+        {UNIT_TEST: HEAD + f"def test_x():\n    code_of({ERR_BIND_FAILED!r})\n"},
+    )
+
+    assert "new core-test-data " in _check(repo, base, capsys)
 
 
 @pytest.mark.parametrize(
