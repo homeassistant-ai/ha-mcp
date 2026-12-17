@@ -177,9 +177,9 @@ are listed with their line count in
 grow, so a file that grew has to be split. Vendored trees, test fixtures and
 the stable webhook-proxy copy are not counted.
 
-Do not edit either ratchet baseline in a pull request: nearly every change to
-a listed file would rewrite the same shared file, and those edits conflict
-with each other. A shrunk or deleted file, or an edited copy, passes the
+Do not edit either of these two baselines in a pull request: nearly every
+change to a listed file would rewrite the same shared file, and those edits
+conflict with each other. A shrunk or deleted file, or an edited copy, passes the
 checks as it is; after the merge, `sync-ratchet-baselines.yml` updates the
 baselines on `master` with `python scripts/module_size_ratchet.py`, which only
 lowers or drops entries, and `python scripts/duplicate_code_ratchet.py`, which
@@ -214,6 +214,56 @@ that already existed are listed in
 listed copy passes without a baseline edit; the post-merge sync rewrites it.
 `python scripts/duplicate_code_ratchet.py` refuses to write the baseline while
 a group has a new copy, so it cannot accept one.
+
+`scripts/native_contract_ratchet.py` (in the commit hook and Fast Checks)
+fails a new or edited handwritten copy of a Home Assistant rule in
+`src/ha_mcp` or the component (#2632). `scripts/native_contract_scan.py` finds
+four kinds:
+
+- `core-value`: a value from one of Core's vocabularies, read from the
+  installed Core, compared with the key it is kept under; a Core key such as
+  `disabled_by` tested against None; or a set, list, tuple or `Literal` made
+  only of one vocabulary's values, registry entry, storage collection and
+  automation or script config fields included.
+- `string-list`: a string-collection constant in the tool, client or
+  component code.
+- `refusal`: an error the server raises itself for input it judges invalid
+  (`create_validation_error`, or an input code such as `VALIDATION_*` or
+  `ENTITY_INVALID_ID`).
+- `result-prose`: text written into a result's `error`, `warning(s)`,
+  `hint(s)`, `message` or `note(s)`, or as the message of an error the server
+  builds. A hint or pointer beside Core's own answer is fine; prose is a copy
+  when it hides or replaces that answer, or states Home Assistant behaviour
+  that was not read from Home Assistant.
+
+Copies that were already there are listed by file in
+`tests/src/unit/native_contract_baseline.json`; the entries not marked
+`frozen` are what is left to replace with what Core serves through the
+component. Each entry is keyed by its file, the definition around it and its
+exact expression, so a listed copy can be removed but not edited or moved to
+another definition or file, and a pull request that changes a file fails until
+it has converted every entry listed for that file; files it does not change
+keep theirs. Copies in a `no_component_only` function, or in a function or
+class the exceptions file lists under `frozen_routes` (with the call path that
+shows it serves only installations without the component), are marked
+`frozen`: those routes keep what they have and need no conversion, but a new
+copy in them fails.
+
+`tests/src/unit/native_contract_exceptions.yml` keeps the matches that are
+HA-MCP's own vocabulary or policy, or that pass on or disclose what Core sent,
+one expression per entry with a one-line reason. Editing a kept expression
+needs a fresh entry, an entry that matches nothing fails, and the check names
+every exception a pull request adds so the review can see it. Where Core has
+the list a tool scopes itself by (`trace.websocket_api.TRACE_DOMAINS`, the
+config sections), the scope is read from Core, not kept. A new tool that needs
+a scope HA-MCP already keeps imports that constant instead of retyping it, so
+only a scope of its own becomes a new reviewed entry.
+
+The baseline is synced after a merge like the module-size and duplicate-code
+baselines and is never edited by hand. When a pull request changes the scan
+or the Core version (`uv.lock`) and so matches code already on `master`, it
+runs `python scripts/native_contract_ratchet.py --rebaseline`; `--base`
+accepts only those added entries.
 
 `BLE001` (a handler that catches `Exception` without re-raising it or logging
 its traceback) is enabled. Each handler that existed before carries

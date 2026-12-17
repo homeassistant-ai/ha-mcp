@@ -447,6 +447,8 @@ jobs:
         status=0
         uv run python scripts/module_size_ratchet.py --base "$BASE_SHA" || status=1
         uv run python scripts/duplicate_code_ratchet.py --base "$BASE_SHA" || status=1
+        # No new or edited handwritten copy of a Home Assistant rule (#2632).
+        uv run python scripts/native_contract_ratchet.py --base "$BASE_SHA" || status=1
         # No test is exempted from the real-Core checks (tests/AGENTS.md).
         uv run python scripts/stand_in_lists_ratchet.py --base "$BASE_SHA" || status=1
         # No public name exists only for the tests (tests/AGENTS.md).

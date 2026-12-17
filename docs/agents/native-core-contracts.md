@@ -428,3 +428,11 @@ delegation; do not reproduce the energy schema in fixtures and then use those
 fixtures to claim Core parity.
 When touching a wrapper, audit its whole request, validation, response and
 metadata path. Correct related duplicated contracts in the same change.
+
+`scripts/native_contract_ratchet.py` holds the line in Fast Checks: a new or
+edited handwritten Core value, string list, server-side refusal or result
+prose fails unless it is HA-MCP's own vocabulary or policy, or passes on or
+discloses what Core sent, with a reviewed reason; a pull request that changes
+a file converts every copy grandfathered in it, except in the frozen
+no-component routes. The
+[development reference](development.md#code-quality) describes the lists.
