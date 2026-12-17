@@ -336,6 +336,16 @@ def check_base(repo: Path, ref: str) -> list[str]:
         _print_new_reviews(reviewed, base_reviewed)
     findings = scan.scan(_sources(repo), vocabularies)
     problems.extend(violations(findings, allowed, reviewed, changed, on_base))
+    # The commit hook and the sync read the head's list: an entry dropped by
+    # hand for a copy still there would fail both once this merges.
+    still_listed = (
+        Counter(f.key for f in lowered(allowed, findings, reviewed)) - head_baseline
+    )
+    problems.extend(
+        f"{BASELINE_NAME}: lost the entry for {key.rule} `{key.expr}` in "
+        f"{key.path}, whose copy is still there; the sync drops entries itself."
+        for key in sorted(still_listed)
+    )
     return problems
 
 

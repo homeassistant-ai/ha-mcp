@@ -378,6 +378,23 @@ def test_hand_added_baseline_entry_fails(
     assert "gained" in _check(repo, base, capsys)
 
 
+def test_hand_removed_entry_for_a_remaining_copy_fails(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Dropping the entry of a copy that is still there would pass the pull
+    request and then fail the commit hook and the sync on master."""
+    base = _base(
+        repo,
+        {
+            TOOL: "def f():\n    return {'error': 'Still here'}\n",
+            OUTSIDE: "X = 1\n",
+        },
+    )
+    _write(repo, {ratchet.BASELINE_NAME: "{}\n", OUTSIDE: "X = 2\n"})
+
+    assert "still there" in _check(repo, base, capsys)
+
+
 def test_newly_matched_code_on_master_is_listed_with_rebaseline(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
