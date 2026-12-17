@@ -12,6 +12,7 @@ what is checked is what a user or the server can see:
    tools setup, in both directions.
 4. The shared ``ha_mcp_tools/*`` WebSocket commands are registered by the tools
    setup and survive its unload.
+5. The tools entry's device carries a version entity, unloaded with the entry.
 """
 
 from __future__ import annotations
@@ -20,7 +21,10 @@ from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE, EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import WebSocketGenerator
 
@@ -229,6 +233,32 @@ async def test_server_entry_type_unloads_the_server_entry(
 
     server.teardown.assert_awaited_once()
     assert _registered_services(hass) == services
+
+
+async def test_tools_device_shows_the_installed_version_until_unload(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """A device with no entities reads as orphaned to device-health checks (#3385)."""
+    entry = _add_tools_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    await hass.async_block_till_done()
+
+    (sensor,) = er.async_entries_for_config_entry(entity_registry, entry.entry_id)
+    device = device_registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert device is not None
+    assert sensor.device_id == device.id
+    assert sensor.entity_category is EntityCategory.DIAGNOSTIC
+    state = hass.states.get(sensor.entity_id)
+    assert state is not None
+    assert state.state == device.sw_version
+
+    assert await hass.config_entries.async_unload(entry.entry_id) is True
+
+    state = hass.states.get(sensor.entity_id)
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE
 
 
 async def test_tools_setup_registers_the_ws_commands_and_unload_keeps_them(
