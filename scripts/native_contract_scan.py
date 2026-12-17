@@ -271,7 +271,17 @@ def core_vocabularies() -> Vocabularies:
 
 
 def _is_text(node: ast.AST) -> bool:
-    return _string(node) is not None or isinstance(node, ast.JoinedStr)
+    """A text literal, also when joined (``+``, ``%``) or ``.format``-ted."""
+    if _string(node) is not None or isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        return _is_text(node.left) or _is_text(node.right)
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "format"
+        and _is_text(node.func.value)
+    )
 
 
 def _key_read(node: ast.AST) -> str | None:
@@ -454,6 +464,16 @@ class _Scanner(ast.NodeVisitor):
 
     visit_List = visit_Set  # type: ignore[assignment]
     visit_Tuple = visit_Set  # type: ignore[assignment]
+
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        """``Literal["loaded"]``: one Core value is a copy as much as two."""
+        value = _string(node.slice)
+        if self.core_values and _decorator_name(node.value) == "Literal" and value:
+            for name, vocabulary in {**self.enums, **self.fields}.items():
+                if value in vocabulary:
+                    self._add(CORE_VALUE, node, f"a {name} value")
+                    break
+        self.generic_visit(node)
 
     # refusal and result-prose
 

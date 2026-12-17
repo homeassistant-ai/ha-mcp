@@ -164,6 +164,15 @@ def _kept(expr: str, symbol: str = "f", rule: str = "refusal") -> dict[str, str]
                 "ErrorCode.SERVICE_CALL_FAILED, 'Backup creation failed')\n"
             ),
         ),
+        ("result-prose", "def f(x):\n    return {'warning': 'Only ' + x}\n"),
+        ("result-prose", "def f(x):\n    return {'note': 'Read {}'.format(x)}\n"),
+        (
+            "result-prose",
+            (
+                "def f(x):\n    return create_error_response("
+                "ErrorCode.SERVICE_CALL_FAILED, 'Failed: ' + x)\n"
+            ),
+        ),
     ],
     ids=[
         "is-none",
@@ -180,6 +189,9 @@ def _kept(expr: str, symbol: str = "f", rule: str = "refusal") -> dict[str, str]
         "extend",
         "dict-call",
         "error-message",
+        "joined-text",
+        "formatted-text",
+        "joined-error-message",
     ],
 )
 def test_each_kind_of_copy_is_reported_under_its_rule(
@@ -254,13 +266,24 @@ def test_parameter_literal_of_core_values_is_found(
     assert "new core-value " in _check(repo, base, capsys)
 
 
+def test_single_core_value_literal_is_found(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One Core value in a Literal is as much a copy as two."""
+    base = _base(repo, {TOOL: "X = 1\n"})
+    _write(repo, {TOOL: f"def f(state: Literal[{LOADED!r}]) -> None:\n    pass\n"})
+
+    assert "new core-value " in _check(repo, base, capsys)
+
+
 @pytest.mark.parametrize(
     "source",
     [
         "def f(kind: Literal['alpha', 'beta']) -> None:\n    pass\n",
+        "def f(kind: Literal['alpha']) -> None:\n    pass\n",
         "__all__ = ('name_by_user', 'manufacturer')\n",
     ],
-    ids=["own-literal", "dunder-all"],
+    ids=["own-literal", "own-single-literal", "dunder-all"],
 )
 def test_own_words_and_python_lists_are_not_findings(
     repo: Path, capsys: pytest.CaptureFixture[str], source: str
@@ -376,6 +399,18 @@ def test_hand_added_baseline_entry_fails(
     _grandfather(repo, {TOOL: "def f():\n    return {'error': 'Mine'}\n"})
 
     assert "gained" in _check(repo, base, capsys)
+
+
+def test_extra_copy_of_a_listed_expression_is_new(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A second copy of a grandfathered expression is new code, not code the
+    scan newly matches, so --rebaseline is not offered for it."""
+    base = _base(repo, {TOOL: "def f():\n    return [{'error': 'x'}]\n"})
+    _write(repo, {TOOL: "def f():\n    return [{'error': 'x'}, {'error': 'x'}]\n"})
+
+    report = _check(repo, base, capsys)
+    assert "new result-prose" in report and "newly matched" not in report
 
 
 def test_hand_removed_entry_for_a_remaining_copy_fails(
@@ -641,6 +676,31 @@ def test_commit_hook_judges_the_staged_change_and_writes_nothing(
     report = capsys.readouterr().err
 
     assert status == 1 and "must go" in report and "unstaged" not in report
+    assert (repo / ratchet.BASELINE_NAME).read_bytes() == before
+
+
+def test_commit_hook_refuses_an_entry_the_last_commit_did_not_list(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A staged entry for a new copy in a frozen route grandfathers nothing;
+    a staged Core or scan change still lets --rebaseline list code."""
+    _base(repo, {TOOL: FROZEN})
+    _grandfather(repo, {TOOL: FROZEN + "    raise create_validation_error('new')\n"})
+
+    assert ratchet.main(["--staged", "--check"], repo=repo) == 1
+    assert "new refusal" in capsys.readouterr().err
+
+    _write(repo, {"uv.lock": "homeassistant 2\n"})
+    assert ratchet.main(["--staged", "--check"], repo=repo) == 0
+
+
+def test_rebaseline_refuses_check(repo: Path) -> None:
+    """--check promises no write, which --rebaseline cannot keep."""
+    _write(repo, {TOOL: "def f():\n    return {'error': 'x'}\n"})
+    before = (repo / ratchet.BASELINE_NAME).read_bytes()
+
+    with pytest.raises(SystemExit):
+        ratchet.main(["--rebaseline", "--check"], repo=repo)
     assert (repo / ratchet.BASELINE_NAME).read_bytes() == before
 
 

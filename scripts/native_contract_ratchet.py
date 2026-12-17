@@ -229,7 +229,8 @@ def violations(
     )
     routes_used = {reviewed.route_of(finding) for finding in findings} - {None}
     remaining = Counter(allowed)
-    unlisted = Counter(on_base or {})
+    # Base copies the base list already covers are not newly matched.
+    unlisted = Counter(on_base or {}) - allowed
     for finding in findings:
         if finding.key in reviewed.keys:
             continue
@@ -363,6 +364,11 @@ def lower(repo: Path, staged: bool, check: bool) -> list[str]:
     report with ``check``), and return what the lowered lists do not allow."""
     problems: list[str] = []
     baseline = load_baseline(_read(repo, BASELINE_NAME, staged) or "{}")
+    changed = _changed(repo, "--cached", "HEAD") if staged else set()
+    committed = _read(repo, BASELINE_NAME, ref="HEAD") if staged else ""
+    if committed and not changed & RESCAN_FILES:
+        # A staged entry the last commit did not list grandfathers nothing.
+        baseline &= load_baseline(committed)
     reviewed = Reviewed(_read(repo, EXCEPTIONS_NAME, staged), problems)
     findings = scan.scan(_sources(repo, staged=staged))
     kept = lowered(baseline, findings, reviewed)
@@ -373,7 +379,6 @@ def lower(repo: Path, staged: bool, check: bool) -> list[str]:
         ):
             print(f"dropped {path}: {rule} `{expr}`")
         print(f"{len(kept)} entries remain")
-    changed = _changed(repo, "--cached", "HEAD") if staged else set()
     problems.extend(
         violations(findings, Counter(f.key for f in kept), reviewed, changed)
     )
@@ -414,7 +419,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="report violations without writing the baseline",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.rebaseline and args.check:
+        parser.error("--rebaseline writes the baseline; it takes no --check")
+    return args
 
 
 def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:

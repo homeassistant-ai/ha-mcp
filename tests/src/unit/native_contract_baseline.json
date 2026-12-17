@@ -467,6 +467,14 @@
       "symbol": "<module>"
     }
   ],
+  "src/ha_mcp/tools/config_flows_in_progress.py": [
+    {
+      "expr": "{'message': f'Ignored; Home Assistant keeps it as the ignored entry {title!r}'}",
+      "line": 155,
+      "rule": "result-prose",
+      "symbol": "ignore_flow"
+    }
+  ],
   "src/ha_mcp/tools/config_helpers/core_payload.py": [
     {
       "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, message, context=_simple_helper_error_context(helper_type, **context))",
@@ -649,6 +657,13 @@
       "line": 14,
       "rule": "string-list",
       "symbol": "<module>"
+    },
+    {
+      "expr": "step.get('type') != 'abort'",
+      "line": 79,
+      "rule": "core-value",
+      "symbol": "ends_in_error",
+      "why": "FlowResultType value compared with 'type'"
     },
     {
       "expr": "source not in ('reauth', 'reconfigure')",
@@ -840,20 +855,6 @@
       "symbol": "<module>"
     }
   ],
-  "src/ha_mcp/tools/search/entities.py": [
-    {
-      "expr": "_ENTITY_RECORD_KEYS = ('entity_id', 'friendly_name', 'domain', 'state', 'score', 'match_type')",
-      "line": 37,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "create_validation_error(f'Unknown result_fields: {unknown}. Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}.', parameter='result_fields')",
-      "line": 135,
-      "rule": "refusal",
-      "symbol": "_validate_result_field_names"
-    }
-  ],
   "src/ha_mcp/tools/search/notes.py": [
     {
       "expr": "{'automation', 'script'}",
@@ -934,6 +935,27 @@
       "rule": "core-value",
       "symbol": "SceneSearchMixin._index_scene_registry_entry",
       "why": "integration domain value compared with 'platform'"
+    }
+  ],
+  "src/ha_mcp/tools/smart_search/graph.py": [
+    {
+      "expr": "frozenset({'group', 'person'})",
+      "line": 72,
+      "rule": "core-value",
+      "symbol": "<module>",
+      "why": "every value is a integration domain value"
+    },
+    {
+      "expr": "_UNMODELLED_CONSUMER_TYPES: frozenset[str] = frozenset({'group', 'person'})",
+      "line": 72,
+      "rule": "string-list",
+      "symbol": "<module>"
+    },
+    {
+      "expr": "_UP_RELATION_TYPES: frozenset[str] = frozenset({'area', 'device', 'floor', 'label', 'config_entry', 'integration', 'entity'})",
+      "line": 76,
+      "rule": "string-list",
+      "symbol": "<module>"
     }
   ],
   "src/ha_mcp/tools/system_health_sections.py": [
