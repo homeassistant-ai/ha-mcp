@@ -90,6 +90,7 @@ async def fetch_entity_lookup_via_component(
     *,
     domain: str | None = None,
     platform: str | None = None,
+    config_scene: bool = False,
 ) -> list[dict[str, Any]] | None:
     """One ``ha_mcp_tools/entity_lookup`` read; ``None`` ⇒ use the legacy path.
 
@@ -97,7 +98,8 @@ async def fetch_entity_lookup_via_component(
     ``unique_id`` equals ``unique_id`` (each ``{entity_id, unique_id, platform,
     domain, config_entry_id, categories, disabled_by, hidden_by, loaded}``;
     ``loaded`` says whether Core loaded it), optionally narrowed by the entity's
-    own ``domain`` and its ``platform``. Multiple matches (one ``unique_id``
+    own ``domain`` and its ``platform``, or by ``config_scene`` to the scenes
+    Core's scene editor manages. Multiple matches (one ``unique_id``
     across platforms) are all returned — the caller picks. An AUTHORITATIVE empty
     list (no registry entry with that unique_id) is kept distinct from the
     ``None`` miss (component unavailable → legacy).
@@ -118,6 +120,10 @@ async def fetch_entity_lookup_via_component(
     if not component_supports(caps, "entity_lookup"):
         return None
     kwargs: dict[str, Any] = {"unique_id": unique_id}
+    if config_scene:
+        if not component_supports(caps, "entity_lookup_config_scene"):
+            return None
+        kwargs["config_scene"] = True
     if domain is not None:
         kwargs["domain"] = domain
     if platform is not None:
@@ -150,13 +156,14 @@ async def fetch_entity_lookup_via_component(
 
 
 async def scenes_with_id(client: Any, scene_id: str) -> list[dict[str, Any]] | None:
-    """The ``homeassistant`` scenes Core registered under ``scene_id``, each
+    """The scene-editor scenes Core registered under ``scene_id``, each
     with ``loaded``; None when no component answers or a scene row lacks
     ``loaded``."""
-    matches = await fetch_entity_lookup_via_component(client, scene_id, domain="scene")
-    if matches is None:
+    rows = await fetch_entity_lookup_via_component(
+        client, scene_id, domain="scene", config_scene=True
+    )
+    if rows is None:
         return None
-    rows = [m for m in matches if m.get("platform") == "homeassistant"]
     if any("loaded" not in m for m in rows):
         component_failed(WS_ENTITY_LOOKUP, "a scene row lacks loaded")
         return None

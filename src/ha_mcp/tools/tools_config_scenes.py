@@ -78,8 +78,8 @@ from .scene_checks import (
 )
 from .scene_discovery import discover_scenes
 from .scene_entity_resolution import SceneEntityResolutionMixin
+from .scene_users import read_scene_users, report_scene_users
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import search_related
 from .ws_waiters import verify_entity_removed, wait_for_entity_registered
 
 # No scene-specific reference file exists in home-assistant-best-practices;
@@ -1161,26 +1161,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 )
             else:
                 entity_id = scene_id
-            # A failed lookup only warns: it must not keep the scene alive.
-            lookup: list[str] = []
-            related = (
-                await search_related(self._client, "scene", entity_id, lookup) or {}
-            )
-            users = {k: related[k] for k in ("automation", "script") if related.get(k)}
-
+            found = await read_scene_users(self._client, entity_id)
             result = await self._delete_scene(scene_id, target)
-            if users:
-                result["referenced_by"] = users
-                names = ", ".join(sorted(i for ids in users.values() for i in ids))
-                result.setdefault("warnings", []).append(
-                    f"{entity_id} was deleted while still referenced by {names}; "
-                    "update or remove those references."
-                )
-            elif lookup:
-                result.setdefault("warnings", []).append(
-                    "Could not check which automations and scripts use "
-                    f"{entity_id} ({lookup[0]})"
-                )
+            report_scene_users(self._client, entity_id, found, result)
 
             if wait:
                 await verify_entity_removed(self._client, entity_id, result)

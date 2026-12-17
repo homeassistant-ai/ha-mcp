@@ -193,7 +193,7 @@ async def _core_context_trace(
 async def resolve_global_context(
     client: Any,
     context_id: str,
-    domain: Literal["automation", "script"] | None = None,
+    domain: str | None = None,
 ) -> ContextTraceMatch:
     """Resolve a context id across every stored run.
 
@@ -218,7 +218,7 @@ async def resolve_global_context(
 async def _core_global_context(
     client: Any,
     context_id: str,
-    domain: Literal["automation", "script"] | None,
+    domain: str | None,
 ) -> ContextTraceMatch:
     """Core's ``trace/contexts`` map: each run's own context only. Also the
     answer where Core has no trace store, with the component present."""
@@ -274,7 +274,7 @@ async def _core_global_context(
 def _raise_global_context_not_found(
     context_id: str,
     scanned: int,
-    domain: Literal["automation", "script"] | None = None,
+    domain: str | None = None,
     *,
     component_checked: bool = False,
     installed: bool = False,

@@ -8,6 +8,8 @@ from typing import Any, NamedTuple
 
 import yaml  # type: ignore[import-untyped]
 from homeassistant.components.blueprint.const import DOMAIN as BLUEPRINT_DOMAIN
+from homeassistant.components.homeassistant.const import DOMAIN as HA_DOMAIN
+from homeassistant.components.search import ItemType
 from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -467,7 +469,8 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     """
     unique_id = params.get("unique_id")
     domain = params.get("domain")
-    platform = params.get("platform")
+    # The scene editor's scenes are the homeassistant integration's platform.
+    platform = HA_DOMAIN if params.get("config_scene") else params.get("platform")
     view = _resolve_registries(hass)
     if view.entity is None:
         raise _substrate_unavailable("entity registry")
@@ -498,3 +501,20 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
             }
         )
     return {"matches": matches}
+
+
+# =============================================================================
+# ha_mcp_tools/entity_users
+# =============================================================================
+def _do_entity_users(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
+    """The automations and scripts referencing ``entity_id``, keyed as Core's
+    ``search/related`` keys them: the same reads its search makes for a scene."""
+    from homeassistant.components import automation, script
+
+    entity_id = params["entity_id"]
+    return {
+        ItemType.AUTOMATION: sorted(
+            automation.automations_with_entity(hass, entity_id)
+        ),
+        ItemType.SCRIPT: sorted(script.scripts_with_entity(hass, entity_id)),
+    }
