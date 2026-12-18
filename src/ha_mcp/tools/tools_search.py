@@ -17,6 +17,7 @@ from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_advice import component_unusable_warning
 from .component_api import (
+    ComponentCaps,
     component_supports,
     get_component_caps,
 )
@@ -29,6 +30,7 @@ from .response_helpers import project_fields
 from .search.component import (
     ComponentSearchMixin,
     _component_serves_search_types,
+    _registry_fields,
 )
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
@@ -71,6 +73,24 @@ def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | N
     except ValueError as exc:
         raise_tool_error(create_validation_error(str(exc), parameter=parameter))
     return parsed
+
+
+def _mark_unreturned_registry_fields(
+    response: dict[str, Any],
+    caps: ComponentCaps | None,
+    parsed_result_fields: list[str] | None,
+    component_answered: bool,
+) -> None:
+    """Mark the result partial for the registry fields asked for when the
+    component, which alone returns them, did not answer."""
+    if not component_answered and (
+        unreturned := _registry_fields(parsed_result_fields)
+    ):
+        _mark_unsearched(
+            response,
+            caps,
+            f"the registry fields {', '.join(unreturned)} were not returned",
+        )
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -455,7 +475,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         served = component_supports(caps, "search")
         # With the component, a name ha_search does not know is a registry
         # field the component checks against Core's record.
-        _validate_result_field_names(parsed_result_fields, registry_fields=served)
+        _validate_result_field_names(parsed_result_fields, allow_registry_fields=served)
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,
@@ -502,7 +522,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         if disabled_by is not None and not component_answered:
             raise_tool_error(
                 create_error_response(
-                    ErrorCode.COMPONENT_NOT_INSTALLED,
+                    ErrorCode.COMPONENT_NOT_INSTALLED
+                    if caps is None
+                    else ErrorCode.COMPONENT_OUTDATED
+                    if not served
+                    else ErrorCode.COMPONENT_COMMAND_FAILED,
                     component_unusable_warning(caps, "disabled_by was not applied"),
                 )
             )
@@ -531,6 +555,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             _mark_unsearched(
                 response, caps, "disabled registry entries were not searched"
             )
+        _mark_unreturned_registry_fields(
+            response, caps, parsed_result_fields, component_answered
+        )
         return _omit_empty_warnings(response)
 
     @tool(

@@ -6,6 +6,8 @@ from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.homeassistant.scene import HomeAssistantScene
+from homeassistant.components.scene import DATA_COMPONENT as SCENE_COMPONENT
 from homeassistant.components.search import ItemType, Searcher
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_GROUP_ENTITIES
 from homeassistant.core import HomeAssistant, valid_entity_id
@@ -73,6 +75,7 @@ def do_search(  # noqa: PLR0915
     secret_scrub_degraded: bool = False,
     saved_bodies: dict[str, dict[str, dict[str, Any]]] | None = None,
     scene_configs: Mapping[str, dict[str, Any]] | None = None,
+    scene_refusals: Collection[str] = (),
     flow_domains: frozenset[str] = FLOW_HELPER_DOMAINS,
     custom_domains: frozenset[str] = frozenset(),
     helper_flows_degraded: bool = False,
@@ -115,7 +118,7 @@ def do_search(  # noqa: PLR0915
     view = _resolve_registries(hass)
     _check_registry_fields(view, params)
     diagnostics: dict[str, int] = {}
-    partial_reasons: list[str] = []
+    partial_reasons = _scene_refusal_reasons(scene_refusals)
     # Visibility degradation warnings (unknown category /
     # empty-registry allowlist / Assist unavailable), collected in the entity block
     # below when a visibility filter is applied. Surfaced additively so the fast
@@ -434,7 +437,10 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         return {"secret_values": frozenset()}
     prep: dict[str, Any] = {}
     if SEARCH_TYPE_SCENE in search_types:
-        prep["scene_configs"] = await _scene_configs(hass, msg["ha_mcp_context"])
+        (
+            prep["scene_configs"],
+            prep["scene_refusals"],
+        ) = await _scene_configs(hass, msg["ha_mcp_context"])
     domains = [domain for domain in EDITOR_FILES if domain in search_types]
     if msg.get("include_config") and domains:
         prep["saved_bodies"] = await hass.async_add_executor_job(
@@ -457,24 +463,44 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     }
 
 
+def _scene_refusal_reasons(scene_refusals: Collection[str]) -> list[str]:
+    """The partial reason the scenes Core refused a configuration of give."""
+    if not scene_refusals:
+        return []
+    return [
+        "Core gave no configuration of these scenes, so they were matched "
+        "without it: " + ", ".join(scene_refusals)
+    ]
+
+
 async def _scene_configs(
     hass: HomeAssistant, context: Any
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """Each scene's configuration, as Core's ``scene__get_config`` tool returns
-    it: the state and attributes it sets on each entity. A scene Core gives no
-    configuration, such as one from an integration, is absent."""
-    entity_ids = hass.states.async_entity_ids(SEARCH_TYPE_SCENE)
+    it (the state and attributes it sets on each entity), and each scene whose
+    configuration Core refused, with Core's reason. Only a scene Home Assistant
+    keeps a configuration of is asked for: one from an integration has none."""
+    component = hass.data.get(SCENE_COMPONENT)
+    entity_ids = [
+        entity.entity_id
+        for entity in (component.entities if component is not None else ())
+        if isinstance(entity, HomeAssistantScene)
+    ]
     answers = await call_core_tool_each(
         hass,
         context,
         "scene__get_config",
         [{"entity_id": entity_id} for entity_id in entity_ids],
     )
-    return {
-        entity_id: answer["config"]
-        for entity_id, (ok, answer) in zip(entity_ids, answers, strict=True)
-        if ok
-    }
+    configs: dict[str, dict[str, Any]] = {}
+    refusals: list[str] = []
+    for entity_id, (ok, answer) in zip(entity_ids, answers, strict=True):
+        if ok:
+            configs[entity_id] = answer["config"]
+        else:
+            reason = answer.get("error_text") or answer.get("error")
+            refusals.append(f"{entity_id} ({reason})")
+    return configs, refusals
 
 
 # --- Entity join + scoring ---------------------------------------------------

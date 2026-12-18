@@ -11,7 +11,9 @@ from typing import Any
 
 import pytest
 from homeassistant.components.scene import DATA_COMPONENT, Scene
+from homeassistant.components.scene.llm import GetConfigTool
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
@@ -138,3 +140,28 @@ async def test_a_scene_from_an_integration_is_matched_on_its_name(
         (hit["entity_id"], hit["match_in_name"], hit["match_in_config"])
         for hit in result["scenes"]
     ) == [("scene.evening", False, True), ("scene.glow_party", True, False)]
+    assert result["partial"] is False
+
+
+async def test_a_configuration_core_refuses_marks_the_result_partial(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scene Home Assistant keeps a configuration of, which Core's tool
+    still refuses, makes the result partial and names Core's reason."""
+    await _set_up(
+        hass,
+        "scene",
+        [{"id": "scn-g", "name": "Evening", "entities": {"light.tv": "on"}}],
+    )
+
+    async def refuse(*_: Any) -> Any:
+        raise HomeAssistantError("boom")
+
+    monkeypatch.setattr(GetConfigTool, "async_call", refuse)
+
+    result = await _search(component_ws, query="light.tv")
+
+    assert result["partial"] is True
+    assert "scene.evening (boom)" in result["partial_reason"]

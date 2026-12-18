@@ -3204,7 +3204,7 @@ exceptions:
 - path: src/ha_mcp/tools/search/entities.py
   rule: refusal
   symbol: _validate_result_field_names
-  expr: 'create_validation_error(f''Unknown result_fields: {unknown}. Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}.'', parameter=''result_fields'')'
+  expr: 'create_validation_error(f"Unknown result_fields: {unknown}. Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of Home Assistant''s entity registry record need the ha_mcp_tools component.", parameter=''result_fields'')'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/search/entities.py
   rule: result-prose

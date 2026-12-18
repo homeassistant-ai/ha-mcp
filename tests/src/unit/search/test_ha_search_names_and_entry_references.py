@@ -20,9 +20,11 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_api import core_tool_answer
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
+from ha_mcp.visibility.persistence import VISIBILITY_FILENAME
 
 from .._search_tool import _visibility, search_tools_on
 
@@ -423,3 +425,61 @@ async def test_without_the_component_disabled_by_is_refused(
 
     assert refusal["error"]["code"] == "COMPONENT_NOT_INSTALLED"
     assert "disabled_by was not applied" in refusal["error"]["message"]
+
+
+def _component_skipped(
+    client: HomeAssistantClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> SearchTools:
+    """ha_search with the component installed but its search not taken: the
+    visibility config cannot be loaded, so the filter runs on the legacy path."""
+    tools = search_tools_on(client, tmp_path, monkeypatch)
+    (tmp_path / VISIBILITY_FILENAME).write_text("{ not valid json", encoding="utf-8")
+    return tools
+
+
+async def test_registry_fields_the_component_did_not_return_are_reported(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _spare(entity_registry, "spare", None)
+    tools = _component_skipped(component_core_client, tmp_path, monkeypatch)
+
+    result = await tools.ha_search(
+        query="sensor.spare", result_fields=["entity_id", "platform"]
+    )
+
+    assert result["partial"] is True
+    assert any("platform" in warning for warning in result["warnings"])
+
+
+async def test_with_the_component_disabled_by_is_refused_as_not_applied(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+    tools = _component_skipped(component_core_client, tmp_path, monkeypatch)
+
+    with pytest.raises(ToolError) as excinfo:
+        await tools.ha_search(query="spare", disabled_by="user")
+    refusal = json.loads(str(excinfo.value))
+
+    assert refusal["error"]["code"] == "COMPONENT_COMMAND_FAILED"
+    assert "disabled_by was not applied" in refusal["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [{}, {"ok": True}, {"ok": False, "error": "refused"}],
+    ids=["empty", "no-answer", "error-not-core-s"],
+)
+def test_a_core_tool_reply_without_core_s_answer_or_error_is_malformed(
+    reply: dict[str, Any],
+) -> None:
+    with pytest.raises(ToolError) as excinfo:
+        core_tool_answer("name_search", reply)
+
+    assert json.loads(str(excinfo.value))["error"]["code"] == "INTERNAL_ERROR"
