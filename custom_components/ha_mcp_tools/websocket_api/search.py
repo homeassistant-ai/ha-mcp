@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Any
 
 import voluptuous as vol
@@ -95,7 +95,10 @@ def do_search(  # noqa: PLR0915
     the pre-step for a helper search) adds :data:`SCRUB_DEGRADED_WARNING` to
     ``warnings`` when ``include_config`` is set and
     :data:`SCRUB_DEGRADED_MATCH_WARNING` when it is not; a failed read of Core's
-    helper flows adds :data:`HELPER_FLOWS_DEGRADED_WARNING`.
+    helper flows adds :data:`HELPER_FLOWS_DEGRADED_WARNING`. ``scene_configs``
+    are the scenes' configurations the scene search matches on;
+    ``scene_refusals`` the scenes Core refused one of, which mark the result
+    partial.
     """
     query_lower = (params.get("query") or "").strip().lower()
     match_all = not query_lower
@@ -109,7 +112,7 @@ def do_search(  # noqa: PLR0915
     area_filter = params.get("area_filter")
     state_filter = params.get("state_filter")
     membership_requested = bool(params.get("result_fields"))
-    registry_fields = params.get("registry_fields") or []
+    registry_fields = params.get("registry_fields") or ()
     disabled_by = params.get("disabled_by")
     # Opt-in visibility filter (search_visibility capability). A non-empty dict of
     # the server's raw VisibilityConfig fields; applied as a hard entity exclude.
@@ -169,7 +172,7 @@ def do_search(  # noqa: PLR0915
             area_filter=location.area_ids if location else None,
             state_filter=state_filter,
             include_membership=membership_requested,
-            include_disabled=params.get("include_disabled", False),
+            include_disabled=params.get("include_disabled", False) or bool(disabled_by),
             registry_fields=registry_fields,
             disabled_by=disabled_by,
         )
@@ -425,7 +428,9 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     handler never blocks the event loop. The loaded set, for a helper or
     config-entry search the degraded flag (which skips the entry search), and
     for a helper search the :func:`_flow_helper_domains` keys, are handed to
-    :func:`do_search`.
+    :func:`do_search`. For a scene search, Core's ``scene__get_config`` gives
+    each configured scene's configuration, one tool call per scene, and the
+    scenes it refused (:func:`_scene_configs`).
     """
     search_types = msg.get("search_types") or ALL_SEARCH_TYPES
     scrub_surfaces = (
@@ -524,10 +529,12 @@ def _check_registry_fields(view: _RegistryView, params: Mapping[str, Any]) -> No
 
 
 def _registry_values(
-    view: _RegistryView, entity_id: str, names: list[str]
+    view: _RegistryView, entity_id: str, names: Sequence[str]
 ) -> dict[str, Any]:
     """The named fields of the entity's registry record, none without one."""
-    entry = _reg_entity(view, entity_id) if names else None
+    if not names:
+        return {}
+    entry = _reg_entity(view, entity_id)
     if entry is None:
         return {}
     record = entry.as_partial_dict
@@ -559,7 +566,7 @@ def search_entities(
     state_filter: str | None,
     include_membership: bool = False,
     include_disabled: bool = False,
-    registry_fields: list[str] | None = None,
+    registry_fields: Sequence[str] = (),
     disabled_by: str | None = None,
 ) -> list[dict[str, Any]]:
     """Score every state, and with ``include_disabled`` every disabled registry
@@ -570,12 +577,12 @@ def search_entities(
     # matches state_filter="vacation").
     state_filter_lower = state_filter.lower() if state_filter is not None else None
     query_folded = query_lower.casefold()
-    for state in _entity_candidates(hass, view, include_disabled or bool(disabled_by)):
+    for state in _entity_candidates(hass, view, include_disabled):
         rec = _entity_record(
             state,
             view,
             include_membership=include_membership,
-            registry_fields=registry_fields or [],
+            registry_fields=registry_fields,
         )
         if disabled_by and rec.get("disabled_by") != disabled_by:
             continue
@@ -753,7 +760,7 @@ def _entity_record(
     view: _RegistryView,
     *,
     include_membership: bool = False,
-    registry_fields: list[str] | None = None,
+    registry_fields: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Join a state, or a disabled registry entry without one, with the
     entity/device/area/floor/label registries."""
@@ -821,7 +828,7 @@ def _entity_record(
         "_hidden": join["_hidden"],
         "_area_id": join["_area_id"],
         "_match_texts": match_texts,
-        "_registry": _registry_values(view, entity_id, registry_fields or []),
+        "_registry": _registry_values(view, entity_id, registry_fields),
     }
 
 

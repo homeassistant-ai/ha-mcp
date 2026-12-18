@@ -39,10 +39,9 @@ def _assist_exposure_available(hass: HomeAssistant) -> bool:
     """Whether core's Assist exposure machinery can be consulted for this request.
 
     The resolver emits ``_ASSIST_UNAVAILABLE_WARNING`` when its expose-list fetch
-    fails wholesale; the component's analog is core's ``async_should_expose`` being
-    unavailable — it reads ``hass.data[DATA_EXPOSED_ENTITIES]`` and raises when the
-    exposed_entities store isn't set up (``_assist_should_expose`` then fails open
-    per entity, hiding nothing but warning about nothing either). Probing the store
+    fails wholesale; the component's analog is Core's exposed-entities store
+    (``hass.data[DATA_EXPOSED_ENTITIES]``) being missing (``_assist_should_expose``
+    then fails open per entity, hiding nothing but warning about nothing either). Probing the store
     once lets the caller skip the Assist dimension AND surface the resolver-parity
     degradation warning instead of degrading silently. Imported lazily.
     """

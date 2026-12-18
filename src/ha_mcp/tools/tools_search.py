@@ -198,8 +198,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             Field(
                 default=True,
                 description=(
-                    "Include hidden entities in registry results (with a "
-                    "score penalty so they sort below visible matches). "
+                    "Include hidden entities in registry results, sorted "
+                    "after the visible entities that match as well. "
                     "Set False to exclude entirely."
                 ),
             ),
@@ -474,7 +474,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         caps = await get_component_caps(self._client)
         served = component_supports(caps, "search")
         # With the component, a name ha_search does not know is a registry
-        # field the component checks against Core's record.
+        # field the component checks against Core's record; when the
+        # component then does not answer, the result is marked partial.
         _validate_result_field_names(parsed_result_fields, allow_registry_fields=served)
         req = _ResolvedSearch(
             query=query,

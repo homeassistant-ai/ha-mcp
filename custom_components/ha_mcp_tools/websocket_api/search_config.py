@@ -131,7 +131,9 @@ def _extract_config(
     Uses defensive getattr because the exact accessor can drift across core
     versions: automation/script expose ``raw_config``. A scene's
     ``config_dict`` is its configuration from Core's ``scene__get_config``
-    tool, used for matching only, never sent (see :func:`search_config_surface`).
+    tool, used to match, to find its id and name, and for the enforcing
+    search's hidden-reference test; it is never sent (see
+    :func:`search_config_surface`).
     """
     entity_id = getattr(entity, "entity_id", "") or ""
     name = getattr(entity, "name", None) or entity_id
@@ -139,17 +141,11 @@ def _extract_config(
 
     if domain == SEARCH_TYPE_SCENE:
         config_dict = (scene_configs or {}).get(entity_id)
-        item_id = unique_id
-        if item_id is None and config_dict is not None:
-            item_id = config_dict.get("id")
-        if config_dict is not None:
-            cfg_name = config_dict.get("name")
-            if cfg_name:
-                name = str(cfg_name)
-        return str(name), (str(item_id) if item_id is not None else None), config_dict
-
-    raw = getattr(entity, "raw_config", None)
-    config_dict = dict(raw) if isinstance(raw, dict) else None
+        if config_dict is not None and config_dict.get("name"):
+            name = str(config_dict["name"])
+    else:
+        raw = getattr(entity, "raw_config", None)
+        config_dict = dict(raw) if isinstance(raw, dict) else None
     item_id = unique_id
     if item_id is None and config_dict is not None:
         item_id = config_dict.get("id")

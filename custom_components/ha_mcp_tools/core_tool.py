@@ -57,19 +57,17 @@ async def call_core_tool_each(
         api = await llm.async_get_api(hass, llm.LLM_API_HOME_ASSISTANT, llm_context)
     except (HomeAssistantError, probatio.Invalid) as err:
         return [refused(err)] * len(args_list)
-    answers: list[tuple[bool, dict[str, Any]]] = []
-    for args in args_list:
+
+    async def answer(args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
         try:
             result = await api.async_call_tool(
                 llm.ToolInput(tool_name=tool, tool_args=args)
             )
         except (HomeAssistantError, probatio.Invalid) as err:
-            answers.append(refused(err))
-            continue
-        answers.append(
-            (not (result.error or "error" in result.data), dict(result.data))
-        )
-    return answers
+            return refused(err)
+        return not (result.error or "error" in result.data), dict(result.data)
+
+    return [await answer(args) for args in args_list]
 
 
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:

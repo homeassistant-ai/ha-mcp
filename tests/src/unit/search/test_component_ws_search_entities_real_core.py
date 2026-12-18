@@ -204,8 +204,8 @@ async def test_equal_scores_follow_cores_name_rank(
 async def test_cores_name_rank_comes_before_a_typo_match(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    """Core ranks "Kitchen Lamp" for "kitchen" and not "Kitchem", which only
-    the typo match finds, with the higher score of the two."""
+    """Kitchem, found only by the typo match, scores higher, yet Core's rank
+    puts Kitchen Lamp first."""
     hass.states.async_set("light.kitchem", "on", {"friendly_name": "Kitchem"})
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Kitchen Lamp"})
 
@@ -222,7 +222,8 @@ async def test_within_one_rank_a_visible_entity_comes_before_a_hidden_one(
     area_registry: ar.AreaRegistry,
 ) -> None:
     """Core ranks both on their entity IDs. The hidden one's area matches
-    exactly, so its score ties the visible one's and its ID sorts first."""
+    exactly, so its score ties the visible one's and its ID would sort first:
+    only its being hidden puts it second."""
     desk = area_registry.async_create("Desk")
     hidden = _register(
         entity_registry, "sensor.a_desk", "Probe", hidden_by=er.RegistryEntryHider.USER

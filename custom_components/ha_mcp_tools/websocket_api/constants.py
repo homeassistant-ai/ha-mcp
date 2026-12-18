@@ -38,7 +38,6 @@ __all__ = [
     "CALL_SERVICE_DEFAULT_TIMEOUT",
     "CALL_SERVICE_MAX_TIMEOUT",
     "CAPABILITIES",
-    "COLLECTION_HELPER_DOMAINS",
     "CONFIG_SEARCH_TYPES",
     "DEFAULT_LIMIT",
     "ENTITY_COMPONENTS_KEY",
@@ -347,9 +346,6 @@ CONFIG_SEARCH_TYPES = (
     SEARCH_TYPE_SCENE,
 )
 
-# Collection ("storage collection") helpers — entities in the state machine.
-# ``search`` reads its types live (search_config._helper_collection_types).
-COLLECTION_HELPER_DOMAINS = frozenset(helper_collections.FRONTEND_HELPER_DOMAINS)
 # Core's generated FLOWS["helper"]: the default without the async pre-step, the
 # fallback when its loader read fails, and the split that decides whose options are
 # withheld (``custom_domains = flows - FLOW_HELPER_DOMAINS``). Indexed from
@@ -365,7 +361,9 @@ FLOW_HELPER_DOMAINS = frozenset(FLOWS["helper"])
 # and ``tag/list`` adds registry names, so those two are left OUT of
 # ``covered_types`` and the server lists them with ``person/list`` /
 # ``tag/list``. See :func:`do_helpers_list`.
-HELPERS_LIST_COLLECTION_DOMAINS = COLLECTION_HELPER_DOMAINS | frozenset({"zone"})
+HELPERS_LIST_COLLECTION_DOMAINS = frozenset(
+    (*helper_collections.FRONTEND_HELPER_DOMAINS, "zone")
+)
 
 # Every ``EntityComponent`` self-registers here (core's
 # ``entity_component.DATA_INSTANCES``), so this is how each entity's ``_config``

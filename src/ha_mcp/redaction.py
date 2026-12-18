@@ -461,8 +461,9 @@ def sentinel_option_keys(options: Any) -> list[str]:
     """Dotted paths of submitted values that carry a redaction sentinel.
 
     The write guards use it to reject round-tripping a redacted read back
-    into a live config: app options, automation and script configs, and raw
-    WebSocket command data.
+    into a live config: app options, automation and script configs, raw
+    WebSocket command data, and the entity registry options ha_set_entity
+    writes.
     """
     return _matching_option_keys(options, carries_sentinel)
 
@@ -728,11 +729,12 @@ def scrub_known_secrets(text: str) -> str:
 
 
 class RedactSecretsMiddleware(Middleware):
-    """Redact config credentials in every tool response, and scrub known
-    secret values from every tool response and tool error.
+    """Redact config credentials, and scrub known secret values, in every
+    tool response and tool error.
 
     Config credentials (:mod:`ha_mcp.redaction_configs`) are found in a
-    response's structured content, and in a text block that holds JSON.
+    response's structured content, in a text block that holds JSON, and in a
+    tool error's JSON text.
 
     Registered immediately BEFORE the visibility outbound scan, which must
     stay innermost so it sees truly raw output (a secret value could embed a
@@ -760,7 +762,7 @@ class RedactSecretsMiddleware(Middleware):
                     [await self._redact_error_arg(arg) for arg in exc.args]
                 )
                 secrets = with_serialized_variants(known_secret_values())
-                if secrets and getattr(exc, "args", None):
+                if secrets and exc.args:
                     # scrub_obj covers non-string args too (dicts/lists a
                     # library packed into the exception); non-JSON-shaped
                     # args pass through unchanged.
