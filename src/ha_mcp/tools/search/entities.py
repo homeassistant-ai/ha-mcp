@@ -112,8 +112,8 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 
 
 def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
-    """The requested names that are not ha_search's own record keys: fields of
-    Home Assistant's entity registry record, which the component reads."""
+    """The requested names that are not ha_search's own record keys, which the
+    component checks as fields of Home Assistant's entity registry record."""
     return [f for f in parsed_result_fields or () if f not in _ALLOWED_RESULT_FIELDS]
 
 

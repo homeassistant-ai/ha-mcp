@@ -107,12 +107,15 @@ def _mark_unreturned_registry_fields(
     response: dict[str, Any],
     caps: ComponentCaps | None,
     parsed_result_fields: list[str] | None,
+    registry_eligible: bool,
     component_answered: bool,
 ) -> None:
-    """Mark the result partial for the registry fields asked for when the
-    component, which alone returns them, did not answer."""
-    if not component_answered and (
-        unreturned := _registry_fields(parsed_result_fields)
+    """Mark the result partial for the registry fields asked for when entities
+    were searched and the component, which alone returns them, did not answer."""
+    if (
+        registry_eligible
+        and not component_answered
+        and (unreturned := _registry_fields(parsed_result_fields))
     ):
         _mark_unsearched(
             response,
@@ -549,7 +552,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     req, ctx, visibility=visibility, disabled_by=disabled_by
                 )
 
-        if disabled_by is not None and not component_answered:
+        # Without the entity search there is nothing for disabled_by to filter.
+        if disabled_by is not None and registry_eligible and not component_answered:
             _refuse_unapplied_disabled_by(caps, served, route_component)
         response = (
             component_response
@@ -577,7 +581,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 response, caps, "disabled registry entries were not searched"
             )
         _mark_unreturned_registry_fields(
-            response, caps, parsed_result_fields, component_answered
+            response, caps, parsed_result_fields, registry_eligible, component_answered
         )
         return _omit_empty_warnings(response)
 
