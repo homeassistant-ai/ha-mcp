@@ -191,9 +191,11 @@ utils:
               has:
                 any:
                   - kind: keyword_argument
-                  - kind: dictionary
+                  - matches: written-data
                   - kind: dictionary_splat
-      # written data on either side of an if
+                    has:
+                      matches: written-data
+      # written data on either side of an if, an or, an and
       - kind: conditional_expression
         any:
           - has:
@@ -201,6 +203,14 @@ utils:
               matches: written-data
           - has:
               nthChild: {position: 3, ofRule: {matches: argument}}
+              matches: written-data
+      - kind: boolean_operator
+        any:
+          - has:
+              field: left
+              matches: written-data
+          - has:
+              field: right
               matches: written-data
   # The attribute named get, also in parentheses: reply.get, (reply.get)
   get-callee:
@@ -689,22 +699,22 @@ rule:
                 precedes:
                   stopBy: end
                   matches: later-error-code
-        # dict({...}, error_code=...): the keyword replaces the mapping's field
+        # dict({...}, error_code=...): the keyword replaces the field of the
+        # mapping, also of one unpacked into it
         - not:
             inside:
-              kind: dictionary
-              inside:
-                kind: argument_list
+              stopBy: end
+              kind: argument_list
+              has:
+                kind: keyword_argument
                 has:
-                  kind: keyword_argument
-                  has:
-                    field: name
-                    regex: '^error_code$'
-                inside:
-                  kind: call
-                  has:
-                    field: function
-                    matches: bare-dict
+                  field: name
+                  regex: '^error_code$'
+              inside:
+                kind: call
+                has:
+                  field: function
+                  matches: bare-dict
     - kind: pair
       all:
         - has:
@@ -728,22 +738,22 @@ rule:
                 precedes:
                   stopBy: end
                   matches: later-translation-key
-        # dict({...}, translation_key=...): the keyword replaces the mapping's field
+        # dict({...}, translation_key=...): the keyword replaces the field of the
+        # mapping, also of one unpacked into it
         - not:
             inside:
-              kind: dictionary
-              inside:
-                kind: argument_list
+              stopBy: end
+              kind: argument_list
+              has:
+                kind: keyword_argument
                 has:
-                  kind: keyword_argument
-                  has:
-                    field: name
-                    regex: '^translation_key$'
-                inside:
-                  kind: call
-                  has:
-                    field: function
-                    matches: bare-dict
+                  field: name
+                  regex: '^translation_key$'
+              inside:
+                kind: call
+                has:
+                  field: function
+                  matches: bare-dict
     - kind: pair
       all:
         - has:
@@ -767,22 +777,22 @@ rule:
                 precedes:
                   stopBy: end
                   matches: later-translation-domain
-        # dict({...}, translation_domain=...): the keyword replaces the mapping's field
+        # dict({...}, translation_domain=...): the keyword replaces the field of the
+        # mapping, also of one unpacked into it
         - not:
             inside:
-              kind: dictionary
-              inside:
-                kind: argument_list
+              stopBy: end
+              kind: argument_list
+              has:
+                kind: keyword_argument
                 has:
-                  kind: keyword_argument
-                  has:
-                    field: name
-                    regex: '^translation_domain$'
-                inside:
-                  kind: call
-                  has:
-                    field: function
-                    matches: bare-dict
+                  field: name
+                  regex: '^translation_domain$'
+              inside:
+                kind: call
+                has:
+                  field: function
+                  matches: bare-dict
     # A typed value under a key the rule cannot read as plainly some other
     # field: a name, an escape in the literal.
     - kind: pair

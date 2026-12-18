@@ -75,6 +75,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="get-of-a-filled-in-dict",
         ),
         pytest.param(
+            'core_error_code(dict([("error_code", "not_found")]).get("error_code"))\n',
+            True,
+            id="get-of-a-dict-of-written-pairs",
+        ),
+        pytest.param(
+            'core_error_code((reply or {"error_code": "not_found"}).get("error_code"))\n',
+            True,
+            id="get-of-a-reply-or-written-data",
+        ),
+        pytest.param(
             "core_error_code(\n"
             '    (reply if flag else {"error_code": "not_found"}).get("error_code")\n'
             ")\n",
@@ -461,7 +471,7 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param(
             "ws_failure_code(\n"
-            '    dict({"error_code": "not_found"}, error_code=reply["error_code"])\n'
+            '    dict({**{"error_code": "not_found"}}, error_code=reply["error_code"])\n'
             ")\n",
             False,
             id="typed-field-a-keyword-replaces",
@@ -470,6 +480,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'core_error_code(dict(reply).get("error_code"))\n',
             False,
             id="get-of-a-copied-reply",
+        ),
+        pytest.param(
+            'core_error_code(dict(**reply).get("error_code"))\n',
+            False,
+            id="get-of-an-unpacked-reply",
         ),
         pytest.param(
             'core_error_code(reply . get("error_code"))\n',
