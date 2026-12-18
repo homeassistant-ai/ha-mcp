@@ -17,7 +17,12 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
     [
         pytest.param('core_error_code("not_found")\n', True, id="typed-code"),
         pytest.param(
-            'core_error_code(("not_found"))\n', True, id="typed-code-in-parentheses"
+            'core_error_code((("not_found")))\n', True, id="typed-code-in-parentheses"
+        ),
+        pytest.param(
+            'core_error_code(\n    # the code\n    "not_found",\n)\n',
+            True,
+            id="typed-code-after-a-comment",
         ),
         pytest.param(
             '@pytest.mark.parametrize("code", ["not_found"])\n'
@@ -78,6 +83,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'ws_failure_code(result={"error_code": "not_found"})\n',
             True,
             id="typed-reply-keyword",
+        ),
+        pytest.param(
+            'raise_core_refusal("x", result={"error_code": "not_found"})\n',
+            True,
+            id="typed-reply-raised-keyword",
         ),
         pytest.param(
             "ws_failure_code(\n"
@@ -142,15 +152,34 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="refusal-without-a-code",
         ),
         pytest.param(
+            "HomeAssistantCommandError(\n"
+            "    # no code\n"
+            '    "Command failed: no answer",\n'
+            ")\n",
+            False,
+            id="refusal-without-a-code-after-a-comment",
+        ),
+        pytest.param(
             "HomeAssistantCommandError(str(refused.value), refused.value.code)\n",
             False,
             id="refusal-with-cores-code",
         ),
         pytest.param("ws_failure_code(reply)\n", False, id="cores-reply"),
         pytest.param(
+            'raise_core_refusal("x", result=reply)\n', False, id="cores-reply-keyword"
+        ),
+        pytest.param(
+            'ha_error_code_field((""))\n', False, id="empty-code-in-parentheses"
+        ),
+        pytest.param(
             'raise_core_refusal("x", reply, context={"error_code": "not_found"})\n',
             False,
             id="another-arguments-dict",
+        ),
+        pytest.param(
+            'raise_core_refusal("x", reply, {"error_code": "not_found"})\n',
+            False,
+            id="context-dict-by-position",
         ),
         pytest.param(
             'assert result == {"success": False, "error_code": "not_found"}\n',

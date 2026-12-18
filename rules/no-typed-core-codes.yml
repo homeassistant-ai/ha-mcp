@@ -25,10 +25,19 @@ utils:
           regex: '^\w*(""|'''')$'
       - kind: parenthesized_expression
         has:
+          stopBy:
+            not:
+              kind: parenthesized_expression
           any:
             - kind: identifier
             - kind: concatenated_string
             - kind: string
+              not:
+                regex: '^\w*(""|'''')$'
+  # A comment between arguments is no argument and takes no position.
+  argument:
+    not:
+      kind: comment
   core-error-code:
     kind: call
     has:
@@ -62,7 +71,7 @@ rule:
       has:
         field: arguments
         has:
-          nthChild: 1
+          nthChild: {position: 1, ofRule: {matches: argument}}
           matches: typed-in
     # core_error_code(code="not_found"), and translation_key= and
     # translation_domain= beside Core's code; ha_error_code_field(code=...)
@@ -141,7 +150,7 @@ rule:
         - has:
             field: arguments
             has:
-              nthChild: 2
+              nthChild: {position: 2, ofRule: {matches: argument}}
               matches: typed-in
         - has:
             field: arguments
@@ -154,8 +163,10 @@ rule:
                 - has:
                     field: value
                     matches: typed-in
-    # ws_failure_code({"error_code": "not_found"}), raise_core_refusal(...),
-    # the dict given as result=, and its translation key or domain
+    # The reply dict of ws_failure_code({"error_code": "not_found"}) and of
+    # raise_core_refusal("x", {...}), by position or as result=, with its
+    # translation key and domain. raise_core_refusal's context dict is no
+    # reply.
     - kind: pair
       all:
         - has:
@@ -166,10 +177,25 @@ rule:
             matches: typed-in
         - inside:
             kind: dictionary
-            inside:
-              any:
-                - matches: reply-arguments
-                - kind: keyword_argument
+            any:
+              - nthChild: {position: 1, ofRule: {matches: argument}}
+                inside:
+                  kind: argument_list
+                  inside:
+                    kind: call
+                    has:
+                      field: function
+                      regex: '^(\w+\.)*ws_failure_code$'
+              - nthChild: {position: 2, ofRule: {matches: argument}}
+                inside:
+                  kind: argument_list
+                  inside:
+                    kind: call
+                    has:
+                      field: function
+                      regex: '^(\w+\.)*raise_core_refusal$'
+              - inside:
+                  kind: keyword_argument
                   has:
                     field: name
                     regex: '^result$'
