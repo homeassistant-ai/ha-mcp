@@ -1,0 +1,174 @@
+# A test that types one of Core's error codes and hands it to the code that
+# maps or expects it asserts against a guess of what Core answers
+# (tests/AGENTS.md: data handed straight to a pure helper is got from Core).
+# Make Core refuse in the test (a missing action, a schema it rejects, an
+# admin-only command on `read_only_client`) and hand on what it answered.
+# The rule knows the helpers by name and judges how the argument is written.
+# A read of Core's answer (`refused.value.code`, `reply["error_code"]`,
+# `reply.get("error_code")`), `None` and an empty string pass. A string, a
+# bare name and a `*`/`**` splat do not, wherever the value came from. It
+# cannot tell a row read as `row["code"]` or `case.code` from a read of
+# Core's answer, nor a name inside `expected_error_codes=frozenset({...})`
+# from Core's constant: those are left to review. An expected value compared
+# with what the code returned is no argument and stays as it is.
+id: no-typed-core-codes
+language: python
+utils:
+  # Not read from an answer: a bare name or a string that says something.
+  typed-in:
+    any:
+      - kind: identifier
+      - kind: concatenated_string
+      - kind: string
+        not:
+          regex: '^\w*(""|'''')$'
+  core-error-code:
+    kind: call
+    has:
+      field: function
+      regex: '^(\w+\.)*core_error_code$'
+  error-code-field:
+    kind: call
+    has:
+      field: function
+      regex: '^(\w+\.)*ha_error_code_field$'
+  command-error:
+    kind: call
+    has:
+      field: function
+      regex: '^(\w+\.)*HomeAssistantCommandError$'
+rule:
+  any:
+    # core_error_code("not_found"), core_error_code(code),
+    # ha_error_code_field("not_found"), ha_error_code_field(code)
+    - any:
+        - matches: core-error-code
+        - matches: error-code-field
+      has:
+        field: arguments
+        has:
+          nthChild: 1
+          matches: typed-in
+    # core_error_code(code="not_found"), and translation_key= and
+    # translation_domain= beside Core's code; ha_error_code_field(code=...)
+    - kind: keyword_argument
+      has:
+        field: value
+        matches: typed-in
+      any:
+        - all:
+            - has:
+                field: name
+                regex: '^(code|translation_key|translation_domain)$'
+            - inside:
+                kind: argument_list
+                inside:
+                  matches: core-error-code
+        - all:
+            - has:
+                field: name
+                regex: '^code$'
+            - inside:
+                kind: argument_list
+                inside:
+                  matches: error-code-field
+    # core_error_code(*row), core_error_code(refused.value.code, **kwargs),
+    # and the same splats into the other two
+    - any:
+        - kind: list_splat
+        - kind: dictionary_splat
+      inside:
+        kind: argument_list
+        inside:
+          any:
+            - matches: core-error-code
+            - matches: error-code-field
+            - matches: command-error
+    # run_ws_command(..., expected_error_codes=frozenset({"not_found"})) and
+    # expected_error_codes=CODES. The key of a lookup in Core's answer
+    # (reply["error_code"], reply.get("error_code")) is no code.
+    # send.assert_awaited_once_with(..., expected_error_codes=...) compares
+    # what was sent with an expected value and stays.
+    - kind: keyword_argument
+      has:
+        field: name
+        regex: '^expected_error_codes$'
+      all:
+        - has:
+            field: value
+            any:
+              - matches: typed-in
+              - has:
+                  stopBy: end
+                  kind: string
+                  not:
+                    any:
+                      - inside:
+                          kind: subscript
+                      - inside:
+                          kind: argument_list
+                          inside:
+                            kind: call
+                            has:
+                              field: function
+                              kind: attribute
+        - not:
+            inside:
+              stopBy: end
+              kind: call
+              has:
+                field: function
+                regex: '\.assert_\w+$'
+    # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
+    # written by the test, for the code that maps it.
+    - matches: command-error
+      any:
+        - has:
+            field: arguments
+            has:
+              nthChild: 2
+              matches: typed-in
+        - has:
+            field: arguments
+            has:
+              kind: keyword_argument
+              all:
+                - has:
+                    field: name
+                    regex: '^code$'
+                - has:
+                    field: value
+                    matches: typed-in
+    # ws_failure_code({"error_code": "not_found"}) and raise_core_refusal(...)
+    - kind: pair
+      all:
+        - has:
+            field: key
+            regex: '^\w*["'']error_code["'']$'
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: dictionary
+            inside:
+              kind: argument_list
+              inside:
+                kind: call
+                has:
+                  field: function
+                  regex: '^(\w+\.)*(ws_failure_code|raise_core_refusal)$'
+files:
+  - "tests/src/unit/**"
+  - "tests/addon/**"
+message: |
+  Do not type a Core error code or translation key into `core_error_code`,
+  `ha_error_code_field`, `expected_error_codes=`, `HomeAssistantCommandError`,
+  `ws_failure_code` or `raise_core_refusal`: get it from Core. Make Core
+  refuse in the test and pass what it answered where the helper is called
+  (`refused.value.code`, `refused.value.translation_key`,
+  `reply["error_code"]`); a bare name or a splat is refused too. For
+  `expected_error_codes=`, write Core's own constants in the call
+  (`frozenset({ERR_NOT_FOUND})` from
+  `homeassistant.components.websocket_api.const`).
+  See tests/AGENTS.md, "Unit Tests Run on Real Home Assistant Core".
+severity: error

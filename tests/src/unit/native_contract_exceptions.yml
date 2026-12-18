@@ -802,11 +802,6 @@ exceptions:
   expr: '{''device'', ''entity''}'
   reason: HA-MCP's own backup kinds, not selector names.
 - path: src/ha_mcp/client/rest_client.py
-  rule: result-prose
-  symbol: HomeAssistantClient._handle_render_template
-  expr: '{''error'': ''Event timeout - template result not received''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/client/rest_client.py
   rule: string-list
   symbol: <module>
   expr: _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
@@ -816,6 +811,11 @@ exceptions:
   symbol: <module>
   expr: _SUBSCRIPTION_GONE_CODES = frozenset({'not_found'})
   reason: 'Core''s own error code: routing on the code.'
+- path: src/ha_mcp/client/ws_command.py
+  rule: result-prose
+  symbol: render_verdict
+  expr: '{''error'': ''Event timeout - template result not received''}'
+  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/redaction_configs.py
   rule: core-value
   symbol: <module>
@@ -2560,6 +2560,11 @@ exceptions:
   rule: result-prose
   symbol: raise_core_refusal
   expr: 'create_error_response(ws_failure_code(result), f"{what}: {core_error_message(result.get(''error'', ''Unknown error''))}{suffix}", suggestions=suggestions, context={**(context or {}), ''ha_error_code'': result.get(''error_code'')})'
+  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/helpers.py
+  rule: result-prose
+  symbol: read_or_warn
+  expr: 'warnings.append(f"Could not read {what}: {core_error_message(err)} (Core code: {err.code or ''none''})")'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/history_coverage.py
   rule: result-prose

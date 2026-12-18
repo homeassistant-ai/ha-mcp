@@ -1,0 +1,160 @@
+"""The rule against typing a Core error code into the code that maps or
+expects it (``rules/no-typed-core-codes.yml``) refuses the forms it names and
+nothing else, in both test trees, and no test trips it."""
+
+from pathlib import Path
+
+import pytest
+
+from ._rule_scan import REPO, RULES, flagged, scan
+
+_CORE_CODES = "no-typed-core-codes"
+_RUN = "client.run_ws_command(command, expected_error_codes="
+
+
+@pytest.mark.parametrize(
+    ("source", "refused"),
+    [
+        pytest.param('core_error_code("not_found")\n', True, id="typed-code"),
+        pytest.param(
+            '@pytest.mark.parametrize("code", ["not_found"])\n'
+            "def test_x(code):\n    assert core_error_code(code) is expected\n",
+            True,
+            id="row-through-a-name",
+        ),
+        pytest.param("responses.core_error_code(code)\n", True, id="module-attribute"),
+        pytest.param('core_error_code(code="not_found")\n', True, id="code-keyword"),
+        pytest.param(
+            'core_error_code(refused.value.code, translation_key="service_not_found")\n',
+            True,
+            id="typed-translation-key",
+        ),
+        pytest.param(
+            'core_error_code(refused.value.code, translation_domain="homeassistant")\n',
+            True,
+            id="typed-translation-domain",
+        ),
+        pytest.param(
+            "core_error_code(refused.value.code, **kwargs)\n", True, id="keyword-splat"
+        ),
+        pytest.param("core_error_code(*row)\n", True, id="row-splat"),
+        pytest.param('ha_error_code_field("not_found")\n', True, id="typed-field"),
+        pytest.param("ha_error_code_field(code)\n", True, id="field-from-a-name"),
+        pytest.param(
+            'ha_error_code_field(code="not_found")\n', True, id="field-keyword"
+        ),
+        pytest.param("ha_error_code_field(*row)\n", True, id="field-splat"),
+        pytest.param(
+            f'{_RUN}frozenset({{"not_found"}}))\n', True, id="typed-expected-codes"
+        ),
+        pytest.param(f"{_RUN}CODES)\n", True, id="expected-codes-from-a-name"),
+        pytest.param(
+            'HomeAssistantCommandError("Command failed", "not_found")\n',
+            True,
+            id="typed-refusal",
+        ),
+        pytest.param(
+            'HomeAssistantCommandError("Command failed", code="not_found")\n',
+            True,
+            id="typed-refusal-keyword",
+        ),
+        pytest.param(
+            'HomeAssistantCommandError("Command failed", **kwargs)\n',
+            True,
+            id="refusal-splat",
+        ),
+        pytest.param(
+            'ws_failure_code({"error_code": "not_found"})\n', True, id="typed-reply"
+        ),
+        pytest.param(
+            'raise_core_refusal("x", {"error_code": "not_found"})\n',
+            True,
+            id="typed-reply-raised",
+        ),
+        pytest.param("core_error_code(refused.value.code)\n", False, id="cores-answer"),
+        pytest.param(
+            'core_error_code(reply["error_code"], entity_id="light.x")\n',
+            False,
+            id="reply-key",
+        ),
+        pytest.param(
+            'core_error_code(reply.get("error_code"))\n', False, id="reply-get"
+        ),
+        pytest.param(
+            "core_error_code(\n"
+            "    refused.value.code,\n"
+            "    translation_domain=refused.value.translation_domain,\n"
+            "    translation_key=refused.value.translation_key,\n"
+            ")\n",
+            False,
+            id="cores-translation",
+        ),
+        pytest.param("core_error_code(None)\n", False, id="no-code"),
+        pytest.param('ha_error_code_field("")\n', False, id="empty-code"),
+        pytest.param(
+            f"{_RUN}frozenset({{ERR_NOT_FOUND}}))\n", False, id="cores-constant"
+        ),
+        pytest.param(
+            f'{_RUN}frozenset({{reply["error_code"]}}))\n',
+            False,
+            id="expected-codes-from-a-reply-key",
+        ),
+        pytest.param(
+            f'{_RUN}frozenset({{reply.get("error_code")}}))\n',
+            False,
+            id="expected-codes-from-a-reply-get",
+        ),
+        pytest.param(
+            "send.assert_awaited_once_with(\n"
+            '    command, expected_error_codes=frozenset({"not_found"})\n'
+            ")\n",
+            False,
+            id="expected-value-of-a-spy",
+        ),
+        pytest.param(
+            'assert core_error_code(refused.value.code).value == "not_found"\n',
+            False,
+            id="expected-value",
+        ),
+        pytest.param(
+            'HomeAssistantCommandError("Command failed: no answer")\n',
+            False,
+            id="refusal-without-a-code",
+        ),
+        pytest.param(
+            "HomeAssistantCommandError(str(refused.value), refused.value.code)\n",
+            False,
+            id="refusal-with-cores-code",
+        ),
+        pytest.param("ws_failure_code(reply)\n", False, id="cores-reply"),
+        pytest.param(
+            'assert result == {"success": False, "error_code": "not_found"}\n',
+            False,
+            id="expected-reply",
+        ),
+        pytest.param(
+            'other(*row, code="not_found")\n', False, id="another-functions-code"
+        ),
+    ],
+)
+def test_only_a_typed_core_code_is_refused(
+    source: str, refused: bool, tmp_path: Path
+) -> None:
+    assert flagged(_CORE_CODES, source, tmp_path) is refused
+
+
+def test_a_typed_core_code_is_refused_in_the_app_tests_too(tmp_path: Path) -> None:
+    sample = tmp_path / "tests" / "addon" / "test_sample.py"
+    sample.parent.mkdir(parents=True)
+    sample.write_text('core_error_code("not_found")\n', encoding="utf-8")
+
+    rows = scan(RULES / f"{_CORE_CODES}.yml", tmp_path, "tests/addon/test_sample.py")
+
+    assert [row["ruleId"] for row in rows] == [_CORE_CODES]
+
+
+def test_no_test_types_a_core_code() -> None:
+    """The rule has no list of exempt files: every hit is a violation."""
+    rows = scan(RULES / f"{_CORE_CODES}.yml", REPO, "tests")
+
+    assert sorted({row["file"].replace("\\", "/") for row in rows}) == []
