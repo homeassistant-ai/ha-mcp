@@ -111,6 +111,12 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 )
 
 
+def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
+    """The requested names that are not ha_search's own record keys: fields of
+    Home Assistant's entity registry record, which the component reads."""
+    return [f for f in parsed_result_fields or () if f not in _ALLOWED_RESULT_FIELDS]
+
+
 def _validate_result_field_names(
     parsed: list[str] | None, *, allow_registry_fields: bool = False
 ) -> None:
@@ -136,14 +142,14 @@ def _validate_result_field_names(
         )
     if allow_registry_fields:
         return
-    unknown = [f for f in parsed if f not in _ALLOWED_RESULT_FIELDS]
+    unknown = _registry_fields(parsed)
     if unknown:
         raise_tool_error(
             create_validation_error(
                 f"Unknown result_fields: {unknown}. "
                 f"Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of "
-                "Home Assistant's entity registry record need the ha_mcp_tools "
-                "component.",
+                "Home Assistant's entity registry record need a current "
+                "ha_mcp_tools component.",
                 parameter="result_fields",
             )
         )

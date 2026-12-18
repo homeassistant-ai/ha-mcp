@@ -535,7 +535,7 @@ async def test_unknown_result_fields_key_is_rejected(search: Any) -> None:
     naming the component a registry field would need."""
     with pytest.raises(ToolError, match="Unknown result_fields") as excinfo:
         await search(query="light", result_fields=["nonexistent_key"])
-    assert "need the ha_mcp_tools component" in str(excinfo.value)
+    assert "need a current ha_mcp_tools component" in str(excinfo.value)
 
 
 @pytest.mark.usefixtures("config", "home")

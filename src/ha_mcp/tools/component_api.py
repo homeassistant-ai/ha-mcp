@@ -709,16 +709,13 @@ async def ask_component(
     return None
 
 
-def core_tool_answer(command: str, reply: dict[str, Any]) -> dict[str, Any]:
-    """The answer of a Core tool the component ran for ``command``
-    (``core_tool.py``), or a tool error carrying what Core refused it with."""
-    answer, error = reply.get("answer"), reply.get("error")
-    if reply.get("ok") is True and isinstance(answer, dict):
+def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:
+    """The answer of a Core tool the component ran (``core_tool.py``), or a
+    tool error carrying what Core refused it with."""
+    if reply["ok"]:
+        answer: dict[str, Any] = reply["answer"]
         return answer
-    if reply.get("ok") is not False or not isinstance(error, dict):
-        raise_malformed_reply(
-            f"ha_mcp_tools/{command}", "answered without Core's answer or error"
-        )
+    error = reply["error"]
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_FAILED,

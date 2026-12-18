@@ -3204,7 +3204,7 @@ exceptions:
 - path: src/ha_mcp/tools/search/entities.py
   rule: refusal
   symbol: _validate_result_field_names
-  expr: 'create_validation_error(f"Unknown result_fields: {unknown}. Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of Home Assistant''s entity registry record need the ha_mcp_tools component.", parameter=''result_fields'')'
+  expr: 'create_validation_error(f"Unknown result_fields: {unknown}. Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of Home Assistant''s entity registry record need a current ha_mcp_tools component.", parameter=''result_fields'')'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/search/entities.py
   rule: result-prose
@@ -5436,6 +5436,11 @@ exceptions:
   symbol: SearchTools.ha_search
   expr: create_validation_error('ha_search requires a non-empty query, or one of domain_filter / area_filter / state_filter to enumerate.', parameter='query')
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/tools_search.py
+  rule: refusal
+  symbol: _refuse_unapplied_disabled_by
+  expr: create_error_response(ErrorCode.CONFIG_INVALID, component_unasked_warning('the entity visibility config could not be loaded', 'disabled_by was not applied'))
+  reason: HA-MCP's own visibility config could not be loaded, so ha_search did not ask the component; the filter is refused rather than dropped.
 - path: src/ha_mcp/tools/tools_search.py
   rule: refusal
   symbol: _search_list

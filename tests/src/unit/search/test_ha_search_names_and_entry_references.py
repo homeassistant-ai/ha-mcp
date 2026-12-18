@@ -20,7 +20,6 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import core_tool_answer
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
@@ -491,19 +490,6 @@ async def test_with_the_component_disabled_by_is_refused_as_not_applied(
         await tools.ha_search(query="spare", disabled_by="user")
     refusal = json.loads(str(excinfo.value))
 
-    assert refusal["error"]["code"] == "COMPONENT_COMMAND_FAILED"
+    assert refusal["error"]["code"] == "CONFIG_INVALID"
+    assert "visibility config could not be loaded" in refusal["error"]["message"]
     assert "disabled_by was not applied" in refusal["error"]["message"]
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [{}, {"ok": True}, {"ok": False, "error": "refused"}],
-    ids=["empty", "no-answer", "error-not-core-s"],
-)
-def test_a_core_tool_reply_without_core_s_answer_or_error_is_malformed(
-    reply: dict[str, Any],
-) -> None:
-    with pytest.raises(ToolError) as excinfo:
-        core_tool_answer("name_search", reply)
-
-    assert json.loads(str(excinfo.value))["error"]["code"] == "INTERNAL_ERROR"

@@ -28,9 +28,9 @@ from ..component_api import (
 from ..smart_search import DEFAULT_CONCURRENCY_LIMIT, DeepSearchMixin
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
-    _ALLOWED_RESULT_FIELDS,
     _COMPOSED_NAME_FIELD,
     _ENTITY_RECORD_KEYS,
+    _registry_fields,
     _requested_enrichment,
     _requested_membership,
 )
@@ -252,12 +252,6 @@ def _requested_field_params(parsed_result_fields: list[str] | None) -> dict[str,
         "registry_fields": _registry_fields(parsed_result_fields),
     }
     return {key: names for key, names in params.items() if names}
-
-
-def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
-    """The requested names that are not ha_search's own record keys: fields of
-    Home Assistant's entity registry record, which the component reads."""
-    return [f for f in parsed_result_fields or () if f not in _ALLOWED_RESULT_FIELDS]
 
 
 def _dashboard_split_requested(req: _ResolvedSearch) -> bool:

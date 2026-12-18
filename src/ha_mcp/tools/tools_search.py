@@ -4,7 +4,7 @@ Search and discovery tools for Home Assistant MCP server.
 This module provides entity search, system overview, deep search, and state retrieval tools.
 """
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
 
@@ -15,7 +15,7 @@ from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..tool_catalog import tool_search_active
 from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
-from .component_advice import component_unusable_warning
+from .component_advice import component_unasked_warning, component_unusable_warning
 from .component_api import (
     ComponentCaps,
     component_supports,
@@ -30,11 +30,11 @@ from .response_helpers import project_fields
 from .search.component import (
     ComponentSearchMixin,
     _component_serves_search_types,
-    _registry_fields,
 )
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
     _composed_name_notes,
+    _registry_fields,
     _validate_result_field_names,
 )
 from .search.notes import (
@@ -73,6 +73,34 @@ def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | N
     except ValueError as exc:
         raise_tool_error(create_validation_error(str(exc), parameter=parameter))
     return parsed
+
+
+def _refuse_unapplied_disabled_by(
+    caps: ComponentCaps | None, served: bool, routed: bool
+) -> NoReturn:
+    """Refuse a disabled_by the component did not apply; without it the result
+    would also hold the entities the filter leaves out."""
+    if served and not routed:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.CONFIG_INVALID,
+                component_unasked_warning(
+                    "the entity visibility config could not be loaded",
+                    "disabled_by was not applied",
+                ),
+            )
+        )
+    if caps is None:
+        code = ErrorCode.COMPONENT_NOT_INSTALLED
+    elif not served:
+        code = ErrorCode.COMPONENT_OUTDATED
+    else:
+        code = ErrorCode.COMPONENT_COMMAND_FAILED
+    raise_tool_error(
+        create_error_response(
+            code, component_unusable_warning(caps, "disabled_by was not applied")
+        )
+    )
 
 
 def _mark_unreturned_registry_fields(
@@ -506,6 +534,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         component_response: dict[str, Any] | None = None
         component_answered = False
+        route_component = False
         editor_body_notes = _check_editor_body_support(req, caps)
         if served:
             (
@@ -521,16 +550,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 )
 
         if disabled_by is not None and not component_answered:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.COMPONENT_NOT_INSTALLED
-                    if caps is None
-                    else ErrorCode.COMPONENT_OUTDATED
-                    if not served
-                    else ErrorCode.COMPONENT_COMMAND_FAILED,
-                    component_unusable_warning(caps, "disabled_by was not applied"),
-                )
-            )
+            _refuse_unapplied_disabled_by(caps, served, route_component)
         response = (
             component_response
             if component_response is not None

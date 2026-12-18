@@ -97,8 +97,8 @@ def do_search(  # noqa: PLR0915
     :data:`SCRUB_DEGRADED_MATCH_WARNING` when it is not; a failed read of Core's
     helper flows adds :data:`HELPER_FLOWS_DEGRADED_WARNING`. ``scene_configs``
     are the scenes' configurations the scene search matches on;
-    ``scene_refusals`` the scenes Core refused one of, which mark the result
-    partial.
+    ``scene_refusals`` the scenes whose configuration Core refused, each with
+    Core's reason, which mark the result partial.
     """
     query_lower = (params.get("query") or "").strip().lower()
     match_all = not query_lower
@@ -442,10 +442,9 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         return {"secret_values": frozenset()}
     prep: dict[str, Any] = {}
     if SEARCH_TYPE_SCENE in search_types:
-        (
-            prep["scene_configs"],
-            prep["scene_refusals"],
-        ) = await _scene_configs(hass, msg["ha_mcp_context"])
+        configs, refusals = await _scene_configs(hass, msg["ha_mcp_context"])
+        prep["scene_configs"] = configs
+        prep["scene_refusals"] = refusals
     domains = [domain for domain in EDITOR_FILES if domain in search_types]
     if msg.get("include_config") and domains:
         prep["saved_bodies"] = await hass.async_add_executor_job(
@@ -469,7 +468,7 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
 
 def _scene_refusal_reasons(scene_refusals: Collection[str]) -> list[str]:
-    """The partial reason the scenes Core refused a configuration of give."""
+    """The partial reason naming the scenes whose configuration Core refused."""
     if not scene_refusals:
         return []
     return [

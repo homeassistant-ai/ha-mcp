@@ -48,5 +48,5 @@ async def search_registry_names(
         "success": True,
         "query": query,
         "registry_type": registry_type,
-        "registry_matches": core_tool_answer("name_search", reply),
+        "registry_matches": core_tool_answer(reply),
     }
