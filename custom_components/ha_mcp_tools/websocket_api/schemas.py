@@ -24,6 +24,7 @@ from .constants import (
     WS_ENTITY_ALIASES,
     WS_ENTITY_ENRICH,
     WS_ENTITY_LOOKUP,
+    WS_ENTITY_USERS,
     WS_HELPERS_LIST,
     WS_HIDDEN_ENTITIES,
     WS_INFO,
@@ -246,6 +247,14 @@ def _entity_lookup_schema() -> dict[Any, Any]:
         vol.Required("unique_id"): str,
         vol.Optional("domain"): vol.Any(str, None),
         vol.Optional("platform"): vol.Any(str, None),
+        vol.Optional("config_scene"): bool,
+    }
+
+
+def _entity_users_schema() -> dict[Any, Any]:
+    return {
+        vol.Required("type"): WS_ENTITY_USERS,
+        vol.Required("entity_id"): str,
     }
 
 

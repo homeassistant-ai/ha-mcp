@@ -4,8 +4,11 @@
 # (path, rule, the definition around it, the expression as ast.unparse writes
 # it). Each is HA-MCP's own vocabulary or policy, or passes on or discloses
 # what Core sent (its error, its rejection, a read that did not complete); the
-# reason says which. Editing the expression makes it a new finding that needs
-# a fresh review here, and the check names every exception a pull request adds.
+# reason says which. A maintainer approves each entry before it is added; a
+# match that guards a case no real client or installation reaches is deleted
+# with its test, never listed. Editing the expression makes it a new finding
+# that needs a fresh review here, and the check names every exception a pull
+# request adds.
 #
 # frozen_routes: functions and classes that serve only installations without
 # the component and are not marked no_component_only, each with the call path
@@ -924,7 +927,7 @@ exceptions:
 - path: src/ha_mcp/tools/app_reads.py
   rule: result-prose
   symbol: get_addon_details
-  expr: warnings.append(f"{', '.join(parts)} need the ha_mcp_tools component, which this Home Assistant does not have; install it to read them")
+  expr: warnings.append(f"{', '.join(parts)} need the ha_mcp_tools component, which did not serve them. {component_remedy()}")
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/app_reads.py
   rule: string-list
@@ -1384,7 +1387,7 @@ exceptions:
 - path: src/ha_mcp/tools/component_api.py
   rule: string-list
   symbol: <module>
-  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_loaded', 'entity_restore', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'registry_name_search', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
+  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_config_scene', 'entity_lookup_loaded', 'entity_restore', 'entity_users', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'registry_name_search', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
   reason: HA-MCP's own capability names (component handshake).
 - path: src/ha_mcp/tools/component_automation.py
   rule: core-value
@@ -1594,7 +1597,7 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/describe.py
   rule: result-prose
   symbol: _describe_simple
-  expr: '{''note'': f"Home Assistant''s field list for {helper_type} is read through the ha_mcp_tools component, which is not installed or does not serve it. Send the fields under Home Assistant''s own names: it validates the write, and its error names a wrong or missing field. {COMPONENT_INSTALL_HINT}"}'
+  expr: '{''note'': f"Home Assistant''s field list for {helper_type} is read through the ha_mcp_tools component, which is not installed or does not serve it. Send the fields under Home Assistant''s own names: it validates the write, and its error names a wrong or missing field. {component_remedy()}"}'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/config_helpers/flow.py
   rule: refusal
@@ -2939,7 +2942,7 @@ exceptions:
 - path: src/ha_mcp/tools/log_sources_logbook.py
   rule: refusal
   symbol: LogbookLogSourceMixin._native_page
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'HA-MCP limits native Logbook reads to 24 hours. Install the ha_mcp_tools component for longer windows.', suggestions=['Read a longer span in 24-hour steps by moving end_time back'])
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'HA-MCP limits native Logbook reads to 24 hours; the ha_mcp_tools component serves longer windows. ' + component_remedy(), suggestions=['Read a longer span in 24-hour steps by moving end_time back'])
   reason: HA-MCP workload bound (native-core-contracts.md, Preserve independent safeguards).
 - path: src/ha_mcp/tools/log_sources_logbook.py
   rule: refusal
@@ -3084,7 +3087,7 @@ exceptions:
 - path: src/ha_mcp/tools/scene_capture.py
   rule: result-prose
   symbol: _refuse_without_component
-  expr: create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"capture_devices needs the ha_mcp_tools component's {read}. Nothing was written.", suggestions=['Install the ha_mcp_tools component', "Or capture the device's entities with capture_entities; the scene editor then lists them as single entities"], context=context)
+  expr: create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"capture_devices needs the ha_mcp_tools component's {read}. Nothing was written.", suggestions=[component_remedy(), "Or capture the device's entities with capture_entities; the scene editor then lists them as single entities"], context=context)
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/scene_capture.py
   rule: result-prose
@@ -4899,8 +4902,8 @@ exceptions:
 - path: src/ha_mcp/tools/tools_filesystem.py
   rule: result-prose
   symbol: _raise_tools_entry_not_set_up
-  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, ''The optional "HA-MCP File & YAML Tools" entry is not set up in Home Assistant, so the file and YAML tools are unavailable. Installing the HA-MCP integration alone is not enough — this second entry must be added to it.'', suggestions=[''In Home Assistant: Settings → Devices & Services → '' + ''“HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” on older installs) → "Add entry" → choose '' + ''"HA-MCP File & YAML Tools" (NOT '' + ''"HA-MCP Server", which starts a second in-process server '' + ''this ha-mcp server does not need)'', *install_the_integration_step(), ''Then retry the operation''])'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, ''The optional "HA-MCP File & YAML Tools" entry is not set up or not loaded in Home Assistant, so the file and YAML tools are unavailable. Installing the HA-MCP integration alone is not enough: this second entry has to be added and enabled.'', suggestions=[''In Home Assistant: Settings → Devices & Services → '' + ''“HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” on older installs). '' + ''If "HA-MCP File & YAML Tools" is not listed there: "Add entry" → choose '' + ''"HA-MCP File & YAML Tools" (NOT '' + ''"HA-MCP Server", which starts a second in-process server '' + ''this ha-mcp server does not need)'', ''If it is listed: enable it if it is disabled, or open its ⋮ menu '' + ''→ Logs if it failed to set up'', *install_the_integration_step(), ''Then retry the operation''])'
+  reason: HA-MCP's own setup steps for its File & YAML Tools entry (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/tools_groups.py
   rule: result-prose
   symbol: GroupTools._call_group_service

@@ -47,14 +47,18 @@ Use the same discovery and error handling for the app, Docker, standalone
 and embedded servers. Ask Home Assistant for `ha_mcp_tools/info` on the
 caller's WebSocket. Keep the capability list or a confirmed absence for
 that user's connection. Ask again after a reconnect, and check an absent
-installation again after five minutes. The component shares Home Assistant's URL,
+installation again after 30 seconds: enabling a disabled entry sets the
+component up without a restart. The component shares Home Assistant's URL,
 token and connection. A lost connection tells us nothing about installation.
 An external client that cannot open a WebSocket in the first place can still
 use its existing REST-only operations. A rejected token stops the request.
 
 - **Absent.** Only `unknown_command` for `info` with no enabled config entry
   establishes absence. An external server can use the existing Core route
-  or tell the user to install the component. The embedded server never takes
+  or tell the user to install the component and add its File & YAML Tools
+  entry, or to enable that entry: Core sets up no integration whose entries
+  are all disabled, so after a restart an installed component whose entries
+  are all disabled looks the same. The embedded server never takes
   that route (see the [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 - **Starting.** Core can answer before it registers the commands of an
   enabled entry. Tell the user to try again within 60 seconds if Home

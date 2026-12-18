@@ -4,6 +4,8 @@ import logging
 
 import pytest
 
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
+
 from ..utilities.assertions import MCPAssertions
 from ..utilities.scene_fragments import is_structural_scene_fragment, is_yaml_scene_gap
 from ..utilities.topology import component_surface_available
@@ -110,5 +112,5 @@ async def test_an_entity_id_search_covers_integration_settings_or_says_it_did_no
         assert not unsearched, data
     else:
         assert data["partial"] is True, data
-        assert unsearched and "install it" in unsearched[0], data
+        assert unsearched and COMPONENT_INSTALL_HINT in unsearched[0], data
         assert any(_HELPER_HINT in w for w in data["warnings"]), data

@@ -9,6 +9,7 @@ respx.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from datetime import timedelta
 from typing import Any
@@ -34,7 +35,6 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.helpers import core_error_message
 
 from ._command_faults import before_handling
@@ -337,7 +337,14 @@ class TestUpdateRows:
 
         [entry] = result["updates"]
         assert (entry["features"], entry["can_install"]) == (None, None)
-        assert any(COMPONENT_INSTALL_HINT in w for w in result["warnings"])
+        # Installed with its entry disabled looks the same, and needs no
+        # reinstall; otherwise it is installed from the Marketplace.
+        assert any(
+            "HA-MCP File & YAML Tools" in w
+            and "enable" in w
+            and re.search(r"\binstall\b.*Marketplace", w)
+            for w in result["warnings"]
+        )
 
     @pytest.mark.parametrize("server", ["embedded", "standalone"])
     async def test_a_refused_update_list_keeps_the_reason_and_never_suggests_installing(
@@ -382,7 +389,7 @@ class TestUpdateRows:
 
         assert result["updates"][0]["features"] is None
         assert "supported_features" in str(result["warnings"])
-        assert COMPONENT_INSTALL_HINT not in str(result["warnings"])
+        assert not re.search(r"\binstall\b", str(result["warnings"]), re.IGNORECASE)
 
     async def test_get_returns_the_row_list_returns(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient

@@ -6,19 +6,22 @@ install or update it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from ..config import is_embedded_mode
-from ..errors import DEFAULT_SUGGESTIONS, ErrorCode
+from ..errors import DEFAULT_SUGGESTIONS, ErrorCode, create_error_response
 
 if TYPE_CHECKING:
     from .component_api import ComponentCaps
 
 COMPONENT_VIA_MARKETPLACE = "via the Marketplace and restart Home Assistant."
 WITHOUT_COMPONENT_DATA = "Without data from ha_mcp_tools"
-# Said wherever a response is poorer for want of a component command.
+# Said wherever a response is poorer because no component answered. Core sets
+# up no integration whose entries are all disabled, so after a restart such an
+# installed component does not answer either. An external server needs only
+# the File & YAML Tools entry. One text with the error code's own suggestions.
 COMPONENT_INSTALL_HINT = (
-    f"Install the ha_mcp_tools component {COMPONENT_VIA_MARKETPLACE}"
+    ". ".join(DEFAULT_SUGGESTIONS[ErrorCode.COMPONENT_NOT_INSTALLED]) + "."
 )
 
 
@@ -27,6 +30,15 @@ def install_hint_if_absent(client: Any) -> str:
     from .component_api import component_absent
 
     return f" {COMPONENT_INSTALL_HINT}" if component_absent(client) else ""
+
+
+def component_remedy() -> str:
+    """The no-component advice: enable or add the File & YAML Tools entry, or
+    install the component. Nothing in the embedded server, which ships with
+    its component."""
+    if is_embedded_mode():
+        return ""
+    return COMPONENT_INSTALL_HINT
 
 
 def rest_last_reported_warning(client: Any) -> str:
@@ -61,14 +73,25 @@ def install_the_integration_step() -> list[str]:
 def component_unusable_warning(caps: ComponentCaps | None, without: str) -> str:
     """Describe the limitation. A skipped command says nothing about its health."""
     if caps is None:
-        return (
-            f"No ha_mcp_tools component answered, so {without}. If it is "
-            f"installed, enable its entry; if not, install it {COMPONENT_VIA_MARKETPLACE}"
-        )
+        return f"No ha_mcp_tools component answered, so {without}. {COMPONENT_INSTALL_HINT}"
     warning = f"{WITHOUT_COMPONENT_DATA}, {without}."
     if caps.missing and not is_embedded_mode():
         return f"{warning} Update it {COMPONENT_VIA_MARKETPLACE}"
     return warning
+
+
+def raise_component_unusable(caps: ComponentCaps | None, without: str) -> NoReturn:
+    """Refuse a read the component would serve. Where the message says what to
+    do, the suggestions do not repeat it in other words."""
+    from .helpers import raise_tool_error
+
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.COMPONENT_NOT_INSTALLED,
+            component_unusable_warning(caps, without),
+            suggestions=["Retry the call once the component answers"],
+        )
+    )
 
 
 def component_unasked_warning(reason: Exception | str, without: str) -> str:

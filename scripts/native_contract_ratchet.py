@@ -441,9 +441,13 @@ def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
         print("\n".join(problems), file=sys.stderr)
         print(
             "\nHome Assistant's rules come from Home Assistant (#2632, "
-            "docs/agents/native-core-contracts.md). A match that is HA-MCP's own "
-            "policy or vocabulary, or passes on what Core sent, goes in "
-            f"{EXCEPTIONS_NAME} with a one-line reason.",
+            "docs/agents/native-core-contracts.md). Replace a match with what "
+            "Home Assistant serves. One that Home Assistant serves nothing for, "
+            "and that guards a case no real client or installation reaches, is "
+            "deleted with its test. Only a match that is HA-MCP's own policy or "
+            "vocabulary, or passes on what Core sent, goes in "
+            f"{EXCEPTIONS_NAME} with a one-line reason, once a maintainer "
+            "approves it.",
             file=sys.stderr,
         )
         return 1

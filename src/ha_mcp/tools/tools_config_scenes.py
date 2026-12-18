@@ -33,7 +33,7 @@ from ..utils.python_sandbox import (
 )
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_json_param
-from .component_advice import COMPONENT_INSTALL_HINT
+from .component_advice import component_remedy
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
@@ -78,8 +78,8 @@ from .scene_checks import (
 )
 from .scene_discovery import discover_scenes
 from .scene_entity_resolution import SceneEntityResolutionMixin
+from .scene_users import read_scene_users, report_scene_users
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import search_related
 from .ws_waiters import verify_entity_removed, wait_for_entity_registered
 
 # No scene-specific reference file exists in home-assistant-best-practices;
@@ -1058,7 +1058,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 "up-to-date ha_mcp_tools component the server cannot check whether a scene "
                 "defined in YAML outside scenes.yaml already has this id; if one "
                 "does, Home Assistant now loads only one of the two. "
-                + COMPONENT_INSTALL_HINT
+                + component_remedy()
             )
 
         merge_validation_meta(result, references)
@@ -1123,8 +1123,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         by an integration is CONFIG_NOT_FOUND.
 
         The scene is deleted even when automations or scripts reference it;
-        the ones Home Assistant's related search finds are listed in
-        ``referenced_by``, with a warning.
+        they are listed in ``referenced_by``, with a warning. Without the
+        ha_mcp_tools component the result carries Home Assistant's whole
+        ``related`` set instead.
         """
         try:
             # Issue #1168 R6 blocker 16: empty ``scene_id`` pre-flight before
@@ -1161,26 +1162,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 )
             else:
                 entity_id = scene_id
-            # A failed lookup only warns: it must not keep the scene alive.
-            lookup: list[str] = []
-            related = (
-                await search_related(self._client, "scene", entity_id, lookup) or {}
-            )
-            users = {k: related[k] for k in ("automation", "script") if related.get(k)}
-
+            found = await read_scene_users(self._client, entity_id)
             result = await self._delete_scene(scene_id, target)
-            if users:
-                result["referenced_by"] = users
-                names = ", ".join(sorted(i for ids in users.values() for i in ids))
-                result.setdefault("warnings", []).append(
-                    f"{entity_id} was deleted while still referenced by {names}; "
-                    "update or remove those references."
-                )
-            elif lookup:
-                result.setdefault("warnings", []).append(
-                    "Could not check which automations and scripts use "
-                    f"{entity_id} ({lookup[0]})"
-                )
+            report_scene_users(entity_id, found, result)
 
             if wait:
                 await verify_entity_removed(self._client, entity_id, result)

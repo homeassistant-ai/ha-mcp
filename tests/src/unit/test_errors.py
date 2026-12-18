@@ -53,6 +53,12 @@ class TestErrorCode:
             assert code in DEFAULT_SUGGESTIONS, f"Missing suggestions for {code}"
             assert len(DEFAULT_SUGGESTIONS[code]) > 0, f"Empty suggestions for {code}"
 
+    def test_a_missing_component_is_first_told_to_enable_its_tools_entry(self):
+        """An installed component whose entry is disabled needs no reinstall."""
+        first = DEFAULT_SUGGESTIONS[ErrorCode.COMPONENT_NOT_INSTALLED][0]
+        assert "HA-MCP File & YAML Tools" in first
+        assert "enable" in first
+
 
 class TestCreateErrorResponse:
     """Tests for create_error_response function."""

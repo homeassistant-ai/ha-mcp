@@ -76,10 +76,10 @@ from ._component_frames import BOTH_SETTINGS, older_component
 from ._server_entry import add_server_entry, set_up
 from ._tool_errors import rejected_call_body
 
-# A refused or malformed handshake is cached for 30 seconds, a
-# component found absent for five minutes.
+# A refused or malformed handshake is cached for 30 seconds, and so is a
+# component found absent.
 FAILURE_WINDOW_S = 30
-ABSENCE_WINDOW_S = 300
+ABSENCE_WINDOW_S = 30
 # A capability the running component gains when it is upgraded.
 UPGRADED = "added_by_the_upgrade"
 # Core's freezer also freezes the event loop's clock; a ticking one keeps
@@ -159,30 +159,29 @@ async def test_one_info_probe_serves_every_later_call(
 
 
 @TICKING
-async def test_an_absent_component_is_not_asked_again_for_five_minutes(
+async def test_an_absent_component_is_not_asked_again_within_its_window(
     core_client: HomeAssistantClient, freezer: TickingDateTimeFactory
 ) -> None:
-    """A definitive absence keeps its five minutes past the failure window, and
-    strict callers fall back to Core's own commands meanwhile."""
+    """Strict callers fall back to Core's own commands meanwhile."""
     socket = await pooled_socket(core_client)
 
     with sent_commands(socket) as sent:
         assert await get_component_caps(core_client) is None
         probed = datetime.now(UTC)
-        _at(freezer, probed, FAILURE_WINDOW_S + 1)
-        assert await get_component_caps(core_client, strict=True) is None
         _at(freezer, probed, ABSENCE_WINDOW_S - 1)
-        assert await get_component_caps(core_client) is None
+        assert await get_component_caps(core_client, strict=True) is None
 
     assert _info_probes(sent) == 1
 
 
 @TICKING
-async def test_a_component_installed_after_the_probe_is_adopted_after_five_minutes(
+async def test_a_component_set_up_after_the_probe_is_adopted_after_its_window(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     freezer: TickingDateTimeFactory,
 ) -> None:
+    """Enabling a disabled entry sets the component up, registering its
+    commands, with no restart."""
     assert await get_component_caps(core_client) is None
     probed = datetime.now(UTC)
     component_commands.async_register_commands(hass)

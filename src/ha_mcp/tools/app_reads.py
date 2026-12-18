@@ -20,6 +20,7 @@ from .app_supervisor_calls import (
     _supervisor_api_call,
     _validate_supervisor_slug,
 )
+from .component_advice import component_remedy
 from .component_api import ask_component
 
 logger = logging.getLogger(__name__)
@@ -101,8 +102,8 @@ async def get_addon_details(
     )
     if reply is None:
         warnings.append(
-            f"{', '.join(parts)} need the ha_mcp_tools component, which this "
-            "Home Assistant does not have; install it to read them"
+            f"{', '.join(parts)} need the ha_mcp_tools component, which did not "
+            f"serve them. {component_remedy()}"
         )
     elif reply.get("unavailable"):
         warnings.append("Home Assistant reports no Supervisor to read them from")

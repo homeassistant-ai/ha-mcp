@@ -19,7 +19,7 @@ with ``offset`` instead of reversing lines.
 from typing import Any, Literal
 
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
+from .component_advice import raise_component_unusable
 from .component_api import ask_component, get_component_caps
 from .helpers import raise_tool_error
 from .log_common import (
@@ -157,12 +157,9 @@ class FaultLogSourceMixin:
             self._client, "fault_log", lines=FAULT_LOG_WINDOW_LINES
         )
         if result is None:
-            warning = component_unusable_warning(
+            raise_component_unusable(
                 await get_component_caps(self._client),
                 "the fault log could not be read",
-            )
-            raise_tool_error(
-                create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, warning)
             )
         if "error" in result:
             raise_tool_error(

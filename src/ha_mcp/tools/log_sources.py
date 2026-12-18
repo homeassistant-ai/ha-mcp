@@ -23,7 +23,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
+from .component_advice import component_unusable_warning, raise_component_unusable
 from .component_api import ask_component, get_component_caps
 from .core_log_reader import CoreLogWindow, core_log_window
 from .error_log_parsing import (
@@ -244,14 +244,11 @@ class CoreLogSourcesMixin:
                     create_error_response(ErrorCode.RESOURCE_NOT_FOUND, reply["error"])
                 )
             return reply["entries"], None
-        warning = component_unusable_warning(
-            await get_component_caps(self._client),
-            "system log integration attribution is unavailable",
-        )
+        caps = await get_component_caps(self._client)
+        without = "system log integration attribution is unavailable"
         if integration:
-            raise_tool_error(
-                create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, warning)
-            )
+            raise_component_unusable(caps, without)
+        warning = component_unusable_warning(caps, without)
         return await self._core_system_entries(warning), warning
 
     @no_component_only
@@ -701,14 +698,9 @@ class CoreLogSourcesMixin:
                 and (structured or level)
                 and not page.disabled_reason
             ):
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.COMPONENT_NOT_INSTALLED,
-                        component_unusable_warning(
-                            await get_component_caps(self._client),
-                            "structured and level-filtered reads require Core log records",
-                        ),
-                    )
+                raise_component_unusable(
+                    await get_component_caps(self._client),
+                    "structured and level-filtered reads require Core log records",
                 )
             raw_text = page.text or ""
             refetch_failed = False
