@@ -25,6 +25,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-code-after-a-comment",
         ),
         pytest.param(
+            'core_error_code(reply.get("error_code", "not_found"))\n',
+            True,
+            id="typed-fallback",
+        ),
+        pytest.param(
+            'core_error_code(reply.get("error_code", FALLBACK))\n',
+            True,
+            id="fallback-from-a-name",
+        ),
+        pytest.param(
             '@pytest.mark.parametrize("code", ["not_found"])\n'
             "def test_x(code):\n    assert core_error_code(code) is expected\n",
             True,
@@ -57,6 +67,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param(f"{_RUN}CODES)\n", True, id="expected-codes-from-a-name"),
         pytest.param(
+            f'{_RUN}frozenset({{reply.get("error_code", "not_found")}}))\n',
+            True,
+            id="expected-codes-fallback",
+        ),
+        pytest.param(
             'HomeAssistantCommandError("Command failed", "not_found")\n',
             True,
             id="typed-refusal",
@@ -65,6 +80,20 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'HomeAssistantCommandError("Command failed", code="not_found")\n',
             True,
             id="typed-refusal-keyword",
+        ),
+        pytest.param(
+            "HomeAssistantCommandError(\n"
+            '    str(refused.value), refused.value.code, translation_key="service_not_found"\n'
+            ")\n",
+            True,
+            id="typed-refusal-translation-key",
+        ),
+        pytest.param(
+            "HomeAssistantCommandError(\n"
+            '    str(refused.value), refused.value.code, translation_domain="homeassistant"\n'
+            ")\n",
+            True,
+            id="typed-refusal-translation-domain",
         ),
         pytest.param(
             'HomeAssistantCommandError("Command failed", **kwargs)\n',
@@ -89,6 +118,12 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             True,
             id="typed-reply-raised-keyword",
         ),
+        pytest.param(
+            'ws_failure_code((({"error_code": "not_found"})))\n',
+            True,
+            id="typed-reply-in-parentheses",
+        ),
+        pytest.param("ws_failure_code(*args)\n", True, id="reply-splat"),
         pytest.param(
             "ws_failure_code(\n"
             '    {"error_code": reply["error_code"], "translation_key": "service_not_found"}\n'
@@ -120,6 +155,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="cores-translation",
         ),
         pytest.param("core_error_code(None)\n", False, id="no-code"),
+        pytest.param(
+            'core_error_code(reply.get("error_code", None))\n',
+            False,
+            id="fallback-to-no-code",
+        ),
         pytest.param('ha_error_code_field("")\n', False, id="empty-code"),
         pytest.param(
             f"{_RUN}frozenset({{ERR_NOT_FOUND}}))\n", False, id="cores-constant"
@@ -160,7 +200,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="refusal-without-a-code-after-a-comment",
         ),
         pytest.param(
-            "HomeAssistantCommandError(str(refused.value), refused.value.code)\n",
+            "HomeAssistantCommandError(\n"
+            "    str(refused.value),\n"
+            "    refused.value.code,\n"
+            "    translation_key=refused.value.translation_key,\n"
+            ")\n",
             False,
             id="refusal-with-cores-code",
         ),
@@ -180,6 +224,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'raise_core_refusal("x", reply, {"error_code": "not_found"})\n',
             False,
             id="context-dict-by-position",
+        ),
+        pytest.param(
+            'raise_core_refusal("x", reply, ({"error_code": "not_found"}))\n',
+            False,
+            id="context-dict-in-parentheses",
         ),
         pytest.param(
             'assert result == {"success": False, "error_code": "not_found"}\n',

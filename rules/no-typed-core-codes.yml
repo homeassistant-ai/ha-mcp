@@ -8,32 +8,46 @@
 # `reply.get("error_code")`), `None` and an empty string pass. A string, a
 # bare name and a `*`/`**` splat do not, wherever the value came from. It
 # cannot tell a row read as `row["code"]` or `case.code` from a read of
-# Core's answer, nor a name inside `expected_error_codes=frozenset({...})`
-# from Core's constant: those are left to review. An expected value compared
-# with what the code returned is no argument and stays as it is.
+# Core's answer, a reply dict the test built under a name from Core's reply,
+# nor a name inside `expected_error_codes=frozenset({...})` from Core's
+# constant: those are left to review. An expected value compared with what
+# the code returned is no argument and stays as it is.
 id: no-typed-core-codes
 language: python
 utils:
-  # Not read from an answer: a bare name or a string that says something,
-  # also in parentheses.
-  typed-in:
+  # A bare name or a string that says something.
+  written:
     any:
       - kind: identifier
       - kind: concatenated_string
       - kind: string
         not:
           regex: '^\w*(""|'''')$'
+  # The same, also in parentheses.
+  typed-value:
+    any:
+      - matches: written
       - kind: parenthesized_expression
         has:
           stopBy:
             not:
               kind: parenthesized_expression
-          any:
-            - kind: identifier
-            - kind: concatenated_string
-            - kind: string
-              not:
-                regex: '^\w*(""|'''')$'
+          matches: written
+  # Not read from an answer: a typed value, or a read with a typed fallback
+  # (reply.get("error_code", "not_found")).
+  typed-in:
+    any:
+      - matches: typed-value
+      - kind: call
+        all:
+          - has:
+              field: function
+              regex: '\.get$'
+          - has:
+              field: arguments
+              has:
+                nthChild: {position: 2, ofRule: {matches: argument}}
+                matches: typed-value
   # A comment between arguments is no argument and takes no position.
   argument:
     not:
@@ -53,6 +67,33 @@ utils:
     has:
       field: function
       regex: '^(\w+\.)*HomeAssistantCommandError$'
+  # The argument that is the reply: ws_failure_code's first,
+  # raise_core_refusal's second, or result= of either.
+  reply:
+    any:
+      - nthChild: {position: 1, ofRule: {matches: argument}}
+        inside:
+          kind: argument_list
+          inside:
+            kind: call
+            has:
+              field: function
+              regex: '^(\w+\.)*ws_failure_code$'
+      - nthChild: {position: 2, ofRule: {matches: argument}}
+        inside:
+          kind: argument_list
+          inside:
+            kind: call
+            has:
+              field: function
+              regex: '^(\w+\.)*raise_core_refusal$'
+      - inside:
+          kind: keyword_argument
+          has:
+            field: name
+            regex: '^result$'
+          inside:
+            matches: reply-arguments
   # The arguments of the two helpers that code a reply dict.
   reply-arguments:
     kind: argument_list
@@ -97,20 +138,23 @@ rule:
                 inside:
                   matches: error-code-field
     # core_error_code(*row), core_error_code(refused.value.code, **kwargs),
-    # and the same splats into the other two
+    # and the same splats into the other helpers
     - any:
         - kind: list_splat
         - kind: dictionary_splat
       inside:
-        kind: argument_list
-        inside:
-          any:
-            - matches: core-error-code
-            - matches: error-code-field
-            - matches: command-error
+        any:
+          - kind: argument_list
+            inside:
+              any:
+                - matches: core-error-code
+                - matches: error-code-field
+                - matches: command-error
+          - matches: reply-arguments
     # run_ws_command(..., expected_error_codes=frozenset({"not_found"})) and
     # expected_error_codes=CODES. The key of a lookup in Core's answer
-    # (reply["error_code"], reply.get("error_code")) is no code.
+    # (reply["error_code"], reply.get("error_code")) is no code; a fallback
+    # typed after it (reply.get("error_code", "not_found")) is one.
     # send.assert_awaited_once_with(..., expected_error_codes=...) compares
     # what was sent with an expected value and stays.
     - kind: keyword_argument
@@ -129,7 +173,8 @@ rule:
                     any:
                       - inside:
                           kind: subscript
-                      - inside:
+                      - nthChild: {position: 1, ofRule: {matches: argument}}
+                        inside:
                           kind: argument_list
                           inside:
                             kind: call
@@ -144,7 +189,8 @@ rule:
                 field: function
                 regex: '\.assert_\w+$'
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
-    # written by the test, for the code that maps it.
+    # written by the test, for the code that maps it. Its translation key
+    # and domain count like its code.
     - matches: command-error
       any:
         - has:
@@ -159,7 +205,7 @@ rule:
               all:
                 - has:
                     field: name
-                    regex: '^code$'
+                    regex: '^(code|translation_key|translation_domain)$'
                 - has:
                     field: value
                     matches: typed-in
@@ -178,29 +224,14 @@ rule:
         - inside:
             kind: dictionary
             any:
-              - nthChild: {position: 1, ofRule: {matches: argument}}
-                inside:
-                  kind: argument_list
-                  inside:
-                    kind: call
-                    has:
-                      field: function
-                      regex: '^(\w+\.)*ws_failure_code$'
-              - nthChild: {position: 2, ofRule: {matches: argument}}
-                inside:
-                  kind: argument_list
-                  inside:
-                    kind: call
-                    has:
-                      field: function
-                      regex: '^(\w+\.)*raise_core_refusal$'
+              - matches: reply
+              # ws_failure_code(({...})): the dict in parentheses
               - inside:
-                  kind: keyword_argument
-                  has:
-                    field: name
-                    regex: '^result$'
-                  inside:
-                    matches: reply-arguments
+                  stopBy:
+                    not:
+                      kind: parenthesized_expression
+                  kind: parenthesized_expression
+                  matches: reply
 files:
   - "tests/src/unit/**"
   - "tests/addon/**"
