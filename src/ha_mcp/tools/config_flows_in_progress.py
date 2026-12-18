@@ -124,17 +124,46 @@ def _check_ignorable(
         )
 
 
+async def _domain_entries(
+    client: Any, domain: str
+) -> tuple[list[dict[str, Any]] | None, str]:
+    """Core's ``config_entries/get`` rows of ``domain``, or ``None`` and why
+    the read failed."""
+    try:
+        result = await client.send_websocket_message(
+            {"type": "config_entries/get", "domain": domain}
+        )
+    except Exception as exc:
+        logger.warning("config_entries/get failed", exc_info=True)
+        return None, str(exc)
+    rows = result.get("result") if result.get("success") else None
+    if isinstance(rows, list):
+        return [row for row in rows if isinstance(row, dict)], ""
+    return None, str(result.get("error"))
+
+
 async def ignore_flow(
     client: Any, domain: str, flow_id: str, title: str
 ) -> dict[str, Any]:
     """Ignore discovered flow ``flow_id`` of ``domain``, as the Integrations
-    page's Ignore does: Core ends it and stores an ignored entry titled
-    ``title``."""
+    page's Ignore does. Core answers with nothing, so the entries it lists for
+    ``domain`` afterwards that were not there before are returned as
+    ``entries``, as Core serves them."""
     refuse_component_entry(domain, action="ignore a flow of")
     failure: list[str] = []
     _check_ignorable(
         await read_flows_in_progress(client, failure), domain, flow_id, failure
     )
+    before, unread = await _domain_entries(client, domain)
+    if before is None:
+        _refuse(
+            ErrorCode.SERVICE_CALL_FAILED,
+            f"Could not read the entries of {domain!r} ({unread}). Nothing was ignored",
+            "Retry; check the Home Assistant connection if it keeps failing.",
+            flow_id=flow_id,
+            domain=domain,
+        )
+    known = {row.get("entry_id") for row in before or []}
     context = {"flow_id": flow_id, "domain": domain}
     result = await client.send_websocket_message(
         {"type": "config_entries/ignore_flow", "flow_id": flow_id, "title": title}
@@ -148,9 +177,15 @@ async def ignore_flow(
             if result.get("error_code") == "no_unique_id"
             else None,
         )
-    return {
-        **context,
-        "success": True,
-        "title": title,
-        "message": f"Ignored; Home Assistant keeps it as the ignored entry {title!r}",
-    }
+    response: dict[str, Any] = {**context, "success": True, "title": title}
+    after, unread = await _domain_entries(client, domain)
+    if after is None:
+        response["warnings"] = [
+            (
+                f"Flow {flow_id!r} was ignored, but the entries of {domain!r} "
+                f"were not read back: {unread}"
+            )
+        ]
+    else:
+        response["entries"] = [row for row in after if row.get("entry_id") not in known]
+    return response

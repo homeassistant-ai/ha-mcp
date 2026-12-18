@@ -18,7 +18,6 @@ from ..client.rest_client import (
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
-from ..client.service_identifiers import service_identifier_errors
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..read_only import WS_READS
 from .backup_access import guard_snapshot_route
@@ -375,18 +374,6 @@ def _message(
         message = command_payload(command, payload)
     else:
         domain, _, service = command.partition(".")
-        # Core lowercases a service name it does not find, which would pass a
-        # mixed-case spelling around the exact-name confirm list.
-        if errors := service_identifier_errors(
-            domain, service, require_exact_case=True
-        ):
-            raise_tool_error(
-                create_validation_error(
-                    f"'{command}' is not a WebSocket command or a service: "
-                    + ", ".join(f"{key} {reason}" for key, reason in errors.items()),
-                    parameter="command",
-                )
-            )
         guard_snapshot_route(domain=domain, service=service)
         message = {
             "type": "call_service",
@@ -394,7 +381,8 @@ def _message(
             "service": service,
             "service_data": payload,
         }
-    if command in CONFIRM_COMMANDS or command in CONFIRM_SERVICES:
+    # Core lowercases a service's domain and name when it calls it.
+    if command in CONFIRM_COMMANDS or command.lower() in CONFIRM_SERVICES:
         refuse_unconfirmed(command, confirm, context)
     return message
 

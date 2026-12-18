@@ -49,9 +49,6 @@ from .zone_home import HOME_ZONE, set_home_zone
 
 logger = logging.getLogger(__name__)
 
-# The zone state attributes that say who is in the zone.
-_OCCUPANCY_ATTRS = ("persons", "device_trackers")
-
 
 def _build_zone_result(
     zones: list[dict[str, Any]], zone_id: str | None, gaps: list[str] | None = None
@@ -179,19 +176,28 @@ def _with_registry_icons(
     ]
 
 
-def _with_occupancy(
+def _with_state(
     rows: list[dict[str, Any]], states: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The rows with who is in each zone, from the zone entity's state: Core
-    puts it there for every zone, stored or not, as the Map panel shows it."""
-    occupancy = {
-        s.get("entity_id"): {
-            key: attrs[key] for key in _OCCUPANCY_ATTRS if key in attrs
-        }
-        for s in states
-        if isinstance(s, dict) and isinstance(attrs := s.get("attributes"), dict)
-    }
-    return [{**row, **occupancy.get(row.get("entity_id"), {})} for row in rows]
+    """The rows with their zone entity's state (how many persons are in it)
+    and each state attribute the row does not already hold (who is in it among
+    them), as Core serves them for every zone, stored or not."""
+    served = {s.get("entity_id"): s for s in states if isinstance(s, dict)}
+    shown = []
+    for row in rows:
+        state = served.get(row.get("entity_id"))
+        if state is None:
+            shown.append(row)
+            continue
+        attributes = state.get("attributes")
+        shown.append(
+            {
+                **(attributes if isinstance(attributes, dict) else {}),
+                **row,
+                "state": state.get("state"),
+            }
+        )
+    return shown
 
 
 def _shape_component_zone_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -242,6 +248,10 @@ class ZoneTools:
         (the home zone, from the general settings) or ``yaml``, both
         ``editable=false``. The home zone's latitude, longitude and radius
         can be changed with ha_set_zone; a YAML zone cannot be changed.
+
+        Each zone also carries its zone entity's ``state`` (how many persons
+        are in it) and the attributes of that state (``persons`` and
+        ``device_trackers`` among them) as Home Assistant serves them.
 
         A stored zone's ``icon`` is the one stored in the zone, which the
         Zones editor shows. ``entity_icon`` is an icon override in the zone
@@ -356,7 +366,7 @@ class ZoneTools:
             states, states_error = [], str(exc)
         # The listing is complete without the registry and the states; only
         # their icons and persons are missing.
-        rows = _with_occupancy(_with_registry_icons(rows, entries), states)
+        rows = _with_state(_with_registry_icons(rows, entries), states)
         response = _build_zone_result(_with_home_source(rows, states), zone_id)
         if registry_error:
             response.setdefault("warnings", []).append(
@@ -421,9 +431,9 @@ class ZoneTools:
 
         A storage row is the stored body with its registry icon; the home
         zone's and YAML zones' rows are their state attributes, with
-        ``friendly_name`` as ``name``. Every row carries who is in the zone
-        (``persons``, ``device_trackers``) from its state, ``entity_id``,
-        ``editable`` and ``source``, like the component's. The registry links a
+        ``friendly_name`` as ``name``. Every row carries its zone entity's
+        ``state`` and state attributes, ``entity_id``, ``editable`` and
+        ``source``, like the component's. The registry links a
         storage zone to its entity (its ``unique_id`` is the zone_id); a zone
         state without such an entry is not stored. Returns the rows and the
         parts that could not be read.
@@ -467,7 +477,6 @@ class ZoneTools:
                     f"each zone, are missing: {exc}"
                 )
             ]
-        rows = _with_occupancy(rows, states)
         stored = set(entity_ids.values())
         for state in states:
             entity_id = state.get("entity_id", "") if isinstance(state, dict) else ""
@@ -486,7 +495,7 @@ class ZoneTools:
                     "source": "home" if _is_settings_home(state) else "yaml",
                 }
             )
-        return rows, []
+        return _with_state(rows, states), []
 
     async def _zone_registry(self) -> tuple[list[dict[str, Any]], str | None]:
         """The zone integration's registry entries, or the reason they are missing."""
@@ -573,9 +582,9 @@ class ZoneTools:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.RESOURCE_NOT_FOUND,
-                    f"Zone {entity_id} is the home zone of the general settings, "
-                    "not a stored zone, so it cannot be removed; ha_set_zone "
-                    "changes only its latitude, longitude and radius.",
+                    f"Zone {entity_id} is the home zone, not a stored zone, so "
+                    "ha_remove_zone cannot remove it; ha_set_zone("
+                    f"zone_id='{entity_id}') writes it with config/core/update.",
                     context={"zone_id": zone_id, "entity_id": entity_id},
                 )
             )
@@ -679,8 +688,9 @@ class ZoneTools:
         Omit zone_id to create a new zone (name, latitude, longitude required).
         Provide zone_id to update an existing zone (only specified fields change).
         The home zone (zone_id 'zone.home', or 'home' when no stored zone has
-        that id) takes only latitude, longitude and radius, which Home
-        Assistant keeps in its general settings. YAML zones cannot be changed.
+        that id) is written to Home Assistant's general settings with
+        config/core/update, whose schema refuses a field they do not take.
+        YAML zones cannot be changed.
 
         EXAMPLES:
         - Create: ha_set_zone(name="Office", latitude=40.7128, longitude=-74.0060, radius=150, icon="mdi:briefcase")
@@ -714,12 +724,6 @@ class ZoneTools:
                 )
                 if value is not None
             }
-            if name is not None and not name.strip():
-                raise_tool_error(
-                    create_validation_error(
-                        "name cannot be blank.", context={"zone_id": zone_id}
-                    )
-                )
             if zone_id:
                 operation = "update"
                 updated = [

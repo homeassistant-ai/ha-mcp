@@ -274,6 +274,16 @@ exceptions:
   symbol: <module>
   expr: _KINDS = ('trigger', 'condition')
   reason: Picks which of Core's two description readers (triggers or conditions) the describe command calls.
+- path: custom_components/ha_mcp_tools/automation_config.py
+  rule: core-value
+  symbol: <module>
+  expr: ('automation', 'script')
+  reason: The domains the component's lookup command serves (its own domain field); each selects its own Core parts (automation's readers or the script integration's), and Core keeps no list of them.
+- path: custom_components/ha_mcp_tools/automation_config.py
+  rule: string-list
+  symbol: <module>
+  expr: _DOMAINS = ('automation', 'script')
+  reason: The domains the component's lookup command serves (its own domain field); each selects its own Core parts (automation's readers or the script integration's), and Core keeps no list of them.
 - path: custom_components/ha_mcp_tools/blueprint_checks.py
   rule: string-list
   symbol: <module>
@@ -1354,6 +1364,21 @@ exceptions:
   symbol: configure_update_backup_settings
   expr: create_error_response(ErrorCode.CONNECTION_FAILED, f'Home Assistant did not answer the settings change ({err}); it may have been applied', suggestions=["Read the settings with ha_manage_backup(scope='snapshot', action='list') before retrying"])
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/best_practice_checker.py
+  rule: core-value
+  symbol: _check_triggers
+  expr: platform == 'template'
+  reason: Picks the template triggers HA-MCP's best-practice checker (an HA-MCP policy, native-core-contracts.md) runs its own anti-pattern detectors on; it only warns and Core still validates the write.
+- path: src/ha_mcp/tools/best_practice_checker.py
+  rule: core-value
+  symbol: check_automation_config
+  expr: ('variables', 'trigger_variables')
+  reason: The two blocks whose key order HA-MCP's best-practice checker (an HA-MCP policy, native-core-contracts.md) inspects; it only warns and Core still validates the write.
+- path: src/ha_mcp/tools/best_practice_checker.py
+  rule: string-list
+  symbol: <module>
+  expr: _SERVICE_KEYS = ('service', 'action')
+  reason: HA-MCP's best-practice checker (an HA-MCP policy, native-core-contracts.md) reads the config as the caller wrote it, before Core renames service to action, to find a templated action name; it only warns and Core still validates the write.
 - path: src/ha_mcp/tools/best_practice_variables.py
   rule: string-list
   symbol: <module>
@@ -1614,6 +1639,11 @@ exceptions:
   symbol: read_flows_in_progress
   expr: 'warnings.append(f''config flows in progress unread: config_entries/flow/progress failed: {failure}'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/config_flows_in_progress.py
+  rule: result-prose
+  symbol: ignore_flow
+  expr: 'response[''warnings''] = [f''Flow {flow_id!r} was ignored, but the entries of {domain!r} were not read back: {unread}'']'
+  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/config_helpers/core_payload.py
   rule: refusal
   symbol: _reject
@@ -1869,6 +1899,11 @@ exceptions:
   symbol: stored_item
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to fetch {helper_type} config list: {list_result.get(''error'', ''Unknown'')}", context=_simple_helper_error_context(helper_type, entity_id=entity_id))'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/config_helpers/update.py
+  rule: result-prose
+  symbol: _note_kept_icon
+  expr: warnings.append(f"The icon was cleared, but Home Assistant's update reply still has {updated_data['icon']} for the {helper_type}.")
+  reason: Reports the icon the item Home Assistant's update returned still holds after the caller cleared it.
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal
   symbol: _reject_flow_params_on_storage_helper
@@ -5394,6 +5429,11 @@ exceptions:
   symbol: _resolve_device_id_via_legacy
   expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f"Entity ''{entity_id}'' not found or has no associated device", suggestions=[''Use ha_search() to find valid entity IDs''], context={''entity_id'': entity_id})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/tools_registry.py
+  rule: string-list
+  symbol: <module>
+  expr: _SUMMARY_FIELDS = frozenset({'id', 'name', 'name_by_user', 'manufacturer', 'model', 'area_id', 'effective_area_id', 'disabled_by', 'parent_device_id', 'via_device_id'})
+  reason: HA-MCP response-size policy for ha_get_device's summary list (progressive disclosure); detail_level='full' and a single-device lookup return Core's whole row.
 - path: src/ha_mcp/tools/tools_resources.py
   rule: refusal
   symbol: ResourceTools._patch_inline_resource
@@ -6169,6 +6209,16 @@ exceptions:
   symbol: _zone_write_response
   expr: '{''message'': f"Successfully {verb} zone: {data.get(''name'', storage_id)}"}'
   reason: HA-MCP's own report of what the tool did.
+- path: src/ha_mcp/tools/tools_zones.py
+  rule: core-value
+  symbol: ZoneTools._zone_registry
+  expr: e.get('platform') == 'zone'
+  reason: 'The zone tools'' own subject: the zone integration''s registry rows, which Core registers under its own domain (zone/__init__.py, sync_entity_lifecycle).'
+- path: src/ha_mcp/tools/tools_zones.py
+  rule: result-prose
+  symbol: ZoneTools._resolve_zone
+  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f"Zone {entity_id} is the home zone, not a stored zone, so ha_remove_zone cannot remove it; ha_set_zone(zone_id=''{entity_id}'') writes it with config/core/update.", context={''zone_id'': zone_id, ''entity_id'': entity_id})'
+  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/trace_diagnostics.py
   rule: result-prose
   symbol: _gather_diagnostics

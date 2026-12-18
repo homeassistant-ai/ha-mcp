@@ -2,7 +2,8 @@
 
 Home Assistant keeps them in its general settings, not in the zone storage;
 the Zones panel writes them with ``config/core/update``, and Core's zone
-integration then moves ``zone.home``. Nothing else of the home zone can be set.
+integration then moves ``zone.home``. The fields go to that command as given,
+and its schema refuses what the settings do not take.
 """
 
 from __future__ import annotations
@@ -10,12 +11,10 @@ from __future__ import annotations
 from typing import Any
 
 from ..client.rest_client import HomeAssistantAPIError, HomeAssistantConnectionError
-from ..errors import create_validation_error
-from .helpers import raise_core_refusal, raise_tool_error
+from .helpers import raise_core_refusal
 from .ws_waiters import wait_for_state_attributes
 
 HOME_ZONE = "zone.home"
-HOME_ZONE_FIELDS = ("latitude", "longitude", "radius")
 # Core moves zone.home in a listener of its config update, after the reply.
 READBACK_TIMEOUT_S = 5.0
 
@@ -27,24 +26,9 @@ def is_home_zone_id(zone_id: str) -> bool:
 async def set_home_zone(
     client: Any, zone_id: str, given: dict[str, Any], *, wait: bool
 ) -> dict[str, Any]:
-    """Write the given location fields with ``config/core/update`` and read
-    ``zone.home`` back; any other field is refused before the write."""
-    others = sorted(set(given) - set(HOME_ZONE_FIELDS))
-    if others:
-        raise_tool_error(
-            create_validation_error(
-                f"The home zone takes only {', '.join(HOME_ZONE_FIELDS)}; "
-                f"{', '.join(others)} cannot be set on it",
-                context={"zone_id": zone_id, "refused_fields": others},
-                suggestions=[
-                    "Pass only latitude, longitude and radius for zone.home",
-                    (
-                        "The home zone's name is the location name under "
-                        "Settings > System > General"
-                    ),
-                ],
-            )
-        )
+    """Write the given fields with ``config/core/update`` and read
+    ``zone.home`` back; Core refuses the whole update for a field it does not
+    take."""
     result = await client.send_websocket_message(
         {"type": "config/core/update", **given}
     )

@@ -216,48 +216,26 @@ def _validate_enabled_constraint(
     enabled: bool | None,
     entity_ids: list[str],
 ) -> None:
-    """Block registry-disable on automation and script entities.
-
-    For automations, use ha_config_set_automation(entity_id=..., enabled=...)
-    to control their runtime enabled state.  For scripts,
-    ha_config_set_script(script_id=..., run="stop") only stops a currently
-    running execution; it does not disable the script, and Home Assistant
-    has no script runtime enable/disable service.
-    """
+    """Block registry-disable on automation entities (#794): an automation
+    has its own runtime switch, ha_config_set_automation(entity_id=...,
+    enabled=...)."""
     if enabled is False:
-        # Core lowercases the id it is sent, so SCRIPT.x is script.x.
+        # Core lowercases the id it is sent, so AUTOMATION.x is automation.x.
         lowered = [eid.lower() for eid in entity_ids]
-        blocked = [
-            eid for eid in lowered if eid.split(".")[0] in ("automation", "script")
-        ]
+        blocked = [eid for eid in lowered if eid.split(".")[0] == "automation"]
         if blocked:
-            _domain = blocked[0].split(".")[0]
-            if _domain == "script":
-                message = (
-                    "Cannot registry-disable script entities with "
-                    "ha_set_entity(enabled=False). Use ha_config_set_script("
-                    f"script_id='{blocked[0]}', run='stop') only to stop a "
-                    "currently running execution; it does not disable the script. "
-                    "Home Assistant has no script runtime enable/disable service."
-                )
-                suggestions = [
-                    "Use ha_config_set_script(script_id=..., run='stop') only to "
-                    + "stop a currently running execution; it does not disable the script",
-                    "Home Assistant has no script runtime enable/disable service",
-                ]
-            else:
-                message = (
-                    f"Cannot registry-disable {_domain} entities with "
-                    "ha_set_entity(enabled=False). Use "
-                    f"ha_config_set_automation(entity_id='{blocked[0]}', "
-                    "enabled=False) instead."
-                )
-                suggestions = [
-                    "Use ha_config_set_automation(entity_id=..., enabled=...) to "
-                    + "disable the automation",
-                    "Use ha_config_set_automation(entity_id=..., enabled=True) to "
-                    + "re-enable it later",
-                ]
+            message = (
+                "Cannot registry-disable automation entities with "
+                "ha_set_entity(enabled=False). Use "
+                f"ha_config_set_automation(entity_id='{blocked[0]}', "
+                "enabled=False) instead."
+            )
+            suggestions = [
+                "Use ha_config_set_automation(entity_id=..., enabled=...) to "
+                + "disable the automation",
+                "Use ha_config_set_automation(entity_id=..., enabled=True) to "
+                + "re-enable it later",
+            ]
             raise_tool_error(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
@@ -1217,13 +1195,10 @@ class EntityTools:
         - Add labels to multiple: ha_set_entity(["light.a", "light.b"], labels=["new"], label_operation="add")
         - Expose to Alexa: ha_set_entity("light.lamp", expose_to={"cloud.alexa": True})
 
-        AUTOMATIONS AND SCRIPTS:
-        For automations and scripts, enabled=False is blocked. For automations,
-        use ha_config_set_automation(entity_id="automation.xxx", enabled=False)
+        AUTOMATIONS:
+        For automations, enabled=False is blocked: use
+        ha_config_set_automation(entity_id="automation.xxx", enabled=False)
         (or enabled=True to re-enable).
-        For scripts, ha_config_set_script(script_id="script.xxx", run="stop")
-        only stops a currently running execution; it does not disable the script.
-        Home Assistant has no script runtime enable/disable service.
         """
         try:
             single_entity_params = {

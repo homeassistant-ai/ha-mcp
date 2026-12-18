@@ -61,12 +61,8 @@ async def _stored_helper_note(client: Any, entity_id: str) -> list[str]:
     ):
         return []
     remove = (
-        f"ha_remove_zone(zone_id={storage_id!r})"
-        if platform == "zone"
-        else (
-            f"ha_remove_helpers_integrations(helper_type={platform!r}, "
-            f"target={storage_id!r}, confirm=True)"
-        )
+        f"ha_remove_helpers_integrations(helper_type={platform!r}, "
+        f"target={storage_id!r}, confirm=True)"
     )
     return [
         (

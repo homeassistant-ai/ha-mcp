@@ -147,6 +147,9 @@ async def _demote(hass: HomeAssistant, user: MockUser) -> None:
         ("DELETE", "/config/config_entries/options/flow/f1"),
         ("DELETE", "/repairs/issues/fix/f1"),
         ("GET", "/config/config_entries/flow"),
+        # Core's config view serves no PUT or PATCH: aiohttp answers 405.
+        ("PUT", "/config/automation/config/123"),
+        ("PATCH", "config/script/config/morning"),
     ],
 )
 @pytest.mark.usefixtures("log_file")
