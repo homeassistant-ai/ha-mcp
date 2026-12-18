@@ -256,8 +256,9 @@ async def test_a_yaml_group_core_relates_is_listed_as_a_reference(
     result = await _search(component_ws, query="light.lamp", search_types=["helper"])
 
     assert [
-        (hit["entity_id"], hit["helper_type"]) for hit in _kind(result, "reference")
-    ] == [("group.family", "group")]
+        (hit["entity_id"], hit["helper_type"], hit["match_in_references"])
+        for hit in _kind(result, "reference")
+    ] == [("group.family", "group", True)]
 
 
 async def test_a_person_core_relates_is_listed_as_a_reference(
@@ -298,10 +299,11 @@ async def test_an_enforcing_search_omits_a_group_with_a_hidden_member(
     assert _kind(result, "reference") == []
 
 
-async def test_a_group_helper_is_listed_once(
+async def test_a_group_helper_is_listed_once_as_a_reference(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    """Its options, Core's Related set and the settings scan all name the member."""
+    """Its options, Core's Related set and the settings scan all name the member,
+    and the one hit says Core relates it, as a YAML group's does."""
     hass.states.async_set("light.kitchen", "on")
     entry = MockConfigEntry(
         domain="group",
@@ -320,9 +322,10 @@ async def test_a_group_helper_is_listed_once(
 
     result = await _search(component_ws, query="light.kitchen")
 
-    assert [(hit["kind"], hit["entry_id"]) for hit in result["helpers"]] == [
-        ("flow", entry.entry_id)
-    ]
+    assert [
+        (hit["kind"], hit["entry_id"], hit["match_in_references"])
+        for hit in result["helpers"]
+    ] == [("flow", entry.entry_id, True)]
     assert result["config_entries"] == []
     assert result["config_total_matches"] == 1
 

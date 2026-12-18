@@ -287,8 +287,8 @@ def _search_helpers(
 ) -> list[dict[str, Any]]:
     """Index collection helpers (states) + flow helpers (config-entry options),
     plus the YAML groups and persons in ``references`` (Core's Related set),
-    as ``kind: "reference"``. A group helper Core relates is already listed
-    by its config entry.
+    as ``kind: "reference"``. A helper Core relates that is already listed,
+    such as a UI group by its config entry, is marked ``match_in_references``.
 
     An entry of a custom-only domain is matched on its title only and emitted with
     ``options: None`` and ``options_withheld`` (see
@@ -363,11 +363,16 @@ def _search_helpers(
         )
     )
     listed = {
-        key for rec in results for key in (rec.get("entity_id"), rec.get("entry_id"))
-    } - {None}
+        key: rec
+        for rec in results
+        for key in (rec.get("entity_id"), rec.get("entry_id"))
+        if key is not None
+    }
     for entity_id in references:
         reg = _reg_entity(view, entity_id)
-        if entity_id in listed or getattr(reg, "config_entry_id", None) in listed:
+        rec = listed.get(entity_id) or listed.get(getattr(reg, "config_entry_id", None))
+        if rec is not None:
+            rec["match_in_references"] = True
             continue
         state = hass.states.get(entity_id)
         name = state.name if state else entity_id
