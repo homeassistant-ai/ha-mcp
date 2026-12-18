@@ -208,12 +208,13 @@ async def test_overview_visibility_warning_does_not_mark_partial(
     overview: SmartSearchTools,
     set_config: Callable[..., VisibilityConfig],
 ) -> None:
-    """An unknown category warns on complete data without setting ``partial``."""
-    set_config(enabled=True, exclude_categories=["typo"])
+    """A skipped Assist dimension warns on complete data without setting
+    ``partial``."""
+    set_config(enabled=True, respect_assist_exposure=True)
 
     res = await overview.get_system_overview(detail_level="full")
 
-    assert any("unknown exclude_categories" in w for w in res.get("warnings", []))
+    assert any("respect_assist_exposure" in w for w in res.get("warnings", []))
     assert res.get("partial") is not True
 
 
@@ -224,7 +225,7 @@ async def test_overview_services_failure_marks_partial_beside_visibility_warning
 ) -> None:
     """An unanswered services read sets ``partial`` and names itself, and a
     visibility warning still rides along in the same ``warnings`` list."""
-    set_config(enabled=True, exclude_categories=["typo"])
+    set_config(enabled=True, respect_assist_exposure=True)
 
     with patch.object(
         core_client,
@@ -236,7 +237,7 @@ async def test_overview_services_failure_marks_partial_beside_visibility_warning
     assert res.get("partial") is True
     warnings = res.get("warnings", [])
     assert any("Services unavailable" in w for w in warnings)
-    assert any("unknown exclude_categories" in w for w in warnings)
+    assert any("respect_assist_exposure" in w for w in warnings)
 
 
 async def test_overview_cancelled_during_states_read_propagates_cancellation(

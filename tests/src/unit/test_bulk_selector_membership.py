@@ -340,14 +340,17 @@ async def test_directly_hidden_matching_root_is_counted_and_warned(
 
 
 async def test_visibility_config_warnings_reach_the_resolution(
-    hass: HomeAssistant, core_client: HomeAssistantClient, salon: str
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, salon: str
 ) -> None:
-    """A visibility-config note (an unknown ``exclude_categories`` entry)
-    reaches the result's warnings even when nothing is hidden."""
+    """The component's visibility-config note (an ``exclude_categories``
+    entry Core does not have) reaches the result's warnings even when nothing
+    is hidden."""
     hide_with_filter(exclude_categories=["typo_category"])
     add_entity(hass, "light.one", area_id=salon)
 
-    result = await resolve(core_client, {"domain": "light", "area_ids": [salon]})
+    result = await resolve(
+        component_core_client, {"domain": "light", "area_ids": [salon]}
+    )
 
     assert result.hidden_entity_count == 0
     assert len(result.warnings) == 1

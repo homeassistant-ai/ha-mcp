@@ -26,13 +26,13 @@ def _assist_should_expose(hass: HomeAssistant, entity_id: str) -> bool:
     ``exposed_entities.py``). Consulting it once per candidate entity from a
     ``readOnlyHint`` search would stamp exposure onto the whole entity universe and
     pin those defaults, which violates this module's pure-read contract. So this
-    reconstructs the SAME precedence (matching the server resolver's
-    ``_is_assist_exposed``) with no write: an explicit per-entity ``should_expose``
+    reconstructs Core's precedence from Core's own default-exposure constants,
+    with no write: an explicit per-entity ``should_expose``
     wins; otherwise the "expose new entities" flag gates the default-exposure check.
 
     Composed from three read-only helpers. Fails OPEN (returns ``True`` — do not
-    hide) on any error, matching the resolver's "skip the Assist dimension when its
-    data is unavailable" behaviour.
+    hide) on any error: the Assist dimension is skipped when its data is
+    unavailable.
     """
     try:
         explicit = _explicit_assist_exposure(hass, entity_id)
@@ -125,13 +125,11 @@ def _assist_default_exposed(hass: HomeAssistant, entity_id: str) -> bool:
 def _assist_exposure_available(hass: HomeAssistant) -> bool:
     """Whether core's Assist exposure machinery can be consulted for this request.
 
-    The resolver emits ``_ASSIST_UNAVAILABLE_WARNING`` when its expose-list fetch
-    fails wholesale; the component's analog is core's ``async_should_expose`` being
-    unavailable — it reads ``hass.data[DATA_EXPOSED_ENTITIES]`` and raises when the
-    exposed_entities store isn't set up (``_assist_should_expose`` then fails open
+    Core's ``async_should_expose`` reads ``hass.data[DATA_EXPOSED_ENTITIES]``
+    and raises when the exposed_entities store isn't set up (``_assist_should_expose`` then fails open
     per entity, hiding nothing but warning about nothing either). Probing the store
-    once lets the caller skip the Assist dimension AND surface the resolver-parity
-    degradation warning instead of degrading silently. Imported lazily.
+    once lets the caller skip the Assist dimension AND warn about it instead of
+    degrading silently. Imported lazily.
     """
     try:
         from homeassistant.components.homeassistant.exposed_entities import (

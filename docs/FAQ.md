@@ -877,8 +877,9 @@ The filter uses a precedence ladder:
   also matches it. These settings represent an explicit conflict resolution:
   deny/exclude wins.
 - **Broad filters.** `exclude_categories` hides Home Assistant's `diagnostic` and
-  `config` categories; unknown values are ignored and surfaced as a `warnings`
-  entry on the next read. Set `exclude_hidden: true` to also hide entities marked
+  `config` categories; a value Home Assistant does not have hides nothing, and
+  with the `ha_mcp_tools` component it is named in a `warnings` entry on the
+  next read. Set `exclude_hidden: true` to also hide entities marked
   hidden in Home Assistant. These broad filters apply normally when no allowlist
   is active.
 - **Allowlist.** The moment any of `allow_entity_ids` / `allow_areas` /
@@ -897,20 +898,10 @@ The filter uses a precedence ladder:
   If an area/label allowlist degrades open because the entity registry is empty
   and no `allow_entity_ids` are configured, no allow match remains to authorize
   past Assist, so this filter applies again.
-  With the `ha_mcp_tools` component installed, an entity's exposure is read
-  inside Home Assistant from the settings it stores, an explicit un-expose
-  included. Without the component, the decision is reconstructed client-side from
-  two extra websocket reads per search: the set of entities explicitly exposed to
-  the assistant (`expose_entity/list`, which reports only the *exposed* ones) and
-  the "expose new entities" flag that drives the default branch; if either read
-  fails the dimension is skipped with a `warnings` note rather than hiding
-  everything. A registry entity's explicit override (exposed *or* un-exposed) is read directly from the entity-registry
-  `options` the registry list already carries, so an explicit un-expose is honored.
-  One limit without the component: for an entity that lives only in the state
-  machine (a YAML/template entity with no entity-registry entry), HA surfaces it
-  through `expose_entity/list` only when it is *exposed*; an explicit un-expose cannot be
-  observed there, so such an entity falls to its domain/device-class default and
-  stays visible (fail-open).
+  The `ha_mcp_tools` component reads each entity's exposure inside Home
+  Assistant from the settings it stores, an explicit un-expose included.
+  Without the component this filter is skipped with a `warnings` note that says
+  to install it (enforce mode refuses instead).
 
 #### Enforce mode
 

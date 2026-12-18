@@ -212,12 +212,12 @@ async def test_area_search_forwards_visibility_warnings(
     """A visibility warning raised while listing an area reaches the response."""
     kitchen = area_registry.async_create("Kitchen")
     add_entity("light.kitchen", area_id=kitchen.id)
-    set_config(enabled=True, exclude_categories=["typo"])
+    set_config(enabled=True, respect_assist_exposure=True)
 
     res = await tools.ha_search(area_filter="Kitchen")
 
     assert _ids(res) == ["light.kitchen"]
-    assert any("unknown exclude_categories" in w for w in res.get("warnings", []))
+    assert any("respect_assist_exposure" in w for w in res.get("warnings", []))
 
 
 async def test_area_search_without_warnings_has_no_warnings_key(

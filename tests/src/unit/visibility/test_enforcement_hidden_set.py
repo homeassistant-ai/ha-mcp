@@ -369,10 +369,10 @@ class TestDeviceRegistry:
 class TestStrictResolver:
     """Enforcement resolves the hidden set strictly: a degradation raises."""
 
-    async def test_strict_does_not_raise_on_benign_unknown_category(
+    async def test_strict_does_not_raise_on_an_unknown_category(
         self, core_client: HomeAssistantClient
     ) -> None:
-        """A typo'd category is noted, not treated as unusable data."""
+        """A category no entity carries hides nothing; it is not unusable data."""
         registry = await core_client.send_websocket_message(
             {"type": "config/entity_registry/list"}
         )
@@ -382,8 +382,7 @@ class TestStrictResolver:
 
         hidden, warnings = hidden_entity_ids(registry, config, strict=True)
 
-        assert hidden == {"sensor.a"}
-        assert any("unknown exclude_categories" in w for w in warnings)
+        assert (hidden, warnings) == ({"sensor.a"}, [])
 
     async def test_load_hidden_set_strict_raises_on_config_load_failure(
         self,

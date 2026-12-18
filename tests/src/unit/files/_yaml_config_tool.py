@@ -18,6 +18,8 @@ from .._core_setup import set_up_tools_entry
 
 CONFIGURATION = "homeassistant:\n  name: Home\n"
 PACKAGES = "homeassistant:\n  packages: !include_dir_named packages\n"
+# Core loads themes only from what ``frontend: themes:`` reads.
+THEMES = "frontend:\n  themes: !include_dir_merge_named themes\n"
 
 
 @pytest.fixture

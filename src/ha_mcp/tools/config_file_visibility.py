@@ -145,13 +145,6 @@ def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
 _RELOAD_REPORT_FIELDS = ("repair_issues", "reload_log")
 
 
-# Fields of a repairs or system_log row that cannot name an item: a short
-# config id or a key such as ``error`` would match their dates and levels.
-_CORE_FORMATTED = frozenset(
-    {"created", "breaks_in_ha_version", "dismissed_version", "severity", "level"}
-)
-
-
 def _reload_report_filter(
     aliases: IdentifierAliases,
 ) -> Callable[[dict[str, Any]], bool]:
@@ -184,12 +177,8 @@ def _reload_report_filter(
             return True
         if hidden_key is None:
             return False
-        # Every field Core sends but those whose values come from Core's clock,
-        # version scheme or severity scale: a traceback or a new field can name
-        # it too.
-        text = " ".join(
-            iter_strings([v for k, v in entry.items() if k not in _CORE_FORMATTED])
-        )
+        # Every field Core sends: a traceback or a new field can name it too.
+        text = " ".join(iter_strings(list(entry.values())))
         return hidden_key.search(text) is not None
 
     return names_hidden
