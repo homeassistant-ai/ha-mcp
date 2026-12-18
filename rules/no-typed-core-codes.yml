@@ -45,18 +45,54 @@ utils:
           has:
             nthChild: {position: 2, ofRule: {matches: argument}}
             matches: typed-value
-  # Not read from an answer: a typed value, or a read with a typed fallback,
-  # also in parentheses.
-  typed-in:
+  # A string that is none of the keys Core's answer carries its code or
+  # translation under, also in parentheses.
+  foreign-key:
     any:
-      - matches: typed-value
-      - matches: fallback-read
+      - kind: string
+        not:
+          regex: '^\w*["''](error_code|error|code|translation_key|translation_domain)["'']$'
       - kind: parenthesized_expression
         has:
           stopBy:
             not:
               kind: parenthesized_expression
-          matches: fallback-read
+          kind: string
+          not:
+            regex: '^\w*["''](error_code|error|code|translation_key|translation_domain)["'']$'
+  # A typed code used as the key of another map: CODES["not_found"],
+  # CODES.get("not_found").
+  keyed-by-a-code:
+    any:
+      - kind: subscript
+        has:
+          field: subscript
+          matches: foreign-key
+      - kind: call
+        all:
+          - has:
+              field: function
+              regex: '\.get[\s)]*$'
+          - has:
+              field: arguments
+              has:
+                nthChild: {position: 1, ofRule: {matches: argument}}
+                matches: foreign-key
+  # Not read from an answer: a typed value, a read with a typed fallback, or
+  # a typed code used as another map's key, also in parentheses.
+  typed-in:
+    any:
+      - matches: typed-value
+      - matches: fallback-read
+      - matches: keyed-by-a-code
+      - kind: parenthesized_expression
+        has:
+          stopBy:
+            not:
+              kind: parenthesized_expression
+          any:
+            - matches: fallback-read
+            - matches: keyed-by-a-code
   # The key of a lookup: the first argument of a method call, as in
   # reply.get("error_code").
   lookup-key:
@@ -181,7 +217,8 @@ rule:
     # run_ws_command(..., expected_error_codes=frozenset({"not_found"})) and
     # expected_error_codes=CODES. The key of a lookup in Core's answer
     # (reply["error_code"], reply.get("error_code")) is no code; a fallback
-    # typed after it (reply.get("error_code", "not_found")) is one.
+    # typed after it (reply.get("error_code", "not_found")) is one, and so is
+    # a code used as the key of another map (CODES["not_found"]).
     # send.assert_awaited_once_with(..., expected_error_codes=...) compares
     # what was sent with an expected value and stays.
     - kind: keyword_argument
@@ -197,27 +234,34 @@ rule:
                   stopBy: end
                   kind: string
                   not:
-                    any:
-                      # reply["error_code"], also with the key in parentheses
-                      - inside:
-                          stopBy:
-                            not:
+                    all:
+                      # One of the keys Core's answer carries its code under,
+                      - regex: '^\w*["''](error_code|error|code)["'']$'
+                      # used as a key: reply["error_code"] or
+                      # reply.get("error_code"), also in parentheses.
+                      - any:
+                          - inside:
+                              stopBy:
+                                not:
+                                  kind: parenthesized_expression
+                              kind: subscript
+                          - matches: lookup-key
+                          - inside:
+                              stopBy:
+                                not:
+                                  kind: parenthesized_expression
                               kind: parenthesized_expression
-                          kind: subscript
-                      - matches: lookup-key
-                      - inside:
-                          stopBy:
-                            not:
-                              kind: parenthesized_expression
-                          kind: parenthesized_expression
-                          matches: lookup-key
+                              matches: lookup-key
+        # Only the call the keyword is given to: a real command nested in a
+        # spy's assertion is still checked.
         - not:
             inside:
-              stopBy: end
-              kind: call
-              has:
-                field: function
-                regex: '\.assert_\w+$'
+              kind: argument_list
+              inside:
+                kind: call
+                has:
+                  field: function
+                  regex: '\.assert_\w+[\s)]*$'
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
     # written by the test, for the code that maps it. Its translation key
     # and domain count like its code.
