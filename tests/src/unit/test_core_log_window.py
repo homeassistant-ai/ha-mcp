@@ -1,5 +1,6 @@
 """File-backed Core log reads stay on the component and resume after appends."""
 
+import asyncio
 import re
 from pathlib import Path
 from typing import Any
@@ -153,6 +154,25 @@ async def test_exact_window_pages_keep_timestamp_ties_and_tracebacks(
     assert not any("/hassio/" in call.args[1] for call in rest.await_args_list)
     assert [row["message"].split()[-1] for row in last["records"]] == ["second"]
     assert not last["has_more"]
+
+
+async def test_a_removed_log_file_is_reported_with_the_systems_own_error(
+    log_file: Path, component_core_client: HomeAssistantClient
+) -> None:
+    """A log file removed while Core runs is reported with the error the read
+    got, not a description of our own."""
+    first = "2026-11-12 10:00:01.123+00:00"
+    await asyncio.to_thread(log_file.unlink)
+    with pytest.raises(ToolError) as refused:
+        await call_logs(
+            component_core_client,
+            sources=["core"],
+            start_time=first,
+            end_time="2026-11-12 10:00:02.123+00:00",
+        )
+    message = error_body(refused)["error"]["message"]
+    assert log_file.name in message, message
+    assert "No such file or directory" in message, message
 
 
 async def test_appending_new_records_does_not_shift_the_second_page(

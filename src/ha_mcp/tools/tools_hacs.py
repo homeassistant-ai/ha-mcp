@@ -430,8 +430,9 @@ class HacsTools:
           returns Home Assistant's form and flow_id; once the user chose, call
           again with flow_id and config={"profile": "<their choice>"}
 
-        **Caveats:** An installed integration loads after a Home Assistant
-        restart, and a new dashboard card after a browser cache clear. The
+        **Caveats:** download, remove and update_information return the
+        repository as the Marketplace holds it afterwards (repository_info);
+        its status is pending-restart when Home Assistant must restart. The
         Marketplace refuses to uninstall an integration while it has config
         entries. Installs, version and beta changes, and adding or detecting
         a repository wait for the first-run warning, which Home Assistant

@@ -22,8 +22,13 @@ from ..client.rest_client import (
     HomeAssistantError,
 )
 from .component_advice import component_unusable_warning
-from .component_api import get_component_caps
+from .component_api import UNKNOWN_COMMAND_CODE, get_component_caps
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
+from .helpers import (
+    core_error_message,
+    extract_tool_error_message,
+    tool_error_ha_code,
+)
 from .no_component import no_component_only
 from .radio_entries import radio_entries
 
@@ -336,20 +341,34 @@ async def add_database_usage(
 
 async def read_supervisor(client: Any) -> dict[str, Any]:
     """Supervisor's resolution info and the Core and Supervisor container
-    stats, which the System information dialog reads on a Supervisor install."""
-    from .app_supervisor_calls import _supervisor_api_call
+    stats, which the System information dialog reads on a Supervisor install.
 
-    try:
-        config = await client.get_config()
-    except HomeAssistantError as exc:
-        reraise_if_fatal(exc)
-        return {"error": f"Supervisor data not available: {exc}"}
-    if "hassio" not in (config.get("components") or []):
-        return {"error": "Supervisor is not available on this installation"}
+    Core registers its ``supervisor/api`` relay only with its Supervisor
+    (hassio) integration: when it answers every read with ``unknown_command``,
+    the section is that refusal.
+    """
+    from .app_supervisor_calls import _supervisor_api_call
+    from .backup_snapshot import supervisor_refusal
+
+    if (
+        refusal := await supervisor_refusal(client, SUPERVISOR_ENDPOINTS["resolution"])
+    ) is not None:
+        return {"error": refusal, "error_code": UNKNOWN_COMMAND_CODE}
     replies = await asyncio.gather(
         *(_supervisor_api_call(client, path) for path in SUPERVISOR_ENDPOINTS.values()),
         return_exceptions=True,
     )
+    unknown = [
+        reply
+        for reply in replies
+        if isinstance(reply, ToolError)
+        and tool_error_ha_code(reply) == UNKNOWN_COMMAND_CODE
+    ]
+    if len(unknown) == len(replies):
+        return {
+            "error": core_error_message(extract_tool_error_message(unknown[0])),
+            "error_code": UNKNOWN_COMMAND_CODE,
+        }
     section: dict[str, Any] = {}
     for key, reply in zip(SUPERVISOR_ENDPOINTS, replies, strict=True):
         if isinstance(reply, BaseException):

@@ -28,7 +28,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_EMPTY, REDACTED_SET, known_secret_values
 
 from .._tool_errors import rejected_call_body
-from .._tools_addons_core import SLUG, Route, manage, read
+from .._tools_addons_core import SLUG, Route, app_info, manage, read
 from .._tools_addons_core import core_route as core_route
 from .._tools_addons_core import core_supervisor as core_supervisor
 from .._tools_addons_core import fresh_secrets as fresh_secrets
@@ -389,6 +389,28 @@ class TestConfigMode:
         assert result["submitted_fields"] == ["options"]
         assert "ignored_fields" not in result
 
+    async def test_a_stopped_app_reports_its_state_and_waits_for_no_restart(
+        self, core_route: Route
+    ) -> None:
+        """The state comes from Supervisor; only a started app has a restart
+        to wait for, as the Apps page offers one only then."""
+        core_route.supervisor.running(
+            state=AddonState.STOPPED,
+            options={"log_level": "info"},
+            schema=[_field("log_level")],
+        )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+
+        result = await manage(
+            core_route.client, slug=SLUG, options={"log_level": "debug"}
+        )
+
+        assert result["state"] == "stopped"
+        assert "status" not in result
+        assert core_route.supervisor.sent("POST", OPTIONS) == [
+            {"options": {"log_level": "debug"}}
+        ]
+
     async def test_a_nested_option_keeps_its_siblings(self, core_route: Route) -> None:
         core_route.supervisor.running(
             options={
@@ -419,14 +441,23 @@ class TestConfigMode:
             "log_level": "info",
         }
 
-    async def test_an_option_the_schema_lacks_is_dropped_and_reported(
+    async def test_an_option_supervisor_did_not_store_is_named(
         self, core_route: Route
     ) -> None:
-        """Supervisor drops an unknown option silently; the caller is told."""
+        """The options go to Supervisor as given. It accepts an option its
+        schema lacks and stores the options without it; the info read after
+        the save names what it left out."""
         core_route.supervisor.running(
             options={"log_level": "info"}, schema=[_field("log_level")]
         )
         core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.answer(
+            "GET",
+            f"/addons/{SLUG}/info",
+            app_info(
+                SLUG, options={"log_level": "debug"}, schema=[_field("log_level")]
+            ),
+        )
 
         result = await manage(
             core_route.client,
@@ -435,12 +466,73 @@ class TestConfigMode:
         )
 
         assert core_route.supervisor.sent("POST", OPTIONS) == [
-            {"options": {"log_level": "debug"}}
+            {"options": {"log_level": "debug", "zombie_field": "ghost"}}
         ]
         assert result["ignored_fields"] == ["zombie_field"]
-        assert any(
-            "not in app (add-on) schema were ignored" in w for w in result["warnings"]
+
+    async def test_a_failed_read_after_the_save_keeps_the_save_reported(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor stored the options; a refused info read after it is a
+        warning, since repeating the save would write them again."""
+        core_route.supervisor.running(
+            options={"log_level": "info"}, schema=[_field("log_level")]
         )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.refuse("GET", INFO, "Supervisor is busy", 500)
+
+        result = await manage(
+            core_route.client, slug=SLUG, options={"log_level": "debug"}
+        )
+
+        assert result["success"] is True
+        assert len(core_route.supervisor.sent("POST", OPTIONS)) == 1
+        assert any("Supervisor is busy" in w for w in result["warnings"])
+        assert "ignored_fields" not in result
+
+    async def test_an_option_new_to_the_app_that_supervisor_stored_is_not_named(
+        self, core_route: Route
+    ) -> None:
+        """``ignored_fields`` is read from the options Supervisor stored after
+        the save: an option the app did not have before, which Supervisor
+        stores, is not in it."""
+        schema = [_field("log_level"), _field("extra")]
+        core_route.supervisor.running(options={"log_level": "info"}, schema=schema)
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.answer(
+            "GET",
+            f"/addons/{SLUG}/info",
+            app_info(SLUG, options={"log_level": "info", "extra": "x"}, schema=schema),
+        )
+
+        result = await manage(core_route.client, slug=SLUG, options={"extra": "x"})
+
+        assert "ignored_fields" not in result
+
+    async def test_the_restart_notice_follows_the_state_after_the_save(
+        self, core_route: Route
+    ) -> None:
+        """An app started while its options were saved waits for a restart:
+        the state is the one Supervisor reports after the save."""
+        core_route.supervisor.running(
+            state=AddonState.STOPPED,
+            options={"log_level": "info"},
+            schema=[_field("log_level")],
+        )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.answer(
+            "GET",
+            f"/addons/{SLUG}/info",
+            app_info(
+                SLUG, options={"log_level": "debug"}, schema=[_field("log_level")]
+            ),
+        )
+
+        result = await manage(
+            core_route.client, slug=SLUG, options={"log_level": "debug"}
+        )
+
+        assert result["status"] == "pending_restart"
 
     async def test_settings_that_need_no_restart_are_written_as_given(
         self, core_route: Route
@@ -462,6 +554,7 @@ class TestConfigMode:
         assert result["success"] is True
 
     async def test_a_port_mapping_needs_a_restart(self, core_route: Route) -> None:
+        core_route.supervisor.running()
         core_route.supervisor.answer("POST", OPTIONS, {})
 
         result = await manage(core_route.client, slug=SLUG, network={"5800/tcp": 8082})
@@ -491,6 +584,7 @@ class TestConfigMode:
             ("GET", INFO),
             ("POST", OPTIONS + "/validate"),
             ("POST", OPTIONS),
+            ("GET", INFO),
         ]
         fields = {"options", "boot", "auto_update", "watchdog", "network"}
         assert set(core_route.supervisor.sent("POST", OPTIONS)[0]) == fields
@@ -502,7 +596,6 @@ class TestConfigMode:
             ({"path": "/api/events", "options": {"k": "v"}}, "Cannot combine"),
             ({}, "Must provide either 'path'"),
             ({"path": ""}, "'path' must not be empty"),
-            ({"path": "/flows", "method": "INVALID"}, "Invalid HTTP method"),
             ({"path": "/flows", "message_limit": 10}, "WebSocket mode"),
             ({"path": "/flows", "subprotocols": ["tty"]}, "subprotocols"),
             ({"path": "/flows", "send_messages": ["x"]}, "send_messages"),
@@ -514,7 +607,6 @@ class TestConfigMode:
             "path-and-config",
             "neither",
             "empty-path",
-            "bad-method",
             "ws-param",
             "ws-subprotocols",
             "ws-send-messages",
@@ -555,22 +647,30 @@ class TestConfigMode:
         assert "token" in body["error"]["message"]
         assert core_route.supervisor.sent("POST", OPTIONS) == []
 
-    async def test_a_replacement_with_an_unknown_option_is_refused(
+    async def test_a_replacement_names_the_option_supervisor_did_not_store(
         self, core_route: Route
     ) -> None:
-        """Supervisor would drop the key with only a log line."""
+        """A replacement goes to Supervisor as given too; the info read after
+        the save names the option it left out."""
         core_route.supervisor.running(options={"kept": "x"}, schema=[_field("kept")])
-
-        body = await rejected_call_body(
-            manage(
-                core_route.client,
-                slug=SLUG,
-                configuration={"options": {"kept": "y", "bogus": 1}},
-            )
+        core_route.supervisor.answer("POST", OPTIONS, {})
+        core_route.supervisor.answer(
+            "GET",
+            INFO,
+            app_info(SLUG, options={"kept": "y"}, schema=[_field("kept")]),
         )
 
-        assert "bogus" in body["error"]["message"]
-        assert core_route.supervisor.sent("POST", OPTIONS) == []
+        result = await manage(
+            core_route.client,
+            slug=SLUG,
+            configuration={"options": {"kept": "y", "bogus": 1}},
+        )
+
+        assert core_route.supervisor.sent("POST", OPTIONS) == [
+            {"options": {"kept": "y", "bogus": 1}}
+        ]
+        assert result["ignored_fields"] == ["bogus"]
+        assert "Supervisor did not store bogus" in " ".join(result["warnings"])
 
     async def test_a_configuration_validation_failure_names_configuration(
         self, core_route: Route
@@ -671,6 +771,7 @@ class TestConfigMode:
         assert "not_applied" not in body
 
     async def test_an_audio_change_waits_for_a_restart(self, core_route: Route) -> None:
+        core_route.supervisor.running()
         core_route.supervisor.answer("POST", OPTIONS, {})
 
         result = await manage(

@@ -53,7 +53,7 @@ async def _file_source(hass: HomeAssistant, *page: Any) -> dict[str, Any]:
         return await hass.async_add_executor_job(_file_page, *page)
     except OSError as exc:
         return {
-            "error": f"Core's log file could not be read ({type(exc).__name__}).",
+            "error": str(exc),
             "status": 404 if isinstance(exc, FileNotFoundError) else None,
         }
 

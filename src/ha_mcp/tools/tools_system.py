@@ -24,6 +24,7 @@ from ..client.rest_client import (
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
+    HomeAssistantError,
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
@@ -36,6 +37,7 @@ from .component_api import (
 )
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     get_connected_ws_client,
     log_tool_usage,
     raise_core_refusal,
@@ -179,7 +181,7 @@ class SystemTools:
         """Execute a Home Assistant restart.
 
         WARNING: restarts the entire Home Assistant instance; all automations
-        are unavailable during the restart, which typically takes 1-5 minutes.
+        are unavailable until Home Assistant is back.
         Config is validated automatically before the restart proceeds (to
         pre-check, call ha_get_system_health(include="config_check")). For
         configuration changes, consider ha_reload_core() instead, which reloads
@@ -218,9 +220,11 @@ class SystemTools:
                     "packages), 'themes', 'custom_templates', or the domain of "
                     "an integration that has a reload service, such as "
                     "'automation', 'script', 'scene', 'template', 'group', "
-                    "'input_boolean' or 'mqtt'. Any other target, an "
-                    "integration that is not loaded yet included, is refused "
-                    "with the domains this Home Assistant can reload."
+                    "'input_boolean' or 'mqtt'. Home Assistant refuses any "
+                    "other target, an integration that is not loaded yet "
+                    "included; the error's suggestion lists the domains that "
+                    "have a reload service when Home Assistant's services can "
+                    "be read."
                 )
             ),
         ] = "all",
@@ -287,10 +291,7 @@ class SystemTools:
             return await self._reload_config_entry(entry_id)
 
         try:
-            domain, service = NAMED_RELOADS.get(target) or (
-                await self._reloadable_domain(target),
-                "reload",
-            )
+            domain, service = NAMED_RELOADS.get(target) or (target, "reload")
             await self._call_reload(target, domain, service)
         except ToolError:
             raise
@@ -307,35 +308,27 @@ class SystemTools:
             "service": f"{domain}.{service}",
         }
 
-    async def _reloadable_domain(self, target: str) -> str:
-        """``target`` when Core has a ``<target>.reload`` service; refused otherwise.
-
-        Core registers it while the integration is loaded, so what can be
-        reloaded is read from Core, not listed here.
-        """
+    async def _not_found_hints(
+        self, target: str, context: dict[str, Any], suggestions: list[str]
+    ) -> None:
+        """Add the domains Core has a ``reload`` service for to a refusal of
+        ``<target>.reload``: Core registers it while the integration is loaded.
+        Core's refusal stands alone when its services cannot be read."""
+        try:
+            services = await self._client.get_services()
+        except HomeAssistantError:
+            logger.debug("Services unreadable for the reload hints", exc_info=True)
+            return
         reloadable = sorted(
-            entry["domain"]
-            for entry in await self._client.get_services()
-            if "reload" in entry["services"]
+            entry["domain"] for entry in services if "reload" in entry["services"]
         )
-        if target in reloadable:
-            return target
-        valid_targets = [*NAMED_RELOADS, *reloadable]
-        domain = target.removesuffix("s")
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Invalid reload target: Home Assistant has no '{target}.reload' "
-                "service"
-                + (f". Did you mean '{domain}'?" if domain in reloadable else ""),
-                context={"target": target, "valid_targets": valid_targets},
-                suggestions=[
-                    f"Use one of: {', '.join(valid_targets)}",
-                    "An integration that is not loaded has no reload service: "
-                    "restart Home Assistant (ha_restart) to load its first "
-                    "YAML block",
-                ],
-            )
+        context["valid_targets"] = [*NAMED_RELOADS, *reloadable]
+        suggestions[:] = [f"Use one of: {', '.join(context['valid_targets'])}"]
+        if (domain := target.removesuffix("s")) in reloadable:
+            suggestions.append(f"Did you mean '{domain}'?")
+        suggestions.append(
+            "An integration that is not loaded has no reload service: restart "
+            "Home Assistant (ha_restart) to load its first YAML block"
         )
 
     async def _call_reload(self, target: str, domain: str, service: str) -> None:
@@ -368,24 +361,25 @@ class SystemTools:
             )
         if reply.get("success"):
             return
+        context: dict[str, Any] = {"target": target}
         suggestions = [
             "Fix what Home Assistant reported, then reload again",
             "Check Home Assistant logs for details",
         ]
         if target == "all":
             suggestions.append(RELOAD_ALL_FAILED_HINT)
-        raise_core_refusal(
-            f"{domain}.{service} failed", reply, {"target": target}, suggestions
-        )
+        elif reply.get("error_code") == "not_found" and target not in NAMED_RELOADS:
+            await self._not_found_hints(target, context, suggestions)
+        raise_core_refusal(f"{domain}.{service} failed", reply, context, suggestions)
 
     async def _reload_config_entry(self, entry_id: str) -> dict[str, Any]:
         """Reload a single config entry via the REST config-entries endpoint.
 
         POSTs to ``/config/config_entries/entry/{entry_id}/reload``, with the id
         kept to one path segment so it reaches no other endpoint. A 404 is a
-        not-found error naming ``entry_id``, a 403 means the integration cannot
-        reload, and other failures go to the shared exception classifier.
-        Returns the standard envelope plus ``reloaded``/``entry_id``.
+        not-found error naming ``entry_id``, a 403 carries Core's reason, and
+        other failures go to the shared exception classifier. Returns Core's
+        ``require_restart`` with ``reloaded`` and ``entry_id``.
         """
         try:
             resp = await self._client._request(
@@ -407,14 +401,12 @@ class SystemTools:
                     )
                 )
             if isinstance(e, HomeAssistantAPIError) and e.status_code == 403:
-                # Core returns 403 "Entry cannot be reloaded" for
-                # OperationNotAllowed — an entry whose integration does not
-                # support reload — not an auth problem.
+                # Core's OperationNotAllowed (the entry's state), not an auth
+                # problem.
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.SERVICE_CALL_FAILED,
-                        f"Config entry {entry_id} cannot be reloaded "
-                        "(the integration does not support reload)",
+                        str(e),
                         context={"entry_id": entry_id},
                         suggestions=[
                             "Restart Home Assistant (ha_restart) to apply "
@@ -431,27 +423,11 @@ class SystemTools:
                 ],
             )
 
-        # Core reports require_restart=True when the entry could not be
-        # hot-reloaded (its state is not recoverable) — a success response
-        # that still needs a restart to take effect.
         require_restart = isinstance(resp, dict) and bool(resp.get("require_restart"))
-        if require_restart:
-            return {
-                "success": True,
-                "message": (
-                    f"Config entry {entry_id} cannot be hot-reloaded; "
-                    "a Home Assistant restart is required for changes to "
-                    "take effect"
-                ),
-                "reloaded": False,
-                "require_restart": True,
-                "entry_id": entry_id,
-            }
         return {
             "success": True,
-            "message": f"Reloaded config entry {entry_id}",
-            "reloaded": True,
-            "require_restart": False,
+            "reloaded": not require_restart,
+            "require_restart": require_restart,
             "entry_id": entry_id,
         }
 
@@ -594,11 +570,7 @@ class SystemTools:
                     "baseline_available": False,
                     "health_info": {},
                     "component_count": 0,
-                    "message": "System health baseline unavailable.",
-                    "warnings": [
-                        "system_health baseline unavailable; "
-                        "returning only the sections that do not need it."
-                    ],
+                    "warnings": [extract_tool_error_message(health_err)],
                 }
 
             await add_health_labels(self._client, result)
@@ -1195,10 +1167,8 @@ class SystemTools:
                 )
                 continue
 
-            # Tier 2 — stale restored. Skip intentionally-disabled entries
-            # (they normally have no state object anyway).
-            if disabled_by is not None:
-                continue
+            # Tier 2 — stale restored. Core removes the restored state of an
+            # entry it disables and writes none for a disabled one.
             state_obj = state_by_id.get(eid)
             if state_obj is None:
                 continue
@@ -1249,9 +1219,6 @@ class SystemTools:
         the discriminator between "dead" and "temporarily offline". (This tracks
         HA Core's state-restoration behaviour; re-verify if classification drifts
         after an HA upgrade.)
-
-        Entities can appear under ``stale_restored`` transiently right after a
-        restart, before integrations finish loading; ``note`` flags this.
 
         Instance method (not @staticmethod): uses the REST client
         (``self._client``) for states plus its per-client WebSocket bridge for
@@ -1319,16 +1286,6 @@ class SystemTools:
                 "candidate_total": candidate_total,
                 "registry_total": len(registry),
             }
-            # Only attach the guidance note when there is something to act on —
-            # no point spending tokens on cleanup advice for an empty result.
-            if candidate_total:
-                dead["note"] = (
-                    "Excludes 'unknown'-state entities and merely-offline "
-                    "devices (bare 'unavailable' without 'restored'). Entries "
-                    "can appear under stale_restored transiently right after a "
-                    "restart; re-run if HA restarted recently. Remove a "
-                    "confirmed-dead entity with ha_remove_entity(entity_id)."
-                )
         except ToolError:
             # A ToolError (incl. one re-raised by reraise_if_fatal) carries the
             # MCP isError contract — let it reach ha_get_system_health's own

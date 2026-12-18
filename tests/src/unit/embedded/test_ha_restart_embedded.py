@@ -20,6 +20,7 @@ from homeassistant.components.homeassistant import async_set_stop_handler
 from homeassistant.components.recorder import Recorder
 from homeassistant.config import SAFE_MODE_FILENAME
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -231,11 +232,25 @@ async def test_safe_mode_reaches_core(
 
 @pytest.mark.usefixtures("embedded")
 async def test_embedded_safe_mode_warns_server_stays_down(
-    hass: HomeAssistant, core_client: HomeAssistantClient, restarts: list[bool]
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    restarts: list[bool],
+    tmp_path: Path,
 ) -> None:
+    """What safe mode does is Core's own description of the restart's
+    safe_mode field; the warning adds only that this server is a custom
+    integration."""
+    frontend = {"frontend": {"development_repo": str(tmp_path)}}
+    assert await async_setup_component(hass, "frontend", frontend)
+    strings = await async_get_translations(hass, "en", "services", ["homeassistant"])
+    described = strings[
+        "component.homeassistant.services.restart.fields.safe_mode.description"
+    ]
+
     result = await SystemTools(core_client).ha_restart(confirm=True, safe_mode=True)
 
-    assert any("next restarted normally" in w for w in result["warnings"])
+    [warning] = [w for w in result["warnings"] if "next restarted normally" in w]
+    assert described in warning
     await _deferred_restart()
     assert restarts == [True]
     assert _safe_mode_requested(hass)

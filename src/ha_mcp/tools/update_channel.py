@@ -6,7 +6,12 @@ from typing import Any
 from .._vendor.fastmcp.exceptions import ToolError
 from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE
-from .helpers import raise_tool_error, tool_error_ha_code
+from .helpers import (
+    core_error_message,
+    extract_tool_error_message,
+    raise_tool_error,
+    tool_error_ha_code,
+)
 
 _INFO = "/supervisor/info"
 
@@ -19,15 +24,20 @@ async def _supervisor(
     try:
         reply = await _supervisor_api_call(client, endpoint, method, data)
     except ToolError as e:
-        # Core registers supervisor/api only where a Supervisor runs.
         if tool_error_ha_code(e) != UNKNOWN_COMMAND_CODE:
             raise
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
-                "Supervisor's release channel needs a Supervisor installation "
-                "(Home Assistant OS or Supervised); this Home Assistant has none.",
+                core_error_message(extract_tool_error_message(e)),
                 context={"ha_error_code": UNKNOWN_COMMAND_CODE},
+                suggestions=[
+                    (
+                        "Home Assistant registers supervisor/api only with its "
+                        "Supervisor (hassio) integration: the release channel needs "
+                        "Home Assistant OS or a Supervised installation"
+                    )
+                ],
             )
         )
     result: dict[str, Any] = reply["result"]

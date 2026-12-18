@@ -249,3 +249,21 @@ async def list_available_addons(
         },
         "filters_applied": {"repository": repository, "query": query},
     }
+
+
+def note_unstored_options(
+    response: dict[str, Any], sent: dict[str, Any] | None, stored: dict[str, Any]
+) -> None:
+    """Name the options sent with a value that the options Supervisor reports
+    after the save do not hold."""
+    if ignored := [
+        name
+        for name, value in (sent or {}).items()
+        if value is not None and name not in stored
+    ]:
+        response["ignored_fields"] = ignored
+        response.setdefault("warnings", []).append(
+            f"Supervisor did not store {', '.join(ignored)}: the options it "
+            "reports after the save leave "
+            f"{'it' if len(ignored) == 1 else 'them'} out."
+        )
