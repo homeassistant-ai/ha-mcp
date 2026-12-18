@@ -19,6 +19,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
@@ -253,7 +254,7 @@ async def test_without_the_component_a_helper_search_points_at_it(
     result = await _search(core_client, tmp_path, monkeypatch, query="kitchen")
 
     assert any(
-        "only input_* helpers" in warning and "install it" in warning
+        "only input_* helpers" in warning and COMPONENT_INSTALL_HINT in warning
         for warning in result["warnings"]
     )
 

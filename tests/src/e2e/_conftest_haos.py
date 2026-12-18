@@ -4,6 +4,7 @@ import itertools
 import json
 import logging
 import os
+import ssl
 import subprocess
 import sys
 import time
@@ -329,9 +330,9 @@ def _wait_for_haos_tools_entry_loaded(
     """Wait until the ha_mcp_tools File & YAML Tools entry is loaded.
 
     The suite used to start in the same second the entry finished setting up.
-    A server probe that lands first caches "no component" (300 s) and "no tools
-    services" (30 s) by design, so every component-backed test on that worker
-    failed inside those windows. Unlike the sun/light waits this one fails: a
+    A server probe that lands first caches "no component" and "no tools
+    services" for a window by design, so every component-backed test on that
+    worker failed inside those windows. Unlike the sun/light waits this one fails: a
     missing entry fails those tests anyway, with a less useful error.
     """
     url = f"{base_url}/api/config/config_entries/entry?domain=ha_mcp_tools"
@@ -480,6 +481,10 @@ def _bringup_haos_out_of_process_server(
     return addon_mcp_url, embedded_webhook_url
 
 
+# The workflows upload this directory as the HAOS diagnostics artifact.
+HAOS_DIAGNOSTICS_DIR = Path("/tmp/haos-diagnostics")
+
+
 def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     """Pull HA Core + Supervisor (+ addon) logs before QEMU shutdown."""
     # Pull HA Core's runtime log + Supervisor's own log via the
@@ -490,16 +495,14 @@ def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     # default returns just a tail and we lose the boot phase
     # where recorder/integration init errors happen.
     #
-    # IMPORTANT: each urlopen has its own 60s timeout so a hung
-    # Supervisor caps total teardown delay at 2 endpoints × 60s
-    # = 120s before boot_haos_qemu's own SIGTERM/SIGKILL kicks
-    # in. Without per-call timeout an indefinitely-hanging
-    # supervisor would stall session teardown forever.
+    # IMPORTANT: each urlopen has its own 60s timeout, and an endpoint is
+    # tried at most twice (HTTP, then HTTPS), so a hung Supervisor delays
+    # teardown by a bounded time before boot_haos_qemu's own SIGTERM/SIGKILL
+    # kicks in. Without per-call timeout an indefinitely-hanging supervisor
+    # would stall session teardown forever.
     # One directory per xdist worker, each of which boots its own VM: a shared
     # file name kept only the last worker's logs, not the failing one's.
-    log_dest = Path("/tmp/haos-diagnostics") / os.environ.get(
-        "PYTEST_XDIST_WORKER", "master"
-    )
+    log_dest = HAOS_DIAGNOSTICS_DIR / os.environ.get("PYTEST_XDIST_WORKER", "master")
     log_dest.mkdir(parents=True, exist_ok=True)
     log_endpoints = [
         (
@@ -540,23 +543,37 @@ def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
             ),
         ),
     )
-    # Narrow except: any non-network error (NameError, KeyError
-    # from a future refactor) should propagate instead of being
-    # misreported as "Failed to dump". Per-endpoint network
-    # failures are still per-mortem and shouldn't kill teardown.
+    # A Core a test left on TLS answers only over HTTPS, on the same port,
+    # with the test's self-signed certificate.
+    tls = ssl.create_default_context()
+    tls.check_hostname = False
+    tls.verify_mode = ssl.CERT_NONE
     for name, url in log_endpoints:
-        try:
-            req = urllib.request.Request(
-                url,
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                (log_dest / name).write_bytes(resp.read())
-            logger.info("Dumped %s via supervisor", name)
-        except (
-            OSError,
-            urllib.error.URLError,
-            urllib.error.HTTPError,
-            TimeoutError,
-        ) as exc:
-            logger.warning("Failed to dump %s: %s", name, exc)
+        failures = []
+        for target, context in (
+            (url, None),
+            (url.replace("http://", "https://", 1), tls),
+        ):
+            try:
+                req = urllib.request.Request(
+                    target,
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                with urllib.request.urlopen(req, timeout=60, context=context) as resp:
+                    (log_dest / name).write_bytes(resp.read())
+                logger.info("Dumped %s via supervisor (%s)", name, target)
+                break
+            # Narrow except: any non-network error (NameError, KeyError from
+            # a future refactor) should propagate instead of being misreported
+            # as "Failed to dump". Per-endpoint network failures are still
+            # per-mortem and shouldn't kill teardown.
+            except (
+                OSError,
+                urllib.error.URLError,
+                urllib.error.HTTPError,
+                TimeoutError,
+            ) as exc:
+                logger.debug("No %s from %s: %s", name, target, exc)
+                failures.append(exc)
+        else:
+            logger.warning("Failed to dump %s: %s", name, failures)

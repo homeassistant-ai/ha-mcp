@@ -253,6 +253,11 @@
     "component_version_line": "Верзија компоненте {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Верзија"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Приступ"

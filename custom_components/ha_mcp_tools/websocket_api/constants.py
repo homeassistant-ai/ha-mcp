@@ -71,6 +71,7 @@ __all__ = [
     "WS_ENTITY_ALIASES",
     "WS_ENTITY_ENRICH",
     "WS_ENTITY_LOOKUP",
+    "WS_ENTITY_USERS",
     "WS_HELPERS_LIST",
     "WS_HIDDEN_ENTITIES",
     "WS_INFO",
@@ -109,6 +110,7 @@ WS_CONFIG_ENTRIES = f"{WS_API_PREFIX}/config_entries"
 WS_REGISTRY_LOOKUP = f"{WS_API_PREFIX}/registry_lookup"
 WS_SYSTEM_SNAPSHOT = f"{WS_API_PREFIX}/system_snapshot"
 WS_ENTITY_LOOKUP = f"{WS_API_PREFIX}/entity_lookup"
+WS_ENTITY_USERS = f"{WS_API_PREFIX}/entity_users"
 WS_REGISTRIES = f"{WS_API_PREFIX}/registries"
 WS_REGISTRY_FIELDS = f"{WS_API_PREFIX}/registry_fields"
 WS_DASHBOARDS = f"{WS_API_PREFIX}/dashboards"
@@ -197,6 +199,10 @@ CAPABILITIES: list[str] = [
     # A flag on entity_lookup: each match carries ``loaded``, whether the
     # domain's entity component holds the entity.
     "entity_lookup_loaded",
+    # A flag on entity_lookup: ``config_scene`` narrows to the scenes of the
+    # ``homeassistant`` platform.
+    "entity_lookup_config_scene",
+    "entity_users",
     "registries",
     "registry_fields",
     "dashboards",

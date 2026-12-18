@@ -90,7 +90,7 @@ def order_topologies(items: list[Any]) -> None:
         items.sort(key=lambda item: item_topology(item) == WITH_TOOLS)
     elif tools_entry_absent():
         # A test that enables a component entry leaves it behind, and the app
-        # reports the component once its cached absence expires (300 s). Run
+        # reports the component once its cached absence expires (30 s). Run
         # those tests after every test that expects the entry absent.
         items.sort(
             key=lambda item: (

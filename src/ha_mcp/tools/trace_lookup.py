@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, NoReturn, cast
 
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
+from .component_advice import COMPONENT_INSTALL_HINT, component_unusable_warning
 from .component_api import ask_component, component_failed, get_component_caps
 from .helpers import raise_core_refusal, raise_tool_error
 
@@ -193,7 +193,7 @@ async def _core_context_trace(
 async def resolve_global_context(
     client: Any,
     context_id: str,
-    domain: Literal["automation", "script"] | None = None,
+    domain: str | None = None,
 ) -> ContextTraceMatch:
     """Resolve a context id across every stored run.
 
@@ -218,7 +218,7 @@ async def resolve_global_context(
 async def _core_global_context(
     client: Any,
     context_id: str,
-    domain: Literal["automation", "script"] | None,
+    domain: str | None,
 ) -> ContextTraceMatch:
     """Core's ``trace/contexts`` map: each run's own context only. Also the
     answer where Core has no trace store, with the component present."""
@@ -274,7 +274,7 @@ async def _core_global_context(
 def _raise_global_context_not_found(
     context_id: str,
     scanned: int,
-    domain: Literal["automation", "script"] | None = None,
+    domain: str | None = None,
     *,
     component_checked: bool = False,
     installed: bool = False,
@@ -292,7 +292,8 @@ def _raise_global_context_not_found(
         ]
     else:
         suggestions = [
-            "Install the ha_mcp_tools component to resolve triggering (parent) contexts",
+            "The ha_mcp_tools component resolves triggering (parent) contexts. "
+            + COMPONENT_INSTALL_HINT,
             "Pass the trace's own `context.id` to resolve a run without the component",
         ]
     if domain is not None:
@@ -331,7 +332,8 @@ def _raise_context_not_found(
         ]
     else:
         suggestions = [
-            "Install the ha_mcp_tools component to resolve triggering (parent) contexts",
+            "The ha_mcp_tools component resolves triggering (parent) contexts. "
+            + COMPONENT_INSTALL_HINT,
             "Pass the trace's own `context.id` to resolve a run without the component",
             "Use ha_get_automation_traces(entity_id=...) without context_id to list recent traces",
         ]

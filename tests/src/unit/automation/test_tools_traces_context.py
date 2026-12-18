@@ -20,6 +20,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_traces import TraceTools
 from ha_mcp.tools.trace_lookup import resolve_global_context
 
@@ -65,7 +66,7 @@ class TestNoComponentContextLookup:
         assert error["error"]["code"] == "RESOURCE_NOT_FOUND"
         assert error["scanned"] == 0
         hints = " ".join(error["error"]["suggestions"])
-        assert "Install the ha_mcp_tools component" in hints
+        assert COMPONENT_INSTALL_HINT in hints
         assert "parent" in hints
 
     @pytest.mark.parametrize(

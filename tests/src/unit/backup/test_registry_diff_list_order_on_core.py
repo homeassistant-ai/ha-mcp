@@ -14,6 +14,7 @@ it does not depend on the hash seed.
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import cast
 
@@ -34,6 +35,7 @@ from custom_components.ha_mcp_tools.websocket_api.constants import WS_REGISTRY_F
 from ha_mcp.backup_diff import DiffResponse
 from ha_mcp.backup_manager import BackupManager
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
@@ -160,7 +162,7 @@ async def test_a_diff_without_the_component_reports_the_order_and_says_so(
     (warning,) = diff["warnings"]
     assert "connections, identifiers, labels" in warning
     assert "only the ha_mcp_tools component can tell" in warning
-    assert "Install the ha_mcp_tools component via the Marketplace" in warning
+    assert COMPONENT_INSTALL_HINT in warning
     assert "update" not in warning
 
 
@@ -356,7 +358,7 @@ async def test_a_device_diff_without_the_component_reports_modified_at_and_says_
     (warning,) = diff["warnings"]
     assert "reports modified_at as" in warning
     assert "only the ha_mcp_tools component can tell" in warning
-    assert "Install the ha_mcp_tools component via the Marketplace" in warning
+    assert COMPONENT_INSTALL_HINT in warning
     assert "update" not in warning
 
 
@@ -373,7 +375,7 @@ async def test_a_refused_fields_read_does_not_advise_installation(
 
     (warning,) = diff["warnings"]
     assert "reports modified_at as" in warning
-    assert "Install" not in warning
+    assert not re.search(r"\binstall\b", warning, re.IGNORECASE)
 
 
 async def test_a_device_diff_names_a_list_the_snapshot_does_not_hold(

@@ -296,12 +296,17 @@ the info handshake carries no capability entry:
   (``State.as_dict()`` with the live ``last_reported``). ``include_*`` flags gate each section. Reading them in a
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.
 * ``ha_mcp_tools/entity_lookup`` — registry entries whose ``unique_id`` matches
-  (optionally narrowed by ``domain`` / ``platform``), returned as
+  (optionally narrowed by ``domain`` / ``platform``, or by ``config_scene``
+  to the ``homeassistant`` platform's scenes, flag
+  ``entity_lookup_config_scene``), returned as
   ``{matches: [{entity_id, unique_id, platform, domain, config_entry_id,
   categories, disabled_by, hidden_by, loaded}]}``, ``loaded`` whether the
   domain's entity component holds the entity (flag ``entity_lookup_loaded``).
   Multiple matches across platforms are all returned; the server picks. The in-process read is authoritative
   immediately (no registry-write settle retry).
+* ``ha_mcp_tools/entity_users`` — the automations and scripts Core finds
+  referencing an entity (``automations_with_entity`` / ``scripts_with_entity``),
+  keyed as Core's ``search/related`` keys them.
 * ``ha_mcp_tools/registries`` — the area / floor / label / category registries as
   the rows Core's ``config/<x>_registry/list`` sends (Core's own serializers,
   so a field Core adds is listed without a change here). Only the requested
@@ -432,6 +437,7 @@ from .lookups import (
     _do_entity_aliases,
     _do_entity_enrich,
     _do_entity_lookup,
+    _do_entity_users,
     _do_registry_lookup,
     do_device_get,
 )
@@ -451,6 +457,7 @@ from .schemas import (
     _entity_aliases_schema,
     _entity_enrich_schema,
     _entity_lookup_schema,
+    _entity_users_schema,
     _helpers_list_schema,
     _hidden_entities_schema,
     _info_schema,
@@ -553,6 +560,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         (_registry_lookup_schema(), _do_registry_lookup, None),
         (_system_snapshot_schema(), _do_system_snapshot, None),
         (_entity_lookup_schema(), _do_entity_lookup, None),
+        (_entity_users_schema(), _do_entity_users, None),
         (_registries_schema(), _do_registries, None),
         (_registry_fields_schema(), _do_registry_fields, None),
         (_dashboards_schema(), _do_dashboards, _dashboards_prep),

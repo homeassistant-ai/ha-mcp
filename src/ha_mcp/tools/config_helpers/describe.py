@@ -18,7 +18,7 @@ from typing import Any, NoReturn
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...errors import ErrorCode, create_error_response
-from ..component_advice import COMPONENT_INSTALL_HINT
+from ..component_advice import component_remedy
 from ..component_helper_collections import fetch_helper_schemas, read_helper_item
 from ..helpers import exception_to_structured_error, raise_tool_error
 from ..integration_flow_steps import (
@@ -135,7 +135,7 @@ async def _describe_simple(
                 "through the ha_mcp_tools component, which is not installed "
                 "or does not serve it. Send the fields under Home "
                 "Assistant's own names: it validates the write, and its "
-                f"error names a wrong or missing field. {COMPONENT_INSTALL_HINT}"
+                f"error names a wrong or missing field. {component_remedy()}"
             ),
         }
     if helper_id:

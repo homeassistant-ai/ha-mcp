@@ -43,6 +43,7 @@
     "config.step.user.menu_options.server": "b6d526aa9f543944",
     "config.step.user.menu_options.tools": "67051d885b7fb810",
     "config.step.user.title": "a79a47ce584ed80b",
+    "entity.sensor.component_version.name": "dd167905de0defca",
     "entity.switch.server_access.name": "ec5ba0abb717da87",
     "entity.switch.server_read_only_mode.name": "635c0563c0ab1eee",
     "issues.bundle_storage_unavailable.description": "312dbd8947f52e20",

@@ -53,9 +53,11 @@ UNKNOWN_COMMAND_CODE = "unknown_command"
 SUPPORTED_SCHEMA_VERSION = 1
 
 
-# Revisit an absent installation periodically. Never cache startup: commands
-# Core registers later answer on connections that are already open.
-_NEGATIVE_CACHE_TTL_S = 300.0
+# Revisit an absent installation after 30 seconds, as the file tools do:
+# enabling a disabled entry sets the component up without a restart. Never
+# cache startup: commands Core registers later answer on connections that are
+# already open.
+_NEGATIVE_CACHE_TTL_S = 30.0
 _TRANSIENT_NEGATIVE_CACHE_TTL_S = 30.0
 _ENTRY_ERRORS = {
     ErrorCode.COMPONENT_STARTING: (
@@ -561,8 +563,10 @@ REQUIRED_CAPABILITIES = frozenset(
         "entity_enrich_has_entity_name",
         "entity_entry",
         "entity_lookup",
+        "entity_lookup_config_scene",
         "entity_lookup_loaded",
         "entity_restore",
+        "entity_users",
         "exposure_settings",
         "fault_log",
         "flow_outline",
