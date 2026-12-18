@@ -48,7 +48,9 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="fallback-keyed-by-a-code-in-parentheses",
         ),
         pytest.param(
-            'core_error_code(reply.get("error_code", reply.get("code", "not_found")))\n',
+            "core_error_code(\n"
+            '    reply.get("error_code", reply.get("code", (reply.get("error", "not_found"))))\n'
+            ")\n",
             True,
             id="typed-fallback-of-a-fallback",
         ),
@@ -136,6 +138,13 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'client.call(command, expected_error_codes=frozenset({"not_found"}))\n',
             True,
             id="clients-own-call",
+        ),
+        pytest.param(
+            "make_client(mock).call(\n"
+            '    command, expected_error_codes=frozenset({"not_found"})\n'
+            ")\n",
+            True,
+            id="call-on-a-client-made-from-mock",
         ),
         pytest.param(
             'HomeAssistantCommandError("Command failed", "not_found")\n',
@@ -260,6 +269,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'core_error_code(reply.get("error_code", reply.get("code")))\n',
             False,
             id="fallback-to-another-read",
+        ),
+        pytest.param(
+            "core_error_code(\n"
+            "    reply.get(\n"
+            '        "error_code",\n'
+            '        replies[settings.get("which", "primary")]["error_code"],\n'
+            "    )\n"
+            ")\n",
+            False,
+            id="fallback-to-a-reply-picked-with-a-default",
         ),
         pytest.param(
             "core_error_code(\n"

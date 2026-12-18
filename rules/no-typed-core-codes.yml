@@ -68,10 +68,13 @@ utils:
               has:
                 nthChild: {position: 2, ofRule: {matches: argument}}
                 any:
-                  - matches: typed-fallback-read
-                  - has:
-                      stopBy: end
-                      matches: typed-fallback-read
+                  - matches: fallback-read
+                  - kind: parenthesized_expression
+                    has:
+                      stopBy:
+                        not:
+                          kind: parenthesized_expression
+                      matches: fallback-read
   # A literal spelling one of the keys Core's answer carries its code or
   # translation under: "error_code", triple-quoted, or split as "error_" "code".
   core-key:
@@ -313,7 +316,7 @@ rule:
                 kind: call
                 has:
                   field: function
-                  regex: '(\.assert_\w+|^[\s(]*call|^[\s(]*(?:[\w\s().]*[.\s(])?mock[\s)]*\.\s*call)[\s)]*$'
+                  regex: '(\.assert_\w+|^[\s(]*call|^[\s(]*(unittest\.)?mock[\s)]*\.\s*call)[\s)]*$'
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
     # written by the test, for the code that maps it. Its translation key
     # and domain count like its code.
