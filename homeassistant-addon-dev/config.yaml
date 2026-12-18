@@ -1,6 +1,6 @@
 name: "Home Assistant MCP Server (Dev)"
 description: "Development channel - AI assistant integration via MCP (unstable)"
-version: "10.0.0.dev4085"
+version: "10.0.0.dev4093"
 slug: "ha_mcp_dev"
 url: "https://github.com/homeassistant-ai/ha-mcp"
 # Level with hacs.json: Supervisor offers no install or update below it.
