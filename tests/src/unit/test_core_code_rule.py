@@ -48,6 +48,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="fallback-keyed-by-a-code-in-parentheses",
         ),
         pytest.param(
+            'core_error_code(reply.get("error_code", reply.get("code", "not_found")))\n',
+            True,
+            id="typed-fallback-of-a-fallback",
+        ),
+        pytest.param(
             'core_error_code((CODES.get("not_found")))\n',
             True,
             id="code-as-a-maps-get-key",
@@ -239,6 +244,22 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             ")\n",
             False,
             id="expected-value-of-a-spys-call",
+        ),
+        pytest.param(
+            "spy.assert_has_calls(\n"
+            "    [\n"
+            "        (unittest.mock).call(\n"
+            '            command, expected_error_codes=frozenset({"not_found"})\n'
+            "        )\n"
+            "    ]\n"
+            ")\n",
+            False,
+            id="expected-value-of-mocks-call-in-parentheses",
+        ),
+        pytest.param(
+            'core_error_code(reply.get("error_code", reply.get("code")))\n',
+            False,
+            id="fallback-to-another-read",
         ),
         pytest.param(
             "core_error_code(\n"

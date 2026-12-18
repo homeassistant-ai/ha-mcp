@@ -33,8 +33,8 @@ utils:
             not:
               kind: parenthesized_expression
           matches: written
-  # A read with a typed fallback: reply.get("error_code", "not_found").
-  fallback-read:
+  # A read whose own fallback is typed: reply.get("error_code", "not_found").
+  typed-fallback-read:
     kind: call
     all:
       - has:
@@ -53,6 +53,25 @@ utils:
                     not:
                       kind: parenthesized_expression
                   matches: keyed-by-a-code
+  # A read with a typed fallback, its own or that of a read it falls back
+  # to: reply.get("error_code", reply.get("code", "not_found")).
+  fallback-read:
+    any:
+      - matches: typed-fallback-read
+      - kind: call
+        all:
+          - has:
+              field: function
+              regex: '\.get[\s)]*$'
+          - has:
+              field: arguments
+              has:
+                nthChild: {position: 2, ofRule: {matches: argument}}
+                any:
+                  - matches: typed-fallback-read
+                  - has:
+                      stopBy: end
+                      matches: typed-fallback-read
   # A literal spelling one of the keys Core's answer carries its code or
   # translation under: "error_code", triple-quoted, or split as "error_" "code".
   core-key:
@@ -294,7 +313,7 @@ rule:
                 kind: call
                 has:
                   field: function
-                  regex: '(\.assert_\w+|^[\s(]*((\w+\.)*mock\.)?call)[\s)]*$'
+                  regex: '(\.assert_\w+|^[\s(]*call|^[\s(]*(?:[\w\s().]*[.\s(])?mock[\s)]*\.\s*call)[\s)]*$'
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
     # written by the test, for the code that maps it. Its translation key
     # and domain count like its code.
